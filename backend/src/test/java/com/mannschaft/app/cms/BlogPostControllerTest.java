@@ -135,7 +135,8 @@ class BlogPostControllerTest {
         void チームID指定_記事一覧_正常() {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             given(scopeAccessGuard.resolveVisibleTeam(eq(TEAM_ID_STR), any())).willReturn(TEAM_ID);
-            given(postService.listByTeam(eq(TEAM_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(true), eq(TEAM_ID))).willReturn(true);
+            given(postService.listByTeam(eq(TEAM_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(TEAM_ID_STR, null, null, null, null, null, null, null, 0, 20);
@@ -143,6 +144,8 @@ class BlogPostControllerTest {
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(result.getBody()).isNotNull();
             assertThat(result.getBody().getData()).hasSize(1);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, true, TEAM_ID);
+            org.mockito.Mockito.verify(postService).listByTeam(eq(TEAM_ID_STR), any(), eq(true));
         }
 
         @Test
@@ -150,12 +153,15 @@ class BlogPostControllerTest {
         void 組織ID指定_記事一覧_正常() {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             given(scopeAccessGuard.resolveVisibleOrganization(eq(ORG_ID_STR), any())).willReturn(ORG_ID);
-            given(postService.listByOrganization(eq(ORG_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(false), eq(ORG_ID))).willReturn(true);
+            given(postService.listByOrganization(eq(ORG_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(null, ORG_ID_STR, null, null, null, null, null, null, 0, 20);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, false, ORG_ID);
+            org.mockito.Mockito.verify(postService).listByOrganization(eq(ORG_ID_STR), any(), eq(true));
         }
 
         @Test
@@ -165,12 +171,15 @@ class BlogPostControllerTest {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             // slug 等の識別子は門が内部IDへ解決し、Service には解決済みIDだけが渡る
             given(scopeAccessGuard.resolveVisibleTeam(eq(teamUuid), any())).willReturn(TEAM_ID);
-            given(postService.listByTeam(eq(TEAM_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(true), eq(TEAM_ID))).willReturn(true);
+            given(postService.listByTeam(eq(TEAM_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(teamUuid, null, null, null, null, null, null, null, 0, 20);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, true, TEAM_ID);
+            org.mockito.Mockito.verify(postService).listByTeam(eq(TEAM_ID_STR), any(), eq(true));
         }
     }
 

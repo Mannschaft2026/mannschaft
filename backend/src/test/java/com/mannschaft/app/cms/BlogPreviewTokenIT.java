@@ -390,6 +390,21 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("非公開（UNPUBLISHED。CMP-261202-1047）の記事への発行は409 CMS_029 で保存しない。発行後に UNPUBLISHED へ変わった記事のリンクは404")
+    void 非公開の記事は発行できず閲覧も404() throws Exception {
+        Long unpublished = newPost(PostStatus.UNPUBLISHED);
+        issue(adminId, unpublished).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CMS_029"));
+        assertThat(hash(unpublished)).isNull();
+
+        Outcome missing = outcome(get(VIEW, MISSING_TOKEN));
+        Long id = newPost(PostStatus.DRAFT);
+        String token = issueToken(adminId, id);
+        jdbc.update("UPDATE blog_posts SET status = ? WHERE id = ?", PostStatus.UNPUBLISHED.name(), id);
+        assertThat(outcome(get(VIEW, token))).isEqualTo(missing);
+    }
+
+    @Test
     @DisplayName("論理削除するとプレビュートークンのハッシュと期限が NULL になり、リンクは404になる")
     void 論理削除でトークンが消える() throws Exception {
         Long id = newPost(PostStatus.DRAFT);

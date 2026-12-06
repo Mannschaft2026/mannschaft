@@ -190,8 +190,8 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(value = PostStatus.class, names = {
-                "DRAFT", "PENDING_REVIEW", "PENDING_SELF_REVIEW", "REJECTED", "ARCHIVED"})
-        @DisplayName("AC-3: 非所属者には PUBLISHED 以外の状態の記事が visibility=PUBLIC でも返らず数えない")
+                "DRAFT", "PENDING_REVIEW", "PENDING_SELF_REVIEW", "REJECTED", "ARCHIVED", "UNPUBLISHED"})
+        @DisplayName("AC-3: 非所属者には PUBLISHED 以外の状態の記事が visibility=PUBLIC でも返らず数えない（CMP-261202-1047: UNPUBLISHED を含む）")
         void ac3_非公開状態は返らず数えない(PostStatus status) throws Exception {
             String visible = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED).getSlug();
             teamPost(Visibility.PUBLIC, status);

@@ -29,6 +29,8 @@ public interface CirculationMapper {
     List<DocumentResponse> toDocumentResponseList(List<CirculationDocumentEntity> entities);
 
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
+    @Mapping(target = "skipReason", ignore = true)
+    @Mapping(target = "skippedBy", ignore = true)
     RecipientResponse toRecipientResponse(CirculationRecipientEntity entity);
 
     List<RecipientResponse> toRecipientResponseList(List<CirculationRecipientEntity> entities);

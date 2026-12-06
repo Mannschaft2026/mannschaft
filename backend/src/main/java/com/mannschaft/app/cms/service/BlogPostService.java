@@ -120,16 +120,22 @@ public class BlogPostService {
      * </ol>
      * <p>未ログイン開放は別戦役（Controller 側で 401 のまま）。</p>
      *
-     * @param teamIdStr チームの内部Long ID文字列（門で解決済みのもの。slug も後方互換で受ける）
+     * <p>CMP-261202-1047: 閲覧者がこのチームの ADMIN/DEPUTY_ADMIN（{@code viewerManagesScope}）なら、F00 では
+     * 見えない非公開（{@link #ADMIN_LISTABLE_STATUSES}）のチーム記事も一覧と件数に含める（書込の門と同じ判定。
+     * 判定は取引の外で {@link BlogScopeAccessGuard#isScopeManager} が行う）。</p>
+     *
+     * @param teamIdStr          チームの内部Long ID文字列（門で解決済みのもの。slug も後方互換で受ける）
+     * @param viewerManagesScope 閲覧者がこのチームの ADMIN/DEPUTY_ADMIN か（SYSTEM_ADMIN 単独は false）
      */
-    public Page<BlogPostResponse> listByTeam(String teamIdStr, Pageable pageable) {
+    public Page<BlogPostResponse> listByTeam(String teamIdStr, Pageable pageable, boolean viewerManagesScope) {
         if (teamIdStr == null) {
             return Page.empty(pageable);
         }
         Long teamId = resolveTeamId(teamIdStr);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        return scanVisiblePage(pageable, viewerUserId,
-                request -> postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(teamId, request));
+        return scanVisiblePage(pageable, viewerUserId, new ListingSource(
+                request -> postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(teamId, request),
+                viewerManagesScope ? post -> teamId.equals(post.getTeamId()) : null));
     }
 
     /**
@@ -138,16 +144,24 @@ public class BlogPostService {
      * <p>{@link #listByTeam} と同じ契約。スコープ判定は取引の外で
      * {@link BlogScopeAccessGuard#resolveVisibleOrganization} が行う（不可視は {@link CmsErrorCode#ORG_NOT_FOUND}）。</p>
      *
-     * @param organizationIdStr 組織の内部Long ID文字列（門で解決済みのもの）。null の場合は空ページを返す。
+     * <p>CMP-261202-1047: 閲覧者がこの組織の ADMIN/DEPUTY_ADMIN なら、非公開の組織記事（チームに属さないもの。
+     * チームに属する記事の書込判定はチームのロールで行うため含めない）も一覧と件数に含める。</p>
+     *
+     * @param organizationIdStr  組織の内部Long ID文字列（門で解決済みのもの）。null の場合は空ページを返す。
+     * @param viewerManagesScope 閲覧者がこの組織の ADMIN/DEPUTY_ADMIN か（SYSTEM_ADMIN 単独は false）
      */
-    public Page<BlogPostResponse> listByOrganization(String organizationIdStr, Pageable pageable) {
+    public Page<BlogPostResponse> listByOrganization(String organizationIdStr, Pageable pageable,
+                                                     boolean viewerManagesScope) {
         if (organizationIdStr == null) {
             return Page.empty(pageable);
         }
         Long organizationId = resolveOrganizationId(organizationIdStr);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        return scanVisiblePage(pageable, viewerUserId,
-                request -> postRepository.findByOrganizationIdOrderByPinnedDescCreatedAtDesc(organizationId, request));
+        return scanVisiblePage(pageable, viewerUserId, new ListingSource(
+                request -> postRepository.findByOrganizationIdOrderByPinnedDescCreatedAtDesc(organizationId, request),
+                viewerManagesScope
+                        ? post -> post.getTeamId() == null && organizationId.equals(post.getOrganizationId())
+                        : null));
     }
 
     /**
@@ -163,8 +177,37 @@ public class BlogPostService {
                 request -> postRepository.findByUserIdOrderByCreatedAtDesc(userId, request));
     }
 
+    /** スコープ管理者の一覧に、F00 で見えなくても含める状態（CMP-261202-1047。0531 はこの集合を広げる後続）。 */
+    static final Set<PostStatus> ADMIN_LISTABLE_STATUSES = Set.of(PostStatus.UNPUBLISHED);
+
+    /**
+     * 一覧の取得元と、スコープ管理者の一覧に含める記事の条件（CMP-261202-1047）。
+     *
+     * <p>{@link #scanVisiblePage} の引数の型（{@link Function}）を変えずに条件を渡すための入れ物。引数の型を変えると
+     * 番人 D-3T の凍結ストアのキー（メソッドの署名）が変わるため、署名は据え置き、本型かどうかで条件を取り出す。</p>
+     *
+     * @param query          ページ単位の取得
+     * @param managedByViewer 閲覧者が書込スコープの管理者である記事か（閲覧者が管理者でなければ null）
+     */
+    private record ListingSource(Function<Pageable, Page<BlogPostEntity>> query,
+                                 java.util.function.Predicate<BlogPostEntity> managedByViewer)
+            implements Function<Pageable, Page<BlogPostEntity>> {
+
+        @Override
+        public Page<BlogPostEntity> apply(Pageable pageable) {
+            return query.apply(pageable);
+        }
+
+        /** スコープ管理者として一覧に含める記事か（F00 の可視性とペイウォールを当てない）。 */
+        boolean adminListed(BlogPostEntity post) {
+            return managedByViewer != null && ADMIN_LISTABLE_STATUSES.contains(post.getStatus())
+                    && managedByViewer.test(post);
+        }
+    }
+
     private Page<BlogPostResponse> scanVisiblePage(Pageable pageable, Long viewerUserId,
                                                    Function<Pageable, Page<BlogPostEntity>> source) {
+        ListingSource listing = source instanceof ListingSource l ? l : null;
         int scanSize = Math.max(100, pageable.getPageSize());
         long offset = pageable.getOffset();
         long visibleTotal = 0;
@@ -191,9 +234,13 @@ public class BlogPostService {
             Map<Long, GateCheckResponse> gates = paymentGateService.checkAccessBatch(
                     ContentGateType.POST, content.stream().map(BlogPostEntity::getId).toList(), viewerUserId, targets);
             for (BlogPostEntity entity : content) {
-                if (!accessibleIds.contains(entity.getId())) continue;
-                BlogPostResponse response = applyListPaywall(entity, systemAdmin,
-                        gates == null ? null : gates.get(entity.getId()));
+                // CMP-261202-1047: スコープ管理者には非公開の記事を F00 の可視性とペイウォールに関わらず含める
+                // （書込の門で編集・再公開できる記事を一覧から落とさない）。
+                boolean adminListed = listing != null && listing.adminListed(entity);
+                if (!adminListed && !accessibleIds.contains(entity.getId())) continue;
+                BlogPostResponse response = adminListed
+                        ? stripBody(cmsMapper.toBlogPostResponse(entity)).withAccessState(ContentAccessState.FULL.name())
+                        : applyListPaywall(entity, systemAdmin, gates == null ? null : gates.get(entity.getId()));
                 if (response == null) continue;
                 long index = visibleTotal++;
                 if (index >= offset && result.size() < pageable.getPageSize()) result.add(response);

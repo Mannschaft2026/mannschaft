@@ -3,13 +3,18 @@ package com.mannschaft.app.common.websocket;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
+import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
 import com.mannschaft.app.match.repository.MatchRepository;
 import com.mannschaft.app.match.service.MatchAccessService;
 import com.mannschaft.app.match.visibility.MatchVisibilityResolver;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
+import com.mannschaft.app.tournament.service.TournamentContactSpaceAccessGate;
+import com.mannschaft.app.village.service.PostingIdentityService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -171,7 +176,7 @@ class SubscriptionInterceptorErrorCodeTest {
         @Test
         @DisplayName("未認証 → UNAUTHENTICATED（文言は従来どおり）")
         void 未認証() {
-            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            var interceptor = newChatInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, null), channel),
                     StompErrorCode.UNAUTHENTICATED, "チャネルの購読権限がありません");
         }
@@ -180,7 +185,7 @@ class SubscriptionInterceptorErrorCodeTest {
         @DisplayName("チャネル不在 → FORBIDDEN（存在を漏らさず非メンバーと同じコード）")
         void 不在() {
             when(chatChannelRepository.findById(5L)).thenReturn(Optional.empty());
-            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            var interceptor = newChatInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, 77L), channel),
                     StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
         }
@@ -193,7 +198,7 @@ class SubscriptionInterceptorErrorCodeTest {
             when(entity.getChannelType()).thenReturn(com.mannschaft.app.chat.ChannelType.TEAM_PRIVATE);
             when(chatChannelRepository.findById(5L)).thenReturn(Optional.of(entity));
             when(chatChannelMemberRepository.existsByChannelIdAndUserId(any(), any())).thenReturn(false);
-            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            var interceptor = newChatInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, 77L), channel),
                     StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
         }
@@ -201,9 +206,76 @@ class SubscriptionInterceptorErrorCodeTest {
         @Test
         @DisplayName("channelId が数値範囲外 → INVALID_DESTINATION")
         void 宛先不正() {
-            var interceptor = new ChatChannelSubscriptionInterceptor(chatChannelRepository, chatChannelMemberRepository);
+            var interceptor = newChatInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe("/topic/channels/99999999999999999999999", 77L), channel),
                     StompErrorCode.INVALID_DESTINATION, "不正");
+        }
+
+        @Test
+        @DisplayName("チャネル名前空間のワイルドカード・非正規形 → INVALID_DESTINATION（多重防御・リポジトリを引かない）")
+        void 名前空間内の不正宛先() {
+            var interceptor = newChatInterceptor();
+            for (String destination : new String[] {
+                    "/topic/channels/*", "/topic/channels/**", "/topic/channels/1?", "/topic/channels",
+                    "/topic/channels/", "/topic/channels/5/", "/topic/channels/*/events", "/topic/channels/5/other"}) {
+                assertRejected(() -> interceptor.preSend(subscribe(destination, 77L), channel),
+                        StompErrorCode.INVALID_DESTINATION, "チャネルの購読先が不正です");
+            }
+            verifyNoInteractions(chatChannelRepository, chatChannelMemberRepository);
+        }
+
+        @Test
+        @DisplayName("events 宛先も本体と同じメンバーシップで認可する（未認証・不在・非メンバーは拒否）")
+        void events宛先の拒否() {
+            String events = "/topic/channels/5/events";
+            var interceptor = newChatInterceptor();
+            assertRejected(() -> interceptor.preSend(subscribe(events, null), channel),
+                    StompErrorCode.UNAUTHENTICATED, "チャネルの購読権限がありません");
+
+            when(chatChannelRepository.findById(5L)).thenReturn(Optional.empty());
+            assertRejected(() -> interceptor.preSend(subscribe(events, 77L), channel),
+                    StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
+
+            ChatChannelEntity entity = mock(ChatChannelEntity.class);
+            when(entity.getDeletedAt()).thenReturn(null);
+            when(entity.getId()).thenReturn(5L);
+            when(entity.getChannelType()).thenReturn(com.mannschaft.app.chat.ChannelType.DM);
+            when(chatChannelRepository.findById(5L)).thenReturn(Optional.of(entity));
+            when(chatChannelMemberRepository.existsByChannelIdAndUserId(5L, 77L)).thenReturn(false);
+            assertRejected(() -> interceptor.preSend(subscribe(events, 77L), channel),
+                    StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
+        }
+
+        @Test
+        @DisplayName("events 宛先はメンバーなら許可する")
+        void events宛先の許可() {
+            ChatChannelEntity entity = mock(ChatChannelEntity.class);
+            when(entity.getDeletedAt()).thenReturn(null);
+            when(entity.getId()).thenReturn(5L);
+            when(entity.getChannelType()).thenReturn(com.mannschaft.app.chat.ChannelType.TEAM_PRIVATE);
+            when(chatChannelRepository.findById(5L)).thenReturn(Optional.of(entity));
+            when(chatChannelMemberRepository.existsByChannelIdAndUserId(5L, 77L)).thenReturn(true);
+            Message<byte[]> msg = subscribe("/topic/channels/5/events", 77L);
+            assertThat(newChatInterceptor().preSend(msg, channel)).isSameAs(msg);
+        }
+
+        @Test
+        @DisplayName("名前空間外の宛先は素通し（リポジトリを引かない）")
+        void 名前空間外は素通し() {
+            var interceptor = newChatInterceptor();
+            for (String destination : new String[] {"/topic/corkboard/5", "/topic/channelsX"}) {
+                Message<byte[]> msg = subscribe(destination, 77L);
+                assertThat(interceptor.preSend(msg, channel)).as(destination).isSameAs(msg);
+            }
+            verifyNoInteractions(chatChannelRepository, chatChannelMemberRepository);
+        }
+
+        private ChatChannelSubscriptionInterceptor newChatInterceptor() {
+            // 判定は REST と同じ ChatChannelAccessGuard へ委譲する（他ドメインの正準判定はここでは引かれない）。
+            ChatChannelAccessGuard guard = new ChatChannelAccessGuard(chatChannelRepository, chatChannelMemberRepository,
+                    mock(AccessControlService.class), mock(TournamentContactSpaceAccessGate.class),
+                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class));
+            return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(guard));
         }
     }
 }
