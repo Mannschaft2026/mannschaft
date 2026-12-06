@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.CreatePaymentItemRequest;
 import com.mannschaft.app.payment.dto.PaymentItemResponse;
 import com.mannschaft.app.payment.dto.UpdatePaymentItemRequest;
@@ -40,6 +41,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 追加ゲートは不要（他チーム所属の {@code itemId} は {@code PAYMENT_ITEM_NOT_FOUND}・404）。
  * 変更前の状態に関する詳細はマージ後に戦役台帳へ記録する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{id}/payment-items")
 @Tag(name = "チーム支払い項目", description = "F08.2 チーム支払い項目 CRUD")

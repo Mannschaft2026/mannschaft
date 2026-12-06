@@ -1,8 +1,6 @@
 package com.mannschaft.app.shift;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
 import org.mockito.ArgumentCaptor;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
@@ -26,6 +24,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -41,17 +41,19 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * {@link ShiftScheduleService} の単体テスト。
+ * {@link ShiftScheduleService}（tx 本体）の単体テスト。
  * シフトスケジュールのCRUD・ステータス遷移・複製を検証する。
+ *
+ * <p>認可（per-scope・越境の 404 隠蔽・SYSTEM_ADMIN）は tx の外の {@code ShiftScheduleFacade} へ移した
+ * （CMP-260923-0954 W6a）。その単体検証は {@code ShiftScheduleFacadeTest}、応答契約は
+ * {@code ShiftScheduleSlotFacadeContractIT} が持つ。本クラスは tx 本体が認可に依存しないこと
+ * （Mock に認可クラスが無い）と、tx の中の読み直し・可視性の再判定を固定する。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ShiftScheduleService 単体テスト")
@@ -89,8 +91,9 @@ class ShiftScheduleServiceTest {
     @Mock
     private DomainEventPublisher eventPublisher;
 
+    /** CMP-261115-1821 公開 TX 内の勤務日時給検証（検証ロジックは ShiftPublicationHourlyRateVerifierTest で固定）。 */
     @Mock
-    private AccessControlService accessControlService;
+    private com.mannschaft.app.shift.service.ShiftPublicationHourlyRateVerifier hourlyRateVerifier;
 
     /**
      * CMP-260909-1445 で {@code ShiftScheduleService} に追加された依存（{@code ClockConfig#wallClock}）。
@@ -163,48 +166,18 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.findByTeamIdOrderByStartDateDesc(TEAM_ID))
                     .willReturn(List.of(entity));
             given(shiftMapper.toScheduleResponseList(List.of(entity)))
                     .willReturn(List.of(response));
 
             // When
-            List<ShiftScheduleResponse> result = shiftScheduleService.listSchedules(TEAM_ID, USER_ID);
+            List<ShiftScheduleResponse> result = shiftScheduleService.listSchedules(TEAM_ID, false);
 
             // Then
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getContent().title()).isEqualTo("3月第1週シフト");
             verify(scheduleRepository).findByTeamIdOrderByStartDateDesc(TEAM_ID);
-        }
-
-        @Test
-        @DisplayName("非メンバーは参照不可_COMMON_002")
-        void 非メンバーは参照不可_COMMON_002() {
-            // Given
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.listSchedules(TEAM_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
-            verify(scheduleRepository, never()).findByTeamIdOrderByStartDateDesc(anyLong());
-        }
-
-        @Test
-        @DisplayName("SUPPORTERは参照不可_COMMON_002")
-        void サポーターは参照不可_COMMON_002() {
-            // Given
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isSupporter(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.listSchedules(TEAM_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
-            verify(scheduleRepository, never()).findByTeamIdOrderByStartDateDesc(anyLong());
         }
     }
 
@@ -224,7 +197,6 @@ class ShiftScheduleServiceTest {
             LocalDate to = LocalDate.of(2026, 3, 31);
             ShiftScheduleEntity entity = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.findByTeamIdAndStartDateBetweenOrderByStartDateDesc(TEAM_ID, from, to))
                     .willReturn(List.of(entity));
             given(shiftMapper.toScheduleResponseList(List.of(entity)))
@@ -232,25 +204,10 @@ class ShiftScheduleServiceTest {
 
             // When
             List<ShiftScheduleResponse> result =
-                    shiftScheduleService.listSchedulesByPeriod(TEAM_ID, from, to, USER_ID);
+                    shiftScheduleService.listSchedulesByPeriod(TEAM_ID, from, to, false);
 
             // Then
             assertThat(result).hasSize(1);
-        }
-
-        @Test
-        @DisplayName("非メンバーは期間指定でも参照不可_COMMON_002")
-        void 非メンバーは期間指定でも参照不可_COMMON_002() {
-            // Given
-            LocalDate from = LocalDate.of(2026, 3, 1);
-            LocalDate to = LocalDate.of(2026, 3, 31);
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.listSchedulesByPeriod(TEAM_ID, from, to, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
         }
     }
 
@@ -268,12 +225,11 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.getSchedule(SCHEDULE_ID, USER_ID);
+            ShiftScheduleResponse result = shiftScheduleService.getSchedule(SCHEDULE_ID, false);
 
             // Then
             assertThat(result.getContent().title()).isEqualTo("3月第1週シフト");
@@ -286,25 +242,57 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.getSchedule(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.getSchedule(SCHEDULE_ID, false))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+        }
+    }
+
+    // ========================================
+    // resolveScope / 可視性の再判定（tx の中。認可は Facade の責務）
+    // ========================================
+
+    @Nested
+    @DisplayName("resolveScope・可視性の再判定")
+    class ScopeAndVisibility {
+
+        @Test
+        @DisplayName("resolveScope_チームIDと公開状態を返す")
+        void resolveScope_チームIDと公開状態を返す() {
+            ShiftScheduleEntity entity = createScheduleEntity();
+            ReflectionTestUtils.setField(entity, "id", SCHEDULE_ID);
+            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+
+            var scope = shiftScheduleService.resolveScope(SCHEDULE_ID);
+
+            assertThat(scope.scheduleId()).isEqualTo(SCHEDULE_ID);
+            assertThat(scope.teamId()).isEqualTo(TEAM_ID);
+            assertThat(scope.status()).isEqualTo(ShiftScheduleStatus.PUBLISHED);
+            assertThat(scope.isHidden()).isFalse();
+        }
+
+        @Test
+        @DisplayName("resolveScope_不在_SHIFT_SCHEDULE_NOT_FOUND")
+        void resolveScope_不在_SHIFT_SCHEDULE_NOT_FOUND() {
+            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> shiftScheduleService.resolveScope(SCHEDULE_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
         }
 
         @Test
-        // CMP-260917-1137: 越境（scopeはスケジュール実体のteamIdで解決、所属すらしていない）は
-        // scheduleId 総当りでの存在オラクル対策として、不在時と同一の SHIFT_SCHEDULE_NOT_FOUND(404) に
-        // 変更した（旧: COMMON_002/403）。
-        @DisplayName("別チームのユーザーは単体取得不可_SHIFT_SCHEDULE_NOT_FOUND（BOLA封鎖・存在オラクル解消）")
-        void 別チームのユーザーは単体取得不可_SHIFT_SCHEDULE_NOT_FOUND() {
-            // Given: scope はスケジュール実体の teamId で解決される
-            ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        @DisplayName("getSchedule_未公開は管理者側でなければ404（SHIFT_001）")
+        void getSchedule_未公開は管理者側でなければ404() {
+            ShiftScheduleEntity draft = ShiftScheduleEntity.builder()
+                    .teamId(TEAM_ID).title("下書き").periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 7))
+                    .status(ShiftScheduleStatus.DRAFT).createdBy(USER_ID).build();
+            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(draft));
 
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.getSchedule(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.getSchedule(SCHEDULE_ID, false))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
@@ -312,37 +300,40 @@ class ShiftScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("SUPPORTERは単体取得不可_COMMON_002")
-        void サポーターは単体取得不可_COMMON_002() {
-            // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isSupporter(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.getSchedule(SCHEDULE_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
-            verify(shiftMapper, never()).toScheduleResponse(any());
-        }
-
-        @Test
-        @DisplayName("SYSTEM_ADMINは単体取得可能（短絡許可）")
-        void システム管理者は単体取得可能() {
-            // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
+        @DisplayName("getSchedule_未公開でも管理者側（privileged）は取得できる")
+        void getSchedule_未公開でも管理者側は取得できる() {
+            ShiftScheduleEntity draft = ShiftScheduleEntity.builder()
+                    .teamId(TEAM_ID).title("下書き").periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 7))
+                    .status(ShiftScheduleStatus.DRAFT).createdBy(USER_ID).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
+            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(draft));
+            given(shiftMapper.toScheduleResponse(draft)).willReturn(response);
 
-            // When
-            ShiftScheduleResponse result = shiftScheduleService.getSchedule(SCHEDULE_ID, USER_ID);
+            assertThat(shiftScheduleService.getSchedule(SCHEDULE_ID, true)).isSameAs(response);
+        }
 
-            // Then
-            assertThat(result.getContent().title()).isEqualTo("3月第1週シフト");
+        @Test
+        @DisplayName("listSchedules_未公開は管理者側でなければ一覧から除外、管理者側は全量")
+        void listSchedules_未公開は管理者側でなければ除外() {
+            ShiftScheduleEntity published = createScheduleEntity();
+            ShiftScheduleEntity draft = ShiftScheduleEntity.builder()
+                    .teamId(TEAM_ID).title("下書き").periodType(ShiftPeriodType.WEEKLY)
+                    .startDate(LocalDate.of(2026, 3, 8)).endDate(LocalDate.of(2026, 3, 14))
+                    .status(ShiftScheduleStatus.DRAFT).createdBy(USER_ID).build();
+            given(scheduleRepository.findByTeamIdOrderByStartDateDesc(TEAM_ID))
+                    .willReturn(List.of(draft, published));
+            given(shiftMapper.toScheduleResponseList(any())).willReturn(List.of());
+
+            shiftScheduleService.listSchedules(TEAM_ID, false);
+            shiftScheduleService.listSchedules(TEAM_ID, true);
+
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<ShiftScheduleEntity>> captor =
+                    ArgumentCaptor.forClass((Class<List<ShiftScheduleEntity>>) (Class<?>) List.class);
+            verify(shiftMapper, org.mockito.Mockito.times(2)).toScheduleResponseList(captor.capture());
+            assertThat(captor.getAllValues().get(0)).containsExactly(published);
+            assertThat(captor.getAllValues().get(1)).containsExactly(draft, published);
         }
     }
 
@@ -411,26 +402,6 @@ class ShiftScheduleServiceTest {
             assertThat(result).isNotNull();
             verify(scheduleRepository).save(any(ShiftScheduleEntity.class));
         }
-
-        @Test
-        @DisplayName("スケジュール作成_非権限者_COMMON_002")
-        void スケジュール作成_非権限者_COMMON_002() {
-            // Given
-            CreateShiftScheduleRequest req = new CreateShiftScheduleRequest(
-                    "3月第1週シフト", "WEEKLY",
-                    LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 7),
-                    null, null);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(scheduleRepository, never()).save(any(ShiftScheduleEntity.class));
-        }
     }
 
     // ========================================
@@ -447,15 +418,14 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新タイトル", null, null, null, null, null, null);
+                    "更新タイトル", null, null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.save(any(ShiftScheduleEntity.class))).willReturn(entity);
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID);
+            ShiftScheduleResponse result = shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
 
             // Then
             assertThat(result).isNotNull();
@@ -467,11 +437,11 @@ class ShiftScheduleServiceTest {
         void スケジュール更新_存在しない_BusinessException() {
             // Given
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新タイトル", null, null, null, null, null, null);
+                    "更新タイトル", null, null, null, null, null);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req))
                     .isInstanceOf(BusinessException.class);
         }
 
@@ -482,37 +452,14 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity entity = createScheduleEntity();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
                     null, null, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 1),
-                    null, null, null);
+                    null, null);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.INVALID_DATE_RANGE));
-        }
-
-        @Test
-        @DisplayName("スケジュール更新_非権限者_COMMON_002")
-        void スケジュール更新_非権限者_COMMON_002() {
-            // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
-            UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新タイトル", null, null, null, null, null, null);
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            // CMP-260917-1137: 同一チーム内の権限不足（isMember=true, isAdminOrAbove=false）は
-            // 隠す必要が無いため従来どおり COMMON_002/403。越境（isMember=false）だけを 404 化した。
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(scheduleRepository, never()).save(any(ShiftScheduleEntity.class));
         }
     }
 
@@ -543,16 +490,15 @@ class ShiftScheduleServiceTest {
             // Given: findById で取得した id 採番済みの managed entity
             ShiftScheduleEntity existing = existingScheduleWithId();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新後タイトル", null, null, null, null, null, null);
+                    "更新後タイトル", null, null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
 
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(existing));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.save(any(ShiftScheduleEntity.class))).willAnswer(inv -> inv.getArgument(0));
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID);
+            shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
 
             // Then: save に渡るのは findById で取得した「まさにその」managed entity
             // （toBuilder().build() で作り直した別インスタンスではない）。
@@ -575,16 +521,15 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity existing = existingScheduleWithId();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    null, "MONTHLY", null, null, null, null, null);
+                    null, "MONTHLY", null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
 
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(existing));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.save(any(ShiftScheduleEntity.class))).willAnswer(inv -> inv.getArgument(0));
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            shiftScheduleService.updateSchedule(SCHEDULE_ID, req, USER_ID);
+            shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
 
             // Then: periodType が enum に解決されて managed entity に反映
             ArgumentCaptor<ShiftScheduleEntity> captor = ArgumentCaptor.forClass(ShiftScheduleEntity.class);
@@ -610,7 +555,6 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.saveAndFlush(entity)).willReturn(entity);
 
             // When
@@ -631,7 +575,6 @@ class ShiftScheduleServiceTest {
         void 子の更新失敗時は後続の削除と予算取消イベントを実行しない() {
             ShiftScheduleEntity entity = createScheduleEntity();
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(assignmentRepository.softDeleteByScheduleId(SCHEDULE_ID))
                     .willThrow(new IllegalStateException("子の更新失敗"));
 
@@ -654,25 +597,6 @@ class ShiftScheduleServiceTest {
             assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID))
                     .isInstanceOf(BusinessException.class);
         }
-
-        @Test
-        @DisplayName("スケジュール論理削除_非権限者_COMMON_002")
-        void スケジュール論理削除_非権限者_COMMON_002() {
-            // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            // CMP-260917-1137: 同一チーム内の権限不足は隠す必要が無いため従来どおり 403。
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(scheduleRepository, never()).save(any(ShiftScheduleEntity.class));
-        }
     }
 
     // ========================================
@@ -687,10 +611,10 @@ class ShiftScheduleServiceTest {
         @DisplayName("ステータス遷移_COLLECTING_正常")
         void ステータス遷移_COLLECTING_正常() {
             // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .status(ShiftScheduleStatus.DRAFT).publishedAt(null).publishedBy(null).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -706,10 +630,10 @@ class ShiftScheduleServiceTest {
         @DisplayName("ステータス遷移_ADJUSTING_正常")
         void ステータス遷移_ADJUSTING_正常() {
             // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .status(ShiftScheduleStatus.COLLECTING).publishedAt(null).publishedBy(null).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -724,20 +648,26 @@ class ShiftScheduleServiceTest {
         @DisplayName("ステータス遷移_PUBLISHED_正常_publishedAt設定")
         void ステータス遷移_PUBLISHED_正常_publishedAt設定() {
             // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .status(ShiftScheduleStatus.ADJUSTING).publishedAt(null).publishedBy(null).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            com.mannschaft.app.shift.service.ShiftPublicationBudgetContext context =
+                    com.mannschaft.app.shift.service.ShiftPublicationBudgetContext.noSlots();
+            // CMP-261115-1821: 公開は親を FOR UPDATE してから枠を現在読み取りで読み直す
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(slotRepository.findByScheduleIdForShare(SCHEDULE_ID)).willReturn(List.of());
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID, context);
 
             // Then
+            org.mockito.Mockito.verify(hourlyRateVerifier).verify(entity.getTeamId(), List.of(), context);
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.PUBLISHED);
             assertThat(entity.getPublishedAt()).isNotNull();
             assertThat(entity.getPublishedBy()).isEqualTo(USER_ID);
+            assertThat(entity.getPublicationGeneration()).isEqualTo(1L);
         }
 
         @Test
@@ -746,8 +676,7 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -763,8 +692,7 @@ class ShiftScheduleServiceTest {
         void ステータス遷移_DRAFT_BusinessException() {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, "DRAFT", USER_ID))
@@ -774,23 +702,57 @@ class ShiftScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("ステータス遷移_PUBLISHED_非権限者_COMMON_002")
-        void ステータス遷移_PUBLISHED_非権限者_COMMON_002() {
-            // Given
-            ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            // CMP-260917-1137: 同一チーム内の権限不足は隠す必要が無いため従来どおり 403。
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        @DisplayName("公開取消_PUBLISHED→ADJUSTING_消化取消イベントを取り消した世代で出し公開日時は残す（CMP-260910-1812）")
+        void 公開取消は消化取消イベントを出し公開日時を残す() {
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .publishedBy(USER_ID).publicationGeneration(4L).build();
+            LocalDateTime publishedAt = entity.getPublishedAt();
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
 
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(scheduleRepository, never()).save(any(ShiftScheduleEntity.class));
-            verify(autoAssignService, never()).assertNoUnreviewedRuns(SCHEDULE_ID);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", 99L);
+
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
+            assertThat(entity.getPublishedAt()).as("公開日時は残す").isEqualTo(publishedAt);
+            assertThat(entity.getPublishedBy()).as("公開者は残す").isEqualTo(USER_ID);
+            assertThat(entity.getPublicationGeneration()).as("世代は再公開で進める（取消では進めない）").isEqualTo(4L);
+            ArgumentCaptor<com.mannschaft.app.common.event.DomainEvent> captor =
+                    ArgumentCaptor.forClass(com.mannschaft.app.common.event.DomainEvent.class);
+            verify(eventPublisher).publish(captor.capture());
+            assertThat(captor.getAllValues()).singleElement()
+                    .isInstanceOfSatisfying(com.mannschaft.app.shift.event.ShiftScheduleClosedEvent.class, e -> {
+                        assertThat(e.getScheduleId()).isEqualTo(entity.getId());
+                        assertThat(e.getTeamId()).isEqualTo(TEAM_ID);
+                        assertThat(e.getActorUserId()).isEqualTo(99L);
+                        assertThat(e.getReason())
+                                .isEqualTo(com.mannschaft.app.shift.event.ShiftScheduleCloseReason.UNPUBLISHED);
+                        assertThat(e.getPublicationGeneration()).isEqualTo(4L);
+                    });
+            org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, hourlyRateVerifier);
+        }
+
+        @ParameterizedTest(name = "{0} → {1}: 保存・公開確認・関連依頼・イベントを実行しない")
+        @CsvSource({"DRAFT,ARCHIVED", "PUBLISHED,COLLECTING", "ARCHIVED,ADJUSTING"})
+        void 不許可遷移は外部副作用を呼ばない(ShiftScheduleStatus from, ShiftScheduleStatus to) {
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder().status(from).build();
+            var publishedAt = entity.getPublishedAt();
+            var publishedBy = entity.getPublishedBy();
+            var version = entity.getVersion();
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            // REDでも保存戻り値null由来のNPEにせず、旧実装の不許可遷移成立を観測する。
+            org.mockito.Mockito.lenient().when(scheduleRepository.save(entity)).thenReturn(entity);
+
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, to.name(), USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex ->
+                            assertThat(ex.getErrorCode()).isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
+
+            assertThat(entity.getStatus()).isEqualTo(from);
+            assertThat(entity.getVersion()).isEqualTo(version);
+            assertThat(entity.getPublishedAt()).isEqualTo(publishedAt);
+            assertThat(entity.getPublishedBy()).isEqualTo(publishedBy);
+            verify(scheduleRepository, never()).save(any());
+            org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, eventPublisher, shiftMapper);
         }
     }
 
@@ -810,7 +772,6 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity duplicate = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(source));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scheduleRepository.save(any(ShiftScheduleEntity.class))).willReturn(duplicate);
             given(shiftMapper.toScheduleResponse(duplicate)).willReturn(response);
 
@@ -832,25 +793,6 @@ class ShiftScheduleServiceTest {
             assertThatThrownBy(() -> shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID))
                     .isInstanceOf(BusinessException.class);
         }
-
-        @Test
-        @DisplayName("スケジュール複製_非権限者(複製元scope由来)_COMMON_002")
-        void スケジュール複製_非権限者_COMMON_002() {
-            // Given: 複製元(source)のチームに対して権限が無い（BOLA是正の検証）
-            ShiftScheduleEntity source = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(source));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            // CMP-260917-1137: 同一チーム内の権限不足は隠す必要が無いため従来どおり 403。
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-            verify(scheduleRepository, never()).save(any(ShiftScheduleEntity.class));
-        }
     }
 
     // ========================================
@@ -868,7 +810,6 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity schedule = createScheduleEntity();
             ReflectionTestUtils.setField(schedule, "id", SCHEDULE_ID);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(schedule));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             // ポジション
             ShiftPositionEntity posHall = ShiftPositionEntity.builder().teamId(TEAM_ID).name("ホール").build();
@@ -908,7 +849,7 @@ class ShiftScheduleServiceTest {
 
             // When
             ShiftScheduleSummaryResponse response =
-                    shiftScheduleService.getScheduleSummary(SCHEDULE_ID, USER_ID);
+                    shiftScheduleService.getScheduleSummary(SCHEDULE_ID);
 
             // Then
             assertThat(response.getScheduleId()).isEqualTo(SCHEDULE_ID);
@@ -931,7 +872,7 @@ class ShiftScheduleServiceTest {
         @DisplayName("スケジュール非存在_BusinessException")
         void 非存在_BusinessException() {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
-            assertThatThrownBy(() -> shiftScheduleService.getScheduleSummary(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.getScheduleSummary(SCHEDULE_ID))
                     .isInstanceOf(BusinessException.class);
         }
 
@@ -941,7 +882,6 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity schedule = createScheduleEntity();
             ReflectionTestUtils.setField(schedule, "id", SCHEDULE_ID);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(schedule));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
                     .willReturn(List.of());
             given(requestRepository.findByScheduleIdOrderBySlotDateAsc(SCHEDULE_ID))
@@ -950,7 +890,7 @@ class ShiftScheduleServiceTest {
                     .willReturn(List.of());
 
             ShiftScheduleSummaryResponse response =
-                    shiftScheduleService.getScheduleSummary(SCHEDULE_ID, USER_ID);
+                    shiftScheduleService.getScheduleSummary(SCHEDULE_ID);
 
             assertThat(response.getScheduleId()).isEqualTo(SCHEDULE_ID);
             assertThat(response.getSummaryByDate()).isEmpty();
@@ -959,45 +899,5 @@ class ShiftScheduleServiceTest {
         // ========================================
         // per-scope 認可（Track2 第二陣 / 2026-05-29）
         // ========================================
-
-        @Test
-        @DisplayName("非権限者_COMMON_002")
-        void 非権限者_COMMON_002() {
-            ShiftScheduleEntity schedule = createScheduleEntity();
-            ReflectionTestUtils.setField(schedule, "id", SCHEDULE_ID);
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(schedule));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            // CMP-260917-1137: 当該チームの ADMIN/DEPUTY_ADMIN でない（同一チーム内の権限不足）は
-            // 隠す必要が無いため従来どおり 403。
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-            assertThatThrownBy(() -> shiftScheduleService.getScheduleSummary(SCHEDULE_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_002);
-        }
-
-        @Test
-        @DisplayName("SYSTEM_ADMIN_短絡で通過")
-        void SYSTEM_ADMIN_短絡で通過() {
-            ShiftScheduleEntity schedule = createScheduleEntity();
-            ReflectionTestUtils.setField(schedule, "id", SCHEDULE_ID);
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(schedule));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
-            given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
-                    .willReturn(List.of());
-            given(requestRepository.findByScheduleIdOrderBySlotDateAsc(SCHEDULE_ID))
-                    .willReturn(List.of());
-            given(positionRepository.findByTeamIdOrderByDisplayOrderAsc(TEAM_ID))
-                    .willReturn(List.of());
-
-            ShiftScheduleSummaryResponse response =
-                    shiftScheduleService.getScheduleSummary(SCHEDULE_ID, USER_ID);
-
-            assertThat(response.getScheduleId()).isEqualTo(SCHEDULE_ID);
-            // SYSTEM_ADMIN は team ADMIN チェックを経由しない
-            verify(accessControlService, never()).checkAdminOrAbove(anyLong(), anyLong(), anyString());
-        }
     }
 }

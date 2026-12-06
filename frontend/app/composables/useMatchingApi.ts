@@ -8,6 +8,7 @@ import type {
   PrefectureResponse,
   CityResponse,
 } from '~/types/matching'
+import type { PagedResponse } from '~/types/api'
 
 export function useMatchingApi() {
   const api = useApi()
@@ -29,8 +30,10 @@ export function useMatchingApi() {
   async function getRequest(id: number) {
     return api<{ data: MatchRequestResponse }>(`/api/v1/matching/requests/${id}`)
   }
-  async function getTeamRequests(teamId: string) {
-    return api<{ data: MatchRequestResponse[] }>(`/api/v1/teams/${teamId}/matching/requests`)
+  async function getTeamRequests(teamId: string | number, params: { page?: number; size?: number } = {}) {
+    return api<PagedResponse<MatchRequestResponse>>(
+      `/api/v1/teams/${teamId}/matching/requests?${qs(params)}`,
+    )
   }
   async function createRequest(teamId: string, body: Record<string, unknown>) {
     return api<{ data: MatchRequestResponse }>(`/api/v1/teams/${teamId}/matching/requests`, {
@@ -55,9 +58,9 @@ export function useMatchingApi() {
       { method: 'POST', body },
     )
   }
-  async function getProposals(requestId: number) {
-    return api<{ data: MatchProposalResponse[] }>(
-      `/api/v1/matching/requests/${requestId}/proposals`,
+  async function getProposals(requestId: number, params: { page?: number; size?: number } = {}) {
+    return api<PagedResponse<MatchProposalResponse>>(
+      `/api/v1/matching/requests/${requestId}/proposals?${qs(params)}`,
     )
   }
   async function getTeamProposals(teamId: string) {

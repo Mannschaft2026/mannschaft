@@ -43,6 +43,7 @@ import java.util.UUID;
  * <p>認可は Service 層の {@code AccessControlService} 判定に委譲し、本 Controller では
  * パスパラメータの組織 ID と現在ユーザーを引き渡すのみとする。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "入居時誓約（F09.15）", description = "F09.15 居住者継承支援 - 入居時誓約 API")
 @RequiredArgsConstructor
@@ -75,7 +76,7 @@ public class SuccessionCovenantController {
      */
     // 認可根治済み: SuccessionCovenantService#revokeCovenant が
     // entity.getSignerUserId().equals(currentUserId) で本人所有を検証する
-    // （COVENANT_FORBIDDEN。存在秘匿のため 404 で応答し、不在と区別できないようにしている）。
+    // （COVENANT_NOT_FOUND。不在と HTTP ステータス・エラー本文全体を揃えて存在を秘匿する）。
     @AuthorizedInService
     @PostMapping("/api/v1/succession/covenants/{id}/revoke")
     @Operation(summary = "入居時誓約の撤回（本人のみ）")

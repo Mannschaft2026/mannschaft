@@ -2,7 +2,9 @@ package com.mannschaft.app.shift.repository;
 
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,11 +12,27 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * シフト枠リポジトリ。
  */
 public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long> {
+
+    /**
+     * 枠の所属スケジュール ID だけを読む（エンティティを永続化コンテキストに載せない。CMP-261010-1432 P）。
+     *
+     * <p>枠間移動は「親スケジュールを FOR UPDATE → 両枠を FOR UPDATE」の順でロックする（既存の枠更新と同じ
+     * 親→子の順序でデッドロックを避ける）。親の ID を知るために枠エンティティを先に読むと、後の FOR UPDATE が
+     * 永続化コンテキスト上の古い状態を返してしまうため、スカラーで読む。</p>
+     */
+    @Query("SELECT s.scheduleId FROM ShiftSlotEntity s WHERE s.id = :id")
+    Optional<Long> findScheduleIdById(@Param("id") Long id);
+
+    /** 枠を排他ロック付きで読む（最新のコミット済みの version・割当を読む。CMP-261010-1432 P）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM ShiftSlotEntity s WHERE s.id = :id")
+    Optional<ShiftSlotEntity> findByIdForUpdate(@Param("id") Long id);
 
     /** 親削除のみの連鎖。割当JSON・業務値・更新日時は保持する。 */
     @Modifying(flushAutomatically = true)
@@ -36,9 +54,33 @@ public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long
     int softDeleteById(@Param("slotId") Long slotId);
 
     /**
+     * スケジュールの全シフト枠を共有ロック付き（現在読み取り）で日付・開始時刻順に取得する。
+     *
+     * <p>割当の重なり判定（完全一致の二重割当の拒否）専用。MySQL の REPEATABLE READ では通常の SELECT は
+     * トランザクション最初の読み取りで確定したスナップショットを返すため、親スケジュールのロック待機中に
+     * 別操作がコミットした割当を見逃す。ロッキングリード（FOR SHARE）はスナップショットではなく最新のコミット済み
+     * 状態を読むので、<b>親スケジュールを FOR UPDATE で取得した後</b>に呼ぶこと。親ロックで割当操作は直列化済みのため、
+     * 書込ロックではなく共有ロックで足りる。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT s FROM ShiftSlotEntity s WHERE s.scheduleId = :scheduleId "
+            + "ORDER BY s.slotDate ASC, s.startTime ASC, s.id ASC")
+    List<ShiftSlotEntity> findByScheduleIdForShare(@Param("scheduleId") Long scheduleId);
+
+    /**
      * スケジュールの全シフト枠を日付・開始時刻順で取得する。
      */
     List<ShiftSlotEntity> findByScheduleIdOrderBySlotDateAscStartTimeAsc(Long scheduleId);
+
+    /**
+     * スケジュールの生存枠の日付の最小値・最大値を返す（CMP-261115-1821）。枠が無ければ両方 null の 1 行。
+     *
+     * <p>公開の予算連動判定に使う候補の取得範囲を、公開 TX の外（認可の後）で決めるために使う。
+     * 公開 TX は親ロックの後に枠を読み直し、この範囲から外れていれば再操作を促す。</p>
+     */
+    @Query("SELECT new com.mannschaft.app.shift.service.ShiftSlotDateRange(MIN(s.slotDate), MAX(s.slotDate)) "
+            + "FROM ShiftSlotEntity s WHERE s.scheduleId = :scheduleId")
+    com.mannschaft.app.shift.service.ShiftSlotDateRange findSlotDateRange(@Param("scheduleId") Long scheduleId);
 
     /**
      * スケジュールの特定日のシフト枠を取得する。
@@ -119,4 +161,70 @@ public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long
             @Param("userId") Long userId,
             @Param("fromDate") LocalDate fromDate,
             @Param("untilDate") LocalDate untilDate);
+
+    // ─────────────────────────────────────────────
+    // CMP-261125-2115 既存の重なり割当の一回きり削除（ShiftOverlapAssignmentPurgeService）
+    // ─────────────────────────────────────────────
+
+    /**
+     * 同じシフト表の中で、同じ人が時間の重なる枠に入っているシフト表の ID を返す（読み取りだけ）。
+     *
+     * <p>検出条件は Runbook の事前集計 SQL と同じ: 生きているシフト表・枠のみ、半開区間（端点が接するだけは
+     * 重ならない）、日またぎは {@code ends_next_day}（または {@code end_time <= start_time}）で翌日まで延ばす。
+     * 別のシフト表どうしは突き合わせない（マスター裁定 R1）。本クエリは走査の候補を絞るだけで、
+     * 判定と削除は親ロックの後に Java（{@code ShiftAssignmentOverlapDetector}）で行う。</p>
+     */
+    @Query(value = """
+            WITH au AS (
+              SELECT s.id AS slot_id, s.schedule_id, jt.user_id,
+                     TIMESTAMP(s.slot_date, s.start_time) AS st,
+                     TIMESTAMP(s.slot_date, s.end_time)
+                       + INTERVAL IF(s.ends_next_day OR s.end_time <= s.start_time, 1, 0) DAY AS en
+              FROM shift_slots s
+              JOIN shift_schedules sc ON sc.id = s.schedule_id AND sc.deleted_at IS NULL
+              CROSS JOIN JSON_TABLE(s.assigned_user_ids, '$[*]' COLUMNS (user_id BIGINT UNSIGNED PATH '$')) jt
+              WHERE s.deleted_at IS NULL AND JSON_TYPE(s.assigned_user_ids) = 'ARRAY')
+            SELECT DISTINCT CAST(a.schedule_id AS SIGNED) AS schedule_id
+            FROM au a JOIN au b
+              ON a.schedule_id = b.schedule_id AND a.user_id = b.user_id
+             AND a.slot_id < b.slot_id AND a.st < b.en AND b.st < a.en
+            ORDER BY schedule_id
+            """, nativeQuery = true)
+    List<Long> findScheduleIdsWithOverlappingAssignments();
+
+    /**
+     * シフト表の生きている枠について、枠に入っている（slot, user）ごとの「割当時刻」を返す（陣立て書の割当時刻の規則）。
+     *
+     * <p>割当時刻 = 履歴 {@code shift_assignments} の REVOKED 以外・{@code deleted_at IS NULL} の行の最小時刻。
+     * 行の時刻は {@code created_at}、ただし CONFIRMED 行は {@code updated_at} も考慮して遅い方を使う
+     * （自動割当の確定行の {@code created_at} は提案の時刻で、確定の時刻は {@code updated_at} に残るため）。
+     * 履歴が無ければ枠の {@code created_at} で代用する（CMP-260908-2117 より前の手動割当は履歴が無い）。</p>
+     *
+     * <p>比較は Java 側で文字列の辞書順で行う（同じ書式・同じ列基準なので、時刻の型変換やゾーン解釈に依らない）。
+     * 親スケジュールを {@code FOR UPDATE} で取得した後に呼ぶこと。</p>
+     */
+    @Query(value = """
+            SELECT CAST(s.id AS SIGNED) AS slotId,
+                   CAST(jt.user_id AS SIGNED) AS userId,
+                   DATE_FORMAT(COALESCE(
+                       (SELECT MIN(IF(a.status = 'CONFIRMED', GREATEST(a.created_at, a.updated_at), a.created_at))
+                          FROM shift_assignments a
+                         WHERE a.slot_id = s.id AND a.user_id = jt.user_id
+                           AND a.status <> 'REVOKED' AND a.deleted_at IS NULL),
+                       s.created_at), '%Y-%m-%d %H.%i.%s.%f') AS assignmentSortKey
+            FROM shift_slots s
+            CROSS JOIN JSON_TABLE(s.assigned_user_ids, '$[*]' COLUMNS (user_id BIGINT UNSIGNED PATH '$')) jt
+            WHERE s.schedule_id = :scheduleId AND s.deleted_at IS NULL
+              AND JSON_TYPE(s.assigned_user_ids) = 'ARRAY'
+            """, nativeQuery = true)
+    List<AssignmentTimeRow> findAssignmentTimesByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /** {@link #findAssignmentTimesByScheduleId(Long)} の射影。{@code assignmentSortKey} は割当時刻を辞書順で比較できる固定書式の文字列にした並べ替えキー（SQL へ束縛しない）。 */
+    interface AssignmentTimeRow {
+        Long getSlotId();
+
+        Long getUserId();
+
+        String getAssignmentSortKey();
+    }
 }

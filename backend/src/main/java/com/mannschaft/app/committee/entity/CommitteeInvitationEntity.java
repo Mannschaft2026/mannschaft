@@ -39,9 +39,9 @@ public class CommitteeInvitationEntity extends BaseEntity {
     @Builder.Default
     private CommitteeRole proposedRole = CommitteeRole.MEMBER;
 
-    /** 招集トークン（UUID） */
-    @Column(nullable = false, unique = true, length = 36)
-    private String inviteToken;
+    /** 招集トークンの SHA-256 ハッシュ(hex64)。平文は保存せず、発行応答の1回だけ返す。 */
+    @Column(name = "invite_token_hash", nullable = false, unique = true, length = 64)
+    private String inviteTokenHash;
 
     /** 招集者ユーザーID */
     private Long invitedBy;

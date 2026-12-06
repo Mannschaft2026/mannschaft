@@ -1,6 +1,7 @@
 package com.mannschaft.app.promotion.controller;
 
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.promotion.dto.BillingRecordResponse;
 import com.mannschaft.app.promotion.service.PromotionBillingService;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "プロモーション課金（SYSTEM_ADMIN）", description = "F09.2 課金状況一覧")
 @RequiredArgsConstructor

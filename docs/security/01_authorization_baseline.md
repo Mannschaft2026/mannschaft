@@ -148,6 +148,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 >
 > `/api/v1/public/teams/{slug}/**` 系では、**存在しない slug** を渡すと `ScopeSlugIdConverter`（`config/ScopeSlugIdConverter.java`）が 404 `COMMON_005` を返し、**存在するが非公開なチームの slug** を渡すと 404 `PUBLIC_001` / `PUBLIC_013` を返す。ステータスはいずれも 404 だがボディのエラーコードが異なるため、**slug が実在するかどうかの 1 ビット**は判別できる。この差は activity 固有ではなく同コンバータを通す全経路に共通する。
 >
+> 解決先の決め方（CMP-261126-1100・2026-12-02 マスター決定。CMP-261125-2124 の `organizationId` 限定の根治を置き換える）: `ScopeSlugIdConverter` が **slug を解決してよいのは、マッチしたパターン（`HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`）上で直前セグメントがリテラルの `teams` / `organizations` である `@PathVariable` だけ**（`teams` → チーム、`organizations` → 組織）。**それ以外はすべて数値 ID のみ**で、非数値は 400 `COMMON_001`（`TeamService` / `OrganizationService` を呼ばない）: クエリ（`scopeId`・`organizationId`・`organization_id`・`teamId` 等）、ヘッダ（`X-Organization-Id`）、注釈なしの単純型、`@ModelAttribute` / record のフィールド、scope でないパス変数（`id`・`userId` 等）、**種類が変数のパス**（`/scopes/{scopeType}/{scopeId}`・`/{scope}/{scopeId}`・`/{scopeType}/{scopeId}`。URI の実値が `teams` でもパターンが変数なら数値のみ）。解決先は URI の値一致や引数名では推測しない（同値 slug が複数あっても取り違えない）。パスの不在 slug は従来どおり 404。判定は `ScopeSlugIdConverter#isSlugResolvable` に集約し、`GlobalExceptionHandler` の 404 / 400 の振り分けも同じ判定を使う。画面のアドレス欄の slug は不変で、FE は API のクエリ・ヘッダ・種類が変数のパスへ数値 ID だけを送る（`frontend/tests/unit/guards/api-scope-id-numeric-guard.spec.ts` が固定）。BE の番人は `ScopeSlugAllowlistControllerScanGuardTest`（全コントローラの `Long` 引数を走査）。**範囲外（別行）**: `String` で受ける `scopeId`（`BlogPostController`・`SharedFolderController`・bulletin・timeline・dashboard・search）はこのコンバータを通らず、各自で解決する。
+>
 > **この差は「不整合」ではなく設計上の確定事項である。将来これを見つけて「統一すべき」と善意で潰しにかからないこと。** 理由は次の 4 点:
 >
 > 1. **同じ 1 ビットを専用 EP が公然と配っている**。`GET /api/v1/public/teams/slug-resolve?slug=xxx` は permitAll（`PublicSlugResolveController` に `@IntentionallyPublic` 付与）であり、**未ログインかつ非公開チームでも** `CURRENT` / `MOVED` / `NOT_FOUND` を返す。実装 `TeamService#resolveSlug` は `existsBySlugAndDeletedAtIsNull` だけを見ており**可視性を判定していない**（組織側も同型）。
@@ -156,6 +158,22 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 > 4. **実データは引き続き守られている**。非公開チーム / 組織の実データ取得は `PublicTeamQueryService` 等が `PUBLIC_001` で 404 に倒して防ぐ。漏れるのは「その slug が実在する」という 1 ビットのみで、名前・メンバー・投稿といった中身は一切返らない。
 >
 > 上表（存在秘匿の 3 契約）に**追記していないのは意図的**である。本項には対応する番人（自動テスト）が無く、番人を伴わない契約を表へ足すと「機械的に守られている」と誤読されるため、注記として残す。将来この差に番人を付けるなら、そのとき初めて契約表へ昇格させること。
+>
+> **【確認・2026-10-10・CMP-261010-1615】認証経路の 403/404 差も同じ判断の範囲である**
+>
+> ログイン済みの第三者が、実在するが閲覧できないチームの slug と存在しない slug を渡したとき、次の 2 経路で応答が分かれることを確認した。
+>
+> - `GET /api/v1/teams/{slug}`: 実在＝403 `VISIBILITY_001`（本文は「このコンテンツを閲覧する権限がありません」のみ）、不在＝404 `TEAM_001`。
+> - `GET /api/v1/timeline/feed?scopeType=TEAM&scopeId={slug}`: 実在＝403 `COMMON_002`（所属確認が投稿検索より先）、不在＝404 `TIMELINE_001`。
+>
+> いずれも拒否時の本文にチームの名前・メンバー・投稿は含まれず、判別できるのは上記の「slug が実在する」1 ビットのみである。同じ情報は `slug-resolve` が未ログインでも返す（実測: e2e の slug で `CURRENT`、不在で `NOT_FOUND`）。よって是正対象としない。再現記録は `docs/evidence/CMP-261010-1615.md`。
+>
+> **適用範囲は上記 2 経路に限る**。「認証付きの slug 経路すべてで差を許容する」という包括的な判断ではない。とくに次の契約は変更・免責しない。
+>
+> - F01.2.1 の招待先の可視性（`docs/features/F01.2.1_org_team_groups.md` §6.5「招待先の可視性」）と加盟受付設定（同 §10.2、実装 `TeamAffiliationFacade`）での「不在と同一ステータス・同一コード」。
+> - 本書 §3.3.2（個別 ID 指定系の秘匿ゲート `ScopeConcealingAccessGate`）の、越境応答を不在 ID への応答と完全一致（status・`error.code`・`error.message`）させる契約。チームスコープ配下の**子リソース**（資格・投稿など）の実在や所属を、拒否時の status・code・message の差から判別させてはならない。資格 API（`SkillController` の個別 ID 4 操作と登録）は CMP-261010-2226 で適用済み（`MemberSkillFacade`。越境・不在は 404 `SKILL_002`、同チーム権限不足は 403 `COMMON_002`、`SKILL_003` は非推奨・未使用）。
+>
+> 本項にも対応する番人（自動テスト）は無いため、既存方針どおり契約表へは昇格させない。
 
 失敗はすべて `PUBLIC_013` → **404** に正規化する（403 は「存在するが権限がない」を漏らす存在オラクルになるため使わない）。未認証の ID 総当りは `PublicApiRateLimitFilter` の PUBLIC_API バケット（60 req/min/IP・200 req/min/user）で抑止する。書込（POST/PUT/PATCH/DELETE）は permitAll せず `.authenticated()` に落とす。IDOR 面を最小化するため `*`（1 階層厳格）で限定し `/**`（再帰）は使わない。
 
@@ -190,10 +208,74 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 | `requireOwnerOrAdminOrConceal(userId, scopeId, scopeType, ownerId, notFoundCode)` | 上記＋所有者本人（本人判定はクエリを撃たないので管理者判定より先） | 403 `COMMON_002` | `notFoundCode` |
 | `requireMemberOrConceal(userId, scopeId, scopeType, notFoundCode, excludeSupporter)` | SYSTEM_ADMIN / 在籍メンバー（`excludeSupporter` なら SUPPORTER 除く） | 403 `COMMON_002`（user_roles のみの ADMIN も所属者として 403。404 に化けない） | `notFoundCode` |
 | `requireOrConceal(userId, scopeId, scopeType, permitted, notFoundCode, forbiddenCode)` | SYSTEM_ADMIN / ADMIN・DEPUTY_ADMIN / 呼び出し側の条件 | `forbiddenCode` | `notFoundCode` |
+| **committee 軸**: `CommitteeAccessGuard#requireVisible` / `#requireWritable` / `#requireInvitationCanceller`（下記「委員会（F04.10）への適用」） | 親組織 ADMIN・DEPUTY_ADMIN（**SYSTEM_ADMIN は含めない**。戦役Z）/ 読取は親組織の在籍メンバー（HIDDEN・草案は委員会の現役メンバー・草案の作成者のみ）/ 書込は親組織に在籍する委員会の現役メンバー | 403 `COMMON_002`（可視の利用者の役職不足） | `COMMITTEE_NOT_FOUND` / `COMMITTEE_INVITATION_NOT_FOUND` |
 
 - `scopeId` は**リソース実体から解決した値**を渡す（パス・クエリの scope 値を鵜呑みにしない）。
 - 公開されているリソース（PUBLIC のチーム・公開中の募集など）と、§3.3.1 の `?teamId=` 一覧型には使わない（非メンバーに常に同一の 403 のまま）。
 - 採用には、試練の前に「EP 別許可主体表」（EP / 許可主体 / 同一スコープの権限不足 / 越境 / 不在 / ID 省略・null の期待値）を作り、契約 IT で実在 ID と不在 ID の応答を並べて比較する（一致だけでは両方壊れたとき偽 green になるので絶対値も固定する）。初出の適用先はシフト希望・ポジション（`ShiftRequestPositionScopeContractIT`）。
+- **親チーム上限（CMP-261124-0159・F00 §20.4・AC-0159-94）**: 所属チームが非公開チーム（`MEMBERS_AND_ABOVE`）で、スコープのロールが MEMBER 未満（在籍サポーター・GUEST・外された元所有者など）なら、所有者一致・`permitted`・在籍メンバーの**成功経路でも** `notFoundCode`（越境と同一）に倒す（`ScopeContentAccessGate#isBeyondTeamContentCap`）。拒否経路でもそうした在籍者は 403 ではなく越境と同じ `notFoundCode`。SYSTEM_ADMIN・ADMIN／DEPUTY_ADMIN の短絡（所有者経路で上限を越える所有者も、管理者資格があれば従来どおり許可）と、公開側のチームでの結果は変えない。
+
+**会費・支払い項目（F08.9）への適用（CMP-261202-0850）**: 会費の加入・単発決済・まとめ払いと項目取得（`GET /payment-items/{itemId}`）は、項目のスコープ（TEAM/ORGANIZATION）に所属する**受益者**に限る（fail-closed）。受益者が非所属（他テナント・会員のみ ON の純 SUPPORTER・退会済みを含む）の場合、`PAYMENT_ITEM_NOT_FOUND`（PAYMENT_001・404）で**不在 ID への応答と完全一致**させる（従来の GET は非所属に 403 を返しており、不在 404 との差が項目の存在オラクルだった）。
+
+- **契約の操作（CMP-261203-1520）**: 解約（DELETE）・今月スキップは所属を要件にしない（払い手本人または後見保護者。子の退会後も保護者が解約できる）。**再開（resume）は受益者適格が必要**で、判定順は 404（契約不在）→ 403（所有者でない）→ 404 `PAYMENT_ITEM_NOT_FOUND`（受益者が非適格。不在 ID と status・code・message が完全一致）→ 409 → 409（期末解約の予約中）。受益者が適格を失った契約は期末解約（`cancel_reason=ELIGIBILITY_LOST`）になり、期末前の再加入は 409 `MEMBERSHIP_BILLING_026`。
+- 判定順は「**払い手の権原（`authorizePayment`・403 `MEMBERSHIP_BILLING_001`・項目を参照しない）** → 項目の存在（404）→ 受益者のスコープ所属（404）」。権原を存在確認より先に置くのは、後ろに置くと権原のない者が 404/403 の差（不在=404／実在=403）で項目の存在を探れるため。bulk-checkout は不在・非所属を同一の `ITEM_NOT_FOUND`、権原欠落を全明細 `NOT_AUTHORIZED` とする。所属を権原より先に置くと、任意のユーザー ID を受益者に入れて 403/404 の差から所属者を探れる。権原側へ所属を混ぜない（解約・スキップが同じ権原判定を使うため、子の退会後も保護者が解約できる必要がある）。
+- GET は `requireOrConceal` の `permitted` に「本人が受益者適格、または承認済み保護者の子のいずれかが受益者適格」を渡し、`notFoundCode` と `forbiddenCode` の**両方**に `PAYMENT_ITEM_NOT_FOUND` を渡す（所属者の権限不足も 403 にしない）。
+- 判定は**トランザクションの外**（`PaymentItemAccessFacade`・tx なし）で行ってから、課金・起票を行う `@Transactional` サービスへ委譲する。契約は `PaymentItemPurchaseScopeContractIT` と `PaymentItemGetByIdScopeContractIT` が、実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §2.1。
+
+**操作対象ユーザーの所属検証（CMP-261123-1821）**: 管理者が「ユーザー ID を指定してリソースに紐づける」API は、操作者の権限（上表）とは別に、**紐づけ先ユーザーが当該スコープの現役メンバーであること**（`isRegularMemberOrAbove`、かつ ACTIVE・論理削除なし）を検証する。操作者が自チームの ADMIN であることは、他チームのユーザーを自チームの資源へ割り当ててよい根拠にならない。実例: シフト枠の割当に新たに入る人の検査（`ShiftSlotFacade`。違反は 400 `SHIFT_049`）。塞いだ経路は、`PATCH /shifts/slots/{id}/assignments` の `addUserIds`、`PATCH /shifts/slots/{id}` の `assignedUserIds` 置換（親・枠のロック取得後の現在の割当との差分のみを、同一トランザクション内で検査）、`POST /shifts/slots/{id}/assignments/move` の移動先。範囲外（意図的）: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓（受諾者再検査と同じ割り切り）。存在しないユーザーと他スコープのユーザーは同一応答にし、ユーザー ID の存在オラクルにしない。画面側も、URL のスコープ識別子とリソースの所属スコープが食い違うときは 404 相当で描画せず、他スコープのメンバー一覧を取得しない。**新しい「ユーザー ID を受けて紐づける」経路を足すときは、この検査を通すこと。**
+
+**チャット（F04.2）への適用（CMP-261105-1507）**: チャットのスコープはチーム・組織ではなく**チャンネル**（`chat_channel_members`）であり、DM のようにスコープを持たないチャンネルもあるため、`ScopeConcealingAccessGate` をそのまま使わず、同じ判定順の流儀を `ChatChannelAccessGuard`（`concealOrForbid` / `isAwareOfChannel`）に実装している。
+
+- 「存在を知り得る」利用者 = チャンネルメンバー / SYSTEM_ADMIN / スコープチャンネルのスコープ ADMIN・DEPUTY_ADMIN / 公開スコープチャンネル（`TEAM_PUBLIC`・`ORG_PUBLIC` かつ非 private）のスコープ所属者（F04.2 §5「パブリックチャンネルは非メンバーでも存在を確認可能、プライベートは完全非公開」）。この利用者の権限不足だけを 403（`CHAT_005`〜`CHAT_007`・`CHAT_023`・`COMMON_002`）とする。
+- それ以外（他人の DM・グループ DM、非公開チャンネルの非メンバー、他スコープの利用者、村ロビー・イベント・大会チャットの非該当者）への拒否は、チャンネル ID 指定系は `CHAT_001`（404）、メッセージ ID 指定系は子リソースの不在コード `CHAT_002`（404）と完全一致させる。
+- 種別の判定（「DM ではない」等）や転送先の解決は、当事者確認・転送元の秘匿より**後**に置く（先に置くと種別・実在が漏れる）。
+- 判定は**トランザクションの外**で行う。チャンネル ID・メッセージ ID 指定の EP は「Controller（REST・WebSocket）→ `ChatChannelFacade` / `ChatMessageFacade`（tx なし・`ChatChannelAccessGuard` で認可と存在秘匿）→ tx 本体（`ChatChannelService` / `ChatMemberService` / `ChatMessageService`・認可なし）」の形とし、認可が読む他ドメイン（membership / role / tournament / event / village）の行をチャットの書き込みトランザクションに巻き込まない（CLAUDE.md DB 設計の原則 #5・番人 D-3T）。型は `AuthzTxFacadeRegistryArchTest` の登録表（W8）が固定する。自己参加のスコープ在籍だけは、離脱処理との競合を直列化するため tx 本体が行ロックつきで再確認する（事前判定を通った利用者なので、再確認の拒否 `COMMON_002` は実在を漏らさない）。
+- 契約は `ChatExistenceConcealmentContractIT` が全 EP について実在 ID と不在 ID の応答を並べて固定する。
+
+**大会連絡スペース（掲示板・ファイル置き場）への適用（CMP-261116-0726）**: 大会・ディビジョン単位の連絡スペース（`tournament_contact_space`）も、チャットと同じ判定順の流儀で存在を秘匿する。スコープは大会／ディビジョンでチーム・組織の所属とは別系統のため、判定は tx を持たない `TournamentContactSpaceAccessGate`（tournament ドメイン）に集約し、掲示板は `BulletinTournamentScopeAccessGuard`、ファイル共有は `TournamentFolderScopeAccessGuard` が入口（Controller／tx なし Facade）から呼ぶ。
+
+- 「存在を知り得る」利用者 = そのスペースを**閲覧できる**者（公開スペースの閲覧者・参加チーム（REGISTERED/ACTIVE）の有効メンバー・主催組織 ADMIN・SYSTEM_ADMIN）。この利用者の権限不足だけを 403 とする（投稿・管理権なし = `TOUR_031`、公開設定 API は `TOUR_032`）。公開設定 API では、そのスコープのいずれかのスペース（掲示板／チャット）を閲覧できる者を「知り得る」とみなす。
+- それ以外の拒否（閲覧権なし・スペース不在・大会／ディビジョン不在・大会とディビジョンの帰属不一致）は不在と完全一致の 404 とする。スコープ系 EP は `TOUR_029`、子リソース ID 指定系は子の不在コード（掲示板 `BULLETIN_002`/`003`/`007`/`025`、ファイル共有 `FILE_SHARING_001`/`002`）。旧 403 `TOUR_030`（閲覧権なし）は欠番とし送出しない。
+- 閲覧権の基準はスペース種別ごと（掲示板・フォルダは掲示板スペース、チャットはチャットスペースの `is_public`）。投稿権を持つ者は閲覧判定を経ずに通す。投稿後に資格を失った本人も、閲覧権がなければ自分の投稿を含め不在扱いとする。
+- 判定は**トランザクションの外**で行い、判定部品は例外の catch で分岐せず、Repository と `AccessControlService` の真偽値で決める（tx 内で例外を握ると rollback-only で 500 になるため）。tx 内の `checkPost` は多層防御として残す。
+- 子リソース ID を直接指定するファイル共有 EP（コメント・タグ・リンク・権限の ID 指定の更新／削除）は未是正で、派生戦役の対象。
+
+**委員会（F04.10）への適用（CMP-261125-2349・実装済み）**: 委員会のスコープは**委員会**（`committee_members` の現役行）であり、親組織の所属とは別軸のため、`ScopeConcealingAccessGate` の判定順（生存確認 → `isAdminOrAbove` → 個別条件 → 所属判定）に準拠して委員会側の判定（`CommitteeAccessGuard` の `requireVisible`（読取）・`requireWritable`（書込の入口）・`requireInvitationCanceller`（招集状 ID 指定）を拡張）を置く。別の Guard は新設しない。**判定順の 2 段目「SYSTEM_ADMIN は通す」は委員会では置かない**（戦役Z・[03_role_authority_model.md §3.6](03_role_authority_model.md)。マスター追加決定 2026-12-02）。組織に所属しない SYSTEM_ADMIN は他テナントと同じ扱い＝不在と等価の 404。共通の `ScopeConcealingAccessGate` 本体の SYSTEM_ADMIN 段は本件では変えていない（別戦役）。
+
+- 「存在を知り得る」利用者（**可視**）= 親組織の ADMIN・DEPUTY_ADMIN（`isAdminOrAbove`。user_roles のみの者を含む）/ 親組織の在籍メンバー（`isMember`）で、かつ次のいずれかを満たす者: 「委員会の現役メンバー」／「その委員会が草案（`DRAFT` / `CANCELLED_DRAFT`）で、自分が作成者」／「`visibility_to_org` が HIDDEN でも草案でもない」。HIDDEN・草案は、現役委員・親組織 ADMIN・草案の作成者本人以外には存在を見せない（F04.10 §7-6a と一致）。委員会メンバーでも親組織に在籍していない者（残存所属）は不可視（PR #4424 の「詳細で親組織所属必須」を可視判定に含める）。
+- **読取**: 可視だが許可されない者は 403 `COMMON_002`、不可視は不在と完全一致の 404。`GET /committees/{id}` は可視なら 200（現役委員・ADMIN・草案の作成者は全項目、それ以外の組織メンバーは縮小表示。CMP-261126-1101・F04.10 §7-6a）。
+- **書込**（GET 以外）: 委員会の現役メンバー（親組織に在籍）で役職不足、または親組織 ADMIN で許可されない者だけを 403 `COMMON_002` とする。**委員会の非メンバー（組織の一般メンバー）は、委員会が組織に可視でも 404**（F04.10 §7-1「それ以外: 404」）。
+- 404 のコードは、委員会 ID 指定系が `COMMITTEE_NOT_FOUND`、招集状 ID 指定（取り下げ）が `COMMITTEE_INVITATION_NOT_FOUND`。子 ID（伝達ログ・活動記録・対象ユーザー）を持つ EP でも、委員会が不可視なら子の実在によらず `COMMITTEE_NOT_FOUND`。
+- 招集トークン（accept/decline-by-token）は、宛先でない利用者の有効トークンを無効トークンと完全一致（400 `COMMITTEE_INVITATION_TOKEN_INVALID`）にする。
+- 判定は行ロック（`findByIdForUpdate`・`UserRowLockService`）・通知・お知らせ生成・伝達ログ保存より**前**に置く。不可視の要求ではロックも副作用も起こさない（ロック後の再判定は多層防御として残す）。組織の在籍・ロール（他ドメイン）を読む判定のため、D-3T（`@Transactional` 入口から他ドメイン Repository へ到達しない）に従い、**Controller が tx の外で** `CommitteeAccessGuard#requireVisible` / `#requireWritable` / `#requireInvitationCanceller` を通してから業務サービスを呼ぶ（業務サービス内には委員会のメンバーシップ・ロールだけを見る `requireCommitteeMember` / `requireCommitteeRole` を残す）。例外は `GET /committees/{id}` の読み取り（`CommitteeService#getCommittee`。凍結済みの既存の到達経路）のみ。
+- 判定後からロック取得までの間に、委員会から外された・組織を離れた・委員会が HIDDEN に変わった利用者は、ロック後の再判定（`requireCommitteeMember` / `requireCommitteeRole`）で 403 `COMMON_002` を受ける窓がある。この利用者は直前まで正当に当該委員会へ到達できた本人で、委員会の実在を既に知っているため、403 は実在のオラクルにならない（チャット節の自己参加の再確認と同じ整理）。招集状の取り下げも、招集者本人・CHAIR の判定を業務サービス内で委員会ドメインだけで再判定する（多層防御。組織の在籍は読まない）。
+
+| EP | 許可主体 | 403 `COMMON_002`（可視の非許可者） | 404（不可視・非委員の書込） | 不在 |
+|---|---|---|---|---|
+| `GET /committees/{id}` | 委員会メンバー全役職 / 組織 ADMIN / 非 HIDDEN の組織メンバー | （なし） | HIDDEN の組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_NOT_FOUND` |
+| `PATCH /committees/{id}` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN | 組織非委員（可視性によらず）・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上 |
+| `POST /committees/{id}/status` | CHAIR・組織 ADMIN | VICE_CHAIR・SECRETARY・MEMBER | 同上 | 同上 |
+| `GET /committees/{id}/members` | 委員会メンバー全役職 | 組織 ADMIN・非 HIDDEN の組織非委員 | HIDDEN の組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上 |
+| `PATCH /committees/{id}/members/{userId}` | CHAIR | VICE_CHAIR・SECRETARY・MEMBER・組織 ADMIN | 組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上（対象ユーザー不在は CHAIR にだけ 403 `COMMITTEE_NOT_MEMBER`） |
+| `DELETE /committees/{id}/members/{userId}` | CHAIR | 同上 | 同上 | 同上 |
+| `POST /committees/{id}/members/me/leave` | 委員会メンバー全役職（唯一の CHAIR は 400 `COMMITTEE_LAST_CHAIR_CANNOT_LEAVE`） | 組織 ADMIN | 同上 | 同上 |
+| `POST /committees/{id}/distributions` | CHAIR・VICE_CHAIR・SECRETARY | MEMBER・組織 ADMIN | 同上 | 同上 |
+| `GET /committees/{id}/distributions` | 委員会メンバー全役職 | 組織 ADMIN・非 HIDDEN の組織非委員 | HIDDEN の組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上 |
+| `GET /committees/{id}/distributions/{distributionId}` | 委員会メンバー全役職 | 同上 | 同上（伝達ログの実在によらず） | 404 `COMMITTEE_NOT_FOUND`（伝達ログ不在・別委員会の伝達ログも同じ） |
+| `POST /committees/{id}/invitations` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN | 組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_NOT_FOUND` |
+| `GET /committees/{id}/invitations` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN・非 HIDDEN の組織非委員 | HIDDEN の組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 同上 |
+| `PATCH /committees/{id}/activity-records/{recordId}/confirm` | CHAIR・VICE_CHAIR | SECRETARY・MEMBER・組織 ADMIN | 組織非委員・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属（活動記録の実在によらず） | 404 `COMMITTEE_NOT_FOUND`（記録不在・他委員会の記録も同じ） |
+| `DELETE /committee-invitations/{invitationId}` | 招集者本人（親組織に在籍する現役委員に限る）・招集状の委員会の CHAIR | 当該委員会のその他メンバー・組織 ADMIN | 組織非委員（被招集者を含む）・他テナント・SYSTEM_ADMIN（組織非所属）・残存所属 | 404 `COMMITTEE_INVITATION_NOT_FOUND` |
+| `POST /committee-invitations/accept-by-token` | 被招集者本人 | （なし） | （該当なし：宛先でない者は無効トークンと同じ 400 `COMMITTEE_INVITATION_TOKEN_INVALID`） | 400 `COMMITTEE_INVITATION_TOKEN_INVALID` |
+| `POST /committee-invitations/decline-by-token` | 被招集者本人 | （なし） | 同上 | 同上 |
+
+- 匿名は全 EP で 401（Security filter）。ID の型不正は 400。表の「同上」の 404 列は、直前の 404 列と同じ主体（SYSTEM_ADMIN（組織非所属）を含む）。
+- 招集状の取り下げ: 招集者本人は（現在の所属によらず）通す。それ以外は、書込の入口（親組織 ADMIN、または親組織に在籍する委員会の現役メンバー）に立てない者を招集状不在と同じ 404、立てた者の役職不足を 403 とする。
+- トークン系（accept/decline-by-token）は、無効トークン判定と宛先本人判定を行ロック（利用者行・委員会・招集状）の前に置き、他人の有効トークンでロックを取らない。
+- 範囲外（別行）: NAME_ONLY の委員会で非委員に `CommitteeResponse` の全項目を返している件、`scope_type=COMMITTEE` を受ける他ドメインの ID 指定 API。
+- 契約は `CommitteeExistenceOracleContractIT`（全 EP × 主体、不可視と不在の応答のバイト等価）と `CommitteeExistenceOracleLockOrderTest`（Controller 経由で、不可視の要求でロック・副作用なし）が固定する。
+
+**ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する（閲覧可は記事の属するチーム・組織と記事自体の両方を F00 で閲覧できること。論理削除されたスコープの記事は閲覧不可）。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
 
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
@@ -240,7 +322,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 ## 5. WebSocket（/ws）
 
-`/ws` のハンドシェイクは `WebSocketConfig` で `setAllowedOriginPatterns("*")` の上、`WebSocketAuthChannelInterceptor` が STOMP CONNECT 時に JWT を検証する。
+`/ws` のハンドシェイクは `WebSocketConfig` で `setAllowedOriginPatterns(<mannschaft.allowed-origins の列挙>)`（ワイルドカード不使用）の上、`WebSocketAuthChannelInterceptor` が STOMP CONNECT 時に認証ソースを確定する（詳細・正本: [`websocket_external_broker_valkey.md`](../architecture/websocket_external_broker_valkey.md) §2.3.1／§2.3.2）。
 
 - ハンドシェイク自体（HTTP アップグレード）は SecurityFilterChain を通る。`.authenticated()` 反転後にハンドシェイクが 401 で弾かれないことを **実装時に必ず確認** し、必要なら `/ws` を許可リストへ追加する（認証は STOMP CONNECT の interceptor が担うため、ハンドシェイクの permitAll は設計上許容）。
 
@@ -249,16 +331,30 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 WebSocket は以下の二層で認証を行う:
 
 1. **ハンドシェイク層（HTTP Upgrade）**: `permitAll()`
-   - SockJS ハンドシェイクは HTTP リクエストのため、Spring Security のフィルターチェーンを通る
-   - WebSocket では Cookie が利用しにくいため、ハンドシェイク自体は許可する
+   - SockJS／生 WebSocket のハンドシェイクは HTTP リクエストのため、Spring Security のフィルターチェーンを通る
+   - ハンドシェイク自体は許可するが、`JwtAuthenticationFilter` が HttpOnly Cookie（`access_token`・`SameSite=Strict`）を検証し、成功すればその Authentication がセッション Principal になる
+   - Origin は `mannschaft.allowed-origins` の列挙のみ許可（同一サイトの別ポートも拒否）。CSWSH 対策のためこの制限と Cookie の SameSite は緩めない
 
-2. **STOMP CONNECT 層（メッセージング）**: JWT 必須
-   - `WebSocketAuthChannelInterceptor` が CONNECT フレームの `Authorization` ヘッダーで JWT を検証する
-   - 検証失敗時: `StompHeaderAccessor.setNativeHeader("ERROR", "認証エラー")` でエラーフレームを返し接続を拒否する
-   - 検証成功後のみ SUBSCRIBE / SEND を許可する
+2. **STOMP CONNECT 層（メッセージング）**: 認証ソースの確定（CMP-261104-0337 改訂）
+   - CONNECT の `Authorization: Bearer <値>` が有効ならそれを採用（Cookie と別ユーザーでも Bearer 優先）
+   - 値のある Bearer が無効なら Cookie へ切り替えず、`x-error-code: UNAUTHENTICATED` の ERROR フレームで接続を拒否する
+   - Bearer が無い／空の `Bearer ` のときは、ハンドシェイクで確立した認証済み Authentication（匿名は除外）を採用する
+   - いずれの場合も Principal 名と session 属性 `userId` を同一ソースから同時に設定する。資格情報が何も無ければ匿名接続（購読ごとに各 Interceptor が認可する）
+   - SUBSCRIBE 拒否は `x-error-code`（`UNAUTHENTICATED`／`FORBIDDEN`／`INVALID_DESTINATION`）で理由を返す
 
-**注意**: `setAllowedOriginPatterns` は本番環境では `MANNSCHAFT_ALLOWED_ORIGINS` と同一ドメインに限定すること。
-開発環境の `"*"` を本番に持ち込まないこと。
+#### WebSocket の宛先ポリシー（SEND・SUBSCRIBE の宛先の形）
+
+認証の直後・各購読認可の前に `StompDestinationPolicyInterceptor` が既定拒否で縛る（CMP-261205-1531。正本: [`websocket_external_broker_valkey.md`](../architecture/websocket_external_broker_valkey.md) §2.7）。
+
+- クライアントが送るサーバ専用コマンド（`MESSAGE`・`CONNECTED`・`RECEIPT`・`ERROR`）は宛先を問わず `FORBIDDEN` で拒否する。`StompDecoder` はこれらを拒まず、とくに `MESSAGE` はそのままブローカーが購読者へ配るため、SEND だけの検査を迂回した偽メッセージ注入になる。判定はコマンド名でなくメッセージ型（`SimpMessageType`）で行い、配信型は「コマンドが SEND かつ宛先が `/app/`」だけを通す
+- クライアント SEND は `/app/` 宛てだけを許す。`/topic`・`/queue`・`/user` へのブローカー直送は、購読者への偽メッセージ注入（なりすまし）になるため `FORBIDDEN` で拒否する
+- SUBSCRIBE はワイルドカード（`*` `?` `{` `}`）・非正規形・`/queue/...` の直接購読・許可リスト外を `INVALID_DESTINATION` で拒否する。パターン購読は各購読認可（厳密一致）を迂回して他者宛ての配信を盗聴できるため
+- 新しい配信先を足すときは許可リストと番人 `StompDestinationPolicyGuardTest` の配信元表を同時に更新し、購読認可が要るかを必ず判断する
+- チャットは本文 `/topic/channels/{id}` とイベント `/topic/channels/{id}/events` の両方を、**REST の閲覧認可と同一の述語**（`ChatChannelAccessGuard#canViewChannel`。REST の `checkChannelViewAccess` と述語本体を共有する真偽値版）で購読認可する（イベントは非公開チャネル・DM の存在や kick された userId を運ぶ）。メンバーシップ制の種別はメンバー行、大会・ディビジョンチャットは大会連絡スペースの閲覧権、イベントチャットはイベントスコープのメンバー、村ロビーは村の現役メンバーを要求し、未知種別は拒否する。WS 層で独自の述語を持たない（経路ごとに認可がずれるのを防ぐ）。入力中通知 `/app/chat.typing` も同じ判定（`ChatChannelStompAccess`）で送信者を確かめ、閲覧できない利用者の通知は配信しない
+- **既知課題**: チャネルの認可は SUBSCRIBE 時だけで、kick・退出の時点でサーバは成立済みの購読を外さない。kick・退出された利用者は、それ以前に成立した本文購読 `/topic/channels/{id}` で新しい本文を受け続けられる（修正前からの既存挙動）。kick・退出時にサーバ側で該当セッションの購読を外す対応を台帳で追跡している
+- `/topic/corkboard/{id}`・`/topic/villages/{uuid}/lobby/presence` は購読認可を持たない（範囲外機能。安全性は拡張スコープの閉鎖キー OFF に依存）。閉鎖キーを ON に戻す前に購読認可を実装すること
+
+**注意**: `mannschaft.allowed-origins`（`MANNSCHAFT_ALLOWED_ORIGINS`）は本番環境では本番ドメインに限定すること。ワイルドカードを持ち込まないこと。
 
 ---
 
@@ -310,7 +406,12 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-05 | §5 WebSocket のチャット購読認可・入力中通知を、全種別で REST の閲覧認可と同一の述語へ委譲する旨に改め、kick・退出後も既存の本文購読が残る既知課題を追記（CMP-261205-1531・再検分の対応） |
+| 2026-12-05 | §5 WebSocket の宛先ポリシーに、クライアントが送るサーバ専用コマンド（`MESSAGE` 等）の拒否とメッセージ型での判定、チャットイベントの購読認可、入力中通知の所属検査、範囲外の無認可宛先の扱いを追記（CMP-261205-1531・独立検分の対応） |
+| 2026-12-05 | §5 WebSocket に宛先ポリシー（クライアント SEND の `/app/` 限定・SUBSCRIBE のワイルドカード／非正規形／`/queue` 直接／許可リスト外の拒否）を追記（CMP-261205-1531） |
+| 2026-12-02 | §3.3.2 に committee 軸（`CommitteeAccessGuard`）の行と、委員会（F04.10）の EP 別許可主体表を確定（CMP-261125-2349）。不可視（他テナント・組織非所属の SYSTEM_ADMIN・残存所属・HIDDEN の非関係者）と不在を同一の 404 にし、委員会の非メンバーの書込を 404、役職不足を 403 とする。委員会では SYSTEM_ADMIN の短絡を置かない（戦役Z） |
 | 2026-06-12 | **ステータス追従**: §1 の「移行する（予定）」記述を「移行した（実施済み）」に更新。解決済み課題に取り消し線と根治済み注記を追記。§7 チェックリストを `[x]` 済みに更新。裏取り根拠（`SecurityConfig.java` への `anyRequest().authenticated()` 確認）を記載 |
+| 2026-11-04 | §5 WebSocket: 実装と乖離していた記述（`setAllowedOriginPatterns("*")`・ERROR ネイティブヘッダ）を実態へ是正し、CONNECT の認証ソース優先順位（有効 Bearer ＞ Cookie 認証ハンドシェイク ＞ 匿名、無効 Bearer は拒否）と ERROR フレームの `x-error-code` 約束事を追記（CMP-261104-0337） |
 | 2026-05-26 | 新規作成。deny-by-default 移行設計、webhook 許可リスト、system-admin 包括ルールを定義 |
 | 2026-06-02 | §5 に WebSocket 二層認証モデル（ハンドシェイク層 permitAll／STOMP CONNECT JWT 必須）と `setAllowedOriginPatterns` の本番ドメイン限定要件を追記。§3.6 の Stripe webhook 許可リスト記述を `/**` 再帰禁止・両パス明示に修正。§3.3 の根治記録に `/public/market/categories` 新設・旧 API 維持・FE 修正済みの詳細を追記 |
 | 2026-06-13 | §3.6: SES バウンス/苦情通知を HTTP webhook（`/api/v1/webhooks/ses`・permitAll・SNS 署名検証なし）から SQS 内部認証方式（SES→SNS→SQS→@SqsListener）へ移行（F09.6 Phase 8a）。HTTP 受け口廃止・permitAll 撤去・SSRF/偽造注入の構造的排除。webhook 系統を 4→3（Stripe/LINE/incoming）に更新 |

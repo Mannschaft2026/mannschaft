@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.FixtureStatus;
 import com.mannschaft.app.tournament.dto.BatchScoreRequest;
 import com.mannschaft.app.tournament.dto.CreateMatchdayRequest;
@@ -14,6 +15,7 @@ import com.mannschaft.app.tournament.dto.RosterResponse;
 import com.mannschaft.app.tournament.dto.ScoreUpdateRequest;
 import com.mannschaft.app.tournament.dto.StatusChangeRequest;
 import com.mannschaft.app.tournament.service.FixtureService;
+import com.mannschaft.app.tournament.service.TournamentViewAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -76,6 +78,7 @@ import java.util.List;
  * のように orgA の大会 ID を指定）。{@link FixtureService} 側で {@code tId→orgId}・{@code divId→tId}・
  * {@code matchId→tId}・{@code rosterId→matchId} の実体束縛を必ず検証し、不一致は 404（存在秘匿）で遮断する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}")
 @Tag(name = "対戦カード・結果管理", description = "F08.7 対戦カード・結果・出場メンバーCRUD")
@@ -83,6 +86,8 @@ import java.util.List;
 public class FixtureController {
 
     private final FixtureService matchService;
+    /** 閲覧系 GET の入口で URL の組織と大会の所属を照合する認可ゲート（非トランザクション）。 */
+    private final TournamentViewAccessGate tournamentViewAccessGate;
 
     // ===== Matchday =====
 
@@ -91,6 +96,7 @@ public class FixtureController {
     public ResponseEntity<ApiResponse<List<MatchdayResponse>>> listMatchdays(
             @PathVariable Long orgId, @PathVariable Long tId, @PathVariable Long divId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+        tournamentViewAccessGate.verifyViewable(orgId, tId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.of(matchService.listMatchdays(tId, divId, viewerUserId)));
     }
 
@@ -122,6 +128,7 @@ public class FixtureController {
     public ResponseEntity<ApiResponse<FixtureResponse>> getMatch(
             @PathVariable Long orgId, @PathVariable Long tId, @PathVariable Long matchId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+        tournamentViewAccessGate.verifyViewable(orgId, tId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.of(matchService.getMatch(tId, matchId, viewerUserId)));
     }
 
@@ -220,6 +227,7 @@ public class FixtureController {
     public ResponseEntity<ApiResponse<List<RosterResponse>>> listRosters(
             @PathVariable Long orgId, @PathVariable Long tId, @PathVariable Long matchId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+        tournamentViewAccessGate.verifyViewable(orgId, tId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.of(matchService.listRosters(tId, matchId, viewerUserId)));
     }
 

@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,566 件（ブログ・スケジュール画像の完了確認2エンドポイント追加後）、
+ * HTTP は 3,793 件（総数の内訳は下記の定数コメント）、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -32,6 +32,8 @@ class ApiGateDeclarationGuardTest {
     private static final Pattern ANNOTATION = Pattern.compile("@([\\w.]+)(?:\\s*\\(([^)]*)\\))?");
     private static final Pattern REASON = Pattern.compile("\\breason\\s*=\\s*\\\"([^\\\"]*)\\\"");
     private static final Pattern CATEGORY = Pattern.compile("\\bcategory\\s*=\\s*(?:[\\w.]+\\.)?(CORE|PUBLIC_LIFELINE|GATE_CONTROL_PLANE|PLATFORM_INFRA)\\b");
+    /** 先行リリースの範囲外 API 全体を閉じる閉鎖キー（陣 A1）。クラス単位に含むときだけ @AlwaysReachable と共存できる。 */
+    static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
     private static final Path FREEZE = Paths.get("src/test/resources/api_gate/api_gate_declaration_freeze.txt");
 
     @Test
@@ -42,10 +44,67 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3619);   // 内訳: 3566 + 2 + 2 + 3 + 3 + 2 + 12 + 11 + 1 + 2（CMP-260919-1140 Phase 1）+ 5（F01.2.1 4-A）+ 3（F01.2.1 2-B1）+ 4（F01.2.1 2-A）+ 1（F01.2.1 3-D）+ 2（F01.2.1 4-B）= 3619（main 3617 + 2）
+                .isEqualTo(3793);   // 3793 = 3792 + CMP-261021-1328 フレンド操作ID発行1本（CORE宣言済み。未宣言4件は維持）。
+                                    // 3792 = 3791 + CMP-260909-2155 休憩不足の警告 GET /api/v1/shifts/schedules/{scheduleId}/break-warnings
+                                    //   （ShiftBreakWarningController。メソッドの @RequireFeature("FEATURE_SHIFT_ENABLED")＋クラス単位の閉鎖キーで宣言済み、未宣言増加0。新規 0|1）。
+                                    // 3791 = 3789 + CMP-260910-1558 確定済み消化の一覧 GET・解除 POST の2本
+                                    //   （ShiftBudgetAllocationController。クラスの @RequireFeature で宣言済みのため未宣言増加0。0|6 → 0|8）。
+                                    // 3789 = 3788 + CMP-260910-1118 申請者本人の参加申請一覧 GET /api/v1/me/join-requests 1本
+                                    //   （JoinRequestController#listAllMine。@AlwaysReachable(CORE) 宣言済みで未宣言増加0。10|12 → 10|13）。
+                                    // 3788 = 3787 + CMP-261202-1046 ブログ編集用の記事取得 GET /api/v1/blog/posts/{id}/edit-source
+                                    //   （BlogPostController 15|15 → 16|16。feature gate 未宣言の流儀。認可は @AuthorizedInService＋書込の門 assertWritableOrHide）。
+                                    // 3787 = 3785 + CMP-260909-1033 参加申請の本人取消 POST 2本
+                                    //   （JoinRequestController の teams/organizations 各 .../join-requests/{id}/withdraw。
+                                    //   どちらも @AlwaysReachable(CORE) 宣言済みで未宣言増加0。10|10 → 10|12）。
+                                    // 3785 = 3784 + CMP-261002-1602 受信者本人の確認通知1件取得 GET /api/v1/me/confirmable-notifications/{id}
+                                    //   （ConfirmableNotificationRecipientController。既存2本と同じく feature gate 未宣言の流儀で 2|2 → 3|3。
+                                    //   認可は @AuthorizedInService＋受信者行の user 一致）。
+                                    // 3784 = 3776 + F06.4.1 PR-3b EffortShareController 4本・EffortTeamRecordController 4本（@AlwaysReachable(CORE) 宣言済み）。
+                                    // 3776 = 3774 + CMP-260930-2346 点呼開始候補GET 2本。
+                                    // 3774 = 3773 + CMP-261201-2239 試合メンバー表の選手候補GET（FixtureRosterController 5|5 → 6|6）。
+                                    // 3773 = 3763 + CMP-261126-1558 確認通知の下書き Team/OrgConfirmableNotificationDraftController 各5本（@AlwaysReachable(CORE) 宣言済み）。CMP-260910-1601: シフト予算割当の作成候補GETを追加（3762→3763）。
+                                    // 3756 = 3757 - CMP-260826-1457 W2 連絡先招待QR（GET /contact-invite-tokens/{token}/qr）廃止 1本。3757 = 3751 + CMP-261107-1833 PR3 再招待依頼の受け手側 InviteReissueRequestController 6本
+                                    //   （TEAM/ORG 別メソッド × GET 一覧・POST reissue・POST decline。main 側の増減は実測で上書き）
+                                    // 3751 = 3746 + CMP-261107-1833 招待付き新規登録の保留承認 MePendingInviteController 5本
+                                    //   （GET /api/v1/me/pending-invite・POST accept|decline|reissue-request|dismiss。feature gate 未宣言の流儀で 新規 5|5。
+                                    //   認可は @PreAuthorize("isAuthenticated()")＋本人の保留行のみ）。
+                                    // 3746 = 3745 + CMP-261118-0900 参加者向け連絡スペース一覧 ParticipantContactSpaceController GET 1本（feature gate 未宣言 1|1）。
+                                    // 3745 = 3741 + F06.4.1 PR-2 の3本 + CMP-261116-0722 PR-1 の1本。
+                                    //   (F06.4.1 PR-2) CMP-261115-2145 F06.4.1 PR-2 の3本（EffortRecordMeController の definition-snapshots 1本・
+                                    //   EffortTeamTemplateSettingsController の指標設定 GET/PUT 2本）。3本とも @AlwaysReachable(CORE) を
+                                    //   宣言済みで未宣言増加0（7|7 → 7|8、新規 0|2）。
+                                    //   (検索) 3741 + CMP-261116-0722 PR-1 保存済み検索の個別削除 SearchHistoryController DELETE /saved/{savedQueryId} 1本
+                                    //   （既存5本と同じく feature gate 未宣言の流儀で 5|5 → 6|6。認可は @AuthorizedInService＋findByIdAndUserId の所有者照合）。
+                                    // 3741 = 3734 + CMP-261115-2145 F06.4.1 個人の頑張り記録 EffortRecordMeController 7本（feature gate 未宣言の流儀で 7|7）。
+                                    // 3734 = 3732 + L1-M モジュールイベント管理GET/POST各1本。未宣言増加0。
+                                    // 3732 = 3730 + CMP-260826-1457 W1 P1 招待IDでの承諾・辞退2本（InviteController の POST invitations/{tokenId}/accept|decline。
+                                    //   どちらも @AlwaysReachable(CORE) を宣言済みで未宣言増加0。3|4 → 3|6）。QR-PDF は旧 GET を POST へ置換（1|1 のまま・純増0）。
+                                    // 3730 = 3729 + CMP-261011-0035 ALIC-1 組織告知の一括既読 POST read-batch 1本（AnnouncementFeedOrgController・
+                                    //   @AuthorizedInService＋@AlwaysReachable(CORE) 宣言済みで未宣言増加0。6|6 → 6|7）。
+                                    // 3729 = 3725 + CMP-261025-2202 TEAM/ORG表示設定GET/PUT各2本。未宣言増加0。
+                                    // ネストSwagger注釈へのclass mapping誤帰属2件は自己試験で防ぐ。
+                                    // 3725 = 3723 + CMP-261024-2051 申請元候補・受信申請の2GET。CORE宣言済みで未宣言増加0。
+                                    // 3723 = main 3722 + CMP-261021-0020 pending一覧1本。CORE宣言済みで未宣言増加0。
+                                    // main 3716 + CMP-261012-0910 多要素認証の穴埋め 6（Auth2faController の
+                                    //   email/send・email/setup・email/enable・reauth/email/send・disable・status）。
+                                    //   6本とも @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（6|6 → 6|12）
+                                    // 3716 = 最新main統合後の実走査: 3688 + 管理公開設定2 + 削除済みチーム一覧1 + 共通本人QR1 + チームポイント24。
+                                    // 3688 = main 3646 + 牧場/診断42本。双方のHTTP台帳を保持。
+                                    // 新GETは理由付き@AlwaysReachable(GATE_CONTROL_PLANE)宣言済み。既存未宣言6件は維持（6|7）。
+                                    // 新 GET は CORE 宣言済みのため未宣言は既存 PATCH 2本のまま（AdminPublicSettingsController: 2|4）。
+                                    // 3646 = 3645 + F01.2.1 8-D 権限カタログ GET /api/v1/permissions 1本（PermissionCatalogController・@AlwaysReachable(CORE) 宣言済みで未宣言数は増えない 0|1）
+                                    // 3645 = main 3643 + F01.2.1 2-D 離脱1（TeamOrgMembershipLeaveController）・除名1（OrgTeamMembershipRemovalController）
+                                    // main 3643 = 3642 + CMP-261010-1432 シフト枠間移動1（ShiftSlotController の既存 EP と同じく未宣言 7|7）
+                                    // main 3642 = 3639 + F01.2.1 2-B2 組織側の受信申請3（OrgTeamApplicationController: 一覧・承認・拒否）
+                                    // main 3639 = 3638 + CMP-260826-1456 本人参加申請履歴1
+                                    // main 3638 = 3637 + F01.2.1 6-A 組織告知の宛先プレビュー1
+                                    // main 3637 = 3632 + CMP-261007-1510 予定由来作成1 + TEAM/ORGリンク・同期preview各2
+                                    // 既存内訳: 3566 + 2 + 2 + 3 + 3 + 2 + 12 + 11 + 1 + 2（CMP-260919-1140 Phase 1）+ 5（F01.2.1 4-A）+ 3（F01.2.1 2-B1）+ 4（F01.2.1 2-A）+ 1（F01.2.1 3-D）+ 2（F01.2.1 4-B）+ 10（F01.2.1 2-C）= 3629
                                     // + F01.2.1 部隊 2-A の4エンドポイント（TeamAffiliationSettingsController の
                                     //   設定 GET/PUT・申請フォーム GET の3本 + OrgAffiliationEligibilityController の1本。
                                     //   いずれも @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|3・0|1））
+                                    // + CMP-261001-0630 学校出欠の認可是正 第1段の AttendancePermissionController（権限判定結果 GET の1本）。
+                                    //   学校出欠の既存流儀に揃えて feature gate は未宣言（1|1）
                                     //   main 3566（ブログ・スケジュール画像の完了確認2本を含む）
                                     // + Billing Center PR6a の解約/撤回2エンドポイント（D6・正本 05:334-335）
                                     // + CMP-260912-1525 のメンバー一括取得・チーム時給一括取得の2エンドポイント
@@ -73,6 +132,21 @@ class ApiGateDeclarationGuardTest {
                                     //   チーム系コントローラの既存流儀に揃えて feature gate は未宣言（3|3）
                                     // + F01.2.1 4-B 加盟チームのグループ割当 OrgTeamGroupAssignmentController 2本（単体・一括）。
                                     //   @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|2）
+                                    // + F01.2.1 2-C 招待と制限の解除10本（OrgTeamInviteController 3本・
+                                    //   OrgTeamAffiliationRestrictionController 2本・TeamOrgInviteController 3本・
+                                    //   TeamOrgAffiliationRestrictionController 2本）。全メソッドに
+                                    //   @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|N）
+                                    // + CMP-261001-0630 学校出欠の認可是正 第1段の AttendancePermissionController（権限判定結果 GET の1本）。
+                                    //   学校出欠の既存流儀に揃えて feature gate は未宣言（1|1）
+                                    // + F01.2.1 6-A 組織告知の宛先プレビュー（AnnouncementBroadcastController の audience-preview 1本）。
+                                    //   @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（2|3）
+                                    // + F01.2.1 2-B2 組織側の受信申請（OrgTeamApplicationController: 一覧・承認・拒否の3本）。
+                                    //   3本とも @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|3）
+                                    // + F01.2.1 2-D 離脱（TeamOrgMembershipLeaveController: DELETE /teams/{teamSlug}/organizations/{orgSlug}）と
+                                    //   除名（OrgTeamMembershipRemovalController: DELETE /organizations/{slug}/teams/{teamSlug}）の2本。
+                                    //   どちらも @AlwaysReachable(CORE) を宣言済みのため未宣言数は増えない（0|1・0|1）
+                                    // + 基本機能の先行リリース 陣 A2: VillageLobbyPresenceController（素の @Controller）に
+                                    //   クラス単位の閉鎖キー @RequireFeature を付与（HTTP 1|1 → 0|1、STOMP 3|3 → 0|3）
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.STOMP).count())
                 .as("STOMP @MessageMapping の走査総数。Chat 2件と VillageLobbyPresence 3件")
                 .isEqualTo(5);
@@ -116,6 +190,21 @@ class ApiGateDeclarationGuardTest {
                 @RequestMapping("/base") public class NoFalsePositive {
                   public void helper() {} @GetMapping("/real") public void endpoint() {}
                 }""")).extracting(Entry::type).containsExactly(Type.HTTP);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("合成対照: ネストしたSwagger応答注釈をHTTP methodとして数えない")
+    void nestedSwaggerAnnotationsDoNotCreateMappedMethods() {
+        assertThat(analyze("sample.SwaggerResponses", """
+                @RequestMapping("/base")
+                @ApiResponses({
+                  @ApiResponse(responseCode = "200", useReturnTypeSchema = true),
+                  @ApiResponse(responseCode = "403")
+                })
+                public class SwaggerResponses {
+                  @GetMapping public void get() {}
+                  @PutMapping public void put() {}
+                }""")).extracting(Entry::type).containsExactly(Type.HTTP, Type.HTTP);
     }
 
     @Test
@@ -166,6 +255,44 @@ class ApiGateDeclarationGuardTest {
                   @RequireFeature("FEATURE_A") @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "double")
                   @GetMapping public void get() {}
         }""")).anySatisfy(v -> assertThat(v).contains("cannot share a method"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("合成対照: クラス単位の value が閉鎖キーだけの場合に限り AlwaysReachable と共存できる（陣 A1）")
+    void closureKeyClassGateMayCoexistWithAlwaysReachable() {
+        assertThat(violations("sample.ClosedOutOfScope", """
+                @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                @RestController @RequestMapping("/api") public class ClosedOutOfScope {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core of the feature")
+                  @GetMapping public void get() {}
+                }""")).isEmpty();
+        assertThat(violations("sample.ClosedWithFeatureKey", """
+                @RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
+                @RestController public class ClosedWithFeatureKey {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.NamedValueClosureOnly", """
+                @RequireFeature(value = {"FEATURE_EXTENDED_SCOPE_ENABLED"})
+                @RestController public class NamedValueClosureOnly {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).isEmpty();
+        assertThat(violations("sample.OtherKeyOnly", """
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class OtherKeyOnly {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.ClosureKeyOnlyInComment", """
+                // @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class ClosureKeyOnlyInComment {
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
+        assertThat(violations("sample.ClosureKeyOnMethod", """
+                @RequireFeature("FEATURE_SHIFT_ENABLED")
+                @RestController public class ClosureKeyOnMethod {
+                  @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void gated() {}
+                  @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "core") @GetMapping public void get() {}
+                }""")).anySatisfy(v -> assertThat(v).contains("class gate"));
     }
 
     static Scan scan() throws IOException {
@@ -222,7 +349,7 @@ class ApiGateDeclarationGuardTest {
             Matcher annotation = ANNOTATION.matcher(masked);
             if (!annotation.find(cursor) || annotation.start() != cursor) break;
             names.add(simpleName(annotation.group(1)));
-            cursor = skipAnnotationArguments(annotation.end(), masked);
+            cursor = skipAnnotationArguments(annotation.start() + 1 + annotation.group(1).length(), masked);
         }
         int wordStart = cursor;
         for (int i = cursor; i < masked.length(); i++) {
@@ -274,10 +401,36 @@ class ApiGateDeclarationGuardTest {
             Matcher reason = REASON.matcher(args);
             if (!reason.find() || reason.group(1).isBlank()) violations.add(fqcn + ": AlwaysReachable reason must be nonblank");
             if (!CATEGORY.matcher(args).find()) violations.add(fqcn + ": AlwaysReachable category is invalid");
-            if (classGate) violations.add(fqcn + ": class gate cannot be overridden by AlwaysReachable");
+            // 先行リリースの閉鎖キー（範囲外 API 全体を閉じる）だけをクラス単位の value とする場合に限り共存を許す
+            // （陣 A1・マスター裁可 2026-12-04 の 3）。範囲外 Controller の @AlwaysReachable は「その機能の中では
+            // 機能別ゲートの外に置く」宣言であり、範囲外全体の閉鎖はそれより外側で効く（Aspect はクラス・メソッドの
+            // value を AND 評価するので、@AlwaysReachable のメソッドも閉鎖キーで閉じる）。それ以外のクラス単位ゲートとの
+            // 共存は、常時到達の宣言がゲートで黙って無効化されるため従来どおり拒否する。
+            if (classGate && !classGateContainsClosureKey(source, masked)) {
+                violations.add(fqcn + ": class gate cannot be overridden by AlwaysReachable");
+            }
             if (owner.names().contains("RequireFeature")) violations.add(fqcn + ": RequireFeature and AlwaysReachable cannot share a method");
         }
         return violations;
+    }
+
+    /**
+     * クラス単位の {@code @RequireFeature} の value が閉鎖キー {@value #CLOSURE_KEY} <b>だけ</b>か（他キー併記は不可）。
+     * {@code masked} は文字列リテラルを伏せているため、注釈の位置は {@code masked} で探し、引数は同じ添字で原文から読む。
+     */
+    static boolean classGateContainsClosureKey(String source, String masked) {
+        Matcher classAnnotations = CLASS_ANNOTATIONS.matcher(masked);
+        if (!classAnnotations.find()) return false;
+        Matcher annotation = ANNOTATION.matcher(masked);
+        annotation.region(classAnnotations.start(1), classAnnotations.end(1));
+        while (annotation.find()) {
+            if (!simpleName(annotation.group(1)).equals("RequireFeature") || annotation.group(2) == null) continue;
+            String args = source.substring(annotation.start(2), annotation.end(2));
+            // value が閉鎖キー1つだけの場合に限る（他のキーを併記したゲートは機能別ゲートとして常時到達を無効化する）。
+            String rest = args.replace("\"" + CLOSURE_KEY + "\"", "").replaceAll("[\\s{}=,]|value", "");
+            if (args.contains("\"" + CLOSURE_KEY + "\"") && rest.isEmpty()) return true;
+        }
+        return false;
     }
 
     private static Map<Integer, MethodAnnotations> methodAnnotations(String masked) {
@@ -285,7 +438,7 @@ class ApiGateDeclarationGuardTest {
         Map<Integer, Set<Integer>> offsets = new TreeMap<>();
         Matcher annotations = ANNOTATION.matcher(masked);
         while (annotations.find()) {
-            MethodAnnotations method = methodAfter(annotations.end(), masked);
+            MethodAnnotations method = methodAfter(annotations.start() + 1 + annotations.group(1).length(), masked);
             if (method == null) continue;
             names.computeIfAbsent(method.openParen(), ignored -> new ArrayList<>()).add(simpleName(annotations.group(1)));
             offsets.computeIfAbsent(method.openParen(), ignored -> new HashSet<>()).add(annotations.start());

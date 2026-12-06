@@ -1,16 +1,57 @@
 <script setup lang="ts">
 import type { BulletinThreadResponse } from '~/types/bulletin'
+import { parseAnnouncementRouteId } from '~/utils/announcementRoute'
 
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, isMember, loadPermissions, roleLoadFailed } = useRoleAccess('team', teamSlug)
 
 const selectedThread = ref<BulletinThreadResponse | null>(null)
 const showCreateDialog = ref(false)
 const listRef = ref<{ refresh: () => void } | null>(null)
+const { getScopedThread } = useBulletinApi()
+const { getTeam } = useTeamApi()
+const { handleApiError } = useErrorHandler()
+const linkLoading = ref(false)
+const linkError = shallowRef<unknown>(null)
+/** 権限の取得失敗（CMP-261124-0159 PR-F1 / AC-0159-87）。無表示で「権限なし」に倒して空の一覧に化けさせない。 */
+const permissionError = shallowRef<unknown>(null)
+let linkSequence = 0
+
+/** 元リンクのthreadIdはこのscopeの詳細APIで認可してから開く。 */
+async function loadLinkedThread(): Promise<void> {
+  const request = ++linkSequence
+  selectedThread.value = null
+  linkError.value = null
+  linkLoading.value = true
+  try {
+    const threadId = parseAnnouncementRouteId(route.query.threadId)
+    if (threadId === undefined) return
+    const scope = await getTeam(teamSlug)
+    const numericId = scope.data.numericId
+    if (typeof numericId !== 'number' || !Number.isSafeInteger(numericId) || numericId <= 0) {
+      throw new Error('Invalid team scope identifier')
+    }
+    const result = await getScopedThread('teams', String(numericId), threadId)
+    if (result.data.id !== threadId || result.data.scopeType !== 'TEAM' || String(result.data.scopeId) !== String(numericId)) {
+      throw new Error('Bulletin thread does not match its route scope')
+    }
+    if (request === linkSequence) selectedThread.value = result.data
+  }
+  catch (error) {
+    if (request !== linkSequence) return
+    linkError.value = error
+    handleApiError(error)
+  }
+  finally {
+    if (request === linkSequence) linkLoading.value = false
+  }
+}
+watch(() => route.query.threadId, () => { void loadLinkedThread() })
+onScopeDispose(() => { ++linkSequence })
 
 /** タブ: 'threads'=通常一覧 / 'archive'=保管庫ビュー。 */
 const activeTab = ref<'threads' | 'archive'>('threads')
@@ -24,7 +65,17 @@ function onSwitchTab(tab: 'threads' | 'archive') {
   selectedThread.value = null
 }
 
-onMounted(() => loadPermissions())
+async function loadPermissionsAndThread(): Promise<void> {
+  permissionError.value = null
+  const result = await loadPermissions()
+  if (!result.ok) {
+    permissionError.value = result.error ?? new Error('permission load failed')
+    return
+  }
+  await loadLinkedThread()
+}
+
+onMounted(() => { void loadPermissionsAndThread() })
 </script>
 
 <template>
@@ -33,8 +84,13 @@ onMounted(() => loadPermissions())
       <PageHeader :title="t('bulletin.title')" :back-to="`/teams/${teamSlug}`" />
     </div>
 
+    <!-- 権限取得に失敗したら一覧を出さずエラーを示す（親シェルが 403/404 を先に判定済み） -->
+    <DashboardErrorState v-if="permissionError || roleLoadFailed" :error="permissionError" @retry="loadPermissionsAndThread" />
+
     <!-- スレッド詳細表示中 -->
-    <div v-if="selectedThread" class="mx-auto max-w-3xl">
+    <PageLoading v-else-if="linkLoading" />
+    <DashboardErrorState v-else-if="linkError" :error="linkError" @retry="loadLinkedThread" />
+    <div v-else-if="selectedThread" class="mx-auto max-w-3xl">
       <BulletinThreadDetail
         :thread-id="selectedThread.id"
         :can-manage="isAdminOrDeputy"

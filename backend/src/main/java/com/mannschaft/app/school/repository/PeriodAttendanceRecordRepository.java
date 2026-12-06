@@ -15,6 +15,10 @@ public interface PeriodAttendanceRecordRepository extends JpaRepository<PeriodAt
     List<PeriodAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndPeriodNumber(
             Long teamId, LocalDate attendanceDate, Integer periodNumber);
 
+    /** 開始候補のページに含まれる生徒の指定時限記録を一括取得する。 */
+    List<PeriodAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+            Long teamId, LocalDate attendanceDate, Integer periodNumber, java.util.Collection<Long> studentUserIds);
+
     /** 生徒の特定日の全時限出欠を取得する（タイムライン表示用）。 */
     List<PeriodAttendanceRecordEntity> findByStudentUserIdAndAttendanceDateOrderByPeriodNumberAsc(
             Long studentUserId, LocalDate attendanceDate);
@@ -38,4 +42,12 @@ public interface PeriodAttendanceRecordRepository extends JpaRepository<PeriodAt
     /** 生徒の期間内時限別出欠を取得（教科別出席率用）。 */
     List<PeriodAttendanceRecordEntity> findByStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
             Long studentUserId, LocalDate from, LocalDate to);
+
+    /** 兼籍生徒の他クラスの記録を混ぜないよう、チームを条件に加えた生徒・日付の時限記録取得（AC-21）。 */
+    List<PeriodAttendanceRecordEntity> findByTeamIdAndStudentUserIdAndAttendanceDateOrderByPeriodNumberAsc(
+            Long teamId, Long studentUserId, LocalDate attendanceDate);
+
+    /** 兼籍生徒の他クラスの記録を混ぜないよう、チームを条件に加えた生徒・期間の時限記録取得（AC-21）。 */
+    List<PeriodAttendanceRecordEntity> findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+            Long teamId, Long studentUserId, LocalDate from, LocalDate to);
 }

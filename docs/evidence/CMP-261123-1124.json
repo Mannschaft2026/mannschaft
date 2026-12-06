@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261123-1124",
+  "scope": "app",
+  "implementation": {
+    "pr": 4927,
+    "sha": "48f4b1fc59f4bce1526ff742a050409cbb0f79f3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "description": "同意待ちの未成年がパスワード・パスキー・OAuth・2FA のどの経路でログインしても、同意待ち画面（/parental-consent/pending）に到達する",
+      "tests": [
+        {
+          "name": "login.spec",
+          "evidence": "frontend/tests/unit/pages/login.spec.ts"
+        },
+        {
+          "name": "useAuthStore.parentalConsent.spec",
+          "evidence": "frontend/tests/unit/stores/useAuthStore.parentalConsent.spec.ts"
+        },
+        {
+          "name": "oauth-callback-parental-consent-real-store.spec",
+          "evidence": "frontend/tests/unit/pages/oauth-callback-parental-consent-real-store.spec.ts"
+        },
+        {
+          "name": "2fa-verify-parental-consent.spec",
+          "evidence": "frontend/tests/unit/pages/2fa-verify-parental-consent.spec.ts"
+        },
+        {
+          "name": "2fa-recovery-parental-consent.spec",
+          "evidence": "frontend/tests/unit/pages/2fa-recovery-parental-consent.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC2",
+      "description": "同意待ちの利用者は同意待ち画面以外の認証必須ページへ入れず、BE ゲート対象 API も呼ばない",
+      "tests": [
+        {
+          "name": "parental-consent-pending-guard.spec",
+          "evidence": "frontend/tests/unit/middleware/parental-consent-pending-guard.spec.ts"
+        },
+        {
+          "name": "ActiveIncidentBanner.parentalConsent.spec",
+          "evidence": "frontend/tests/unit/components/ActiveIncidentBanner.parentalConsent.spec.ts"
+        },
+        {
+          "name": "useErrorReport.parentalConsent.spec",
+          "evidence": "frontend/tests/unit/composables/useErrorReport.parentalConsent.spec.ts"
+        },
+        {
+          "name": "parental-consent-pending-background.spec",
+          "evidence": "frontend/tests/unit/pages/parental-consent-pending-background.spec.ts"
+        },
+        {
+          "name": "ParentalConsentGatePendingFlowRegressionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/ParentalConsentGatePendingFlowRegressionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3",
+      "description": "保護者招待の送信が FE・BE で camelCase（parentEmail）に揃い 400 にならない（欠落・null・空・不正は 400、snake_case は不可、存在オラクルなし）",
+      "tests": [
+        {
+          "name": "ParentalConsentInviteJsonContractTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/controller/ParentalConsentInviteJsonContractTest.java"
+        },
+        {
+          "name": "ParentalConsentInviteNoExistenceOracleTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/ParentalConsentInviteNoExistenceOracleTest.java"
+        },
+        {
+          "name": "useParentalConsentApi.spec",
+          "evidence": "frontend/app/composables/useParentalConsentApi.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC4",
+      "description": "招待は同意待ちの本人だけが作成でき（それ以外は 409 AUTH_088）、承認・拒否は招待先メールのアカウントに限る（不一致は 403 AUTH_089）",
+      "tests": [
+        {
+          "name": "ParentalConsentInviteStatusGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/ParentalConsentInviteStatusGuardTest.java"
+        },
+        {
+          "name": "ParentalConsentApproverEmailGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/ParentalConsentApproverEmailGuardTest.java"
+        },
+        {
+          "name": "approve.spec",
+          "evidence": "frontend/app/pages/parental-consent/approve.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC5",
+      "description": "保護者宛メール（招待・承認・拒否・期限切れ削除・解除）が templateKind 未登録で再試行され続けず、送信できる",
+      "tests": [
+        {
+          "name": "ParentalConsentMailTemplateTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/ParentalConsentMailTemplateTest.java"
+        },
+        {
+          "name": "ParentalConsentTemplateKindRenderTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/ParentalConsentTemplateKindRenderTest.java"
+        },
+        {
+          "name": "ParentalConsentErrorCodeMessageTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/ParentalConsentErrorCodeMessageTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC6",
+      "description": "未ログインで承認リンクを開いた保護者がログイン後に承認画面へ戻れ、戻り先は許可リストの範囲に限られる",
+      "tests": [
+        {
+          "name": "parentalConsentReturn.spec",
+          "evidence": "frontend/app/utils/parentalConsentReturn.spec.ts"
+        },
+        {
+          "name": "pending.spec",
+          "evidence": "frontend/app/pages/parental-consent/pending.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46078248723
+    },
+    {
+      "runId": 46078248668
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4927"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4927"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4927"
+    }
+  },
+  "regressions": []
+}

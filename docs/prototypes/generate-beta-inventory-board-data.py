@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """正本からローカル棚卸ボード用のJavaScriptデータを生成する。
 
-外部サービスへ送信せず、feature-inventory.yaml と task-list.md の相対パスを
-読み込んで beta-inventory-board-data.js を上書きする。B段階やGate前提工事は
+外部サービスへ送信せず、feature-inventory.yaml と台帳（docs/task-list.md。新配置では
+docs/task-list/*.md も。未畳み込みの変更申告 docs/task-list/changes/ を適用した実効台帳。task_list_ledger.py）の相対パスを読み込んで beta-inventory-board-data.js を上書きする。B段階やGate前提工事は
 正本に軸がないため、推測で補完しない。
 """
 
@@ -14,8 +14,12 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import task_list_ledger  # noqa: E402  台帳の両配置の読み取り（CMP-261124-1222）
 
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY_PATH = ROOT / "docs" / "inventory" / "feature-inventory.yaml"
@@ -75,10 +79,10 @@ if os.environ.get("B0_INCLUDE_LOCAL_OVERLAY") == "true" and B0_LOCAL_DIR.exists(
     if run_files:
         B0_RUN_OVERLAY = json.loads(run_files[0].read_text(encoding="utf-8"))
 
-def git_commit_for(path: Path) -> str:
+def git_commit_for(*paths: Path) -> str:
     try:
         return subprocess.check_output(
-            ["git", "log", "-1", "--format=%H", "--", path.relative_to(ROOT).as_posix()],
+            ["git", "log", "-1", "--format=%H", "--", *[path.relative_to(ROOT).as_posix() for path in paths]],
             cwd=ROOT,
             text=True,
             stderr=subprocess.DEVNULL,
@@ -195,7 +199,7 @@ def split_table_row(line: str) -> list[str]:
     return [cell.strip() for cell in cells]
 
 
-def parse_campaigns(markdown: str) -> list[dict]:
+def parse_campaigns(markdown: str, source: str = "docs/task-list.md") -> list[dict]:
     campaigns = []
     for line in markdown.splitlines():
         if not re.match(r"^\|\s*CMP(?:-|$)", line):
@@ -205,8 +209,10 @@ def parse_campaigns(markdown: str) -> list[dict]:
         campaign_id, title, status, prerequisite, acceptance, evidence, refs = cells[:7]
         status_text = status.strip()
         status_key = normalize_campaign_status(status_text)
+        task_priority = split_priority(status_text)[0]
         feature_refs = re.findall(r"[A-Za-z][A-Za-z0-9_-]+", title + " " + acceptance)
-        github_refs = sorted({number for value in re.findall(r"(?<![A-Za-z0-9])#(\d+)", line) if (number := int(value)) >= 100})
+        reference_line = re.sub(r"\[[^\]\n]*\]\(https://github\.com/[^/\s)]+/[^/\s)]+/actions/runs/\d+\)", "", line)
+        github_refs = sorted({number for value in re.findall(r"(?<![A-Za-z0-9])#(\d+)", reference_line) if (number := int(value)) >= 100})
         tags = campaign_tags(status_key)
         campaigns.append(
             {
@@ -216,6 +222,7 @@ def parse_campaigns(markdown: str) -> list[dict]:
                 "statusLabel": status_text or "未設定",
                 "stage": "未設定",
                 "priority": "未設定",
+                "taskPriority": task_priority,
                 "audiences": [],
                 "featureKey": None,
                 "updated": "未設定",
@@ -227,7 +234,7 @@ def parse_campaigns(markdown: str) -> list[dict]:
                 "prs": [evidence or "未設定"],
                 "ci": "正本に記載された証拠を確認してください。",
                 "refs": [refs] if refs else [],
-                "source": "docs/task-list.md",
+                "source": source,
                 "sourceTokens": feature_refs,
                 "tags": tags,
                 "githubRefs": github_refs,
@@ -237,15 +244,33 @@ def parse_campaigns(markdown: str) -> list[dict]:
     return campaigns
 
 
+def parse_ledger_campaigns(root: Path) -> list[dict]:
+    """実効台帳（旧配置は docs/task-list.md、新配置は索引＋月別・legacy に未畳み込みの変更申告 docs/task-list/changes/ を
+    適用したもの。CMP-261124-1222 ④）から CMP 行を読む。source は行の所在ファイル（申告で足した行は ID の月のファイル）。"""
+    campaigns = []
+    for source, text in task_list_ledger.effective_files(root):
+        campaigns.extend(parse_campaigns(text, source))
+    return campaigns
+
+
 def campaign_tags(status_key: str) -> list[str]:
     """task-list.mdの状態列を、フィルター用の進捗タグへ機械的に写像する。"""
     labels = {"done": "完了", "working": "進行中", "blocked": "停止中", "not-started": "未着手", "on-hold": "保留", "unknown": "未整理"}
     return [labels.get(status_key, "未整理")]
 
 
+def split_priority(status_text: str) -> tuple[str | None, str]:
+    """状態列先頭の優先度 P1〜P5（CMP-261106-0049）を分離する。`**` を除いてから先頭の `P1`〜`P5` と空白を取り除く。"""
+    normalized = status_text.replace("**", "").strip()
+    match = re.match(r"^(P[1-5])\s+", normalized)
+    if match:
+        return match.group(1), normalized[match.end():]
+    return None, normalized
+
+
 def normalize_campaign_status(status_text: str) -> str:
     """状態列の先頭語を進捗へ写像する。未着手・保留は別状態とし、不明な語は保持する。"""
-    normalized = status_text.replace("**", "").strip()
+    normalized = split_priority(status_text)[1]
     if normalized.startswith(("凍結", "停止")):
         return "blocked"
     if normalized.startswith("完了"):
@@ -326,10 +351,10 @@ def build_data() -> dict:
     inventory_source = INVENTORY_PATH.read_text(encoding="utf-8")
     inventory = parse_inventory(inventory_source)
     records = inventory.get("records") or []
-    task_list = TASK_LIST_PATH.read_text(encoding="utf-8")
+    task_list = task_list_ledger.read_ledger_text(ROOT)
     features = [feature_view(record) for record in records]
     capabilities = [capability for record in records for capability in capability_views(record)]
-    campaigns = parse_campaigns(task_list)
+    campaigns = parse_ledger_campaigns(ROOT)
     github_snapshot = json.loads(GITHUB_PATH.read_text(encoding="utf-8")) if GITHUB_PATH.exists() else {"status": "unsynced", "items": {}, "references": {}}
     github_status = json.loads(GITHUB_STATUS_PATH.read_text(encoding="utf-8")) if GITHUB_STATUS_PATH.exists() else {"status": "unsynced", "error": None, "synchronizedAt": None}
     for campaign in campaigns:
@@ -457,15 +482,17 @@ def build_data() -> dict:
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sources": {
             "inventory": "docs/inventory/feature-inventory.yaml",
-            "taskList": "docs/task-list.md",
+            "taskList": ("docs/task-list.md" if task_list_ledger.ledger_layout(ROOT) == "single" else "docs/task-list.md + docs/task-list/*.md")
+            + (" + docs/task-list/changes/*.md" if task_list_ledger.change_files(ROOT) else ""),
             "decisions": "docs/prototypes/beta-inventory-board-decisions.json",
             "b0Alicization": "docs/prototypes/beta-inventory-board-b0-alicization.json",
             "b0Coverage": "docs/prototypes/beta-inventory-board-b0-coverage.json",
             "gate": "docs/prototypes/beta-inventory-board-gate.json",
             "inventoryCommit": git_commit_for(INVENTORY_PATH),
-            "taskListCommit": git_commit_for(TASK_LIST_PATH),
+            # 申告（docs/task-list/changes/）も実効台帳の入力なので含める（申告0件なら従来と同じ）。CMP-261124-1222 ④
+            "taskListCommit": git_commit_for(*task_list_ledger.ledger_source_files(ROOT)),
             "inventorySha256": hashlib.sha256(INVENTORY_PATH.read_bytes()).hexdigest(),
-            "taskListSha256": hashlib.sha256(TASK_LIST_PATH.read_bytes()).hexdigest(),
+            "taskListSha256": task_list_ledger.ledger_sha256(ROOT),
             "decisionsSha256": hashlib.sha256(DECISIONS_PATH.read_bytes()).hexdigest(),
             "gateSha256": hashlib.sha256(GATE_PATH.read_bytes()).hexdigest(),
             "githubSnapshot": "docs/prototypes/beta-inventory-board-github.json",

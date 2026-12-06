@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,14 +53,16 @@ class ScopeWidgetSummaryServiceTest {
     @Mock
     private com.mannschaft.app.timeline.repository.TimelinePostRepository timelinePostRepository;
     @Mock
-    private com.mannschaft.app.bulletin.repository.BulletinThreadRepository bulletinThreadRepository;
-    @Mock
     private com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository bulletinReadStatusRepository;
     @Mock
     private NameResolverService nameResolverService;
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
 
+    @Mock
+    private com.mannschaft.app.bulletin.service.BulletinUnreadQueryService bulletinUnreadQueryService;
+    @Mock
+    private com.mannschaft.app.chat.service.ChatMemberBatchQueryService chatMemberBatchQueryService;
     @InjectMocks
     private ScopeWidgetSummaryService service;
 
@@ -82,7 +85,7 @@ class ScopeWidgetSummaryServiceTest {
         @DisplayName("TEAM: 直近公開記事を author 名解決つきで返す")
         void team_blog() {
             BlogPostEntity post = BlogPostEntity.builder()
-                    .teamId(10L).authorId(99L).title("お知らせ")
+                    .teamId(10L).authorId(99L).title("お知らせ").slug("team-news")
                     .status(PostStatus.PUBLISHED).publishedAt(LocalDateTime.now()).build();
             Page<BlogPostEntity> page = new PageImpl<>(List.of(post));
             given(blogPostRepository.findByTeamIdAndStatusOrderByPinnedDescPublishedAtDesc(
@@ -94,6 +97,7 @@ class ScopeWidgetSummaryServiceTest {
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0).get("title")).isEqualTo("お知らせ");
+            assertThat(result.get(0).get("slug")).isEqualTo("team-news");
             assertThat(result.get(0).get("author")).isEqualTo("山田太郎");
             assertThat(result.get(0)).containsKey("published_at");
         }
@@ -226,11 +230,11 @@ class ScopeWidgetSummaryServiceTest {
         void orgUnreadThreads_bulletinThreads() {
             var t1 = thread(1L, "組織スレA", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var t2 = thread(2L, "組織スレB", false, LocalDateTime.of(2026, 7, 1, 0, 0));
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), any(Pageable.class)))
-                    .willReturn(new PageImpl<>(List.of(t1, t2)));
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(1L), eq(7L))).willReturn(false);
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(2L), eq(7L))).willReturn(true);
+            given(bulletinUnreadQueryService.findVisibleRecentThreads(eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), eq(7L), org.mockito.ArgumentMatchers.anyInt()))
+                    .willReturn(List.of(t1, t2));
+            // CMP-261103-1225: 既読判定はスレッドごとではなく既読 ID の一括取得 1 回
+            given(bulletinUnreadQueryService.findReadThreadIds(eq(List.of(1L, 2L)), eq(7L)))
+                    .willReturn(new java.util.HashSet<>(Set.of(2L)));
             // チャンネルなし（未読チャット 0）
             given(chatChannelRepository.findByOrganizationIdAndIsArchivedFalseOrderByLastMessageAtDesc(20L))
                     .willReturn(List.of());
@@ -254,10 +258,9 @@ class ScopeWidgetSummaryServiceTest {
             var pinned = thread(1L, "固定", true, LocalDateTime.of(2026, 6, 1, 0, 0));
             var newest = thread(2L, "最新", false, LocalDateTime.of(2026, 7, 2, 0, 0));
             var mid = thread(3L, "中間", false, LocalDateTime.of(2026, 7, 1, 0, 0));
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.TEAM), eq(10L), any(Pageable.class)))
-                    .willReturn(new PageImpl<>(List.of(pinned, newest, mid)));
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(anyLong(), eq(7L))).willReturn(false);
+            given(bulletinUnreadQueryService.findVisibleRecentThreads(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), eq(10L), eq(7L), org.mockito.ArgumentMatchers.anyInt()))
+                    .willReturn(List.of(pinned, newest, mid));
+            given(bulletinUnreadQueryService.findReadThreadIds(any(), eq(7L))).willReturn(new java.util.HashSet<>());
 
             List<Map<String, Object>> result = service.buildThreadListForScope("TEAM", 10L, 7L);
 
@@ -269,24 +272,17 @@ class ScopeWidgetSummaryServiceTest {
         @Test
         @DisplayName("buildThreadListForScope: スレッドなしは空配列を正直に返す")
         void threadList_空() {
-            given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                    eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), any(Pageable.class)))
-                    .willReturn(new PageImpl<>(List.of()));
+            given(bulletinUnreadQueryService.findVisibleRecentThreads(eq(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION), eq(20L), eq(7L), org.mockito.ArgumentMatchers.anyInt()))
+                    .willReturn(List.of());
 
             assertThat(service.buildThreadListForScope("ORGANIZATION", 20L, 7L)).isEmpty();
         }
 
-        private com.mannschaft.app.bulletin.entity.BulletinThreadEntity thread(
+        /** bulletin ドメインの照会 Service が返すスレッド要約（ピン留めの有無はクエリ順に織り込み済み）。 */
+        private com.mannschaft.app.bulletin.service.BulletinUnreadQueryService.ThreadSummary thread(
                 Long id, String title, boolean pinned, LocalDateTime updatedAt) {
-            return com.mannschaft.app.bulletin.entity.BulletinThreadEntity.builder()
-                    .id(id)
-                    .scopeType(com.mannschaft.app.bulletin.ScopeType.TEAM)
-                    .scopeId(10L)
-                    .title(title)
-                    .body("body")
-                    .isPinned(pinned)
-                    .updatedAt(updatedAt)
-                    .build();
+            return new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService.ThreadSummary(id, title,
+                    updatedAt.atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
         }
     }
 }

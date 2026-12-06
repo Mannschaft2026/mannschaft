@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import com.mannschaft.app.circulation.service.CirculationPublicationStatusService;
+import com.mannschaft.app.cms.service.BlogPostPublicationStatusService;
+import com.mannschaft.app.survey.service.SurveyPublicationStatusService;
+import com.mannschaft.app.timeline.service.TimelinePostPublicationStatusService;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,6 +57,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * </p>
  */
 @WebMvcTest(AnnouncementFeedController.class)
+@Import(AnnouncementSourcePublicationGuard.class)
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("AnnouncementFeedController 結合テスト")
 class AnnouncementFeedControllerTest {
@@ -70,6 +76,29 @@ class AnnouncementFeedControllerTest {
     // GET 一覧取得で閲覧者ロールを解決するために必要（固定 "MEMBER" 撤廃）
     @MockitoBean
     private RoleResolver roleResolver;
+
+    // 既読（単件・read-all）の判定と書き込みの順序づけ（ALIC-1。tx の外で判定してから書く）
+    @MockitoBean
+    private AnnouncementReadCommandService announcementReadCommandService;
+
+    // 削除・ピン留めの入口 Guard（CMP-261103-0822。帰属・閲覧資格の判定は IT で検証する）
+    @MockitoBean
+    private AnnouncementScopedFeedVisibilityGuard visibilityGuard;
+
+    // お知らせ化の元コンテンツ公開状態（N9）。入口判定の部品（AnnouncementSourcePublicationGuard）は本物を @Import し、
+    // 元ドメインへの問い合わせ（cms・timeline の Service）だけを差し替える（認可型の部品を mock にしない）。
+    @MockitoBean
+    private BlogPostPublicationStatusService blogPostPublicationStatusService;
+    @MockitoBean
+    private TimelinePostPublicationStatusService timelinePostPublicationStatusService;
+    // アンケート・回覧板の公開状態（CMP-261122-1300）。同じく元ドメインの Service だけを差し替える。
+    @MockitoBean
+    private SurveyPublicationStatusService surveyPublicationStatusService;
+    @MockitoBean
+    private CirculationPublicationStatusService circulationPublicationStatusService;
+    // 掲示板スレッド→親アンケートの対応（ALIC-1）。同じく元ドメインの Service だけを差し替える。
+    @MockitoBean
+    private com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService bulletinThreadSurveySourceService;
 
     // JwtAuthenticationFilter の依存解決用
     @MockitoBean
@@ -94,6 +123,8 @@ class AnnouncementFeedControllerTest {
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);
+        // お知らせ化の元（SOURCE_ID のブログ記事）は公開済みとする。非公開の場合は個別のテストで上書きする。
+        given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(true);
     }
 
     // ── ヘルパー: テスト用エンティティ生成 ──
@@ -143,7 +174,7 @@ class AnnouncementFeedControllerTest {
                     false,  // hasNext = false
                     1L      // unreadCount
             );
-            given(roleResolver.resolveViewerRole(USER_ID, "TEAM", TEAM_ID))
+            given(roleResolver.resolveViewerRoleForPreview(USER_ID, "TEAM", TEAM_ID))
                     .willReturn(ViewerRole.MEMBER);
             given(announcementFeedService.getAnnouncementFeed(
                     eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID),
@@ -167,7 +198,7 @@ class AnnouncementFeedControllerTest {
             // Given
             AnnouncementFeedResult result = new AnnouncementFeedResult(
                     List.of(), null, false, 0L);
-            given(roleResolver.resolveViewerRole(USER_ID, "TEAM", TEAM_ID))
+            given(roleResolver.resolveViewerRoleForPreview(USER_ID, "TEAM", TEAM_ID))
                     .willReturn(ViewerRole.MEMBER);
             given(announcementFeedService.getAnnouncementFeed(
                     eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID),
@@ -190,6 +221,20 @@ class AnnouncementFeedControllerTest {
     @Nested
     @DisplayName("POST /api/v1/teams/{teamId}/announcements — お知らせ化")
     class CreateAnnouncement {
+
+        @Test
+        @DisplayName("異常系: 元が下書き等（公開済みでない）→ 404 ANNOUNCE_006。お知らせ化の Service には進まない（N9）")
+        void createAnnouncement_元が非公開_404() throws Exception {
+            given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(false);
+
+            mockMvc.perform(post("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"sourceType\": \"BLOG_POST\", \"sourceId\": %d}".formatted(SOURCE_ID)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_006"));
+
+            org.mockito.Mockito.verifyNoInteractions(announcementFeedService);
+        }
 
         @Test
         @DisplayName("正常系: 201 Created + sourceType/sourceId が処理されること")
@@ -301,7 +346,7 @@ class AnnouncementFeedControllerTest {
         @DisplayName("正常系: 200 OK + id と isRead が返ること")
         void markAsRead_正常系_200() throws Exception {
             // Given
-            willDoNothing().given(announcementFeedService)
+            willDoNothing().given(announcementReadCommandService)
                     .markAsRead(eq(AnnouncementScopeType.TEAM), eq(TEAM_ID),
                             eq(ANNOUNCEMENT_ID), eq(USER_ID));
 
@@ -325,7 +370,7 @@ class AnnouncementFeedControllerTest {
         @DisplayName("正常系: 200 OK + 実際に既読化した件数が markedCount に載ること（#2530 ①）")
         void markAllAsRead_正常系_200() throws Exception {
             // Given: 下流が 8 件を既読化し、未読は残っていない
-            given(announcementFeedService.markAllAsRead(
+            given(announcementReadCommandService.markAllAsRead(
                     eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID)))
                     .willReturn(new AnnouncementReadService.MarkAllReadOutcome(8, false));
 
@@ -342,7 +387,7 @@ class AnnouncementFeedControllerTest {
             // Given: 防御上限（500 × 20）に到達して未読が残っている
             int limit = AnnouncementReadService.MARK_ALL_BATCH_SIZE
                     * AnnouncementReadService.MARK_ALL_MAX_BATCHES;
-            given(announcementFeedService.markAllAsRead(
+            given(announcementReadCommandService.markAllAsRead(
                     eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID)))
                     .willReturn(new AnnouncementReadService.MarkAllReadOutcome(limit, true));
 

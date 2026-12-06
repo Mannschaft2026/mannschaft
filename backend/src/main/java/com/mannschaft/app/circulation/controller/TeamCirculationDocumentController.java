@@ -4,6 +4,7 @@ import com.mannschaft.app.circulation.dto.CreateDocumentRequest;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.DocumentStatsResponse;
 import com.mannschaft.app.circulation.dto.UpdateDocumentRequest;
+import com.mannschaft.app.circulation.service.CirculationScopeAccessGuard;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -38,6 +39,7 @@ public class TeamCirculationDocumentController {
     private static final String SCOPE_TYPE = "TEAM";
 
     private final CirculationService circulationService;
+    private final CirculationScopeAccessGuard scopeAccessGuard;
 
 
     /**
@@ -67,6 +69,8 @@ public class TeamCirculationDocumentController {
     public ResponseEntity<ApiResponse<DocumentResponse>> getDocument(
             @PathVariable Long teamId,
             @PathVariable Long documentId) {
+        // CMP-261126-2258: URL のスコープの所属者でなければ、不在と同一応答（他テナントの存在を漏らさない）
+        scopeAccessGuard.requireScopeMemberOrNotFound(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId);
         DocumentResponse response = circulationService.getDocument(SCOPE_TYPE, teamId, documentId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

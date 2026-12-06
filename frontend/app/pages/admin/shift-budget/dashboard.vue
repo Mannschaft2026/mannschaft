@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
+import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import dayjs from 'dayjs'
+import { parseApiError } from '~/utils/apiError'
 import type {
   AllocationResponse,
   ConsumptionStatus,
@@ -16,46 +18,95 @@ import type {
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
-const { userTimezone } = useDatetime()
 const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
+// 入口ガード（CMP-261121-2127）。BE の閲覧系 API と同じく「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す
+// （組織の ADMIN / DEPUTY_ADMIN というロールでは判定しない）。判定が通るまで API を呼ばず本文も出さない。
+// 組織スコープ以外は対象外で、ページ自身の「組織を選択」案内に任せる。
+const budgetAccess = useShiftBudgetAdminAccess()
 /**
  * 予算の管理操作（BUDGET_ADMIN）を出してよいかの判定。
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget, ensureLoaded: ensureBudgetAdminAccess } = useShiftBudgetAdminAccess()
+const { canManageBudget } = budgetAccess
+const { ready } = useShiftBudgetViewGuard(budgetAccess)
+
 
 const allocations = ref<AllocationResponse[]>([])
 const loading = ref(false)
+/** 取得の失敗。空配列のまま空状態・KPI 0 件に化けさせないために保持する。 */
+const loadError = ref<unknown>(null)
+const loadFailed = ref(false)
 
 const monthlyCloseVisible = ref(false)
 const monthlyCloseForm = ref<{ yearMonth: string }>({ yearMonth: '' })
 const monthlyCloseExecuting = ref(false)
 
-function defaultPreviousMonth(): string {
-  return dayjs().tz(userTimezone.value).subtract(1, 'month').format('YYYY-MM')
+/**
+ * 月次締めの「当月」の基準タイムゾーン。BE の判定（JST 壁時計）と揃える。
+ * テナント TZ 導入時（BE 側 wallClock の差し替え）にここも追随させる。
+ */
+const MONTH_CLOSE_TZ = 'Asia/Tokyo'
+
+function currentMonthJst(): string {
+  return dayjs().tz(MONTH_CLOSE_TZ).format('YYYY-MM')
 }
 
+function defaultPreviousMonth(): string {
+  return dayjs().tz(MONTH_CLOSE_TZ).subtract(1, 'month').format('YYYY-MM')
+}
+
+const YEAR_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/** 前後空白を除いた対象月。判定・送信はこの値で行う。 */
+const trimmedYearMonth = computed(() => monthlyCloseForm.value.yearMonth.trim())
+/** 対象月が YYYY-MM 形式として正しいか。 */
+const yearMonthValid = computed(() => YEAR_MONTH_PATTERN.test(trimmedYearMonth.value))
+
+/** 対象月が終了していない（JST の当月以降）か。形式不正は false（形式エラー側で扱う）。 */
+const monthNotEnded = computed(() => {
+  const ym = trimmedYearMonth.value
+  // YYYY-MM は辞書順 = 時系列順
+  return YEAR_MONTH_PATTERN.test(ym) && ym >= currentMonthJst()
+})
+/** BE が 409 SHIFT_BUDGET_032 を返した対象月。ダイアログ内に理由を出す。 */
+const notEndedRejectedMonth = ref<string | null>(null)
+/** 未終了の警告を出すか（クライアント判定 or BE 409 で拒否された月）。 */
+const showNotEnded = computed(
+  () => monthNotEnded.value || (yearMonthValid.value && notEndedRejectedMonth.value === trimmedYearMonth.value),
+)
+/** 実行できるか。形式不正・未終了では無効。 */
+const canExecuteMonthlyClose = computed(() => yearMonthValid.value && !showNotEnded.value)
+
 async function load() {
+  // 入口ガードの判定が通るまで API を呼ばない。
+  if (!ready.value) return
   if (!organizationId.value) {
     allocations.value = []
     return
   }
   loading.value = true
+  loadFailed.value = false
+  loadError.value = null
   try {
     // ページサイズ大きめで一括取得（ダッシュボード用途）
     const res = await api.listAllocations(organizationId.value, 0, 100)
     allocations.value = res.items
   }
-  catch {
+  catch (error) {
+    allocations.value = []
+    loadError.value = error
+    loadFailed.value = true
     notification.error(t('shiftBudget.dashboard.loadError'))
   }
   finally {
@@ -93,16 +144,16 @@ const summary = computed(() => {
 
 function openMonthlyClose() {
   monthlyCloseForm.value = { yearMonth: defaultPreviousMonth() }
+  notEndedRejectedMonth.value = null
   monthlyCloseVisible.value = true
 }
 
 async function executeMonthlyClose() {
   if (!organizationId.value) return
-  const yearMonth = monthlyCloseForm.value.yearMonth
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) {
-    notification.error(t('shiftBudget.monthlyClose.error'))
-    return
-  }
+  const yearMonth = trimmedYearMonth.value
+  // 形式不正・未終了月・BE 409 で拒否済みの月は送らない（ボタン無効化をすり抜けた場合の防御）
+  if (!canExecuteMonthlyClose.value) return
+  notEndedRejectedMonth.value = null
   monthlyCloseExecuting.value = true
   try {
     const request: MonthlyCloseRequest = {
@@ -124,8 +175,15 @@ async function executeMonthlyClose() {
     monthlyCloseVisible.value = false
     await load()
   }
-  catch {
-    notification.error(t('shiftBudget.monthlyClose.error'))
+  catch (e) {
+    if (parseApiError(e).code === 'SHIFT_BUDGET_032') {
+      // 未終了月の拒否。ダイアログを閉じず、理由をその場に出す
+      notEndedRejectedMonth.value = yearMonth
+      notification.error(t('shiftBudget.monthlyClose.notEnded', { month: yearMonth }))
+    }
+    else {
+      notification.error(t('shiftBudget.monthlyClose.error'))
+    }
   }
   finally {
     monthlyCloseExecuting.value = false
@@ -134,16 +192,12 @@ async function executeMonthlyClose() {
 
 watch(organizationId, () => {
   load()
-  ensureBudgetAdminAccess()
 })
-onMounted(() => {
-  load()
-  ensureBudgetAdminAccess()
-})
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl">
+  <div v-if="ready" class="mx-auto max-w-7xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('shiftBudget.dashboard.title')" />
       <Button
@@ -161,6 +215,13 @@ onMounted(() => {
     </Message>
 
     <PageLoading v-else-if="loading" />
+
+    <DashboardErrorState
+      v-else-if="loadFailed"
+      :error="loadError"
+      testid="shift-budget-dashboard-error-state"
+      @retry="load"
+    />
 
     <template v-else>
       <!-- KPI 4 カラムグリッド (PC), 2 カラム (タブレット), 1 カラム (モバイル) -->
@@ -234,7 +295,7 @@ onMounted(() => {
             </Column>
             <Column :header="t('shiftBudget.allocation.consumed')">
               <template #body="{ data }: { data: AllocationResponse }">
-                <span>{{ data.consumed_amount?.toLocaleString() ?? '0' }}</span>
+                <span>{{ data.consumed_amount?.toLocaleString() ?? '0' }} {{ data.currency }}</span>
               </template>
             </Column>
             <Column :header="t('shiftBudget.allocation.rate')" style="width: 200px">
@@ -292,10 +353,25 @@ onMounted(() => {
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('shiftBudget.monthlyClose.yearMonth') }}</label>
           <InputText v-model="monthlyCloseForm.yearMonth" placeholder="YYYY-MM" class="w-full" />
-          <p class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.monthlyClose.yearMonthHint') }}</p>
+          <p
+            v-if="!yearMonthValid"
+            class="mt-1 text-xs text-red-500"
+            data-testid="monthly-close-invalid-format"
+          >
+            {{ t('shiftBudget.monthlyClose.invalidFormat') }}
+          </p>
+          <p v-else class="mt-1 text-xs text-surface-500">{{ t('shiftBudget.monthlyClose.yearMonthHint') }}</p>
         </div>
-        <Message severity="info" :closable="false">
-          {{ t('shiftBudget.monthlyClose.confirm', { month: monthlyCloseForm.yearMonth }) }}
+        <Message
+          v-if="showNotEnded"
+          severity="warn"
+          :closable="false"
+          data-testid="monthly-close-not-ended"
+        >
+          {{ t('shiftBudget.monthlyClose.notEnded', { month: trimmedYearMonth }) }}
+        </Message>
+        <Message v-if="canExecuteMonthlyClose" severity="info" :closable="false">
+          {{ t('shiftBudget.monthlyClose.confirm', { month: trimmedYearMonth }) }}
         </Message>
       </div>
       <template #footer>
@@ -309,6 +385,7 @@ onMounted(() => {
           <Button
             :label="t('shiftBudget.monthlyClose.execute')"
             :loading="monthlyCloseExecuting"
+            :disabled="!canExecuteMonthlyClose"
             @click="executeMonthlyClose"
           />
         </div>

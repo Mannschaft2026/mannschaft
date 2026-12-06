@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.service;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -13,11 +14,13 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmedVia;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
-import com.mannschaft.app.notification.service.NotificationHelper;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationClosedEvent;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,10 +65,11 @@ class ConfirmableNotificationConfirmServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private NotificationHelper notificationHelper;
-
-    @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    /** CMP-261124-0159: 親チーム上限の判定（既定では上限に掛からない）。 */
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ConfirmableNotificationConfirmService confirmService;
@@ -272,7 +277,7 @@ class ConfirmableNotificationConfirmServiceTest {
         void confirmByToken_無効トークン_存在しないtokenでconfirmByTokenを呼ぶとINVALID_TOKENエラーがthrowされる() {
             // given
             String invalidToken = "invalid-uuid-token";
-            given(recipientRepository.findByConfirmToken(invalidToken))
+            given(recipientRepository.findGateViewByConfirmToken(invalidToken))
                     .willReturn(Optional.empty());
 
             // when / then
@@ -288,14 +293,27 @@ class ConfirmableNotificationConfirmServiceTest {
             String token = java.util.UUID.randomUUID().toString();
             ConfirmableNotificationEntity notification =
                     createActiveNotification(1, 1, ConfirmableNotificationDeliveryStatus.DELIVERED);
-            ConfirmableNotificationRecipientEntity unlockedRecipient = createRecipient(notification, USER_ID_2, false);
             ConfirmableNotificationRecipientEntity lockedRecipient = createRecipient(notification, USER_ID_2, false);
 
-            given(recipientRepository.findByConfirmToken(token)).willReturn(Optional.of(unlockedRecipient));
+            ConfirmableNotificationRecipientRepository.ConfirmTokenGateView gate =
+                    mock(ConfirmableNotificationRecipientRepository.ConfirmTokenGateView.class);
+            given(gate.getNotificationId()).willReturn(NOTIFICATION_ID);
+            given(gate.getRecipientUserId()).willReturn(USER_ID_2);
+            given(gate.getScopeType()).willReturn(com.mannschaft.app.membership.ScopeType.ORGANIZATION);
+            given(gate.getScopeId()).willReturn(1L);
+            given(recipientRepository.findGateViewByConfirmToken(token)).willReturn(Optional.of(gate));
             given(notificationRepository.findByIdForUpdate(any())).willReturn(Optional.of(notification));
             given(recipientRepository.findByConfirmTokenForUpdate(token)).willReturn(Optional.of(lockedRecipient));
 
             confirmService.confirmByToken(token);
+
+            // CMP-261124-0159 P1: ロック前の認可はスカラー投影だけ。親・受信者のエンティティをロック前に読まない
+            // （読むと findByIdForUpdate が古い状態を返し、古い未確認件数での減算・取消済みの確認を許す）。
+            verify(recipientRepository, never()).findByConfirmToken(any());
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(recipientRepository, notificationRepository);
+            order.verify(recipientRepository).findGateViewByConfirmToken(token);
+            order.verify(notificationRepository).findByIdForUpdate(any());
+            order.verify(recipientRepository).findByConfirmTokenForUpdate(token);
 
             assertThat(lockedRecipient.getIsConfirmed())
                     .as("§10.1: 確定はロック済みの受信者行（手順3で再取得したもの）に対して行う")
@@ -333,6 +351,12 @@ class ConfirmableNotificationConfirmServiceTest {
             // then
             assertThat(notification.getStatus()).isEqualTo(ConfirmableNotificationStatus.CANCELLED);
             verify(notificationRepository).save(notification);
+            // CMP-261002-1602 マスター裁定: 全受信者のベルの通知の行を既読にするイベントを同じ TX で発行する。
+            ArgumentCaptor<ConfirmableNotificationClosedEvent> captor =
+                    ArgumentCaptor.forClass(ConfirmableNotificationClosedEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue().getConfirmableNotificationId()).isEqualTo(NOTIFICATION_ID);
+            assertThat(captor.getValue().getStatus()).isEqualTo(ConfirmableNotificationStatus.CANCELLED);
         }
 
         @Test
@@ -352,6 +376,62 @@ class ConfirmableNotificationConfirmServiceTest {
                             .isEqualTo(ConfirmableNotificationErrorCode.ALREADY_CANCELLED.getCode()));
 
             verify(notificationRepository, never()).save(any());
+        }
+    }
+
+    // ========================================
+    // resendReminder（Issue #2997 G4-b）
+    // ========================================
+
+    @Nested
+    @DisplayName("resendReminder")
+    class ResendReminder {
+
+        @Test
+        @DisplayName("resendReminder_未確認者のIDスナップショットを載せた配送要求を publish するだけで、通知は直接作らない")
+        void publishesSnapshotOfUnconfirmedRecipients() {
+            ConfirmableNotificationEntity notification =
+                    createActiveNotification(2, 2, ConfirmableNotificationDeliveryStatus.DELIVERED);
+            given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.of(notification));
+            // createRecipient は内部で mock をスタブするため、given(...) の引数内で呼ぶと未完了スタブになる。先に組み立てる。
+            List<ConfirmableNotificationRecipientEntity> unconfirmed = List.of(
+                    createRecipient(notification, USER_ID_1, false),
+                    createRecipient(notification, USER_ID_2, false));
+            given(recipientRepository.findActiveUnconfirmedByNotificationId(NOTIFICATION_ID)).willReturn(unconfirmed);
+
+            confirmService.resendReminder(NOTIFICATION_ID);
+
+            ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue()).isEqualTo(
+                    new ConfirmableReminderResendEvent(NOTIFICATION_ID, List.of(USER_ID_1, USER_ID_2)));
+        }
+
+        @Test
+        @DisplayName("resendReminder_未確認者が0人なら publish しない")
+        void noRecipientsPublishesNothing() {
+            ConfirmableNotificationEntity notification =
+                    createActiveNotification(1, 0, ConfirmableNotificationDeliveryStatus.DELIVERED);
+            given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.of(notification));
+            given(recipientRepository.findActiveUnconfirmedByNotificationId(NOTIFICATION_ID)).willReturn(List.of());
+
+            confirmService.resendReminder(NOTIFICATION_ID);
+
+            verify(eventPublisher, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        @DisplayName("resendReminder_ACTIVE でなければ ALREADY_CANCELLED で拒否し publish しない")
+        void cancelledNotificationIsRejected() {
+            given(notificationRepository.findById(NOTIFICATION_ID))
+                    .willReturn(Optional.of(createCancelledNotification()));
+
+            assertThatThrownBy(() -> confirmService.resendReminder(NOTIFICATION_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo(ConfirmableNotificationErrorCode.ALREADY_CANCELLED.getCode()));
+
+            verify(eventPublisher, never()).publishEvent(any(Object.class));
         }
     }
 }

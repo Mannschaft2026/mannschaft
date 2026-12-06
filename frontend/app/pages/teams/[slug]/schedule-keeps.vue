@@ -21,6 +21,7 @@ const api = useScheduleKeepApi()
 const { isMember, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const authStore = useAuthStore()
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 
 const keeps = ref<ScheduleKeepResponse[]>([])
 const loading = ref(true)
@@ -40,6 +41,8 @@ async function fetchKeeps() {
     keeps.value = res.data ?? []
   }
   catch (error) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(error)) return
     handleApiError(error, 'schedule-keeps:list')
   }
   finally {
@@ -54,23 +57,30 @@ function canEdit(keep: ScheduleKeepResponse): boolean {
 // === 作成（タイトル1項目のみ必須・AC-01） ===
 const newTitle = ref('')
 const newMemo = ref('')
-const newCandidateDates = ref<Date[]>([])
+const newCandidateDates = ref<Date[] | null>(null)
+const { invalid: candidateDatesInvalid, listeners: candidateDatesListeners } =
+  useDatePickerManualValidation('yy/mm/dd', { multiple: true })
 const showCreateDetails = ref(false)
 const creating = ref(false)
 
 async function onCreate() {
   const title = newTitle.value.trim()
   if (!title) return
+  if (candidateDatesInvalid.value) {
+    showCreateDetails.value = true
+    return
+  }
+
   creating.value = true
   try {
     await api.createScheduleKeep('team', teamSlug, {
       title,
       memo: newMemo.value.trim() || undefined,
-      candidateDates: newCandidateDates.value.map(toLocalDateString),
+      candidateDates: newCandidateDates.value?.map(toLocalDateString) ?? [],
     })
     newTitle.value = ''
     newMemo.value = ''
-    newCandidateDates.value = []
+    newCandidateDates.value = null
     showCreateDetails.value = false
     if (statusFilter.value === 'KEPT' || statusFilter.value === 'ALL') {
       await fetchKeeps()
@@ -214,11 +224,14 @@ onMounted(async () => {
     <!-- 作成: タイトル1項目のみ必須（AC-01） -->
     <SectionCard v-if="isMember" class="mb-4">
       <form class="flex flex-col gap-2" data-testid="schedule-keep-create-form" @submit.prevent="onCreate">
-        <div class="flex gap-2">
+        <!-- 訳語の長い言語（de/es 等）のモバイル幅でも送信ボタンを潰さない:
+             狭い幅（sm 未満）では入力欄とボタンを縦に並べ、sm 以上では横並びにする。
+             横並びのときもボタンは縮ませず（shrink-0・折返し無し）、入力欄の側を縮ませる（min-w-0） -->
+        <div class="flex flex-col gap-2 sm:flex-row">
           <InputText
             v-model="newTitle"
             :placeholder="t('scheduleKeep.form.titlePlaceholder')"
-            class="flex-1"
+            class="min-w-0 sm:flex-1"
             data-testid="schedule-keep-title-input"
           />
           <Button
@@ -226,6 +239,7 @@ onMounted(async () => {
             :label="t('scheduleKeep.form.submit')"
             :loading="creating"
             :disabled="!newTitle.trim()"
+            class="shrink-0 whitespace-nowrap"
             data-testid="schedule-keep-submit-button"
           />
         </div>
@@ -237,7 +251,7 @@ onMounted(async () => {
         >
           {{ showCreateDetails ? t('button.close') : t('scheduleKeep.form.memoLabel') }}
         </button>
-        <div v-if="showCreateDetails" class="flex flex-col gap-2">
+        <div v-show="showCreateDetails" class="flex flex-col gap-2">
           <Textarea
             v-model="newMemo"
             :placeholder="t('scheduleKeep.form.memoLabel')"
@@ -246,15 +260,23 @@ onMounted(async () => {
             data-testid="schedule-keep-memo-input"
           />
           <div>
-            <label class="mb-1 block text-xs text-surface-500">{{ t('scheduleKeep.form.candidateDatesLabel') }}</label>
+            <label for="schedule-keep-candidate-dates" class="mb-1 block text-xs text-surface-500">
+              {{ t('scheduleKeep.form.candidateDatesLabel') }}
+            </label>
             <DatePicker
               v-model="newCandidateDates"
+              input-id="schedule-keep-candidate-dates"
               selection-mode="multiple"
               show-icon
+              :invalid="candidateDatesInvalid"
               class="w-full"
               date-format="yy/mm/dd"
               data-testid="schedule-keep-candidate-dates-input"
+              v-on="candidateDatesListeners"
             />
+            <small v-if="candidateDatesInvalid" class="mt-1 block text-sm text-red-600" role="alert">
+              {{ t('scheduleKeep.form.candidateDatesInvalid') }}
+            </small>
           </div>
         </div>
       </form>
@@ -262,15 +284,20 @@ onMounted(async () => {
 
     <!-- フィルタ & 並び替えトグル -->
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <SelectButton
-        v-model="statusFilter"
-        :options="['KEPT', 'SCHEDULED', 'ARCHIVED', 'ALL']"
-        data-testid="schedule-keep-status-filter"
-      >
-        <template #option="{ option }">
-          {{ t(`scheduleKeep.filter.${option.toLowerCase()}`) }}
-        </template>
-      </SelectButton>
+      <!-- 状態タブは横一列のまま、はみ出す分はこのコンテナ内で横スクロールさせる
+           （ページ全体を横に伸ばさない。訳語の長い言語のモバイル幅で4タブが収まらないため） -->
+      <div class="min-w-0 max-w-full overflow-x-auto">
+        <SelectButton
+          v-model="statusFilter"
+          :options="['KEPT', 'SCHEDULED', 'ARCHIVED', 'ALL']"
+          class="flex-nowrap whitespace-nowrap"
+          data-testid="schedule-keep-status-filter"
+        >
+          <template #option="{ option }">
+            {{ t(`scheduleKeep.filter.${option.toLowerCase()}`) }}
+          </template>
+        </SelectButton>
+      </div>
       <Button
         v-if="statusFilter === 'KEPT'"
         :label="t('scheduleKeep.action.reorder')"

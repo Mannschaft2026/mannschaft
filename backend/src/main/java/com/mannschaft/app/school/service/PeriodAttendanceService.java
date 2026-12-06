@@ -1,6 +1,5 @@
 package com.mannschaft.app.school.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.PeriodAttendanceEntry;
@@ -13,8 +12,10 @@ import com.mannschaft.app.school.dto.PeriodCandidatesResponse;
 import com.mannschaft.app.school.dto.StudentTimelineResponse;
 import com.mannschaft.app.school.entity.AttendanceTransitionAlertEntity;
 import com.mannschaft.app.school.entity.PeriodAttendanceRecordEntity;
+import com.mannschaft.app.school.entity.DailyAttendanceRecordEntity;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -54,8 +56,8 @@ public class PeriodAttendanceService {
             AttendanceStatus.ATTENDING, AttendanceStatus.PARTIAL);
 
     private final PeriodAttendanceRecordRepository periodAttendanceRecordRepository;
+    private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
     private final AttendanceTransitionDetectionService attendanceTransitionDetectionService;
-    private final AccessControlService accessControlService;
 
     /**
      * 時限出欠を一括登録（教科担任用）。
@@ -74,7 +76,8 @@ public class PeriodAttendanceService {
     public PeriodAttendanceSummary submitPeriodAttendance(
             Long teamId, Integer periodNumber, PeriodAttendanceRequest request, Long operatorUserId) {
 
-        accessControlService.checkMembership(operatorUserId, teamId, "TEAM");
+        // 認可（P）と在籍確認は、トランザクションの外の PeriodAttendanceFacade が最初に済ませてから呼ばれる
+        // （拒否時は行を作らず・移動検知も走らせない。時限 POST は upsert なので PATCH と同じ条件 P で拒否される）。
 
         int presentCount = 0;
         int absentCount = 0;
@@ -122,14 +125,12 @@ public class PeriodAttendanceService {
      * @param teamId        チームID
      * @param date          出欠対象日
      * @param periodNumber  時限番号
-     * @param currentUserId 操作者ユーザーID
      * @return 出欠一覧レスポンス
      */
     public PeriodAttendanceListResponse getPeriodAttendance(
-            Long teamId, LocalDate date, Integer periodNumber, Long currentUserId) {
+            Long teamId, LocalDate date, Integer periodNumber) {
 
-        accessControlService.checkMembership(currentUserId, teamId, "TEAM");
-
+        // 認可（V）は PeriodAttendanceFacade が済ませてから呼ばれる。
         List<PeriodAttendanceRecordEntity> records =
                 periodAttendanceRecordRepository.findByTeamIdAndAttendanceDateAndPeriodNumber(
                         teamId, date, periodNumber);
@@ -165,14 +166,12 @@ public class PeriodAttendanceService {
      * @param teamId        チームID
      * @param date          出欠対象日
      * @param periodNumber  時限番号
-     * @param currentUserId 操作者ユーザーID
      * @return 候補生徒一覧レスポンス
      */
     public PeriodCandidatesResponse getPeriodCandidates(
-            Long teamId, LocalDate date, Integer periodNumber, Long currentUserId) {
+            Long teamId, LocalDate date, Integer periodNumber) {
 
-        accessControlService.checkMembership(currentUserId, teamId, "TEAM");
-
+        // 認可（V）は PeriodAttendanceFacade が済ませてから呼ばれる。
         // 当該時限の既存レコードから生徒一覧を組み立てる（簡易実装）
         // TODO: Phase 3 でチームメンバーリポジトリと正式連携
         List<PeriodAttendanceRecordEntity> currentPeriodRecords =
@@ -213,6 +212,41 @@ public class PeriodAttendanceService {
                 .build();
     }
 
+    /** 開始候補ページに含まれる生徒の当該日次・当該時限・直前時限の状態を一括で返す。 */
+    public StartCandidateRecords getStartCandidateRecords(
+            Long teamId, LocalDate date, Integer periodNumber, List<Long> studentUserIds) {
+        if (studentUserIds.isEmpty()) {
+            return new StartCandidateRecords(Map.of(), Map.of(), Map.of());
+        }
+        Map<Long, AttendanceStatus> dailyStatuses = dailyAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(DailyAttendanceRecordEntity::getStudentUserId,
+                        DailyAttendanceRecordEntity::getStatus));
+        Map<Long, PeriodAttendanceResponse> records = periodAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+                        teamId, date, periodNumber, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(PeriodAttendanceRecordEntity::getStudentUserId,
+                        PeriodAttendanceResponse::from));
+        Map<Long, AttendanceStatus> previousStatuses = periodNumber == 1
+                ? Map.of()
+                : periodAttendanceRecordRepository
+                        .findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+                                teamId, date, periodNumber - 1, studentUserIds)
+                        .stream()
+                        .collect(Collectors.toMap(PeriodAttendanceRecordEntity::getStudentUserId,
+                                PeriodAttendanceRecordEntity::getStatus));
+        return new StartCandidateRecords(records, dailyStatuses, previousStatuses);
+    }
+
+    /** 当該候補ページで解決済みの状態。 */
+    public record StartCandidateRecords(
+            Map<Long, PeriodAttendanceResponse> records,
+            Map<Long, AttendanceStatus> dailyStatuses,
+            Map<Long, AttendanceStatus> previousStatuses) {
+    }
+
     /**
      * 時限出欠レコードを個別修正する。
      *
@@ -227,8 +261,7 @@ public class PeriodAttendanceService {
     public PeriodAttendanceResponse updatePeriodRecord(
             Long teamId, Long recordId, PeriodAttendanceUpdateRequest request, Long operatorUserId) {
 
-        accessControlService.checkMembership(operatorUserId, teamId, "TEAM");
-
+        // 認可（P）は PeriodAttendanceFacade が済ませてから呼ばれる。
         PeriodAttendanceRecordEntity existing = periodAttendanceRecordRepository.findById(recordId)
                 .filter(r -> r.getTeamId().equals(teamId))
                 .orElseThrow(() -> new BusinessException(SchoolErrorCode.PERIOD_RECORD_NOT_FOUND));

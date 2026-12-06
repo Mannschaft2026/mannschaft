@@ -4,6 +4,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.corkboard.dto.PinnedCardListResponse;
 import com.mannschaft.app.corkboard.service.MyPinnedCardsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>API パス設計の根拠は設計書 §4.3 / D-10。既存 {@link MyCorkboardController} の
  * ベース URL {@code /api/v1/users/me/corkboards} に揃え API 探索性を上げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/corkboards")
 @Tag(name = "個人コルクボード（横断ピン止め）", description = "F09.8.1 ピン止めカード横断取得 API")

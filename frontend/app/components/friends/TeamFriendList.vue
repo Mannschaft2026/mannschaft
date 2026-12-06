@@ -6,16 +6,16 @@
  * - {@link useFriendTeamsApi.listFriends} でフレンド一覧を取得し、
  *   {@link TeamFriendCard} を map 表示する。
  * - ページネーション UI（PrimeVue Paginator）を提供する。
- * - 空状態は {@link DashboardEmptyState} を使用。
+ * - 空状態は {@link DashboardEmptyState}、取得失敗は {@link DashboardErrorState}（403/404=共通の見つかりません、5xx・通信断=再試行付き）。
  * - ローディング中は {@link PageLoading} を使用。
  *
  * Props:
  *   teamId  — 自チーム ID
- *   canEdit — ADMIN 相当の編集操作が可能か（カードに伝搬）
+ *   canEdit — フレンド管理の実効権限を持つか（カードに伝搬）
  *   canToggleVisibility — ADMIN のみ公開設定可能か（カードに伝搬）
  *
  * Emits:
- *   refresh — 親へリフレッシュが行われたことを通知（カウント再取得等に使う）
+ *   refresh — 取消後の自一覧取得完了を親へ通知（兄弟一覧の再取得に使う）
  */
 import type { TeamFriendView } from '~/types/friends'
 
@@ -34,25 +34,28 @@ const { listFriends, unfollow } = useFriendTeamsApi()
 const { confirmAction } = useConfirmDialog()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 
 const friends = ref<TeamFriendView[]>([])
 const loading = ref(true)
-const page = ref(0)
-const pageSize = ref(20)
-const totalElements = ref(0)
+const { page, rows: pageSize, totalRecords: totalElements, loadWithPageCorrection } = usePagination()
+// 取得失敗は空状態と区別して保持する（403/404=共通の見つかりません、5xx・通信断=エラー表示＋再試行）
+const loadError = shallowRef<unknown>(null)
 
 async function load() {
   loading.value = true
+  loadError.value = null
   try {
-    const response = await listFriends(props.teamId, {
-      page: page.value,
-      size: pageSize.value,
-    })
+    const response = await loadWithPageCorrection((page, size) => listFriends(props.teamId, { page, size }))
     friends.value = response.data
     totalElements.value = response.pagination.totalElements
   }
   catch (error) {
-    handleApiError(error)
+    friends.value = []
+    totalElements.value = 0
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）
+    if (markIfDenied(error)) return
+    loadError.value = error
   }
   finally {
     loading.value = false
@@ -61,7 +64,6 @@ async function load() {
 
 async function refresh() {
   await load()
-  emit('refresh')
 }
 
 async function onPageChange(event: { page: number }) {
@@ -81,9 +83,20 @@ function handleUnfollow(friend: TeamFriendView) {
         })
         notification.success(t('friends.messages.unfollow_success'))
         await refresh()
+        emit('refresh')
       }
       catch (error) {
+        const apiError = error as { statusCode?: number; data?: { error?: { code?: string } } }
+        if (apiError.statusCode === 404 && apiError.data?.error?.code === 'SOCIAL_103') {
+          await refresh()
+          emit('refresh')
+          return
+        }
         handleApiError(error)
+        if (apiError.statusCode === 409 && apiError.data?.error?.code === 'SOCIAL_108') {
+          await refresh()
+          emit('refresh')
+        }
       }
     },
   })
@@ -111,6 +124,13 @@ defineExpose({ refresh })
   <div class="flex flex-col gap-3">
     <PageLoading v-if="loading" size="40px" />
 
+    <DashboardErrorState
+      v-else-if="loadError"
+      testid="friend-list-error"
+      :error="loadError"
+      @retry="load"
+    />
+
     <template v-else>
       <template v-if="friends.length > 0">
         <TeamFriendCard
@@ -126,16 +146,18 @@ defineExpose({ refresh })
         <Paginator
           v-if="totalElements > pageSize"
           :rows="pageSize"
+          :first="page * pageSize"
           :total-records="totalElements"
           class="mt-2"
           @page="onPageChange"
         />
       </template>
-      <DashboardEmptyState
-        v-else
-        icon="pi pi-users"
-        :message="t('friends.list.empty')"
-      />
+      <div v-else data-testid="friend-list-empty">
+        <DashboardEmptyState
+          icon="pi pi-users"
+          :message="t('friends.list.empty')"
+        />
+      </div>
     </template>
   </div>
 </template>

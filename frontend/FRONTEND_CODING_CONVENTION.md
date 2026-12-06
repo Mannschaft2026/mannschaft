@@ -63,6 +63,8 @@
   - デスクトップの視覚密度を崩さない範囲であればブレークポイント指定なしで適用してよい。タブバーの「＋」ボタンのようにチュラム（chrome）自体の高さが変わり密度が崩れる場合のみ `max-md:` を付けてモバイル限定にする。
 - **横スクロール（横パン）禁止**: 390px 幅（iPhone SE 相当）でページ全体が横に伸びてはならない。flex の子要素には `min-w-0` を付けて縮小可能にし、本来横に伸びる要素（テーブル・タブ列・コード表示等）は自コンテナ内に `overflow-x-auto` を付けて横スクロールを閉じ込める。
 - **ブレークポイント境界**: `md`（768px）を FE のモバイル/デスクトップの正の境界とする。レイアウト切り替え（サイドバーの折りたたみ等）の判定はこれに揃える。
+  - 共通PrimeVue Button/InputText/Paginator/ToggleSwitchの操作領域は `main.css` の `screen`・767px以下で44pxを下限とし、768px以上と印刷には適用しない。ToggleSwitchは透明inputの領域を広げ、既存slider/handleの視覚サイズとchecked位置を維持する。領収書一覧の見出しと操作群は同じ境界で縦積みにし、長い翻訳と操作領域の合算による横はみ出しを防ぐ。
+  - 寸法と通常操作の回帰は `tests/e2e/mobile/common-controls.spec.ts` を既存Smoke E2Eで検証する。API境界をstubしたviewport・mouse/keyboardの試験であり、モックなしの認可・自然導線・実タッチ確認は別途行う。
 - **入力要素のフォントサイズは 16px 以上**: `<input>` / `<textarea>` 等の `font-size` が 16px 未満だと iOS Safari がフォーカス時に自動ズームする。Tailwind の `text-sm`（デフォルト14px）を入力欄に直接使わず、`text-base` 以上を使うか、`tailwind.config.ts` の `fontSize.xs` のように明示的に上書きされたスケールを使うこと。
 
 ## 4. ディレクトリ構成と責務 (Directory Structure)
@@ -82,7 +84,37 @@
 ### 状態管理の使い分け
 - **Pinia stores**: ログイン情報やカート情報など、アプリケーション全体で共有し画面を跨いで保持すべき状態に使用する。
 - **Composables**: 各機能（ページ）に閉じたロジックや、その画面内だけで使う一時的な状態に使用する。
+- **画面の開閉など、タブ内で保持すればよい UI 状態**: `useSessionOpenSections()`（sessionStorage）を使う。キーにスコープと userId を含め、別組織・別ユーザーで状態を混ぜない。SSR では読まず、ハイドレーション中は onMounted で、それ以外は setup で同期的に読む。
 - 基本方針: **Composables を優先**し、グローバルな管理が必要になった時のみ Pinia を導入する。
+
+## 4a. 描画方針（SSR と SPA）**【必須】**
+
+> 原則の正本は `backend/.claudecode.md` §2。ここでは FE の実装規則を定める（2026-11-17 マスター確認）。
+
+**方針: 未ログインで開ける公開ページ（LP、ログイン画面、ブログ、チーム紹介など。§10）は SSR。ログイン後の画面は、例外なく、ページ遷移をなるべく発生させない SPA に統一する。**（LP の SSR とログイン後の SPA 統一は 2026-11-17 マスター決定）
+
+理由は2つある。サーバ側の描画では、ブラウザが持つ認証の情報（メモリ上のトークンと Cookie）を BE へ中継していないので、利用者を識別できない。また、ログイン後は画面を切り替えるたびに全体を読み直さないほうが速く、入力中の状態も失われない。
+
+### 実装規則
+
+- **アプリ内の遷移は `<NuxtLink>` か `navigateTo()` で行う。** `<a href>`、`window.location`、`location.reload()` でアプリ内の画面へ移らない（全体の再読み込みが起きる）。例外は、外部サイトへの遷移と、決済など外部から戻ってくる導線だけとする
+- **スコープ配下の画面は「永続シェル」に載せる。** 親ルート（`pages/teams/[slug].vue`、`pages/organizations/[slug].vue`、`pages/villages/[id].vue` など）が `<NuxtPage />` とヘッダー・タブを持ち続け、子ルートだけを差し替える。子画面へ移るたびに親のデータを取り直さない
+- **永続シェルの下に兄弟ルートを足すときは、親に `<NuxtPage />` が要る。** 無いと URL だけ変わって画面が変わらない
+- **ページのルート要素は1つにする。** ページ遷移のアニメーション（`pageTransition`）は、ルート要素が複数だと遷移が止まる
+- **ログイン後の画面のデータは、ブラウザ側で取得する。** 取得中はスケルトンを出す。サーバ側の描画で、認証が前提の中身を HTML に出さない
+- **公開ページの SSR には、本人の情報を埋め込まない。** 本人の所属や権限に依存する表示は、ブラウザ側で認証を復元してから取得する
+- **同じ画面の中の切り替え（タブ、表示モード）は、クエリか子ルートで表し、全体の再読み込みにしない**
+
+### 現状と未整備の点
+
+- `nuxt.config.ts` は SSR を全体で有効にしたままで、`ssr: false` を指定しているのは `/activities/**` と未公開機能のパスだけである。ログイン後の画面は、サーバが枠だけを返し、中身をブラウザ側で描いている。設定でページ種別ごとの描画方式を明示することは未実施（設計は `docs/refactoring/proposals/` の提案 P6 で行う。台帳 CMP-261117-1026）
+- どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
+
+### チーム配下画面の 403 / 404 表示（CMP-261124-0159）
+
+- チーム詳細（`GET /teams/{slug}`）が **403** でも **404**（slug 移転の解決が不成立）でも、空表示にもトーストにもせず、共通部品 `ScopeNotFound` の中立な「見つかりません」を出す（権限の有無・存在の有無を示さない。CMP-261125-1108。2026-11-27 マスター裁定で、403 の理由を出す AC-0159-86・87 は取り下げ）。5xx・通信失敗は従来どおり再試行表示とトースト
+- 親シェル `pages/teams/[slug].vue` の配下（`SHELL_SEGMENTS`）は親が一括で対応する。親は 403/404 の間 `<NuxtPage/>` を描かず、同じチームのシェル内遷移のたびにチーム詳細を再判定し、判定が終わるまで子ページを描かない
+- シェル対象外の個別ページは、最初に `useTeamAccessGate(slug)` を通し、`state === 'ok'` になるまで本文の API を呼ばない。対象ページの一覧と対応状況は `frontend/tests/unit/pages/teamAccessLedger.ts`（`pages/teams/[slug]/**` と突き合わせる番人あり）。新しいページを足したら台帳にも足す
 
 ## 5. API通信規約 (API Client & Fetch Settings)
 Nuxt 3 標準の `ofetch` をベースにした共通クライアントを使用する。
@@ -94,7 +126,7 @@ Nuxt 3 標準の `ofetch` をベースにした共通クライアントを使用
     - `useFetch` / `useAsyncData`: SSRが必要なページ初期データの取得に使用。
     - `$fetch`: ユーザー操作に伴うデータ送信（POST/PUT/DELETE等）に使用。
 - **Error Handling**: 401 (Unauthorized) 発生時は Refresh Token ローテーション（後述）を試行し、復旧できない場合のみ認証ストアをクリアしてログイン画面へリダイレクトする。
-- **SSR と認証の制約**: JWT は `localStorage` に保存するため、SSR（サーバーサイドレンダリング）時にはアクセスできない。**SSR で実行されるリクエストに認証トークンは付与しない**。SSR は公開ページ（SEO目的）にのみ使用し、認証が必要なページは SPA モードで動作させること。
+- **SSR と認証の制約**: サーバー側の描画（SSR）では、ブラウザが持つ認証の情報（メモリ上のトークンと Cookie）を BE へ中継していない。**SSR で実行されるリクエストに認証の情報は付かない**。SSR は公開ページ（SEO目的。LP・ログイン画面を含む）にのみ使用し、認証が必要なページは SPA として動作させること（§4a）。
 
 ### `ofetch` インターセプターの活用
 `useApi.ts` では `ofetch.create` で共通クライアントを生成し、以下のインターセプターフックを設定する:
@@ -155,6 +187,14 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
+- BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。
+- API 関数のスコープ ID 引数は `number` にし、呼び出し側が画面の slug を数値 ID へ解決して渡す。解決は `useScopeNumericId()`（`resolveTeamNumericId` / `resolveOrgNumericId`。同一 slug は 1 回だけ解決。数値はそのまま返す）か、ページが既に持つ数値 ID を使う。解決失敗は握りつぶさずエラー表示にする。
+- 画面のアドレス欄（`/teams/{slug}/...`）の slug は変えない。`/teams/${slug}/...` `/organizations/${slug}/...` のパスで API を呼ぶのは従来どおり可。
+- 画面遷移用のクエリでも ID でない値（slug）を `scopeId` という名で運ばない（例: `?scopeSlug=`）。
+- 静的番人 `tests/unit/guards/api-scope-id-numeric-guard.spec.ts` が、クエリ・ヘッダ・種類が変数のパスへ string 型の ID を送る箇所を検出する。BE が `String` で受けて自前で解決する API（ファイル共有・掲示板・タイムライン・ダッシュボード・ブログ）は範囲外（同 spec の `OUT_OF_SCOPE` に理由付きで列挙）。
+- 番人の限界（静的・名前と型だけで判定するため素通りするもの）: ①型検査は noLib のため Nuxt の自動 import や外部型は unresolved になり、unresolved の値は式に `slug` を含むときだけ検出する（slug と名前に出ない string は見逃す）。②クエリ文字列を返すヘルパーの戻り値に入る ID は追わない（ヘルパーへ渡すオブジェクトだけ検査）。③`Number(x)` は x が `slug` 名・`route.params` 由来のときだけ「数値化したつもりの slug（NaN）」として違反にし、それ以外は数値化済みとみなす。限界の外は `useScopeNumericId` の単体テストとレビューで担保する。
+
 ## 6. コンポーネント設計 (Component Design)
 - **SFC セクション順序**: `<script setup>` → `<template>` → `<style>` の順で記述する。`<script setup>` を先頭に置くことで、テンプレートで参照される変数・関数の定義を先に読める。
 - **Template**: HTML構造は意味論的（Semantic HTML）に記述する。
@@ -163,16 +203,17 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **Line Limit**: 1つのコンポーネントが **300行** を超える場合は、ロジックを `composables` に、UIをサブコンポーネントに分割する。
 
 ## 7. セキュリティ (Security)
+- **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
 - **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。
 - **Environment Variables**: APIキー等の機密情報は `runtimeConfig` を介し、ブラウザに公開するもの（public）とサーバー側限定のもの（private）を厳密に区別する。
 
 ### 認証トークン管理ルール
-- **保存先**: JWT は **`localStorage`** に統一する。`sessionStorage` は使用しない（タブを閉じるとログアウトされるため UX が悪い）。「ログイン状態を維持」のオプションは Access Token の有効期限（15分）と Refresh Token の有効期限（7日）で自然にカバーされる。
-- **起動時の認証復元**: `AuthStore` は初期化時（`stores/useAuthStore.ts` の Pinia 定義内）に `localStorage` からトークンを読み込み、認証状態を復元する。ページリロードや新しいタブを開いた場合でもログイン状態を維持するため。トークンが期限切れの場合は Refresh Token ローテーション（§5 参照）で自動更新を試みる。
-- **送信方法**: APIリクエストごとに `Authorization: Bearer <token>` ヘッダーをプログラムで付与する。
-- **Cookie 使用禁止**: 認証トークンを Cookie に格納しないこと。Cookie を利用しないことで CSRF 攻撃を構造的に排除する。
-- **XSS対策との併用**: トークン漏洩（XSS）リスクに対しては、Access Token の有効期限を短く（15分）設定し、Refresh Token Rotation を併用することで軽減する。
+- **保存先**: トークン（access / refresh）は **メモリ上（Pinia の AuthStore）にだけ**持つ。`localStorage` と `sessionStorage` には**トークンを保存しない**。`localStorage` に置くのは、利用者の情報（`currentUser`）と有効期限（`tokenExpiresAt`）だけである。ブラウザには、BE が発行する `HttpOnly`・`SameSite=Strict` の Cookie（`access_token` と `refresh_token`）が別に保存される。JavaScript からは読めない（2026-11-17 マスター裁可により、実装と `docs/features/F01.1_auth.md`・`docs/security/02_cookie_and_session.md` に合わせて改訂）。
+- **起動時の認証復元**: `AuthStore` は初期化時に、`localStorage` から利用者の情報と有効期限を復元する。トークンの本体は復元しない。再読み込みの直後はメモリにトークンが無いが、API へは Cookie が送られるので認証される。有効期限が近ければ、Refresh Token ローテーション（§5 参照）で更新し、返ってきたトークンをメモリに載せる。
+- **送信方法**: API へのリクエストは、すべて `credentials: 'include'` で送る（Cookie が付く）。メモリにトークンがあるときは、`Authorization: Bearer <token>` ヘッダーも付ける。BE は Bearer を優先し、無ければ Cookie の `access_token` を読む。この共通処理は `useApi.ts` にあり、各画面で書かない。
+- **Cookie の扱い**: Web の認証は、BE が発行する `HttpOnly` の Cookie が担う。**FE のコードから認証の Cookie を読み書きしない**（`document.cookie` や `useCookie` でトークンを扱わない）。CSRF は、Cookie の `SameSite=Strict` と、FE と BE が同一オリジンであることで防ぐ（CSRF トークンは使わない）。そのため、FE と BE を別サイトに分けてはならない。ネイティブアプリ（将来）は Cookie を使わず、Bearer ヘッダーで認証する。
+- **XSS対策との併用**: トークンを `localStorage` に置かず、Cookie を `HttpOnly` にすることで、XSS があってもトークンを盗み出しにくくしている。加えて、Access Token の有効期限を短く（15分）し、Refresh Token Rotation を併用する。
 - **⚠️ 開発環境の罠（Refresh 用 Cookie は `SameSite=Strict`）**: `Authorization: Bearer` の他に、Refresh Token ローテーション用の `access_token` / `refresh_token` は BE から `SameSite=Strict` の Cookie としても発行される。SameSite の同一サイト判定はホスト名の文字列一致で行われるため、開発時にアプリを `http://127.0.0.1:3000` で開くと `http://localhost:8080` からの `Set-Cookie` が保存されない。ログイン直後は body のトークンが in-memory に載るため正常に見えるが、15分後の先回りリフレッシュ（`armProactiveRefresh`）が Cookie 送信できず 401 となり強制ログアウトされる。**dev サーバーの URL は必ず `http://localhost:3000` を使うこと（`127.0.0.1` は使わない）**。`nuxt.config.ts` の `devServer.host` を `'::'`（デュアルスタック bind）にしてあるため、`localhost` / `127.0.0.1` / `[::1]` のいずれで叩いても正常に 200 が返る。再発防止テスト: `frontend/tests/e2e/real/auth-cookie-origin.spec.ts`。
 
 ### フロント・バック間のバリデーション同期
@@ -344,6 +385,7 @@ watch(isDragging, (dragging, wasDragging) => {
 - **Lazy Loading**: ページ下部の重いコンポーネントは `Lazy` プレフィックスコンポーネント（例: `<LazyHeavyChart />`）として読み込む。
 - **`<ClientOnly>`**: SSR 不要なコンポーネント（チャート、地図、WebSocket 接続 UI 等）は `<ClientOnly>` でラップし、サーバー側レンダリングをスキップする。
 - **SEO メタタグ**: SSR ページでは `useHead` / `useSeoMeta` を使用して `title`, `description`, OGP タグを設定する。SPA ページでも `useHead` で基本的な `title` を設定すること。
+- **STOMP（WebSocket）接続の認証**: CONNECT ヘッダは `~/composables/stomp/stompAuth` の `buildStompConnectHeaders(accessToken)` で組み立てる。`Authorization: Bearer ${token ?? ''}` のような**空 Bearer の直書きは禁止**（トークンが無いときはヘッダを付けず Cookie 認証に任せる）。ERROR フレームは `x-error-code` を `handleStompErrorFrame` / `readStompErrorCode` で読み分け、`FORBIDDEN` / `INVALID_DESTINATION` は再接続を止めて「閲覧権限なし」、`UNAUTHENTICATED` は既存の `performTokenRefresh` で 1 回だけ更新して再接続（失敗時は `handleAuthFailureLogout`）、未知のコードは従来どおり自動再接続とする。匿名で成り立つ接続ではログアウトさせない。詳細: `docs/architecture/websocket_external_broker_valkey.md` §2.3.3。
 
 ## 11. テスト (Testing)
 - **基本ツール**: **Vitest** と **Vue Test Utils** を採用する。
@@ -379,6 +421,19 @@ API 通信結果のフィードバックやエラー通知に使用する共通�
 - トーストは **自動消滅**（5秒）を基本とする。エラー系のみ手動で閉じるまで表示を維持する。
 - 同一メッセージの重複表示を防止する（同じ内容のトーストが連続で出ないよう制御する）。
 - トーストに**アクションボタン**（「再試行」「詳細を見る」等）を含める場合は、クリック後にトーストを自動で閉じること。
+- **5xx のエラートーストは `useApi` が一元的に表示する**（業務コードの文言を含む。500ms 集約）。`handleApiError` は 5xx では表示せずエラーレポートのみ行い、4xx・業務コード・ネットワーク断を担当する（CMP-261125-1951。文言の解決規則は `utils/resolveApiErrorMessage.ts` を共有する）。
+- 障害が続く間も 5xx トーストは1枚に置き換え、累計件数を出す（表示中に次の集約が確定したら前のトーストを `$toast.remove` で消す。life 経過後は累計をリセットする）。
+
+### スコープ子ページの 403/404 は「見つかりません」に寄せる **【必須】**（CMP-261125-1108）
+チーム／組織の子ページ（`pages/teams/[slug]/**`・`pages/organizations/[slug]/**`）で、非所属・権限なし・不存在により**ページを成立させる主 API** が 403/404 を返したときは、トーストを出さず本文を共通の `ScopeNotFound` に置き換える。権限・所属・存在の有無を示唆しないためである。
+
+- 子ページは主 API の catch の先頭で `if (markIfDenied(e)) return` とする（`useScopeNotFound()` は setup で呼ぶ）。403/404 なら `true` が返るので、トーストもエラー表示も出さずに終える。5xx・通信断は `false` が返るので従来どおり汎用エラー／トーストで扱う
+- API エラーを介さずに非メンバーと判明した場合（権限情報から判定する等）は `markDenied()` を使う。`notFound` へ直接代入しない
+- 本文の置き換えはシェル（`pages/teams/[slug].vue`・`pages/organizations/[slug].vue`）が行う。シェルはマウント時・パス変更時に `reset()`、アンマウント時に `releaseOnUnmount()` する（シェルは slug ごとに別インスタンスで、スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が古いシェルの破棄より先に走る。破棄時に無条件で `reset()` すると新しい子ページの 403 を捨てるため、自分の後に別のシェルが `reset()` していないときだけ下ろす）。`reset()` は世代を進め、それ以前に setup した画面の `markIfDenied` を失効させる（遷移後に届いた古い 403 が遷移先を置き換えない）。クエリだけの変更（ブラウザバックを含む `route.fullPath` の変化でパスは同一）では世代を進めず `clear()` で下ろすだけにする（再マウントされない同一ページの取り直しが 403 なら、現世代のまま立てられるようにするため）
+- ルートミドルウェア（`org-role-guard` 等）がページの描画前に非所属・権限なし・不存在（権限情報の 403/404 を含む）と判明させた場合は、トースト・リダイレクト・`createError` を出さず `setRouteDenied(to.path, true)` でルートを拒否する（許可なら `false` で解除）。シェルはそのパスで子ページを描画せず ScopeNotFound を出す。5xx・通信断は従来どおり 503 のフルページエラー
+- シェル自身のスコープ詳細が 403/404 のときは、補助取得（所属チーム・上位/下位組織・フォロー状態等）を呼ばない（トースト・エラー報告を出さない）
+- **補助 API**（安全側フォールバックの設定取得、件数バッジ、任意の付帯情報等）と**操作系**（作成・更新・削除）の 403/404 は対象外。ページ全体を置き換えず、従来の扱いのままにする。複数の主取得で認可が異なる場合（例: 一部だけ機能フラグを要する）は、全取得が 403/404 のときだけ寄せ、それ以外は部分表示にする
+- シェル外（独立管理画面・公開ページ等）でも使う部品は、既定では寄せない。シェル配下の子ページから使うときだけ `scopeNotFoundOnDenied` prop で有効化する
 
 ---
 
@@ -413,17 +468,16 @@ export default defineNuxtPlugin((nuxtApp) => {
 
 **`composables/useErrorReport.ts`** に実装する。
 
-- **`capture(error, meta?)`**: エラーを受け取り、エラーレポートモーダル（`ErrorReportModal.vue`）を表示状態にする。自動収集情報（エラーメッセージ・スタックトレース・URL・UA・タイムスタンプ）を内部 state に保持する。
-- **`submit(userComment?)`**: バックエンドの公開エンドポイント `POST /api/v1/error-reports` へ送信する。認証不要のため `$fetch` のベースURLのみ使用し、JWT は付与しない。送信後はモーダルを「送信完了」状態に切り替え、お礼メッセージを表示する。
-- **エラー連鎖の防止**: `capture` 内でさらにエラーが発生した場合は `console.error` に留め、再帰的なモーダル表示を行わない。
+- **`capture(error, meta?)`**: エラーを受け取り、エラー報告バッジ（`ErrorReportDialog.vue`）を表示状態にする。詳細は自動展開せず、利用者が選択した場合だけ展開する（CMP-260920-1042）。自動収集情報（エラーメッセージ・スタックトレース・URL・UA・タイムスタンプ）を内部 state に保持する。
+- **`submitComment(userComment)`**: 利用者が詳細パネルで入力した任意の追加コメントを `POST /api/v1/error-reports` へ送信する。エラー情報は `capture` 時に自動報告し、追加コメントの送信後は詳細パネルにお礼を表示して閉じる。
+- **エラー連鎖の防止**: `capture` 内でさらにエラーが発生した場合は `console.error` に留め、再帰的なパネル表示を行わない。
 
-### `ErrorReportModal.vue` コンポーネント
+### `ErrorReportDialog.vue` コンポーネント
 
-- 通常のページ遷移をブロックしない **モーダル（オーバーレイ）** として実装する。`Teleport` を利用して `<body>` 直下に描画する。
-- **表示状態**:
-  1. **入力画面**: エラー発生の旨を伝えるメッセージ + 任意のコメント入力欄 + 「送信する」ボタン + 「閉じる」リンク
-  2. **送信中**: ボタンをローディング状態にし、二重送信を防止する。
-  3. **完了画面**: 「ご報告ありがとうございます。開発チームが確認します。」とお礼を表示し、数秒後に自動クローズ。
+- **`app.vue` の `<ClientOnly>` 内に単一インスタンスを配置する**。layoutにも置くと二重表示になり、default layoutだけに置くと認証・公開ページで報告UIが欠落する。
+- エラー発生時は右上の44x44pxバッジだけを表示し、利用者が選択した場合のみ詳細パネルを展開する（CMP-260920-1042）。画面全体を覆うモーダルや自動展開で主要操作を塞がない。
+- `Teleport` で `<body>` 直下に描画する。バッジと詳細パネルは右上（`top-20 right-4`）に置き、右下の操作領域を避ける。
+- 自動報告と任意の追加コメント送信を維持する。エラー報告状態は `useErrorReport` が保持し、layoutの切替で報告UIを重複させない。
 - エラーの技術的詳細（スタックトレース等）はユーザーに表示しない。
 
 ### 送信データ仕様
@@ -440,7 +494,6 @@ export default defineNuxtPlugin((nuxtApp) => {
 
 ### 注意事項
 - エラーレポートの送信エンドポイントは認証不要（`POST /api/v1/error-reports` は公開）。ただしレート制限をバックエンドで実施する。
-- 開発環境（`NODE_ENV === 'development'`）では `console.error` へのフォールスルーのみとし、モーダルを表示しないオプションを設ける（開発中の誤送信防止）。
 - **バックエンド設計書**: `docs/features/F12.5_frontend_error_tracking.md` を参照。レート制限（IP単位10回/分）、エラーメッセージ正規化による重複集約、リグレッション検知（RESOLVED→REOPENED）、既知の不具合バナーAPI（`GET /api/v1/active-incidents`）、X-Request-Id 相関などの仕様が定義されている。
 
 ## 14. メール送信フィードバック (Email Send Feedback)
@@ -521,6 +574,8 @@ onUnmounted(() => {
 
 UI に表示する文字列は **直書き禁止**。必ずロケールファイル（`app/locales/{ja,en,zh,ko,es,de}/*.json`）に追加してから `$t('key')` / `t('key')` で参照する。デフォルトロケールは `ja`。対応言語は日本語・英語・中国語（簡体）・韓国語・スペイン語・ドイツ語の 6 言語。
 
+**PrimeVue 既定文言**（aria-label・日付・ページ送り等）は `app/utils/primevueLocales.ts` で 6 言語の完全辞書として管理し、`plugins/primevue-locale.ts` が `i18n.locale` に追従させる（SSR 対応）。`app/error.vue` の文言は `common.json` の `error_page.*`。
+
 ### ロケール別フォーマット関数を呼ぶ際の注意
 
 `toLocaleDateString` / `toLocaleString` / `Intl.DateTimeFormat` 等にロケールを渡す場合、`useI18n()` から取り出した `locale` は `WritableComputedRef<string>` なので、**必ず `locale.value` を渡すこと**。`locale` をそのまま渡すと実行時に `Ref` オブジェクトが toString されて `[object Object]` となる、または `RangeError: Invalid language tag` を投げる恐れがある。
@@ -537,13 +592,26 @@ date.toLocaleDateString(locale.value, { weekday: 'short' })
 
 また、`'ja-JP'` などロケールをハードコードしないこと。ユーザーの言語設定に追従させるため、必ず `locale.value` を使用する。
 
+### 日時の表示整形は共通関数を使う（自前で整形しない）**【必須】**
+
+画面に出す日付・時刻・期間の整形は **`useDatetime()`**（`app/composables/useDatetime.ts`）と純関数群 `app/utils/localDate.ts` に一本化する。両者は現在の UI ロケールとユーザーTZ（`authStore.user.timezone`）に従う。**曜日配列・`m月d日`・`YYYY/MM/DD` 文字列の組み立て・「〜」の直書きを画面側に書いてはならない**（ロケールごとの書式が二重管理になり、ja 以外で日本語が残る。緊急休業 CMP-261104-0335 の実例）。
+
+| 用途 | 使うもの |
+|---|---|
+| 瞬間（ISO-8601）の日付／日時／時刻 | `formatDate` / `formatDateTime` / `formatTime`（ja は `YYYY/MM/DD`・`YYYY/MM/DD HH:mm`・`HH:mm`、他言語は各言語の数値書式） |
+| 暦日（`yyyy-MM-dd`）の曜日付き表示・範囲 | `formatCalendarDay` / `formatCalendarDayRange`（UTC 暦日として扱うので西側TZでも前日にならない。`new Date('YYYY-MM-DD')` を直接読まない） |
+| 時刻（`HH:mm[:ss]`）の範囲（秒は出さない） | `formatTimeRange` |
+| 範囲の区切りを画面で出す必要がある場合 | i18n キー（例: `emergency_closure.label.range_separator`）。直書きしない |
+
+足りない書式は画面に自前実装せず、共通側（`utils/localDate.ts` の純関数 + `useDatetime` の薄いラッパ）に足す。
+
 ### i18n ファイル追加時のガードレール
 
 新規ロケール JSON（例: `app/locales/ja/xxx.json`）を追加した際は、**必ず `nuxt.config.ts` の `i18n.locales[*].files` 配列にも登録すること**。登録漏れがあると `@nuxtjs/i18n` の lazy loading 機構が該当ファイルを一切ロードせず、UI にはキー文字列そのまま（例: `shift.index.title`）が表示される。この不具合は lint / unit test / backend CI では検出されない性質のため、機械的なチェックが効かない。
 
 新規追加時の確認手順:
 
-1. **6 言語すべて**（ja/en/zh/ko/es/de）に同じファイル名で JSON を配置する（未翻訳ならひとまず日本語と同じ値で可、後で翻訳でもよい）。
+1. **6 言語すべて**（ja/en/zh/ko/es/de）に同じファイル名で JSON を配置し、各言語にその言語の訳を入れる（ja 以外に日本語を置かない。キー集合・プレースホルダ・複数形区切りも ja と揃える）。番人 `tests/unit/i18n/locale-no-japanese-residue.spec.ts` が CI で日本語の残存と構造の不一致を検出する。意図的に日本語を残す値（例: API へ日本語のまま送る入力例）は `tests/unit/i18n/locale-residue-allowlist.json` に理由付きで載せる。
 2. `nuxt.config.ts` の各ロケール定義の `files:` 配列にファイル名を追加する（6 箇所）。
 3. `npm run dev` で該当画面を目視し、キーが実テキストに解決されていることを確認する。
 
@@ -568,4 +636,5 @@ PrimeVue 4.5.4 の `DatePicker` には、**キーボードで日付を打つと�
 - **画面ごとに `@input` を握って自前で整形し直すなどの個別対処をしないこと。** 共通パッチと二重に DOM を書き換えると再び桁ずれる。
 - パッチは区切り文字も正規化するため、`dateFormat` が `yy/mm/dd` の欄に `2026-09-30` や `２０２６年９月３０日` と打っても受理される。
 - 正規化は `selectionMode` を見て、**日付どうしの区切り**（範囲選択の ` - `、複数選択の `,`）で一旦分割してから各日付を個別に処理する。これをしないと `dateFormat="yy/mm/dd"` の範囲選択で `2026/09/01 - 2026/09/30` の ` - ` まで `/` に置換され、`parseValue()` が終了日を分割できず**モデルが無警告で更新されなくなる**。範囲選択の日付欄を新設する場合も画面側の対処は不要だが、この分割規則は PrimeVue の `parseValue()` 実装に追随させること。
+- 保存フォームでは `isAcceptedDatePickerManualInput(event)` で最後の手入力の成否を確認できる。無効・途中入力は、フォーカスを外したあとも保存を止めて入力欄にエラーを出す。次の有効入力、明示的な消去、カレンダー選択でエラーを解除する。
 - PrimeVue を更新した際は `tests/unit/components/datepicker/manualInput.spec.ts` が回帰の番人になる。上流が修正されたらパッチを外し、このテストだけ残すこと。

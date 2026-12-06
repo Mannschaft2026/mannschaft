@@ -4,6 +4,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseRequest;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseResponse;
+import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseGate;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,14 +36,15 @@ import java.util.List;
  * （単一組織 close では {@code processed_organization_ids} のみセット、他は空配列）。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/monthly-close")
 @Tag(name = "シフト予算 月次締め (F08.7)",
      description = "Phase 9-δ 第2段: 月次締めバッチの手動起動 API (BUDGET_ADMIN 必須)")
 @RequiredArgsConstructor
 public class MonthlyShiftBudgetCloseController {
 
-    private final MonthlyShiftBudgetCloseService closeService;
+    /** 入口（機能フラグ → 権限 → 対象月の判定を経て締める。CMP-261021-0657）。 */
+    private final MonthlyShiftBudgetCloseGate closeGate;
 
     @PostMapping
     @Operation(summary = "月次締めバッチを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成)")
@@ -53,7 +55,7 @@ public class MonthlyShiftBudgetCloseController {
         YearMonth targetMonth = YearMonth.parse(request.yearMonth());
 
         MonthlyShiftBudgetCloseService.CloseResult result =
-                closeService.close(request.organizationId(), targetMonth);
+                closeGate.close(request.organizationId(), targetMonth);
 
         // Phase 10-β: 単一組織 close も新形式の DTO で返す（処理組織 ID のみ含む）
         return ApiResponse.of(MonthlyCloseResponse.builder()

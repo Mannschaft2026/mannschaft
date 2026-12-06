@@ -61,7 +61,7 @@ public class DelinquencyEscalationBatchService {
      * 判定段階で行われるため、ここを保護しないと 1 行の異常データでバッチ全体が停止する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_SUCCESSION_PROXY_ENABLED",
+            gateKeys = {"FEATURE_SUCCESSION_PROXY_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "昇格判定は滞納の経過日数のみで決まるため、止めても再開後の初回実行で本来到達すべき段階まで一度に追いつける")
     @BatchEndpoint(name = "succession-delinquency-escalation-daily", description = "滞納エスカレーションを毎日 02:00 に経過日数で 5 段階自動昇格する")
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Tokyo")

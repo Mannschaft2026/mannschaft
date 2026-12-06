@@ -1,6 +1,7 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -102,9 +103,11 @@ public class TimelinePostService {
     private final TimelinePostReactionRepository reactionRepository;
     private final TimelinePollService pollService;
     private final TimelineMapper timelineMapper;
+    private final TimelineRanchPostCaptureFactory ranchCaptureFactory;
     private final DomainEventPublisher domainEventPublisher;
     private final R2StorageService r2StorageService;
     private final StorageAclService storageAclService;
+    private final com.mannschaft.app.common.storage.acl.StorageClaimedIdentityReader storageClaimedIdentities;
     /** F13 Phase 4-γ: 統合ストレージクォータサービス。 */
     private final StorageQuotaService storageQuotaService;
     /** F17.1 Phase 3: scope=VILLAGE 投稿の主体検証。 */
@@ -112,6 +115,8 @@ public class TimelinePostService {
     private final VillageAccessGate villageAccessGate;
     /** TEAM/ORGANIZATION スコープへの投稿時のメンバーシップ検証。 */
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     /**
      * 個人ダッシュボード集約タイムライン（マイフィード）の所属スコープ解決用。
      * ドメイン境界原則に従い membership ドメインの Repository を直注入せず Service 経由で利用する
@@ -151,6 +156,11 @@ public class TimelinePostService {
     private final TimelineDeliveryScopeResolver deliveryScopeResolver;
     /** マイフィードのミュート除外用（表示設定であり認可ではない。本サービスのフィード経路限定）。 */
     private final com.mannschaft.app.timeline.repository.UserMuteRepository muteRepository;
+    /**
+     * F06.4.1 努力由来の投稿への通常操作（返信・repost・引用・公開化・本文更新・削除・ピン留め）を 403 EFFORT_003 で
+     * 拒否する。既存の可視性・管理権限の判定の後に呼ぶ（見えない者には既存の応答を返し、存在を漏らさない）。
+     */
+    private final TimelineEffortOperationGuard effortOperationGuard;
 
     /** {@code user_mutes.muted_type} のチーム種別。 */
     private static final String MUTED_TYPE_TEAM = "TEAM";
@@ -187,7 +197,7 @@ public class TimelinePostService {
      * @param userId          ユーザーID
      * @return 作成された投稿
      */
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public PostResponse createPost(CreatePostRequest req, Long resolvedScopeId, Long userId) {
         // VILLAGE への投稿権限は doCreatePost の validatePostingIdentity が
         // 投稿主体（USER / TEAM / ORGANIZATION）単位で検証する。ここで呼び出し元 userId 単位の
@@ -198,9 +208,9 @@ public class TimelinePostService {
         // なお本判定を private ヘルパーに切り出すと、認可番人（AuthzControllerGuardArchTest）の
         // 委譲追跡（MAX_DELEGATION_DEPTH = 2）で accessControlService の呼び出しが
         // 3 ホップ目に沈み検出されなくなる。番人に見える位置を保つため、ここは
-        // checkScopeMembership を直接呼ぶ形にフラット化している。
+        // checkScopeWriteAccess を直接呼ぶ形にフラット化している。
         if (parseScopeType(req.getScopeTypeOrDefault()) != PostScopeType.VILLAGE) {
-            checkScopeMembership(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
+            checkScopeWriteAccess(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
             checkCanCreateInManagedScope(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
         }
         // 配下配信（CHILDREN / DESCENDANTS）の送信権限ゲート。
@@ -220,7 +230,7 @@ public class TimelinePostService {
         // 展開する）。値が保存されても誰にも余分に届かないため権限を要求する理由が無く、
         // 指定値をそのまま保存する既存契約も変えない。
         //
-        // なお checkScopeMembership と同じ理由（認可番人 AuthzControllerGuardArchTest の
+        // なお checkScopeWriteAccess と同じ理由（認可番人 AuthzControllerGuardArchTest の
         // 委譲追跡 MAX_DELEGATION_DEPTH = 2）で、accessControlService の呼び出しは
         // private ヘルパーへ沈めず本メソッド直下に置く。
         if (req.getParentId() == null
@@ -321,6 +331,8 @@ public class TimelinePostService {
         log.info("村行事システム投稿作成: id={}, villageId={}, type={}, sourceEventUuid={}",
                 post.getId(), villageId, systemPostType, sourceEventUuid);
 
+        // 新規保存した未コミットの投稿にはリアクションが存在せず、作成時の状態は false/0 で確定する。
+        // 既存投稿を読むときの実集計とは分け、他ドメインの作成TXから不要な反応照会へ到達させない。
         return timelineMapper.toPostResponse(post);
     }
 
@@ -338,6 +350,57 @@ public class TimelinePostService {
         }
         return postRepository.existsByScopeVillageIdAndSystemPostTypeAndSourceEventUuid(
                 villageId, systemPostType.name(), sourceEventUuid);
+    }
+
+    /**
+     * 指定 ID 群のうち「操作者自身の個人（PERSONAL）投稿」だけを論理削除する。
+     *
+     * <p>行動メモ publishDaily の旧個人投稿差し替え用。投稿の取得・所有者／スコープ確認・論理削除を
+     * timeline ドメイン内に閉じる。チーム投稿・他人の投稿・存在しない ID は無視する。
+     * 取得は {@code findAllById} 1 回のみ（ループ内で Repository を呼ばない）。managed エンティティの
+     * 変更はコミット時の dirty checking で反映するため save は呼ばない。</p>
+     *
+     * <p>正規の {@code deletePost} の副作用（返信数・ストレージ枠など）は通らない。</p>
+     *
+     * @param postIds 削除候補の投稿 ID 群（空・null なら何もしない）
+     * @param userId  操作者（scopeId・投稿者のいずれも一致するものだけ対象）
+     */
+    @Transactional
+    public void softDeleteOwnPersonalPosts(java.util.Collection<Long> postIds, Long userId) {
+        if (postIds == null || postIds.isEmpty() || userId == null) {
+            return;
+        }
+        for (TimelinePostEntity post : postRepository.findAllById(postIds)) {
+            if (post.getScopeType() == PostScopeType.PERSONAL
+                    && java.util.Objects.equals(post.getScopeId(), userId)
+                    && java.util.Objects.equals(post.getUserId(), userId)) {
+                post.softDelete();
+            }
+        }
+    }
+
+    /**
+     * 行動メモ（actionmemo）由来の投稿を、指定スコープへ本文のみで保存し投稿 ID を返す。
+     *
+     * <p>{@code createPost} と異なり、通知・ストレージ枠計上・メンション処理・イベント発行などの副作用は
+     * 一切行わない。行動メモ公開サービスが従来 {@code TimelinePostRepository#save} で行っていた
+     * 「スコープ・投稿者・本文だけの INSERT」をそのまま timeline ドメイン内へ移したもの。</p>
+     *
+     * @param scopeType 投稿先スコープ（PERSONAL / TEAM）
+     * @param scopeId   スコープ ID（PERSONAL なら userId、TEAM なら teamId）
+     * @param userId    投稿者 ID
+     * @param content   本文
+     * @return 保存した投稿の ID
+     */
+    @Transactional
+    public Long saveActionMemoPost(PostScopeType scopeType, Long scopeId, Long userId, String content) {
+        TimelinePostEntity post = TimelinePostEntity.builder()
+                .scopeType(scopeType)
+                .scopeId(scopeId)
+                .userId(userId)
+                .content(content)
+                .build();
+        return postRepository.save(post).getId();
     }
 
     /**
@@ -388,13 +451,31 @@ public class TimelinePostService {
      * @param resolvedScopeId 解決済みの内部スコープ Long ID
      * @param userId          操作ユーザーID
      */
-    private void checkScopeMembership(String scopeTypeStr, Long resolvedScopeId, Long userId) {
+    /**
+     * 中身を返す読み取り（フィード・ピン留め）の入口で、スコープの閲覧資格を共通の門で検証する
+     * （CMP-261124-0159・F00 §20.3。非公開チームでは正式メンバー以上だけが通る）。
+     * 種別ごとの扱いは {@link #checkScopeWriteAccess} と同じ（TEAM/ORGANIZATION は門、他は従来どおり）。
+     */
+    private void checkScopeReadAccess(String scopeTypeStr, Long resolvedScopeId, Long userId) {
         switch (parseScopeType(scopeTypeStr)) {
             case PUBLIC -> {
                 // 公開スコープ。誰でも読み書きできるため追加の検証はしない。
             }
-            case TEAM -> accessControlService.checkMembership(userId, resolvedScopeId, "TEAM");
-            case ORGANIZATION -> accessControlService.checkMembership(userId, resolvedScopeId, "ORGANIZATION");
+            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, resolvedScopeId, "TEAM");
+            case ORGANIZATION -> scopeContentAccessGate.checkScopeContentAccess(userId, resolvedScopeId, "ORGANIZATION");
+            case PERSONAL -> requireSelfScope(resolvedScopeId, userId);
+            case VILLAGE, FRIEND_TEAM, FRIEND_FORWARD, FRIEND_ARCHIVE ->
+                    throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    private void checkScopeWriteAccess(String scopeTypeStr, Long resolvedScopeId, Long userId) {
+        switch (parseScopeType(scopeTypeStr)) {
+            case PUBLIC -> {
+                // 公開スコープ。誰でも読み書きできるため追加の検証はしない。
+            }
+            case TEAM -> scopeContentAccessGate.checkMembershipForWrite(userId, resolvedScopeId, "TEAM");
+            case ORGANIZATION -> scopeContentAccessGate.checkMembershipForWrite(userId, resolvedScopeId, "ORGANIZATION");
             case PERSONAL -> requireSelfScope(resolvedScopeId, userId);
             case VILLAGE, FRIEND_TEAM, FRIEND_FORWARD, FRIEND_ARCHIVE ->
                     throw new BusinessException(CommonErrorCode.COMMON_002);
@@ -481,7 +562,7 @@ public class TimelinePostService {
      * 食い違うため、{@code enforceScopeAuthorization} が true の場合は
      * <b>継承後の実効スコープ</b>に対して {@link #requireReplyableParent} で認可を再評価する。
      * 非リプライ時は申告値＝実効値（{@code resolvedScopeId} をそのまま採用する）であり、
-     * {@link #createPost} が入口で行う {@link #checkScopeMembership} が実効スコープの検証に一致する。</p>
+     * {@link #createPost} が入口で行う {@link #checkScopeWriteAccess} が実効スコープの検証に一致する。</p>
      *
      * @param req                        作成リクエスト
      * @param resolvedScopeId            解決済みの内部スコープ Long ID（非リプライ時の {@code effectiveScopeId}）
@@ -526,6 +607,8 @@ public class TimelinePostService {
                 // （読めないスコープの投稿にリプライを積めないようにする）。
                 requireReplyableParent(parentPost, userId);
             }
+            // F06.4.1: 努力由来の投稿への返信は禁止（親の可視性を確かめた後に判定する）
+            effortOperationGuard.rejectIfEffortSource(parentPost.getId());
         }
 
         // 認可根治 Wave6: リポスト元は「呼び出し元から見える投稿」に限る。
@@ -534,9 +617,13 @@ public class TimelinePostService {
         TimelinePostEntity repostOriginal = null;
         if (req.getRepostOfId() != null) {
             repostOriginal = postRepository.findById(req.getRepostOfId()).orElse(null);
-            if (enforceScopeAuthorization && repostOriginal != null
-                    && !postVisibilityGuard.isVisible(repostOriginal, userId)) {
+            if (enforceScopeAuthorization
+                    && (repostOriginal == null || !postVisibilityGuard.isVisible(repostOriginal, userId))) {
                 throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+            }
+            // F06.4.1: 努力由来の投稿の repost・引用・公開スコープへの repost（公開化）は禁止
+            if (repostOriginal != null) {
+                effortOperationGuard.rejectIfEffortSource(repostOriginal.getId());
             }
         }
 
@@ -606,6 +693,8 @@ public class TimelinePostService {
                 .scheduledAt(req.getScheduledAt())
                 .build();
 
+        com.mannschaft.app.timeline.dto.TimelineContentFingerprint ranchFingerprint =
+                ranchCaptureFactory == null ? null : ranchCaptureFactory.prepare(post, req, userId);
         post = postRepository.save(post);
 
         // リプライの場合、親投稿のリプライ数をインクリメント
@@ -622,11 +711,13 @@ public class TimelinePostService {
             postRepository.save(repostOriginal);
         }
 
+        java.util.List<com.mannschaft.app.timeline.dto.TimelineContentFingerprint.AttachmentRef> ranchAttachmentIdentities = java.util.List.of();
         // 添付ファイルの保存
         // リプライ時は継承済みの scopeTypeEnum/effectiveScopeId を使う（req の値は使わない）
         if (req.getAttachments() != null && !req.getAttachments().isEmpty()) {
             ScopeResolution scope = resolveScope(scopeTypeEnum.name(), effectiveScopeId, userId);
-            saveAttachments(post.getId(), req.getAttachments(), scope, userId);
+            ranchAttachmentIdentities = saveAttachments(post.getId(), req.getAttachments(), scope, userId,
+                    ranchFingerprint != null && req.isRanchCaptureArmed());
         }
 
         // 投票の保存
@@ -645,6 +736,8 @@ public class TimelinePostService {
             ));
         }
 
+        if (ranchCaptureFactory != null) ranchCaptureFactory.finish(post, req, userId, ranchFingerprint, ranchAttachmentIdentities);
+        // 新規投稿自身にはまだ反応がなく、Mapperの false/0 が作成時の確定結果になる。
         return timelineMapper.toPostResponse(post);
     }
 
@@ -664,6 +757,8 @@ public class TimelinePostService {
     public PostResponse updatePost(Long postId, UpdatePostRequest req, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanEdit(userId, post);
+        // F06.4.1: 努力由来の投稿の本文更新は禁止（編集できる者にだけ返し、存在を漏らさない）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         if (req.getContent() == null || req.getContent().isBlank()) {
             throw new BusinessException(TimelineErrorCode.EMPTY_POST_CONTENT);
@@ -680,7 +775,7 @@ public class TimelinePostService {
         post = postRepository.save(post);
 
         log.info("タイムライン投稿更新: id={}, editCount={}", postId, post.getEditCount());
-        return timelineMapper.toPostResponse(post);
+        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
     }
 
     /**
@@ -699,6 +794,8 @@ public class TimelinePostService {
     public void deletePost(Long postId, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanManage(userId, post);
+        // F06.4.1: 努力由来の投稿の通常の削除は禁止（取消 API へ誘導する。管理できる者にだけ返す）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         // F13 Phase 4-γ: 削除前に添付ファイル情報を取得してクォータ減算に備える
         List<TimelinePostAttachmentEntity> attachments =
@@ -786,8 +883,8 @@ public class TimelinePostService {
         // リプライのプレビュー（会話の古い順＝createdAt 昇順・先頭最大 RECENT_REPLIES_LIMIT 件）を enrich して同梱する。
         // リプライ一覧 API の ID 昇順キーセットページングと一貫させ「古い順・先頭N件」で統一する（最新N件ではない）。
         // enrichPosts を通すことで一覧と同じく著者名/アバター・投稿元名/slug・代理主体が付与される。
-        List<PostResponse> recentReplies = enrichPosts(timelineMapper.toPostResponseList(
-                postRepository.findRepliesByParentId(postId, PageRequest.of(0, RECENT_REPLIES_LIMIT))));
+        List<PostResponse> recentReplies = attachMitayo(enrichPosts(timelineMapper.toPostResponseList(
+                postRepository.findRepliesByParentId(postId, PageRequest.of(0, RECENT_REPLIES_LIMIT)))), userId);
 
         return PostDetailResponse.builder()
                 .id(post.getId())
@@ -833,7 +930,7 @@ public class TimelinePostService {
      * 「村 ID 無しの VILLAGE 指定」を fail-closed で拒否するため（認可根治 Wave6）。
      * FE は VILLAGE スコープでは常に scopeVillageId を送るため正常系に影響はない。</p>
      *
-     * <p><b>認可根治 Wave3-B7-timeline</b>: TEAM/ORGANIZATION は {@link #checkScopeMembership}
+     * <p><b>認可根治 Wave3-B7-timeline</b>: TEAM/ORGANIZATION は {@link #checkScopeReadAccess}
      * （非メンバーは COMMON_002・403）、VILLAGE は {@link #requireVillageMember}
      * （非メンバーは {@link VillageErrorCode#NOT_MEMBER}・IDOR 対策で 404 相当）で
      * 呼び出し元のメンバーシップを検証する。PUBLIC 等その他スコープは従来通り無検証
@@ -859,12 +956,12 @@ public class TimelinePostService {
             requireVillageMember(scopeVillageId, userId);
             posts = postRepository.findFeedByVillageId(scopeVillageId, PageRequest.of(0, feedSize));
         } else {
-            checkScopeMembership(scopeType, scopeId, userId);
+            checkScopeReadAccess(scopeType, scopeId, userId);
             posts = postRepository.findFeedByScopeType(scopeTypeEnum, scopeId, PageRequest.of(0, feedSize));
         }
         // スコープ別フィードにも著者名/アバター・投稿元名/slug・代理主体を enrich する
         // （マイフィードと同じ enrichPosts を通す）。
-        return enrichPosts(timelineMapper.toPostResponseList(posts));
+        return attachMitayo(enrichPosts(timelineMapper.toPostResponseList(posts)), userId);
     }
 
     /** スコープ別フィードの通常投稿をカーソル方式で取得する（判定用に limit + 1 件）。 */
@@ -875,18 +972,36 @@ public class TimelinePostService {
         List<TimelinePostEntity> posts;
         if (scopeTypeEnum == PostScopeType.VILLAGE) {
             if (scopeVillageId == null) {
-                checkScopeMembership(scopeType, scopeId, userId);
+                checkScopeReadAccess(scopeType, scopeId, userId);
                 return List.of();
             }
             requireVillageMember(scopeVillageId, userId);
             posts = postRepository.findFeedPageByVillageId(
                     scopeVillageId, cursor, PageRequest.of(0, pageSize + 1));
         } else {
-            checkScopeMembership(scopeType, scopeId, userId);
+            checkScopeReadAccess(scopeType, scopeId, userId);
             posts = postRepository.findFeedPageByScopeType(
                     scopeTypeEnum, scopeId, cursor, PageRequest.of(0, pageSize + 1));
         }
-        return enrichPosts(timelineMapper.toPostResponseList(posts));
+        return attachMitayo(enrichPosts(timelineMapper.toPostResponseList(posts)), userId);
+    }
+
+    /**
+     * 呼び出し元が中身を読めるチームの ID（マイフィード・ユーザー投稿一覧・検索の母集団）。
+     *
+     * <p>在籍チームのうち、非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけを残す
+     * （CMP-261124-0159・F00 §20.3。在籍していても上限を越える利用者の投稿は母集団に入れない）。
+     * 判定はチーム数に比例せず一括で行う（{@link ScopeContentAccessGate#filterAccessibleTeamIds}）。</p>
+     *
+     * <p>この絞り込みは TEAM 投稿の母集団にだけ適用する。組織の配下配信の到達計算
+     * （{@link TimelineDeliveryScopeResolver#resolve(List, List)}）には絞り込み前の在籍チームを渡す
+     * （詳細取得の {@code resolve(userId)} と同じ入力にして、表示経路間の不整合を作らない。F04.1 配下配信の到達規則）。</p>
+     */
+    private List<Long> readableTeamIds(Long userId, List<Long> memberTeamIds) {
+        if (memberTeamIds.isEmpty()) {
+            return memberTeamIds;
+        }
+        return List.copyOf(scopeContentAccessGate.filterAccessibleTeamIds(userId, memberTeamIds));
     }
 
     /**
@@ -909,7 +1024,7 @@ public class TimelinePostService {
      * {@link TimelinePostVisibilityAccessGuard#isVisible} を用い、到達できない場合は読取経路と
      * 同一の {@link TimelineErrorCode#POST_NOT_FOUND} に倒して対象 ID の実在を秘匿する。</p>
      *
-     * <p>VILLAGE スコープだけは本メソッドで判定しない。村への投稿権限は下流の
+     * <p>公開状態は VILLAGE でも必ず検証する。VILLAGE のスコープ認可だけは下流の
      * {@link PostingIdentityService#validatePostingIdentity} が
      * <b>投稿主体（USER / TEAM / ORGANIZATION）単位</b>で検証しており、ここで呼び出し元
      * {@code userId} 単位の村メンバー判定を重ねると、チーム／組織としての正当な代理投稿の
@@ -920,6 +1035,9 @@ public class TimelinePostService {
      * @param userId     呼び出し元ユーザー ID
      */
     private void requireReplyableParent(TimelinePostEntity parentPost, Long userId) {
+        if (!TimelinePostVisibilityAccessGuard.isStatusVisible(parentPost, userId)) {
+            throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+        }
         if (parentPost.getScopeType() == PostScopeType.VILLAGE) {
             return;
         }
@@ -951,7 +1069,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> getMyFeed(Long userId, Long cursor, int limit) {
         int feedSize = limit > 0 ? limit : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
         List<UUID> activeVillageIds = postingIdentityService.getActiveVillageIdsByUser(userId);
         List<VillageAccessGate.VisibleVillage> activeVisibleVillages =
@@ -959,19 +1078,19 @@ public class TimelinePostService {
         List<UUID> villageIds = activeVisibleVillages.stream().map(VillageAccessGate.VisibleVillage::id).toList();
 
         // 空ガード: 所属がゼロなら DB を叩かず空（JPQL IN () エラー回避）。
-        if (teamIds.isEmpty() && orgIds.isEmpty() && villageIds.isEmpty()) {
+        if (memberTeamIds.isEmpty() && orgIds.isEmpty() && villageIds.isEmpty()) {
             return List.of();
         }
 
         // 片方だけ空でも JPQL IN :emptyList が DB で問題になりうるため、
         // 実 scopeId（常に正の値）と衝突しないダミー -1L を入れて当該 OR 条件を無効化する。
         List<TimelinePostEntity> posts = new ArrayList<>();
-        if (!teamIds.isEmpty() || !orgIds.isEmpty()) {
+        if (!memberTeamIds.isEmpty() || !orgIds.isEmpty()) {
             List<Long> safeTeamIds = teamIds.isEmpty() ? List.of(-1L) : teamIds;
             List<Long> safeOrgIds = orgIds.isEmpty() ? List.of(-1L) : orgIds;
 
         // 配下配信: 上位組織が CHILDREN/DESCENDANTS で出した投稿の到達範囲（距離別）。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
 
         // ミュート除外は SQL 側で行う（アプリ側で捨てると limit 件が目減りしページが歯抜けになる）。
         // NOT IN のダミーは IN と意味が反転する: NOT IN (-1) は「全件通過（ミュートなし）」を意味する。
@@ -996,7 +1115,7 @@ public class TimelinePostService {
                 .toList();
         Map<UUID, VillageAccessGate.VisibleVillage> villagesById = activeVisibleVillages.stream()
                 .collect(Collectors.toMap(VillageAccessGate.VisibleVillage::id, village -> village));
-        return enrichPosts(timelineMapper.toPostResponseList(posts), villagesById);
+        return attachMitayo(enrichPosts(timelineMapper.toPostResponseList(posts), villagesById), userId);
     }
 
     /**
@@ -1312,7 +1431,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> getUserPosts(Long targetUserId, int size, Long callerUserId) {
         int feedSize = size > 0 ? size : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = membershipService.getActiveTeamIdsByUser(callerUserId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(callerUserId);
+        List<Long> teamIds = readableTeamIds(callerUserId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(callerUserId);
         List<UUID> villageIds = postingIdentityService.getActiveVillageIdsByUser(callerUserId);
         // 空リストは JPQL の IN () で構文エラーになるためダミー値で埋める（findMyFeed と同一規約）。
@@ -1320,13 +1440,13 @@ public class TimelinePostService {
         List<Long> safeOrgIds = orgIds.isEmpty() ? List.of(-1L) : orgIds;
         List<UUID> safeVillageIds = villageIds.isEmpty() ? List.of(NIL_VILLAGE_ID_SENTINEL) : villageIds;
         // 配下配信の対称性: フィードに出る投稿はユーザー投稿一覧でも到達できなければならない。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
         List<TimelinePostEntity> posts = postRepository.findByUserIdVisibleToCaller(
                 targetUserId, callerUserId, safeTeamIds, safeOrgIds,
                 reach.safeNearOrgIds(), reach.safeFarOrgIds(), safeVillageIds,
                 PageRequest.of(0, feedSize));
         // issue #2424: プロフィール投稿一覧にも添付配列（画像は署名 URL）を付与する。
-        return attachFeedAttachments(timelineMapper.toPostResponseList(posts));
+        return attachMitayo(attachFeedAttachments(timelineMapper.toPostResponseList(posts)), callerUserId);
     }
 
     /**
@@ -1353,13 +1473,13 @@ public class TimelinePostService {
         int feedSize = size > 0 ? size : DEFAULT_FEED_SIZE;
         List<TimelinePostEntity> replies = postRepository.findRepliesByParentIdAfterCursor(
                 postId, cursor, PageRequest.of(0, feedSize + 1));
-        return enrichPosts(timelineMapper.toPostResponseList(replies));
+        return attachMitayo(enrichPosts(timelineMapper.toPostResponseList(replies)), userId);
     }
 
     /**
      * ピン留め投稿一覧を取得する（村スコープ非対応・{@code GET /timeline/pinned} 用）。
      *
-     * <p>VILLAGE を指定した場合は {@link #checkScopeMembership} が fail-closed で拒否する。
+     * <p>VILLAGE を指定した場合は {@link #checkScopeReadAccess} が fail-closed で拒否する。
      * 村のピン留めを取得する場合は
      * {@link #getPinnedPosts(String, Long, UUID, Long)} に村 ID を渡すこと。</p>
      *
@@ -1375,7 +1495,7 @@ public class TimelinePostService {
     /**
      * ピン留め投稿一覧を取得する（村スコープ対応）。
      *
-     * <p><b>認可根治 Wave3-B7-timeline</b>: TEAM/ORGANIZATION は {@link #checkScopeMembership}
+     * <p><b>認可根治 Wave3-B7-timeline</b>: TEAM/ORGANIZATION は {@link #checkScopeReadAccess}
      * で呼び出し元のメンバーシップを検証する（非メンバーは COMMON_002・403）。</p>
      *
      * <p><b>認可根治 Wave6</b>: VILLAGE スコープのピン留めを
@@ -1383,7 +1503,7 @@ public class TimelinePostService {
      * 「{@code scope_id} が常に 0 のため全村のピン留めが種別一致だけで混在する」問題を根治した。
      * 村メンバーであることを {@link #requireVillageMember} で検証したうえで、
      * リポジトリ側でも村 ID を複合キーとして絞る（多層防御）。
-     * 村 ID が渡されない VILLAGE 指定は fail-closed（{@link #checkScopeMembership}）。</p>
+     * 村 ID が渡されない VILLAGE 指定は fail-closed（{@link #checkScopeReadAccess}）。</p>
      *
      * @param scopeType      スコープ種別
      * @param scopeId        スコープID（VILLAGE スコープでは未使用）
@@ -1399,11 +1519,11 @@ public class TimelinePostService {
             requireVillageMember(scopeVillageId, userId);
             posts = postRepository.findPinnedByVillageId(scopeVillageId);
         } else {
-            checkScopeMembership(scopeType, scopeId, userId);
+            checkScopeReadAccess(scopeType, scopeId, userId);
             posts = postRepository.findPinnedPosts(scopeTypeEnum, scopeId);
         }
         // ピン留め一覧にも著者名/アバター・投稿元名/slug・代理主体を enrich する。
-        return enrichPosts(timelineMapper.toPostResponseList(posts));
+        return attachMitayo(enrichPosts(timelineMapper.toPostResponseList(posts)), userId);
     }
 
     /**
@@ -1421,7 +1541,8 @@ public class TimelinePostService {
      */
     public List<PostResponse> searchPosts(String keyword, int limit, Long userId) {
         int searchLimit = limit > 0 ? limit : DEFAULT_FEED_SIZE;
-        List<Long> teamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
+        List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
         // 空リストは native SQL の IN () で構文エラーになるためダミー値で埋める（findMyFeed と同一規約）。
         List<Long> safeTeamIds = teamIds.isEmpty() ? List.of(-1L) : teamIds;
@@ -1429,12 +1550,12 @@ public class TimelinePostService {
         // 配下配信の対称性: 配信で届いた投稿は検索でもヒットする。
         // 一方でミュートは検索に適用しない（マスター御裁可。検索は自分から探しに行く行為であり、
         // ミュートは「流れてこないようにする」表示設定であるため）。
-        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(teamIds, orgIds);
+        TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
         List<TimelinePostEntity> posts = postRepository.searchByKeyword(
                 keyword, safeTeamIds, safeOrgIds,
                 reach.safeNearOrgIds(), reach.safeFarOrgIds(), userId, searchLimit);
         // issue #2424: 検索結果一覧にも添付配列（画像は署名 URL）を付与する。
-        return attachFeedAttachments(timelineMapper.toPostResponseList(posts));
+        return attachMitayo(attachFeedAttachments(timelineMapper.toPostResponseList(posts)), userId);
     }
 
     /**
@@ -1452,12 +1573,36 @@ public class TimelinePostService {
     public PostResponse togglePin(Long postId, boolean pinned, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanManage(userId, post);
+        // F06.4.1: 努力由来の投稿のピン留めは禁止（管理できる者にだけ返す）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         post.setPinned(pinned);
         post = postRepository.save(post);
 
         log.info("タイムライン投稿ピン留め切替: id={}, pinned={}", postId, pinned);
-        return timelineMapper.toPostResponse(post);
+        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
+    }
+
+    /**
+     * 認可済み投稿のみを対象に、実リアクション件数と閲覧者のみたよ状態を一括付与する。
+     * 集計行が無い投稿は実際に反応0件。空フィードではDBへ問い合わせない。
+     */
+    private List<PostResponse> attachMitayo(List<PostResponse> posts, Long userId) {
+        if (posts == null || posts.isEmpty()) {
+            return posts;
+        }
+        List<Long> postIds = posts.stream().map(PostResponse::getId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, TimelinePostReactionRepository.PostReactionSummary> summaries = postIds.isEmpty()
+                ? Map.of() : reactionRepository.summarizeByPostIds(postIds, userId).stream()
+                        .collect(Collectors.toMap(TimelinePostReactionRepository.PostReactionSummary::getPostId,
+                                summary -> summary));
+        return posts.stream().map(post -> {
+            TimelinePostReactionRepository.PostReactionSummary summary = summaries.get(post.getId());
+            return post.toBuilder()
+                    .mitayo(summary != null && summary.getViewerReactionCount() > 0)
+                    .mitayoCount(summary == null ? 0 : Math.toIntExact(summary.getReactionCount()))
+                    .build();
+        }).toList();
     }
 
     // --- プライベートメソッド ---
@@ -1483,8 +1628,10 @@ public class TimelinePostService {
      * @param scope       解決済みストレージスコープ
      * @param userId      操作者ユーザー ID
      */
-    private void saveAttachments(Long postId, List<CreateAttachmentRequest> attachments,
-                                  ScopeResolution scope, Long userId) {
+    private java.util.List<com.mannschaft.app.timeline.dto.TimelineContentFingerprint.AttachmentRef> saveAttachments(
+            Long postId, List<CreateAttachmentRequest> attachments, ScopeResolution scope, Long userId, boolean captureIdentity) {
+        var capturedIdentities = new java.util.ArrayList<com.mannschaft.app.timeline.dto.TimelineContentFingerprint.AttachmentRef>();
+        boolean identitiesKnown = captureIdentity && attachments.size() <= 10;
         short order = 0;
         for (CreateAttachmentRequest att : attachments) {
             AttachmentType attachmentType = AttachmentType.valueOf(att.getAttachmentType());
@@ -1554,6 +1701,26 @@ public class TimelinePostService {
                         new StorageAclAttachmentBinding("TIMELINE_POST_ATTACHMENT", saved.getId().toString()));
             }
 
+            // 元claimの認可・失敗は上段で維持する。成功後の永続upload UUIDだけを補助捕捉する。
+            if (identitiesKnown) {
+                if (attachmentType != AttachmentType.IMAGE || storageClaimedIdentities == null) {
+                    identitiesKnown = false;
+                } else {
+                    try {
+                    var identity = storageClaimedIdentities.currentClaimedIdentity(att.getFileKey(), userId,
+                            toAclScope(scope, userId), new StorageAclContentReference("TIMELINE_SCOPE",
+                                    scope.scopeType().name() + ":" + scope.scopeId()),
+                            new StorageAclAttachmentBinding("TIMELINE_POST_ATTACHMENT", saved.getId().toString()));
+                    if (identity.isEmpty()) identitiesKnown = false;
+                    else capturedIdentities.add(new com.mannschaft.app.timeline.dto.TimelineContentFingerprint.AttachmentRef(
+                            "UUID", identity.get().toString()));
+                    } catch (RuntimeException ignored) {
+                        identitiesKnown = false;
+                        if (ranchCaptureFactory != null) ranchCaptureFactory.identityUnavailable();
+                    }
+                }
+            }
+
             // F13 Phase 4-γ: ファイル系添付のクォータ使用量加算
             if ((attachmentType == AttachmentType.IMAGE || attachmentType == AttachmentType.VIDEO_FILE)
                     && att.getFileSize() != null && att.getFileSize() > 0) {
@@ -1565,6 +1732,7 @@ public class TimelinePostService {
 
             order++;
         }
+        return identitiesKnown ? java.util.List.copyOf(capturedIdentities) : null;
     }
 
     private StorageAclScope toAclScope(ScopeResolution scope, Long userId) {

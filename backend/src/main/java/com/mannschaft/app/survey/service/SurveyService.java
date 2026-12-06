@@ -4,20 +4,19 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.notification.NotificationScopeType;
-import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.ResultsVisibility;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.SurveyMapper;
-import com.mannschaft.app.survey.SurveyNotificationType;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.UnrespondedVisibility;
 import com.mannschaft.app.survey.event.SurveyCreatedEvent;
 import com.mannschaft.app.survey.event.SurveyPublishedEvent;
+import com.mannschaft.app.survey.event.SurveyReminderNotificationEvent;
 import com.mannschaft.app.survey.event.SurveyStatusChangedEvent;
 import com.mannschaft.app.survey.dto.CreateOptionRequest;
 import com.mannschaft.app.survey.dto.CreateQuestionRequest;
@@ -71,8 +70,8 @@ public class SurveyService {
     private final SurveyMapper surveyMapper;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
-    private final NotificationHelper notificationHelper;
-    private final org.springframework.context.MessageSource messageSource;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ApplicationEventPublisher eventPublisher;
     /** 母集団解決の唯一の窓口（公開時のスナップショットと結果閲覧時の分母を同一定義にする）。 */
     private final SurveyUniverseResolver universeResolver;
@@ -98,20 +97,22 @@ public class SurveyService {
         // checkMembershipOrDescendant(..., includeSupporters=true) = 会員/応援者/(ORGANIZATION 時)配下ツリー
         // 所属を許可し、非所属のみ弾く。ContentVisibilityChecker.canView(SURVEY,...) は結果専用のため
         // 本体ガードには流用しない（DRAFT 非作成者等を誤 deny する）。手本: CirculationService.listDocuments。
-        accessControlService.checkMembershipOrDescendant(
-                SecurityUtils.getCurrentUserId(), scopeId, scopeType, true);
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
 
+        // CMP-261126-2258: 下書きは作成者本人と管理権限者にだけ見せる。管理権限は閲覧者×スコープで 1 回だけ判定し、
+        // 除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
+        boolean canManage = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId);
         Page<SurveyEntity> page;
         if (status != null) {
             // follow-up④: SurveyStatus.valueOf(status) は不正値で IllegalArgumentException → 500 に
             // 落ちていた。クライアント入力エラーなので parseEnumOrThrow で 400（INVALID_ENUM_VALUE）に変換する。
             // null は「フィルタなし（全件）」として従来どおり通す（null で 400 にしない）。
             SurveyStatus surveyStatus = parseEnumOrThrow(SurveyStatus.class, status, "status");
-            page = surveyRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    scopeType, scopeId, surveyStatus, pageable);
+            page = surveyRepository.findVisibleByScopeAndStatus(
+                    scopeType, scopeId, surveyStatus, viewerId, canManage, pageable);
         } else {
-            page = surveyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    scopeType, scopeId, pageable);
+            page = surveyRepository.findVisibleByScope(scopeType, scopeId, viewerId, canManage, pageable);
         }
         return page.map(surveyMapper::toSurveyResponse);
     }
@@ -148,6 +149,14 @@ public class SurveyService {
         return new UnansweredSurveys(all.size(), List.copyOf(items));
     }
 
+    /** 個人横断集計の候補投影。候補の実取得では既存のscope認可を引き続き通す。 */
+    public List<Long> findUnansweredScopeIds(String scopeType, List<Long> scopeIds, Long userId) {
+        if (scopeIds.isEmpty()) {
+            return List.of();
+        }
+        return surveyRepository.findUnansweredScopeIds(scopeType, scopeIds, userId);
+    }
+
     /**
      * F22.1 第二波: 未回答アンケートの集計結果（件数 + 直近アイテム）。
      *
@@ -170,11 +179,12 @@ public class SurveyService {
     public SurveyDetailResponse getSurveyDetail(String scopeType, Long scopeId, Long surveyId) {
         // 軍議③ F00 漏洩根治: 本体詳細もスコープ所属者のみ。非所属は存在露見前に COMMON_002(403) で弾く
         // （findSurveyOrThrow の前に置くことで、他スコープの surveyId 有無を漏らさない）。
-        // DRAFT はメンバーに従来どおり見せる（status ガードは足さない）。手本: CirculationService.getDocument。
+        // CMP-261126-2258: DRAFT は作成者本人と管理権限者のみ。それ以外は不在と同一の SURVEY_NOT_FOUND（404）。
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkMembershipOrDescendant(
                 currentUserId, scopeId, scopeType, true);
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(entity, currentUserId);
         return toDetailResponse(entity, currentUserId);
     }
 
@@ -347,13 +357,19 @@ public class SurveyService {
     /**
      * アンケートを公開する。
      *
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープID
-     * @param surveyId  アンケートID
+     * <p>公開の入口はこの1本だけにしている（F01.2.1 6-E）。印の有無で入口を分けると、クラス単位の
+     * {@code @Transactional} により印付きの版も別の取引入口として数えられ、公開が他ドメインの Repository
+     * へ届く既存の負債（D-3T）が入口の数だけ増えるため。通常の公開（画面・予約公開）は {@code false} を渡す。</p>
+     *
+     * @param scopeType                     スコープ種別
+     * @param scopeId                       スコープID
+     * @param surveyId                      アンケートID
+     * @param audienceControlledByBroadcast 真なら公開通知リスナーは fan-out を出さない（告知ウィザードが push を一本化する）
      * @return 更新されたアンケートレスポンス
      */
     @Transactional
-    public SurveyResponse publishSurvey(String scopeType, Long scopeId, Long surveyId) {
+    public SurveyResponse publishSurvey(String scopeType, Long scopeId, Long surveyId,
+                                        boolean audienceControlledByBroadcast) {
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
 
         if (!entity.isPublishable()) {
@@ -386,7 +402,8 @@ public class SurveyService {
                 saved.getTitle(),
                 saved.getDistributionMode(),
                 Boolean.TRUE.equals(saved.getIncludeSupporters()),
-                saved.getCreatedBy()));
+                saved.getCreatedBy(),
+                audienceControlledByBroadcast));
 
         return surveyMapper.toSurveyResponse(saved);
     }
@@ -561,6 +578,7 @@ public class SurveyService {
     public SurveyResponse extendDeadline(String scopeType, Long scopeId, Long surveyId,
                                           java.time.LocalDateTime newDeadline, Long currentUserId) {
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(entity, currentUserId);
 
         // 認可: 作成者 or ADMIN+（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = entity.getCreatedBy() != null && entity.getCreatedBy().equals(currentUserId);
@@ -597,44 +615,19 @@ public class SurveyService {
                     .map(SurveyTargetEntity::getUserId)
                     .distinct()
                     .toList();
-        NotificationScopeType notifScope = "TEAM".equals(scopeType)
-                ? NotificationScopeType.TEAM
-                : NotificationScopeType.ORGANIZATION;
-        // 配信＝受信権 統一（関所(1)通知 / E: ResultsVisibility 誤用是正）:
-        // recipients は上記のとおり配信母集団として事前認可済みのため、publish/remind と同形に
-        // notifyAllPreAuthorized を用いて canView 絞り込み（SURVEY の結果閲覧 ResultsVisibility 軸を含む）を
-        // 通さない。これにより締切延長通知が直属一般メンバー・配下チームメンバーへ誤 deny で届かない
-        // (B) レグを根治する。
+        // 配信＝受信権 統一: recipients は配信母集団として事前認可済み。
+        // Issue #2997 G5: 業務TXは受信者を確定して publish するだけ。配送（事前認可バルク・locale 別文面・
+        // 日時のロケール化）は AFTER_COMMIT の SurveyReminderNotificationListener が行う。0 人なら publish しない。
         if (!recipients.isEmpty()) {
-            // Issue #2715 CMP-055 ロットC-5: 受信者 locale に応じて件名・本文・日時表記を組み立てる
-            // （notifyAllPreAuthorizedLocalized は notifyAllPreAuthorized 同様 canView 絞り込みを通さない）。
-            // AC-7: newDeadline の表記もパターンを locale 鍵に持たせてロケール化する
-            // （時刻の値自体は変えない。テナントTZ対応は別戦役 CMP-023 の範囲）。
-            notificationHelper.notifyAllPreAuthorizedLocalized(
-                    recipients,
-                    SurveyNotificationType.SURVEY_RESPONSE_REMINDER.name(),
-                    "SURVEY",
+            eventPublisher.publishEvent(new SurveyReminderNotificationEvent(
+                    SurveyReminderNotificationEvent.Kind.DEADLINE_EXTENDED,
                     surveyId,
-                    notifScope,
+                    scopeType,
                     scopeId,
-                    "/surveys/" + surveyId,
+                    saved.getTitle(),
+                    recipients,
                     currentUserId,
-                    (userId, locale) -> {
-                        String deadlinePattern = messageSource.getMessage(
-                                "notification.survey.deadlineExtended.deadlinePattern", null,
-                                "yyyy年M月d日 HH:mm", locale);
-                        String formattedDeadline = newDeadline.format(
-                                java.time.format.DateTimeFormatter.ofPattern(deadlinePattern, locale));
-                        return new NotificationHelper.LocalizedMessage(
-                                messageSource.getMessage(
-                                        "notification.survey.deadlineExtended.title", null,
-                                        "アンケート締切が延長されました", locale),
-                                messageSource.getMessage(
-                                        "notification.survey.deadlineExtended.body",
-                                        new Object[]{saved.getTitle(), formattedDeadline},
-                                        "「" + saved.getTitle() + "」の回答締切が " + formattedDeadline + " に延長されました。",
-                                        locale));
-                    });
+                    newDeadline.atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
         }
 
         log.info("アンケート締切延長: surveyId={}, newDeadline={}, by={}", surveyId, newDeadline, currentUserId);
@@ -659,6 +652,7 @@ public class SurveyService {
     public SurveyDetailResponse duplicateSurvey(String scopeType, Long scopeId, Long surveyId,
                                                  DuplicateSurveyRequest request, Long currentUserId) {
         SurveyEntity source = findSurveyOrThrow(scopeType, scopeId, surveyId);
+        requireNotHiddenDraft(source, currentUserId);
 
         // 認可: 作成者 or ADMIN+（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = source.getCreatedBy() != null && source.getCreatedBy().equals(currentUserId);
@@ -760,9 +754,14 @@ public class SurveyService {
         // 軍議③ F00 漏洩根治: 集計もスコープ所属者のみ。非所属は COMMON_002(403)。
         // 件数集計から他スコープの本体規模（下書き数等）を推測される漏洩を防ぐ。
         // 手本: CirculationService.listDocuments の per-scope 所属ゲートと同型。
-        accessControlService.checkMembershipOrDescendant(
-                SecurityUtils.getCurrentUserId(), scopeId, scopeType, true);
-        long draft = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT);
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
+        // CMP-261126-2258: 下書き件数は、管理権限者には全件、それ以外には本人の分だけ数える
+        // （件数から他人の下書きの存在を推測させない）。
+        long draft = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId)
+                ? surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.DRAFT)
+                : surveyRepository.countByScopeTypeAndScopeIdAndStatusAndCreatedBy(
+                        scopeType, scopeId, SurveyStatus.DRAFT, viewerId);
         long published = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.PUBLISHED);
         long closed = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.CLOSED);
         long archived = surveyRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SurveyStatus.ARCHIVED);
@@ -772,6 +771,9 @@ public class SurveyService {
 
     /**
      * アンケートを取得するヘルパー。内部メソッドとして公開する。
+     *
+     * <p>他人の下書きの判定（{@link SurveyDraftVisibility#isHidden}）は含まない。閲覧者が居る呼び出し元は、
+     * 取得後に必ず判定して {@code SURVEY_NOT_FOUND} にすること（CMP-261126-2258）。</p>
      *
      * @param surveyId アンケートID
      * @return アンケートエンティティ
@@ -792,7 +794,33 @@ public class SurveyService {
     public record ResponseScope(String scopeType, Long scopeId, boolean allDistribution,
                                 boolean includeSupporters) { }
 
-    /** アンケートを取得する。存在しない場合は例外をスローする。 */
+    /**
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
+     *
+     * <p>不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を投げる。status・code・message が
+     * 不在と一致するため、応答から下書きの存在は読み取れない。</p>
+     */
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, scopeContentAccessGate)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 下書きを見せる管理権限の照会に使う共通の門（同じパッケージの {@link SurveyResultService} /
+     * {@link SurveyResponseService} が {@link SurveyDraftVisibility} に渡す）。
+     *
+     * <p>両者は注入済みの本 Service から門を受け取り、{@code AccessControlService} を直接呼ばない
+     * （読み取りの {@code @Transactional} 入口から role ドメインの Repository へ推移的に届かせない。番人 D-3T）。
+     * {@code null}（門の無いテスト構成）は管理権限なしとして扱われる（fail-closed）。</p>
+     */
+    ScopeContentAccessGate draftAccessGate() {
+        return scopeContentAccessGate;
+    }
+
+    /**
+     * アンケートを取得する。存在しない場合は例外をスローする。
+     */
     private SurveyEntity findSurveyOrThrow(String scopeType, Long scopeId, Long surveyId) {
         return surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));

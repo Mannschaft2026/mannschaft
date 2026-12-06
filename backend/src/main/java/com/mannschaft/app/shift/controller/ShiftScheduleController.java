@@ -7,8 +7,7 @@ import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
-import com.mannschaft.app.shift.service.ShiftPreferenceReminderBatchService;
-import com.mannschaft.app.shift.service.ShiftScheduleService;
+import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,15 +33,14 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフトスケジュールコントローラー。シフトスケジュールのCRUD・ステータス遷移APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/schedules")
 @Tag(name = "シフトスケジュール管理", description = "F03.5 シフトスケジュールのCRUD・ステータス遷移")
 @RequiredArgsConstructor
 public class ShiftScheduleController {
 
-    private final ShiftScheduleService scheduleService;
-    private final ShiftPreferenceReminderBatchService preferenceReminderBatchService;
-
+    private final ShiftScheduleFacade scheduleFacade;
 
     /**
      * チームのシフトスケジュール一覧を取得する。
@@ -56,12 +54,7 @@ public class ShiftScheduleController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        List<ShiftScheduleResponse> responses;
-        if (from != null && to != null) {
-            responses = scheduleService.listSchedulesByPeriod(teamId, from, to, currentUserId);
-        } else {
-            responses = scheduleService.listSchedules(teamId, currentUserId);
-        }
+        List<ShiftScheduleResponse> responses = scheduleFacade.listSchedules(teamId, from, to, currentUserId);
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
 
@@ -71,9 +64,10 @@ public class ShiftScheduleController {
     @GetMapping("/{scheduleId}")
     @Operation(summary = "シフトスケジュール詳細")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> getSchedule(
             @PathVariable Long scheduleId) {
-        ShiftScheduleResponse response = scheduleService.getSchedule(scheduleId, SecurityUtils.getCurrentUserId());
+        ShiftScheduleResponse response = scheduleFacade.getSchedule(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -83,10 +77,11 @@ public class ShiftScheduleController {
     @PostMapping
     @Operation(summary = "シフトスケジュール作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> createSchedule(
             @RequestParam Long teamId,
             @Valid @RequestBody CreateShiftScheduleRequest request) {
-        ShiftScheduleResponse response = scheduleService.createSchedule(teamId, request, SecurityUtils.getCurrentUserId());
+        ShiftScheduleResponse response = scheduleFacade.createSchedule(teamId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -96,10 +91,11 @@ public class ShiftScheduleController {
     @PatchMapping("/{scheduleId}")
     @Operation(summary = "シフトスケジュール更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> updateSchedule(
             @PathVariable Long scheduleId,
             @Valid @RequestBody UpdateShiftScheduleRequest request) {
-        ShiftScheduleResponse response = scheduleService.updateSchedule(
+        ShiftScheduleResponse response = scheduleFacade.updateSchedule(
                 scheduleId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -110,9 +106,10 @@ public class ShiftScheduleController {
     @DeleteMapping("/{scheduleId}")
     @Operation(summary = "シフトスケジュール削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<Void> deleteSchedule(
             @PathVariable Long scheduleId) {
-        scheduleService.deleteSchedule(scheduleId, SecurityUtils.getCurrentUserId());
+        scheduleFacade.deleteSchedule(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -122,10 +119,15 @@ public class ShiftScheduleController {
     @PostMapping("/{scheduleId}/transition")
     @Operation(summary = "シフトスケジュールステータス遷移")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "遷移成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "公開時に予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse.class)))
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> transitionStatus(
             @PathVariable Long scheduleId,
             @RequestParam String status) {
-        ShiftScheduleResponse response = scheduleService.transitionStatus(scheduleId, status, SecurityUtils.getCurrentUserId());
+        ShiftScheduleResponse response = scheduleFacade.transitionStatus(scheduleId, status, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -139,16 +141,17 @@ public class ShiftScheduleController {
      * {@code @EnableMethodSecurity} 点火時に JWT へ ROLE_ADMIN が乗らず一斉 403 となるため是正した。
      * scope は <b>パス変数でなくスケジュールエンティティ由来</b>（{@code scheduleId} から解決した teamId）で
      * SpEL でパス変数参照できないため、宣言は {@code isAuthenticated()} とし、真の per-scope 認可は
-     * {@code ShiftScheduleService.getScheduleSummary} 内の {@code checkScheduleAdminAccess} で強制する。</p>
+     * {@code ShiftScheduleFacade#getScheduleSummary}（トランザクションの外）で強制する。</p>
      */
     @GetMapping("/{scheduleId}/summary")
     @Operation(summary = "シフト充足状況サマリ")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @PreAuthorize("isAuthenticated()")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleSummaryResponse>> getScheduleSummary(
             @PathVariable Long scheduleId) {
         ShiftScheduleSummaryResponse response =
-                scheduleService.getScheduleSummary(scheduleId, SecurityUtils.getCurrentUserId());
+                scheduleFacade.getScheduleSummary(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -162,17 +165,17 @@ public class ShiftScheduleController {
      * {@code @EnableMethodSecurity} 点火時に JWT へ ROLE_ADMIN が乗らず一斉 403 となるため是正した。
      * scope は <b>パス変数でなくスケジュールエンティティ由来</b>（{@code scheduleId} から解決した teamId）で
      * SpEL でパス変数参照できないため、宣言は {@code isAuthenticated()} とし、真の per-scope 認可は
-     * {@code ShiftPreferenceReminderBatchService.triggerManualReminder} 内で
-     * {@code AccessControlService} により強制する。</p>
+     * {@code ShiftScheduleFacade#remindUnsubmitted}（トランザクションの外）で強制する。</p>
      */
     @PostMapping("/{scheduleId}/remind")
     @Operation(summary = "シフト希望未提出者への手動リマインド送信")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "送信成功")
     @PreAuthorize("isAuthenticated()")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ManualRemindResponse>> remindUnsubmitted(
             @PathVariable Long scheduleId) {
-        ManualRemindResponse response = preferenceReminderBatchService
-                .triggerManualReminder(scheduleId, SecurityUtils.getCurrentUserId());
+        ManualRemindResponse response = scheduleFacade
+                .remindUnsubmitted(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -182,9 +185,10 @@ public class ShiftScheduleController {
     @PostMapping("/{scheduleId}/duplicate")
     @Operation(summary = "シフトスケジュール複製")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "複製成功")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> duplicateSchedule(
             @PathVariable Long scheduleId) {
-        ShiftScheduleResponse response = scheduleService.duplicateSchedule(scheduleId, SecurityUtils.getCurrentUserId());
+        ShiftScheduleResponse response = scheduleFacade.duplicateSchedule(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 }

@@ -1,4 +1,13 @@
-export type BlogPostStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED' | 'ARCHIVED'
+export type BlogPostStatus =
+  | 'DRAFT'
+  | 'PUBLISHED'
+  | 'SCHEDULED'
+  | 'PENDING_REVIEW'
+  | 'PENDING_SELF_REVIEW'
+  | 'REJECTED'
+  | 'ARCHIVED'
+  /** 公開後に作者・管理者が公開面から下げた非公開（下書きとは別。CMP-261202-1047） */
+  | 'UNPUBLISHED'
 export type BlogPostScope = 'TEAM' | 'ORGANIZATION' | 'PUBLIC' | 'PERSONAL'
 
 export interface BlogPostContent {
@@ -18,6 +27,8 @@ export interface BlogPostMeta {
 
 export interface BlogPostAudit {
   publishedAt: string | null
+  /** 楽観ロック用バージョン番号（BE の audit.version）。PUT・自動保存の必須項目 */
+  version?: number | null
   createdAt: string
   updatedAt: string
   createdBy: { id: number; displayName: string; avatarUrl: string | null } | null
@@ -27,6 +38,14 @@ export interface BlogPostScope2 {
   teamId: number | null
   organizationId: number | null
   userId: number | null
+  authorId?: number | null
+  /**
+   * チーム記事のチーム slug（BE が記事応答に常に含める。チーム記事以外・論理削除済みチームは null）。
+   * チームページの URL は slug 前提のため、遷移先はこれから作る（数値 teamId で URL を作らない）。
+   */
+  teamSlug: string | null
+  /** 組織記事の組織 slug（BE が記事応答に常に含める。組織記事以外・論理削除済み組織は null）。 */
+  organizationSlug: string | null
 }
 
 export interface BlogPostStats {
@@ -43,7 +62,8 @@ export interface BlogPostResponse {
   audit?: BlogPostAudit
   scope?: BlogPostScope2
   stats?: BlogPostStats
-  author: { id: number; displayName: string; avatarUrl: string | null }
+  /** @deprecated 現行APIの著者IDは scope.authorId。旧レスポンスの表示情報のみ。 */
+  author?: { id: number; displayName: string; avatarUrl: string | null }
   tags: BlogTag[]
   seriesId: number | null
   seriesName: string | null

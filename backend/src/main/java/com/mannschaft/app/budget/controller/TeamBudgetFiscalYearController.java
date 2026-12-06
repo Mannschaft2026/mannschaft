@@ -2,10 +2,12 @@ package com.mannschaft.app.budget.controller;
 
 import com.mannschaft.app.budget.dto.CreateFiscalYearRequest;
 import com.mannschaft.app.budget.dto.FiscalYearResponse;
+import com.mannschaft.app.budget.dto.ScopedCreateFiscalYearRequest;
 import com.mannschaft.app.budget.service.BudgetFiscalYearService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,7 @@ import java.util.List;
  * チームスコープの会計年度コントローラー。
  * チームに紐づく会計年度の一覧取得・作成APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/budget/fiscal-years")
 @RequiredArgsConstructor
@@ -55,9 +58,11 @@ public class TeamBudgetFiscalYearController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<FiscalYearResponse> create(
             @PathVariable Long teamId,
-            @Valid @RequestBody CreateFiscalYearRequest request) {
+            @Valid @RequestBody ScopedCreateFiscalYearRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        return ApiResponse.of(budgetFiscalYearService.create("TEAM", teamId, request));
+        CreateFiscalYearRequest scopedRequest = new CreateFiscalYearRequest(
+                request.name(), request.startDate(), request.endDate(), teamId, "TEAM");
+        return ApiResponse.of(budgetFiscalYearService.create("TEAM", teamId, scopedRequest));
     }
 }

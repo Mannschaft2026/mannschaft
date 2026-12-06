@@ -14,14 +14,24 @@ useHead(() => ({
     <NuxtPage />
   </NuxtLayout>
   <NavigationLoading />
-  <Toast>
+  <Toast :pt="appToastPt">
     <template #message="{ message }">
       <AppToastMessage :message="message" />
     </template>
   </Toast>
   <ConfirmDialog />
+  <ConfirmDialog
+    group="team-archive"
+    :pt="{ pcCloseButton: { root: { class: 'min-h-11 min-w-11' } } }"
+  />
+  <ConfirmDialog
+    group="team-affiliation-remove"
+    :pt="{ pcCloseButton: { root: { class: 'min-h-11 min-w-11' } } }"
+  />
   <DynamicDialog />
-  <ErrorReportModal />
+  <ClientOnly>
+    <ErrorReportDialog />
+  </ClientOnly>
   <PaywallModal />
 </template>
 

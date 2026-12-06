@@ -12,7 +12,7 @@ import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
-import com.mannschaft.app.role.service.InviteService;
+import com.mannschaft.app.role.service.InviteAcceptanceFacade;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -41,6 +41,10 @@ import static org.mockito.Mockito.verify;
 @DisplayName("AuthRegistrationService - F01.9 birth_date / 未成年判定")
 class AuthRegistrationServiceBirthDateTest {
 
+    // 年齢判定の現在時刻。BirthDate 系の verifyEmail は現在の実時刻で判定する（境界の固定は AuthRegistrationServiceTest）
+    @Mock
+    private java.time.Clock clock;
+
     @InjectMocks
     private AuthRegistrationService authRegistrationService;
 
@@ -61,7 +65,7 @@ class AuthRegistrationServiceBirthDateTest {
     @Mock
     private BetaRestrictionService betaRestrictionService;
     @Mock
-    private InviteService inviteService;
+    private InviteAcceptanceFacade inviteAcceptanceFacade;
     @Mock
     private CountryResolver countryResolver;
     @Mock
@@ -156,6 +160,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));
@@ -188,6 +193,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));

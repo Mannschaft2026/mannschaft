@@ -1,6 +1,8 @@
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 // 隔離 worktree の実機 E2E は E2E_DB_NAME/USER/PASSWORD で専用 DB を指定する。
 // 未指定なら従来どおり本陣ローカル DB を使用する。
@@ -27,6 +29,24 @@ function generateSlug(name) {
 // 鍵は application-local.yml の `mannschaft.encryption.key`
 // （Base64 エンコードされた 32 バイト鍵）と同じ値を使用する。
 // ============================================================
+// ============================================================
+// F17 村の参加枠（CMP-260827-1808）
+// JS は Java の定数を読めないため、ここに1か所だけ名前付きで置く。値は
+// VillageParticipationLimits（DEFAULT_HARD_LIMIT / DB_SLOT_CEILING）と一致させ、
+// VillageParticipationLimitsMigrationConsistencyTest が照合する。
+// 現在の上限は BE の設定値 mannschaft.village.participation-hard-limit と同じ環境変数から読む。
+// ============================================================
+const VILLAGE_DEFAULT_PARTICIPATION_HARD_LIMIT = 100;
+const VILLAGE_DB_SLOT_CEILING = 1000;
+const VILLAGE_PARTICIPATION_HARD_LIMIT = (() => {
+  const raw = process.env.MANNSCHAFT_VILLAGE_PARTICIPATION_HARD_LIMIT;
+  const value = raw === undefined || raw === '' ? VILLAGE_DEFAULT_PARTICIPATION_HARD_LIMIT : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > VILLAGE_DB_SLOT_CEILING) {
+    throw new Error(`MANNSCHAFT_VILLAGE_PARTICIPATION_HARD_LIMIT は 1 以上 ${VILLAGE_DB_SLOT_CEILING} 以下: ${raw}`);
+  }
+  return value;
+})();
+
 const F18_ENCRYPTION_KEY_BASE64 = 'pE8ozQmki8gdQ1nCFC86zcK1SSNJuVRLd7uhdpO4ihc=';
 const F18_KEY_BYTES = Buffer.from(F18_ENCRYPTION_KEY_BASE64, 'base64');
 if (F18_KEY_BYTES.length !== 32) {
@@ -840,35 +860,79 @@ function encryptForTest(plain) {
   // E2E_USER を COMMUNITY 村に VILLAGER として参加させる
   // 冪等性: E2E_USER × その村の既存メンバーシップを全削除
   const communityIdText = villageIds['e2e-test-community-village'];
-  await conn.execute(
-    `DELETE FROM village_memberships
-       WHERE village_id = UUID_TO_BIN(?)
-         AND subject_type = 'USER'
-         AND subject_id = ?`,
-    [communityIdText, E2E_USER]
-  );
-  await conn.execute(
-    `INSERT INTO village_memberships
-       (id, village_id, subject_type, subject_id, role, joined_at,
-        created_at, updated_at, version)
-     VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(?), 'USER', ?, 'VILLAGER', ?, ?, ?, 0)`,
-    [communityIdText, E2E_USER, now, now, now]
-  );
-
-  // member_count_cache を再計算
-  for (const slug of Object.keys(villageIds)) {
-    const idText = villageIds[slug];
-    await conn.execute(
-      `UPDATE villages
-          SET member_count_cache = (
-            SELECT COUNT(*) FROM village_memberships
-             WHERE village_id = UUID_TO_BIN(?)
-               AND left_at IS NULL
-               AND banned_at IS NULL
-          )
-        WHERE id = UUID_TO_BIN(?)`,
-      [idText, idText]
+  // 業務writerと同じUSER行を根に、対象置換と全村slot割当を同一TXで確定する。
+  await conn.beginTransaction();
+  try {
+    const [[slotUser]] = await conn.execute(
+      'SELECT id, status, deleted_at FROM users WHERE id = ? FOR UPDATE',
+      [E2E_USER]
     );
+    if (!slotUser || slotUser.status !== 'ACTIVE' || slotUser.deleted_at !== null) {
+      throw new Error('F17 seed: 対象USERが現役ではない');
+    }
+    await conn.execute(
+      `DELETE FROM village_memberships
+         WHERE village_id = UUID_TO_BIN(?)
+           AND subject_type = 'USER'
+           AND subject_id = ?`,
+      [communityIdText, E2E_USER]
+    );
+    // BANも占有に含め、退村履歴だけを除く。通常RR snapshotで枠を数えない。
+    const [slotRows] = await conn.execute(
+      `SELECT user_slot FROM village_memberships
+         WHERE subject_type = 'USER' AND subject_id = ? AND left_at IS NULL
+         ORDER BY user_slot FOR UPDATE`,
+      [E2E_USER]
+    );
+    const occupiedSlots = new Set();
+    for (const { user_slot: slot } of slotRows) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > VILLAGE_DB_SLOT_CEILING || occupiedSlots.has(slot)) {
+        throw new Error('F17 seed: 在籍USERのslotがNULL・範囲外・重複');
+      }
+      occupiedSlots.add(slot);
+    }
+    if (occupiedSlots.size >= VILLAGE_PARTICIPATION_HARD_LIMIT) {
+      throw new Error(`F17 seed: USERの現役所属が上限 ${VILLAGE_PARTICIPATION_HARD_LIMIT} に達している`);
+    }
+    let userSlot = 1;
+    while (userSlot <= VILLAGE_DB_SLOT_CEILING && occupiedSlots.has(userSlot)) {
+      userSlot++;
+    }
+    if (userSlot > VILLAGE_DB_SLOT_CEILING) {
+      throw new Error('F17 seed: USERの枠番号が天井まで占有済み');
+    }
+    await conn.execute(
+      `INSERT INTO village_memberships
+         (id, village_id, subject_type, subject_id, role, joined_at,
+          created_at, updated_at, version, user_slot)
+       VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(?), 'USER', ?, 'VILLAGER', ?, ?, ?, 0, ?)`,
+      [communityIdText, E2E_USER, now, now, now, userSlot]
+    );
+
+    // member_count_cache を再計算
+    for (const slug of Object.keys(villageIds)) {
+      const idText = villageIds[slug];
+      await conn.execute(
+        `UPDATE villages
+            SET member_count_cache = (
+              SELECT COUNT(*) FROM village_memberships
+               WHERE village_id = UUID_TO_BIN(?)
+                 AND left_at IS NULL
+                 AND banned_at IS NULL
+            )
+          WHERE id = UUID_TO_BIN(?)`,
+        [idText, idText]
+      );
+    }
+    await conn.commit();
+  } catch (error) {
+    try {
+      await conn.rollback();
+    } catch (rollbackError) {
+      // rollbackの二次障害を記録し、FATALへ伝える元の障害を保持する。
+      console.error('F17 seed: rollbackに失敗:', rollbackError.message);
+    }
+    throw error;
   }
 
   console.log(`F17 villages inserted: 2 (OFFICIAL=${villageIds['e2e-test-official-village']}, COMMUNITY=${villageIds['e2e-test-community-village']})`);
@@ -1028,6 +1092,25 @@ function encryptForTest(plain) {
   console.log(`F09.15 succession rows: covenant x1, pre_registration x1, unseal_request x1, delinquency_escalation x1, legal_filing x1`);
 
   // ============================================================
+  // F20.1 PLAN の仮価格帯（開発・検証専用。CMP-260919-0213）
+  // ------------------------------------------------------------
+  // billing_price_band_versions に PLAN の行が無いと、契約投影の changeablePlanKeys が常に空になり
+  // プラン変更 UI に変更先が出ない。BASIC/FULL × USER/TEAM/ORG の「仮の」価格帯を入れる。
+  // 本番の価格は本番構築の際に価格改定 API で決める。SQL の正本は seed/dev-plan-price-bands.sql
+  // （統合テスト DevPlanPriceBandSeedIT / DevPlanPriceBandSeedFlywayIT が同じファイルを流して固定する）。
+  // 既に revision がある商品・スコープには入れないので、再実行・運営者登録済みの環境でも安全。
+  // ============================================================
+  const planPriceBandSql = fs.readFileSync(path.join(__dirname, 'seed', 'dev-plan-price-bands.sql'), 'utf8')
+    .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n');
+  for (const statement of planPriceBandSql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
+    await conn.query(statement);
+  }
+  const [[planBandCount]] = await conn.query(
+    "SELECT COUNT(*) AS c FROM billing_price_band_versions WHERE product_kind = 'PLAN' AND status = 'ACTIVE'"
+  );
+  console.log(`F20.1 PLAN price bands (tentative): ACTIVE PLAN bands = ${planBandCount.c}`);
+
+  // ============================================================
   // サマリー
   // ============================================================
   console.log('\n========================================');
@@ -1060,6 +1143,7 @@ function encryptForTest(plain) {
   console.log(`F02.9 favorites:   E2E_USER に TEAM x2 + ORGANIZATION x1 = 3 件を投入`);
   console.log(`F17 villages:      OFFICIAL x1 + COMMUNITY x1 を投入。E2E_USER は COMMUNITY 村に参加`);
   console.log(`F09.15 succession: apartment org + dwelling + resident + 5 succession records を投入`);
+  console.log(`F20.1 PLAN bands:  BASIC/FULL × USER/TEAM/ORG の仮価格帯（DEV-SEED-TENTATIVE）を投入`);
   console.log('========================================');
 
   await conn.end();

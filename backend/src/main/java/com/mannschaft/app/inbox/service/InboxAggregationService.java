@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,7 +40,7 @@ import java.util.stream.Collectors;
  * <b>まとめ取り</b>してマージする（手本: {@code DashboardService.getPersonalDashboard}）。
  * 設計書: 03_business_logic.md §1・§4。MVP は NOTIFICATION + TODO_DUE の 2 アダプタ前提。</p>
  *
- * <p><b>N+1 回避の肝</b>: オーバーレイ状態は {@code findByUserIdAndSourceTypeIn} で 1 回、ラベルは
+ * <p><b>N+1 回避の肝</b>: オーバーレイ状態は出現した sourceType・sourceId だけを1000件単位で取得し、ラベルは
  * 出現した sourceType ごとに {@code findByUserIdAndSourceTypeAndSourceIdIn} で 1 回ずつ取得する
  * （item 件数に依らず定数回＝最大ソース種別数）。</p>
  */
@@ -69,13 +70,12 @@ public class InboxAggregationService {
         // 境界付きウィンドウ（Phase3 ③）: 当該ページまでに必要な上位件数 + 安全マージン。
         // 各アダプタはこのウィンドウ件数までしか取得しない（無制限 fetch を根絶）。
         int window = requiredWindow(page, size);
-        List<InboxItemDto> merged = collectMergedItems(userId, window);
+        List<InboxItemDto> merged = collectMergedItems(userId, window, true);
 
         // フィルタ（state → sourceType → priority → label）
         List<InboxItemDto> filtered = merged.stream()
                 .filter(it -> matchesState(it, stateFilter))
-                .filter(it -> sourceTypes == null || sourceTypes.isEmpty()
-                        || sourceTypes.contains(it.sourceType()))
+                .filter(it -> matchesSourceTypes(it, sourceTypes))
                 .filter(it -> priorities == null || priorities.isEmpty()
                         || priorities.contains(it.priority()))
                 .filter(it -> labelId == null || hasLabel(it, labelId))
@@ -96,7 +96,7 @@ public class InboxAggregationService {
      */
     public InboxSummaryResponse getSummary(Long userId) {
         // サマリは概算（タブ/バッジ用）。件数の上ぶれを抑えるためサマリ専用の広めウィンドウで取得する。
-        List<InboxItemDto> merged = collectMergedItems(userId, SUMMARY_WINDOW);
+        List<InboxItemDto> merged = collectMergedItems(userId, SUMMARY_WINDOW, false);
 
         Map<String, Long> byState = new LinkedHashMap<>();
         Map<String, Long> byPriority = new LinkedHashMap<>();
@@ -105,7 +105,11 @@ public class InboxAggregationService {
         for (InboxItemDto it : merged) {
             byState.merge(it.state().name(), 1L, Long::sum);
             byPriority.merge(it.priority().name(), 1L, Long::sum);
-            bySourceType.merge(it.sourceType().name(), 1L, Long::sum);
+            // 種類別は、一覧の種類フィルタ（matchesSourceTypes）と同じく畳んだカードの中の種類で数える
+            // （CMP-261002-1602: 代表の行の種類だけで数えると、代表が通知の行になった確認通知が 0 件になる）。
+            for (InboxSourceType type : sourceTypesOf(it)) {
+                bySourceType.merge(type.name(), 1L, Long::sum);
+            }
         }
         return new InboxSummaryResponse(byState, byPriority, bySourceType);
     }
@@ -123,6 +127,9 @@ public class InboxAggregationService {
     /** サマリ集計用の広めウィンドウ（件数バッジは概算で十分・暴走防止に上限を設ける）。 */
     private static final int SUMMARY_WINDOW = 500;
 
+    /** 所属スコープ数により増える通知IDを、一度のIN句へ無制限に渡さない。 */
+    private static final int STATE_ID_CHUNK_SIZE = 1000;
+
     /**
      * ソート規則（<b>完全な全順序</b>・Phase3 ③）: priority DESC（URGENT が先頭）→ occurredAt DESC（新しい順）
      * → sourceType 名 → sourceId のタイブレーク。
@@ -137,6 +144,45 @@ public class InboxAggregationService {
                     .thenComparing(it -> it.sourceType().name())   // タイブレーク1: ソース種別名（昇順）
                     .thenComparing(InboxItemDto::sourceId,
                             Comparator.nullsLast(Comparator.naturalOrder()));  // タイブレーク2: sourceId（昇順）
+
+    /**
+     * 名寄せの代表の選び方（CMP-261002-1602 AC1-9）: actionUrl が空（null・空白のみ）でない行を先に、
+     * 同じ側の中では {@link #ITEM_ORDER}。
+     */
+    private static final Comparator<InboxItemDto> REPRESENTATIVE_ORDER =
+            Comparator.<InboxItemDto>comparingInt(it -> hasActionUrl(it) ? 0 : 1)
+                    .thenComparing(ITEM_ORDER);
+
+    private static boolean hasActionUrl(InboxItemDto item) {
+        return item.actionUrl() != null && !item.actionUrl().isBlank();
+    }
+
+    /**
+     * 種類フィルタ（CMP-261002-1602）。畳んだカードは、構成メンバーの中に指定の種類の行が 1 つでもあれば出す
+     * （代表の行の種類だけで判定すると、代表を actionUrl で選んだ結果、確認必須などの種類で絞ったときに
+     * カードが消える）。
+     */
+    private static boolean matchesSourceTypes(InboxItemDto item, List<InboxSourceType> sourceTypes) {
+        if (sourceTypes == null || sourceTypes.isEmpty()) {
+            return true;
+        }
+        if (sourceTypes.contains(item.sourceType())) {
+            return true;
+        }
+        return item.groupMembers() != null
+                && item.groupMembers().stream().anyMatch(ref -> sourceTypes.contains(ref.sourceType()));
+    }
+
+    /** カードに含まれる種類（代表の種類＋構成メンバーの種類・重複なし）。{@link #matchesSourceTypes} と同じ範囲。 */
+    private static Set<InboxSourceType> sourceTypesOf(InboxItemDto item) {
+        Set<InboxSourceType> types = EnumSet.of(item.sourceType());
+        if (item.groupMembers() != null) {
+            for (InboxItemRef ref : item.groupMembers()) {
+                types.add(ref.sourceType());
+            }
+        }
+        return types;
+    }
 
     /**
      * 当該ページまでに必要な取得ウィンドウ件数を算出する（Phase3 ③）。
@@ -155,30 +201,23 @@ public class InboxAggregationService {
      *
      * @param window 各アダプタの取得上限件数（境界付きウィンドウ・Phase3 ③）
      */
-    private List<InboxItemDto> collectMergedItems(Long userId, int window) {
+    private List<InboxItemDto> collectMergedItems(Long userId, int window, boolean includeLabels) {
         // 1. 各アダプタを境界付きウィンドウで呼び生項目を集約（無制限 fetch を根絶）
         List<InboxItemDto> raw = new ArrayList<>();
         for (InboxSourceAdapter adapter : sourceAdapters) {
             raw.addAll(adapter.fetch(userId, window));
         }
 
-        // 2-a. オーバーレイ状態を user_id でまとめ取り（item 件数に依らず 1 回）
+        // 2-a. 出現した通知だけの状態を取得し、無関係な過去のtriage履歴を読まない。
         Set<InboxSourceType> presentTypes = raw.stream()
                 .map(InboxItemDto::sourceType)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        Map<String, InboxItemStateEntity> stateByKey = new HashMap<>();
-        if (!presentTypes.isEmpty()) {
-            List<InboxItemStateEntity> states =
-                    itemStateRepository.findByUserIdAndSourceTypeIn(userId, presentTypes);
-            for (InboxItemStateEntity s : states) {
-                stateByKey.put(key(s.getSourceType(), s.getSourceId()), s);
-            }
-        }
+        Map<String, InboxItemStateEntity> stateByKey = fetchStatesBounded(userId, raw);
 
         // 2-b. ラベルを sourceType ごとにまとめ取り（item 毎には引かない＝最大ソース種別数回）
         Map<String, List<LabelDto>> labelsByKey =
-                fetchLabelsBounded(userId, raw, presentTypes);
+                includeLabels ? fetchLabelsBounded(userId, raw, presentTypes) : Map.of();
 
         // 3. 各生項目に state/labels を被せて確定
         List<InboxItemDto> merged = new ArrayList<>(raw.size());
@@ -201,7 +240,27 @@ public class InboxAggregationService {
         List<InboxItemDto> folded = foldByCanonicalRef(merged);
 
         // 5. 自動ラベリング提案（案C・Phase 4・非永続）：静的ルールで各カードへ提案を被せる。
-        return applySuggestions(userId, folded);
+        return includeLabels ? applySuggestions(userId, folded) : folded;
+    }
+
+    /** ソース別にIDを重複排除し、引数数を制限して本人の状態だけを取得する。 */
+    private Map<String, InboxItemStateEntity> fetchStatesBounded(Long userId, List<InboxItemDto> raw) {
+        Map<InboxSourceType, Set<Long>> idsByType = new EnumMap<>(InboxSourceType.class);
+        for (InboxItemDto item : raw) {
+            idsByType.computeIfAbsent(item.sourceType(), type -> new LinkedHashSet<>()).add(item.sourceId());
+        }
+        Map<String, InboxItemStateEntity> result = new HashMap<>();
+        for (var entry : idsByType.entrySet()) {
+            List<Long> ids = new ArrayList<>(entry.getValue());
+            for (int from = 0; from < ids.size(); from += STATE_ID_CHUNK_SIZE) {
+                List<Long> chunk = ids.subList(from, Math.min(from + STATE_ID_CHUNK_SIZE, ids.size()));
+                for (InboxItemStateEntity state : itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(
+                        userId, entry.getKey(), chunk)) {
+                    result.put(key(state.getSourceType(), state.getSourceId()), state);
+                }
+            }
+        }
+        return result;
     }
 
     /**
@@ -273,7 +332,8 @@ public class InboxAggregationService {
      * canonicalRef に詰めているため、決して他項目と同一グループにならない（設計書 §8）。</p>
      *
      * <ul>
-     *   <li><b>代表</b>: グループ内で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。</li>
+     *   <li><b>代表</b>: actionUrl が空でない行を優先し、その中で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。
+     *       全員が空なら従来どおり {@link #ITEM_ORDER} 最上位（CMP-261002-1602）。</li>
      *   <li><b>groupCount</b>: 構成メンバー件数（単一は 1）。</li>
      *   <li><b>groupMembers</b>: 全構成メンバーの {@code (sourceType, sourceId)}（FE が bulk triage で一括適用）。</li>
      *   <li><b>state</b>: 最も未処理側（UNREAD &gt; READ &gt; SNOOZED &gt; ARCHIVED を優先）。</li>
@@ -296,8 +356,9 @@ public class InboxAggregationService {
                 continue;
             }
 
-            // 代表＝ITEM_ORDER 最上位。
-            InboxItemDto representative = group.stream().min(ITEM_ORDER).orElse(group.get(0));
+            // 代表＝行き先（actionUrl）が空でない行を優先し、その中で ITEM_ORDER 最上位（CMP-261002-1602 AC1-9:
+            // 畳んだカードのリンクが空になり、押しても行き先が無い事故を防ぐ）。
+            InboxItemDto representative = group.stream().min(REPRESENTATIVE_ORDER).orElse(group.get(0));
 
             // groupMembers＝全メンバーの参照（重複排除・出現順）。
             List<InboxItemRef> members = group.stream()

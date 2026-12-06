@@ -6,6 +6,7 @@ import com.mannschaft.app.joinrequest.JoinRequestErrorCode;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
 import com.mannschaft.app.joinrequest.dto.JoinRequestResponse;
 import com.mannschaft.app.joinrequest.dto.JoinRequestReviewRequest;
+import com.mannschaft.app.joinrequest.dto.MyJoinRequestSummaryResponse;
 import com.mannschaft.app.joinrequest.entity.JoinRequestEntity;
 import com.mannschaft.app.joinrequest.entity.JoinRequestStatus;
 import com.mannschaft.app.joinrequest.event.JoinRequestCreatedEvent;
@@ -27,9 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 柱③-A「MEMBER 参加申請（join request）」サービス（CMP-260901-1538）。
@@ -38,7 +41,7 @@ import java.util.UUID;
  * 参加申請の受付・審査（承認/却下）を担う。金型: {@code VillageJoinRequestService}
  * （F17.1 Phase 1 B6）。</p>
  *
- * <p><strong>存在秘匿（IDOR/情報漏洩対策）:</strong> スコープが不存在・PRIVATE・PROVISIONED・
+ * <p><strong>申請受付・本人履歴・審査の存在秘匿（IDOR/情報漏洩対策）:</strong> スコープが不存在・PRIVATE・PROVISIONED・
  * アーカイブ済みのいずれであっても同一の {@link JoinRequestErrorCode#SCOPE_NOT_FOUND} を返す
  * （{@code VillageAccessGate} と同じ流儀。判定順序は不存在 → 可視性 → PROVISIONED/アーカイブ の順）。</p>
  *
@@ -141,12 +144,33 @@ public class JoinRequestService {
 
     /**
      * スコープの参加申請一覧を取得する。ADMIN/DEPUTY_ADMIN のみ閲覧可。
+     * 非公開化後も過去の申請を確認できるよう、新規申請の受付可否とは分離する。
      */
     @Transactional(readOnly = true)
     public Page<JoinRequestResponse> listForReviewers(String scopeType, Long scopeId, Long actorUserId,
                                                        JoinRequestStatus status, int page, int size) {
         String normalizedScopeType = validateScopeType(scopeType);
-        loadJoinableScope(normalizedScopeType, scopeId);
+        if (scopeId == null) {
+            throw new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        // 非稼働スコープは従来どおり秘匿し、非公開スコープだけ所属管理者の履歴閲覧を許可する。
+        if (SCOPE_TEAM.equals(normalizedScopeType)) {
+            var summary = teamService.findJoinabilitySummary(scopeId)
+                    .orElseThrow(() -> new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND));
+            if (summary.archived() || summary.provisioned()
+                    || (!summary.isPublic() && !accessControlService.isAdminOrAbove(
+                            actorUserId, scopeId, normalizedScopeType))) {
+                throw new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND);
+            }
+        } else {
+            var summary = organizationService.findJoinabilitySummary(scopeId)
+                    .orElseThrow(() -> new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND));
+            if (summary.archived() || summary.provisioned()
+                    || (!summary.isPublic() && !accessControlService.isAdminOrAbove(
+                            actorUserId, scopeId, normalizedScopeType))) {
+                throw new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND);
+            }
+        }
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, normalizedScopeType);
 
         JoinRequestStatus targetStatus = status != null ? status : JoinRequestStatus.PENDING;
@@ -176,6 +200,51 @@ public class JoinRequestService {
                 ? joinRequestRepository.findByTeamIdAndRequesterUserIdOrderByCreatedAtDesc(scopeId, actorUserId)
                 : joinRequestRepository.findByOrganizationIdAndRequesterUserIdOrderByCreatedAtDesc(scopeId, actorUserId);
         return requests.stream().map(JoinRequestResponse::from).toList();
+    }
+
+    /**
+     * 操作者自身が出した参加申請を、全スコープ（TEAM/ORGANIZATION）横断で新しい順に返す（CMP-260910-1118）。
+     *
+     * <p>申請者が「どこに申請したか」を一箇所で追えるようにする。誰の申請を返すかは引数の
+     * {@code actorUserId}（認証済みユーザー）だけで決まり、他人の申請を要求する余地は無い。</p>
+     *
+     * <p>スコープの名前・slug は各ドメインの Service から一括で引く（N+1 回避・Entity は受け取らない）。
+     * 申請後に非公開化されたスコープの名前も返す: 申請者は申請時点でその名前を知っており、
+     * 取消（{@link #withdraw}）の対象を見分けるのに要るため。論理削除済みで引けない場合は null。</p>
+     *
+     * <p><strong>{@code @Transactional} を付けない理由:</strong> 他ドメイン（team/organization）の Service を
+     * 呼ぶため、トランザクションをドメイン内に閉じる原則（CLAUDE.md アーキテクチャ思想 5）に従い、
+     * 各照会はそれぞれの読み取りで完結させる。読み取りのみで整合を要する更新は無い。</p>
+     */
+    public List<MyJoinRequestSummaryResponse> listAllMine(Long actorUserId) {
+        List<JoinRequestEntity> requests =
+                joinRequestRepository.findTop200ByRequesterUserIdOrderByCreatedAtDesc(actorUserId);
+        if (requests.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> teamIds = requests.stream().filter(JoinRequestEntity::isTeamScope)
+                .map(JoinRequestEntity::getTeamId).collect(Collectors.toSet());
+        Set<Long> orgIds = requests.stream().filter(r -> !r.isTeamScope())
+                .map(JoinRequestEntity::getOrganizationId).collect(Collectors.toSet());
+        Map<Long, String> teamNames = teamIds.isEmpty() ? Map.of() : teamService.getNamesByIds(teamIds);
+        Map<Long, String> teamSlugs = teamIds.isEmpty() ? Map.of() : teamService.getSlugsByIds(teamIds);
+        Map<Long, String> orgNames = orgIds.isEmpty() ? Map.of() : organizationService.getNamesByIds(orgIds);
+        Map<Long, String> orgSlugs = orgIds.isEmpty() ? Map.of() : organizationService.getSlugsByIds(orgIds);
+
+        return requests.stream().map(r -> {
+            boolean team = r.isTeamScope();
+            Long scopeId = r.scopeId();
+            return new MyJoinRequestSummaryResponse(
+                    r.getId(),
+                    r.scopeType(),
+                    scopeId,
+                    (team ? teamNames : orgNames).get(scopeId),
+                    (team ? teamSlugs : orgSlugs).get(scopeId),
+                    r.getStatus(),
+                    r.getCreatedAt(),
+                    r.getReviewedAt(),
+                    r.getWithdrawnAt());
+        }).toList();
     }
 
     // ========================================================================
@@ -252,6 +321,51 @@ public class JoinRequestService {
                 saved.getRequesterUserId(), false, saved.getReviewComment()));
 
         log.info("参加申請を却下: id={}, scopeType={}, scopeId={}, reviewer={}",
+                requestId, normalizedScopeType, scopeId, actorUserId);
+        return JoinRequestResponse.from(saved);
+    }
+
+    // ========================================================================
+    // 取消（申請者本人・CMP-260909-1033）
+    // ========================================================================
+
+    /**
+     * 申請者本人が自分の PENDING 申請を取り消す（PENDING → WITHDRAWN）。
+     *
+     * <ul>
+     *   <li>申請が無い・URL のスコープと申請のスコープが異なる・申請者本人でない場合は、いずれも
+     *       {@code REQUEST_NOT_FOUND}（404）に畳む（他人の申請 ID の実在を漏らさない。IDOR 対策）</li>
+     *   <li>PENDING でない場合は {@code ALREADY_REVIEWED}（409）</li>
+     * </ul>
+     *
+     * <p><strong>スコープの参加可否（PUBLIC・ACTIVE）を問わない理由:</strong> 申請後にスコープが非公開化・
+     * アーカイブされると承認も却下もされなくなる（{@link #approve}/{@link #reject} は参加可能なスコープでしか
+     * 動かない）。取消まで同じ条件にすると、申請者は自分の PENDING 申請から抜け出す手段を失う。取消は申請者本人の
+     * 行だけを終端状態にする操作で、スコープについて新たに何も明かさないため、申請行のスコープ一致と本人性だけで
+     * 判定する。</p>
+     *
+     * <p><strong>審査との競合:</strong> 承認・却下と同じく {@code findByIdForUpdate}（行の悲観ロック）を取ってから
+     * PENDING を確認する。同時に届いた場合は先にロックを取った側だけが成功し、後着は更新後の状態を読んで 409 になる
+     * （{@code JoinRequestWithdrawReviewRaceIT} で固定）。</p>
+     */
+    @Transactional
+    public JoinRequestResponse withdraw(String scopeType, Long scopeId, UUID requestId, Long actorUserId) {
+        String normalizedScopeType = validateScopeType(scopeType);
+        if (scopeId == null) {
+            throw new BusinessException(JoinRequestErrorCode.REQUEST_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+
+        JoinRequestEntity req = lockRequestForScope(normalizedScopeType, scopeId, requestId);
+        if (actorUserId == null || !actorUserId.equals(req.getRequesterUserId())) {
+            throw new BusinessException(JoinRequestErrorCode.REQUEST_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        ensurePending(req);
+
+        req.setStatus(JoinRequestStatus.WITHDRAWN);
+        req.setWithdrawnAt(Instant.now());
+        JoinRequestEntity saved = joinRequestRepository.save(req);
+
+        log.info("参加申請を取消: id={}, scopeType={}, scopeId={}, requesterUserId={}",
                 requestId, normalizedScopeType, scopeId, actorUserId);
         return JoinRequestResponse.from(saved);
     }

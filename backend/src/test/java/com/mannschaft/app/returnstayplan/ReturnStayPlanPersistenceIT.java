@@ -3,6 +3,7 @@ package com.mannschaft.app.returnstayplan;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 import com.mannschaft.app.auth.event.UserAnonymizedEvent;
@@ -15,11 +16,14 @@ import com.mannschaft.app.returnstayplan.repository.ReturnStayPlanRepository;
 import com.mannschaft.app.returnstayplan.repository.ReturnStayPlanTeamVisibilityRepository;
 import com.mannschaft.app.returnstayplan.service.ReturnStayPlanService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -35,8 +39,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** MySQL authorization, persistence, race, paging and query-count contracts. */
@@ -51,7 +58,7 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
     private static final long TEAM_ID = 923010L;
     private static final String TEAM_SLUG = "f0211-persistence-team";
 
-    @Autowired
+    @MockitoSpyBean
     private ReturnStayPlanService service;
 
     @Autowired
@@ -170,17 +177,31 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-26 退会イベントの二重処理は予定と公開先を冪等削除する")
     void ac26_lifecycleListenersAreIdempotent() {
+        Queue<Integer> deletionCompletions = new ConcurrentLinkedQueue<>();
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("退会リスナーの実TX内で所有者削除を実行する").isTrue();
+            assertThat(TransactionSynchronizationManager.isSynchronizationActive()).isTrue();
+            // 実削除前に登録し、ListenerのREQUIRES_NEWがcommitした後だけ完了を数える。
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    deletionCompletions.add(status);
+                }
+            });
+            return invocation.callRealMethod();
+        }).when(service).deleteAllForOwner(OWNER_ID);
         service.create(OWNER_ID, request(false, TEAM_ID));
         publishAfterCommit(
                 new UserAnonymizedEvent(OWNER_ID, "owner@example.test"),
                 new UserAnonymizedEvent(OWNER_ID, "owner@example.test"));
-        awaitPlansDeleted(OWNER_ID);
+        awaitPlansDeleted(OWNER_ID, deletionCompletions, 2);
 
         service.create(OWNER_ID, request(false, TEAM_ID));
         publishAfterCommit(
                 new AccountPurgedEvent(OWNER_ID, "hash"),
                 new AccountPurgedEvent(OWNER_ID, "hash"));
-        awaitPlansDeleted(OWNER_ID);
+        awaitPlansDeleted(OWNER_ID, deletionCompletions, 4);
     }
 
     private void publishAfterCommit(Object... events) {
@@ -191,10 +212,13 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    private void awaitPlansDeleted(long ownerId) {
+    private void awaitPlansDeleted(long ownerId, Queue<Integer> completions, int expectedCompletions) {
         org.awaitility.Awaitility.await()
                 .atMost(java.time.Duration.ofSeconds(10))
                 .untilAsserted(() -> {
+                    assertThat(completions).as("重複イベント両方の実TXがcommitまで完了する")
+                            .hasSize(expectedCompletions)
+                            .containsOnly(TransactionSynchronization.STATUS_COMMITTED);
                     assertThat(plans.countByOwnerUserId(ownerId)).isZero();
                     assertThat(jdbc.queryForObject(
                             "SELECT COUNT(*) FROM return_stay_plan_team_visibilities",
@@ -211,6 +235,33 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(exception -> assertThat(((BusinessException) exception).getErrorCode())
                         .isEqualTo(ReturnStayPlanErrorCode.TEAM_ACCESS_DENIED));
+    }
+
+    /**
+     * ReturnStayPlanController#create の公開先 teamIds は、本人が MEMBER として在籍するチームだけを受け付ける
+     * （@AuthorizedInService の根拠。ReturnStayPlanService#validateTeamIds）。同じ本文でも、認証主体が
+     * 在籍していなければ保存前に拒否され、行は1件も作られない。
+     */
+    @Test
+    @DisplayName("CMP-260917-1135 公開先チームに在籍しない利用者の作成は拒否し、在籍メンバーは同じ本文で作成できる")
+    void create_公開先チームは在籍メンバーだけが指定できる() {
+        long otherTeamId = 923011L;
+        insertTeam(otherTeamId, "f0211-persistence-other-team");
+
+        assertThatThrownBy(() -> service.create(OWNER_ID, request(true, otherTeamId)))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(exception -> assertThat(((BusinessException) exception).getErrorCode())
+                        .isEqualTo(ReturnStayPlanErrorCode.TEAM_ACCESS_DENIED));
+        assertThatThrownBy(() -> service.create(SYSTEM_ADMIN_ID, request(true, TEAM_ID)))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(exception -> assertThat(((BusinessException) exception).getErrorCode())
+                        .isEqualTo(ReturnStayPlanErrorCode.TEAM_ACCESS_DENIED));
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM return_stay_plans WHERE owner_user_id IN (?, ?)",
+                Long.class, OWNER_ID, SYSTEM_ADMIN_ID)).isZero();
+
+        var created = service.create(VIEWER_ID, request(true, TEAM_ID));
+        assertThat(created.teamIds()).containsExactly(TEAM_ID);
     }
 
     @Test
@@ -377,11 +428,8 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertSystemAdminRole(long userId) {
-        jdbc.update("""
-                INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at)
-                VALUES ('SYSTEM_ADMIN', 'SYSTEM_ADMIN', 100, 1, NOW(), NOW())
-                ON DUPLICATE KEY UPDATE name = VALUES(name)
-                """);
+        // 本番 seed（V2.014）と同じ priority で入れる。roles は singleton container で全 IT が共有する参照表で、コミットした行は後続の IT にも残る（違う priority を残すと MeControllerMembershipIntegrationTest 等の前提を壊す）
+        RoleSeedSupport.ensureCanonical(jdbc, "SYSTEM_ADMIN");
         Long roleId = jdbc.queryForObject(
                 "SELECT id FROM roles WHERE name = 'SYSTEM_ADMIN'", Long.class);
         jdbc.update("""

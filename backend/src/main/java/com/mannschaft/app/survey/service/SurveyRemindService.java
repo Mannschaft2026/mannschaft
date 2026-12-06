@@ -2,24 +2,26 @@ package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.notification.NotificationScopeType;
-import com.mannschaft.app.notification.service.NotificationHelper;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.SurveyErrorCode;
-import com.mannschaft.app.survey.SurveyNotificationType;
+import com.mannschaft.app.survey.SurveyRemindPolicy;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.dto.RemindResponse;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.entity.SurveyResponseEntity;
+import com.mannschaft.app.survey.event.SurveyReminderNotificationEvent;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import com.mannschaft.app.survey.repository.SurveyResponseRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.MessageSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,29 +40,25 @@ import java.util.Set;
 @Transactional(readOnly = true)
 public class SurveyRemindService {
 
-    /** 督促回数の上限（手動リマインド）。 */
-    private static final int MAX_MANUAL_REMIND_COUNT = 3;
-
     /** CMP-041: ADMIN+ 委任判定に用いる permission 名。 */
     private static final String PERMISSION_MANAGE_SURVEYS = "MANAGE_SURVEYS";
-
-    /** 督促のクールダウン時間（時間単位）。 */
-    private static final long REMIND_COOLDOWN_HOURS = 24L;
 
     private final SurveyRepository surveyRepository;
     private final SurveyResponseRepository responseRepository;
     private final AccessControlService accessControlService;
-    private final NotificationHelper notificationHelper;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
     /** 母集団解決の唯一の窓口（公開時の target_count スナップショットと同一定義）。 */
     private final SurveyUniverseResolver universeResolver;
-    private final MessageSource messageSource;
 
     /**
      * 未回答者へ督促通知を送信する（F05.4 督促 API）。
      *
      * <p>認可・状態・クールダウン・上限を順にチェックし、未回答メンバーへ通知を送信する。
-     * 通知送信は {@link NotificationHelper#notifyAll} 経由で個別の失敗を握りつつ継続するため、
-     * 一部ユーザーへの送信失敗があっても全体ロールバックは発生しない（onboarding 流儀に準拠）。
+     * 通知は受信者を確定して publish するのみで、配送は AFTER_COMMIT の非同期リスナーが行う
+     * （Issue #2997 G5）。応答の件数は「対象人数」で、配送完了ではなく受付を意味する。
      * カウンタ更新（{@code lastRemindedAt} / {@code manualRemindCount}）は同一トランザクションで永続化する。</p>
      *
      * <p>母集団の決定（設計書 §1035-1036 に準拠）:
@@ -82,6 +80,10 @@ public class SurveyRemindService {
     public RemindResponse remind(Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
+        if (SurveyDraftVisibility.isHidden(survey, currentUserId, scopeContentAccessGate)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
 
         // 認可: 作成者 or ADMIN+ のみ督促を送信可能（getRespondents の認可パターンに準拠。
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
@@ -97,61 +99,47 @@ public class SurveyRemindService {
             throw new BusinessException(SurveyErrorCode.INVALID_SURVEY_STATUS);
         }
 
-        // クールダウン: 前回送信から24時間経過していなければ拒否
-        LocalDateTime now = LocalDateTime.now();
-        if (survey.getLastRemindedAt() != null
-                && Duration.between(survey.getLastRemindedAt(), now).toHours() < REMIND_COOLDOWN_HOURS) {
-            throw new BusinessException(SurveyErrorCode.REMIND_COOLDOWN_NOT_ELAPSED);
+        // 上限: 手動リマインドは MAX_MANUAL_REMIND_COUNT 回まで。
+        // 上限を先に判定する（上限到達後は24h待っても送れないため、待機ではなく上限を返す）
+        if (survey.getManualRemindCount() != null
+                && survey.getManualRemindCount() >= SurveyRemindPolicy.MAX_MANUAL_REMIND_COUNT) {
+            throw new BusinessException(SurveyErrorCode.REMIND_QUOTA_EXCEEDED);
         }
 
-        // 上限: 手動リマインドは MAX_MANUAL_REMIND_COUNT 回まで
-        if (survey.getManualRemindCount() != null
-                && survey.getManualRemindCount() >= MAX_MANUAL_REMIND_COUNT) {
-            throw new BusinessException(SurveyErrorCode.REMIND_QUOTA_EXCEEDED);
+        // クールダウン: 前回送信から24時間経過していなければ拒否
+        Instant now = Instant.now(clock);
+        if (SurveyRemindPolicy.isInCooldown(SurveyRemindPolicy.toInstant(survey.getLastRemindedAt()), now)) {
+            throw new BusinessException(SurveyErrorCode.REMIND_COOLDOWN_NOT_ELAPSED);
         }
 
         // 未回答者抽出（distribution_mode に応じて母集団を切り替え。回答済みを除外）
         List<Long> unansweredUserIds = findUnansweredUserIds(survey);
 
-        // 通知送信（配信＝受信権 統一・関所(1)通知）:
-        // unansweredUserIds は配信母集団（resolveUniverseUserIds が includeSupporters トグル準拠で展開した
-        // 集合）から回答済みを除いたもので、全員が配信母集団として事前認可済み。よって notifyAllPreAuthorized
-        // を使い canView 絞り込み（SURVEY の ResultsVisibility 軸を含む）を通さない。これにより督促通知が
-        // 公開通知と同様に誤 deny で届かなくなる (B) レグを回避する。NotificationHelper が個別失敗を握り継続する。
-        NotificationScopeType notifScope = "TEAM".equals(survey.getScopeType())
-                ? NotificationScopeType.TEAM
-                : NotificationScopeType.ORGANIZATION;
+        // 通知（配信＝受信権 統一・関所(1)通知）:
+        // unansweredUserIds は配信母集団から回答済みを除いたもので、全員が事前認可済み。
+        // Issue #2997 G5: 業務TXは受信者を確定して publish するだけ。配送（事前認可バルク・locale 別文面）は
+        // AFTER_COMMIT の SurveyReminderNotificationListener が行う。これにより業務ロールバック時に通知だけが
+        // 残らず、通知側の失敗が督促カウンタの確定を巻き戻さない。0 人なら publish しない。
         if (!unansweredUserIds.isEmpty()) {
-            // Issue #2715 CMP-055 ロットC-5: 受信者 locale に応じて件名・本文を組み立てる
-            // （notifyAllPreAuthorizedLocalized は notifyAllPreAuthorized 同様 canView 絞り込みを通さない）。
-            notificationHelper.notifyAllPreAuthorizedLocalized(
-                    unansweredUserIds,
-                    SurveyNotificationType.SURVEY_RESPONSE_REMINDER.name(),
-                    "SURVEY",
+            eventPublisher.publishEvent(new SurveyReminderNotificationEvent(
+                    SurveyReminderNotificationEvent.Kind.REMIND,
                     surveyId,
-                    notifScope,
+                    survey.getScopeType(),
                     survey.getScopeId(),
-                    "/surveys/" + surveyId,
+                    survey.getTitle(),
+                    unansweredUserIds,
                     currentUserId,
-                    (userId, locale) -> new NotificationHelper.LocalizedMessage(
-                            messageSource.getMessage(
-                                    "notification.survey.remind.title", null,
-                                    "アンケート未回答のお知らせ", locale),
-                            messageSource.getMessage(
-                                    "notification.survey.remind.body",
-                                    new Object[]{survey.getTitle()},
-                                    "「" + survey.getTitle() + "」が未回答です。回答にご協力ください。",
-                                    locale)));
+                    null));
         }
 
         // カウンタ更新
-        survey.recordManualRemind(now);
+        survey.recordManualRemind(LocalDateTime.ofInstant(now, UserZoneLocalDateTimeParser.SERVER_ZONE));
         surveyRepository.save(survey);
 
         int remindedCount = unansweredUserIds.size();
         int newCount = survey.getManualRemindCount() != null ? survey.getManualRemindCount() : 0;
-        int remainingQuota = MAX_MANUAL_REMIND_COUNT - newCount;
-        String message = remindedCount + "名の未回答メンバーにリマインドを送信しました。";
+        int remainingQuota = SurveyRemindPolicy.MAX_MANUAL_REMIND_COUNT - newCount;
+        String message = remindedCount + "名の未回答メンバーにリマインドの送信を受け付けました。";
 
         log.info("アンケート督促: surveyId={}, remindedCount={}, manualRemindCount={}, by={}",
                 surveyId, remindedCount, newCount, currentUserId);
