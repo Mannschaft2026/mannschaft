@@ -1850,7 +1850,9 @@
         "title": "Capas",
         "count": "{count} capas",
         "color": "Cambiar color",
-        "colorAuto": "Restablecer a automático"
+        "colorAuto": "Restablecer a automático",
+        "hiddenCount": "Hay {count} capa(s) oculta(s). Sus eventos no se muestran en esta lista",
+        "showAll": "Mostrar todas"
       },
       "more": "+{count} más",
       "today": "Hoy",
@@ -2979,7 +2981,8 @@
       "loadMore": "Cargar más",
       "loadMoreError": "No se pudieron cargar más",
       "approveSuccess": "Se aprobó la solicitud de ingreso",
-      "rejectSuccess": "Se rechazó la solicitud de ingreso"
+      "rejectSuccess": "Se rechazó la solicitud de ingreso",
+      "staleConflict": "Esta solicitud ya fue retirada o procesada. La lista se ha actualizado."
     }
   },
   "myPage": {

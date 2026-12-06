@@ -1850,7 +1850,9 @@
         "title": "レイヤー",
         "count": "{count}件のレイヤー",
         "color": "色を変更",
-        "colorAuto": "自動に戻す"
+        "colorAuto": "自動に戻す",
+        "hiddenCount": "非表示のレイヤーが{count}件あります。そのレイヤーの予定は一覧に表示されません",
+        "showAll": "すべて表示"
       },
       "more": "他{count}件",
       "today": "今日",
@@ -2979,7 +2981,8 @@
       "loadMore": "さらに読み込む",
       "loadMoreError": "追加読み込みに失敗しました",
       "approveSuccess": "参加申請を承認しました",
-      "rejectSuccess": "参加申請を却下しました"
+      "rejectSuccess": "参加申請を却下しました",
+      "staleConflict": "この申請はすでに取り消されたか処理済みです。一覧を最新の状態に更新しました"
     }
   },
   "myPage": {
