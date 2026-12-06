@@ -1052,6 +1052,15 @@ CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 �
 
 **返済として数えない**: 以後、各ドメインを門へ移す PR で、旧 `checkMembership` / `isMember` 経由で D-3T に載っていた行（入口 → `role.repository.*` / `membership.repository.*`）が chip-away で消える。これは越境の解消（負債の返済）ではなく、境界の定義による付け替えである。締めレーンは、これらの減少を返済件数に数えず、「門への移行による付け替え」として本節を参照して分類すること。門を経由しない越境（同じ入口から別の経路で他ドメインの Repository へ届くもの）は従来どおり残り、その解消だけが返済である。
 
+## 2026-12-02 CMP-261124-0159 検分是正（非公開チーム）に伴う凍結ストアの付け替え（マスター承認済み（2026-12-02））
+
+CMP-261124-0159 の検分是正（f44770d12d）で、確認通知の公開トークン確認 `ConfirmableNotificationConfirmService` に共通の門 `ScopeContentAccessGate` を注入し、公開コメントの対象判定 `PublicPostCommentService.validatePublicPost` に非公開チームの除外を足した。D-1・D-3・D-5 の既存行はコンストラクタ署名・呼び出し先メソッド名をキーに含むため、次の付け替えが要る（2026-11-04・2026-11-10 節と同じ型。追加 0・件数は増えない）。
+
+- 確認通知: コンストラクタ末尾に `com.mannschaft.app.common.ScopeContentAccessGate` を加えた。D-5（427c445d）1 行・D-3（f14374b1）1 行（依存先は `auth.repository.UserRepository` のまま）の署名を置き換えた。宛先の users.id は新しい Entity 呼び出しを足さず、同ドメインの `getRecipientUserId()` で取り、D-1 の新規行は 0。
+- 公開コメント: 記事の公開条件と「非公開チームの記事ではないこと」を cms 側の `BlogPostRepository.isPubliclyCommentable` 1 本に寄せた（論理削除済みの非公開チームを再公開しないよう、既存の `findPublicPostsByAuthorId` と同じ teams 直接参照の SQL 断片で判定）。`findById` と `BlogPostEntity` の getter 3 つ（getStatus・getVisibility・isPublicVisible）の呼び出しは消えた。D-5 1 行・D-3 1 行は `findById` から `isPubliclyCommentable` への置き換え（依存先 `cms.repository.BlogPostRepository` は同じ）、D-1（584c3a46）の `BlogPostEntity` 3 行は削除（-3）。コンストラクタは変えない。
+- 合計: 置き換え 4 行（D-5 2・D-3 2）、削除 3 行（D-1）、追加 0。上限定数は変更しない（実測が下回るだけ）。D-3T・D-2b・`stored.rules`・UUID は変更していない。
+- ローカルの絞り込み無し `archUnitTest` は、既存の古い D-3T 行 54 行を自動で消してストアを書き戻す。本変更の範囲外なので元に戻し、diff を上記だけにした。
+
 ## CMP-261126-2258（下書きは作成者と管理権限者のみ）による凍結ストアの変更（コンストラクタ署名の付け替えは要オーナー裁可）
 
 下書きの可視性判定（作成者でもスコープ管理権限者でもない閲覧者には不在扱い）の追加に伴う凍結ストアの変更。新しい越境（クラス対）は 0、D-3T・D-2b・Wave4 のストアと `stored.rules`・上限定数は変更していない。
@@ -1066,3 +1075,16 @@ CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 �
 - D-1（`584c3a46-…`）: 削除 10（`DashboardService` 4・`ScopeWidgetSummaryService` 6 の `BulletinThreadEntity` 参照。返済）。`AnnouncementSourceResolver` のメソッド署名の付け替え 14（上記 2 メソッドの引数追加。同じ越境の言い換え）。
 - D-1 サービス API 境界（`93124b52-…`）: 削除 1（`CirculationService.findDocumentById(Long)`（Entity を返す公開メソッド）を、Entity を返さない `resolveDocumentScope(Long, Long)` に置き換えた。返済）。
 - 付け替えはいずれも行数・依存先が不変（2026-11-04 節・2026-11-10 節と同じ型）。PR の検分でオーナーの裁可を得ること。裁可が無い場合は、コンストラクタへの門の注入をやめる代替（呼び出し側で判定して真偽値を渡す等）へ差し戻す。
+
+## 2026-12-04 CMP-261202-1047 ブログ一覧のメソッド署名の付け替え（ユーザー裁可）
+
+CMP-261202-1047（ブログ記事の非公開状態 UNPUBLISHED）。チーム・組織のブログ一覧で、スコープの ADMIN/DEPUTY にだけ非公開記事を含めるため、`BlogPostService.listByTeam` と `listByOrganization` の引数末尾に `boolean viewerManagesScope` を加えた。管理権限の判定はトランザクションの外（`BlogScopeAccessGuard.isScopeManager`）で行い、真偽値だけを渡す（トランザクション内から `RoleRepository` 等へ新しく届く呼び出しは作らない）。D-3T の既存行は `@Transactional` の入口メソッドの署名全体をキーに含むため、依存先が変わらなくても署名が変わっただけで新規違反として扱われる。
+
+ユーザー裁可（2026-12-04）: 範囲は D-3T の 10 行の署名の付け替えだけ。件数は変えず、新しい依存先・クラス対は 0、refreeze はしない。
+
+| ストア | 行（origin/main 時点） | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|---|
+| D-3T（296295dd） | 1231〜1235 | `BlogPostService.listByOrganization(String, Pageable)` | organization・payment（3）・role の各 Repository | 署名末尾に `boolean` を追加 |
+| D-3T（296295dd） | 1236〜1240 | `BlogPostService.listByTeam(String, Pageable)` | payment（3）・role・team の各 Repository | 同上 |
+
+内部の `scanVisiblePage(Pageable, Long, Function)` は署名を変えていない（管理者に見せる条件は `Function` を実装する private record で渡す）。D-1・D-3・D-5・D-1 API 境界・上限定数・UUID・`stored.rules` は変更していない。

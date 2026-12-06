@@ -63,8 +63,9 @@ public class ReservationSlotGenerationBatchService {
      */
     @BatchEndpoint(name = "reservation-slot-generation",
             description = "週間テンプレートから予約枠の horizon（28日先）差分を日次生成する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。予約枠の先送りホライズン生成であり、冪等かつ将来分が対象なので再開後に埋め直せる。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は予約枠の先送りホライズン生成が止まる。生成は冪等で将来 28 日先までの差分を毎回埋めるため、再開後の初回実行が欠けた日を一度に埋め直す。過去の日付は生成対象にならず、通知も出さない")
     @Scheduled(cron = "0 15 0 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "reservationSlotGeneration", lockAtLeastFor = "1m", lockAtMostFor = "30m")
     public void generateDailyHorizon() {
