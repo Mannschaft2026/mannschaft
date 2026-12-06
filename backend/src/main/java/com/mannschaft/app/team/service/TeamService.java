@@ -261,6 +261,23 @@ public class TeamService {
     }
 
     /**
+     * スラッグからチームの内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が TeamRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug チームのスラッグ
+     * @return チームの内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return teamRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
+    }
+
+    /**
      * F06.4 公開活動記録: 他ドメインが「このチームは匿名公開してよいか」を判定するための横断 SPI。
      *
      * <p>公開コンテンツ（活動記録など）を匿名公開する経路は、コンテンツ自身が PUBLIC でも
@@ -330,6 +347,32 @@ public class TeamService {
         return teamRepository.findById(teamId)
                 .map(team -> new TeamSummary(
                         team.getName(), team.getArchivedAt() != null));
+    }
+
+    /**
+     * 論理削除済みを含めて、チーム名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、チーム削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findTeamSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param teamId チーム ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<TeamClosureSummary> findTeamClosureSummaryIncludingDeleted(Long teamId) {
+        return teamRepository.findByIdIncludingDeleted(teamId)
+                .map(team -> new TeamClosureSummary(
+                        team.getName(), team.getArchivedAt() != null || team.getDeletedAt() != null));
+    }
+
+    /**
+     * チームの名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   チーム表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record TeamClosureSummary(String name, boolean closed) {
     }
 
     /**
@@ -826,6 +869,9 @@ public class TeamService {
         // 当該チームの PENDING（申請・招待の両方向）を同じトランザクションで削除し、相手側（組織 ADMIN）へ取消を予約する。
         // ACTIVE は残す（既存のアーカイブ規則どおり）
         teamOrgLifecycleCleanupService.cancelPendingOfArchivedTeam(team.getId(), team.getName());
+        // 会費契約の期末解約のきっかけ（CMP-261203-1520）。アーカイブ中のチームは会費の受益者適格を満たさない。
+        // 加盟の片付けは上で同期済みだが、TeamOrgLifecycleListener が同じ片付けを状態から冪等に呼び直すだけで害はない。
+        eventPublisher.publishEvent(new TeamArchivedEvent(teamId));
         log.info("チームアーカイブ完了: teamId={}", teamId);
     }
 

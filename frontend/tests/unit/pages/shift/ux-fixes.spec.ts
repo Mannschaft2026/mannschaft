@@ -159,8 +159,15 @@ describe('S4 失敗系', () => {
 describe('S5 期間ヘッダーの日付書式', () => {
   it('ISO 文字列のまま出さない', async () => {
     const w = await mount(ShiftDetailPage)
-    expect(w.text()).toContain('2026/10/10')
-    expect(w.text()).not.toContain('2026-10-10')
+    try {
+      await w.vm.$i18n.setLocale('ja')
+      await flushPromises()
+      expect(w.text()).toContain('2026/10/10')
+      expect(w.text()).not.toContain('2026-10-10')
+    } finally {
+      await w.vm.$i18n.setLocale('en')
+      w.unmount()
+    }
   })
 })
 

@@ -179,8 +179,10 @@ describe('変更依頼のチーム権限による審査UI（CMP1432-A）', () =>
     renderPage()
     await flushPromises()
     expect(reviewButtons()).toHaveLength(0)
-    expect(wrapper!.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(true)
-    expect(wrapper!.text()).toContain('shift.permission.noManagePermission')
+    // 変更依頼は出せる画面なので、「閲覧のみ」の案内（deputy）ではなく専用の案内を出す
+    expect(wrapper!.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-testid="shift-manage-notice-deputy-requests"]').exists()).toBe(true)
+    expect(wrapper!.text()).toContain('shift.permission.noManageRequestsPermission')
   })
 
   it.each(['MEMBER', 'SUPPORTER', 'GUEST', null, 'SYSTEM_ADMIN'])('AC2 %s は審査ボタンを表示しない（SYSTEM_ADMIN も特別扱いしない）', async (currentRole) => {

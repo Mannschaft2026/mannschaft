@@ -4,14 +4,17 @@ import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
+import com.mannschaft.app.circulation.service.CirculationDraftVisibility;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
+import com.mannschaft.app.survey.service.SurveyDraftVisibility;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +50,10 @@ public class AnnouncementSourceResolver {
     private final CirculationDocumentRepository circulationDocumentRepository;
     private final SurveyRepository surveyRepository;
 
+    // ── 下書きの可視性判定（作成者・スコープ管理権限者以外には不在扱い。CMP-261126-2258） ──
+    // 管理権限の照会は共通の門を経由する（お知らせ作成のトランザクションから role の Repository へ届かせない。番人 D-3T）
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
     private final CommitteeDistributionLogRepository committeeDistributionLogRepository;
 
@@ -71,8 +78,8 @@ public class AnnouncementSourceResolver {
             case BLOG_POST -> resolveBlogPost(scopeType, scopeId, sourceId);
             case BULLETIN_THREAD -> resolveBulletinThread(scopeType, scopeId, sourceId);
             case TIMELINE_POST -> resolveTimelinePost(scopeType, scopeId, sourceId);
-            case CIRCULATION_DOCUMENT -> resolveCirculationDocument(scopeType, scopeId, sourceId);
-            case SURVEY -> resolveSurvey(scopeType, scopeId, sourceId);
+            case CIRCULATION_DOCUMENT -> resolveCirculationDocument(scopeType, scopeId, sourceId, requestUserId);
+            case SURVEY -> resolveSurvey(scopeType, scopeId, sourceId, requestUserId);
             case COMMITTEE_DECISION, COMMITTEE_MINUTES ->
                     resolveCommitteeDistributionLog(scopeType, scopeId, sourceId, requestUserId);
             // TODO / SCHEDULE は F02.8 告知ウィザード専用。
@@ -227,9 +234,14 @@ public class AnnouncementSourceResolver {
      * <p>
      * {@code expiresAt} に {@code dueDate + 1日} をセット（締切翌日に失効）。
      * </p>
+     *
+     * <p>CMP-261126-2258: 依頼者から隠れる他人の下書き（作成者でもスコープ管理権限者でもない）は、スコープ・権限・
+     * 重複の判定より前に不在と同じ {@code ANNOUNCE_006} にする（判定点は {@link CirculationDraftVisibility}）。</p>
      */
-    private SourceInfo resolveCirculationDocument(AnnouncementScopeType scopeType, Long scopeId, Long sourceId) {
+    private SourceInfo resolveCirculationDocument(AnnouncementScopeType scopeType, Long scopeId, Long sourceId,
+                                                  Long requestUserId) {
         CirculationDocumentEntity doc = circulationDocumentRepository.findById(sourceId)
+                .filter(d -> !CirculationDraftVisibility.isHidden(d, requestUserId, scopeContentAccessGate))
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_006));
 
         // スコープ一致検証
@@ -262,9 +274,14 @@ public class AnnouncementSourceResolver {
      * アンケートは優先度なし → 常に NORMAL（設計書 §3）。
      * {@code expiresAt} に {@code surveys.expires_at} をコピー（締切と同時にお知らせも失効）。
      * </p>
+     *
+     * <p>CMP-261126-2258: 依頼者から隠れる他人の下書き（作成者でもスコープ管理権限者でもない）は、スコープ・権限・
+     * 重複の判定より前に不在と同じ {@code ANNOUNCE_006} にする（判定点は {@link SurveyDraftVisibility}）。</p>
      */
-    private SourceInfo resolveSurvey(AnnouncementScopeType scopeType, Long scopeId, Long sourceId) {
+    private SourceInfo resolveSurvey(AnnouncementScopeType scopeType, Long scopeId, Long sourceId,
+                                     Long requestUserId) {
         SurveyEntity survey = surveyRepository.findById(sourceId)
+                .filter(sv -> !SurveyDraftVisibility.isHidden(sv, requestUserId, scopeContentAccessGate))
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_006));
 
         // スコープ一致検証

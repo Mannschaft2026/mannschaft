@@ -67,6 +67,9 @@ class BlogPostControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
+    @Mock
+    private com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
+
     @InjectMocks
     private BlogPostController controller;
 
@@ -104,6 +107,22 @@ class BlogPostControllerTest {
     }
 
     // ========================================
+    // getEditSource（CMP-261202-1046）
+    // ========================================
+
+    @Test
+    @DisplayName("edit-source: 認証ユーザーIDで編集用サービスへ委譲し、応答を返す")
+    void getEditSource_委譲() {
+        BlogPostResponse res = mockResponse();
+        org.mockito.Mockito.when(editSourceService.getEditablePostById(POST_ID, USER_ID)).thenReturn(res);
+
+        var result = controller.getEditSource(POST_ID);
+
+        org.assertj.core.api.Assertions.assertThat(result.getStatusCode().value()).isEqualTo(200);
+        org.assertj.core.api.Assertions.assertThat(result.getBody().getData()).isSameAs(res);
+    }
+
+    // ========================================
     // listPosts
     // ========================================
 
@@ -116,7 +135,8 @@ class BlogPostControllerTest {
         void チームID指定_記事一覧_正常() {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             given(scopeAccessGuard.resolveVisibleTeam(eq(TEAM_ID_STR), any())).willReturn(TEAM_ID);
-            given(postService.listByTeam(eq(TEAM_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(true), eq(TEAM_ID))).willReturn(true);
+            given(postService.listByTeam(eq(TEAM_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(TEAM_ID_STR, null, null, null, null, null, null, null, 0, 20);
@@ -124,6 +144,8 @@ class BlogPostControllerTest {
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(result.getBody()).isNotNull();
             assertThat(result.getBody().getData()).hasSize(1);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, true, TEAM_ID);
+            org.mockito.Mockito.verify(postService).listByTeam(eq(TEAM_ID_STR), any(), eq(true));
         }
 
         @Test
@@ -131,12 +153,15 @@ class BlogPostControllerTest {
         void 組織ID指定_記事一覧_正常() {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             given(scopeAccessGuard.resolveVisibleOrganization(eq(ORG_ID_STR), any())).willReturn(ORG_ID);
-            given(postService.listByOrganization(eq(ORG_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(false), eq(ORG_ID))).willReturn(true);
+            given(postService.listByOrganization(eq(ORG_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(null, ORG_ID_STR, null, null, null, null, null, null, 0, 20);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, false, ORG_ID);
+            org.mockito.Mockito.verify(postService).listByOrganization(eq(ORG_ID_STR), any(), eq(true));
         }
 
         @Test
@@ -146,12 +171,15 @@ class BlogPostControllerTest {
             Page<BlogPostResponse> page = new PageImpl<>(List.of(mockResponse()));
             // slug 等の識別子は門が内部IDへ解決し、Service には解決済みIDだけが渡る
             given(scopeAccessGuard.resolveVisibleTeam(eq(teamUuid), any())).willReturn(TEAM_ID);
-            given(postService.listByTeam(eq(TEAM_ID_STR), any())).willReturn(page);
+            given(scopeAccessGuard.isScopeManager(eq(USER_ID), eq(true), eq(TEAM_ID))).willReturn(true);
+            given(postService.listByTeam(eq(TEAM_ID_STR), any(), eq(true))).willReturn(page);
 
             ResponseEntity<PagedResponse<BlogPostResponse>> result =
                     controller.listPosts(teamUuid, null, null, null, null, null, null, null, 0, 20);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(scopeAccessGuard).isScopeManager(USER_ID, true, TEAM_ID);
+            org.mockito.Mockito.verify(postService).listByTeam(eq(TEAM_ID_STR), any(), eq(true));
         }
     }
 
@@ -234,7 +262,7 @@ class BlogPostControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
@@ -292,7 +320,7 @@ class BlogPostControllerTest {
         @Test
         @DisplayName("正常系: 自動保存される")
         void 自動保存_正常() {
-            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", null, null);
+            AutoSaveRequest request = new AutoSaveRequest("新タイトル", "新本文", null, 1);
             given(postService.autoSave(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.autoSave(POST_ID, request);

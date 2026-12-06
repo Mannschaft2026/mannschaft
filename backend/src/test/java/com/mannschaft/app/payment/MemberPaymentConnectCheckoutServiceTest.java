@@ -78,6 +78,19 @@ class MemberPaymentConnectCheckoutServiceTest {
     @InjectMocks
     private MemberPaymentService service;
 
+    /**
+     * 受益者のスコープ所属判定は {@link com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate} に一元化された
+     * （CMP-261202-0850）。本テストは従来どおり {@code AccessControlService} 等のモックで所属を制御するため、
+     * 実物のゲートをそのモックで組み立てて差し込む（判定の挙動はゲートの単体テストが検証する）。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void wireEligibilityGate() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
+                new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
+                        accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
+                        null, null));
+    }
+
     private static final Long ITEM_ID = 1L;
     private static final Long TEAM_ID = 50L;
     private static final Long BENEFICIARY = 100L;

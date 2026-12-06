@@ -13,6 +13,7 @@ import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.UserPermissionGroupRepository;
 import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -111,6 +112,8 @@ public class PermissionGroupService {
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
         // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ更新できる（別スコープ ADMIN の越境改変を遮断）。
+        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        concealUnlessScopeAdmin(actorUserId, group);
         List<Long> oldPermissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(group);
         String scopeType = scopeType(group);
@@ -156,6 +159,8 @@ public class PermissionGroupService {
         PermissionGroupEntity original = permissionGroupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
+        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        concealUnlessScopeAdmin(createdBy, original);
         List<Long> permissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(original);
         String scopeType = scopeType(original);
@@ -199,6 +204,8 @@ public class PermissionGroupService {
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
         // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ削除できる。
+        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        concealUnlessScopeAdmin(actorUserId, group);
         List<Long> permissionIds = permissionGroupPermissionRepository.findByGroupId(groupId).stream()
                 .map(PermissionGroupPermissionEntity::getPermissionId).toList();
         Long scopeId = scopeId(group);
@@ -456,6 +463,22 @@ public class PermissionGroupService {
             accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
         } else {
             accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        }
+    }
+
+    /**
+     * グループの所属スコープの ADMIN/DEPUTY_ADMIN でなければ、不在 ID と同一の {@link RoleErrorCode#ROLE_006}（404）で拒否する
+     * （存在オラクルの封鎖。docs/security/01 §3.3.2）。他テナントの実在 ID も一般メンバーも同じ応答にする。
+     *
+     * <p>{@code ScopeConcealingAccessGate} は使わない。(1) Gate の SYSTEM_ADMIN 素通しは docs/security/03 §3.6 に反する
+     * （チームロールの無い SYSTEM_ADMIN も他の部外者と同じ 404 にする。shift の {@code ShiftManageAccessGate} と同方針）。
+     * (2) Gate の「在籍者には 403」の作り分けは在籍判定（memberships）を要し、{@code @Transactional} のこのクラスから
+     * membership ドメインの Repository へ届いて D-3T 番人に違反する。同スコープの一般メンバーにも 404 を返すことは、
+     * マスター裁可（2026-12-02）による確定仕様である（docs/security/03 §3.7）。</p>
+     */
+    private void concealUnlessScopeAdmin(Long actorUserId, PermissionGroupEntity group) {
+        if (!accessControlService.isAdminOrAbove(actorUserId, scopeId(group), scopeType(group))) {
+            throw new BusinessException(RoleErrorCode.ROLE_006);
         }
     }
 

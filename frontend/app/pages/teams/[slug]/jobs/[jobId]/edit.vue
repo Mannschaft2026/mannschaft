@@ -32,6 +32,7 @@ const jobId = computed(() => Number(route.params.jobId))
 const job = ref<JobPostingResponse | null>(null)
 const loading = ref(true)
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function emptyForm(): JobPostingFormState {
   return {
@@ -94,6 +95,7 @@ async function load() {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -181,6 +183,7 @@ onMounted(() => load())
 
     <JobPostingForm
       v-else
+      ref="jobFormRef"
       v-model="form"
       :existing="job"
       editing

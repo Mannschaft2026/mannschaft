@@ -2,6 +2,7 @@ package com.mannschaft.app.membership.service;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.membership.domain.EffortShareDisposition;
 import com.mannschaft.app.membership.domain.LeaveReason;
@@ -41,8 +42,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -553,6 +556,57 @@ public class MembershipService {
     }
 
     /**
+     * CMP-261002-1602: 指定ユーザーが指定スコープを最後に脱退した時刻（{@code left_at} の最大値）を返す。
+     *
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「脱退より前に届いた確認通知は、
+     * 脱退後（再加入後も）見せない」を判定するために使う。一度も脱退していなければ空。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その瞬間（{@link Instant}）で返す。
+     * Entity を漏らさない（D-3/D-5 準拠の公開窓口）。</p>
+     *
+     * @param userId    対象ユーザー ID
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @return 最後の脱退時刻（脱退履歴が無ければ空）
+     */
+    public Optional<Instant> findLastLeftAt(Long userId, ScopeType scopeType, Long scopeId) {
+        return membershipRepository.findHistoryByUserAndScope(userId, scopeType, scopeId).stream()
+                .map(MembershipEntity::getLeftAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(leftAt -> leftAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
+    }
+
+    /**
+     * CMP-261002-1602: 指定ユーザーが、指定の瞬間以降に脱退したスコープ（TEAM / ORGANIZATION）を返す。
+     *
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「受信者行が届いた後に、その確認通知の宛先の
+     * 経路だったスコープを抜けたか」を判定するために使う。{@code since} が null なら脱退履歴のすべて。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その壁時計へ直して比べる（同じ秒は「以降」に含む。
+     * {@link #findLastLeftAt} を使う判定の「届いた時刻が脱退時刻以前なら隠す」と同じ向き）。Entity を漏らさない。</p>
+     *
+     * @param userId 対象ユーザー ID
+     * @param since  この瞬間以降の脱退だけを返す（null なら全履歴）
+     * @return 脱退したスコープ（重複なし）
+     */
+    public List<LeftScope> findScopesLeftSince(Long userId, Instant since) {
+        LocalDateTime from = since == null
+                ? LocalDateTime.of(1970, 1, 1, 0, 0)
+                : LocalDateTime.ofInstant(since, UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return membershipRepository.findScopesLeftSince(userId, from).stream()
+                .map(row -> new LeftScope((ScopeType) row[0], (Long) row[1]))
+                .toList();
+    }
+
+    /**
+     * 脱退したスコープ（{@link #findScopesLeftSince} の結果）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     */
+    public record LeftScope(ScopeType scopeType, Long scopeId) {
+    }
+
+    /**
      * 指定スコープのアクティブなサポーター（{@code role_kind = SUPPORTER} かつ {@code left_at IS NULL}）の人数を返す。
      *
      * <p>CMP-261004-1942: 組織詳細のヘッダ表示（{@code social.supporterCount}）用の集計窓口。
@@ -665,6 +719,23 @@ public class MembershipService {
                 .map(q -> judgeEffortShareQualification(q,
                         q.grantMembershipId() == null ? null : rows.get(q.grantMembershipId())))
                 .toList();
+    }
+
+    /**
+     * F06.4.1: 共有許可に束縛する加入期間 ID（その user/team の現在有効な直接 TEAM 所属の memberships.id）を返す
+     * （データ設計 §8。preview・共有 PUT で token / desired command へ束縛する）。
+     *
+     * <p>{@link #getEffortShareQualificationsBatch} と同じく、呼出元の read TX・REPLICA を使わず PRIMARY の独立した新 TX
+     * （REQUIRES_NEW・READ_COMMITTED）で最新の committed 状態を読む。ロールでは除外しない（SUPPORTER を含む）。
+     * 在籍していなければ empty。</p>
+     *
+     * @param userId 本人
+     * @param teamId チーム ID
+     * @return 現在の加入期間 ID
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = false)
+    public Optional<Long> findActiveEffortGrantMembershipId(Long userId, Long teamId) {
+        return membershipRepository.findActiveByUserAndScope(userId, ScopeType.TEAM, teamId).map(MembershipEntity::getId);
     }
 
     /** 資格 batch 1 回あたりの照会件数の上限（呼出元はページ単位で区切る）。 */

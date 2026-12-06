@@ -4,8 +4,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fsLedgerReader, readLedger } from './task-list-ledger.mjs';
-import { main as structureMain } from './task-list-structure-check.mjs';
+import { CHANGES_DIR, fsLedgerReader, ledgerRowMap, readLedger } from './task-list-ledger.mjs';
+import { checkVirtualHead, main as structureMain } from './task-list-structure-check.mjs';
 import { main as cliMain, migrateLedger, portDiff, renderTable, rewriteLinks } from './task-list-ledger-cli.mjs';
 
 // CMP-261124-1222 段B: 台帳の月別移行（migrate）・表示（render）・差分移植（port-diff）。
@@ -136,7 +136,10 @@ test('render: --open / --priority / --month / 組合せ / 0件は空表', async 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('port-diff: 旧配置への行追加・行更新を新配置へ適用する（月ファイルが無ければ作る）', async () => {
+const changeFilesOf = (root) => (existsSync(join(root, CHANGES_DIR)) ? readdirSync(join(root, CHANGES_DIR)).sort() : []);
+const monthFilesOf = (root) => Object.fromEntries(readdirSync(join(root, 'docs/task-list')).filter((n) => n.endsWith('.md')).map((n) => [n, read(root, 'docs/task-list/' + n)]));
+
+test('port-diff（段3）: 旧配置への行追加・行更新を月別ファイルへ直接書かず、変更申告（docs/task-list/changes/）として作る。施行後のゲート（等式）も緑', async () => {
   const root = makeRoot();
   try {
     await migrateLedger(root);
@@ -147,13 +150,21 @@ test('port-diff: 旧配置への行追加・行更新を新配置へ適用する
     const headText = OLD.replace(ROWS[0], updated) + added1 + '\n' + added2 + '\n';
     const dry = await portDiff({ baseText, headText, root, dryRun: true });
     assert.deepEqual([dry.added.sort(), dry.updated], [['CMP-261106-0100', 'CMP-261201-0100'], ['CMP-261101-0900']]);
+    assert.deepEqual(changeFilesOf(root), [], 'dry-run は書かない');
+    const before = await readLedger(fsLedgerReader(root));
+    const monthsBefore = monthFilesOf(root);
+    const result = await portDiff({ baseText, headText, root });
+    assert.equal(result.files.length, 3);
+    assert.ok(result.files.every((p) => p.startsWith(CHANGES_DIR + '/')), result.files.join(','));
+    assert.equal(changeFilesOf(root).length, 3);
+    assert.deepEqual(monthFilesOf(root), monthsBefore, '月別ファイルは直接書かない');
     assert.ok(!existsSync(join(root, 'docs/task-list/2026-12.md')));
-    await portDiff({ baseText, headText, root });
-    const nov = read(root, 'docs/task-list/2026-11.md');
-    assert.ok(nov.includes(rewriteLinks(updated) + '\n'));
-    assert.ok(!nov.includes(ROWS[0].replace('](evidence', '](../evidence')));
-    assert.ok(nov.trimEnd().endsWith(rewriteLinks(added2)));
-    assert.ok(read(root, 'docs/task-list/2026-12.md').includes(added1));
+    const after = await readLedger(fsLedgerReader(root));
+    const rows = ledgerRowMap(after);
+    assert.equal(rows.get('CMP-261101-0900'), rewriteLinks(updated));
+    assert.equal(rows.get('CMP-261201-0100'), added1);
+    assert.equal(rows.get('CMP-261106-0100'), rewriteLinks(added2));
+    assert.deepEqual(checkVirtualHead({ mergeBase: before, base: before, head: after }).violations, [], '施行後の PR ゲートで赤にならない');
     const logs = [];
     assert.equal(await structureMain([join(root, 'docs', 'task-list.md')], (m) => logs.push(m), (m) => logs.push(m)), 0, logs.join('\n'));
     // 旧配置には適用しない
@@ -218,15 +229,17 @@ test('port-diff: 行更新は main の現在行が分岐点の行と一致する
     // main 側も更新済み: 3者が異なる → 競合で停止（CLI は例外、書き込まない）
     writeFileSync(monthPath, orig.replace(ROWS[2], mainChanged));
     await assert.rejects(portDiff({ baseText, headText: pr(row('CMP-003', 'P2 実装中')), root }), /競合/);
-    assert.ok(read(root, 'docs/task-list/legacy.md').includes(mainChanged));
-    assert.ok(!read(root, 'docs/task-list/legacy.md').includes('P2 実装中'));
+    assert.deepEqual(changeFilesOf(root), []);
     // main が既に PR と同じ行: 何もしない
     writeFileSync(monthPath, orig.replace(ROWS[2], row('CMP-003', 'P2 実装中')));
     const same = await portDiff({ baseText, headText: pr(row('CMP-003', 'P2 実装中')), root });
     assert.deepEqual([same.updated, same.files], [[], []]);
-    // main が分岐点のまま: 置換する
+    // main が分岐点のまま: update 申告を作る（月別ファイルは書かない）
     writeFileSync(monthPath, orig);
-    assert.deepEqual((await portDiff({ baseText, headText: pr(row('CMP-003', 'P2 実装中')), root })).updated, ['CMP-003']);
+    const done = await portDiff({ baseText, headText: pr(row('CMP-003', 'P2 実装中')), root });
+    assert.deepEqual(done.updated, ['CMP-003']);
+    assert.equal(read(root, 'docs/task-list/legacy.md'), orig);
+    assert.equal(ledgerRowMap(await readLedger(fsLedgerReader(root))).get('CMP-003'), row('CMP-003', 'P2 実装中'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -236,5 +249,34 @@ test('port-diff: base・head の旧配置に重複 ID があれば移植しな�
     await migrateLedger(root);
     await assert.rejects(portDiff({ baseText: OLD, headText: OLD + ROWS[2] + '\n', root }), /重複 ID/);
     await assert.rejects(portDiff({ baseText: OLD + ROWS[2] + '\n', headText: OLD, root }), /重複 ID/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('再検分 P3-2: port-diff は base・head の ref を両方解決し、旧単一ファイル配置を読めなければ計画前に失敗する（空台帳扱いで全行削除警告にしない）', async () => {
+  const root = makeRoot();
+  const { spawnSync } = await import('node:child_process');
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
+  try {
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    assert.equal(git('commit', '-q', '-m', 'old layout').status, 0);
+    git('tag', 'old');
+    await migrateLedger(root);
+    git('add', '-A');
+    assert.equal(git('commit', '-q', '-m', 'migrated').status, 0);
+    const logs = [];
+    const io = { root, out: (m) => logs.push(m), err: (m) => logs.push(m) };
+    const before = changeFilesOf(root);
+    assert.equal(await cliMain(['port-diff', 'no-such-ref', 'old'], io), 1);
+    assert.match(logs.join('\n'), /no-such-ref/);
+    assert.equal(await cliMain(['port-diff', 'old', 'no-such-ref'], io), 1);
+    // 新配置の ref（HEAD）は旧単一ファイル配置ではないので読まない
+    assert.equal(await cliMain(['port-diff', 'old', 'HEAD'], io), 1);
+    assert.match(logs.join('\n'), /旧単一ファイル/);
+    assert.ok(!logs.join('\n').includes('行の削除は手で'), '全行削除の警告で成功扱いにしない');
+    assert.deepEqual(changeFilesOf(root), before, '何も書かない');
+    // 両方が旧単一ファイル配置なら動く
+    assert.equal(await cliMain(['port-diff', 'old', 'old'], io), 0, logs.join('\n'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -21,6 +21,7 @@ const FRIEND_I18N_CODES = new Set([
   'SOCIAL_111',
   'SOCIAL_112',
   'SOCIAL_113',
+  'SOCIAL_114',
   'SOCIAL_120',
   'SOCIAL_121',
   'SOCIAL_122',
@@ -46,6 +47,9 @@ const TOURNAMENT_ENTRY_I18N_KEYS: Record<string, string> = {
   TOUR_026: 'tournament.entry.template.error.TOUR_026',
   TOUR_027: 'tournament.entry.template.error.TOUR_027',
   TOUR_028: 'tournament.entry.template.error.TOUR_028',
+  // 試合メンバー表（CMP-261201-2239）: 提出内重複 / 相手チームが同試合に登録済みの選手
+  TOUR_063: 'tournament.roster.error.TOUR_063',
+  TOUR_064: 'tournament.roster.error.TOUR_064',
 }
 
 // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、
@@ -88,12 +92,15 @@ export function resolveApiErrorMessage(
     if (loyaltyKey) return t(loyaltyKey)
   }
   // CMP-260920-1040 AC-36: 確認通知は errorCode ごとの6言語文言を表示する。
-  // 確認通知とチームの固定不在/復元409だけ登録済みi18nを優先し、他codeの具体的理由は維持する。
+  // 確認通知とチームの固定不在/復元409・取り消し済みシフトToDo（TODO_090）だけ登録済みi18nを優先し、
+  // 他codeの具体的理由は維持する。
   if (
     (FRIEND_I18N_CODES.has(code) ||
       code.startsWith('CONFIRMABLE_NOTIFICATION_') ||
       code === 'TEAM_001' ||
-      code === 'TEAM_006') &&
+      code === 'TEAM_006' ||
+      // CMP-261202-1548 ALZ-1: 取り消し済みシフトToDoの状態変更・復元（409）
+      code === 'TODO_090') &&
     te(key)
   )
     return t(key)

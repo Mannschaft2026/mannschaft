@@ -20,7 +20,7 @@ vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captur
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError }) }))
 vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
-  state: ref('CLOSED'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }) }))
 

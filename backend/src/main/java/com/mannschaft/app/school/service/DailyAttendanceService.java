@@ -218,6 +218,21 @@ public class DailyAttendanceService {
                 .build();
     }
 
+    /** 開始候補ページに含まれる生徒の日次記録を一括で返す。 */
+    @Transactional(readOnly = true)
+    public Map<Long, DailyAttendanceResponse> getStartCandidateRecords(
+            Long teamId, LocalDate date, List<Long> studentUserIds) {
+        if (studentUserIds.isEmpty()) {
+            return Map.of();
+        }
+        return dailyAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        DailyAttendanceRecordEntity::getStudentUserId,
+                        DailyAttendanceResponse::from));
+    }
+
     // ========================================
     // 生徒の出欠履歴取得
     // ========================================

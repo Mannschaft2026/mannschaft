@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import com.mannschaft.app.payment.escrow.dto.RefundRequest;
 import com.mannschaft.app.payment.escrow.dto.RefundResponse;
@@ -32,6 +33,7 @@ import java.util.UUID;
  *
  * <p>エンドポイント数: 1（POST refund）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/escrow")
 @Tag(name = "謝礼決済 返金", description = "F22.1 エスクロー返金 / 与信取消（受取側 ADMIN・設定A）")

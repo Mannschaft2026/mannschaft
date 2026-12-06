@@ -1,10 +1,12 @@
 package com.mannschaft.app.auth.mfa;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.auth.OAuthLoginStateTestSupport;
 import com.mannschaft.app.auth.entity.OAuthAccountEntity;
 import com.mannschaft.app.auth.entity.OAuthLinkTokenEntity;
 import com.mannschaft.app.auth.repository.OAuthAccountRepository;
 import com.mannschaft.app.auth.repository.OAuthLinkTokenRepository;
+import com.mannschaft.app.auth.service.OAuthLoginStateService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,6 +58,8 @@ class OAuthLoginRefreshCookieIT extends MfaEmailOtpItSupport {
     @Autowired
     private OAuthAccountRepository oauthAccountRepository;
     @Autowired
+    private OAuthLoginStateService oAuthLoginStateService;
+    @Autowired
     private OAuthLinkTokenRepository oauthLinkTokenRepository;
 
     private final List<Long> oauthUserIds = new CopyOnWriteArrayList<>();
@@ -86,7 +90,9 @@ class OAuthLoginRefreshCookieIT extends MfaEmailOtpItSupport {
 
     private MvcResult oauthLogin(OAuthAccountEntity.OAuthProvider provider, String code) throws Exception {
         String path = OAUTH_PATH + provider.name().toLowerCase(Locale.ROOT);
-        return mockMvc.perform(withIp(post(path).servletPath(path), ip)
+        // 本番と同じ state（クエリ＋Cookie）を付ける。state 無しは AUTH_090（CMP-261121-1332）
+        return mockMvc.perform(withIp(OAuthLoginStateTestSupport.withValidState(
+                                post(path).servletPath(path), oAuthLoginStateService), ip)
                         .param("code", code)
                         .header("User-Agent", UA))
                 .andReturn();
@@ -212,9 +218,14 @@ class OAuthLoginRefreshCookieIT extends MfaEmailOtpItSupport {
         assertThat(attrs).as("%s Domain 無し: %s", ac, header).noneMatch(a -> a.startsWith("domain="));
     }
 
-    /** AC-5 共通: Set-Cookie が 1 つも付かず、本文にトークンが無い。 */
+    /**
+     * AC-5 共通: トークン Cookie（access_token / refresh_token）が付かず、本文にトークンが無い。
+     * state 検証後は常に state Cookie（oauth_login_state）の削除が付く（CMP-261121-1332）ため、それだけは許容する。
+     */
     private void assertNoTokens(String ac, MvcResult r) throws Exception {
-        assertThat(setCookies(r)).as("%s Set-Cookie なし: %s", ac, body(r)).isEmpty();
+        assertThat(setCookies(r).stream()
+                        .filter(h -> !h.startsWith(OAuthLoginStateService.COOKIE_NAME + "=;")).toList())
+                .as("%s トークン Set-Cookie なし: %s", ac, body(r)).isEmpty();
         JsonNode data = json(r).path("data");
         assertThat(data.has("accessToken")).as("%s 本文 accessToken なし: %s", ac, body(r)).isFalse();
         assertThat(data.has("refreshToken")).as("%s 本文 refreshToken なし: %s", ac, body(r)).isFalse();

@@ -14,6 +14,10 @@ public interface DailyAttendanceRecordRepository extends JpaRepository<DailyAtte
     /** クラスの特定日の日次出欠一覧を取得する。 */
     List<DailyAttendanceRecordEntity> findByTeamIdAndAttendanceDate(Long teamId, LocalDate attendanceDate);
 
+    /** 開始候補のページに含まれる生徒の日次記録を一括取得する。 */
+    List<DailyAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndStudentUserIdIn(
+            Long teamId, LocalDate attendanceDate, java.util.Collection<Long> studentUserIds);
+
     /** 生徒の日次出欠を取得する。 */
     Optional<DailyAttendanceRecordEntity> findByTeamIdAndStudentUserIdAndAttendanceDate(
             Long teamId, Long studentUserId, LocalDate attendanceDate);

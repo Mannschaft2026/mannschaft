@@ -43,6 +43,7 @@ import java.util.UUID;
  * <p>認可は Service 層の {@code AccessControlService} 判定に委譲し、本 Controller では
  * パスパラメータの組織 ID と現在ユーザーを引き渡すのみとする。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "入居時誓約（F09.15）", description = "F09.15 居住者継承支援 - 入居時誓約 API")
 @RequiredArgsConstructor

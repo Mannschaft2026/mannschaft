@@ -123,7 +123,7 @@ async function onWithdraw(id: number): Promise<void> {
     <!-- ページヘッダー（戻る導線は PageHeader の back-to に一本化） -->
     <PageHeader :title="$t('shift.changeRequest.title')" :back-to="`/teams/${teamSlug}/shifts`" />
 
-    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" />
+    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy-requests" />
 
     <SectionCard v-if="loadError">
       <DashboardErrorState

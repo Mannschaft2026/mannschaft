@@ -75,6 +75,7 @@ public class SurveyResponseService {
     public List<SurveyResponseEntry> submitResponse(Long surveyId, Long userId,
                                                      SubmitResponseRequest request) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
+        requireNotHiddenDraft(survey, userId);
 
         if (!survey.isAcceptingResponses()) {
             if (survey.getExpiresAt() != null
@@ -196,6 +197,7 @@ public class SurveyResponseService {
      */
     public UserResponseDetailResponse getResponseByUser(Long surveyId, Long userId, Long currentUserId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
+        requireNotHiddenDraft(survey, currentUserId);
 
         // 匿名アンケートは個別回答取得不可
         if (Boolean.TRUE.equals(survey.getIsAnonymous())) {
@@ -365,5 +367,16 @@ public class SurveyResponseService {
                                         proxyInputContext.getInputSource()))
                                 .originalStorageLocation(proxyInputContext.getOriginalStorageLocation())
                                 .build()));
+    }
+
+    /**
+     * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
+     * 不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を、状態・認可判定より前に投げる。
+     */
+    private void requireNotHiddenDraft(SurveyEntity survey, Long viewerUserId) {
+        // 管理権限の照会は SurveyService が持つ共通の門を経由する（番人 D-3T）
+        if (SurveyDraftVisibility.isHidden(survey, viewerUserId, surveyService.draftAccessGate())) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
     }
 }

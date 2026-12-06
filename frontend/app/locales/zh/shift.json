@@ -28,7 +28,27 @@
       "removeAssignment": "将{name}移出此班次",
       "fullReason": "已满员，无法添加",
       "overlapReason": "与{slot}时间重叠，无法选择",
-      "overlapSlotLabel": "{date} {time}“{position}”"
+      "overlapSlotLabel": "{date} {time}“{position}”",
+      "overlapConflictMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请选择其他成员，或修改班次时间。",
+      "overlapConflictNoDetail": "同一成员已被分配到时间重叠的其他班次。请选择其他成员，或修改班次时间。",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}与班次 {slots} 时间重叠。请选择其他成员，或修改班次时间。",
+      "overlapConflictSwapMessage": "同一成员已被分配到时间重叠的其他班次：{slots}。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapMessageNamed": "{names}与班次 {slots} 时间重叠。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictSwapNoDetail": "同一成员已被分配到时间重叠的其他班次。请拒绝该申请，或先移除重叠班次的分配。",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": "、"
+    },
+    "breakWarning": {
+      "title": "有休息时间不足的班次（{count}条）",
+      "note": "根据《劳动基准法》，劳动时间超过6小时须休息45分钟以上，超过8小时须休息60分钟以上。同一天班次之间的空档计为休息。这只是警告，仍可保存和发布。",
+      "item": "{name}，{date}：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "chip": "休息不足：实际工作 {work}，休息 {rest}（至少需要 {required}）",
+      "loadError": "无法获取休息检查结果",
+      "retry": "重试",
+      "durationHours": "{hours}小时",
+      "durationMinutes": "{minutes}分钟",
+      "durationHoursMinutes": "{hours}小时{minutes}分钟"
     },
     "autoAssign": {
       "button": "自动分配",
@@ -46,7 +66,9 @@
       "slotsFilled": "{filled}/{total}个班次已填充",
       "warnings": "{count}个警告",
       "disabledBadge": "已停用",
-      "disabledReason": "自动排班目前已停用。请手动编排班次。"
+      "disabledReason": "自动排班目前已停用。请手动编排班次。",
+      "cspV1": "CSP（约束规划）",
+      "comingSoon": "（筹备中）"
     },
     "visualReview": {
       "title": "目视确认",
@@ -121,7 +143,14 @@
       "edit": "编辑",
       "requests": "申请列表",
       "workConstraints": "工作限制",
-      "teamLoadFailed": "获取团队信息失败"
+      "teamLoadFailed": "获取团队信息失败",
+      "tabSchedules": "班次表",
+      "tabSwaps": "班次交换",
+      "tabPositions": "岗位管理",
+      "createDialogTitle": "创建班次表",
+      "createSuccess": "已创建班次表",
+      "createFailed": "创建失败",
+      "titlePlaceholder": "例如：2026年4月第1周"
     },
     "status": {
       "all": "全部",
@@ -149,6 +178,7 @@
       "formEnd": "结束日期",
       "formDeadline": "申请截止日",
       "formDeadlineInvalid": "请以“2026/12/31 23:59”的格式输入有效的申请截止日期和时间",
+      "formDateInvalid": "请输入有效的日期。",
       "formNote": "备注",
       "formNotePlaceholder": "可选"
     },
@@ -175,6 +205,12 @@
       "startAdjusting": "开始调整",
       "publish": "发布",
       "archive": "归档",
+      "unpublish": "取消发布",
+      "unpublishConfirmHeader": "要取消发布此排班表吗？",
+      "unpublishConfirmMessage": "排班表将退回到“调整中”。成员将无法再看到分配情况，排班预算的预计支出也会被取消。调整后再次发布时，会重新通知成员。",
+      "backToCollecting": "退回到收集申请",
+      "backToCollectingConfirmHeader": "要退回到收集申请吗？",
+      "backToCollectingConfirmMessage": "排班表将退回到“收集申请中”。正在调整的分配和已提交的申请都会保留。成员可以再次提交或修改申请。提交截止时间不会改变，如果已过截止时间，请先延长截止时间。",
       "transitionSuccess": "状态已变更",
       "saveSuccess": "已保存",
       "deleteTitle": "删除排班表",
@@ -214,11 +250,13 @@
       "assignmentHidden": "分配未公开",
       "assignmentMaskedHint": "公开前不显示排班分配",
       "deleteTitle": "删除排班时段",
-      "deleteConfirmPlain": "确定删除此时段吗？",
-      "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
-      "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。"
+      "deleteConfirmPlain": "确定删除此时段吗？在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmBoth": "确定删除此时段吗？为此时段提交的 {requests} 条意愿、在删除前为此时段额外提交的意愿（如有）和 {assignments} 条分配也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmRequestsOnly": "确定删除此时段吗？为此时段提交的 {requests} 条意愿以及在删除前为此时段额外提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmAssignmentsOnly": "确定删除此时段吗？此时段的 {assignments} 条分配以及在删除前为此时段提交的意愿（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "deleteConfirmUnknown": "确定删除此时段吗？为此时段提交的意愿和分配（如有）也将被删除。此操作无法通过常规操作撤销。",
+      "editAria": "编辑 {date} {time} 的班次",
+      "deleteAria": "删除 {date} {time} 的班次"
     },
     "requests": {
       "submissionRate": "提交率",
@@ -403,7 +441,8 @@
       "errorLoad": "数据加载失败",
       "errorSubmit": "提交失败",
       "errorDelete": "删除失败",
-      "errorUpdate": "更新失败"
+      "errorUpdate": "更新失败",
+      "errorSubmitPartial": "{total}条中有{failed}条提交失败。输入内容已保留。再次提交时只会发送未完成的部分。"
     },
     "view": {
       "monthly": "月视图",
@@ -499,8 +538,46 @@
     },
     "permission": {
       "noManagePermission": "由于没有“管理排班”权限，您只能查看排班。如需创建或编辑，请联系管理员通过权限组为您授予“管理排班”。",
-      "adminNotice": "副管理员如果没有通过权限组获得“管理排班”权限，就无法管理排班（仅可查看）。请将包含“管理排班”的权限组分配给需要的副管理员。",
+      "noManageRequestsPermission": "由于没有“管理排班”权限，您无法管理变更申请（批准、驳回等），但仍可提交变更申请。如需管理，请联系管理员通过权限组为您授予“管理排班”。",
+      "adminNotice": "副管理员如果没有通过权限组获得“管理排班”权限，就无法管理排班，且仅在排班设置允许时才能查看。请创建“对象角色”为“副管理员”的权限组并加入“管理排班”，再分配给需要的副管理员。",
       "adminNoticeLink": "打开权限组"
+    },
+    "positionManager": {
+      "add": "添加",
+      "displayOrder": "显示顺序：{order}",
+      "displayOrderLabel": "显示顺序",
+      "namePlaceholder": "例如：收银员",
+      "empty": "暂无岗位",
+      "editTitle": "编辑岗位",
+      "addTitle": "添加岗位",
+      "saved": "已保存岗位",
+      "saveFailed": "保存失败",
+      "deleteConfirm": "要删除此岗位吗？"
+    },
+    "scheduleList": {
+      "fetchContext": "获取班次表",
+      "publishContext": "发布班次",
+      "publishConfirmMessage": "要发布此班次吗？将通知成员。",
+      "publishConfirmHeader": "确认发布班次",
+      "publishAccept": "发布",
+      "archived": "已归档",
+      "tooltipPublish": "发布"
+    },
+    "runHistory": {
+      "strategy": "策略",
+      "startedAt": "执行时间",
+      "fillRate": "满足率",
+      "detailTitle": "执行详情",
+      "assignmentsTitle": "分配列表（{count}项）",
+      "slotId": "班次时段ID",
+      "userId": "用户ID",
+      "score": "得分"
+    },
+    "requestWizard": {
+      "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
+      "unsavedBadge": "未发送",
+      "loadFailed": "加载失败。请检查网络后重试。",
+      "noSlots": "此排班没有可提交偏好的时段"
     }
   },
   "my_shift_guide": {
@@ -568,7 +645,7 @@
     },
     "create": {
       "title": "创建新的排班表",
-      "body": "团队管理员可以新建排班表。先设置标题和周期即可开始。",
+      "body": "团队管理员，以及通过权限组获得“管理排班”的副管理员，可以新建排班表。其他副管理员只有在管理员于排班设置中允许时才能查看（查看其他成员的时薪是另一个开关），不能创建或编辑。先设置标题和周期即可开始。",
       "steps": {
         "step1": "点击右上角的“新建”按钮",
         "step2": "输入标题、开始日期和结束日期（必填）",

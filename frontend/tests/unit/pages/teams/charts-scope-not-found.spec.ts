@@ -18,7 +18,7 @@ const { mainApi, notifyError, handleApiError } = vi.hoisted(() => ({
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/charts' }))
 mockNuxtImport('useChartApi', () => () => ({ list: mainApi, get: vi.fn(), create: vi.fn(), update: vi.fn(), togglePin: vi.fn(), uploadPhoto: vi.fn() }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => true), isAdminOrDeputy: computed(() => true), can: () => true, loadPermissions: vi.fn().mockResolvedValue(undefined) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => true), isAdminOrDeputy: computed(() => true), canManageScope: computed(() => true), can: () => true, loadPermissions: vi.fn().mockResolvedValue(undefined) }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: notifyError, warn: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({
   handleApiError,

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1738",
+  "scope": "app",
+  "implementation": {
+    "pr": 5310,
+    "sha": "1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4",
+    "note": "sha は実装 PR #5310 の head。main 上の squash commit は 981b5fd43c71cf623ddd61001dd308078fa6ef49"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "teamId・organizationId が両方 null の共有リクエストは 400 COMMON_001 で、共有行はできない（500 にならない）",
+      "tests": [
+        {
+          "name": "teamId・organizationId の両方が null は 400 COMMON_001 で、共有行はできない（500 にならない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "空オブジェクト {} は 400 COMMON_001 で、共有行はできない",
+      "tests": [
+        {
+          "name": "空オブジェクト {} は 400 COMMON_001 で、共有行はできない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "両方指定は適格同士でも 400 COMMON_001 で、共有行はできない",
+      "tests": [
+        {
+          "name": "両方指定は適格同士でも 400 COMMON_001 で、共有行はできない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "検証は共有先・記事の門より前で、両方指定は不適格・不在を含んでも同じ 400 になり共有先の存否を漏らさない",
+      "tests": [
+        {
+          "name": "両方指定は不適格・不在を含んでも同じ 400 で、共有先の存否を漏らさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        },
+        {
+          "name": "チームと組織を同時指定したら、共有先の適否に関わらず同一の 400 で共有行は作られない（CMP-261202-1738）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "同時指定でチームが不適格ならチームの拒否（CMS_024）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogShareTargetGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "片方だけ（適格）の指定は従来どおり 201、未ログインは 401 を維持する",
+      "tests": [
+        {
+          "name": "teamId だけ（適格）は 201 を維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        },
+        {
+          "name": "organizationId だけ（適格）は 201 を維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        },
+        {
+          "name": "未ログインは 401 を維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47414422134, "note": "実装PR head 1e3a25a に対する Backend — CI (PR Check) が success" },
+    { "runId": 47414422109, "note": "OpenAPI Drift Check success" },
+    { "runId": 47414422200, "note": "API Drift — Check (PR) success" },
+    { "runId": 47414422039, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5310"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1738-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1738-real.md"
+    }
+  },
+  "regressions": []
+}

@@ -24,13 +24,13 @@
             </thead>
             <tbody>
                 <tr th:each="entry : ${standings}">
-                    <td class="text-center" th:text="${entry.rank}">1</td>
-                    <td th:text="${entry.teamName}">チーム名</td>
-                    <td class="text-center" th:text="${entry.played}">0</td>
-                    <td class="text-center" th:text="${entry.won}">0</td>
-                    <td class="text-center" th:text="${entry.lost}">0</td>
-                    <td class="text-center" th:text="${entry.drawn}">0</td>
-                    <td class="text-center" th:text="${entry.points}">0</td>
+                    <td class="text-center" th:text="${entry.team.rank}">1</td>
+                    <td th:text="${entry.team.teamName}">チーム名</td>
+                    <td class="text-center" th:text="${entry.record.played}">0</td>
+                    <td class="text-center" th:text="${entry.record.wins}">0</td>
+                    <td class="text-center" th:text="${entry.record.losses}">0</td>
+                    <td class="text-center" th:text="${entry.record.draws}">0</td>
+                    <td class="text-center" th:text="${entry.score.points}">0</td>
                 </tr>
             </tbody>
         </table>

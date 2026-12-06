@@ -212,7 +212,7 @@ function toggleExpand(teamId: number) {
                     <template #body="{ data }">{{ data.registrationNumber ?? '-' }}</template>
                   </Column>
                   <Column :header="$t('tournament.roster.player_name')">
-                    <template #body="{ data }">{{ data.displayName }}</template>
+                    <template #body="{ data }">{{ data.displayName ?? $t('tournament.roster.unknown_user') }}</template>
                   </Column>
                   <Column :header="$t('tournament.roster.position')" style="width: 6rem">
                     <template #body="{ data }">{{ data.position ?? '-' }}</template>

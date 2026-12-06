@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-2220",
+  "scope": "app",
+  "implementation": {
+    "pr": 4974,
+    "sha": "0c704b0cdc3ad79c5803b1b89d37a8fa01891cea"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "既存の週次まとめがある状態で同時に差し替えても楽観ロック衝突で失敗せず、有効な記事が 1 件だけ残る",
+      "tests": [
+        {
+          "name": "既存記事がある状態で同じ週の差し替えが同時に走っても楽観ロック衝突で失敗せず、生存する週次まとめは 1 件だけになる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryRegenerateIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "楽観ロック衝突（jakarta.persistence.OptimisticLockException と Spring の OptimisticLockingFailureException、commit 時の変換・包みを含む）をやり直し対象に含め、上限で諦める",
+      "tests": [
+        {
+          "name": "楽観ロック衝突（変換前の jakarta.persistence.OptimisticLockException）はやり直し、2 回目の結果を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "楽観ロック衝突（Spring の ObjectOptimisticLockingFailureException）はやり直し、2 回目の結果を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "commit 時に Spring の楽観ロック例外へ変換されて届いた衝突もやり直す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "commit 時に変換されず TransactionSystemException に包まれて届いた楽観ロック衝突もやり直す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "楽観ロック衝突が続けば上限回数で諦めて伝播させる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "外側にトランザクションがある場合はやり直さず、楽観ロックと無関係な commit 失敗もやり直さない",
+      "tests": [
+        {
+          "name": "呼び出し元にトランザクションがあれば、楽観ロック衝突でもやり直さず 1 回だけ実行する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "楽観ロックと無関係な TransactionSystemException はやり直さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46078010297,
+      "note": "実装PR head 0c704b0 に対する Backend — CI (PR Check) が success（attempt 2）"
+    },
+    {
+      "runId": 46078010131,
+      "note": "PR 軽量検査 success（attempt 2）"
+    },
+    {
+      "runId": 46078010138,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 46078010177,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 46078010390,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 46078008351,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4974"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2220-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2220-real.md"
+    }
+  },
+  "regressions": []
+}

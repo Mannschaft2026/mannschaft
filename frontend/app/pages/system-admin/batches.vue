@@ -12,13 +12,15 @@ import type {
  * <p>登録済みバッチの一覧表示・名前検索・ステータス絞り込み・実行/同期実行ボタンと、
  * バッチ詳細（直近 1 件の {@code batch_job_logs}）をモーダルで確認できる。</p>
  *
- * <p>非同期実行は即座にトーストで通知し、結果は通知タブ / バックエンドの完了イベント経由で受動的に拾える設計。</p>
+ * <p>非同期実行は即座にトーストで通知し、結果は一覧の再読込または詳細モーダルの
+ * {@code batch_job_logs} で確認する。</p>
  */
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 const { t } = useI18n()
 const notification = useNotification()
 const batchApi = useSystemAdminBatchApi()
+const { confirmAction } = useConfirmDialog()
 const { formatDateTime } = useDatetime()
 
 const batches = ref<BatchEndpointSummary[]>([])
@@ -77,6 +79,16 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** 実行・同期実行は 1 クリックでバッチが走るため、バッチ名を示した確認を挟む（ALZ-4）。 */
+function requestRun(batch: BatchEndpointSummary, sync: boolean) {
+  if (triggeringName.value !== null) return
+  confirmAction({
+    header: t('systemAdmin.batches.confirm.title'),
+    message: t(sync ? 'systemAdmin.batches.confirm.runSync' : 'systemAdmin.batches.confirm.run', { name: batch.name }),
+    onAccept: () => runBatch(batch, sync),
+  })
 }
 
 async function runBatch(batch: BatchEndpointSummary, sync: boolean) {
@@ -278,7 +290,7 @@ onMounted(load)
                 :loading="triggeringName === row.name"
                 :disabled="triggeringName !== null && triggeringName !== row.name"
                 :data-test="`run-${row.name}`"
-                @click="runBatch(row, false)"
+                @click="requestRun(row, false)"
               />
               <Button
                 :label="t('systemAdmin.batches.button.runSync')"
@@ -288,7 +300,7 @@ onMounted(load)
                 :loading="triggeringName === row.name"
                 :disabled="triggeringName !== null && triggeringName !== row.name"
                 :data-test="`run-sync-${row.name}`"
-                @click="runBatch(row, true)"
+                @click="requestRun(row, true)"
               />
               <Button
                 :label="t('systemAdmin.batches.button.viewDetail')"

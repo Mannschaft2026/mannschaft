@@ -2,6 +2,7 @@ package com.mannschaft.app.signage.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.signage.service.SignageSlotService;
 import com.mannschaft.app.signage.service.SignageSlotService.AddSignageSlotRequest;
 import com.mannschaft.app.signage.service.SignageSlotService.SignageSlotResponse;
@@ -24,6 +25,7 @@ import java.util.List;
  * デジタルサイネージ スロット管理コントローラー。
  * スロットの追加・一覧・更新・削除・並び替えを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/signage/screens/{screenId}/slots")
 @RequiredArgsConstructor

@@ -81,6 +81,8 @@ jobs:
         run: >-
           node --test
           scripts/harness-doctor.test.mjs
+          .claude/hooks/block-honjin-git.test.mjs
+          scripts/honjin-guard-bench.test.mjs
           scripts/harness-benchmark.test.mjs
           scripts/completion-evidence.test.mjs
           scripts/guard-coverage.test.mjs
@@ -101,6 +103,10 @@ jobs:
           scripts/task-list-ledger-cli.test.mjs
           scripts/task-list-ledger-consumers.test.mjs
           scripts/task-list-ledger-changes.test.mjs
+          scripts/task-list-fold.test.mjs
+          scripts/task-list-pr-gate.test.mjs
+          scripts/task-list-ledger-change-cli.test.mjs
+          scripts/task-list-procedure-docs.test.mjs
           scripts/completion-evidence-ledger.test.mjs
 
       - name: "[Harness] worktree sparse paths の一覧検査"

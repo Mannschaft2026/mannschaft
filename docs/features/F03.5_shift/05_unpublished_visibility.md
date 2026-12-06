@@ -36,6 +36,23 @@ FE は非管理者に `PUBLISHED` のみを表示するが（`ShiftScheduleList.
 
 したがって「ステータスで丸ごと閉じる」軸は誤りである。本文書は隔ての軸を引き直す。
 
+> 補足（CMP-261125-2114）: 希望提出画面のチーム選択肢は、`GET /me/teams`（user_roles と memberships の和集合）のうち
+> SUPPORTER / GUEST を除いたチームだけにする（`utils/shiftTeamRole.ts`）。
+> `/me/teams` の role は user_roles と membership のうち強い方を一つ返す（SYSTEM_ADMIN は常に SYSTEM_ADMIN）ため、
+> 次の 3 ケースは FE で除外できず、選んだあとで BE が 403 を返す（既知の残差）。
+> (1) user_roles に ADMIN / DEPUTY_ADMIN があるが membership が無い人、
+> (2) user_roles が DEPUTY_ADMIN で membership が SUPPORTER の人、
+> (3) SYSTEM_ADMIN でそのチームの membership が SUPPORTER の人。
+> FE の判定は BE より緩い方向にだけずれ、本来出せるチームが消えることはない。根本の対処は BE 側で別行として扱う。
+>
+> URL 指定（`?teamId=&scheduleId=`、リマインド等）で開く対象の扱い:
+> - 提出できないチーム（非所属・サポーター等）を指定した場合、または対象のシフト表一覧・スロット取得が 403/404 を返した場合は、
+>   トーストを出さず共通の「見つかりません」（`ScopeNotFound`）に畳む（所属や権限を示唆しない。#4918）。同じページ内でクエリだけが変わったら解除して開き直す。
+> - 一覧から普通に選んだ場合の取得失敗（403/404 を含む）と、URL 指定でも 5xx・通信断は、従来どおりエラー表示（トースト）のまま。
+> - `scheduleId` が無い場合は URL 指定として扱わず通常の選択画面になる。`scheduleId` が受付中のシフト表に無い（受付終了・別チームの ID 等）場合は、
+>   所属チームのシフト表選択画面に留め「対象を開けません」のトーストを出す（認可済みチームの一覧内の話で、実在を示唆しない中立な文言）。
+> - チーム一覧の読み込みに失敗して再試行したときも、成功後に URL 指定の対象を開き直す。
+
 ---
 
 ## 1. 現状の漏洩経路一覧（実コードで裏取り済み）
@@ -141,6 +158,12 @@ DRAFT は「管理者が作りかけて、まだメンバーに知らせるつ�
 `status` との整合を保証する CHECK 制約もトリガも無い。実際に
 `ShiftMapperTest`（:70-78）と `ShiftSwapScopeContractIT`（:472-483）は
 **`status = PUBLISHED` かつ `publishedAt = NULL` のエンティティを生成している**。
+
+> **追記（CMP-260903-0659）**: その後 `V280.20261204045934` で CHECK 制約
+> `chk_shift_schedules_published_at`（`status <> 'PUBLISHED' OR published_at IS NOT NULL`）を追加し、
+> エンティティにも永続化前検査（`ShiftScheduleEntity#assertPublicationConsistency`）を入れた。
+> 上記テストのデータは正しい形へ直してある。以下の非対称規則は防御の重ねとして**そのまま残す**
+> （判定を status 単独に保つ方が単純で、規則を変える利点が無い）。詳細は §8 B-9。
 したがって「PUBLISHED なら publishedAt が入っている」という前提でコードを書くと、
 これらの経路で公開済みシフトが未公開扱いになる。
 
@@ -158,8 +181,10 @@ DRAFT は「管理者が作りかけて、まだメンバーに知らせるつ�
 自動アーカイブバッチ（`ShiftAutoArchiveBatchService`:55-63）は
 `findPublishedExpiredBefore` で **PUBLISHED のみ**を拾うためこの組み合わせを作らないが、
 過去には管理者が画面から DRAFT のシフト表に対して `transitionStatus(ARCHIVED)` を叩けば作れた
-（当時は `transitionStatus` に遷移元ガードが無かった）。現行は許可5遷移（DRAFT→COLLECTING、COLLECTING→ADJUSTING、
-ADJUSTING→COLLECTING/PUBLISHED、PUBLISHED→ARCHIVED）以外を 409 `SHIFT_012` で拒否するため、DRAFT からの直接アーカイブは新規には作れない。
+（当時は `transitionStatus` に遷移元ガードが無かった）。現行は遷移表（`03_business_logic.md`「ステータス遷移表」。CMP-260910-1812 で
+PUBLISHED→ADJUSTING の公開取消と ADJUSTING→COLLECTING の差し戻しを後戻りとして許す許可6遷移）以外を 409 `SHIFT_012` で拒否し、エンティティの遷移メソッドも同じ表で検査するため、
+DRAFT からの直接アーカイブは新規には作れない。公開取消で ADJUSTING に戻った行は `publishedAt` を残すが、ADJUSTING は
+`publishedAt` を見ずに MASKED と分類するので、取消後に割当がメンバーへ漏れることはない。
 ただし過去に作られた既存行は残りうるので、fail-closed の扱いは変えない。
 fail-closed により、そうした既存行は非管理者から見えなくなる。**この挙動変化は意図したものである**
 （作りかけを畳んだシフト表がメンバーに見えていたほうが異常）。
@@ -623,6 +648,8 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
   → 無いと、`ShiftSwapScopeContractIT`（:472-483）や `ShiftMapperTest`（:70-78）が作る形のデータ、
      および `published_at` に制約が無い DB（`V3.070`）が許す本番データで、
      公開済みシフトが誤って非表示になる。§2.2(e) の非対称規則の番人。
+  - **更新（CMP-260903-0659）**: この形は CHECK 制約と永続化前検査で作れなくなった。
+    IT（`ShiftUnpublishedScheduleVisibilityContractIT`）の AC-17 は「この形の行は保存できない」ことの確認へ置き換えた。
 
 ### 非回帰（機能を壊さない）
 
@@ -701,7 +728,7 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
 | B-6 | `ShiftPdfService#checkMemberAndNotSupporter`（:100-106）が SYSTEM_ADMIN を短絡しない | §1.2 X7 | 低。ただし**本設計の AC-11(b) で今回まとめて直す**ため、別起票は不要になる可能性がある。射程判断は殿に委ねる |
 | B-7 | shiftの越境・親削除応答を入力リソースごとに整理する | §1.3・§4.2 | CMP-260903-0657でswap/runの親不在も入力リソースの不在コードへ統一。teamId一覧403と個別ID不在404の差自体は正規仕様であり、一律統一しない。時給削除Facadeは本件の対象外 |
 | B-8 | `transitionStatus`（:214-241）/ `ShiftScheduleEntity#archive()`（:171-173）が遷移元を検査せず、DRAFT → ARCHIVED / PUBLISHED → COLLECTING 等の逆行・飛び越しを許す。`04_security_operations.md` §6 の「許可されていないステータス遷移はアプリ層で厳密にブロック」という宣言と矛盾する | §1.3・§2.2(e) | 中。本設計は fail-closed でこの欠陥に耐えるが、欠陥自体は残る |
-| B-9 | `shift_schedules.published_at`（`V3.070`）に `status` との整合制約が無く、`PUBLISHED + published_at IS NULL` を作れる。DB 制約または投入経路の一元化 | §2.2(e) | 低〜中。本設計は「PUBLISHED は publishedAt を見ない」ことで回避しているが、不変条件が無い状態は残る。制約追加は既存違反行のマイグレーション失敗リスクを伴うため単独で扱うべき |
+| B-9 | `shift_schedules.published_at`（`V3.070`）に `status` との整合制約が無く、`PUBLISHED + published_at IS NULL` を作れる。DB 制約または投入経路の一元化 | §2.2(e) | **CMP-260903-0659 で解消**。不変条件は**片方向** `status = PUBLISHED ⇒ published_at IS NOT NULL`（逆向きは課さない。ARCHIVED は `published_at` を「公開を経たか」の手がかりとして保持し、可視性判定が参照するため）。`V280.20261204045934` が前段で既存違反行（論理削除済みを含む）の `published_at` を `updated_at` で補い（status は変えない。既に全量公開されている行を突然隠さないため。`updated_at`・`version` は動かさない）、その後 CHECK 制約 `chk_shift_schedules_published_at` を追加。公開経路は `ShiftScheduleEntity#publish` に一元化し、それ以外で PUBLISHED にされた行は `@PrePersist`/`@PreUpdate` の検査で止める |
 | B-10 | グローバル検索の全 9 種別が総件数を持たず、`counts` が上限 `SEARCH_LIMIT = 10` で頭打ちになる（`GlobalSearchService`:78,133）。count query または `Page<T>` 返却への移行 | §3.5.1 | 中。ユーザーからは「11 件以上あっても 10 件と表示される」と見える。9 種別横断の改修になるため単独の戦役が要る |
 | B-11 | `ShiftSwapService#createSwapRequest`（:112-139）がチームメンバーシップしか見ず、未公開シフトの slotId に対しても交代申請を作れる（slotId の存在オラクル） | §5.2 U-2 | 低。割当内容は返らないため本件の遮断は骨抜きにならない |
 

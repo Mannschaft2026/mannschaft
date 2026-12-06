@@ -9,14 +9,17 @@ import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.RequiredArgsConstructor;
-import com.mannschaft.app.payment.spi.ContentGateTarget;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** コンテンツの実存・可視性・課金を一つの認可境界で合成する。 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ContentGateAccessService {
@@ -24,6 +27,7 @@ public class ContentGateAccessService {
     private final ContentVisibilityChecker visibilityChecker;
     private final AccessControlService accessControlService;
     private final PaymentGateService paymentGateService;
+    private final PaymentBeneficiaryEligibilityGate beneficiaryEligibilityGate;
 
     public GateCheckResponse check(String contentType, Long contentId, Long viewerUserId) {
         if (contentType == null || contentId == null
@@ -67,7 +71,75 @@ public class ContentGateAccessService {
         if (response.isTitleHidden()) {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
-        return response;
+        return withPayable(response, viewerUserId, target);
+    }
+
+    /**
+     * 複数のゲート判定（例: お知らせ自体の ANNOUNCEMENT ゲートと元ブログの POST ゲート）から、閲覧者に見せるロック表示を合成する
+     * （お知らせ本文プレビューの LOCKED 応答の {@code paywall}。CMP-261205-0005）。
+     *
+     * <p>ロックしている（accessible=false の）判定の<b>未充足</b>項目だけを、paymentItemId で重複除去した和集合にし、
+     * {@link #check} と同じ {@link #withPayable} で {@code payable} を詰める（受益者判定は 1 回だけ）。
+     * null・accessible=true の判定は無視する。</p>
+     *
+     * <p>呼び出し側は実在・可視・titleHidden=false を確定させてから呼ぶこと（本メソッドは存在秘匿の判定をしない）。
+     * titleHidden=true の判定が渡されたら名称・金額を漏らさないよう {@link IllegalStateException} にする（呼び出し側の契約違反）。
+     * 受益者判定の例外は payable=false に倒し、例外を投げない（{@link #withPayable}）。</p>
+     *
+     * @param viewerUserId 閲覧者（受益者キー）
+     * @param target       受益者判定に使うスコープ（お知らせ・元コンテンツの所有スコープ。両者は一致が確定済み）
+     * @param lockingGates ロック判定（要素の null は許容）
+     * @return accessible=false・titleHidden=false のロック表示。未充足項目が無ければ requiredItems は空
+     */
+    public GateCheckResponse describeLock(Long viewerUserId, ContentGateTarget target,
+                                          List<GateCheckResponse> lockingGates) {
+        Map<Long, GateCheckResponse.RequiredItem> union = new LinkedHashMap<>();
+        if (lockingGates != null) {
+            for (GateCheckResponse gate : lockingGates) {
+                if (gate == null || gate.isAccessible()) continue;
+                if (gate.isTitleHidden()) {
+                    throw new IllegalStateException("titleHidden のゲートはロック表示に合成できません");
+                }
+                if (gate.getRequiredItems() == null) continue;
+                for (GateCheckResponse.RequiredItem item : gate.getRequiredItems()) {
+                    if (item != null && !item.isSatisfied()) union.putIfAbsent(item.getPaymentItemId(), item);
+                }
+            }
+        }
+        return withPayable(new GateCheckResponse(false, false, List.copyOf(union.values())), viewerUserId, target);
+    }
+
+    /**
+     * ロック応答の各要求項目に {@code payable}（閲覧者本人が受益者として購入できるか）を詰める（CMP-261203-1523）。
+     *
+     * <p>受益者は<b>閲覧者本人のみ</b>。ペイウォールは閲覧者本人の支払いで解錠されるため、保護者リンク経由
+     * （{@link PaymentBeneficiaryEligibilityGate#canViewAsBeneficiaryOrGuardian}）では判定しない
+     * （非所属の保護者が子の分を買っても自分の閲覧は解錠されない＝誤購入を防ぐ）。
+     * 判定は購入経路と同じ {@link PaymentBeneficiaryEligibilityGate#isBeneficiaryEligible} を、コンテンツの
+     * スコープ（ゲートの支払い項目は同スコープに限られる）で 1 回だけ呼ぶ。</p>
+     *
+     * <p>本メソッドに来るのは実在・可視・titleHidden=false が確定した後だけなので、payable は存在オラクルにならない。
+     * 判定の例外は payable=false に倒し、ロック表示（200）を保つ（404/500 にしない。購入は加入側の認可が別途守る）。
+     * 障害時は所属メンバーにも購入ボタンの代わりに案内文が出るが、fail-closed を優先して許容する（03_security §4）。
+     * 障害を見落とさないよう、ログはスタックトレース付きの error で残す。</p>
+     */
+    private GateCheckResponse withPayable(GateCheckResponse response, Long viewerUserId, ContentGateTarget target) {
+        List<GateCheckResponse.RequiredItem> items = response.getRequiredItems();
+        if (response.isAccessible() || items == null || items.isEmpty()) {
+            return response;
+        }
+        boolean payable;
+        try {
+            payable = beneficiaryEligibilityGate.isBeneficiaryEligible(
+                    viewerUserId, target.teamId(), target.organizationId());
+        } catch (RuntimeException e) {
+            log.error("ペイウォールの購入可否判定に失敗したため payable=false で返します: viewerUserId={}, teamId={}, organizationId={}",
+                    viewerUserId, target.teamId(), target.organizationId(), e);
+            payable = false;
+        }
+        final boolean decided = payable;
+        return new GateCheckResponse(false, false,
+                items.stream().map(item -> item.withPayable(decided)).toList());
     }
 
     /**
@@ -109,6 +181,20 @@ public class ContentGateAccessService {
             }
         }
         return Set.copyOf(unsatisfied);
+    }
+
+    /**
+     * 閲覧者がペイウォールを素通しする管理者か（{@link #check} の管理者バイパスと同じ範囲）を返す。
+     * 範囲は SYSTEM_ADMIN と、コンテンツの所有スコープ（{@code target} のチームまたは組織）の ADMIN だけで、DEPUTY_ADMIN は含めない。
+     *
+     * <p>お知らせの本文プレビュー（{@code BlogPostPreviewService}）が元ブログの FULL / LOCKED を決めるときに使い、
+     * gate-check と食い違って管理者にロック表示と購入ボタンを出さないようにする（CMP-261205-0005）。</p>
+     *
+     * @param userId 閲覧者（null なら素通ししない）
+     * @param target コンテンツの所有スコープ（チームと組織のどちらか一方だけを持つこと）
+     */
+    public boolean bypassesPaywall(Long userId, ContentGateTarget target) {
+        return isStrictAdmin(userId, target);
     }
 
     private boolean isStrictAdmin(Long userId, ContentGateTarget target) {

@@ -44,6 +44,13 @@ mockNuxtImport('useAnnouncementFeed', () => () => ({
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
   markAllAsRead: mocks.api, setReadLocally: vi.fn(), removeFromFeedLocally: vi.fn(), runKeepingPinFocus: mocks.api,
 }))
+vi.mock('~/composables/useAnnouncementPaywallGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/composables/useAnnouncementPaywallGate')>()),
+  useAnnouncementPaywallGate: () => ({
+    visible: { value: false }, loading: { value: false }, result: { value: null },
+    scopeLink: { value: { link: null, kind: null } }, close: vi.fn(), check: vi.fn(),
+  }),
+}))
 mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
   notFound: { value: false }, markIfDenied: () => false, markDenied: () => undefined, reset: () => undefined,

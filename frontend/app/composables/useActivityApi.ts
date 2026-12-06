@@ -117,7 +117,7 @@ export function useActivityApi() {
 
   // === Activity Templates ===
   /** scopeId は数値 DB id（slug は useActivityScopeId で解決してから渡す） */
-  async function getTemplates(scopeType: string, scopeId: number | string) {
+  async function getTemplates(scopeType: string, scopeId: number) {
     return api<{ data: ActivityTemplate[] }>(
       `/api/v1/activity-templates?scope_type=${scopeType}&scope_id=${scopeId}`,
     )
@@ -218,7 +218,7 @@ export function useActivityApi() {
     return api<{ data: PublicActivityResponse }>(`/api/v1/public/teams/${teamId}/activities/${id}`)
   }
 
-  async function getStats(scopeType: string, scopeId: string) {
+  async function getStats(scopeType: string, scopeId: number) {
     return api<{ data: ActivityStats }>(
       `/api/v1/activities/stats?scope_type=${scopeType}&scope_id=${scopeId}`,
     )
