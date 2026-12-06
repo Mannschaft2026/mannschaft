@@ -148,6 +148,11 @@ public class ScopeContentAccessGate {
         return accessControlService.findAdminOrAboveScopeIds(userId, scopeType);
     }
 
+    /** CMP-261205-2114 試練用の未実装の骨組み（出陣で実装する）。 */
+    public boolean isActiveRegularTeamMember(Long userId, Long teamId) {
+        return false;
+    }
+
     /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。

@@ -40,4 +40,8 @@ public class ChartAccessAuthorizer {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
+
+    /** CMP-261205-2114 試練用の未実装の骨組み（出陣で実装する）。 */
+    public void requireCustomerInTeam(Long customerUserId, Long teamId) {
+    }
 }

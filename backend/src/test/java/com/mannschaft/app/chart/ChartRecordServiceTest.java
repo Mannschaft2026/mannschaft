@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -294,6 +295,118 @@ class ChartRecordServiceTest {
             InOrder order = inOrder(chartAccessAuthorizer, recordRepository);
             order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
             order.verify(recordRepository).findByIdAndTeamId(CHART_ID, TEAM_ID);
+        }
+    }
+
+    /**
+     * CMP-261205-2114: カルテの顧客はチームに在籍する有効な正式メンバーに限る（作成・コピー）。
+     * 判定の順序は、作成が「管理権限 → 顧客 → テンプレートの 404」、コピーが「管理権限 → 元カルテの 404 → 顧客」。
+     * 顧客の検証に落ちたら 422 CHART_015 で、何も保存しない。
+     */
+    @Nested
+    @DisplayName("顧客の在籍検証（CMP-261205-2114）")
+    class CustomerMembership {
+
+        private static final Long CUSTOMER_ID = 200L;
+
+        private void rejectCustomer(Long customerUserId) {
+            willThrow(new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM))
+                    .given(chartAccessAuthorizer).requireCustomerInTeam(customerUserId, TEAM_ID);
+        }
+
+        private void assertCustomerNotInTeam(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.CUSTOMER_NOT_IN_TEAM));
+            verify(recordRepository, never()).save(any());
+            verifyNoInteractions(customValueRepository, formulaRepository);
+        }
+
+        @Test
+        @DisplayName("作成: 管理権限 → 顧客の検証の順に判定し、顧客が在籍していなければ 422 で保存しない（テンプレートも引かない）")
+        void 作成_顧客が在籍していない_422_保存しない() {
+            rejectCustomer(CUSTOMER_ID);
+
+            assertCustomerNotInTeam(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, USER_ID, LocalDate.now(), null, null, null, null, null, null, 5L, null)));
+
+            InOrder order = inOrder(chartAccessAuthorizer);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+            verifyNoInteractions(recordTemplateRepository);
+        }
+
+        @Test
+        @DisplayName("作成: 管理権限が無ければ 403 が先で、顧客の検証まで進まない")
+        void 作成_管理権限なし_顧客検証なし() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+
+            assertThatThrownBy(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, USER_ID, LocalDate.now(), null, null, null, null, null, null, null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(chartAccessAuthorizer, never()).requireCustomerInTeam(any(), any());
+        }
+
+        @Test
+        @DisplayName("作成: 顧客の検証を通ってからテンプレートを引く（存在しないテンプレートは顧客の検証の後に 404）")
+        void 作成_顧客検証の後にテンプレート() {
+            given(recordTemplateRepository.findByIdAndTeamId(5L, TEAM_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, USER_ID, LocalDate.now(), null, null, null, null, null, null, 5L, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.RECORD_TEMPLATE_NOT_FOUND));
+
+            InOrder order = inOrder(chartAccessAuthorizer, recordTemplateRepository);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+            order.verify(recordTemplateRepository).findByIdAndTeamId(5L, TEAM_ID);
+            verify(recordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("コピー: 管理権限 → 元カルテの取得 → 元カルテの顧客の検証の順。顧客が在籍していなければ 422 で保存しない")
+        void コピー_元の顧客が在籍していない_422_保存しない() {
+            ChartRecordEntity source = ChartRecordEntity.builder()
+                    .teamId(TEAM_ID).customerUserId(CUSTOMER_ID).visitDate(LocalDate.now()).build();
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(source));
+            rejectCustomer(CUSTOMER_ID);
+
+            assertCustomerNotInTeam(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, null)));
+
+            InOrder order = inOrder(chartAccessAuthorizer, recordRepository);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(recordRepository).findByIdAndTeamId(CHART_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("コピー: 元カルテの顧客が NULL（匿名化済み）でも検証にかけ、422 で保存しない")
+        void コピー_元の顧客がnull_422() {
+            ChartRecordEntity source = ChartRecordEntity.builder()
+                    .teamId(TEAM_ID).customerUserId(null).visitDate(LocalDate.now()).build();
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(source));
+            rejectCustomer(null);
+
+            assertCustomerNotInTeam(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, null)));
+            verify(chartAccessAuthorizer).requireCustomerInTeam(null, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("コピー: 元カルテが無ければ 404 が先で、顧客の検証まで進まない")
+        void コピー_元カルテなし_404が先() {
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.CHART_NOT_FOUND));
+            verify(chartAccessAuthorizer, never()).requireCustomerInTeam(any(), any());
         }
     }
 }
