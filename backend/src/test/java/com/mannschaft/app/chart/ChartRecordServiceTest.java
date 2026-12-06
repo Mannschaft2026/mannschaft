@@ -14,7 +14,10 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.chart.service.ChartRecordService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.chart.dto.CopyChartRequest;
+import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
+import com.mannschaft.app.chart.service.ChartAccessAuthorizer;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.storage.StorageService;
@@ -22,9 +25,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDate;
 import java.util.Base64;
@@ -36,7 +42,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ChartRecordService 単体テスト")
@@ -54,7 +63,7 @@ class ChartRecordServiceTest {
     @Mock private ChartPhotoUrlProvider photoUrlProvider;
     @Mock private NameResolverService nameResolverService;
     @Mock private StorageService storageService;
-    @Mock private AccessControlService accessControlService;
+    @Mock private ChartAccessAuthorizer chartAccessAuthorizer;
 
     @InjectMocks
     private ChartRecordService service;
@@ -189,6 +198,102 @@ class ChartRecordServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("CHART_016"));
+        }
+    }
+
+    /**
+     * CMP-261205-2113 AC-3・AC-4・AC-13: 管理経路は path の teamId で先に認可し、拒否なら一切リポジトリを引かない
+     * （管理者でない人に 403 と 404 の差でカルテの有無を漏らさない）。
+     */
+    @Nested
+    @DisplayName("管理経路の認可（CMP-261205-2113）")
+    class ManageAuthorization {
+
+        private void denyManage() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+        }
+
+        private void assertForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verifyNoInteractions(recordRepository, photoRepository, customValueRepository, formulaRepository,
+                    bodyMarkRepository, sectionSettingRepository, recordTemplateRepository, nameResolverService,
+                    photoUrlProvider, storageService);
+        }
+
+        @Test
+        @DisplayName("一覧: 管理権限が無ければ 403 で、カルテを引かない")
+        void 一覧_拒否() {
+            denyManage();
+            assertForbidden(() -> service.listCharts(TEAM_ID, USER_ID, null, null, null, null, null, null,
+                    PageRequest.of(0, 20)));
+        }
+
+        @Test
+        @DisplayName("詳細: 存在しない ID でも管理権限が無ければ 404 ではなく 403（有無を漏らさない）")
+        void 詳細_拒否_存在を漏らさない() {
+            denyManage();
+            assertForbidden(() -> service.getChart(TEAM_ID, CHART_ID, USER_ID));
+        }
+
+        @Test
+        @DisplayName("PDF: 管理権限が無ければ 403 で、カルテを引かない")
+        void PDF_拒否() {
+            denyManage();
+            assertForbidden(() -> service.getChartForPdf(TEAM_ID, CHART_ID, USER_ID));
+        }
+
+        @Test
+        @DisplayName("顧客別一覧: 管理権限が無ければ 403 で、カルテを引かない")
+        void 顧客別一覧_拒否() {
+            denyManage();
+            assertForbidden(() -> service.listCustomerCharts(TEAM_ID, 200L, USER_ID, PageRequest.of(0, 20)));
+        }
+
+        @Test
+        @DisplayName("作成: 管理権限が無ければ 403 で、保存しない")
+        void 作成_拒否() {
+            denyManage();
+            assertForbidden(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    200L, USER_ID, LocalDate.now(), null, null, null, null, null, null, null, null)));
+        }
+
+        @Test
+        @DisplayName("更新: 管理権限が無ければ 403 で、カルテを引かない")
+        void 更新_拒否() {
+            denyManage();
+            assertForbidden(() -> service.updateChart(TEAM_ID, CHART_ID, USER_ID,
+                    new UpdateChartRecordRequest(null, null, null, null, null, null, null, 0L, null)));
+        }
+
+        @Test
+        @DisplayName("コピー: 管理権限が無ければ 403 で、コピー元の内容を返さない")
+        void コピー_拒否() {
+            denyManage();
+            assertForbidden(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, null)));
+        }
+
+        @Test
+        @DisplayName("削除・共有・ピン: 管理権限が無ければ 403 で、カルテを引かない")
+        void 削除共有ピン_拒否() {
+            denyManage();
+            assertForbidden(() -> service.deleteChart(TEAM_ID, CHART_ID, USER_ID));
+            assertForbidden(() -> service.updateShareStatus(TEAM_ID, CHART_ID, USER_ID, true));
+            assertForbidden(() -> service.updatePinStatus(TEAM_ID, CHART_ID, USER_ID, true));
+        }
+
+        @Test
+        @DisplayName("詳細: 認可を通ってから path の teamId でカルテを引く（判定→取得の順）")
+        void 詳細_認可してから取得() {
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.empty());
+            assertThatThrownBy(() -> service.getChart(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            InOrder order = inOrder(chartAccessAuthorizer, recordRepository);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(recordRepository).findByIdAndTeamId(CHART_ID, TEAM_ID);
         }
     }
 }

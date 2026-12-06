@@ -5,7 +5,7 @@ import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.service.ChartPhotoService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.chart.service.ChartAccessAuthorizer;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +35,7 @@ class ChartPhotoServiceTest {
     @Mock private ChartMapper chartMapper;
     @Mock private ChartPhotoUrlProvider photoUrlProvider;
     @Mock private StorageService storageService;
-    @Mock private AccessControlService accessControlService;
+    @Mock private ChartAccessAuthorizer chartAccessAuthorizer;
 
     @InjectMocks
     private ChartPhotoService service;
@@ -119,6 +119,33 @@ class ChartPhotoServiceTest {
 
             service.deletePhoto(TEAM_ID, PHOTO_ID, USER_ID);
             verify(photoRepository).delete(photo);
+        }
+    }
+
+    /** CMP-261205-2113: 管理経路の認可を拒否させる。 */
+    private void denyManage() {
+        org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+    }
+
+    private static void assertForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002));
+    }
+
+    @Nested
+    @DisplayName("管理経路の認可（CMP-261205-2113）")
+    class ManageAuthorization {
+        @Test
+        @DisplayName("写真の追加・削除は管理権限が無ければ 403 で、カルテ・写真を引かない（署名付き URL を返さない）")
+        void 追加削除_拒否() {
+            denyManage();
+            assertForbidden(() -> service.uploadPhoto(TEAM_ID, CHART_ID, USER_ID, mock(MultipartFile.class),
+                    "BEFORE", null, true));
+            assertForbidden(() -> service.deletePhoto(TEAM_ID, PHOTO_ID, USER_ID));
+            org.mockito.Mockito.verifyNoInteractions(recordRepository, photoRepository, storageService, photoUrlProvider);
         }
     }
 }
