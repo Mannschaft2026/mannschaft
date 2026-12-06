@@ -27,6 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_inventory as ei  # noqa: E402
+from page_route_rules import CONCRETE_OUT, EXTRA_IN_PACKAGES, IN, OUT, ROUTE_RULES, UNDECIDED  # noqa: E402
 
 ROOT = ei.ROOT
 FE_APP = os.path.join(ROOT, "frontend/app")
@@ -34,8 +35,6 @@ PAGES = os.path.join(FE_APP, "pages")
 OUT_DIR = os.path.join(ROOT, "docs/features/early_release")
 SCOPE_IN_ROUTES = os.path.join(OUT_DIR, "scope-in-routes.txt")
 SCOPE_OUT_ROUTES = os.path.join(OUT_DIR, "scope-out-routes.txt")
-
-from page_route_rules import CONCRETE_OUT, EXTRA_IN_PACKAGES, IN, OUT, ROUTE_RULES, UNDECIDED  # noqa: E402
 
 MASTER_DATA = "matching/MasterData"
 
@@ -344,7 +343,7 @@ def group_by_route(rows):
             v = vs.pop()
         else:
             v = UNDECIDED
-        reasons = sorted({why for _, _, why, _ in items})
+        reasons = sorted({stable_reason(why) for _, _, why, _ in items})
         res[route] = (v, "; ".join(reasons), [r for r, _, _, _ in items])
     return res
 
@@ -367,6 +366,18 @@ HEADER_OUT = """# 先行リリースの範囲外ルートパターン（戦役 C
 #   - 「具体値の閉鎖」節は、範囲内の動的ページ（例: /features/*）のうち特定の値だけを閉じるもの。
 #   - 「要判断」節は行頭 `#?` のコメント（閉鎖対象に入れない）。解消したら page_route_rules.py の判定を直して再生成する。
 """
+
+
+def stable_reason(why):
+    """正本の末尾コメント用に、BE パッケージ名など無関係な変更で揺れる詳細を落とした理由にする。
+    人手判定（rule:）は理由そのもの、機械判定（api:）は区分だけ。パッケージ名の詳細は --report で見る。"""
+    if not why.startswith("api:"):
+        return why
+    if "混在" in why:
+        return "api: 範囲内と範囲外の API が混在"
+    if "API を呼ばない" in why:
+        return why
+    return "api: 機械判定"
 
 
 def render(grouped):
@@ -486,8 +497,11 @@ def markdown_section(rows=None):
     und = sorted((r, v) for r, v in grouped.items() if v[0] == UNDECIDED)
     if und:
         o.append("| ルートパターン | 理由 |\n|---|---|")
+        detail = {}
+        for _, route, _, why, _, _ in rows:
+            detail.setdefault(route, set()).add(why)
         for r, v in und:
-            o.append(f"| `{r}` | {v[1]} |")
+            o.append(f"| `{r}` | {'; '.join(sorted(detail.get(r, [v[1]])))} |")
     else:
         o.append("なし。")
     o.append("")

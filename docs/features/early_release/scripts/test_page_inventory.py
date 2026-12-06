@@ -176,6 +176,16 @@ class RoutesFileFormatTest(unittest.TestCase):
         self.assertEqual(und, ["/c"])
 
 
+    def test_正本の理由は無関係な変更で揺れない_パッケージ名を含めない(self):
+        def rows(detail):
+            return [("a.vue", "/a", IN, "api: " + detail, "api", set()), ("b.vue", "/b", UNDECIDED, "api: 範囲内（x）と範囲外（%s）の API が混在" % detail, "api", set())]
+        r1 = pi.render(pi.group_by_route(rows("auth, role")))
+        r2 = pi.render(pi.group_by_route(rows("auth, role, team")))
+        self.assertEqual(r1, r2)
+        self.assertNotIn("auth", r1[0])
+        self.assertIn("# api: 機械判定", r1[0])
+
+
 class CommittedRoutesConsistencyTest(unittest.TestCase):
     """実リポジトリの全ページと正本 2 ファイルの整合（番人）。"""
 
@@ -223,6 +233,30 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         routes = {route for _, route, _, _, _, _ in self.rows}
         for pat, _, reason in ROUTE_RULES:
             self.assertTrue(any(pi.pattern_matches(pat, r) for r in routes), f"どのページにも当たらない規則: {pat}（{reason}）")
+
+    def test_具体値パターンが範囲内の星パターンの一例になる組合せは具体値の閉鎖だけ(self):
+        concrete = {c for c, _, _ in CONCRETE_OUT}
+        for o in self.out_pats:
+            if o in concrete:
+                continue
+            for i in self.in_pats:
+                if pi.is_instance_of(o, i):
+                    self.fail(f"範囲外 {o} が範囲内 {i} の一例になっている（CONCRETE_OUT に載せるか判定を見直す）")
+        for c, parent, _ in CONCRETE_OUT:
+            for i in self.in_pats:
+                if i != parent and len(pi.pattern_segs(i)) == len(pi.pattern_segs(c)) and pi.is_instance_of(c, i):
+                    self.assertTrue(pi.is_instance_of(parent, i) or pi.is_instance_of(i, parent) or i == parent,
+                                    f"{c} の親が曖昧（{parent} と {i}）")
+
+    def test_全規則が最初に一致した規則として1回以上使われる_先行規則に隠れた死に規則を残さない(self):
+        used = set()
+        for _, route, _, _, _, _ in self.rows:
+            for idx, (pat, _, _) in enumerate(ROUTE_RULES):
+                if pi.pattern_matches(pat, route):
+                    used.add(idx)
+                    break
+        for idx, (pat, _, reason) in enumerate(ROUTE_RULES):
+            self.assertIn(idx, used, f"先行規則に隠れて最初の一致にならない規則: {pat}（{reason}）")
 
     def test_要判断は理由つきで最小限(self):
         und = [r for r, v in self.grouped.items() if v[0] == UNDECIDED]
