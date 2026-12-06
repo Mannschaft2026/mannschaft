@@ -123,7 +123,8 @@ def main():
     missing_scope = sorted(SCOPE_IN - existing)
     java = scan_java()
 
-    per = {p: dict(controllers=0, cls_gated=0, mth_gated=0, closure=0, sched=0, sched_pol=0, listeners=0, gates=set())
+    per = {p: dict(controllers=0, cls_gated=0, mth_gated=0, closure=0, sched=0, sched_pol=0, sched_closure_skip=0,
+                   sched_always=0, listeners=0, gates=set())
            for p in out_pkgs}
     endpoints = []  # (pkg, rel, pattern, in_scope_flag)
     sched_unpolicied = 0
@@ -186,6 +187,12 @@ def main():
                     st["sched_pol"] += 1
                 else:
                     sched_unpolicied += 1
+                # (b'') 陣 A2: 閉鎖キー入りの SKIP_WHEN_DISABLED と、閉鎖中も動かし続ける ALWAYS（keep-running 一覧）
+                region_text = "\n".join(region)
+                if "SKIP_WHEN_DISABLED" in region_text and '"FEATURE_EXTENDED_SCOPE_ENABLED"' in region_text:
+                    st["sched_closure_skip"] += 1
+                elif re.search(r'\bBackgroundFeatureMode\.ALWAYS\b', region_text):
+                    st["sched_always"] += 1
             st["listeners"] += sum(1 for l in lines if re.match(r'\s*@(Transactional)?EventListener\b', l))
 
     # permitAll
@@ -236,7 +243,8 @@ def main():
         if m2 and cur:
             g2f.setdefault(m2.group(1), []).append(cur)
 
-    tot = {k: sum(v[k] for v in per.values()) for k in ["controllers", "cls_gated", "mth_gated", "closure", "sched", "sched_pol", "listeners"]}
+    tot = {k: sum(v[k] for v in per.values()) for k in ["controllers", "cls_gated", "mth_gated", "closure", "sched", "sched_pol",
+                                                "sched_closure_skip", "sched_always", "listeners"]}
     data = dict(out_pkgs=out_pkgs, scope_in_existing=len(existing & SCOPE_IN), missing_scope=missing_scope,
                 per=per, tot=tot, sched_unpolicied=sched_unpolicied,
                 permit_total=len(permit), permit_out=permit_out, permit_in=len(permit_in),
@@ -256,7 +264,9 @@ def emit(d):
              "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
-    o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。")
+    o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"
+             "(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、"
+             "`ALWAYS` のもの（閉鎖中も動かし続ける。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。")
     o.append("- (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。")
     o.append("- (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。"
              "照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。")
@@ -296,7 +306,7 @@ def emit(d):
     o.append("| 項目 | 件数 | 内訳・備考 |\n|---|---:|---|")
     o.append(f"| 範囲外パッケージ数 | {n_out} | 補正後の範囲内（実在 {d['scope_in_existing']}）を除く全 top-level パッケージ |")
     o.append(f"| (a) 範囲外 `@RestController` ファイル数 | {tot['controllers']} | クラス単位 `@RequireFeature` 済 {tot['cls_gated']}、メソッド単位のみ {tot['mth_gated']}、未付与 {tot['controllers']-tot['cls_gated']-tot['mth_gated']} |")
-    o.append(f"| (b) 範囲外 `@Scheduled` メソッド数 | {tot['sched']} | `@BackgroundFeaturePolicy` 済 {tot['sched_pol']}（未付与 {d['sched_unpolicied']}） |")
+    o.append(f"| (b) 範囲外 `@Scheduled` メソッド数 | {tot['sched']} | `@BackgroundFeaturePolicy` 済 {tot['sched_pol']}（未付与 {d['sched_unpolicied']}）。(b'') 閉鎖キー入り SKIP {tot['sched_closure_skip']}、keep-running {tot['sched_always']}（ALWAYS。[一覧](background-keep-running.txt)） |")
     o.append(f"| (c) 範囲外 EventListener 数 | {tot['listeners']} | |")
     o.append(f"| (d) permitAll の範囲外パス | {len(d['permit_out'])} | 重複を除いた数。範囲内と判定したパス {d["permit_in"]} は除く。照合不能 {len(d['permit_unmatched'])} |")
     o.append(f"| (e) 範囲外ページディレクトリ | {len(d['fe_out'])} | 判定保留 {len(d['fe_unknown'])} は件数に含めない。範囲内ページ {d['fe_in']} |\n")

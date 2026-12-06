@@ -62130,6 +62130,57 @@
         }
       }
     },
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions/release": {
+      "post": {
+        "tags": [
+          "シフト予算割当 (F08.7)"
+        ],
+        "summary": "会計未計上の確定済み消化を解除（BUDGET_ADMIN・理由必須・監査ログ記録）",
+        "operationId": "releaseConfirmedConsumptions",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedConsumptionReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfirmedConsumptionReleaseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
       "post": {
         "tags": [
@@ -134070,6 +134121,38 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/break-warnings": {
+      "get": {
+        "tags": [
+          "シフト枠管理"
+        ],
+        "summary": "休憩不足の警告一覧（労働基準法34条。警告のみで保存・公開は止めない）",
+        "operationId": "listBreakWarnings",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（不足が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListShiftBreakWarningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
       "get": {
         "tags": [
@@ -134417,6 +134500,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/MappingJacksonValue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{id}/confirmed-consumptions": {
+      "get": {
+        "tags": [
+          "シフト予算割当 (F08.7)"
+        ],
+        "summary": "割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN）",
+        "operationId": "listConfirmedConsumptions",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfirmedConsumptionListResponse"
                 }
               }
             }
@@ -173620,6 +173744,10 @@
           "confirmed_amount": {
             "type": "number"
           },
+          "confirmed_consumption_count": {
+            "type": "integer",
+            "format": "int64"
+          },
           "consumed_amount": {
             "type": "number"
           },
@@ -204708,6 +204836,40 @@
           "period_end",
           "period_start"
         ]
+      },
+      "ConfirmedConsumptionReleaseRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        }
+      },
+      "ApiResponseConfirmedConsumptionReleaseResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmedConsumptionReleaseResponse"
+          }
+        }
+      },
+      "ConfirmedConsumptionReleaseResponse": {
+        "type": "object",
+        "properties": {
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "released_amount": {
+            "type": "number"
+          },
+          "released_count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "AlertAcknowledgeRequest": {
         "type": "object",
@@ -245045,6 +245207,52 @@
           }
         }
       },
+      "ApiResponseListShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBreakWarningResponse"
+            }
+          }
+        }
+      },
+      "ShiftBreakWarningResponse": {
+        "type": "object",
+        "properties": {
+          "breakMinutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requiredBreakMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slotIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "workMinutes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiResponseListAssignmentRunResponse": {
         "type": "object",
         "properties": {
@@ -245255,6 +245463,83 @@
           },
           "value": {
             "type": "object"
+          }
+        }
+      },
+      "ApiResponseConfirmedConsumptionListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmedConsumptionListResponse"
+          }
+        }
+      },
+      "ConfirmedConsumptionItem": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "hourly_rate_snapshot": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfirmedConsumptionListResponse": {
+        "type": "object",
+        "properties": {
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confirmed_amount": {
+            "type": "number"
+          },
+          "confirmed_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedConsumptionItem"
+            }
+          },
+          "posted_amount": {
+            "type": "number"
+          },
+          "releasable": {
+            "type": "boolean"
           }
         }
       },
@@ -257878,6 +258163,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "payable": {
+            "type": "boolean"
           },
           "paymentItemId": {
             "type": "integer",

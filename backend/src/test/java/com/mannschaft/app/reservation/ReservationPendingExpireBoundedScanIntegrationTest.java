@@ -590,7 +590,8 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
         assertThat(status(primary.getId())).isEqualTo(ReservationStatus.CANCELLED);
         assertThat(slots.findById(slot.getId()).orElseThrow().getBookedCount()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? "
-                + "AND notification_type = 'RESERVATION_PENDING_EXPIRED'", Long.class, userId)).isEqualTo(1);
+                + "AND notification_type = 'RESERVATION_PENDING_EXPIRED'", Long.class, userId))
+                .as("Tokyo では枠開始(22:30)を過ぎているため失効は通知しない（陣 A2b AC9）").isZero();
         assertThat(states.findById(stateId).orElseThrow().getRetryPrimaryIds()).isEmpty();
         assertExtractionBudget(-1);
     }
