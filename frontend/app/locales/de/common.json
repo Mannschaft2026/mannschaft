@@ -987,7 +987,13 @@
       "deleteSuccess": "Tag gelöscht",
       "deleteFailed": "Löschen fehlgeschlagen"
     },
-    "pageTitle": "Blog & Ankündigungen"
+    "pageTitle": "Blog & Ankündigungen",
+    "duplicate": {
+      "button": "Duplizieren",
+      "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
+      "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
+      "failed": "Der Beitrag konnte nicht dupliziert werden"
+    }
   },
   "todo": {
     "backToList": "Zurück zur Aufgabenliste",

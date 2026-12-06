@@ -11,6 +11,8 @@ const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
+// 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 // 楽観ロック（CMP-261202-1739）: PUT・自動保存は version 必須。409 は競合として通知し、自動保存を止める
 const editVersion = useBlogEditVersion({
@@ -387,6 +389,16 @@ onUnmounted(() => {
       </div>
       <div v-if="!loading && !loadError" class="flex items-center gap-2">
         <span class="hidden text-xs text-surface-400 lg:block">Ctrl+S で保存</span>
+        <Button
+          :label="$t('blog.duplicate.button')"
+          icon="pi pi-copy"
+          outlined
+          severity="secondary"
+          size="small"
+          :loading="duplicatingId === postId"
+          data-testid="blog-duplicate-button"
+          @click="duplicate(postId)"
+        />
         <Button
           label="保存"
           icon="pi pi-save"

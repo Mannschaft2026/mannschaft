@@ -987,7 +987,13 @@
       "deleteSuccess": "Etiqueta eliminada",
       "deleteFailed": "No se pudo eliminar"
     },
-    "pageTitle": "Blog y anuncios"
+    "pageTitle": "Blog y anuncios",
+    "duplicate": {
+      "button": "Duplicar",
+      "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
+      "success": "Entrada duplicada. Abriendo el nuevo borrador.",
+      "failed": "No se pudo duplicar la entrada"
+    }
   },
   "todo": {
     "backToList": "Volver a la lista de tareas",
