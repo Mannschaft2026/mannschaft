@@ -52,8 +52,9 @@
     9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
 12. **A2 の裁可（マスター 2026-12-04）**:
     1. 範囲外 `@Scheduled` 100 件のうち、`SKIP_WHEN_DISABLED` の 41 件は gateKeys の末尾に閉鎖キーを足して閉鎖中は止める（AND 評価。手動実行 `POST /system-admin/batch/{name}/trigger` も 409 `FEATURE_DISABLED`）。一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)。
-    2. `ALWAYS` の 59 件は止めない。区分 K1（`FORBIDDEN_TO_STOP` 29 件）と K2（実質理由 5 件）は**閉鎖中も動かし続ける**。区分 F（gate_key が無いだけの 25 件）も A2 では動かし、一覧 [`background-keep-running.txt`](background-keep-running.txt) で管理する。
+    2. `ALWAYS` の 59 件は止めない。区分 K1（`FORBIDDEN_TO_STOP` 29 件）と K2（実質理由 5 件）は**閉鎖中も動かし続ける**。区分 F（gate_key が無いだけの 25 件）も A2 の時点では動かし（A2b で整理済み。下記 3・4）、一覧 [`background-keep-running.txt`](background-keep-running.txt) で管理する。
     3. **A2b**（F 区分 25 件を 1 件ずつ監査し、安全か下限を直したものから SKIP＋閉鎖キーへ切り替える）は**先行リリース前に別 PR で終える**。
+    4. **A2b の結果（マスター裁可 2026-12-05）**: F 25 件のうち 21 件（S 13 ＋ D 8）を `SKIP_WHEN_DISABLED`＋閉鎖キー単独へ切り替えた。D 8 件は A2b-1 で再開時の下限（鮮度下限・1 回限り・枠開始が未来のみ等）を入れてから切り替えている。#6 PointCardRematch の `@ConditionalOnProperty` は残す。消去・保持期限系 4 件（コルクボードの物理削除・KB 孤立画像削除・居住者アクティビティの回転・村のご縁集計）は K2 として動かし続ける。これで区分 F の行は 0 になった（`background-keep-running.txt` は K1 29 件＋K2 9 件の計 38 件）。閉鎖キーは画面導線を持たない背景処理の切替のため、実機 E2E・アリシゼーションの対象外（検証は `ExtendedScopeBackgroundClosureIT` の 21 件全件）。
     4. STOMP は範囲内の `config/websocket/ExtendedScopeStompClosureInterceptor` で閉じる。閉鎖中、範囲外宛先（corkboard・試合ライブ・臨時休業の確認状況・サイネージ・村）の SUBSCRIBE／SEND は ERROR フレーム `x-error-code=FEATURE_DISABLED`、既存購読への配信は破棄。範囲内の宛先では閉鎖キーを評価しない。
     5. 範囲外の EventListener（範囲内→範囲外の消去・匿名化・整合が大半）は A2 では触らない。
 
@@ -63,8 +64,8 @@
 |---|---|---|
 | A0 | 起票と索敵: 台帳起票、範囲の正本化（本 README と `inventory.md`、抽出スクリプト） | 本 PR で完了 |
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
-| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
-| A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
+| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
+| A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
 | A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |

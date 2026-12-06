@@ -11,6 +11,8 @@ import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
 import com.mannschaft.app.recruitment.service.RecruitmentPenaltyLiftBatch;
+import com.mannschaft.app.reservation.entity.ReservationPendingExpireScanStateEntity;
+import com.mannschaft.app.reservation.repository.ReservationPendingExpireScanStateRepository;
 import com.mannschaft.app.skill.service.SkillExpiryReminderBatchService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationContext;
@@ -58,9 +61,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -99,12 +104,36 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     private static final String CLOSURE_KEY = ExtendedScopeClosed.CLOSURE_KEY;
     private static final long SYSTEM_ADMIN_ID = 926_120_701L;
     /**
-     * 範囲外 SKIP は 41 件（試練時点の実測）。うち shiftbudget の 2 件（{@code MonthlyShiftBudgetCloseBatchJob}・
-     * {@code ShiftBudgetRetryBatchJob}）は {@code @ConditionalOnProperty} でテストコンテキストに Bean が無く
-     * {@link BatchEndpointRegistry} に載らないため、ここでは 39 件以上を求める（41 件全件の宣言は番人
+     * 範囲外 SKIP は 62 件（A2 の 41 件＋A2b-2 の 21 件）。うち shiftbudget の 2 件（{@code MonthlyShiftBudgetCloseBatchJob}・
+     * {@code ShiftBudgetRetryBatchJob}）は {@code @ConditionalOnProperty} でテストコンテキストに Bean が無く、
+     * {@code PointCardRematchBatchService#execute} は {@code @BatchEndpoint} が無いため、いずれも
+     * {@link BatchEndpointRegistry} に載らない。ここでは 59 件以上を求める（62 件全件の宣言は番人
      * {@code EarlyReleaseBackgroundClosureGuardTest} (a) がリフレクションで見る）。
      */
-    private static final int MIN_OUT_OF_SCOPE_SKIP = 39;
+    private static final int MIN_OUT_OF_SCOPE_SKIP = 59;
+    /** 陣 A2b-2 で keep-running（F 区分）から SKIP＋閉鎖キーへ切り替えた 21 件（S 13 ＋ D 8）。 */
+    static final List<String> A2B2_SWITCHED = List.of(
+            "com.mannschaft.app.corkboard.service.CorkboardBatchService#autoArchiveCards",
+            "com.mannschaft.app.corkboard.service.CorkboardBatchService#detectDeadReferences",
+            "com.mannschaft.app.pointcard.batch.PointCardRematchBatchService#execute",
+            "com.mannschaft.app.reservation.service.EmergencyClosureReminderBatchService#processUnconfirmedReminders",
+            "com.mannschaft.app.reservation.service.ReservationSlotGenerationBatchService#generateDailyHorizon",
+            "com.mannschaft.app.reservation.service.ReservationWaitlistCleanupBatchService#cleanupExpiredWaiting",
+            "com.mannschaft.app.residencestatus.batch.AnnualReviewDeadlineCloseBatch#autoClose",
+            "com.mannschaft.app.ticket.service.TicketExpiryBatchService#cleanupPendingBooks",
+            "com.mannschaft.app.ticket.service.TicketExpiryBatchService#sendExpiryNotifications",
+            "com.mannschaft.app.village.batch.VillageEventUpcomingNoticeBatchService#runBatch",
+            "com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchService#runBatch",
+            "com.mannschaft.app.village.batch.VillageLobbyDailyThreadBatchService#runBatch",
+            "com.mannschaft.app.village.batch.VillagePilgrimageBatchService#runBatch",
+            "com.mannschaft.app.onboarding.service.OnboardingReminderBatchService#processReminders",
+            "com.mannschaft.app.reflection.service.ReflectionSpacedReminderBatchService#runBatch",
+            "com.mannschaft.app.reservation.service.ReservationPendingExpireBatchService#expirePendingReservations",
+            "com.mannschaft.app.reservation.service.ReservationReminderDispatchBatchService#dispatchDueReminders",
+            "com.mannschaft.app.ticket.service.TicketExpiryBatchService#expireTickets",
+            "com.mannschaft.app.village.batch.VillageFestivalStateTransitionBatchService#runBatch",
+            "com.mannschaft.app.village.batch.VillageNewsletterAggregateBatchService#runDailyAggregate",
+            "com.mannschaft.app.village.batch.VillageNewsletterDispatchBatchService#runDailyDispatch");
     private static final Path SCOPE_IN = Paths.get("docs/features/early_release/scope-in.txt");
 
     @Autowired
@@ -129,6 +158,8 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
     private AccountPurgeCompletionStatusRepository completionStatusRepository;
     @Autowired
     private ApplicationEvents applicationEvents;
+    @Autowired
+    private ReservationPendingExpireScanStateRepository pendingExpireScanStateRepository;
     @PersistenceContext
     private EntityManager em;
 
@@ -274,6 +305,106 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.message").value(org.hamcrest.Matchers.containsString(CLOSURE_KEY)));
 
         assertThat(logsSince(rep.jobName, before)).as("拒否した手動実行は本体も記録も走らない").isEmpty();
+    }
+
+    // =====================================================================
+    // A2b-2: F 区分から切り替えた 21 件（S 13 ＋ D 8）の全件
+    // =====================================================================
+
+    static Stream<String> a2b2Switched() {
+        return A2B2_SWITCHED.stream();
+    }
+
+    @Test
+    @DisplayName("(A2b-2/AC5) 切替対象は 21 件で重複がなく、全件が SKIP_WHEN_DISABLED かつ gateKeys が閉鎖キー単独")
+    void 切替21件は閉鎖キー単独のSKIPである() throws Exception {
+        assertThat(A2B2_SWITCHED).hasSize(21).doesNotHaveDuplicates();
+        List<String> bad = new ArrayList<>();
+        for (String id : A2B2_SWITCHED) {
+            BackgroundFeaturePolicy policy = AnnotationUtils.findAnnotation(resolveMethod(id), BackgroundFeaturePolicy.class);
+            if (policy == null || policy.mode() != BackgroundFeatureMode.SKIP_WHEN_DISABLED
+                    || !Arrays.equals(policy.gateKeys(), new String[] {CLOSURE_KEY})
+                    || policy.reason().isBlank()) {
+                bad.add(id + " → " + (policy == null ? "（宣言なし）" : policy.mode() + " " + Arrays.toString(policy.gateKeys())));
+            }
+        }
+        assertThat(bad).as("SKIP_WHEN_DISABLED・gateKeys={閉鎖キー} でない切替対象").isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("a2b2Switched")
+    @ExtendedScopeClosed
+    @DisplayName("(A2b-2/AC5) 閉鎖OFF: 本体を呼ばず SKIPPED が1行・BatchFailedEvent なし、手動実行は 409、ONに戻すと RESUMED")
+    void 切替21件は閉鎖OFFで止まりONで再開する(String id) throws Exception {
+        Method method = resolveMethod(id);
+        Object bean = beanOrSkip(method);
+        String jobName = jobNameOf(method);
+        com.mannschaft.app.admin.batch.BatchEndpoint endpoint =
+                AnnotationUtils.findAnnotation(method, com.mannschaft.app.admin.batch.BatchEndpoint.class);
+
+        // 閉鎖OFF: 手動実行の拒否判定（評価器）と、@BatchEndpoint があれば管理 API の 409
+        assertThat(evaluator.manualExecutionRejection(method)).as("手動実行の拒否理由").hasValueSatisfying(
+                reason -> assertThat(reason).contains(CLOSURE_KEY));
+        long before = maxLogId();
+        if (endpoint != null) {
+            mockMvc.perform(post("/api/v1/system-admin/batch/" + endpoint.name() + "/trigger")
+                            .param("sync", "true")
+                            .with(systemAdmin()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.data.status").value("FEATURE_DISABLED"))
+                    .andExpect(jsonPath("$.data.message").value(org.hamcrest.Matchers.containsString(CLOSURE_KEY)));
+            assertThat(logsSince(jobName, before)).as("拒否した手動実行は本体も記録も走らない").isEmpty();
+        }
+
+        applicationEvents.clear();
+        assertThatCode(() -> method.invoke(bean)).as("閉鎖OFFのスキップは例外を投げない").doesNotThrowAnyException();
+        List<Map<String, Object>> skipped = logsSince(jobName, before);
+        assertThat(skipped).as("閉鎖OFF: SKIPPED がちょうど1行（本体の SUCCESS/RUNNING/FAILED は書かない）")
+                .extracting(r -> r.get("status")).containsExactly("SKIPPED");
+        assertThat(String.valueOf(skipped.get(0).get("error_message"))).contains(CLOSURE_KEY);
+        assertThat(applicationEvents.stream(BatchFailedEvent.class)).isEmpty();
+
+        // ON に戻す: 次の呼び出しで RESUMED が書かれ、SKIPPED は増えない（本体の結果行は SUCCESS 等が続いてよい）
+        switchClosureViaAdminApi(true);
+        long beforeResume = maxLogId();
+        // 本体は実データに対して動く。Flyway の seed が走らないテスト DB で本体が前提とする単一行だけを補う。
+        boolean seededScanState = id.endsWith("ReservationPendingExpireBatchService#expirePendingReservations")
+                && pendingExpireScanStateRepository.count() == 0;
+        if (seededScanState) {
+            pendingExpireScanStateRepository.saveAndFlush(
+                    ReservationPendingExpireScanStateEntity.initial(java.time.Instant.now()));
+        }
+        try {
+            method.invoke(bean);
+        } finally {
+            if (seededScanState) {
+                pendingExpireScanStateRepository.deleteAll();
+            }
+        }
+        List<Object> statuses = logsSince(jobName, beforeResume).stream().map(r -> r.get("status")).toList();
+        assertThat(statuses).as("ONに戻した次の呼び出し: 先頭が RESUMED、SKIPPED/FAILED なし")
+                .isNotEmpty().first().isEqualTo("RESUMED");
+        assertThat(statuses).doesNotContain("SKIPPED", "FAILED");
+    }
+
+    private static Method resolveMethod(String id) throws ClassNotFoundException, NoSuchMethodException {
+        String[] parts = id.split("#");
+        return Class.forName(parts[0]).getDeclaredMethod(parts[1]);
+    }
+
+    private Object beanOrSkip(Method method) {
+        Class<?> type = method.getDeclaringClass();
+        Object bean = applicationContext.getBeanProvider(type).getIfAvailable();
+        // PointCardRematchBatchService は @ConditionalOnProperty で既定のテストコンテキストに Bean が無い（宣言は上の試験で固める）。
+        assumeTrue(bean != null, type.getSimpleName() + " はこのコンテキストに Bean が無い（条件付き Bean）");
+        return bean;
+    }
+
+    private static String jobNameOf(Method method) {
+        com.mannschaft.app.admin.batch.BatchEndpoint endpoint =
+                AnnotationUtils.findAnnotation(method, com.mannschaft.app.admin.batch.BatchEndpoint.class);
+        return endpoint != null && !endpoint.name().isBlank()
+                ? endpoint.name() : method.getDeclaringClass().getName() + "#" + method.getName();
     }
 
     // =====================================================================

@@ -58,8 +58,9 @@ public class VillageLobbyDailyThreadBatchService {
      * <p>UTC 0 時を採用しているのは「村は組織横断」ゆえ地域タイムゾーンに合わせると
      * 不公平が生じるため。Phase 2 で村ごとのタイムゾーン設定が入れば切替予定。</p>
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村ロビーの日次スレッド生成であり、冪等に生成される。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村ロビーの日次スレッド生成（範囲外の chat_channels への書込み）が止まる。生成は冪等で当日分だけを作るため、再開後は当日のスレッドから作り直され、停止中の日の分を遡って作ることはない")
     @BatchEndpoint(name = "village-lobby-daily-thread", description = "全村のロビー日次スレッドを毎日 UTC 00:00 に冪等生成する")
     @Scheduled(cron = "0 0 0 * * *", zone = "UTC")
     @SchedulerLock(
