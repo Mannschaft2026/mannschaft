@@ -42,6 +42,8 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -225,6 +227,51 @@ class AnnouncementFeedControllerTest {
                     .andExpect(jsonPath("$.data").isArray())
                     .andExpect(jsonPath("$.data.length()").value(0))
                     .andExpect(jsonPath("$.meta.unreadCount").value(0));
+        }
+
+        @Test
+        @DisplayName("cursor・limit は門の後に数値へ解釈して Service へ渡す（空値は cursor=null・limit=既定 10）")
+        void getAnnouncementFeed_cursorとlimitの解釈() throws Exception {
+            given(roleResolver.resolveViewerRoleForPreview(USER_ID, "TEAM", TEAM_ID))
+                    .willReturn(ViewerRole.MEMBER);
+            given(announcementFeedService.getAnnouncementFeed(
+                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID), anyString(), any(), anyInt()))
+                    .willReturn(new AnnouncementFeedResult(List.of(), null, false, 0L));
+
+            mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .param("cursor", "42").param("limit", "5"))
+                    .andExpect(status().isOk());
+            verify(announcementFeedService).getAnnouncementFeed(
+                    AnnouncementScopeType.TEAM, TEAM_ID, USER_ID, "MEMBER", 42L, 5);
+
+            mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .param("cursor", "").param("limit", ""))
+                    .andExpect(status().isOk());
+            verify(announcementFeedService).getAnnouncementFeed(
+                    AnnouncementScopeType.TEAM, TEAM_ID, USER_ID, "MEMBER", null, 10);
+        }
+
+        @Test
+        @DisplayName("門を通ったチームに非数値の cursor／limit は 400 COMMON_001（従来の型変換エラーと同じ）。Service は呼ばない")
+        void getAnnouncementFeed_見えるチームに非数値は400() throws Exception {
+            for (String[] param : List.of(new String[] {"cursor", "abc"}, new String[] {"limit", "abc"})) {
+                mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID).param(param[0], param[1]))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+            }
+            verify(announcementFeedService, never()).getAnnouncementFeed(any(), any(), any(), any(), any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("門で拒否されるチームに非数値の cursor／limit を付けても 404 COMMON_005（不在と同じ。解釈は門の後）")
+        void getAnnouncementFeed_見えないチームに非数値は404() throws Exception {
+            given(contentVisibilityChecker.canView(any(), any(), any())).willReturn(false);
+            for (String[] param : List.of(new String[] {"cursor", "abc"}, new String[] {"limit", "abc"})) {
+                mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID).param(param[0], param[1]))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_005"));
+            }
+            verify(announcementFeedService, never()).getAnnouncementFeed(any(), any(), any(), any(), any(), anyInt());
         }
     }
 

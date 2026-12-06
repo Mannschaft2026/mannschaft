@@ -46,12 +46,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code GET /api/v1/organizations/{orgId}/announcements}）が、スコープ（チーム／組織）の状態・可視性を門で確かめ、
  * 見えないスコープの存在を漏らさないことの受け入れテスト（試練）。
  *
- * <p>金型: {@code ContentGateCheckScopeOracleIT}（PR #5400）。同じ注釈にそろえてコンテキストキーを増やさない
- * （{@code ContentGatePayableContractIT} と同一構成）。実 MySQL + 手動 SecurityContext + {@link MembershipTestHelper}。</p>
+ * <p>金型: PR #5400 の {@code ContentGateCheckScopeOracleIT}（本 IT の作成時点で未マージ。main にはまだ無い）。
+ * 同じ注釈にそろえてコンテキストキーを増やさない（main にある {@code ContentGatePayableContractIT} と同一構成）。実 MySQL + 手動 SecurityContext + {@link MembershipTestHelper}。</p>
  *
  * <p>ロール: U1=非所属（他テナントのチームの MEMBER）、U2s=スコープの SUPPORTER、U2=スコープの MEMBER、
- * U3=スコープの ADMIN、U4=SYSTEM_ADMIN。U0（未ログイン）は 401 COMMON_000。
- * {@code addFilters=false} のため U0 は実在の数値 ID で確かめる（不在・PROVISIONED・論理削除の slug は変換器が先に 404 を返す）。</p>
+ * U3=スコープの ADMIN、U4=SYSTEM_ADMIN。U0（未ログイン）は本 IT では扱わない: {@code addFilters=false} では
+ * Controller の {@code @PreAuthorize("isAuthenticated()")} が認証情報なしの例外を投げ、本番のフィルタの 401 を再現できないため。
+ * U0 はフィルタ有効の {@link AnnouncementFeedUnauthenticatedIT} で 401 を確かめる。</p>
  *
  * <p>すべての判定を<b>数値 ID と slug の両方</b>で行い、同じ結果であることを確かめる。
  * 404 はすべて COMMON_005「リソースが見つかりません」で、不在 slug・不在数値 ID の応答と status・error.code・
@@ -128,43 +129,43 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("[T1] ACTIVE・PUBLIC のチーム: U0 は 401、U1〜U4 は 200（U1=PUBLIC のみ／U2s=+SUPPORTERS／U2 以上=全部／HIDDEN は全員除外）。数値 ID と slug で同じ")
+    @DisplayName("[T1] ACTIVE・PUBLIC のチーム: U1〜U4 は 200（U1=PUBLIC のみ／U2s=+SUPPORTERS／U2 以上=全部／HIDDEN は全員除外）。数値 ID と slug で同じ")
     void t1_公開チーム() throws Exception {
         assertMatrix(scopedTeam("PUBLIC", "ACTIVE", false, false), ALL_200);
     }
 
     @Test
-    @DisplayName("[T2] GUESTS_AND_ABOVE のチーム: U0 は 401、U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T2] GUESTS_AND_ABOVE のチーム: U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
     void t2_ゲスト以上のチーム() throws Exception {
         assertMatrix(scopedTeam("GUESTS_AND_ABOVE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[T3] SUPPORTERS_AND_ABOVE のチーム: U0 は 401、U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T3] SUPPORTERS_AND_ABOVE のチーム: U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
     void t3_サポーター以上のチーム() throws Exception {
         assertMatrix(scopedTeam("SUPPORTERS_AND_ABOVE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[T4] MEMBERS_AND_ABOVE のチーム: U0 は 401、U1・U2s は 404（不在と同一）、U2 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T4] MEMBERS_AND_ABOVE のチーム: U1・U2s は 404（不在と同一）、U2 以上は 200。数値 ID と slug で同じ")
     void t4_メンバー以上のチーム() throws Exception {
         assertMatrix(scopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false), MEMBERS_UP);
     }
 
     @Test
-    @DisplayName("[T5] アーカイブ済み（PUBLIC）のチーム: U0 は 401、U1〜U3 は 404（不在と同一）、U4（SYSTEM_ADMIN）だけ 200。数値 ID と slug で同じ")
+    @DisplayName("[T5] アーカイブ済み（PUBLIC）のチーム: U1〜U3 は 404（不在と同一）、U4（SYSTEM_ADMIN）だけ 200。数値 ID と slug で同じ")
     void t5_アーカイブ済みチーム() throws Exception {
         assertMatrix(scopedTeam("PUBLIC", "ACTIVE", true, false), ONLY_SYSADMIN);
     }
 
     @Test
-    @DisplayName("[T6] PROVISIONED のチーム: U0 は 401、U4 を含む全員 404（不在と同一。SYSTEM_ADMIN の短絡は門より後）。数値 ID と slug で同じ")
+    @DisplayName("[T6] PROVISIONED のチーム: U4 を含む全員 404（不在と同一。SYSTEM_ADMIN の短絡は門より後）。数値 ID と slug で同じ")
     void t6_PROVISIONEDチーム() throws Exception {
         assertMatrix(scopedTeam("PUBLIC", "PROVISIONED", false, false), ALL_404);
     }
 
     @Test
-    @DisplayName("[T7] 論理削除済みのチーム: U0 は 401、全員 404（不在と同一）。数値 ID と slug で同じ")
+    @DisplayName("[T7] 論理削除済みのチーム: 全員 404（不在と同一）。数値 ID と slug で同じ")
     void t7_論理削除チーム() throws Exception {
         assertMatrix(scopedTeam("PUBLIC", "ACTIVE", false, true), ALL_404);
     }
@@ -190,36 +191,49 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
         assertThat(failures).isEmpty();
     }
 
+    @Test
+    @DisplayName("[T10] 見えないチーム（MEMBERS_AND_ABOVE の U1、PROVISIONED の U4）に非数値の cursor／limit を付けても 404（不在と同一。解釈は門の後）。不在 ID・不在 slug に付けても同じ 404。数値 ID と slug で同じ")
+    void t10_見えないチームに非数値のcursorとlimit() throws Exception {
+        assertNonNumericIsNotFound(scopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false),
+                scopedTeam("PUBLIC", "PROVISIONED", false, false));
+    }
+
+    @Test
+    @DisplayName("[T11] 見えるチーム（MEMBERS_AND_ABOVE の U2）に非数値の cursor／limit を付けたときは 400 COMMON_001（門を通った後の検査）。数値 ID と slug で同じ")
+    void t11_見えるチームに非数値は400() throws Exception {
+        assertNonNumericIsBadRequest(scopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false));
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 組織
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("[O1] ACTIVE・PUBLIC の組織: U0 は 401、U1〜U4 は 200。数値 ID と slug で同じ")
+    @DisplayName("[O1] ACTIVE・PUBLIC の組織: U1〜U4 は 200。数値 ID と slug で同じ")
     void o1_公開組織() throws Exception {
         assertMatrix(scopedOrg("PUBLIC", "ACTIVE", false, false), ALL_200);
     }
 
     @Test
-    @DisplayName("[O2] PRIVATE の組織: U0 は 401、U1 は 404（不在と同一）、組織に所属する U2s/U2/U3 と U4 は 200。数値 ID と slug で同じ")
+    @DisplayName("[O2] PRIVATE の組織: U1 は 404（不在と同一）、組織に所属する U2s/U2/U3 と U4 は 200。数値 ID と slug で同じ")
     void o2_非公開組織() throws Exception {
         assertMatrix(scopedOrg("PRIVATE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[O3] アーカイブ済みの組織: U0 は 401、U1〜U3 は 404（不在と同一）、U4 だけ 200。数値 ID と slug で同じ")
+    @DisplayName("[O3] アーカイブ済みの組織: U1〜U3 は 404（不在と同一）、U4 だけ 200。数値 ID と slug で同じ")
     void o3_アーカイブ済み組織() throws Exception {
         assertMatrix(scopedOrg("PUBLIC", "ACTIVE", true, false), ONLY_SYSADMIN);
     }
 
     @Test
-    @DisplayName("[O4] PROVISIONED の組織: U0 は 401、U4 を含む全員 404（不在と同一）。数値 ID と slug で同じ")
+    @DisplayName("[O4] PROVISIONED の組織: U4 を含む全員 404（不在と同一）。数値 ID と slug で同じ")
     void o4_PROVISIONED組織() throws Exception {
         assertMatrix(scopedOrg("PUBLIC", "PROVISIONED", false, false), ALL_404);
     }
 
     @Test
-    @DisplayName("[O5] 論理削除済みの組織: U0 は 401、全員 404（不在と同一）。数値 ID と slug で同じ")
+    @DisplayName("[O5] 論理削除済みの組織: 全員 404（不在と同一）。数値 ID と slug で同じ")
     void o5_論理削除組織() throws Exception {
         assertMatrix(scopedOrg("PUBLIC", "ACTIVE", false, true), ALL_404);
     }
@@ -273,11 +287,75 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("[O10] 見えない組織（PRIVATE の U1、PROVISIONED の U4）に非数値の cursor／limit を付けても 404（不在と同一。解釈は門の後）。不在 ID・不在 slug に付けても同じ 404。数値 ID と slug で同じ")
+    void o10_見えない組織に非数値のcursorとlimit() throws Exception {
+        assertNonNumericIsNotFound(scopedOrg("PRIVATE", "ACTIVE", false, false),
+                scopedOrg("PUBLIC", "PROVISIONED", false, false));
+    }
+
+    @Test
+    @DisplayName("[O11] 見える組織（PRIVATE の U2）に非数値の cursor／limit を付けたときは 400 COMMON_001（門を通った後の検査）。数値 ID と slug で同じ")
+    void o11_見える組織に非数値は400() throws Exception {
+        assertNonNumericIsBadRequest(scopedOrg("PRIVATE", "ACTIVE", false, false));
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 判定ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
-    /** U0（数値 ID）と U1〜U4（数値 ID・slug）を判定し、食い違いをまとめて報告する。 */
+    /** 非数値の cursor／limit の組（cursor だけ・limit だけ・両方）。 */
+    private static final List<Map<String, String>> NON_NUMERIC_PARAMS = List.of(
+            Map.of("cursor", "abc"), Map.of("limit", "abc"), Map.of("cursor", "abc", "limit", "xyz"));
+
+    private static MockHttpServletRequestBuilder withParams(String path, Map<String, String> params) {
+        MockHttpServletRequestBuilder request = get(path);
+        params.forEach(request::param);
+        return request;
+    }
+
+    /**
+     * 見えないスコープ（members は U1 に不可視、provisioned は U4 にも不可視）と不在 ID・不在 slug に非数値の
+     * cursor／limit を付けても、すべて 404 COMMON_005 で不在と完全一致すること（slug 経路の実在オラクルが無い）。
+     */
+    private void assertNonNumericIsNotFound(Scope hiddenFromU1, Scope provisioned) throws Exception {
+        String base = hiddenFromU1.base();
+        List<String> failures = new ArrayList<>();
+        for (Map<String, String> params : NON_NUMERIC_PARAMS) {
+            for (String path : paths(hiddenFromU1)) {
+                collect(failures, "U1 " + path + " " + params,
+                        expectNotFound(withParams(path, params), base, u1));
+            }
+            for (String path : paths(provisioned)) {
+                collect(failures, "U4 " + path + " " + params,
+                        expectNotFound(withParams(path, params), base, u4));
+            }
+            for (String path : List.of(base + ABSENT_ID + "/announcements", base + absentSlug() + "/announcements")) {
+                collect(failures, "U1 " + path + " " + params, expectNotFound(withParams(path, params), base, u1));
+            }
+        }
+        assertThat(failures).isEmpty();
+    }
+
+    /** 見えるスコープ（U2）に非数値の cursor／limit を付けると、数値 ID・slug のどちらでも 400 COMMON_001 になること。 */
+    private void assertNonNumericIsBadRequest(Scope scope) throws Exception {
+        List<String> failures = new ArrayList<>();
+        for (Map<String, String> params : NON_NUMERIC_PARAMS) {
+            for (String path : paths(scope)) {
+                MockHttpServletResponse response = perform(withParams(path, params), u2);
+                JsonNode error = errorOf(response);
+                if (response.getStatus() != 400
+                        || !"COMMON_001".equals(error.at("/code").asText())
+                        || !"入力内容に不備があります".equals(error.at("/message").asText())) {
+                    failures.add("U2 " + path + " " + params + ": 400 COMMON_001 を期待したが "
+                            + response.getStatus() + " " + response.getContentAsString());
+                }
+            }
+        }
+        assertThat(failures).isEmpty();
+    }
+
+    /** U1〜U4（数値 ID・slug）を判定し、食い違いをまとめて報告する（U0 は {@link AnnouncementFeedUnauthenticatedIT}）。 */
     private void assertMatrix(Scope scope, String[] expected) throws Exception {
         Long[] viewers = {u1, u2s, u2, u3, u4};
         List<String> failures = new ArrayList<>();
@@ -308,11 +386,6 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
                     failures.add(label + ": 数値 ID の一覧 " + byId + " と slug の一覧 " + listed + " が異なる");
                 }
             }
-        }
-        // U0（未ログイン）は実在の数値 ID で確かめる（addFilters=false。本番ではフィルタで 401）
-        MockHttpServletResponse anonymous = perform(get(scope.base() + scope.id() + "/announcements"), null);
-        if (anonymous.getStatus() != 401 || !"COMMON_000".equals(errorOf(anonymous).at("/code").asText())) {
-            failures.add("U0: 401 COMMON_000 を期待したが " + anonymous.getStatus() + " " + anonymous.getContentAsString());
         }
         assertThat(failures)
                 .as("scope=%s id=%d slug=%s の期待 %s", scope.team() ? "TEAM" : "ORGANIZATION", scope.id(), scope.slug(),
@@ -410,7 +483,7 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 準備データ（seed は ContentGateCheckScopeOracleIT と同じ書き方）
+    // 準備データ（seed は PR #5400〔未マージ〕の ContentGateCheckScopeOracleIT と同じ書き方）
     // ═════════════════════════════════════════════════════════════════════
 
     /** チームを作り、U2s=SUPPORTER・U2=MEMBER・U3=MEMBER+ADMIN・作者=MEMBER を所属させ、告知 4 件を置く。 */
