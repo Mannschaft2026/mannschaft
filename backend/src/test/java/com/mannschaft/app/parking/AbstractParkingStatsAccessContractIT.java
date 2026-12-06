@@ -2,10 +2,18 @@ package com.mannschaft.app.parking;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.parking.entity.ParkingApplicationEntity;
+import com.mannschaft.app.parking.entity.ParkingSpaceEntity;
+import com.mannschaft.app.parking.entity.RegisteredVehicleEntity;
+import com.mannschaft.app.parking.repository.ParkingApplicationRepository;
+import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
+import com.mannschaft.app.parking.repository.RegisteredVehicleRepository;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -18,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -48,6 +57,18 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     @Autowired
     protected ObjectMapper objectMapper;
 
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected ParkingSpaceRepository parkingSpaceRepository;
+
+    @Autowired
+    protected RegisteredVehicleRepository registeredVehicleRepository;
+
+    @Autowired
+    protected ParkingApplicationRepository parkingApplicationRepository;
+
     @PersistenceContext
     protected EntityManager em;
 
@@ -65,6 +86,8 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     protected Long deputyWithPermId;
     /** スコープ B でだけ MANAGE_PARKING を持つ DEPUTY_ADMIN（A には所属しない）。 */
     protected Long deputyBOnlyId;
+    /** A・B の両方で DEPUTY_ADMIN だが、MANAGE_PARKING は B でだけ持つ（権限の越境検証用）。 */
+    protected Long deputyBothId;
     protected Long outsiderId;
     protected Long systemAdminId;
 
@@ -100,6 +123,7 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         deputyNoPermId = insertUser(emailPrefix() + "-deputy-noperm");
         deputyWithPermId = insertUser(emailPrefix() + "-deputy-perm");
         deputyBOnlyId = insertUser(emailPrefix() + "-deputy-b");
+        deputyBothId = insertUser(emailPrefix() + "-deputy-both");
         outsiderId = insertUser(emailPrefix() + "-outsider");
         systemAdminId = insertUser(emailPrefix() + "-sysadmin");
 
@@ -113,6 +137,9 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         grantManageParkingToDeputy(deputyWithPermId, scopeAId);
         makeDeputy(deputyBOnlyId, scopeBId);
         grantManageParkingToDeputy(deputyBOnlyId, scopeBId);
+        makeDeputy(deputyBothId, scopeAId);
+        makeDeputy(deputyBothId, scopeBId);
+        grantManageParkingToDeputy(deputyBothId, scopeBId);
         MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
 
         spaceA1Id = insertParkingSpace(scopeAId, "SA-01");
@@ -189,6 +216,13 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         assertForbidden(deputyBOnlyId, scopeAId);
     }
 
+    @Test
+    @DisplayName("AC2: A・B 両方の DEPUTY_ADMIN で MANAGE_PARKING が B だけなら、A は 403・B は 200（権限が越境しない）")
+    void AC2_両スコープDEPUTYで権限はBだけならAは403_Bは200() throws Exception {
+        assertForbidden(deputyBothId, scopeAId);
+        assertThat(status(deputyBothId, scopeBId)).isEqualTo(200);
+    }
+
     // ═════════════ AC3: 集計の範囲 ═════════════
 
     @Test
@@ -207,16 +241,22 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     @DisplayName("AC3: 該当なしのスコープは 0")
     void AC3_該当なしは0() throws Exception {
         JsonNode e = getOk(adminEmptyId, scopeEmptyId);
-        assertThat(e.path("totalSpaces").asLong()).isZero();
-        assertThat(e.path("vacantSpaces").asLong()).isZero();
-        assertThat(e.path("occupiedSpaces").asLong()).isZero();
-        assertThat(e.path("maintenanceSpaces").asLong()).isZero();
-        assertThat(e.path("pendingApplications").asLong()).isZero();
-        assertThat(e.path("activeListings").asLong()).isZero();
-        assertThat(e.path("activeSubleases").asLong()).isZero();
+        for (String field : List.of("totalSpaces", "vacantSpaces", "occupiedSpaces", "maintenanceSpaces",
+                "pendingApplications", "activeListings", "activeSubleases")) {
+            assertCount(e, field, 0L);
+        }
     }
 
     // ═════════════ ヘルパー ═════════════
+
+    /** 項目が JSON の整数として存在し、値が期待どおりであること（欠落・null を 0 と見なさない）。 */
+    private static void assertCount(JsonNode data, String field, long expected) {
+        assertThat(data.isObject()).as("data がオブジェクトで返ること").isTrue();
+        JsonNode v = data.get(field);
+        assertThat(v).as("統計項目 %s が存在すること", field).isNotNull();
+        assertThat(v.isIntegralNumber()).as("統計項目 %s が整数であること: %s", field, v).isTrue();
+        assertThat(v.asLong()).as(field).isEqualTo(expected);
+    }
 
     private MvcResult call(Long userId, Long scopeId) throws Exception {
         return mockMvc.perform(get(statsUrl(scopeId)).with(authentication(
@@ -295,6 +335,11 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     /** 権限グループ（target_role=DEPUTY_ADMIN）経由で MANAGE_PARKING を個別付与する（F03.11 §13「手動付与」）。 */
     private void grantManageParkingToDeputy(Long userId, Long scopeId) {
         boolean team = "TEAM".equals(scopeType());
+        if (team) {
+            MembershipTestHelper.grantTeamDeputyPermission(em, userId, scopeId, MANAGE_PARKING);
+            return;
+        }
+        // 組織スコープ用の共通ヘルパーは無いため、権限グループを直接作る。
         String groupName = "駐車場管理-" + shortUuid();
         em.createNativeQuery(
                         "INSERT INTO permission_groups (team_id, organization_id, target_role, name, created_by, "
@@ -321,74 +366,35 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     }
 
     protected Long insertUser(String localPart) {
-        String email = localPart + "-" + shortUuid() + "@example.com";
-        em.createNativeQuery(
-                        "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
-                                + "is_searchable, handle_searchable, contact_approval_required, "
-                                + "online_visibility, dm_receive_from, encryption_key_version, "
-                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                                + "care_notification_enabled, offline_only, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:email, 'PKStat', 'テスト', 'PK統計テスト', 'ACTIVE', "
-                                + "1, 1, 1, "
-                                + "'NOBODY', 'ANYONE', 1, "
-                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                                + "1, 0, "
-                                + "NOW(), NOW())")
-                .setParameter("email", email)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return userRepository.saveAndFlush(UserEntity.builder()
+                .email(localPart + "-" + shortUuid() + "@example.com")
+                .lastName("PKStat").firstName("テスト").displayName("PK統計テスト")
+                .isSearchable(false).status(UserEntity.UserStatus.ACTIVE)
+                .locale("ja").timezone("Asia/Tokyo").build()).getId();
     }
 
     protected Long insertParkingSpace(Long scopeId, String spaceNumber) {
-        em.createNativeQuery(
-                        "INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, "
-                                + "status, application_status, created_by, created_at, updated_at) "
-                                + "VALUES (:st, :sid, :num, 'INDOOR', 'VACANT', 'ACCEPTING', :createdBy, NOW(), NOW())")
-                .setParameter("createdBy", adminAId != null ? adminAId : adminBId)
-                .setParameter("st", scopeType())
-                .setParameter("sid", scopeId)
-                .setParameter("num", spaceNumber)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                        "SELECT id FROM parking_spaces WHERE scope_type = :st AND scope_id = :sid AND space_number = :num")
-                .setParameter("st", scopeType())
-                .setParameter("sid", scopeId)
-                .setParameter("num", spaceNumber)
-                .getSingleResult()).longValue();
+        return parkingSpaceRepository.saveAndFlush(ParkingSpaceEntity.builder()
+                .scopeType(scopeType()).scopeId(scopeId).spaceNumber(spaceNumber)
+                .spaceType(SpaceType.INDOOR).status(SpaceStatus.VACANT)
+                .applicationStatus(ApplicationStatus.ACCEPTING)
+                .createdBy(adminAId != null ? adminAId : adminBId).build()).getId();
     }
 
     protected Long insertVehicle(Long ownerUserId) {
-        em.createNativeQuery(
-                        "INSERT INTO registered_vehicles (user_id, vehicle_type, plate_number, plate_number_hash, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:uid, 'CAR', :plate, SHA2(UUID(), 256), NOW(), NOW())")
-                .setParameter("uid", ownerUserId)
-                .setParameter("plate", ("ENC-PLATE-" + shortUuid()).getBytes(java.nio.charset.StandardCharsets.UTF_8))
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT MAX(id) FROM registered_vehicles WHERE user_id = :uid")
-                .setParameter("uid", ownerUserId).getSingleResult()).longValue();
+        return registeredVehicleRepository.saveAndFlush(RegisteredVehicleEntity.builder()
+                .userId(ownerUserId).vehicleType(VehicleType.CAR)
+                .plateNumber(("ENC-PLATE-" + shortUuid()).getBytes(StandardCharsets.UTF_8))
+                .plateNumberHash(UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""))
+                .build()).getId();
     }
 
-    /**
-     * 申請行を native INSERT する。vehicle_id は申請者本人の実車両を作って紐づける
-     * （source_type / priority は @Builder.Default のみで DB デフォルトを持たないため明示）。
-     */
+    /** 申請を保存する。vehicle_id は申請者本人の実車両を作って紐づける。 */
     protected Long insertApplication(Long spaceId, Long userId, String status) {
         Long vehicleId = insertVehicle(userId);
-        em.createNativeQuery(
-                        "INSERT INTO parking_applications (space_id, user_id, vehicle_id, source_type, priority, "
-                                + "status, created_at) "
-                                + "VALUES (:spaceId, :userId, :vehicleId, 'VACANCY', 0, :status, NOW())")
-                .setParameter("spaceId", spaceId)
-                .setParameter("userId", userId)
-                .setParameter("vehicleId", vehicleId)
-                .setParameter("status", status)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT MAX(id) FROM parking_applications").getSingleResult()).longValue();
+        return parkingApplicationRepository.saveAndFlush(ParkingApplicationEntity.builder()
+                .spaceId(spaceId).userId(userId).vehicleId(vehicleId)
+                .status(ParkingApplicationStatus.valueOf(status)).build()).getId();
     }
 
 }

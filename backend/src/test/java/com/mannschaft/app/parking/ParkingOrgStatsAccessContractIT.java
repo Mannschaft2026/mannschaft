@@ -1,6 +1,9 @@
 package com.mannschaft.app.parking;
 
+import com.mannschaft.app.organization.entity.OrganizationEntity;
+import com.mannschaft.app.organization.repository.OrganizationRepository;
 import org.junit.jupiter.api.DisplayName;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,17 +28,15 @@ class ParkingOrgStatsAccessContractIT extends AbstractParkingStatsAccessContract
         return "pkstat-org";
     }
 
+    @Autowired
+    private OrganizationRepository organizationRepository;
+
     @Override
     protected Long insertScope(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return organizationRepository.saveAndFlush(OrganizationEntity.builder()
+                .slug("s-" + shortUuid()).name(name).orgType(OrganizationEntity.OrgType.OTHER)
+                .visibility(OrganizationEntity.Visibility.PUBLIC)
+                .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE)
+                .supporterEnabled(true).build()).getId();
     }
 }

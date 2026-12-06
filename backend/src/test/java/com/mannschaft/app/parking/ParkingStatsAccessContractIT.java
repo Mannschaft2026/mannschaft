@@ -1,6 +1,9 @@
 package com.mannschaft.app.parking;
 
+import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.repository.TeamRepository;
 import org.junit.jupiter.api.DisplayName;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,17 +28,13 @@ class ParkingStatsAccessContractIT extends AbstractParkingStatsAccessContractIT 
         return "pkstat-team";
     }
 
+    @Autowired
+    private TeamRepository teamRepository;
+
     @Override
     protected Long insertScope(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return teamRepository.saveAndFlush(TeamEntity.builder()
+                .slug("s-" + shortUuid()).name(name)
+                .visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(true).build()).getId();
     }
 }
