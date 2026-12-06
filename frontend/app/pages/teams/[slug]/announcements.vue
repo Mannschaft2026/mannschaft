@@ -7,19 +7,29 @@
  *
  * F08.9 P4b: アイテムクリック時にペイウォール判定を行い、
  * ロックされている場合は PaywallLock UI を表示する（モーダル）。
+ * CMP-261205-0005: 振り分けは ①本文プレビュー対象ならプレビュー（LOCKED はプレビューのモーダルにロック表示）
+ * → ②LOCKED なら gate-check してロックのモーダル → ③sourceUrl が無ければ何もしない → ④既読にしてから遷移。
+ * gate-check の失敗は遷移させない（fail-closed）。
  *
  * 権限: チームメンバー以上（middleware: auth で保護）
  */
-import type { GateCheckResponse } from '~/types/payment'
 import { canRemoveAnnouncement } from '~/utils/announcementPermissions'
 import { runKeepingPinFocus } from '~/utils/announcementFocus'
 import type { SpotlightItem } from '~/composables/useSpotlightApi'
+import {
+  NO_PAYWALL_SCOPE_LINK,
+  paywallScopeLinkFor,
+  useAnnouncementPaywallGate,
+  type AnnouncementGateTarget,
+  type PaywallScopeLink,
+} from '~/composables/useAnnouncementPaywallGate'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { handleApiError } = useErrorHandler()
 
 const { isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -47,8 +57,6 @@ const preview = useAnnouncementPreview({
   onRead: item => setReadLocally(item.id),
   onUnavailable: item => removeFromFeedLocally(item.id),
 })
-
-const { checkAccess } = useContentGateApi()
 
 const confirmDialog = useConfirm()
 
@@ -121,10 +129,45 @@ const spotlightInfeedStyle = computed(() => {
 })
 
 // ── ペイウォールモーダル状態 ──────────────────────────────────
-const paywallModalVisible = ref(false)
-const paywallGateLoading = ref(false)
-const paywallGateResult = ref<GateCheckResponse | null>(null)
-const paywallPendingUrl = ref<string | null>(null)
+/**
+ * CMP-261203-1523: 購入できない閲覧者への案内に添えるリンク。ロック対象が当該チームのスコープのお知らせ
+ * （scopeType=TEAM かつ scopeId がこのチームの数値 ID）なら このチームのページ、それ以外は null（案内文のみ）。
+ */
+const teamApi = useTeamApi()
+/** このチームの数値 ID（ロック表示時に初めて解決し、以後は使い回す）。 */
+let currentTeamNumericId: number | null = null
+
+async function resolvePaywallScopeLink(item: Pick<AnnouncementGateTarget, 'scopeType' | 'scopeId'>): Promise<PaywallScopeLink> {
+  if (item.scopeType !== 'TEAM') return NO_PAYWALL_SCOPE_LINK
+  if (currentTeamNumericId == null) {
+    currentTeamNumericId = (await teamApi.getTeam(teamSlug)).data.numericId ?? null
+  }
+  return paywallScopeLinkFor(item, { scopeType: 'TEAM', numericId: currentTeamNumericId, slug: teamSlug })
+}
+
+/** 一覧の LOCKED 項目（本文プレビュー対象外）のロック表示。gate-check の失敗は遷移させない（fail-closed）。 */
+const paywallGate = useAnnouncementPaywallGate({
+  resolveScopeLink: resolvePaywallScopeLink,
+  onUnavailable: item => removeFromFeedLocally(item.id),
+})
+const paywallModalVisible = computed({
+  get: () => paywallGate.visible.value,
+  set: (value: boolean) => { if (!value) paywallGate.close() },
+})
+
+/** 本文プレビューの LOCKED に添える案内リンク（解決の失敗はロック表示を保ったまま通知する）。 */
+const previewScopeLink = ref<PaywallScopeLink>(NO_PAYWALL_SCOPE_LINK)
+watch(() => [preview.state.value, preview.item.value] as const, async ([state, target]) => {
+  previewScopeLink.value = NO_PAYWALL_SCOPE_LINK
+  if (state !== 'LOCKED' || !target || !preview.paywall.value) return
+  try {
+    const resolved = await resolvePaywallScopeLink(target)
+    if (preview.state.value === 'LOCKED' && preview.item.value === target) previewScopeLink.value = resolved
+  }
+  catch (reason) {
+    handleApiError(reason)
+  }
+})
 
 async function loadPage(): Promise<void> {
   loading.value = true
@@ -142,7 +185,7 @@ async function loadPage(): Promise<void> {
     loading.value = false
   }
 }
-onMounted(loadPage)
+onGateOk(loadPage)
 
 /** 次のページを読み込む */
 async function loadMore() {
@@ -153,32 +196,24 @@ async function loadMore() {
   })
 }
 
-/** 対象2種は本文プレビュー、その他種別は既存の元ページ導線。 */
+/**
+ * 項目のクリック（CMP-261205-0005 で順序を固定）:
+ * ① 本文プレビュー対象（ブログ型・掲示板型）ならプレビューを開く（LOCKED もプレビューのモーダルでロック表示）
+ * ② LOCKED なら gate-check してロックのモーダルを出す（タイムライン型など sourceUrl の無い項目もここで止まる）
+ * ③ sourceUrl が無ければ何もしない
+ * ④ それ以外は既読にしてから元ページへ遷移する
+ */
 async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLElement) {
   if (item.contentPreviewAvailable) {
     await preview.open(item, trigger)
     return
   }
+  if (item.accessState === 'LOCKED') {
+    // F08.9 P4b: お知らせコンテンツ（ANNOUNCEMENT）のペイウォール判定。失敗は遷移させない（fail-closed）。
+    const outcome = await paywallGate.check(item)
+    if (outcome !== 'ACCESSIBLE') return
+  }
   if (!item.sourceUrl) return
-  // F08.9 P4b: お知らせコンテンツ（ANNOUNCEMENT）のペイウォール判定
-  paywallGateLoading.value = true
-  paywallGateResult.value = null
-  paywallPendingUrl.value = item.sourceUrl
-  try {
-    const res = await checkAccess('ANNOUNCEMENT', item.id)
-    paywallGateResult.value = res.data
-  } catch {
-    // ゲートチェック失敗時は fail-safe: accessible=true として遷移を許可する
-    paywallGateResult.value = { accessible: true, titleHidden: false, requiredItems: [] }
-  } finally {
-    paywallGateLoading.value = false
-  }
-
-  if (paywallGateResult.value && !paywallGateResult.value.accessible) {
-    // ロックされている場合: モーダルでペイウォールUIを表示
-    paywallModalVisible.value = true
-    return
-  }
 
   // アクセス可能: 既読マーク → 遷移
   // #2495: 一覧を開いたまま放置した間に元コンテンツが期限切れ・削除になっていると
@@ -214,115 +249,132 @@ function onDeleteConfirm(id: number) {
 </script>
 
 <template>
-  <div data-announcement-list class="mx-auto max-w-3xl p-4">
-    <span tabindex="-1" data-announcement-heading class="sr-only">{{ t('announcement.widget_title') }}</span>
-    <!-- ヘッダー -->
-    <div class="mb-4 flex items-center gap-3">
-      <PageHeader :title="t('announcement.widget_title')">
-        <template #subtitle>
-          <span class="text-sm text-surface-400">{{ t('announcement.all_announcements') }}</span>
-        </template>
-      </PageHeader>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
-
-    <!-- アクションバー -->
-    <div class="mb-4 flex items-center justify-between">
-      <span v-if="meta" class="text-sm text-surface-500">
-        {{ t('announcement.unread_count', { count: meta.unreadCount }) }}
-      </span>
-      <Button
-        v-if="meta && meta.unreadCount > 0"
-        :label="t('announcement.mark_all_read')"
-        icon="pi pi-check-circle"
-        size="small"
-        outlined
-        @click="onMarkAllRead"
-      />
-    </div>
-
-    <!-- ローディング -->
-    <PageLoading v-if="loading && feed.length === 0" />
-
-    <!-- エラー -->
-    <DashboardErrorState v-else-if="error" :message="error" @retry="loadPage" />
-
-    <!-- 空状態 -->
-    <DashboardEmptyState
-      v-else-if="feed.length === 0"
-      icon="pi pi-bell"
-      :message="t('announcement.empty')"
-    />
-
-    <!-- 一覧 -->
-    <div v-else>
-      <SectionCard>
-        <div role="list" class="divide-y divide-surface-100 dark:divide-surface-700">
-          <template v-for="(item, idx) in feed" :key="item.id">
-            <AnnouncementItem
-              :item="item"
-              :show-pin-control="isAdmin"
-              :can-remove="canRemove(item)"
-              @click="onItemClick"
-              @pin="onTogglePin"
-              @delete="onDeleteConfirm"
-            />
-            <!-- IN_FEED 掲載面（非 pinned 3 件目直後・1 ページ 1 枠） -->
-            <!-- CLS 防止: 取得中は 96px 固定スケルトンで枠を確保し、解決後に slot へ差し替える。 -->
-            <!-- 取得完了かつ候補なし（item 無し）のときのみ枠を畳む。 -->
-            <div
-              v-if="idx === spotlightInsertIndex - 1 && (spotlightLoading || spotlightInfeedItem)"
-              class="spotlight-infeed py-2"
-              data-testid="spotlight-infeed"
-              :style="spotlightInfeedStyle"
-            >
-              <div
-                v-if="spotlightLoading"
-                class="spotlight-infeed-skeleton w-full animate-pulse rounded-xl bg-surface-100 dark:bg-surface-700"
-                style="min-height: 96px"
-                data-testid="spotlight-infeed-skeleton"
-              />
-              <SpotlightSlot
-                v-else-if="spotlightInfeedItem"
-                :item="spotlightInfeedItem"
-                placement="IN_FEED"
-              />
-            </div>
-          </template>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div data-announcement-list class="mx-auto max-w-3xl p-4">
+        <span tabindex="-1" data-announcement-heading class="sr-only">{{ t('announcement.widget_title') }}</span>
+        <!-- ヘッダー -->
+        <div class="mb-4 flex items-center gap-3">
+          <PageHeader :title="t('announcement.widget_title')">
+            <template #subtitle>
+              <span class="text-sm text-surface-400">{{ t('announcement.all_announcements') }}</span>
+            </template>
+          </PageHeader>
         </div>
-      </SectionCard>
 
-      <!-- もっと見るボタン -->
-      <div v-if="meta?.hasNext" class="mt-4 flex justify-center">
-        <Button
-          :label="t('button.next')"
-          icon="pi pi-chevron-down"
-          outlined
-          :loading="loading"
-          @click="loadMore"
+        <!-- アクションバー -->
+        <div class="mb-4 flex items-center justify-between">
+          <span v-if="meta" class="text-sm text-surface-500">
+            {{ t('announcement.unread_count', { count: meta.unreadCount }) }}
+          </span>
+          <Button
+            v-if="meta && meta.unreadCount > 0"
+            :label="t('announcement.mark_all_read')"
+            icon="pi pi-check-circle"
+            size="small"
+            outlined
+            @click="onMarkAllRead"
+          />
+        </div>
+
+        <!-- ローディング -->
+        <PageLoading v-if="loading && feed.length === 0" />
+
+        <!-- エラー -->
+        <DashboardErrorState v-else-if="error" :message="error" @retry="loadPage" />
+
+        <!-- 空状態 -->
+        <DashboardEmptyState
+          v-else-if="feed.length === 0"
+          icon="pi pi-bell"
+          :message="t('announcement.empty')"
+        />
+
+        <!-- 一覧 -->
+        <div v-else>
+          <SectionCard>
+            <div role="list" class="divide-y divide-surface-100 dark:divide-surface-700">
+              <template v-for="(item, idx) in feed" :key="item.id">
+                <AnnouncementItem
+                  :item="item"
+                  :show-pin-control="isAdmin"
+                  :can-remove="canRemove(item)"
+                  @click="onItemClick"
+                  @pin="onTogglePin"
+                  @delete="onDeleteConfirm"
+                />
+                <!-- IN_FEED 掲載面（非 pinned 3 件目直後・1 ページ 1 枠） -->
+                <!-- CLS 防止: 取得中は 96px 固定スケルトンで枠を確保し、解決後に slot へ差し替える。 -->
+                <!-- 取得完了かつ候補なし（item 無し）のときのみ枠を畳む。 -->
+                <div
+                  v-if="idx === spotlightInsertIndex - 1 && (spotlightLoading || spotlightInfeedItem)"
+                  class="spotlight-infeed py-2"
+                  data-testid="spotlight-infeed"
+                  :style="spotlightInfeedStyle"
+                >
+                  <div
+                    v-if="spotlightLoading"
+                    class="spotlight-infeed-skeleton w-full animate-pulse rounded-xl bg-surface-100 dark:bg-surface-700"
+                    style="min-height: 96px"
+                    data-testid="spotlight-infeed-skeleton"
+                  />
+                  <SpotlightSlot
+                    v-else-if="spotlightInfeedItem"
+                    :item="spotlightInfeedItem"
+                    placement="IN_FEED"
+                  />
+                </div>
+              </template>
+            </div>
+          </SectionCard>
+
+          <!-- もっと見るボタン -->
+          <div v-if="meta?.hasNext" class="mt-4 flex justify-center">
+            <Button
+              :label="t('button.next')"
+              icon="pi pi-chevron-down"
+              outlined
+              :loading="loading"
+              @click="loadMore"
+            />
+          </div>
+        </div>
+
+        <!-- F08.9 P4b: ペイウォールモーダル -->
+        <Dialog
+          v-model:visible="paywallModalVisible"
+          :header="$t('payment.paywall.locked')"
+          :modal="true"
+          :closable="true"
+          :draggable="false"
+          class="w-full max-w-md"
+        >
+          <PaywallLock
+            :loading="paywallGate.loading.value"
+            :gate-result="paywallGate.result.value"
+            :scope-link="paywallGate.scopeLink.value.link"
+            :scope-kind="paywallGate.scopeLink.value.kind"
+          />
+        </Dialog>
+        <AnnouncementDetailModal
+          :state="preview.state.value"
+          :preview="preview.preview.value"
+          :paywall="preview.paywall.value"
+          :scope-link="previewScopeLink.link"
+          :scope-kind="previewScopeLink.kind"
+          :item-title="preview.item.value?.title ?? ''"
+          :error="preview.error.value"
+          :trigger="preview.trigger.value"
+          @close="preview.close"
+          @retry="preview.retry"
+          @displayed="preview.markDisplayed"
         />
       </div>
-    </div>
-
-    <!-- F08.9 P4b: ペイウォールモーダル -->
-    <Dialog
-      v-model:visible="paywallModalVisible"
-      :header="$t('payment.paywall.locked')"
-      :modal="true"
-      :closable="true"
-      :draggable="false"
-      class="w-full max-w-md"
-    >
-      <PaywallLock :loading="paywallGateLoading" :gate-result="paywallGateResult" />
-    </Dialog>
-    <AnnouncementDetailModal
-      :state="preview.state.value"
-      :preview="preview.preview.value"
-      :item-title="preview.item.value?.title ?? ''"
-      :error="preview.error.value"
-      :trigger="preview.trigger.value"
-      @close="preview.close"
-      @retry="preview.retry"
-      @displayed="preview.markDisplayed"
-    />
+    </template>
   </div>
 </template>

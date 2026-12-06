@@ -42,6 +42,15 @@
         "placeholder": "Escribe un comentario",
         "submit": "Publicar comentario",
         "failed": "No se pudo publicar el comentario"
+      },
+      "skip": {
+        "button": "Omitir",
+        "confirm_self": "¿Omitir tu circulación?",
+        "confirm_admin": "¿Omitir la circulación de {name}?",
+        "reason": "Motivo (1–255 caracteres)",
+        "confirm": "Confirmar omisión",
+        "success": "Se ha omitido",
+        "failed": "No se pudo omitir"
       }
     },
     "create": {

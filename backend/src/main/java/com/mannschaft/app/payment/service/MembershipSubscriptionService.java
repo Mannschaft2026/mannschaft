@@ -468,9 +468,9 @@ public class MembershipSubscriptionService {
      * Entity の {@link MembershipSubscriptionEntity#scheduleCancelAtPeriodEnd}（ACTIVE/PAST_DUE のみ可）を反映する。
      * 応答に期末日（{@code current_period_end}）を含め「○月○日まで利用可」を明示する（04 §2）。</p>
      *
-     * <p>認可: 払い手本人 or 後見保護者（{@code payer_user_id}・03 §1）。IDOR は 404 でなく
-     * 所有者一致＋後見判定で 403（SUBSCRIPTION_NOT_AUTHORIZED）。存在しないサブスクは 404
-     * （SUBSCRIPTION_NOT_FOUND）。</p>
+     * <p>認可: 払い手本人 or 受益者の後見保護者（{@code payer_user_id}・03 §1）。払い手でない受益者本人は不可
+     * （CMP-261203-2305）。無権原と不在はどちらも 404 {@code SUBSCRIPTION_NOT_FOUND} で、status・code・message が
+     * 完全一致する（存在オラクルを作らない・{@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
      *
      * @param subscriptionId 継続課金 ID
      * @param actorUserId    操作者（呼出側で SecurityUtils 解決・払い手本人 or 後見保護者）
@@ -482,11 +482,11 @@ public class MembershipSubscriptionService {
                 .findByIdAndDeletedAtIsNull(subscriptionId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
-        // 認可: 払い手本人 or 受益者の後見保護者（サブスク所有権・03 §1）。無権原は 403。
+        // 認可: 払い手本人 or 受益者の後見保護者（サブスク所有権・03 §1）。無権原は不在と同一の 404。
         if (!isOwnerOrGuardian(subscription, actorUserId)) {
             log.info("継続課金 解約 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
                     subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
         }
 
         // Entity の不変条件（ACTIVE/PAST_DUE のみ予約可）。それ以外は 409（SUBSCRIPTION_NOT_ACTIVE）。
@@ -848,7 +848,8 @@ public class MembershipSubscriptionService {
      * <p>フロー:</p>
      * <ol>
      *   <li>404 確認: 見つからなければ {@code SUBSCRIPTION_NOT_FOUND}（404）。</li>
-     *   <li>認可: 払い手本人 or 後見保護者（{@link #isOwnerOrGuardian}）。無権原は 403。</li>
+     *   <li>認可: 払い手本人 or 受益者の後見保護者（{@link #isOwnerOrGuardian}）。無権原は不在と同一の 404
+     *       {@code SUBSCRIPTION_NOT_FOUND}。</li>
      *   <li>状態検証: ACTIVE のみ（他→{@code SUBSCRIPTION_NOT_ACTIVE} 409）。</li>
      *   <li>期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END} 409（MEMBERSHIP_BILLING_026）。</li>
      *   <li>二重スキップ防止: skip_until 設定済→{@code SUBSCRIPTION_ALREADY_SKIPPED} 409。</li>
@@ -874,7 +875,7 @@ public class MembershipSubscriptionService {
         if (!isOwnerOrGuardian(subscription, actorUserId)) {
             log.info("継続課金 スキップ 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
                     subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
         }
 
         // 状態検証: ACTIVE のみスキップ可（02_api §4.3）。
@@ -929,7 +930,7 @@ public class MembershipSubscriptionService {
      *
      * <p>フロー:</p>
      * <ol>
-     *   <li>404 確認・認可（{@link #isOwnerOrGuardian}）。</li>
+     *   <li>404 確認・認可（{@link #isOwnerOrGuardian}。無権原も不在と同一の 404 {@code SUBSCRIPTION_NOT_FOUND}）。</li>
      *   <li>スキップ未適用の場合→{@code SUBSCRIPTION_NOT_SKIPPED}（409・MEMBERSHIP_BILLING_022）。</li>
      *   <li>Stripe 先（pause_collection 解除）・DB 後（{@link MembershipSubscriptionEntity#clearSkip}）。</li>
      * </ol>
@@ -948,7 +949,7 @@ public class MembershipSubscriptionService {
         if (!isOwnerOrGuardian(subscription, actorUserId)) {
             log.info("継続課金 再開 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
                     subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
         }
 
         // 二重の防御（CMP-261203-1520）: 入口（PaymentItemAccessFacade.resume）が受益者適格と合わせて検査済みだが、
@@ -1017,8 +1018,9 @@ public class MembershipSubscriptionService {
     /**
      * 操作者が所有する継続課金を引く（再開ゲート {@link PaymentItemAccessFacade#resume} の 1・2 段目）。
      *
-     * <p>存在しない／論理削除済みは 404 {@code SUBSCRIPTION_NOT_FOUND}、払い手本人でも後見保護者でもなければ
-     * 403 {@code SUBSCRIPTION_NOT_AUTHORIZED}。この順序は {@link #resume} の認可と同一で、呼び出し側（Facade）が
+     * <p>存在しない／論理削除済み、および払い手本人でも受益者の後見保護者でもない場合（払い手でない受益者本人を含む）は
+     * どちらも 404 {@code SUBSCRIPTION_NOT_FOUND}（status・code・message が完全一致・CMP-261203-2305）。
+     * この判定は {@link #resume} の認可と同一で、呼び出し側（Facade）が
      * 受益者適格・状態の検証を挟むために切り出している。</p>
      *
      * <p>トランザクションは張らない（読み取りのみ。後見判定が他ドメインの Repository へ届くため、
@@ -1035,7 +1037,7 @@ public class MembershipSubscriptionService {
         if (!isOwnerOrGuardian(subscription, actorUserId)) {
             log.info("継続課金 操作 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
                     subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED);
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
         }
         return new OwnedSubscriptionView(subscription.getId(), subscription.getPaymentItemId(),
                 subscription.getBeneficiaryUserId(), subscription.getStatus(),
@@ -1139,6 +1141,14 @@ public class MembershipSubscriptionService {
 
     /**
      * 操作者がサブスクの払い手本人、または受益者の後見保護者かを判定する（03 §1）。
+     *
+     * <p><b>払い手でない受益者本人は不可</b>（CMP-261203-2305・マスター裁定 案A）。保護者が払う契約を、受益者の子が
+     * 解約・スキップ・再開できてはならない。旧実装は払い手でなければ
+     * {@link PaymentAuthorizationService#authorizePayment} を流用しており、同メソッドが
+     * {@code payer == beneficiary} を SELF として常に許可するため、受益者本人が素通りしていた。
+     * ここでは保護者リンクだけを評価する {@link PaymentAuthorizationService#isGuardian} を使う。</p>
+     *
+     * <p>退会・適格喪失による自動解約（リスナー・バッチ・{@code cancelAllForPayerOnWithdrawal} 等）は本判定を通らない。</p>
      */
     private boolean isOwnerOrGuardian(MembershipSubscriptionEntity subscription, Long actorUserId) {
         if (actorUserId == null) {
@@ -1147,14 +1157,10 @@ public class MembershipSubscriptionService {
         if (actorUserId.equals(subscription.getPayerUserId())) {
             return true;
         }
-        // 後見保護者は受益者に対する権原評価（PaymentAuthorizationService 経由・無権原は例外→false）。
-        try {
-            paymentAuthorizationService.authorizePayment(
-                    actorUserId, subscription.getBeneficiaryUserId(), subscription.getPaymentItemId(), false);
-            return true;
-        } catch (BusinessException e) {
-            return false;
+        if (actorUserId.equals(subscription.getBeneficiaryUserId())) {
+            return false; // 払い手でない受益者本人は不可
         }
+        return paymentAuthorizationService.isGuardian(actorUserId, subscription.getBeneficiaryUserId());
     }
 
     /**

@@ -173,7 +173,7 @@ class BlogPostServiceAdditionalTest {
                     Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 su.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                result = service.listByOrganization(ORG_ID_STR, pageable);
+                result = service.listByOrganization(ORG_ID_STR, pageable, false);
             }
 
             assertThat(result).hasSize(1);
@@ -437,7 +437,7 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("正常系: タグ指定の更新でタグが再紐付けされる")
         void 更新_タグ指定_タグ再紐付け() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             com.mannschaft.app.cms.dto.UpdateBlogPostRequest request =
                     new com.mannschaft.app.cms.dto.UpdateBlogPostRequest(
                             "更新タイトル", null, "更新本文", null, null, null, null,

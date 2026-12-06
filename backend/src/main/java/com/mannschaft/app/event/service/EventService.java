@@ -70,7 +70,8 @@ public class EventService {
     public Page<EventResponse> listEvents(EventScopeType scopeType, Long scopeId, String status, Pageable pageable) {
         Page<EventEntity> page;
         if (status != null) {
-            EventStatus eventStatus = EventStatus.valueOf(status);
+            // HTTP 由来の値。未定義値は 400 COMMON_001（認可は controller の @PreAuthorize で済んでいる）
+            EventStatus eventStatus = EnumInputParser.parse(EventStatus.class, status, "status");
             page = eventRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
                     scopeType, scopeId, eventStatus, pageable);
         } else {

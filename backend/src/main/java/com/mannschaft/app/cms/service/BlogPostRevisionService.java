@@ -1,6 +1,7 @@
 package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.cms.CmsErrorCode;
+import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.CmsMapper;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.RevisionResponse;
@@ -33,6 +34,9 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class BlogPostRevisionService {
+
+    /** 記事ごとに保持するリビジョンの上限。 */
+    static final int MAX_REVISIONS = 10;
 
     private final BlogPostRepository postRepository;
     private final BlogPostRevisionRepository revisionRepository;
@@ -71,10 +75,15 @@ public class BlogPostRevisionService {
      * ②BOLA是正: {@code revisionId} が {@code postId} 配下のリビジョンでない場合
      * （＝他記事のリビジョンIDを流用した越境アクセス）は、存在秘匿のため
      * 単純な不在と同一の {@link CmsErrorCode#REVISION_NOT_FOUND}（404）を返す。</p>
+     *
+     * <p>復元後の状態: 非公開（UNPUBLISHED）の記事は非公開のまま、それ以外は下書き（DRAFT）へ戻す
+     * （CMP-261202-1047）。</p>
      */
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
-        BlogPostEntity entity = findPostOrThrow(postId);
+        // 記事行を FOR UPDATE で読み、並行 PUT・復元と直列化する（リビジョン採番の衝突防止。CMP-261205-0530）。
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(postId)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         BlogPostRevisionEntity revision = revisionRepository.findById(revisionId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.REVISION_NOT_FOUND));
@@ -96,7 +105,11 @@ public class BlogPostRevisionService {
         // 基準時刻はエンティティではなく Service が取る。published_at は JVM 既定ゾーン基準の
         // 壁時計で書かれるため、UTC 固定の既定 Clock ではなく wallClock を使う
         // （取り違えると JST 環境で 9 時間ずれ、到来済みの published_at を破棄し損ねる）。
-        entity.unpublish(LocalDateTime.now(wallClock));
+        // CMP-261202-1047: 非公開（UNPUBLISHED）の記事は復元しても非公開のまま（公開日時も保つ）。公開面に出ないうえ
+        // 予約公開バッチの対象でもないため、下書きへ戻す必要がない。下書きへ戻すと管理者の一覧からも消える。
+        if (entity.getStatus() != PostStatus.UNPUBLISHED) {
+            entity.unpublish(LocalDateTime.now(wallClock));
+        }
 
         BlogPostEntity saved = postRepository.save(entity);
         log.info("リビジョン復元: postId={}, revisionId={}", postId, revisionId);
@@ -106,7 +119,12 @@ public class BlogPostRevisionService {
     /**
      * リビジョンを保存する。
      *
-     * <p>10 版を超える場合は最古のリビジョンを物理削除する。
+     * <p>採番は記事内の最大番号+1（削除と独立）。10 版を超える分は古い順に物理削除する。
+     *
+     * <p><b>前提</b>: 呼び出し元が、同じトランザクションで記事行を {@code findForPublicationUpdate}（FOR UPDATE）で
+     * 読んでいること（{@link BlogPostService#updatePost}・{@link #restoreRevision}）。これにより同一記事の保存が
+     * 直列化され、最大番号の読み取りが先行コミットの版を見る。ロック無しで呼ぶと、並行保存が同じ番号を採って
+     * 一意制約 {@code uq_bpr_post_revision} 違反になりうる。
      * {@link BlogPostService#updatePost} からも呼び出されるため public で公開する
      * （他ドメインからの直接呼び出しは想定しない、ファサード越しに利用すること）。
      *
@@ -116,22 +134,22 @@ public class BlogPostRevisionService {
      */
     @Transactional
     public void saveRevision(BlogPostEntity entity, Long editorId) {
-        long count = revisionRepository.countByBlogPostId(entity.getId());
-
-        // 10版を超える場合は最古のリビジョンを削除
-        if (count >= 10) {
-            revisionRepository.findFirstByBlogPostIdOrderByRevisionNumberAsc(entity.getId())
-                    .ifPresent(revisionRepository::delete);
-        }
-
-        BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
-                .blogPostId(entity.getId())
-                .revisionNumber((int) count + 1)
+        Long postId = entity.getId();
+        // 番号は「件数+1」ではなく「最大番号+1」。古い版を削除して件数が上限で止まっても、番号は単調増加で衝突しない。
+        int nextNumber = revisionRepository.findMaxRevisionNumberByBlogPostId(postId).orElse(0) + 1;
+        revisionRepository.saveAndFlush(BlogPostRevisionEntity.builder()
+                .blogPostId(postId)
+                .revisionNumber(nextNumber)
                 .title(entity.getTitle())
                 .body(entity.getBody())
                 .editorId(editorId)
-                .build();
-        revisionRepository.save(revision);
+                .build());
+
+        // 上限を超えた古い版を削除（既に上限超過・番号欠番のデータがあっても新しい順に MAX_REVISIONS 件だけ残す）
+        List<BlogPostRevisionEntity> newestFirst = revisionRepository.findByBlogPostIdOrderByRevisionNumberDesc(postId);
+        if (newestFirst.size() > MAX_REVISIONS) {
+            revisionRepository.deleteAll(newestFirst.subList(MAX_REVISIONS, newestFirst.size()));
+        }
     }
 
     /**

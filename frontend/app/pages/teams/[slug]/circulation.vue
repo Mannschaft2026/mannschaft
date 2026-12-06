@@ -146,8 +146,10 @@ onBeforeUnmount(clearWatchdog)
     <CirculationDetailModal
       v-model:visible="detailVisible"
       :document-id="selectedDocumentId"
-      :team-id="selectedTeamId"
-      :team-slug="teamSlug"
+      scope-type="team"
+      :scope-id="selectedTeamId"
+      :scope-slug="teamSlug"
+      :can-manage="isAdminOrDeputy"
       @stamped="onStamped"
     />
     <CirculationCreateModal

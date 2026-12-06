@@ -14,7 +14,7 @@ const Dialog = defineComponent({ props: ['header'], template: '<section><h2>{{ h
 const full: AnnouncementPreviewResponse = {
   feedId: 1, scopeType: 'TEAM', scopeId: 2, accessState: 'FULL', sourceType: 'BLOG_POST', sourceId: 3,
   sourceUrl: '/blog/posts/latest?teamId=2', blogPost: { id: 3, content: { title: '最新タイトル', body: '' } },
-  bulletinThread: null, attachments: [],
+  bulletinThread: null, attachments: [], paywall: null,
 }
 function render(state: AnnouncementPreviewState, preview: AnnouncementPreviewResponse | null) {
   wrapper = mount(DetailModal, { props: { state, preview, itemTitle: '古いfeedタイトル' }, global: { stubs: {

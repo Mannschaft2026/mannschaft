@@ -122,13 +122,13 @@ public class AdCampaignDeliveryWorker {
      * @Scheduled で 1 分間隔起動。{@code @SchedulerLock} で多重実行防止。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_PROMOTION_ENABLED",
+            gateKeys = {"FEATURE_PROMOTION_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは広告配信そのものであり、広告機能を閉じる目的と一致する。配信カーソルはメモリ上の再開位置に過ぎず既存行の整合性は壊れない")
     @Scheduled(cron = "${mannschaft.ad.delivery.cron:0 * * * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(name = "adCampaignDelivery", lockAtMostFor = "5m", lockAtLeastFor = "30s")
     @BatchEndpoint(name = "ad-campaign-delivery",
-            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する")
-    public void runDelivery() {
+            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する（処理件数=少なくとも1チャネルが正常完了したキャンペーン×受信者の組数。1組は1件で、BANNERは予約確定を正常完了とみなす）")
+    public Integer runDelivery() {
         long startMs = System.currentTimeMillis();
         log.info("AdCampaignDeliveryWorker 開始");
 
@@ -151,6 +151,7 @@ public class AdCampaignDeliveryWorker {
 
         log.info("AdCampaignDeliveryWorker 完了 所要={}ms 対象={} ユーザー数合計={} 配信成功={}",
                 System.currentTimeMillis() - startMs, targets.size(), totalUsers, totalDelivered);
+        return totalDelivered;
     }
 
     /**

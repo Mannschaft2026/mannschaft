@@ -21,7 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
-HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|3
+HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchLogController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBetaRestrictionController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminDashboardController|6|7
@@ -615,6 +615,7 @@ HTTP|com.mannschaft.app.service.controller.ServiceRecordTemplateController|0|9
 HTTP|com.mannschaft.app.shift.controller.MemberWorkConstraintController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftAutoAssignController|0|6
 HTTP|com.mannschaft.app.shift.controller.ShiftAvailabilityController|0|6
+HTTP|com.mannschaft.app.shift.controller.ShiftBreakWarningController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
 HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
@@ -625,7 +626,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.MonthlyShiftBudgetCloseController|0|1
-HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|6
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|8
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetCalcController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetFailedEventController|0|3
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController|0|1
@@ -652,7 +653,7 @@ HTTP|com.mannschaft.app.social.controller.FriendRequestSourceTeamController|0|1
 HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
-HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|4
+HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
 HTTP|com.mannschaft.app.social.controller.UserFollowController|5|5
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
@@ -767,7 +768,7 @@ HTTP|com.mannschaft.app.village.controller.VillageFestivalController|0|10
 HTTP|com.mannschaft.app.village.controller.VillageInvitationController|0|4
 HTTP|com.mannschaft.app.village.controller.VillageJoinRequestController|0|7
 HTTP|com.mannschaft.app.village.controller.VillageLobbyController|0|3
-HTTP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|1|1
+HTTP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|0|1
 HTTP|com.mannschaft.app.village.controller.VillageMatchRecruitController|0|11
 HTTP|com.mannschaft.app.village.controller.VillageMeetupController|0|20
 HTTP|com.mannschaft.app.village.controller.VillageMembershipController|0|5
@@ -797,4 +798,4 @@ HTTP|com.mannschaft.app.workflow.controller.WorkflowTemplateController|0|5
 HTTP|com.mannschaft.app.workflow.controller.WorkflowTemplateStatusController|0|2
 STOMP|com.mannschaft.app.chat.controller.ChatTypingController|1|1
 STOMP|com.mannschaft.app.chat.controller.ChatWebSocketController|1|1
-STOMP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|3|3
+STOMP|com.mannschaft.app.village.controller.VillageLobbyPresenceController|0|3

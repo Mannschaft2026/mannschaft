@@ -147,6 +147,7 @@ Service メソッド内でビジネスルールを検証し、違反時は `Busi
 - **カスタムバリデーションアノテーション（`@UniqueEmail` 等）は作成しない**。DB アクセスを伴うチェックは Service の責務であり、アノテーション化すると追跡が困難になるため。
 - **グループバリデーション（`groups`）は使わない**。Create / Update で DTO を分離するため不要（`.claudecode.md` §19 参照）。
 - **`GlobalExceptionHandler` は `@RequestBody` の `MethodArgumentNotValidException` に加え、`@RequestParam` / `@PathVariable` の `@Min` / `@Max` 等（Spring 6.1 以降の `HandlerMethodValidationException`）でも 400 `COMMON_001` + `fieldErrors` を返す**。パラメータ検証の違反を 500 や `fieldErrors` 空にしないこと（CMP-261001-0630 で追加。F03.13 の `periodNumber` 1〜15 等）。
+- **ページング引数（`page` / `size` / `limit` / `cursor`）は `common.paging.PageRequests` で検証・組み立てる**（CMP-261204-1815。契約の正本は `.claudecode.md` §12）。生の `PageRequest.of` / `Pageable.ofSize` / `page * size` の手計算は 500（`IllegalArgumentException`・OFFSET 桁あふれ）の元なので新規に書かない（番人 `PageRequestConstructionGuardTest`）。所属・権限の確認を先に済ませ、その後で呼ぶ。HTTP 由来の enum クエリは `EnumInputParser` で変換し、`Enum.valueOf` を直接使わない。`IllegalArgumentException` を一律 400 にする対処はしない。
 - 本人の出生情報・診断・恐竜への命名など、私的入力の非露出契約を持つ経路では、入力由来の違反メッセージや `fieldErrors` を返さず、既存の `privateInputRejected` による固定400と `Cache-Control: no-store` を返す。一般の入力検証では上記のフィールド別応答を維持する。
 
 ### Request DTO にコンストラクタを 2 本目以降足すときは `@JsonCreator` 必須（番人 D-7）
@@ -251,6 +252,10 @@ main の実在例は `recruitment/dto/RecruitmentListingSearchRequest`）にす�
 - 機械的な番人: `EntityDigitBoundaryColumnNameGuardTest`（全 `@Entity` を反射走査）と `EntityDigitBoundaryColumnFlywaySchemaIT`（実 Flyway スキーマ）。
 - `@SpringBootTest(properties=...)` でプロパティを上書きすると別の ApplicationContext が生成される（OOM 回避のため、このパターンのクラスを不必要に増やさない）。参照実装は `ProxyInputConsentS3KeyFlywaySchemaTest`。
 
+**Entity の一意制約は Flyway と同じものを宣言する**
+- Flyway の DDL にある `UNIQUE` 制約は、Entity の `@Table(uniqueConstraints = @UniqueConstraint(name = "...", columnNames = {...}))` にも**同じ名前・同じ列で**宣言する。test プロファイルは Flyway 無効・schema は Entity 由来（ddl-auto）なので、宣言が無いと本番では入り得ない重複行がテストに入り、`INSERT ... ON DUPLICATE KEY UPDATE` も重複を作るだけになる。
+- 実例: `RolePermissionEntity` に `uq_role_permissions` が無かったため、先行クラスが commit した MEMBER 天井行と後続クラスの upsert が重複し、`MemberDefaultPermissionService` の `Collectors.toMap` が `Duplicate key` を投げて `GET /api/v1/admin/member-permissions` が 500 になった（実行順依存。番人 `RolePermissionUniqueConstraintIT`）。
+
 **コネクションプール (HikariCP)**
 - Spring Boot 標準の **HikariCP** をそのまま使い、別のプールライブラリへの変更は禁止。
 - `maximum-pool-size` は既定 `10`（本番は DB 接続数上限とインスタンス数を考慮して調整）、`minimum-idle` は `maximum-pool-size` と同値、`connection-timeout` は `30000`ms、`leak-detection-threshold` は開発 `2000`ms・本番 `0`（無効）でよい。
@@ -339,7 +344,7 @@ CI/CD パイプラインの詳細設定（ワークフロー YAML、JaCoCo 集�
 
 **WebSocket (STOMP) 認証**
 - 利用者の JWT と掲示端末 capability を区別し、WebSocket URL の query を資格情報として受け付けない。
-- JWT は STOMP `CONNECT` の `Authorization`、掲示端末 token は専用 native header `X-Signage-Token` で渡す。Bearer/Cookie/匿名の優先順位は `docs/security/01_authorization_baseline.md` §5 に従う。
+- JWT は STOMP `CONNECT` の `Authorization`、掲示端末 token は STOMP 標準の `passcode` header（Spring がフレームのデコード時点で平文を資格情報へ退避し、ログ表現を `PROTECTED` に伏字化する。独自 header だと `StompDecoder` の TRACE ログに平文が出るため使わない）で渡す。Bearer/Cookie/匿名の優先順位は `docs/security/01_authorization_baseline.md` §5 に従う。
 - 明示した無効資格は拒否し、資格なし CONNECT は匿名として各 topic の購読・配送境界で認可する。掲示端末は購読時と recipient ごとの配送時に token・画面の現在状態を検証する。
 - 詳細なヘッダー処理・保持情報・HTTP upgrade の契約は [§8 詳細](../docs/conventions/backend/08-security.md#websocket-stomp-認証規約) を正本とする。
 
