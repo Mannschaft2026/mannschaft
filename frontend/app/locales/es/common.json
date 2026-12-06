@@ -2976,7 +2976,8 @@
       "loadMore": "Cargar más",
       "loadMoreError": "No se pudieron cargar más",
       "approveSuccess": "Se aprobó la solicitud de ingreso",
-      "rejectSuccess": "Se rechazó la solicitud de ingreso"
+      "rejectSuccess": "Se rechazó la solicitud de ingreso",
+      "staleConflict": "Esta solicitud ya fue retirada o procesada. La lista se ha actualizado."
     }
   },
   "myPage": {
