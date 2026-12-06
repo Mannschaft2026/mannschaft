@@ -165,6 +165,7 @@
       "override": "Valor a compartir",
       "selectTeamFirst": "Elige primero un equipo",
       "loadError": "No se pudo preparar lo compartido. Inténtalo de nuevo más tarde.",
+      "templatesLoadError": "No se pudieron cargar las plantillas",
       "needFields": "Selecciona al menos un campo para compartir",
       "done": "Se aceptó la solicitud de compartir",
       "revoked": "Se retiró lo compartido",

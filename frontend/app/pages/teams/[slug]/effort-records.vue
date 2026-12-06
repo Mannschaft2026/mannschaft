@@ -6,6 +6,7 @@
 import type { EffortSharedRecordResponse, EffortTeamDefinitionCandidate } from '~/composables/useEffortShareApi'
 import { toYmd } from '~/utils/activityFields'
 import { classifyLoadError } from '~/utils/loadError'
+import { createLatestGuard } from '~/utils/latestRequest'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -18,7 +19,8 @@ const resolveTeamId = (slug: string) => resolveScopeId('TEAM', slug)
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
 const confirm = useConfirm()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+// 管理者非表示の出し分けは対象チームの ADMIN/DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 兼任の一般メンバーには出さない。BE の scopeAdminOrDeputy と同じ）。
+const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 
 const teamId = ref<number | null>(null)
 const resolving = ref(true)
@@ -84,15 +86,21 @@ async function loadDefinitions() {
   }
 }
 
+/** 絞り込み条件の変更・追加読み込みのたびに世代を進め、最新の要求の応答だけを一覧・カーソル・エラーへ反映する。 */
+const recordsGuard = createLatestGuard()
+
 async function loadRecords(reset: boolean) {
   if (teamId.value === null) return
+  const isLatest = recordsGuard.next()
   rangeError.value = ''
   if ((from.value === null) !== (to.value === null)) {
     rangeError.value = t('effort.period.invalidMissing')
+    loading.value = false
     return
   }
   if (from.value && to.value && to.value < from.value) {
     rangeError.value = t('effort.period.invalidOrder')
+    loading.value = false
     return
   }
   loading.value = true
@@ -107,6 +115,7 @@ async function loadRecords(reset: boolean) {
       cursor: reset ? undefined : (nextCursor.value ?? undefined),
       limit: 20,
     })
+    if (!isLatest()) return
     const incoming = page.data ?? []
     const merged = reset ? [] : [...records.value]
     for (const r of incoming) {
@@ -120,10 +129,11 @@ async function loadRecords(reset: boolean) {
     records.value = merged
     nextCursor.value = page.meta?.hasNext ? (page.meta.nextCursor ?? null) : null
   } catch (e) {
+    if (!isLatest()) return
     if (classifyLoadError(e) === 'forbidden') forbidden.value = true
     else loadError.value = e
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
@@ -167,10 +177,23 @@ function askModerate(r: EffortSharedRecordResponse) {
   })
 }
 
+/**
+ * 非表示の Idempotency-Key（チーム・共有ID・バージョン単位）。応答が失われた再送で同じキーを使い、
+ * 保存済みの成功結果を受け取る（API 契約 §4.1）。成功を確認したら破棄する。
+ */
+const moderateKeys = new Map<string, string>()
+
 async function moderate(r: EffortSharedRecordResponse) {
   if (teamId.value === null || !r.id) return
+  const target = `${teamId.value}:${r.id}:${r.version ?? 0}`
+  let key = moderateKeys.get(target)
+  if (!key) {
+    key = crypto.randomUUID()
+    moderateKeys.set(target, key)
+  }
   try {
-    await shareApi.moderate(teamId.value, r.id, r.version ?? 0, crypto.randomUUID())
+    await shareApi.moderate(teamId.value, r.id, r.version ?? 0, key)
+    moderateKeys.delete(target)
     records.value = records.value.filter((x) => x.id !== r.id)
     if (detail.value?.id === r.id) detailOpen.value = false
     success(t('effort.moderate.done'))
@@ -235,7 +258,7 @@ onMounted(async () => {
             <!-- 反応・コメント・返信・引用・再投稿の操作列は置かない（努力由来は interactions がすべて false） -->
             <div class="mt-2 flex flex-wrap gap-2">
               <Button :label="t('effort.teamHistory.detail')" size="small" severity="secondary" outlined class="min-h-11" :data-testid="`effort-team-detail-${r.id}`" @click="openDetail(r)" />
-              <Button v-if="isAdminOrDeputy" :label="t('effort.moderate.action')" size="small" severity="danger" outlined class="min-h-11" :data-testid="`effort-team-moderate-${r.id}`" @click="askModerate(r)" />
+              <Button v-if="canManageScope" :label="t('effort.moderate.action')" size="small" severity="danger" outlined class="min-h-11" :data-testid="`effort-team-moderate-${r.id}`" @click="askModerate(r)" />
             </div>
           </li>
         </ul>

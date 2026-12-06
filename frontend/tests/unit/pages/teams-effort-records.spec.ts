@@ -21,6 +21,7 @@ const m = await vi.hoisted(async () => {
   showError: vi.fn(),
   confirmRequire: vi.fn(),
   isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
   }
 })
 mockNuxtImport('useActivityScopeId', () => () => ({ resolveScopeId: (type: string, slug: string) => m.resolveTeamId(slug, type) }))
@@ -33,7 +34,7 @@ mockNuxtImport('useEffortShareApi', () => () => ({
 mockNuxtImport('showError', () => m.showError)
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'tigers' }, path: '/teams/tigers/effort-records', query: {} }))
 mockNuxtImport('useConfirm', () => () => ({ require: m.confirmRequire }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: m.isAdminOrDeputy, loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: m.isAdminOrDeputy, canManageScope: m.canManageScope, loadPermissions: vi.fn() }))
 
 const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status, data: { error: {} } })
 const share = (id: string) => ({
@@ -54,6 +55,7 @@ describe('/teams/{slug}/effort-records', () => {
   beforeEach(() => {
     Object.values(m).forEach((fn) => { if (typeof fn === 'function' && 'mockReset' in fn) fn.mockReset() })
     m.isAdminOrDeputy.value = false
+    m.canManageScope.value = false
     m.resolveTeamId.mockResolvedValue(7)
     m.listTeamDefinitions.mockResolvedValue({ data: [{ definitionUuid: 'd1', templateName: '週次報告', isRetired: false }] })
     m.listTeamRecords.mockResolvedValue(page([share('s1')]))
@@ -142,6 +144,7 @@ describe('/teams/{slug}/effort-records', () => {
     expect(member.find('[data-testid="effort-team-moderate-s1"]').exists()).toBe(false)
 
     m.isAdminOrDeputy.value = true
+    m.canManageScope.value = true
     m.confirmRequire.mockImplementation((o: { accept?: () => void }) => o.accept?.())
     m.moderate.mockResolvedValue({ data: { id: 's1', state: 'MODERATED', version: 3 } })
     const admin = await mountPage()
@@ -149,5 +152,50 @@ describe('/teams/{slug}/effort-records', () => {
     await flushPromises()
     expect(m.moderate).toHaveBeenCalledWith(7, 's1', 2, expect.stringMatching(/^[0-9a-f-]{36}$/))
     expect(admin.find('[data-testid="effort-team-card-s1"]').exists()).toBe(false)
+  })
+
+  it('対象チームでは一般メンバーの SYSTEM_ADMIN（isAdminOrDeputy=true・canManageScope=false）には非表示ボタンを出さない', async () => {
+    m.isAdminOrDeputy.value = true
+    m.canManageScope.value = false
+    const w = await mountPage()
+    expect(w.find('[data-testid="effort-team-moderate-s1"]').exists()).toBe(false)
+  })
+
+  it('非表示の再送（応答消失後の再試行）では同じ冪等キーを使い、成功後の別操作では新しいキーにする', async () => {
+    m.canManageScope.value = true
+    m.confirmRequire.mockImplementation((o: { accept?: () => void }) => o.accept?.())
+    m.moderate.mockRejectedValueOnce(Object.assign(new Error('network'), { name: 'FetchError' }))
+      .mockResolvedValueOnce({ data: { id: 's1', state: 'MODERATED', version: 3 } })
+    m.listTeamRecords.mockResolvedValue(page([share('s1'), share('s2')]))
+    const w = await mountPage()
+    await w.find('[data-testid="effort-team-moderate-s1"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-testid="effort-team-moderate-s1"]').trigger('click')
+    await flushPromises()
+    expect(m.moderate).toHaveBeenCalledTimes(2)
+    const k1 = m.moderate.mock.calls[0]![3]
+    expect(m.moderate.mock.calls[1]![3]).toBe(k1)
+    expect(w.find('[data-testid="effort-team-card-s1"]').exists()).toBe(false)
+
+    m.moderate.mockResolvedValueOnce({ data: { id: 's2', state: 'MODERATED', version: 3 } })
+    await w.find('[data-testid="effort-team-moderate-s2"]').trigger('click')
+    await flushPromises()
+    expect(m.moderate.mock.calls[2]![3]).not.toBe(k1)
+  })
+
+  it('絞り込みを続けて変えたとき、古い条件の遅れた応答で一覧・カーソルを上書きしない', async () => {
+    const w = await mountPage()
+    let resolveA: (v: unknown) => void = () => {}
+    m.listTeamRecords.mockImplementationOnce(() => new Promise((r) => { resolveA = r }))
+      .mockResolvedValueOnce(page([share('sB')]))
+    const person = w.findComponent('[data-testid="effort-filter-person"]') as unknown as VueWrapper
+    await person.vm.$emit('update:modelValue', 3)
+    await person.vm.$emit('update:modelValue', 4)
+    await flushPromises()
+    resolveA(page([share('sA')], true))
+    await flushPromises()
+    expect(w.find('[data-testid="effort-team-card-sB"]').exists()).toBe(true)
+    expect(w.find('[data-testid="effort-team-card-sA"]').exists()).toBe(false)
+    expect(w.find('[data-testid="effort-team-more"]').exists()).toBe(false)
   })
 })

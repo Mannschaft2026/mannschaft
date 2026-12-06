@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "노력 기록",
         "todayCount": "오늘의 기록: {count}건",
+        "todayCountAtLeast": "오늘의 기록: {count}건 이상",
         "recent": "최근 기록",
         "empty": "아직 기록이 없습니다",
         "error": "노력 기록을 불러오지 못했습니다",

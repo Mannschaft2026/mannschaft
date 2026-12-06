@@ -165,6 +165,7 @@
       "override": "Value to share",
       "selectTeamFirst": "Choose a team first",
       "loadError": "Could not prepare sharing. Please try again later.",
+      "templatesLoadError": "Could not load the templates",
       "needFields": "Select at least one field to share",
       "done": "Sharing request accepted",
       "revoked": "Sharing withdrawn",

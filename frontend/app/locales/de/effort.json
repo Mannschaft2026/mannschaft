@@ -165,6 +165,7 @@
       "override": "Wert zum Teilen",
       "selectTeamFirst": "Wählen Sie zuerst ein Team",
       "loadError": "Das Teilen konnte nicht vorbereitet werden. Bitte später erneut versuchen.",
+      "templatesLoadError": "Die Vorlagen konnten nicht geladen werden",
       "needFields": "Wählen Sie mindestens ein Feld zum Teilen aus",
       "done": "Die Anfrage zum Teilen wurde angenommen",
       "revoked": "Das Teilen wurde zurückgezogen",

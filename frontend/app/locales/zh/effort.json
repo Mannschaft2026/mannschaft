@@ -165,6 +165,7 @@
       "override": "分享用的值",
       "selectTeamFirst": "请先选择团队",
       "loadError": "分享准备失败，请稍后再试。",
+      "templatesLoadError": "无法加载模板",
       "needFields": "请至少选择一个要分享的项目",
       "done": "已受理分享",
       "revoked": "已撤销分享",

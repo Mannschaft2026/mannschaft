@@ -17,6 +17,8 @@ const RECENT_LIMIT = 5
 const TODAY_LIMIT = 50
 
 const todayCount = ref(0)
+/** 今日の記録が取得上限を超えて残っている（hasNext）。件数は「50件以上」と表示する。 */
+const todayHasMore = ref(false)
 const recent = ref<EffortRecordResponse[]>([])
 const loading = ref(true)
 const failed = ref(false)
@@ -31,10 +33,12 @@ async function load() {
       api.list({ limit: RECENT_LIMIT }),
     ])
     todayCount.value = todayRes.data?.length ?? 0
+    todayHasMore.value = todayRes.meta?.hasNext === true
     recent.value = recentRes.data ?? []
   } catch (error) {
     captureQuiet(error, { context: 'WidgetPersonalEffort: 頑張り記録取得' })
     todayCount.value = 0
+    todayHasMore.value = false
     recent.value = []
     failed.value = true
   } finally {
@@ -59,7 +63,9 @@ onMounted(load)
     </div>
     <template v-else>
       <p class="mb-2 text-sm text-surface-600 dark:text-surface-300" data-testid="effort-widget-today">
-        {{ t('dashboard.widgets.personalEffort.todayCount', { count: todayCount }) }}
+        {{ todayHasMore
+          ? t('dashboard.widgets.personalEffort.todayCountAtLeast', { count: TODAY_LIMIT })
+          : t('dashboard.widgets.personalEffort.todayCount', { count: todayCount }) }}
       </p>
       <div v-if="recent.length > 0" data-testid="effort-widget-recent">
         <p class="mb-1 text-xs font-semibold text-surface-500">{{ t('dashboard.widgets.personalEffort.recent') }}</p>

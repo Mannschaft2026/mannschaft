@@ -59,4 +59,15 @@ describe('WidgetPersonalEffort', () => {
     expect(w.find('[data-testid="effort-widget-review"]').attributes('href')).toBe('/my/effort-records')
     expect(w.find('[data-to]').attributes('data-to')).toBe('/my/effort-records')
   })
+
+  it('今日の記録が取得上限（50件）を超えて続くとき（hasNext）は「50件以上」と表示する', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => rec(String(i), '勉強', '2026-11-25'))
+    const w = await mountWith(q => (q.date_from ? { data: many, meta: { hasNext: true, nextCursor: 'c1' } } : { data: [] }))
+    expect(w.find('[data-testid="effort-widget-today"]').text()).toBe('50+ records today')
+  })
+
+  it('hasNext が無ければ配列長をそのまま件数として表示する', async () => {
+    const w = await mountWith(q => (q.date_from ? { data: [rec('1', '勉強', '2026-11-25')], meta: { hasNext: false } } : { data: [] }))
+    expect(w.find('[data-testid="effort-widget-today"]').text()).toBe('Today: 1 record(s)')
+  })
 })

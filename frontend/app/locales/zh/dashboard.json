@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "努力记录",
         "todayCount": "今天的记录：{count} 条",
+        "todayCountAtLeast": "今天的记录：{count} 条以上",
         "recent": "最近的记录",
         "empty": "还没有记录",
         "error": "无法加载努力记录",

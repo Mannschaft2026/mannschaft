@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "頑張り記録",
         "todayCount": "今日の記録: {count}件",
+        "todayCountAtLeast": "今日の記録: {count}件以上",
         "recent": "最近の記録",
         "empty": "まだ記録がありません",
         "error": "頑張り記録を読み込めませんでした",

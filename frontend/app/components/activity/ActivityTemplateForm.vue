@@ -170,11 +170,15 @@ function confirmReload() {
   })
 }
 
+const effortSection = ref<{ confirmDiscard: () => Promise<boolean> } | null>(null)
+
 async function handleSave() {
   if (!name.value.trim()) {
     showError(t('activity.template.name_required'))
     return
   }
+  // 本体の保存は指標設定を保存せずにダイアログを閉じる。未保存の指標設定があれば、保存前に破棄してよいか確認する（E20）。
+  if (effortSection.value && !(await effortSection.value.confirmDiscard())) return
   saving.value = true
   try {
     const rows = fields.value.map((f) => ({
@@ -217,8 +221,6 @@ async function handleSave() {
     saving.value = false
   }
 }
-
-const effortSection = ref<{ confirmDiscard: () => Promise<boolean> } | null>(null)
 
 /** 閉じる操作。指標設定に未保存の変更があれば、破棄してよいか確認してから閉じる（E20）。 */
 async function requestClose() {

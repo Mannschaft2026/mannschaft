@@ -18,6 +18,7 @@ import {
 } from '~/utils/effortShare'
 import { extractApiFieldErrors } from '~/utils/apiFieldErrors'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { createLatestGuard } from '~/utils/latestRequest'
 
 /**
  * F06.4.1 チーム共有ステップ（親設計 §2.1）。共有先チーム → テンプレート → 共有項目 → プレビュー → 明示共有を
@@ -33,6 +34,11 @@ const props = defineProps<{
   /** プレビュー前に原本を保存する。成功したら最新の原本、失敗したら null（失敗の表示は呼び出し側）。 */
   saveBeforePreview: () => Promise<EffortOwnerRecord | null>
   dirty?: boolean
+  /**
+   * フォームで選択している定義の項目。保存前（record が null）でも引き継ぎ候補に使う（親設計 §2.1。暗黙保存はしない）。
+   * 保存済みの原本があれば、原本の定義を優先する。
+   */
+  formFields?: EffortSnapshotField[] | null
 }>()
 
 const emit = defineEmits<{ updated: [record: EffortOwnerRecord] }>()
@@ -53,12 +59,29 @@ const teamsLoading = ref(true)
 const teamsError = ref(false)
 const templates = ref<ActivityTemplate[]>([])
 const templatesLoading = ref(false)
+/** テンプレート取得の失敗（空状態と区別して再試行を出す）。 */
+const templatesError = ref<unknown>(null)
 const teamId = ref<number | null>(null)
 const templateId = ref<number | null>(null)
 const snapshot = ref<EffortDefinitionToken | null>(null)
 const rows = ref<EffortMappingRow[]>([])
 const selected = ref<string[]>([])
 const preview = ref<EffortSharePreview | null>(null)
+/**
+ * 受理したプレビューの要求条件。確定 API はこの共有先・mappings・allowlist に固定し、現在の画面の選択からは組み立てない。
+ * 見出しのチーム名もここから出す（遅延応答で表示と共有先が食い違わないように）。
+ */
+interface AcceptedPreview {
+  teamId: number
+  teamName: string
+  mappings: ReturnType<typeof toMappingBody>
+  selectedFieldKeys: string[]
+}
+const accepted = ref<AcceptedPreview | null>(null)
+/** チーム・テンプレートの切替やプレビューの再要求で世代を進め、古い応答（テンプレート・snapshot・preview）を捨てる。 */
+const configGuard = createLatestGuard()
+const previewGuard = createLatestGuard()
+let configLatest: () => boolean = configGuard.next()
 const busy = ref(false)
 const errorMsg = ref('')
 const reshare = ref(false)
@@ -70,11 +93,11 @@ const status = computed(() => effortShareStatus(share.value))
 /** 共有設定を編集できるのは、共有が無い・取消後に「共有し直す」を押したときだけ。 */
 const showConfig = computed(() => !share.value || (share.value.state === 'REVOKED' && reshare.value))
 const targetFields = computed<EffortSnapshotField[]>(() => snapshot.value?.definition?.fields ?? [])
-const sourceFields = computed<EffortSnapshotField[]>(() => props.record?.definition?.fields ?? [])
-const teamName = computed(() => {
-  const tm = teams.value.find((x) => x.id === teamId.value)
+const sourceFields = computed<EffortSnapshotField[]>(() => props.record?.definition?.fields ?? props.formFields ?? [])
+function teamNameOf(id: number | null): string {
+  const tm = teams.value.find((x) => x.id === id)
   return tm?.name ?? tm?.slug ?? ''
-})
+}
 
 function fieldLabel(f: EffortSnapshotField): string {
   if (f.labelKey && te(f.labelKey)) return t(f.labelKey)
@@ -98,11 +121,17 @@ function hasSharedState(): boolean {
 
 function resetFromTeam() {
   templates.value = []
+  templatesError.value = null
   templateId.value = null
   resetFromTemplate()
 }
 
 function resetFromTemplate() {
+  // 前の共有先・テンプレートに対する要求の応答は、以後すべて捨てる。
+  configLatest = configGuard.next()
+  previewGuard.next()
+  busy.value = false
+  accepted.value = null
   snapshot.value = null
   rows.value = []
   selected.value = []
@@ -128,14 +157,19 @@ async function loadTeams() {
 }
 
 async function loadTemplates() {
-  if (teamId.value === null) return
+  const id = teamId.value
+  if (id === null) return
+  const isLatest = configLatest
   templatesLoading.value = true
+  templatesError.value = null
   try {
-    templates.value = (await getTemplates('TEAM', String(teamId.value))).data ?? []
+    const list = (await getTemplates('TEAM', id)).data ?? []
+    if (isLatest()) templates.value = list
   } catch (e) {
-    handleApiError(e)
+    // 空状態（テンプレートなし）と区別し、同じチームの取得を再試行できるようにする。
+    if (isLatest()) templatesError.value = e
   } finally {
-    templatesLoading.value = false
+    if (isLatest()) templatesLoading.value = false
   }
 }
 
@@ -164,14 +198,17 @@ async function onTemplateChange(next: number | null) {
   templateId.value = next
   resetFromTemplate()
   if (next === null || teamId.value === null) return
+  const isLatest = configLatest
   busy.value = true
   try {
-    snapshot.value = (await shareApi.createDefinitionSnapshot(teamId.value, next)).data
-    rows.value = buildDefaultMappingRows(snapshot.value.definition?.fields ?? [], sourceFields.value)
+    const snap = (await shareApi.createDefinitionSnapshot(teamId.value, next)).data
+    if (!isLatest()) return
+    snapshot.value = snap
+    rows.value = buildDefaultMappingRows(snap.definition?.fields ?? [], sourceFields.value)
   } catch (e) {
-    showError(e)
+    if (isLatest()) showError(e)
   } finally {
-    busy.value = false
+    if (isLatest()) busy.value = false
   }
 }
 
@@ -199,43 +236,67 @@ function validateSelection(): boolean {
   return true
 }
 
+/** 要求時の入力（共有先・テンプレート・mappings・allowlist）の署名。応答時に現在の入力と一致するかを照合する。 */
+function inputSignature(): string {
+  return JSON.stringify([teamId.value, templateId.value, snapshot.value?.definitionToken ?? null, toMappingBody(rows.value), [...selected.value]])
+}
+
 async function runPreview() {
   errorMsg.value = ''
-  if (teamId.value === null || !snapshot.value?.definitionToken) return
+  const tid = teamId.value
+  const token = snapshot.value?.definitionToken
+  if (tid === null || !token) return
   if (!validateSelection()) return
+  const mappings = toMappingBody(rows.value)
+  const selectedFieldKeys = [...selected.value]
+  const signature = inputSignature()
+  const isConfigLatest = configLatest
+  const isPreviewLatest = previewGuard.next()
+  // 要求中に共有先・テンプレート・入力が変わった、またはより新しいプレビュー要求が始まったら、その応答は捨てる
+  // （表示中のチームと実際の共有先の食い違いを防ぐ）。
+  const stillCurrent = () => isConfigLatest() && isPreviewLatest() && inputSignature() === signature
   busy.value = true
   try {
     const saved = await props.saveBeforePreview()
-    if (!saved?.id) return
-    preview.value = (await shareApi.preview(saved.id, {
+    if (!saved?.id || !stillCurrent()) return
+    const res = (await shareApi.preview(saved.id, {
       version: saved.version ?? 0,
-      teamId: teamId.value,
-      definitionToken: snapshot.value.definitionToken,
-      mappings: toMappingBody(rows.value),
-      selectedFieldKeys: selected.value,
+      teamId: tid,
+      definitionToken: token,
+      mappings,
+      selectedFieldKeys,
     })).data
+    if (!stillCurrent()) return
+    preview.value = res
+    accepted.value = { teamId: tid, teamName: teamNameOf(tid), mappings, selectedFieldKeys }
   } catch (e) {
+    if (!stillCurrent()) return
     preview.value = null
+    accepted.value = null
     showError(e)
   } finally {
-    busy.value = false
+    if (isPreviewLatest()) busy.value = false
   }
 }
 
 function backToInput() {
+  previewGuard.next()
   preview.value = null
+  accepted.value = null
   errorMsg.value = ''
 }
 
 async function confirmShare() {
   const p = preview.value
+  const a = accepted.value
   const rec = props.record
-  if (!p?.previewToken || !rec?.id) return
+  if (!p?.previewToken || !a || !rec?.id) return
+  // 確定先は受理済みプレビューに固定する（previewToken 内の共有先と、送る mappings・allowlist を一致させる）。
   const body = {
     version: p.recordVersion ?? rec.version ?? 0,
     previewToken: p.previewToken,
-    mappings: toMappingBody(rows.value),
-    selectedFieldKeys: selected.value,
+    mappings: a.mappings,
+    selectedFieldKeys: a.selectedFieldKeys,
   }
   const signature = JSON.stringify(body)
   if (!shareKey || shareKey.signature !== signature) shareKey = { key: crypto.randomUUID(), signature }
@@ -245,6 +306,7 @@ async function confirmShare() {
     const res = await shareApi.share(rec.id, body, shareKey.key)
     shareKey = null
     preview.value = null
+    accepted.value = null
     reshare.value = false
     emit('updated', res.data)
     success(t('effort.share.done'))
@@ -404,6 +466,13 @@ onBeforeUnmount(stopPolling)
         <div v-if="teamId !== null">
           <label for="effort-share-template" class="mb-1 inline-flex min-h-11 items-center text-sm font-medium">{{ t('effort.share.template') }}</label>
           <PageLoading v-if="templatesLoading" size="24px" />
+          <DashboardErrorState
+            v-else-if="templatesError"
+            :error="templatesError"
+            :message="t('effort.share.templatesLoadError')"
+            testid="effort-share-templates-error"
+            @retry="loadTemplates"
+          />
           <p v-else-if="templates.length === 0" class="text-sm text-surface-500" data-testid="effort-share-no-template">{{ t('effort.share.noTemplate') }}</p>
           <Select
             v-else
@@ -451,7 +520,7 @@ onBeforeUnmount(stopPolling)
 
         <!-- プレビュー（私的メモは含まない） -->
         <div v-if="preview" class="flex flex-col gap-3" data-testid="effort-share-preview">
-          <h3 class="text-sm font-semibold">{{ t('effort.shareTarget', { team: teamName }) }}</h3>
+          <h3 class="text-sm font-semibold">{{ t('effort.shareTarget', { team: accepted?.teamName ?? '' }) }}</h3>
           <dl class="grid grid-cols-1 gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-700 sm:grid-cols-2">
             <template v-for="f in preview.projection?.fields ?? []" :key="f.fieldKey">
               <dt class="text-xs text-surface-500">{{ f.label }}</dt>

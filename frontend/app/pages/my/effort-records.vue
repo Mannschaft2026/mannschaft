@@ -239,10 +239,14 @@ async function saveBeforeSharePreview(): Promise<EffortOwnerRecord | null> {
   return saved
 }
 
+/**
+ * 共有状態の応答（確定・再試行・取消・ポーリング）を反映する。一覧は該当 ID の行だけを差し替え、
+ * 編集中の原本は応答の ID が現在編集中の ID と一致するときだけ差し替える（別の原本の遅延応答で編集対象を入れ替えない）。
+ */
 function onShareUpdated(record: EffortOwnerRecord) {
-  editing.value = record
   const idx = records.value.findIndex((r) => r.id === record.id)
   if (idx >= 0) records.value.splice(idx, 1, record)
+  if (editing.value && record.id && editing.value.id === record.id) editing.value = record
 }
 
 /** 原本の作成 / 更新。成功したら保存後の原本、失敗したら null。 */
@@ -538,6 +542,7 @@ onMounted(async () => {
         :record="editing"
         :dirty="isDirty"
         :save-before-preview="saveBeforeSharePreview"
+        :form-fields="activeDefinition?.fields ?? null"
         @updated="onShareUpdated"
       />
 

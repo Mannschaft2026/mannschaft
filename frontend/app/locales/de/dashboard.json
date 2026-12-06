@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "Anstrengungsprotokoll",
         "todayCount": "Heute: {count} Eintrag/Einträge",
+        "todayCountAtLeast": "Heute: {count} oder mehr Einträge",
         "recent": "Letzte Einträge",
         "empty": "Noch keine Einträge",
         "error": "Das Anstrengungsprotokoll konnte nicht geladen werden",

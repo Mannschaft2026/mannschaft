@@ -200,6 +200,26 @@ describe('E22: unit・semantic 変更の警告 / E20: 未保存破棄の確認',
     await flushPromises()
     expect(form.emitted('update:visible')).toBeUndefined()
   })
+
+  it('ActivityTemplateForm の本体保存でも、未保存の指標設定があれば保存前に破棄を確認し、キャンセルなら保存も閉じもしない', async () => {
+    const template: ActivityTemplate = {
+      id: 11, scopeType: 'TEAM', scopeId: 7, name: 'T', description: null, icon: null, color: null,
+      isParticipantRequired: false, defaultVisibility: null, sortOrder: 0, fields: [], createdAt: '', updatedAt: '',
+    }
+    const form = await mountSuspended(ActivityTemplateForm, { props: { template, visible: true, canManageEffortSettings: true, scopeType: 'TEAM', scopeId: 7 } })
+    await flushPromises()
+    const section = form.findComponent(EffortTemplateSettingsSection)
+    await (section.findComponent('[data-testid="effort-setting-semantic-f1_aaaaaaaaaa"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 'NUMBER')
+    await flushPromises()
+    const saving = (form.vm as unknown as { handleSave: () => Promise<void> }).handleSave()
+    await flushPromises()
+    expect(confirmRequire).toHaveBeenCalledTimes(1)
+    confirmRequire.mock.calls[0]![0].reject()
+    await saving
+    await flushPromises()
+    expect(form.emitted('update:visible')).toBeUndefined()
+    expect(form.emitted('saved')).toBeUndefined()
+  })
 })
 
 describe('ActivityTemplateForm の出し分け', () => {

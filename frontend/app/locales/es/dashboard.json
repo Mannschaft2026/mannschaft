@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "Registros de esfuerzo",
         "todayCount": "Hoy: {count} registro(s)",
+        "todayCountAtLeast": "Hoy: {count} registros o más",
         "recent": "Registros recientes",
         "empty": "Aún no hay registros",
         "error": "No se pudieron cargar los registros de esfuerzo",

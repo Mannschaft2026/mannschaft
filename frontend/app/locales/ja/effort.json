@@ -165,6 +165,7 @@
       "override": "共有用の値",
       "selectTeamFirst": "先にチームを選んでください",
       "loadError": "共有の準備に失敗しました。時間をおいて再度お試しください。",
+      "templatesLoadError": "テンプレートを読み込めませんでした",
       "needFields": "共有する項目を1つ以上選んでください",
       "done": "共有を受け付けました",
       "revoked": "共有を取り消しました",

@@ -165,6 +165,7 @@
       "override": "공유용 값",
       "selectTeamFirst": "먼저 팀을 선택해 주세요",
       "loadError": "공유 준비에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      "templatesLoadError": "템플릿을 불러오지 못했습니다",
       "needFields": "공유할 항목을 하나 이상 선택해 주세요",
       "done": "공유 요청을 접수했습니다",
       "revoked": "공유를 취소했습니다",

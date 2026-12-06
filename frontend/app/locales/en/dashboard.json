@@ -412,6 +412,7 @@
       "personalEffort": {
         "title": "Effort records",
         "todayCount": "Today: {count} record(s)",
+        "todayCountAtLeast": "{count}+ records today",
         "recent": "Recent records",
         "empty": "No records yet",
         "error": "Could not load your effort records",
