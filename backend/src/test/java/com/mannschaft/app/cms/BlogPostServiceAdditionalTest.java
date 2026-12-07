@@ -609,8 +609,10 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("CMP-261206-0729: PostStatus の全値が「自動保存を拒否」「許可」のどちらか一方に明示的に分類され、挙動が一致する（状態を足すと赤になる）")
         void 自動保存_全状態が拒否か許可に分類される() {
             java.util.Set<PostStatus> rejected = java.util.EnumSet.of(PostStatus.PUBLISHED, PostStatus.ARCHIVED);
+            // UNPUBLISHED（CMP-261202-1047。公開後に取り下げた非公開）は公開側に出ない（可視性は DRAFT 扱い）ので許可
             java.util.Set<PostStatus> allowed = java.util.EnumSet.of(
-                    PostStatus.DRAFT, PostStatus.PENDING_REVIEW, PostStatus.PENDING_SELF_REVIEW, PostStatus.REJECTED);
+                    PostStatus.DRAFT, PostStatus.PENDING_REVIEW, PostStatus.PENDING_SELF_REVIEW, PostStatus.REJECTED,
+                    PostStatus.UNPUBLISHED);
 
             for (PostStatus status : PostStatus.values()) {
                 assertThat(rejected.contains(status) ^ allowed.contains(status))
