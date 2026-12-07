@@ -2,8 +2,15 @@ package com.mannschaft.app.parking;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.parking.entity.RegisteredVehicleEntity;
+import com.mannschaft.app.parking.repository.ParkingAssignmentRepository;
+import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
+import com.mannschaft.app.parking.repository.ParkingSubleaseRepository;
+import com.mannschaft.app.parking.repository.RegisteredVehicleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
@@ -23,7 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -49,6 +55,25 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
 
     @PersistenceContext
     protected EntityManager em;
+
+    // 初期データは ParkingSubleaseTestFixture のエンティティを Repository で保存して作る（手書きの INSERT を使わない）
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected OrganizationRepository organizationRepository;
+
+    @Autowired
+    protected RegisteredVehicleRepository registeredVehicleRepository;
+
+    @Autowired
+    protected ParkingSpaceRepository parkingSpaceRepository;
+
+    @Autowired
+    protected ParkingAssignmentRepository parkingAssignmentRepository;
+
+    @Autowired
+    protected ParkingSubleaseRepository parkingSubleaseRepository;
 
     protected Long scopeAId;
     protected Long scopeBId;
@@ -112,9 +137,9 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         Long othersVehicle = insertVehicle(memberA2Id);
         Long deletedVehicle = insertVehicle(memberAId);
         long missingVehicle = deletedVehicle + 900_000L;
-        em.createNativeQuery("UPDATE registered_vehicles SET deleted_at = NOW() WHERE id = :id")
-                .setParameter("id", deletedVehicle).executeUpdate();
-        em.flush();
+        RegisteredVehicleEntity deletedEntity = registeredVehicleRepository.findById(deletedVehicle).orElseThrow();
+        deletedEntity.softDelete();
+        registeredVehicleRepository.saveAndFlush(deletedEntity);
 
         MvcResult others = applySublease(memberAId, subleaseId, othersVehicle);
         MvcResult missing = applySublease(memberAId, subleaseId, missingVehicle);
@@ -201,6 +226,29 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
         assertThat(countSubleaseApplications()).isZero();
     }
 
+    @Test
+    @DisplayName("AC4: 非所属が他人・存在しない・削除済みの車両を指定しても所属確認が先で 403（404 にならない）・申込は作られない")
+    void AC4_非所属は所有条件を満たさない車両でも403() throws Exception {
+        Long subleaseId = insertOpenSublease(spaceA1Id, memberA2Id);
+        Long othersVehicle = insertVehicle(memberAId);
+        Long deletedOwnVehicle = insertVehicle(outsiderId);
+        long missingVehicle = deletedOwnVehicle + 900_000L;
+        RegisteredVehicleEntity deleted = registeredVehicleRepository.findById(deletedOwnVehicle).orElseThrow();
+        deleted.softDelete();
+        registeredVehicleRepository.saveAndFlush(deleted);
+
+        for (Long user : List.of(outsiderId, adminBId)) {
+            for (Long vehicle : List.of(othersVehicle, missingVehicle, deletedOwnVehicle)) {
+                MvcResult r = applySublease(user, subleaseId, vehicle);
+                assertThat(r.getResponse().getStatus())
+                        .as("user=%s vehicle=%s 応答: %s", user, vehicle, r.getResponse().getContentAsString())
+                        .isEqualTo(403);
+                assertThat(errorCode(r)).isNotEqualTo("PARKING_002");
+            }
+        }
+        assertThat(countSubleaseApplications()).isZero();
+    }
+
     // ═════════════════════════════════════════════════════════════════
     // HTTP ヘルパー
     // ═════════════════════════════════════════════════════════════════
@@ -227,7 +275,7 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     // ═════════════════════════════════════════════════════════════════
 
     protected static String shortUuid() {
-        return UUID.randomUUID().toString().substring(0, 8);
+        return ParkingSubleaseTestFixture.shortUuid();
     }
 
     protected void makeAdmin(Long userId, Long scopeId) {
@@ -241,92 +289,29 @@ abstract class AbstractParkingSubleaseVehicleOwnershipContractIT extends Abstrac
     }
 
     protected Long insertUser(String localPart) {
-        String email = localPart + "-" + shortUuid() + "@example.com";
-        em.createNativeQuery(
-                        "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
-                                + "is_searchable, handle_searchable, contact_approval_required, "
-                                + "online_visibility, dm_receive_from, encryption_key_version, "
-                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                                + "care_notification_enabled, offline_only, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:email, 'PKSL', 'テスト', 'PKサブリーステスト', 'ACTIVE', "
-                                + "1, 1, 1, "
-                                + "'NOBODY', 'ANYONE', 1, "
-                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                                + "1, 0, "
-                                + "NOW(), NOW())")
-                .setParameter("email", email)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return userRepository.saveAndFlush(ParkingSubleaseTestFixture.user(localPart)).getId();
     }
 
     protected Long insertParkingSpace(Long scopeId, String spaceNumber) {
-        em.createNativeQuery(
-                        "INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, "
-                                + "status, application_status, created_by, created_at, updated_at) "
-                                + "VALUES (:st, :sid, :num, 'INDOOR', 'VACANT', 'ACCEPTING', :createdBy, NOW(), NOW())")
-                .setParameter("createdBy", adminAId != null ? adminAId : adminBId)
-                .setParameter("st", scopeType())
-                .setParameter("sid", scopeId)
-                .setParameter("num", spaceNumber)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                        "SELECT id FROM parking_spaces WHERE scope_type = :st AND scope_id = :sid AND space_number = :num")
-                .setParameter("st", scopeType())
-                .setParameter("sid", scopeId)
-                .setParameter("num", spaceNumber)
-                .getSingleResult()).longValue();
+        Long createdBy = adminAId != null ? adminAId : adminBId;
+        return parkingSpaceRepository.saveAndFlush(
+                ParkingSubleaseTestFixture.space(scopeType(), scopeId, spaceNumber, createdBy)).getId();
     }
 
     protected Long insertVehicle(Long ownerUserId) {
-        em.createNativeQuery(
-                        "INSERT INTO registered_vehicles (user_id, vehicle_type, plate_number, plate_number_hash, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:uid, 'CAR', :plate, SHA2(UUID(), 256), NOW(), NOW())")
-                .setParameter("uid", ownerUserId)
-                .setParameter("plate", ("ENC-PLATE-" + shortUuid()).getBytes(java.nio.charset.StandardCharsets.UTF_8))
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT MAX(id) FROM registered_vehicles WHERE user_id = :uid")
-                .setParameter("uid", ownerUserId).getSingleResult()).longValue();
+        return registeredVehicleRepository.saveAndFlush(ParkingSubleaseTestFixture.vehicle(ownerUserId)).getId();
     }
 
     /** 区画の割当と、その割当による OPEN のサブリース募集を作る。 */
     protected Long insertOpenSublease(Long spaceId, Long offeredBy) {
-        em.createNativeQuery(
-                        "INSERT INTO parking_assignments (space_id, user_id, assigned_by, assigned_at, created_at, updated_at) "
-                                + "VALUES (:spaceId, :userId, :assignedBy, NOW(), NOW(), NOW())")
-                .setParameter("spaceId", spaceId)
-                .setParameter("userId", offeredBy)
-                .setParameter("assignedBy", adminAId)
-                .executeUpdate();
-        Long assignmentId = ((Number) em.createNativeQuery("SELECT MAX(id) FROM parking_assignments")
-                .getSingleResult()).longValue();
-        em.createNativeQuery(
-                        "INSERT INTO parking_subleases (space_id, assignment_id, offered_by, title, price_per_month, "
-                                + "payment_method, available_from, status, created_at, updated_at) "
-                                + "VALUES (:spaceId, :assignmentId, :offeredBy, '貸します', 10000, 'DIRECT', "
-                                + "CURDATE(), 'OPEN', NOW(), NOW())")
-                .setParameter("spaceId", spaceId)
-                .setParameter("assignmentId", assignmentId)
-                .setParameter("offeredBy", offeredBy)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT MAX(id) FROM parking_subleases").getSingleResult()).longValue();
+        Long assignmentId = parkingAssignmentRepository.saveAndFlush(
+                ParkingSubleaseTestFixture.assignment(spaceId, offeredBy, adminAId)).getId();
+        return parkingSubleaseRepository.saveAndFlush(
+                ParkingSubleaseTestFixture.openSublease(spaceId, assignmentId, offeredBy)).getId();
     }
 
     protected Long insertOrganization(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return organizationRepository.saveAndFlush(ParkingSubleaseTestFixture.organization(name)).getId();
     }
 
     protected long countSubleaseApplications() {

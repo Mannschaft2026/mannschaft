@@ -5,7 +5,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * CMP-261124-2329 試練（ORGANIZATION）: サブリース申込の車両所有検証・代理入力の API 契約。
+ * CMP-261124-2329 試練（ORGANIZATION）: サブリース申込の車両所有検証の API 契約。
  * 共通の受け入れ条件（AC1・AC2・AC4）は {@link AbstractParkingSubleaseVehicleOwnershipContractIT}。
  */
 @Transactional
