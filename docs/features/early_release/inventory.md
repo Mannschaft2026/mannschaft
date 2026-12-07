@@ -75,8 +75,8 @@
 | `seal` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `securityincident` | 1 | 1 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `service` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `shift` | 12 | 12 | 0 | 4 | 4 | 10 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
-| `shiftbudget` | 7 | 7 | 0 | 3 | 3 | 5 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
+| `shift` | 12 | 12 | 0 | 4 | 4 | 14 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
+| `shiftbudget` | 9 | 9 | 0 | 4 | 4 | 5 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
 | `signage` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `skill` | 4 | 4 | 0 | 2 | 2 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `succession` | 4 | 4 | 0 | 2 | 2 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SUCCESSION_PROXY_ENABLED` → `succession-proxy` |
@@ -89,7 +89,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（71 パッケージ）** | **506** | **506** | **0** | **100** | **100** | **150** | **32** | |
+| **合計（71 パッケージ）** | **508** | **508** | **0** | **101** | **101** | **154** | **32** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -170,12 +170,12 @@
 
 | 区分 | 範囲内 | 範囲外 | 要判断 | 計 |
 |---|---:|---:|---:|---:|
-| 全ページ | 229 | 333 | 0 | 562 |
+| 全ページ | 231 | 334 | 0 | 565 |
 | うちチーム・組織配下（`teams/`・`organizations/`） | 98 | 166 | 0 | 264 |
-| うちその他 | 131 | 167 | 0 | 298 |
-| ルートパターン | 227 | 333 | 0 | 560 |
+| うちその他 | 133 | 168 | 0 | 301 |
+| ルートパターン | 229 | 334 | 0 | 563 |
 
-判定の出どころ（ページ数）: 機械判定 326、人手判定 236。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
+判定の出どころ（ページ数）: 機械判定 327、人手判定 238。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
 
 ### (e) の判定保留 12 件の確定
 
@@ -209,16 +209,16 @@
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
 | 範囲外パッケージ数 | 71 | 補正後の範囲内（実在 51）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 506 | クラス単位 `@RequireFeature` 済 506、メソッド単位のみ 0、未付与 0 |
-| (b) 範囲外 `@Scheduled` メソッド数 | 100 | `@BackgroundFeaturePolicy` 済 100（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 38（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 150 | |
+| (a) 範囲外 `@RestController` ファイル数 | 508 | クラス単位 `@RequireFeature` 済 508、メソッド単位のみ 0、未付与 0 |
+| (b) 範囲外 `@Scheduled` メソッド数 | 101 | `@BackgroundFeaturePolicy` 済 101（未付与 0）。(b'') 閉鎖キー入り SKIP 63、keep-running 38（ALWAYS。[一覧](background-keep-running.txt)） |
+| (c) 範囲外 EventListener 数 | 154 | |
 | (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
 | (e) 範囲外ページディレクトリ | 20 | 判定保留 12 は件数に含めない。範囲内ページ 25 |
-| (g) ページ棚卸し（ページ数） | 562 | 範囲内 229・範囲外 333・要判断 0（チーム・組織配下 264: 範囲内 98・範囲外 166・要判断 0） |
+| (g) ページ棚卸し（ページ数） | 565 | 範囲内 231・範囲外 334・要判断 0（チーム・組織配下 264: 範囲内 98・範囲外 166・要判断 0） |
 
 ### 注意事項
 
 - (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 506 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 506 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
+- (a') の 508 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 508 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
 - `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
 - 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。

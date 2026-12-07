@@ -98,10 +98,10 @@ describe('featureGates 定数と純関数', () => {
     const dynamic = all.filter((p) => p.includes('*'))
     const staticOnly = all.filter((p) => !p.includes('*'))
 
-    // 子ども別学校出欠の静的プレフィクスを追加（CMP-261001-0631）。
-    expect(all).toHaveLength(97)
+    // main の募集管理で動的 3 経路、子ども別学校出欠で静的 1 経路を追加する。
+    expect(all).toHaveLength(100)
     expect(staticOnly).toHaveLength(48)
-    expect(dynamic).toHaveLength(49)
+    expect(dynamic).toHaveLength(52)
 
     const rules = buildGateRouteRules()
     // 静的プレフィクスは 1 件につき `/x` と `/x/**` の 2 エントリを生む。
@@ -142,6 +142,9 @@ describe('featureGates 定数と純関数', () => {
     expect(matchGateKey('/teams/my-team/admin/matching')).toBe('FEATURE_MATCHING_ENABLED')
     expect(matchGateKey('/teams/my-team/admin')).toBeNull()
     expect(matchGateKey('/me/recruitment-feed')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/teams/team-slug/recruitment-templates')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/teams/team-slug/cancellation-policies')).toBe('FEATURE_RECRUITMENT_ENABLED')
+    expect(matchGateKey('/organizations/org-slug/recruitment-templates')).toBe('FEATURE_RECRUITMENT_ENABLED')
     expect(matchGateKey('/me/care-links/invite-watcher')).toBe('FEATURE_FAMILY_CARE_ENABLED')
     expect(matchGateKey('/me/ad-deliveries')).toBe('FEATURE_PROMOTION_ENABLED')
     expect(matchGateKey('/my/resume/1/preview')).toBe('FEATURE_SKILL_RESUME_ENABLED')

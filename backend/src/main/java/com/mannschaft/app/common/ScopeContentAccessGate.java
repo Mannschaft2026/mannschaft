@@ -130,6 +130,11 @@ public class ScopeContentAccessGate {
         return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
     }
 
+    /** 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。 */
+    public boolean isScopeAdmin(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isAdmin(userId, scopeId, scopeType);
+    }
+
     /**
      * ADMIN、または指定 permission を持つ DEPUTY_ADMIN か
      * （{@link AccessControlService#hasAdminOrPermissionInScope} への委譲。判定は同一）。

@@ -6,7 +6,7 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, canManageConfirmable, loadPermissions } = useRoleAccess('team', teamSlug)
 const { markIfDenied } = useScopeNotFound()
 
 const loading = ref(true)
@@ -131,7 +131,7 @@ onBeforeUnmount(clearWatchdog)
       <PageHeader :title="t('confirmable.guide.circulation.title')" />
     </div>
     <ConfirmableCirculationGuide
-      v-if="isAdminOrDeputy"
+      v-if="canManageConfirmable"
       current-feature="circulation"
       :target-path="`/teams/${teamSlug}/settings/confirmable-notifications`"
     />
