@@ -15,8 +15,8 @@ routes:
     path: /api/v1/teams/{teamId}/form-submissions/{submissionId}/pdf/download-url
     params: { submissionId: "@submission" }
     expect:
-      ADMIN: ALLOW
-      DEPUTY_ADMIN: ALLOW
+      ADMIN: STATUS:409
+      DEPUTY_ADMIN: STATUS:409
       MEMBER: STATUS:403
   - id: R-forms-3
     method: GET

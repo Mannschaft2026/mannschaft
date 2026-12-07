@@ -226,6 +226,7 @@ class TodoHandoffServiceTest {
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.filterAccessibleUserIdsInTeam(org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any())).willReturn(java.util.Set.of(ACTOR_ID));
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         given(assigneeRepository.findByTodoId(TODO_ID)).willReturn(List.of());
         given(todoRepository.save(any(TodoEntity.class))).willAnswer(inv -> inv.getArgument(0));

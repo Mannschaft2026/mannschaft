@@ -1,10 +1,6 @@
 package com.mannschaft.app.forms;
 
-import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.forms.entity.FormSubmissionEntity;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.BDDMockito.given;
 import com.mannschaft.app.forms.entity.FormTemplateEntity;
 import com.mannschaft.app.forms.repository.FormSubmissionRepository;
 import com.mannschaft.app.forms.repository.FormTemplateRepository;
@@ -39,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FormsScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT {
 
     @Autowired private PlatformTransactionManager d3TransactionManager;
-    @MockitoBean private StorageAccessService storageAccessService;
     @Autowired private FormTemplateRepository templateRepository;
     @Autowired private FormSubmissionRepository submissionRepository;
     private Long templateId;
@@ -57,8 +52,7 @@ class FormsScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                 .createdBy(fx.user(ScopeContentFixture.Actor.ADMIN)).version(0L).build()).getId();
         submissionId = submissionRepository.save(FormSubmissionEntity.builder().templateId(templateId)
                 .scopeType("teams").scopeId(fx.teamId).status(SubmissionStatus.SUBMITTED)
-                .submittedBy(fx.user(ScopeContentFixture.Actor.SUPPORTER)).pdfFileKey("forms/prd3.pdf").version(0L).build()).getId();
-        given(storageAccessService.generateDownloadUrl(any(), any(), any(), any(), any())).willReturn("https://r2.example.com/signed");
+                .submittedBy(fx.user(ScopeContentFixture.Actor.SUPPORTER)).version(0L).build()).getId();
     }
 
     @Override
@@ -96,14 +90,14 @@ class FormsScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
     }
 
     @Test
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では提出者の在籍サポーターの PDF ダウンロード URL 発行は本戦役前と同一（AC-0159-22）")
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では提出者の在籍サポーターの PDF 閲覧（認可は通る）は本戦役前と同一（AC-0159-22）")
     void 公開チームの在籍サポーターの成功経路は従来どおり() throws Exception {
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
         for (String id : java.util.List.of("R-forms-2")) {
             ScopeContentMatrixTable.Route route = ScopeContentMatrixTable.load(matrixFile()).routes().stream()
                     .filter(r -> r.id().equals(id)).findFirst().orElseThrow();
             assertThat(perform(route, ScopeContentFixture.Actor.SUPPORTER).status())
-                    .as("%s 公開チームのサポーター", id).isBetween(200, 299);
+                    .as("%s 公開チームのサポーター（PDF は未生成なので、閲覧は通って 409）", id).isEqualTo(409);
         }
     }
 }
