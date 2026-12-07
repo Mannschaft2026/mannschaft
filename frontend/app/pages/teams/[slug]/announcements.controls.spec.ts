@@ -16,6 +16,7 @@ const feed = ref([
   toAnnouncementItem(raw(3, '著者なし')),
 ])
 
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => state.admin), loadPermissions: vi.fn() }))
@@ -24,7 +25,7 @@ mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))
 mockNuxtImport('useSpotlightApi', () => () => ({ fetchContent: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useAnnouncementPreview', () => () => ({
-  state: ref('closed'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('closed'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }))
 mockNuxtImport('useAnnouncementFeed', () => () => ({
