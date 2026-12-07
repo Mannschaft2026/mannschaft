@@ -140,6 +140,17 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * SYSTEM_ADMIN か（{@link AccessControlService#isSystemAdmin} への委譲。判定は同一。CMP-261124-0159 PR-D4）。
+     *
+     * <p>門の判定自体は SYSTEM_ADMIN を特別扱いしない。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
+     * （チャットの閲覧・試合詳細と統計）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
+     * 読み取りの {@code @Transactional} 入口から role の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。</p>
+     */
+    public boolean isSystemAdmin(Long userId) {
+        return userId != null && accessControlService.isSystemAdmin(userId);
+    }
+
+    /**
      * 閲覧者が ADMIN / DEPUTY_ADMIN を持つスコープ ID の集合
      * （{@link AccessControlService#findAdminOrAboveScopeIds} への委譲。判定は同一）。
      * 複数スコープの横断で下書きを見せる管理権限を一括で絞り込む照会用（CMP-261126-2258）。

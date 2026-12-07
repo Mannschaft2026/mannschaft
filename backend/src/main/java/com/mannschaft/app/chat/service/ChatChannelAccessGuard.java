@@ -363,13 +363,13 @@ public class ChatChannelAccessGuard {
         // AC-0159-07。上限を越える判定が出たときだけ照会する）
         return channel.getTeamId() != null
                 && scopeContentAccessGate.isBeyondTeamContentCap(userId, channel.getTeamId(), "TEAM")
-                && (userId == null || !accessControlService.isSystemAdmin(userId));
+                && !scopeContentAccessGate.isSystemAdmin(userId);
     }
 
     /** 一括版の上限越えチーム ID（SYSTEM_ADMIN は既存の結果を変えないため空。CMP-261124-0159）。 */
     private Set<Long> teamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
         Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
-        if (beyond.isEmpty() || (userId != null && accessControlService.isSystemAdmin(userId))) {
+        if (beyond.isEmpty() || scopeContentAccessGate.isSystemAdmin(userId)) {
             return Set.of();
         }
         return beyond;
