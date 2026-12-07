@@ -7,12 +7,11 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const scheduleId = computed(() => Number(route.params.scheduleId))
 
 const authStore = useAuthStore()
 const { getSchedule } = useShiftApi()
-const { getTeam } = useTeamApi()
 
 // 審査してよいか（CMP-261125-2114: チーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
 // BE（ShiftChangeRequestFacade / ShiftManageAccessGate）の判定に揃える。判定は useShiftPermission に集約。
@@ -63,9 +62,8 @@ async function load(): Promise<void> {
   loading.value = true
   initialError.value = null
   try {
-    const [scheduleRes, teamRes, fetchFailure, permissions] = await Promise.all([
+    const [scheduleRes, fetchFailure, permissions] = await Promise.all([
       getSchedule(scheduleId.value),
-      getTeam(teamSlug.value),
       fetchRequests(),
       loadPermissions(),
       loadMemberNames(),
@@ -81,7 +79,8 @@ async function load(): Promise<void> {
     }
     // URL の slug のチームとシフト表のチームが食い違う画面は存在しないものとして扱う
     // （他チームのシフト表 ID を slug 違いで開かせない。存在オラクルを作らないため 404 相当）。
-    const urlTeamId = teamRes.data.numericId
+    // ゲート（親 shifts.vue の判定結果を再利用）が取得済みのチーム詳細の numericId を使い、getTeam を再取得しない。
+    const urlTeamId = gateTeam.value?.numericId
     if (urlTeamId === undefined) {
       initialError.value = new Error('team_numeric_id_missing')
       return

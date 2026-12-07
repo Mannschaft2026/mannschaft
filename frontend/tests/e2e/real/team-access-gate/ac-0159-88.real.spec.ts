@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
 import { waitForHydration } from '../../helpers/wait'
 import { TEAM_ACCESS_LEDGER } from '../../../unit/pages/teamAccessLedger'
@@ -68,6 +68,8 @@ const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, query: (q: URLSearchP
   // NotificationBell はスコープ指定なし。チーム画面の ChatChannelList は同じパスに team_id を付けるため、クエリ無しだけを許可する。
   { method: 'GET', pattern: /^\/chat\/channels$/, query: NO_QUERY, reason: 'ヘッダの通知ベル（チャット未読。スコープ指定なし）' },
   { method: 'GET', pattern: /^\/me\/(teams|organizations)$/, query: NO_QUERY, reason: 'グローバルサイドバーの所属スコープ（useTeamStore / useOrganizationStore）' },
+  { method: 'GET', pattern: /^\/feature-flags$/, query: NO_QUERY, reason: '起動時プラグイン feature-flags.client の公開フラグ取得（useFeatureFlagStore.loadPublicFlags）' },
+  { method: 'GET', pattern: /^\/dashboard\/scope-tabs$/, query: q => q.get('scopeType') === 'TEAM' && /^\d+$/.test(q.get('page') ?? '') && [...q.keys()].every(k => ['scopeType', 'page', 'folderId'].includes(k)), reason: '起動時プラグイン scope-dashboard.client のチームタグ取得（useScopeDashboardStore.loadTabs）' },
   { method: 'GET', pattern: /^\/settings\/nav$/, query: NO_QUERY, reason: '起動時プラグインのナビ設定（useNavSettingsApi.getNavSettings）' },
 ]
 
@@ -75,8 +77,39 @@ const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, query: (q: URLSearchP
 const pathOf = (file: string) =>
   file.replace(/\.vue$/, '').replace(/(^|\/)index$/, '').replace(/\[[^\]]+\]/g, '999999')
 
-async function login(page: Page, v: Viewer) {
-  await loginViaApi(page, v, { apiBaseUrl: API })
+/**
+ * 閲覧者ごとにログイン済みの storageState を 1 回だけ作り、各ケースはそれを使う独立コンテキストで実行する。
+ * （全ケースで毎回ログインすると AuthService の「同一メール・IP で 1 分 10 回」の上限に当たり、画面へ遷移する前に失敗する。）
+ */
+const sessionStates = new Map<string, Promise<Awaited<ReturnType<BrowserContext['storageState']>>>>()
+function stateOf(browser: Browser, v: Viewer) {
+  let p = sessionStates.get(v.email)
+  if (!p) {
+    p = (async () => {
+      const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+      try {
+        await loginViaApi(await ctx.newPage(), v, { apiBaseUrl: API })
+        return await ctx.storageState()
+      }
+      finally {
+        await ctx.close()
+      }
+    })()
+    sessionStates.set(v.email, p)
+  }
+  return p
+}
+async function asViewer(browser: Browser, v: Viewer, fn: (page: Page) => Promise<void>) {
+  const ctx = await browser.newContext({ storageState: await stateOf(browser, v) })
+  try {
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(20_000)
+    page.setDefaultNavigationTimeout(60_000)
+    await fn(page)
+  }
+  finally {
+    await ctx.close()
+  }
 }
 
 function isLayoutApi(method: string, url: URL, slug: string): boolean {
@@ -112,11 +145,12 @@ async function detailStatus(page: Page, slug: string): Promise<number> {
 test.describe('AC-0159-88 不在 slug を全画面で開くと「見つかりません」（404 と同じ表示）', () => {
   test.setTimeout(120_000)
   for (const entry of TEAM_ACCESS_LEDGER) {
-    test(`${entry.id} ${entry.file}`, async ({ page }) => {
-      await login(page, MISSING_SLUG_VIEWER)
-      expect(await detailStatus(page, MISSING_SLUG), '不在 slug の詳細取得は 404').toBe(404)
-      const bodyCalls = await expectNotFound(page, MISSING_SLUG, entry.file)
-      expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
+    test(`${entry.id} ${entry.file}`, async ({ browser }) => {
+      await asViewer(browser, MISSING_SLUG_VIEWER, async (page) => {
+        expect(await detailStatus(page, MISSING_SLUG), '不在 slug の詳細取得は 404').toBe(404)
+        const bodyCalls = await expectNotFound(page, MISSING_SLUG, entry.file)
+        expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
+      })
     })
   }
 })
@@ -135,10 +169,9 @@ test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開く
     test.skip(!PRIVATE_SLUG || VIEWERS.length === 0, '前提の充足テストが未実施を報告する')
     const seen = new Map<number, string>()
     for (const v of VIEWERS) {
-      const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+      const ctx = await browser.newContext({ storageState: await stateOf(browser, v) })
       try {
         const page = await ctx.newPage()
-        await login(page, v)
         const me = (await (await page.request.get(`${API}/api/v1/users/me`)).json()) as { data: { id: number } }
         expect(seen.get(me.data.id), `${v.role} は ${seen.get(me.data.id)} と同じアカウント（ユーザーID重複）`).toBeUndefined()
         seen.set(me.data.id, v.role)
@@ -182,17 +215,19 @@ test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開く
   test.setTimeout(120_000)
   for (const viewer of VIEWERS.filter(v => PRIVATE_SLUG && (REQUIRED_ROLES as readonly string[]).includes(v.role))) {
     test.describe(`閲覧者 ${viewer.role}`, () => {
-      test('非公開チームの詳細取得は 403、不在 slug は 404（別物であることを確認）', async ({ page }) => {
-        await login(page, viewer)
-        expect(await detailStatus(page, PRIVATE_SLUG), '実在する非公開チームは 403').toBe(403)
-        expect(await detailStatus(page, MISSING_SLUG), '不在 slug は 404').toBe(404)
+      test('非公開チームの詳細取得は 403、不在 slug は 404（別物であることを確認）', async ({ browser }) => {
+        await asViewer(browser, viewer, async (page) => {
+          expect(await detailStatus(page, PRIVATE_SLUG), '実在する非公開チームは 403').toBe(403)
+          expect(await detailStatus(page, MISSING_SLUG), '不在 slug は 404').toBe(404)
+        })
       })
 
       for (const entry of TEAM_ACCESS_LEDGER) {
-        test(`${entry.id} ${entry.file}`, async ({ page }) => {
-          await login(page, viewer)
-          const bodyCalls = await expectNotFound(page, PRIVATE_SLUG, entry.file)
-          expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
+        test(`${entry.id} ${entry.file}`, async ({ browser }) => {
+          await asViewer(browser, viewer, async (page) => {
+            const bodyCalls = await expectNotFound(page, PRIVATE_SLUG, entry.file)
+            expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
+          })
         })
       }
     })

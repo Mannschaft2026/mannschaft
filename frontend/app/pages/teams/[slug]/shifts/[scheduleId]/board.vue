@@ -222,7 +222,7 @@ import { isPdfReleasableToNonPrivileged } from '~/utils/shiftStatus'
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const scheduleId = computed(() => Number(route.params.scheduleId))
 
 // F00.5 Phase 5: チームレベルの SUPPORTER 判定を useRoleAccess（useShiftPermission 経由）に切替
@@ -385,8 +385,8 @@ async function initialize(): Promise<void> {
 }
 
 async function assertScheduleBelongsToUrlTeam(): Promise<void> {
-  const teamRes = await teamApi.getTeam(teamSlug.value)
-  const urlTeamId = teamRes.data.numericId
+  // ゲート（親 shifts.vue の判定結果を再利用）が取得済みのチーム詳細の numericId を使い、getTeam を再取得しない。
+  const urlTeamId = gateTeam.value?.numericId
   if (urlTeamId === undefined) throw new Error('team_numeric_id_missing')
   if (schedule.value?.teamId !== urlTeamId) {
     // 他チームのシフト表の題名・操作導線を残さない。

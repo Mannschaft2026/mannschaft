@@ -123,3 +123,76 @@ describe('useTeamAccessGate の onOk（CMP-261124-0159 PR-F2a）', () => {
     expect(fn).not.toHaveBeenCalled()
   })
 })
+
+describe('親子ページでの判定結果の共有（CMP-261124-0159 PR-F2d: シフトの親子ページで同じチーム詳細を再取得しない）', () => {
+  function mountParentChild(childSlug = () => 'a') {
+    let parentGate!: ReturnType<typeof useTeamAccessGate>
+    let childGate!: ReturnType<typeof useTeamAccessGate>
+    const Child = defineComponent({
+      setup() {
+        childGate = useTeamAccessGate(childSlug)
+        return () => h('span')
+      },
+    })
+    const Parent = defineComponent({
+      setup() {
+        parentGate = useTeamAccessGate(ref('a'))
+        // 親が ok になって初めて子を描く（shifts.vue の <template v-else> 内の NuxtPage と同じ）
+        return () => (parentGate.state.value === 'ok' ? h(Child) : h('div'))
+      },
+    })
+    const wrapper = mount(Parent)
+    return { wrapper, parent: () => parentGate, child: () => childGate }
+  }
+
+  it('親が ok なら子は親の判定結果（numericId）を再利用し、getTeam は 1 回だけ', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    const { child } = mountParentChild()
+    await flushPromises()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+    expect(child().state.value).toBe('ok')
+    expect(child().team.value?.numericId).toBe(7)
+  })
+
+  it('子の onOk は再利用した ok で即時に走る（本文の初回取得が遅れない）', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    const body = vi.fn()
+    const Child = defineComponent({
+      setup() {
+        useTeamAccessGate(ref('a')).onOk(body)
+        return () => h('span')
+      },
+    })
+    let parentGate!: ReturnType<typeof useTeamAccessGate>
+    mount(defineComponent({
+      setup() {
+        parentGate = useTeamAccessGate(ref('a'))
+        return () => (parentGate.state.value === 'ok' ? h(Child) : h('div'))
+      },
+    }))
+    await flushPromises()
+    expect(body).toHaveBeenCalledTimes(1)
+    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+  })
+
+  it('子の slug が親と違えば再利用せず、その slug で取得する', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    mountParentChild(() => 'b')
+    await flushPromises()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(2)
+    expect(mocks.getTeam).toHaveBeenLastCalledWith('b')
+  })
+
+  it('親が ok でない（単独で開かれた）ときは従来どおり自分で取得する', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    const { child } = mountGateAlone()
+    await flushPromises()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+    expect(child.state.value).toBe('ok')
+  })
+})
+
+function mountGateAlone() {
+  const { gate } = mountGate()
+  return { child: gate }
+}

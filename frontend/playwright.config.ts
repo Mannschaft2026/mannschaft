@@ -101,6 +101,8 @@ export default defineConfig({
         '**/real/chat-group-dm-derived-name.spec.ts',
         // 専用設定 playwright-cmp0900.config.ts でのみ実行（BE 8081 / FE 3001・自前で作った前提データの後始末あり）
         '**/real/cmp-261118-0900-*.real.spec.ts',
+        // 専用設定 playwright-cmp261124-0159.config.ts でのみ実行（非公開チーム・閲覧者 4 種の seed と環境変数が前提。前提不足は赤で未実施を知らせる設計）
+        '**/real/team-access-gate/**',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
       ],
