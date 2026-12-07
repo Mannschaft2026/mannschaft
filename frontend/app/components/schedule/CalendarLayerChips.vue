@@ -11,15 +11,19 @@
  * - チップの右クリック／長押し／「…」ボタンで色変更ポップオーバーを開く。
  *   フォールバックチップ（レイヤー一覧に無いスコープ・§5.2.1）では開かない。
  * - **色だけに識別を担わせない**（§3.3 の色覚多様性配慮）。チップは必ず名前を併記する。
+ * - `touch` 指定時（モバイル <768px・§6.8）はチップ・「…」・パレット・「自動に戻す」の
+ *   タップ対象を 44px 以上にする（CMP-260901-1247）。未指定のデスクトップは従来の密度のまま。
  */
 import type { ScopeOption } from '~/composables/useMyCalendarData'
 import { FILTER_OVERFLOW } from '~/composables/useMyCalendarData'
 import { CALENDAR_LAYER_PALETTE, contrastRatio } from '~/utils/calendarLayerPalette'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   options: ScopeOption[]
   selected: string[]
-}>()
+  /** モバイル（タッチ操作）向けにタップ対象を 44px 以上へ広げる。 */
+  touch?: boolean
+}>(), { touch: false })
 
 const emit = defineEmits<{
   (e: 'toggle', value: string): void
@@ -151,7 +155,8 @@ function onResetColor(option: ScopeOption) {
       >
         <button
           type="button"
-          class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors"
+          class="inline-flex items-center gap-1 rounded-full border text-xs transition-colors"
+          :class="touch ? 'min-h-11 px-3' : 'px-2 py-0.5'"
           :style="chipStyle(sc)"
           :aria-pressed="isSelected(sc.value)"
           :data-testid="`layer-chip-${sc.value}`"
@@ -175,7 +180,8 @@ function onResetColor(option: ScopeOption) {
         <button
           v-if="canEditColor(sc)"
           type="button"
-          class="ml-0.5 rounded-full px-1 text-xs text-surface-400 hover:text-surface-600"
+          class="ml-0.5 rounded-full text-xs text-surface-400 hover:text-surface-600"
+          :class="touch ? 'min-h-11 min-w-11' : 'px-1'"
           :aria-label="t('schedule.calendar.layer.color')"
           :data-testid="`layer-chip-more-${sc.value}`"
           @click="openColorPopover(sc)"
@@ -183,10 +189,13 @@ function onResetColor(option: ScopeOption) {
           …
         </button>
 
-        <!-- 色変更ポップオーバー（§3.3 のパレット12色＋自動に戻す） -->
+        <!-- 色変更ポップオーバー（§3.3 のパレット12色＋自動に戻す）。
+             touch（モバイル）ではチップ位置に関係なく画面下端に固定し、狭幅で横にはみ出さない
+             （右端のチップから開いても横スクロールを生まない）。選ばずに閉じる手段も置く。 -->
         <div
           v-if="openColorFor === sc.value"
-          class="absolute left-0 top-full z-20 mt-1 w-44 rounded-md border border-surface-200 bg-surface-0 p-2 shadow-lg dark:border-surface-700 dark:bg-surface-900"
+          class="rounded-md border border-surface-200 bg-surface-0 p-2 shadow-lg dark:border-surface-700 dark:bg-surface-900"
+          :class="touch ? 'fixed inset-x-4 bottom-4 z-30' : 'absolute left-0 top-full z-20 mt-1 w-44'"
           :data-testid="`layer-color-popover-${sc.value}`"
         >
           <p class="mb-1 text-xs text-surface-500">
@@ -197,7 +206,8 @@ function onResetColor(option: ScopeOption) {
               v-for="p in CALENDAR_LAYER_PALETTE"
               :key="p.hex"
               type="button"
-              class="h-5 w-5 rounded-full border border-surface-200"
+              class="rounded-full border border-surface-200"
+              :class="touch ? 'h-11 w-11' : 'h-5 w-5'"
               :style="{ backgroundColor: p.hex }"
               :aria-label="p.hex"
               :data-testid="`layer-color-${p.hex}`"
@@ -206,11 +216,21 @@ function onResetColor(option: ScopeOption) {
           </div>
           <button
             type="button"
-            class="mt-2 w-full rounded border border-surface-300 px-2 py-1 text-xs"
+            class="mt-2 w-full rounded border border-surface-300 px-2 text-xs"
+            :class="touch ? 'min-h-11' : 'py-1'"
             :data-testid="`layer-color-auto-${sc.value}`"
             @click="onResetColor(sc)"
           >
             {{ t('schedule.calendar.layer.colorAuto') }}
+          </button>
+          <button
+            v-if="touch"
+            type="button"
+            class="mt-2 min-h-11 w-full rounded px-2 text-xs text-surface-500"
+            :data-testid="`layer-color-close-${sc.value}`"
+            @click="closePopover"
+          >
+            {{ t('button.close') }}
           </button>
         </div>
       </div>

@@ -30,7 +30,7 @@
 ### WebSocket (STOMP) 認証規約
 * **認証方式**: 利用者のJWTと端末capabilityを区別する。いずれもWebSocket URLのqueryを資格情報として受け付けない。
 * **JWT送付タイミング**: STOMP の `CONNECT` フレームで `Authorization: Bearer ...` を渡す。Bearer/Cookie/匿名の優先順位は `docs/security/01_authorization_baseline.md` §5を正本とし、端末capabilityでJWT Principal/userIdを置き換えない。
-* **掲示端末capability**: `CONNECT` の専用native header `X-Signage-Token` だけで渡す（F09.10 §6）。HTTP header・URL query・SUBSCRIBE/SEND headerから取得しない。CONNECT検証後はraw tokenをnative headerから除去し、server registryにはtoken ID・screen ID・直接peer IP・購読IDとexact宛先だけを保持する。匿名のtoken所持端末を許可し、所属/管理権限によるtokenlessバイパスは設けない。
+* **掲示端末capability**: `CONNECT` の STOMP 標準の `passcode` header（Spring がフレームのデコード時点で平文を資格情報へ退避し、ログ表現を `PROTECTED` に伏字化する。独自 header だと `StompDecoder` の TRACE ログに平文が出るため使わない）だけで渡す（F09.10 §6）。HTTP header・URL query・SUBSCRIBE/SEND headerから取得しない。CONNECT検証後はraw tokenをnative headerと退避先の資格 header から除去し、server registryにはtoken ID・screen ID・直接peer IP・購読IDとexact宛先だけを保持する。匿名のtoken所持端末を許可し、所属/管理権限によるtokenlessバイパスは設けない。
 * **サーバー側検証**:
     * `ChannelInterceptor` を実装し、`preSend` メソッドにて `CONNECT` コマンド受信時のヘッダー検証を行う。
     * 明示した資格が無効なら接続を拒否する。資格なしの共通CONNECTは匿名として通し、各topicのSUBSCRIBEと配送境界で認可する。
