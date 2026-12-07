@@ -53,13 +53,18 @@ const MISSING_SLUG_VIEWER: Viewer = VIEWERS.find(v => v.role === 'OUTSIDER') ?? 
  * レイアウト（layouts/team.vue）・親シェル・認証基盤が画面とは無関係に呼ぶ共通の通信。本文 API とはみなさない。
  * パスは /api/v1 以降。{slug} は対象チームの slug。
  */
-const LAYOUT_API_ALLOW: { pattern: RegExp, reason: string }[] = [
-  { pattern: /^\/auth\//, reason: '認証（ログイン・トークン更新）' },
-  { pattern: /^\/users\/me(\/|$)/, reason: '自分のプロフィール・設定（ヘッダ・ロケール）' },
-  { pattern: /^\/teams\/{slug}$/, reason: 'チーム詳細（useTeamAccessGate / 親シェルの可否判定そのもの）' },
-  { pattern: /^\/teams\/{slug}\/me\/permissions$/, reason: 'layouts/team.vue のサイドバー用の権限取得' },
-  { pattern: /^\/(notifications|me\/notifications)(\/|$)/, reason: 'ヘッダの通知バッジ' },
-  { pattern: /^\/slugs\//, reason: 'slug 移転の解決（404 時の useSlugRedirect）' },
+const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, reason: string }[] = [
+  { method: 'POST', pattern: /^\/auth\/(login|refresh)$/, reason: '認証（ログイン・トークン更新）' },
+  { method: 'GET', pattern: /^\/users\/me(\/[^/]+)*$/, reason: '自分のプロフィール・設定（ヘッダ・ロケール）' },
+  { method: 'GET', pattern: /^\/teams\/{slug}$/, reason: 'チーム詳細（useTeamAccessGate / 親シェルの可否判定そのもの）' },
+  { method: 'GET', pattern: /^\/teams\/{slug}\/me\/permissions$/, reason: 'layouts/team.vue のサイドバー用の権限取得（useRoleAccess）' },
+  { method: 'GET', pattern: /^\/public\/(teams|organizations)\/slug-resolve$/, reason: '404 時の slug 移転の解決（useSlugRedirect）' },
+  { method: 'GET', pattern: /^\/inbox\/summary$/, reason: 'layouts/default.vue の受信箱バッジ（ログイン中は直打ちでも必ず出る）' },
+  { method: 'GET', pattern: /^\/notifications\/unread-count$/, reason: 'ヘッダの通知ベル（NotificationBell）' },
+  { method: 'GET', pattern: /^\/mentions$/, reason: 'ヘッダの通知ベル（メンション）' },
+  { method: 'GET', pattern: /^\/chat\/channels$/, reason: 'ヘッダの通知ベル（チャット未読）' },
+  { method: 'GET', pattern: /^\/me\/(teams|organizations)$/, reason: 'グローバルサイドバーの所属スコープ（useTeamStore / useOrganizationStore）' },
+  { method: 'GET', pattern: /\/nav-settings$/, reason: 'グローバルサイドバーのナビ設定（useNavSettingsStore）' },
 ]
 
 /** 台帳の相対パス（'jobs/[jobId]/edit.vue' など）を URL に直す。動的セグメントは存在しない ID にする。 */
@@ -70,9 +75,9 @@ async function login(page: Page, v: Viewer) {
   await loginViaApi(page, v, { apiBaseUrl: API })
 }
 
-function isLayoutApi(pathname: string, slug: string): boolean {
+function isLayoutApi(method: string, pathname: string, slug: string): boolean {
   const rest = pathname.replace(/^\/api\/v1/, '')
-  return LAYOUT_API_ALLOW.some(a => new RegExp(a.pattern.source.replaceAll('{slug}', slug)).test(rest))
+  return LAYOUT_API_ALLOW.some(a => a.method === method && new RegExp(a.pattern.source.replaceAll('{slug}', slug)).test(rest))
 }
 
 async function expectNotFound(page: Page, slug: string, file: string) {
@@ -81,7 +86,7 @@ async function expectNotFound(page: Page, slug: string, file: string) {
   page.on('pageerror', e => errors.push(String(e)))
   page.on('request', (r) => {
     const u = new URL(r.url())
-    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(u.pathname, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
+    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(r.method(), u.pathname, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
   })
   const tail = pathOf(file)
   await page.goto(`/teams/${slug}${tail ? `/${tail}` : ''}`, { waitUntil: 'domcontentloaded' })
@@ -117,6 +122,42 @@ test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開く
       if (!VIEWERS.some(v => v.role === role)) missing.push(`AC88_VIEWERS の role=${role}`)
     }
     expect(missing, `未実施: 前提が足りない（実行に必要な環境変数・seed はこのファイルの冒頭を参照）: ${missing.join(', ')}`).toEqual([])
+  })
+
+  test('閲覧者の照合: アカウントが互いに別人で、実際のロールが宣言どおり（ラベルだけを信じない）', async ({ browser }) => {
+    test.skip(!PRIVATE_SLUG || VIEWERS.length === 0, '前提の充足テストが未実施を報告する')
+    const seen = new Map<number, string>()
+    for (const v of VIEWERS) {
+      const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+      try {
+        const page = await ctx.newPage()
+        await login(page, v)
+        const me = (await (await page.request.get(`${API}/api/v1/users/me`)).json()) as { data: { id: number } }
+        expect(seen.get(me.data.id), `${v.role} は ${seen.get(me.data.id)} と同じアカウント（ユーザーID重複）`).toBeUndefined()
+        seen.set(me.data.id, v.role)
+
+        // 実際のロール: 当該チームの権限 API（roleName）。取れなければ自分の所属一覧（/me/teams）の role で補う。
+        const perm = await page.request.get(`${API}/api/v1/teams/${PRIVATE_SLUG}/me/permissions`)
+        const permRole = perm.ok() ? (((await perm.json()) as { data?: { roleName?: string | null } }).data?.roleName ?? null) : null
+        const mine = (((await (await page.request.get(`${API}/api/v1/me/teams`)).json()) as { data?: { slug: string, role: string }[] }).data ?? [])
+        const effective = permRole ?? mine.find(t => t.slug === PRIVATE_SLUG)?.role ?? null
+
+        if (v.role === 'SUPPORTER' || v.role === 'GUEST') {
+          expect(effective, `${v.email} は ${v.role} として非公開チームに在籍していない`).toBe(v.role)
+        }
+        else {
+          expect(effective, `${v.email} は ${v.role}（非所属）のはずが非公開チームに ${effective} で在籍している`).toBeNull()
+          expect(mine.some(t => t.slug === PRIVATE_SLUG), '所属一覧に非公開チームが含まれている').toBe(false)
+        }
+        if (v.role === 'OTHER_TEAM_ADMIN') {
+          expect(mine.some(t => t.role === 'ADMIN' && t.slug !== PRIVATE_SLUG), '他チームの ADMIN ではない（ADMIN の所属が無い）').toBe(true)
+        }
+      }
+      finally {
+        await ctx.close()
+      }
+    }
+    expect(seen.size, '閲覧者のユーザーIDがロール数ぶん別人').toBe(VIEWERS.length)
   })
 
   test.setTimeout(120_000)

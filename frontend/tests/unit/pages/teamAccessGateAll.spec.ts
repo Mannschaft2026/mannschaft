@@ -20,35 +20,104 @@ dayjs.extend(timezone)
 
 const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
 /**
- * 初回取得を画面自身では行わず、子コンポーネント（API 合成関数を持つ部品）に任せている画面。
- * ここに載せた画面は 200 で「本文の子コンポーネントが描かれる」ことを、それ以外は「初回の本文 API が呼ばれる」ことを検証する。
+ * 画面ごとの「ゲートが 200 を返したあとにだけ現れる」本文の期待値（権限 API・チーム詳細の判定そのものではなく、画面が成立した証拠）。
+ *  - api: 本文の初回取得として呼ばれるべき API（/api/v1 以降のパスの部分一致。useApi / $fetch / fetch の呼び出しを観測）。onGateOk の登録漏れで消える。
+ *  - ui: 本文が描かれたときだけ出る部品・属性（shallow マウントのスタブ名と属性。数値 ID を渡す部品はその値まで）。
+ *  - navigate: 描く本文を持たず、ゲート通過後に別画面へ遷移する画面。
+ *  - noScheduleId: ルートに scheduleId を持たない一覧側を描かせる（既定のモック route は動的セグメントに '1' を返す）。
+ * 台帳の gate 行に表が無い画面は 1 件でも赤（下の網羅テスト）。
  */
-const CHILD_DRIVEN_BODY = new Set<string>([
-  'admin/reservations.vue',
-  'admin/settings.vue',
-  'advertiser/messaging-campaigns/new.vue',
-  'advertiser/operational-campaigns/[campaignId]/edit.vue',
-  'advertiser/operational-campaigns/index.vue',
-  'advertiser/operational-campaigns/new.vue',
-  'advertiser/rate-simulator.vue',
-  'advertiser/register.vue',
-  'coin-toss.vue',
-  'files.vue',
-  'homerooms.vue',
-  'index.vue',
-  'jobs/new.vue',
-  'market/index.vue',
-  'matching.vue',
-  'member-cards.vue',
-  'member-fields.vue',
-  'parking.vue',
-  'settings/confirmable-notifications.vue',
-  'settings/faq-settings.vue',
-  'signage.vue',
-  'webhooks.vue',
-  'workflows/[requestId].vue',
-])
-const REDIRECT_ON_OK = new Set<string>(['friends.vue'])
+interface BodyExpectation { api?: string[], ui?: string[], navigate?: boolean, noScheduleId?: boolean }
+const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
+  "activity-templates.vue": { api: ["/me/teams","/teams/a/me/permissions"] },
+  "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
+  "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
+  "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
+  "admin/matching.vue": { api: ["/teams/42/matching/requests"] },
+  "advertiser/campaigns/[campaignId].vue": { api: ["/teams/a/advertiser/campaigns/1/performance","/teams/a/advertiser/campaigns/1/creatives","/teams/a/advertiser/campaigns/1/breakdown"] },
+  "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/NaN/creatives"] },
+  "advertiser/credit-limit-requests.vue": { api: ["/teams/a/advertiser/credit-limit-requests"] },
+  "advertiser/index.vue": { api: ["/teams/a/advertiser/account"] },
+  "advertiser/invoices.vue": { api: ["/teams/a/advertiser/invoices"] },
+  "advertiser/messaging-campaigns/[campaignId]/index.vue": { api: ["/teams/a/advertiser/campaigns/messaging/1"] },
+  "advertiser/messaging-campaigns/[campaignId]/report.vue": { api: ["/advertiser/campaigns/messaging/1/report"], ui: ["date-picker-stub"] },
+  "advertiser/messaging-campaigns/index.vue": { api: ["/teams/a/advertiser/campaigns/messaging"] },
+  "advertiser/messaging-campaigns/new.vue": { ui: ["page-header-stub title=\"advertising.pages.advertiser_campaign_create.title\""] },
+  "advertiser/operational-campaigns/[campaignId]/edit.vue": { ui: ["operational-campaign-form-view-stub"] },
+  "advertiser/operational-campaigns/index.vue": { ui: ["operational-campaign-list-view-stub"] },
+  "advertiser/operational-campaigns/new.vue": { ui: ["operational-campaign-form-view-stub"] },
+  "advertiser/rate-simulator.vue": { ui: ["page-header-stub title=\"advertising.teams_page.rate_simulator.title\""] },
+  "advertiser/register.vue": { ui: ["page-header-stub title=\"advertising.teams_page.register.title\""] },
+  "advertiser/report-schedules.vue": { api: ["/teams/a/advertiser/report-schedules"] },
+  "analytics.vue": { api: ["/teams/a/analytics"], ui: ["analytics-guide-modal-stub"] },
+  "anniversaries.vue": { api: ["/teams/a/me/permissions","/teams/a/anniversaries","/teams/a/anniversaries/upcoming"] },
+  "announcements.vue": { api: ["/teams/a/me/permissions"], ui: ["announcement-detail-modal-stub"] },
+  "annual-plan.vue": { api: ["/teams/a/schedules/annual"] },
+  "audit-logs.vue": { api: ["/teams/a/me/permissions","/teams/a/audit-logs"] },
+  "billing/fee-statements.vue": { api: ["/teams/a/me/permissions"] },
+  "budget.vue": { api: ["/teams/a/budget/fiscal-years"], ui: ["budget-guide-modal-stub"] },
+  "charts.vue": { api: ["/teams/a/me/permissions","/teams/a/charts"], ui: ["chart-list-stub"] },
+  "coin-toss.vue": { ui: ["page-header-stub title=\"コイントス\""] },
+  "direct-mail.vue": { api: ["/teams/a/direct-mails"] },
+  "duties.vue": { api: ["/teams/a/me/permissions","/teams/a/duties","/teams/a/duties/today"] },
+  "equipment.vue": { api: ["/teams/a/me/permissions"], ui: ["equipment-list-stub","equipment-trending-stub"] },
+  "events/[eventId]/index.vue": { api: ["/teams/a/me/permissions"], ui: ["event-detail-stub"] },
+  "events/[eventId]/roll-call.vue": { api: ["/teams/a/events/1/advance-notices","/teams/a/events/1/roll-call/candidates"], ui: ["roll-call-history-drawer-stub"] },
+  "events/index.vue": { api: ["/teams/a/me/permissions"], ui: ["event-list-stub","event-form-stub"] },
+  "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"] },
+  "facilities.vue": { api: ["/teams/a/facilities"] },
+  "files.vue": { ui: ["file-browser-stub"] },
+  "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/a/form-templates"], ui: ["form-submission-list-stub"] },
+  "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","form-template-editor-stub"] },
+  "friend-feed.vue": { api: ["/teams/a/me/permissions"] },
+  "friend-folders.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-folder-form-dialog-stub","friend-folder-members-panel-stub"] },
+  "friend-forward-exports.vue": { api: ["/teams/a/me/permissions"] },
+  "friends.vue": { navigate: true },
+  "gamification.vue": { api: ["/teams/a/gamification/points/me","/teams/a/gamification/badges/me","/teams/a/gamification/rankings"] },
+  "homerooms.vue": { ui: ["homeroom-assignment-panel-stub"] },
+  "incidents.vue": { api: ["/teams/a/me/permissions"], ui: ["incident-list-stub","incident-form-stub"] },
+  "index.vue": { ui: ["scope-dashboard-stub"] },
+  "jobs/[jobId]/edit.vue": { api: ["/jobs/1"] },
+  "jobs/[jobId]/index.vue": { api: ["/jobs/1"] },
+  "jobs/index.vue": { api: ["/jobs"] },
+  "jobs/new.vue": { ui: ["job-posting-form-stub"] },
+  "kb.vue": { api: ["/teams/a/me/permissions"], ui: ["kb-page-tree-stub","kb-page-form-stub"] },
+  "league-transfers.vue": { api: ["/teams/a/league-transfers"] },
+  "loyalty.vue": { api: ["/teams/a/me/permissions"] },
+  "market/index.vue": { ui: ["scope-market-hub-stub"] },
+  "matches/[matchId]/live.vue": { api: ["/me/teams"] },
+  "matches/index.vue": { api: ["/me/teams"], ui: ["match-org-select-stub"] },
+  "matches/new.vue": { api: ["/me/teams"], ui: ["match-org-select-stub"] },
+  "matching.vue": { ui: ["match-request-list-stub"] },
+  "member-cards.vue": { ui: ["member-card-management-stub"] },
+  "member-fields.vue": { ui: ["member-fields-manager-stub"] },
+  "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
+  "parking.vue": { ui: ["parking-scope-page-stub"] },
+  "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
+  "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
+  "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
+  "settings/faq-settings.vue": { ui: ["faq-settings-editor-stub"] },
+  "settings/hourly-rate.vue": { api: ["/teams/a/me/permissions"], ui: ["hourly-rate-table"] },
+  "settings/loyalty.vue": { api: ["/teams/a/me/permissions"] },
+  "settings/member-info.vue": { api: ["/teams/a/me/permissions","/teams/a/member-info/fields"] },
+  "settings/public-settings.vue": { api: ["/teams/a/me/permissions"] },
+  "settings/shift.vue": { api: ["/teams/a/me/permissions","/teams/a/shift-settings"] },
+  "settings/todo-status-labels.vue": { api: ["/teams/a/me/permissions"], ui: ["todo-status-label-management-stub"] },
+  "shifts.vue": { api: ["/teams/a/me/permissions"], ui: ["shift-schedule-list-stub","teamid=\"42\""], noScheduleId: true },
+  "shifts/[scheduleId]/board.vue": { api: ["/shifts/schedules/1"], ui: ["shift-auto-assign-modal-stub"] },
+  "shifts/[scheduleId]/change-requests.vue": { api: ["/shifts/schedules/1","/shifts/change-requests","/teams/a/me/permissions","/teams/a/members/all"] },
+  "shopping-lists.vue": { api: ["/teams/a/me/permissions","/teams/a/shopping-lists"] },
+  "signage.vue": { ui: ["signage-scope-page-stub"] },
+  "skills.vue": { api: ["/teams/a/me/permissions"] },
+  "tickets.vue": { api: ["/teams/a/ticket-products","/teams/a/ticket-books"] },
+  "timeline-digest.vue": { api: ["/timeline-digest"], ui: ["digest-generate-dialog-stub"] },
+  "timetable.vue": { api: ["/teams/a/me/permissions","/teams/a/timetables"], ui: ["timetable-create-dialog-stub","timetable-change-dialog-stub"] },
+  "voting.vue": { api: ["/proxy-votes"] },
+  "webhooks.vue": { ui: ["tabs-stub"] },
+  "workflows/[requestId].vue": { ui: ["workflow-request-detail-stub"] },
+  "workflows/index.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-request-list-stub","workflow-request-form-stub"] },
+  "workflows/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-template-list-stub"] },
+}
 const GATE_FILES = SYSTEM2_ENTRIES.filter(e => e.handling === 'gate').map(e => e.file)
 
 const mocks = vi.hoisted(() => ({
@@ -58,11 +127,12 @@ const mocks = vi.hoisted(() => ({
   handleApiError: vi.fn(),
   api: vi.fn(),
   rawFetch: vi.fn(),
+  noScheduleId: false,
   route: {
     path: '/teams/a/x',
     query: {},
     hash: '',
-    params: new Proxy({} as Record<string, string>, { get: (_t, k) => (k === 'slug' ? 'a' : '1') }),
+    params: new Proxy({} as Record<string, string>, { get: (_t, k) => (k === 'slug' ? 'a' : (mocks.noScheduleId && k === 'scheduleId' ? undefined : '1')) }),
   },
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, tn: (key: string) => key, locale: { value: 'ja' } }))
@@ -114,14 +184,18 @@ const loaderOf = (file: string) => {
 
 const NotFound = defineComponent({ setup: () => () => h('div', { 'data-testid': 'scope-not-found' }) })
 
+// shallow マウントでスロットが落ちるタブ部品は素通しにして、タブ内の本文（一覧部品など）を観測できるようにする。
+const PassThrough = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
+
 const errors: unknown[] = []
 
 async function mountPage(file: string) {
   const page = (await loaderOf(file)()).default
   errors.length = 0
+  mocks.noScheduleId = Boolean(BODY_EXPECTATIONS[file]?.noScheduleId)
   const wrapper = mount(page, {
     shallow: true,
-    global: { mocks: { $t: (key: string) => key, $route: mocks.route }, plugins: [createPinia()], stubs: { ScopeNotFound: NotFound }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
+    global: { mocks: { $t: (key: string) => key, $route: mocks.route }, plugins: [createPinia()], stubs: { ScopeNotFound: NotFound, ...(file === 'shifts.vue' ? { Tabs: PassThrough, TabPanels: PassThrough, TabPanel: PassThrough } : {}) }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
   })
   return wrapper
 }
@@ -140,6 +214,14 @@ beforeEach(() => {
 })
 
 describe('台帳の系統 2 を取りこぼさない', () => {
+  it('gate の全画面に本文の期待値（表）がある', () => {
+    expect(GATE_FILES.filter(f => !BODY_EXPECTATIONS[f])).toEqual([])
+    for (const f of GATE_FILES) {
+      const e = BODY_EXPECTATIONS[f]!
+      expect(Boolean(e.navigate) || (e.api?.length ?? 0) > 0 || (e.ui?.length ?? 0) > 0, f).toBe(true)
+    }
+  })
+
   it('系統 2 の行は gate（本 spec が検証する）か、担当 PR を名指しした pending のどちらか', () => {
     const pending = SYSTEM2_ENTRIES.filter(e => e.handling !== 'gate')
     for (const e of pending) expect(e.handling, e.id).toMatch(/^pending:PR-[A-Za-z0-9]+$/)
@@ -193,20 +275,16 @@ describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.getTeam).toHaveBeenCalledWith('a')
     const html = wrapper.html()
-    // ゲートの判定中（LoadingBounce）・通信失敗（DashboardErrorState）の枠のままではない
-    expect(html).not.toContain('loadingbounce-stub')
-    expect(html).not.toContain('dashboarderrorstate-stub')
-    if (REDIRECT_ON_OK.has(file)) {
-      // 描く本文を持たず、ゲート通過後に別画面へ遷移する旧 URL の救済画面
+    const expectation = BODY_EXPECTATIONS[file]!
+    if (expectation.navigate) {
       expect(mocks.navigate, 'ゲート通過後に遷移していない（onGateOk の登録漏れ）').toHaveBeenCalled()
     }
-    else if (CHILD_DRIVEN_BODY.has(file)) {
-      // 初回取得を子コンポーネントが持つ画面: 本文（子コンポーネント）が描かれている
-      expect(html, '本文の子コンポーネントが描かれていない').toMatch(/-stub/)
+    const calls = [...mocks.api.mock.calls, ...mocks.rawFetch.mock.calls].map(c => String(c[0]))
+    for (const api of expectation.api ?? []) {
+      expect(calls.some(c => c.includes(api)), `本文の初回取得 ${api} が呼ばれていない（onGateOk の登録漏れ・数値 ID の未解決）。呼び出し: ${calls.join(', ')}`).toBe(true)
     }
-    else {
-      // 初回取得を画面自身が持つ画面: onGateOk の登録漏れなら本文 API が 1 度も呼ばれない
-      expect(bodyCalls(), 'ゲート通過後に初回の本文 API が呼ばれていない（onGateOk の登録漏れ）').toBeGreaterThan(0)
+    for (const ui of expectation.ui ?? []) {
+      expect(html, `本文の部品 ${ui} が描かれていない`).toContain(ui)
     }
   })
 })
