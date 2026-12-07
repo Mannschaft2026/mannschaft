@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260919-0213",
+  "scope": "app",
+  "implementation": {
+    "pr": 5274,
+    "sha": "8c871835abec2da34feb6f14eb162c1d851397cb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "開発・検証用の seed として BASIC/FULL × USER/TEAM/ORG の仮 PLAN 価格帯を投入すると、プラン変更の変更先候補が出ること（本番の価格は本番構築で決める）",
+      "tests": [
+        {
+          "name": "DevPlanPriceBandSeedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/DevPlanPriceBandSeedIT.java"
+        },
+        {
+          "name": "DevPlanPriceBandSeedFlywayIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/migration/DevPlanPriceBandSeedFlywayIT.java"
+        },
+        {
+          "name": "DevPlanPriceBandSeedPlacementGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/migration/DevPlanPriceBandSeedPlacementGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47282814127
+    },
+    {
+      "runId": 47282814145
+    },
+    {
+      "runId": 47282814115
+    },
+    {
+      "runId": 47282814264
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5274"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}
