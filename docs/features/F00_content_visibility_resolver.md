@@ -3323,7 +3323,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `team` | 5 | OrganizationTeamSearchController(1)、TeamShiftSettingsController(1)、TeamExtendedProfileService(2)、TeamSearchService(1) | 門／対象外 | TeamExtendedProfileService・TeamShiftSettingsController は門。TeamSearchService・OrganizationTeamSearchController はチーム自身の可視性述語（既存）で対象外 |
 | `template` | 4 | OrganizationModuleController(2)、TeamModuleController(2) | 門 | チームのモジュール設定の読み取り。Organization* は対象外 |
 | `ticket` | 1 | TicketAccessGuard(1) | 門 | 回数券 |
-| `timeline` | 7 | TimelineAttachmentAccessGuard(2)、TimelinePostService(2)、TimelinePostVisibilityAccessGuard(3) | 門＋Resolver | タイムライン（F04.1）。**PR-D2 移行済み**: 投稿の可視性判定（`TimelinePostVisibilityAccessGuard#isVisible`）は `canAccessScopeContent`（詳細・返信・投票・みたよ・ブックマークの共通入口）、フィード・ピン留めは `checkScopeContentAccess`、投稿作成・添付アップロード先は `checkMembershipForWrite`。**再 grep で表に無かった母集団経路を追加**: `TimelinePostService#getMyFeed`・`#getUserPosts`・`#searchPosts` は在籍チーム ID を `filterAccessibleTeamIds` で 1 回絞り込む（`readableTeamIds`。在籍していても上限を越えるチームの投稿を母集団に入れない）。全体検索側（`TimelinePostSearchContributor`）は PR-S（`TimelineScopeContentAccessMatrixIT`・`TimelinePostServiceTest`） |
+| `timeline` | 7 | TimelineAttachmentAccessGuard(2)、TimelinePostService(2)、TimelinePostVisibilityAccessGuard(3) | 門＋Resolver | タイムライン（F04.1）。**PR-D2 移行済み**: 投稿の可視性判定（`TimelinePostVisibilityAccessGuard#isVisible`）は `canAccessScopeContent`（詳細・返信・投票・みたよ・ブックマークの共通入口）、フィード・ピン留めは `checkScopeContentAccess`、投稿作成・添付アップロード先は `checkMembershipForWrite`。**再 grep で表に無かった母集団経路を追加**: `TimelinePostService#getMyFeed`・`#getUserPosts`・`#searchPosts` は在籍チーム ID を `filterAccessibleTeamIds` で 1 回絞り込む（`readableTeamIds`。在籍していても上限を越えるチームの投稿を母集団に入れない。`TimelineScopeContentAccessMatrixIT`・`TimelinePostServiceTest`）。全体検索側（`TimelinePostSearchContributor`）は **PR-S 移行済み**: 母集団（`SearchViewerResolver`）で非公開チームの MEMBER 未満を外す（`GlobalSearchTeamContentMembersOnlyCapIT`） |
 | `timetable` | 13 | TimetableChangeService(1)、TimetablePeriodTemplateService(1)、TimetableService(4)、TimetableSlotService(5)、TimetableTermService(2) | 門 | 時間割 |
 | `todo` | 13 | MilestoneGateController(1)、ProjectAccessGuard(4)、TodoAccessGuard(2)、TodoCommentService(1)、TodoHandoffService(3)、TodoStatusLabelService(2) | 門 | TODO・プロジェクト・マイルストーン |
 | `tournament` | 7 | OrganizationTournamentSummaryController(1)、TournamentEntryMemberService(1)、TournamentEntryTemplateService(1)、FixtureRosterService(2)、TournamentTemplateService(2) | 門 | 大会の自チーム側（エントリーメンバー等）。Organization* は対象外 |
@@ -3517,9 +3517,9 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 #### S. 全体検索（F04.6 §6）
 
-- **AC-0159-30**: 非公開チームの権限なし（サポーター・GUEST）で検索すると、そのチームのコンテンツ（POST / THREAD / FILE / ACTIVITY / MESSAGE / ARTICLE）が結果にも `counts` にも出ない。`scopeType=TEAM&scopeId={そのチーム}` 指定時は非所属と同一の全種別 0 件応答。
-- **AC-0159-31**: 権限ありの検索結果は本戦役前と同一（回帰）。公開チームのサポーターの結果も同一。
-- **AC-0159-32**: サジェスト（`/search/suggestions`）も AC-0159-30 と同じ母集団で絞られる。
+- **AC-0159-30**: 非公開チームの権限なし（サポーター・GUEST）で検索すると、そのチームのコンテンツ（POST / THREAD / FILE / ACTIVITY / MESSAGE / ARTICLE）が結果にも `counts` にも出ない。`scopeType=TEAM&scopeId={そのチーム}` 指定時は非所属と同一の全種別 0 件応答。【PR-S 実装: `SearchViewerResolver` がロール一括解決のスナップショット（`membersOnlyTeamIds`・`isBeyondMembersOnlyTeamCap`）で母集団から外す（追加の問い合わせなし）。`GlobalSearchTeamContentMembersOnlyCapIT`（`Results`・`ScopeRestricted`）・`SearchViewerResolverTest`】
+- **AC-0159-31**: 権限ありの検索結果は本戦役前と同一（回帰）。公開チームのサポーターの結果も同一。【PR-S 実装: `GlobalSearchTeamContentMembersOnlyCapIT`（ADMIN / DEPUTY_ADMIN / MEMBER・公開チーム（`SUPPORTERS_AND_ABOVE` / `PUBLIC`）のサポーター）・`SearchViewerResolverTest`】
+- **AC-0159-32**: サジェスト（`/search/suggestions`）も AC-0159-30 と同じ母集団で絞られる。【PR-S 実装: 検索本体と同じ `SearchViewerResolver` を通す。`GlobalSearchTeamContentMembersOnlyCapIT`（`Suggestions`）】
 
 #### N. 通知・フィード
 
