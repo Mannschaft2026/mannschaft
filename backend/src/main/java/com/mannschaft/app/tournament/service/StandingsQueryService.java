@@ -8,6 +8,8 @@ import com.mannschaft.app.tournament.dto.MatrixResponse;
 import com.mannschaft.app.tournament.dto.StandingResponse;
 import com.mannschaft.app.tournament.dto.TeamTournamentHistoryResponse;
 import com.mannschaft.app.tournament.dto.TeamTournamentStatsResponse;
+import com.mannschaft.app.tournament.entity.TournamentDivisionEntity;
+import com.mannschaft.app.tournament.entity.TournamentEntity;
 import com.mannschaft.app.tournament.entity.TournamentFixtureEntity;
 import com.mannschaft.app.tournament.entity.TournamentParticipantEntity;
 import com.mannschaft.app.tournament.entity.TournamentStandingEntity;
@@ -26,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -89,39 +92,22 @@ public class StandingsQueryService {
     /**
      * チームの大会参加履歴を取得する。
      * <p>
-     * F08.7 順位UI Wave0 検分フォロー（B-2b）: チーム横断集計のため大会単位の tId を持たない EP だが、
-     * 閲覧者が {@link ContentVisibilityChecker#canView} できない大会の成績は per-tournament でフィルタして
-     * 除外する（非公開大会の順位・成績がチーム履歴経由で漏れるのを防ぐ）。可視性判定は同一 tournament で
-     * 繰り返さないよう {@code visibilityCache} でメモ化する。
+     * 対象の解決は {@link #resolveVisibleParticipations(Long)} に集約しており、{@link #getTeamStats} と
+     * 同じ集合（division・tournament が存在し、閲覧者が可視な参加）を返す。順位表が未作成の参加も
+     * 0 埋めでエントリに含める。
      * <p>
-     * TODO: N+1改善候補（将来はJOINクエリへの移行を検討）
+     * F08.7 順位UI Wave0 検分フォロー（B-2b）: 閲覧者が閲覧できない大会の成績は除外する
+     * （非公開大会の順位・成績がチーム履歴経由で漏れるのを防ぐ）。
      */
     public TeamTournamentHistoryResponse getTeamHistory(Long teamId) {
-        List<TournamentParticipantEntity> participants =
-                participantRepository.findAllByTeamId(teamId);
-
-        final Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        final Map<Long, Boolean> visibilityCache = new HashMap<>();
+        List<TeamParticipation> participations = resolveVisibleParticipations(teamId);
 
         List<TeamTournamentHistoryResponse.TournamentHistoryEntry> entries = new ArrayList<>();
-        for (TournamentParticipantEntity p : participants) {
-            // divisionId → division → tournament の逆引き
-            var divisionOpt = divisionRepository.findById(p.getDivisionId());
-            if (divisionOpt.isEmpty()) continue;
-            var division = divisionOpt.get();
-
-            var tournamentOpt = tournamentRepository.findById(division.getTournamentId());
-            if (tournamentOpt.isEmpty()) continue;
-            var tournament = tournamentOpt.get();
-
-            // 閲覧者が見られない大会の成績は除外（漏洩防止）
-            if (!canViewTournament(tournament.getId(), viewerUserId, visibilityCache)) {
-                continue;
-            }
-
-            // 順位表から成績取得（なければゼロ）
-            var standingOpt = standingRepository.findByDivisionIdAndParticipantId(
-                    p.getDivisionId(), p.getId());
+        for (TeamParticipation tp : participations) {
+            var p = tp.participant();
+            var division = tp.division();
+            var tournament = tp.tournament();
+            var standingOpt = tp.standing();
 
             Integer finalRank = standingOpt.map(TournamentStandingEntity::getRank).orElse(null);
             int played = standingOpt.map(TournamentStandingEntity::getPlayed).orElse(0);
@@ -150,45 +136,28 @@ public class StandingsQueryService {
     /**
      * チームの通算成績を取得する。
      * <p>
-     * F08.7 順位UI Wave0 検分フォロー（B-2b）: チーム横断集計のため大会単位の tId を持たない EP だが、
-     * 閲覧者が {@link ContentVisibilityChecker#canView} できない大会の成績は per-tournament でフィルタして
-     * 通算集計から除外する（非公開大会の成績がチーム通算成績経由で漏れるのを防ぐ）。可視性判定は
-     * 同一 tournament で繰り返さないよう {@code visibilityCache} でメモ化する。
+     * 参加大会数は {@link #getTeamHistory} が返すエントリの distinct tournamentId 数と常に一致する
+     * （対象解決を {@link #resolveVisibleParticipations(Long)} で共有）。順位表が未作成の参加（参加登録のみ・
+     * 試合前）も大会数には数え、試合数・勝敗等は順位表のある参加分だけ加算する。最高順位は順位表の rank のみから求める。
      * <p>
-     * TODO: N+1改善候補（将来はJOINクエリへの移行を検討）
+     * F08.7 順位UI Wave0 検分フォロー（B-2b）: 閲覧者が閲覧できない大会は大会数・成績の双方から除外する。
      */
     public TeamTournamentStatsResponse getTeamStats(Long teamId) {
-        List<TournamentParticipantEntity> participants =
-                participantRepository.findAllByTeamId(teamId);
-
-        final Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        final Map<Long, Boolean> visibilityCache = new HashMap<>();
+        List<TeamParticipation> participations = resolveVisibleParticipations(teamId);
 
         int totalMatches = 0;
         int wins = 0, draws = 0, losses = 0;
         int goalsFor = 0, goalsAgainst = 0;
         Integer bestRank = null; // 最高順位（数値が小さいほど上位）
 
-        // 大会数はユニークなtournamentIdで数える
+        // 大会数はユニークな tournamentId で数える
         Set<Long> tournamentIds = new HashSet<>();
 
-        for (TournamentParticipantEntity p : participants) {
-            // divisionId → tournament を逆引き（重複排除 ＋ 可視性判定の双方に使う）
-            var divisionOpt = divisionRepository.findById(p.getDivisionId());
-            if (divisionOpt.isEmpty()) continue;
-            Long tournamentId = divisionOpt.get().getTournamentId();
+        for (TeamParticipation tp : participations) {
+            tournamentIds.add(tp.tournament().getId());
 
-            // 閲覧者が見られない大会の成績は通算集計に含めない（漏洩防止）
-            if (!canViewTournament(tournamentId, viewerUserId, visibilityCache)) {
-                continue;
-            }
-
-            var standingOpt = standingRepository.findByDivisionIdAndParticipantId(
-                    p.getDivisionId(), p.getId());
-            if (standingOpt.isEmpty()) continue;
-
-            var s = standingOpt.get();
-            tournamentIds.add(tournamentId);
+            if (tp.standing().isEmpty()) continue;
+            var s = tp.standing().get();
             totalMatches += s.getPlayed();
             wins         += s.getWins();
             draws        += s.getDraws();
@@ -199,30 +168,75 @@ public class StandingsQueryService {
                 bestRank = s.getRank();
             }
         }
-        int totalTournaments = tournamentIds.size();
 
         return new TeamTournamentStatsResponse(
-                teamId, totalTournaments, totalMatches,
+                teamId, tournamentIds.size(), totalMatches,
                 wins, draws, losses, goalsFor, goalsAgainst, bestRank);
     }
 
     /**
-     * チーム横断集計（履歴/通算成績）用の per-tournament 可視性判定。
-     * 同一 tournament の判定結果を {@code cache} にメモ化して F00 Resolver の重複呼び出しを避ける。
-     *
-     * @param tournamentId 判定対象の大会 ID
-     * @param viewerUserId 閲覧者ユーザー ID（未認証なら null）
-     * @param cache        tournamentId → 可視性 のメモ
-     * @return 閲覧者が当該大会を閲覧できれば true
+     * チームの参加のうち、division・tournament が存在し閲覧者が可視なものを、順位表（任意）と共に一括で解決する。
+     * 履歴・通算成績の双方がこの結果だけを使うことで、両者のパリティを構造で保証する。
+     * <p>
+     * division / tournament / standing は一括取得し、可視性は
+     * {@link ContentVisibilityChecker#filterAccessible} で一括判定する（ループ内 Repository 呼び出しなし。
+     * 未対応型は filterAccessible 側が fail-closed で空を返す）。参加が 0 件なら追加のクエリは打たない。
      */
-    private boolean canViewTournament(Long tournamentId, Long viewerUserId, Map<Long, Boolean> cache) {
-        Boolean cached = cache.get(tournamentId);
-        if (cached != null) {
-            return cached;
+    private List<TeamParticipation> resolveVisibleParticipations(Long teamId) {
+        List<TournamentParticipantEntity> participants = participantRepository.findAllByTeamId(teamId);
+        if (participants.isEmpty()) {
+            return List.of();
         }
-        boolean visible = contentVisibilityChecker.canView(
-                ReferenceType.TOURNAMENT, tournamentId, viewerUserId);
-        cache.put(tournamentId, visible);
-        return visible;
+        final Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+
+        Set<Long> divisionIds = new HashSet<>();
+        Set<Long> participantIds = new HashSet<>();
+        for (TournamentParticipantEntity p : participants) {
+            divisionIds.add(p.getDivisionId());
+            participantIds.add(p.getId());
+        }
+
+        Map<Long, TournamentDivisionEntity> divisions = new HashMap<>();
+        for (TournamentDivisionEntity d : divisionRepository.findAllById(divisionIds)) {
+            divisions.put(d.getId(), d);
+        }
+        Set<Long> tournamentIdSet = new HashSet<>();
+        for (TournamentDivisionEntity d : divisions.values()) {
+            tournamentIdSet.add(d.getTournamentId());
+        }
+        if (tournamentIdSet.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, TournamentEntity> tournaments = new HashMap<>();
+        for (TournamentEntity t : tournamentRepository.findAllById(tournamentIdSet)) {
+            tournaments.put(t.getId(), t);
+        }
+        // 閲覧者が見られない大会の成績は除外（漏洩防止）。canView と同じ Resolver を一括で通す
+        Set<Long> visibleTournamentIds = contentVisibilityChecker.filterAccessible(
+                ReferenceType.TOURNAMENT, tournaments.keySet(), viewerUserId);
+
+        Map<Long, TournamentStandingEntity> standings = new HashMap<>();
+        for (TournamentStandingEntity s : standingRepository.findByParticipantIdIn(participantIds)) {
+            standings.put(s.getParticipantId(), s);
+        }
+
+        List<TeamParticipation> result = new ArrayList<>();
+        for (TournamentParticipantEntity p : participants) {
+            TournamentDivisionEntity division = divisions.get(p.getDivisionId());
+            if (division == null) continue;
+            TournamentEntity tournament = tournaments.get(division.getTournamentId());
+            if (tournament == null || !visibleTournamentIds.contains(tournament.getId())) continue;
+            result.add(new TeamParticipation(p, division, tournament,
+                    Optional.ofNullable(standings.get(p.getId()))));
+        }
+        return result;
+    }
+
+    /** 可視な参加 1 件分の解決結果（順位表は未作成なら empty）。 */
+    private record TeamParticipation(
+            TournamentParticipantEntity participant,
+            TournamentDivisionEntity division,
+            TournamentEntity tournament,
+            Optional<TournamentStandingEntity> standing) {
     }
 }

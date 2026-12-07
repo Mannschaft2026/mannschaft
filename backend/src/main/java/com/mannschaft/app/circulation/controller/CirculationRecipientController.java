@@ -35,6 +35,7 @@ public class CirculationRecipientController {
 
     private final CirculationService circulationService;
     private final CirculationStampService stampService;
+    private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
     /**
      * 受信者一覧を取得する。
@@ -44,6 +45,10 @@ public class CirculationRecipientController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<RecipientResponse>>> listRecipients(
             @PathVariable Long documentId) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
         List<RecipientResponse> recipients = circulationService.listRecipients(documentId);
         return ResponseEntity.ok(ApiResponse.of(recipients));
     }
