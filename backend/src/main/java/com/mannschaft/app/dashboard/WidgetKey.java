@@ -110,6 +110,9 @@ public enum WidgetKey {
     TEAM_SCHEDULE_CALENDAR(ScopeType.TEAM, true, 22),
     /** FE: member-info（メンバー情報定期更新フォーム・F14.2） */
     TEAM_MEMBER_INFO(ScopeType.TEAM, true, 23),
+    /** F10.1.1 P3b Wave1: 管理者レンズ チーム通報（未対応/確認中・ADMIN 限定・コード固定 ADMINS_AND_ABOVE）。
+     *  レンズの描画可否を BE のウィジェット一覧で返すために置く（先行リリース 陣 A3-3） */
+    ADMIN_TEAM_REPORTS(ScopeType.TEAM, true, 24),
 
     // --- 組織ダッシュボード ---
     ORG_TEAM_LIST(ScopeType.ORGANIZATION, true, 0),
@@ -150,7 +153,13 @@ public enum WidgetKey {
     /** FE: survey-results（アンケート結果） */
     ORG_SURVEY_RESULTS(ScopeType.ORGANIZATION, true, 19),
     /** FE: attendance-results（出席確認状況） */
-    ORG_MEMBER_ATTENDANCE(ScopeType.ORGANIZATION, true, 20);
+    ORG_MEMBER_ATTENDANCE(ScopeType.ORGANIZATION, true, 20),
+    /** F10.1.1 P3b Wave1: 管理者レンズ 組織支払（未収/期限超過・ADMIN 限定・コード固定 ADMINS_AND_ABOVE）。
+     *  レンズの描画可否を BE のウィジェット一覧で返すために置く（先行リリース 陣 A3-3） */
+    ADMIN_ORG_PAYMENTS(ScopeType.ORGANIZATION, true, 21),
+    /** F10.1.1 P3b Wave1: 管理者レンズ 組織通報（未対応/確認中・ADMIN 限定・コード固定 ADMINS_AND_ABOVE）。
+     *  レンズの描画可否を BE のウィジェット一覧で返すために置く（先行リリース 陣 A3-3） */
+    ADMIN_ORG_REPORTS(ScopeType.ORGANIZATION, true, 22);
 
     private final ScopeType scopeType;
     private final boolean defaultVisible;
@@ -207,7 +216,8 @@ public enum WidgetKey {
             TEAM_BILLING, TEAM_PAGE_VIEWS, ORG_BILLING,
             // F10.1.1 P3b 管理者レンズウィジェットは ADMIN/DEPUTY 限定（コード固定 ADMINS_AND_ABOVE）。
             ADMIN_TEAM_MEMBERS, ADMIN_TEAM_RESERVATIONS, ADMIN_ORG_MEMBERS,
-            ADMIN_TEAM_BUDGET, ADMIN_ORG_BUDGET
+            ADMIN_TEAM_BUDGET, ADMIN_ORG_BUDGET,
+            ADMIN_TEAM_REPORTS, ADMIN_ORG_PAYMENTS, ADMIN_ORG_REPORTS
     );
 
     public boolean isRoleRestricted() {
@@ -221,8 +231,10 @@ public enum WidgetKey {
      * 設定 API（並び順・表示、管理者のロール別可視性）・ダッシュボード応答から外す（0 埋めではなく非表示）。
      * 保存済みの設定行は消さず、閉鎖中の更新・リセットでも触らない（開けると保存値のまま復活する）。</p>
      *
-     * <p>パッケージ名は範囲の正本 {@code docs/features/early_release/scope-in.txt} の範囲外であること、
-     * それ以外のキーが範囲内の機能であることを {@code WidgetKeyExtendedScopeTest} が検査する。</p>
+     * <p>範囲内のウィジェットの所属パッケージは {@link #IN_SCOPE_PACKAGE} に持つ。全キーがどちらか一方にだけ載り、
+     * 範囲外の印のパッケージは範囲の正本 {@code docs/features/early_release/scope-in.txt} の範囲外、
+     * 範囲内のパッケージは同ファイルの範囲内で、いずれも実在することを {@code WidgetKeyExtendedScopeTest} が検査する
+     * （範囲の正本が動いたとき、印の付け漏れ・付け過ぎが赤になる）。</p>
      */
     private static final Map<WidgetKey, String> EXTENDED_SCOPE_PACKAGE = Map.ofEntries(
             // --- 個人 ---
@@ -247,11 +259,83 @@ public enum WidgetKey {
             Map.entry(TEAM_MATCH_SUMMARY, "match"),
             Map.entry(ADMIN_TEAM_RESERVATIONS, "reservation"),
             Map.entry(ADMIN_TEAM_BUDGET, "budget"),
+            Map.entry(ADMIN_TEAM_REPORTS, "moderation"),
             // --- 組織 ---
             Map.entry(ORG_TOURNAMENT_SUMMARY, "tournament"),
             Map.entry(ORG_BILLING, "billing"),
-            Map.entry(ADMIN_ORG_BUDGET, "budget")
+            Map.entry(ADMIN_ORG_BUDGET, "budget"),
+            Map.entry(ADMIN_ORG_PAYMENTS, "payment"),
+            Map.entry(ADMIN_ORG_REPORTS, "moderation")
     );
+
+    /**
+     * 範囲内のウィジェットと、そのデータを提供する機能の BE パッケージ（{@link #EXTENDED_SCOPE_PACKAGE} の対）。
+     * 実行時の判定には使わず、範囲の正本との照合（{@code WidgetKeyExtendedScopeTest}）のためだけに持つ。
+     */
+    private static final Map<WidgetKey, String> IN_SCOPE_PACKAGE = Map.ofEntries(
+            // --- 個人 ---
+            Map.entry(NOTICES, "notification"),
+            Map.entry(PLATFORM_ANNOUNCEMENTS, "admin"),
+            Map.entry(UPCOMING_EVENTS, "schedule"),
+            Map.entry(MY_POSTS, "timeline"),
+            Map.entry(UNREAD_THREADS, "chat"),
+            Map.entry(RECENT_ACTIVITY, "dashboard"),
+            Map.entry(PERSONAL_CALENDAR, "schedule"),
+            Map.entry(PERSONAL_TODO, "todo"),
+            Map.entry(PERSONAL_PROJECT_PROGRESS, "todo"),
+            Map.entry(CHAT_HUB, "chat"),
+            Map.entry(TIMETABLE_NOTES, "quickmemo"),
+            Map.entry(PERSONAL_WEATHER, "weather"),
+            Map.entry(PERSONAL_TODO_COUNTDOWN, "todo"),
+            Map.entry(PERSONAL_TEAM_ANNOUNCEMENTS, "bulletin"),
+            Map.entry(PERSONAL_ORG_ANNOUNCEMENTS, "bulletin"),
+            Map.entry(PERSONAL_BLOG, "cms"),
+            Map.entry(PERSONAL_MY_TEAMS, "team"),
+            Map.entry(PERSONAL_MY_ORGANIZATIONS, "organization"),
+            Map.entry(PERSONAL_MY_TIMELINE, "timeline"),
+            // --- チーム ---
+            Map.entry(TEAM_NOTICES, "bulletin"),
+            Map.entry(TEAM_UPCOMING_EVENTS, "schedule"),
+            Map.entry(TEAM_TODO, "todo"),
+            Map.entry(TEAM_PROJECT_PROGRESS, "todo"),
+            Map.entry(TEAM_ACTIVITY, "activity"),
+            Map.entry(TEAM_LATEST_POSTS, "timeline"),
+            Map.entry(TEAM_UNREAD_THREADS, "chat"),
+            Map.entry(TEAM_MEMBER_ATTENDANCE, "schedule"),
+            Map.entry(ADMIN_TEAM_MEMBERS, "membership"),
+            Map.entry(TEAM_MEMBERS, "member"),
+            Map.entry(TEAM_GALLERY, "gallery"),
+            Map.entry(TEAM_CIRCULATION, "circulation"),
+            Map.entry(TEAM_SURVEYS, "survey"),
+            Map.entry(TEAM_SURVEY_RESULTS, "survey"),
+            Map.entry(TEAM_BLOG, "cms"),
+            Map.entry(TEAM_SCHEDULE_CALENDAR, "schedule"),
+            Map.entry(TEAM_MEMBER_INFO, "memberinfo"),
+            // --- 組織 ---
+            Map.entry(ORG_TEAM_LIST, "organization"),
+            Map.entry(ORG_NOTICES, "bulletin"),
+            Map.entry(ORG_TODO, "todo"),
+            Map.entry(ORG_PROJECT_PROGRESS, "todo"),
+            Map.entry(ORG_STATS, "dashboard"),
+            Map.entry(ADMIN_ORG_MEMBERS, "membership"),
+            Map.entry(ORG_UPCOMING_EVENTS, "schedule"),
+            Map.entry(ORG_LATEST_POSTS, "timeline"),
+            Map.entry(ORG_BLOG, "cms"),
+            Map.entry(ORG_UNREAD_THREADS, "chat"),
+            Map.entry(ORG_SCHEDULE_CALENDAR, "schedule"),
+            Map.entry(ORG_MEMBERS, "member"),
+            Map.entry(ORG_ACTIVITY, "activity"),
+            Map.entry(ORG_GALLERY, "gallery"),
+            Map.entry(ORG_CIRCULATION, "circulation"),
+            Map.entry(ORG_SURVEYS, "survey"),
+            Map.entry(ORG_SURVEY_RESULTS, "survey"),
+            Map.entry(ORG_MEMBER_ATTENDANCE, "schedule")
+    );
+
+    /** 範囲内のウィジェットが属する機能の BE パッケージ（照合用）。範囲外のウィジェットは null。 */
+    public String getInScopePackage() {
+        return IN_SCOPE_PACKAGE.get(this);
+    }
 
     /** 範囲外の機能に属するウィジェットか（{@link #EXTENDED_SCOPE_PACKAGE} に載るか）。 */
     public boolean isExtendedScope() {

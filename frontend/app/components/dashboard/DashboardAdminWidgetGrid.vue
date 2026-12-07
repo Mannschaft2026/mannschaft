@@ -26,6 +26,11 @@
  * P3b Wave3 で点火するウィジェット:
  *   - 予算サマリ（ADMIN_TEAM_BUDGET / ADMIN_ORG_BUDGET）: `DashboardAdminBudgetWidget`（配分/実績/残/超過カテゴリ数・両スコープ）。
  *
+ * 先行リリース（戦役 CMP-261201-2347 陣 A3-3）: 範囲外の機能のカード（支払・通報・予約サマリ・予算）は、BE の
+ * ウィジェット一覧に載ったときだけ `DashboardExtendedScopeWidget`（遅延読み込みの部品表
+ * `EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS`）経由で描画する。閉鎖中は BE が一覧に載せないので描画も単品 API の呼び出しも
+ * しない（`useAdminLensWidgetAvailability`。一覧の取得中・失敗も描画しない）。本グリッドからこれらの部品を静的に参照しない。
+ *
  * 残プレースホルダ（「準備中（近日公開）」・本グリッドではデータ取得しない）:
  *   org : ポイントカード
  *   これは将来 Wave で対応する。
@@ -39,6 +44,16 @@ const props = defineProps<{
 }>()
 
 const store = useScopeDashboardStore()
+
+/** 範囲外カードの可否（BE のウィジェット一覧に載ったキーだけ描画する）。 */
+const { isListed, failed: widgetListFailed } = useAdminLensWidgetAvailability(
+  () => props.scopeType,
+  () => props.slug,
+)
+
+/** スコープごとの範囲外カード（BE キー）。並びは従来のグリッドの位置に合わせて描画側で配置する。 */
+const reportsKey = computed(() => (props.scopeType === 'TEAM' ? 'ADMIN_TEAM_REPORTS' : 'ADMIN_ORG_REPORTS'))
+const budgetKey = computed(() => (props.scopeType === 'TEAM' ? 'ADMIN_TEAM_BUDGET' : 'ADMIN_ORG_BUDGET'))
 
 /** L2 管理コンソールハブ（ADMIN_*_CONSOLE 導線）。 */
 const consoleRoute = computed(() => {
@@ -80,6 +95,15 @@ function backToMember() {
       </button>
     </div>
 
+    <Message
+      v-if="widgetListFailed"
+      severity="warn"
+      :closable="false"
+      data-testid="admin-lens-widget-list-failed"
+    >
+      {{ $t('adminConsole.lens.widgetListFetchFailed') }}
+    </Message>
+
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <!-- ① 承認待ち（点火・getAdminActionRequired 消費） -->
       <DashboardAdminApprovalsWidget :scope-type="scopeType" :slug="slug" />
@@ -99,17 +123,23 @@ function backToMember() {
         </NuxtLink>
       </SectionCard>
 
-      <!-- ③ 支払（組織専用・P3b Wave1 点火） -->
-      <DashboardAdminPaymentsWidget
-        v-if="scopeType === 'ORGANIZATION'"
+      <!-- ③ 支払（組織専用・P3b Wave1 点火。範囲外＝BE の一覧に載ったときだけ） -->
+      <DashboardExtendedScopeWidget
+        v-if="scopeType === 'ORGANIZATION' && isListed('ADMIN_ORG_PAYMENTS')"
+        widget-key="ADMIN_ORG_PAYMENTS"
         :slug="slug"
       />
 
       <!-- ④ 業務アラート（team/org 両スコープ・P3b Wave1 点火） -->
       <DashboardAdminBusinessAlertWidget :scope-type="scopeType" :slug="slug" />
 
-      <!-- ⑤ 通報（team/org 両スコープ・P3b Wave1 点火） -->
-      <DashboardAdminReportsWidget :scope-type="scopeType" :slug="slug" />
+      <!-- ⑤ 通報（team/org 両スコープ・P3b Wave1 点火。範囲外＝BE の一覧に載ったときだけ） -->
+      <DashboardExtendedScopeWidget
+        v-if="isListed(reportsKey)"
+        :widget-key="reportsKey"
+        :scope-type="scopeType"
+        :slug="slug"
+      />
 
       <!-- ⑥ モジュール（チーム専用・P3b Wave1 点火） -->
       <DashboardAdminModulesWidget
@@ -120,14 +150,20 @@ function backToMember() {
       <!-- ⑦ メンバー統計（team/org 両スコープ・P3b Wave2 点火） -->
       <DashboardAdminMemberStatsWidget :scope-type="scopeType" :slug="slug" />
 
-      <!-- ⑧ 予約サマリ（チーム専用・P3b Wave2 点火） -->
-      <DashboardAdminReservationSummaryWidget
-        v-if="scopeType === 'TEAM'"
+      <!-- ⑧ 予約サマリ（チーム専用・P3b Wave2 点火。範囲外＝BE の一覧に載ったときだけ） -->
+      <DashboardExtendedScopeWidget
+        v-if="scopeType === 'TEAM' && isListed('ADMIN_TEAM_RESERVATIONS')"
+        widget-key="ADMIN_TEAM_RESERVATIONS"
         :slug="slug"
       />
 
-      <!-- ⑨ 予算サマリ（team/org 両スコープ・P3b Wave3 点火） -->
-      <DashboardAdminBudgetWidget :scope-type="scopeType" :slug="slug" />
+      <!-- ⑨ 予算サマリ（team/org 両スコープ・P3b Wave3 点火。範囲外＝BE の一覧に載ったときだけ） -->
+      <DashboardExtendedScopeWidget
+        v-if="isListed(budgetKey)"
+        :widget-key="budgetKey"
+        :scope-type="scopeType"
+        :slug="slug"
+      />
 
       <!-- 残プレースホルダ（組織のポイントカードのみ） -->
       <SectionCard

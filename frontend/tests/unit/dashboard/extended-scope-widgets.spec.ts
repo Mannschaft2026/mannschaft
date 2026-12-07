@@ -9,7 +9,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDashboardWidgets, WidgetKeyMap } from '~/composables/useDashboardWidgets'
-import { EXTENDED_SCOPE_WIDGET_COMPONENTS, isExtendedScopeWidget } from '~/utils/extendedScopeWidgets'
+import {
+  EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS,
+  EXTENDED_SCOPE_WIDGET_COMPONENTS,
+  isExtendedScopeWidget,
+} from '~/utils/extendedScopeWidgets'
 import DashboardExtendedScopeWidget from '~/components/dashboard/DashboardExtendedScopeWidget.vue'
 
 const external = vi.hoisted(() => ({
@@ -202,15 +206,21 @@ describe('番人: ダッシュボードは範囲外ウィジェットの部品�
     })
   }
 
-  it('部品表は範囲外ウィジェット 14 部品を持つ', () => {
-    expect(registered).toHaveLength(14)
-    expect(registered.length).toBe(Object.keys(EXTENDED_SCOPE_WIDGET_COMPONENTS).length)
+  it('部品表は範囲外ウィジェット 14 部品と管理者レンズの範囲外カード 6 キー（4 部品）を持つ', () => {
+    expect(registered).toHaveLength(20)
+    expect(registered.length).toBe(
+      Object.keys(EXTENDED_SCOPE_WIDGET_COMPONENTS).length + Object.keys(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS).length,
+    )
+    expect(Object.keys(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS).sort()).toEqual([
+      'ADMIN_ORG_BUDGET', 'ADMIN_ORG_PAYMENTS', 'ADMIN_ORG_REPORTS',
+      'ADMIN_TEAM_BUDGET', 'ADMIN_TEAM_REPORTS', 'ADMIN_TEAM_RESERVATIONS',
+    ])
   })
 
   it('部品表の部品をタグ（Lazy 付き・ケバブ含む）や静的 import で参照する .vue は無い', () => {
     const files = [...vueFiles(join(APP, 'components')), ...vueFiles(join(APP, 'pages')), ...vueFiles(join(APP, 'layouts'))]
     const offenders: string[] = []
-    for (const comp of registered) {
+    for (const comp of new Set(registered)) {
       const name = comp.split('/').pop()!.replace(/\.vue$/, '')
       const kebab = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
       const tag = new RegExp(`<(?:Lazy)?${name}\\b|<(?:lazy-)?${kebab}\\b`)

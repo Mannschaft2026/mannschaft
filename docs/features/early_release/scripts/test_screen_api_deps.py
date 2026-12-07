@@ -42,6 +42,41 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         # 部品表の部品は実際に範囲外 API を叩く（部品表が飾りでないこと）
         self.assertTrue(any(g["out"] for g in gated))
 
+    def test_管理者レンズの範囲外単品APIは範囲内画面から静的に到達せず部品からだけ届く(self):
+        """陣 A3-3: 管理者レンズの支払・通報・予約サマリ・予算の単品 API は閉鎖中 403 FEATURE_GATE_001。範囲内画面から
+        静的に届くと巡回 IT が範囲内の API の閉鎖 403 として観測する。部品表経由でだけ届くこと（抽出が辿れていること）を確かめる。"""
+        d = deps.analyze()
+        gated_only = {p for g in d["gated"] for (_, p) in g["only"]}
+        for path in ("/api/v1/dashboard/organization/{orgSlug}/admin-payment-summary",
+                     "/api/v1/dashboard/team/{teamSlug}/admin-report-stats",
+                     "/api/v1/dashboard/organization/{orgSlug}/admin-report-stats",
+                     "/api/v1/dashboard/team/{teamSlug}/admin-reservation-summary",
+                     "/api/v1/dashboard/team/{teamSlug}/admin-budget-summary",
+                     "/api/v1/dashboard/organization/{orgSlug}/admin-budget-summary"):
+            self.assertNotIn(("GET", path), d["api"], "範囲内画面から静的に届く: " + path)
+            self.assertIn(path, gated_only, "部品表の部品から辿れない（抽出の盲点）: " + path)
+        # 範囲内のレンズ API（メンバー統計・業務アラート）は範囲内画面から辿れる
+        for path in ("/api/v1/dashboard/team/{teamSlug}/admin-member-stats",
+                     "/api/v1/dashboard/organization/{orgSlug}/admin-business-alert"):
+            self.assertIn(("GET", path), d["api"], "範囲内画面から辿れない（抽出の盲点）: " + path)
+
+    def test_パス途中の三項束縛を候補ごとに展開できる(self):
+        class Fake:
+            pass
+        src = Fake()
+        text = ("async function f(scopeType, slug) {\n"
+                "  const base = scopeType === 'TEAM' ? `team/${slug}` : `organization/${slug}`\n"
+                "  return api(`/api/v1/dashboard/${base}/admin-x`)\n"
+                "}\n")
+        src.masked, src.lits = deps.lex(text)
+        src.fns = deps.functions(src.masked)
+        src.owner_of = lambda pos: deps.Src.owner_of(src, pos)
+        alts = deps.alt_bindings(src)
+        lit = next(v for (_, _, v) in src.lits if "/api/v1" in v)
+        got = sorted(deps.normalize(c) for c in deps.expand_inner(lit, "f", alts))
+        self.assertEqual(got, [("api", "v1", "dashboard", "organization", "\x00", "admin-x"),
+                               ("api", "v1", "dashboard", "team", "\x00", "admin-x")])
+
     def test_部品表の書式を読める(self):
         sample = ("  'recruitment-feed': defineAsyncComponent(() => import('~/components/widgets/WidgetRecruitmentFeed.vue')),\n"
                   "  favorites: defineAsyncComponent(() => import('~/components/widgets/WidgetFavorites.vue')),\n")

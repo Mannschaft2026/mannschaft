@@ -109,10 +109,11 @@
 
 ## A3-3（ダッシュボード・集約）
 
-- 範囲外の機能に属するダッシュボードウィジェット 22 種を `WidgetKey` に印付けし、閉鎖中は非表示にする（マスター裁可・殿判断 6）。保存済みの設定は消さず、閉鎖キーを ON にすれば復活する。詳細は [F02.2 §1「先行リリースの範囲外ウィジェット」](../F02.2_dashboard.md)。
+- 範囲外の機能に属するダッシュボードウィジェット 25 種を `WidgetKey` に印付けし、閉鎖中は非表示にする（マスター裁可・殿判断 6）。保存済みの設定は消さず、閉鎖キーを ON にすれば復活する。詳細は [F02.2 §1「先行リリースの範囲外ウィジェット」](../F02.2_dashboard.md)。
 - 集約（要対応・管理者レンズ・予定・管理者ダッシュボードの通報件数）は閉鎖中に範囲外の QueryService を呼ばず、項目を 0 で埋めずに外す。
 - FE は範囲外ウィジェットを部品表 `frontend/app/utils/extendedScopeWidgets.ts` から遅延読み込みし、BE の一覧に載ったときだけ描画する。範囲内画面から静的に到達しないため (f) 節の表から A3-3 の 48 件が消え、部品表は (f) 節に別掲する。巡回台帳の A3-3 行（20 行）は削除し、巡回 IT は green。
-- **抽出の盲点**: 抽出スクリプトは `Lazy*` タグを辿らないため、個人ダッシュボードの `Lazy*` で置かれたウィジェット（決済・予約・予算等）は A3-0 の (f) に数えられていなかった。A3-3 では BE の印（22 種）で網羅した。
+- 管理者レンズの範囲外カード（支払・通報・予約サマリ・予算）も部品表（`EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS`、キーは BE の `WidgetKey`）に載せ、BE のウィジェット一覧に載ったときだけ描画する。支払・通報は一覧に対応キーが無かったため `ADMIN_ORG_PAYMENTS`・`ADMIN_TEAM_REPORTS`・`ADMIN_ORG_REPORTS` を足した。
+- **抽出の盲点（解消済み）**: 抽出スクリプトは (1) `<Lazy*>` タグを辿らず（スコープダッシュボードのパネル `LazyDashboardTeamPanel`／`LazyDashboardOrgPanel` 配下が丸ごと見えなかった）、(2) パスの途中の `${base}`（`const base = c ? `team/${slug}` : `organization/${slug}``）を 1 セグメントの変数と見て BE の 2 セグメントと照合できなかった。このため管理者レンズの単品 API（`/api/v1/dashboard/{team|organization}/{slug}/admin-*`）が `useScopeTabApi` 経由で辿れず、閉鎖中 403 の範囲外カードの API が範囲内画面から届くことを見落としていた。両方を辿るように直し、範囲内の 29 行が TSV に加わった（範囲外カードの単品 API は部品表経由でだけ届く「部品からだけ届く範囲内 API」として (f) 節に別掲）。副次的に、`${base}` の誤照合による偽陽性 3 行（`events/{eventId}/invite-tokens` の GET・POST、`committees/{committeeId}/members/{userId}` の DELETE）が消え、巡回台帳の該当行も削除した。
 
 ## 機械抽出について
 

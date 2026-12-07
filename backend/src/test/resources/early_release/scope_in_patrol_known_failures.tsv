@@ -28,7 +28,6 @@ GET	/api/v1/teams/{teamId}/advertiser/report-schedules	FEATURE_GATE_001	A4	範�
 GET	/api/v1/events/{eventId}/channel	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/checkins	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/delegations	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
-GET	/api/v1/events/{eventId}/invite-tokens	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/tickets	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/public/organizations/{slug}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）
 GET	/api/v1/public/teams/{teamId}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）

@@ -34,12 +34,34 @@ export const EXTENDED_SCOPE_WIDGET_COMPONENTS: Readonly<Record<string, Component
   'team-match-summary': defineAsyncComponent(() => import('~/components/widgets/WidgetTeamMatchSummary.vue')),
 }
 
+/**
+ * 管理者レンズ（`DashboardAdminWidgetGrid`）の範囲外カードの部品表。キーは BE の `WidgetKey`（管理者レンズは
+ * FE のウィジェットキーを持たないため BE キーで引く）。範囲外が閉じている間、BE はこれらのキーをウィジェット一覧
+ * （`GET /api/v1/dashboard/widgets`）から外し、単品 API は 403 `FEATURE_GATE_001` を返す。レンズは一覧に載った
+ * キーだけを `DashboardExtendedScopeWidget` 経由で描画する（`useAdminLensWidgetAvailability`）。
+ * 支払・通報は対応する BE キーが無かったため、陣 A3-3 で `ADMIN_ORG_PAYMENTS` / `ADMIN_*_REPORTS` を足した。
+ */
+export const EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS: Readonly<Record<string, Component>> = {
+  ADMIN_ORG_PAYMENTS: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminPaymentsWidget.vue')),
+  ADMIN_TEAM_REPORTS: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminReportsWidget.vue')),
+  ADMIN_ORG_REPORTS: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminReportsWidget.vue')),
+  ADMIN_TEAM_RESERVATIONS: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminReservationSummaryWidget.vue')),
+  ADMIN_TEAM_BUDGET: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminBudgetWidget.vue')),
+  ADMIN_ORG_BUDGET: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminBudgetWidget.vue')),
+}
+
 /** 範囲外の機能に属するウィジェットか（FE のウィジェットキー）。 */
 export function isExtendedScopeWidget(widgetKey: string): boolean {
   return Object.hasOwn(EXTENDED_SCOPE_WIDGET_COMPONENTS, widgetKey)
 }
 
-/** 範囲外ウィジェットの部品（遅延読み込み）。範囲内のキーは undefined。 */
+/**
+ * 範囲外ウィジェットの部品（遅延読み込み）。FE のウィジェットキー、または管理者レンズの BE キーで引く。
+ * 範囲内のキーは undefined。
+ */
 export function extendedScopeWidgetComponent(widgetKey: string): Component | undefined {
-  return isExtendedScopeWidget(widgetKey) ? EXTENDED_SCOPE_WIDGET_COMPONENTS[widgetKey] : undefined
+  if (isExtendedScopeWidget(widgetKey)) return EXTENDED_SCOPE_WIDGET_COMPONENTS[widgetKey]
+  return Object.hasOwn(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS, widgetKey)
+    ? EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS[widgetKey]
+    : undefined
 }
