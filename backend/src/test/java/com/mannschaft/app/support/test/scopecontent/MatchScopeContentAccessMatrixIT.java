@@ -153,13 +153,13 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                     .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
             return id;
         });
-        String org = String.valueOf(fixture.parentOrgId);
+        String orgPath = String.valueOf(fixture.parentOrgId);
         String other = String.valueOf(fixture.otherTeamId);
-        ScopeContentMatrixTable.Route teamStats = adhoc("/api/v1/organizations/" + org + "/teams/" + other
+        ScopeContentMatrixTable.Route teamStats = adhoc("/api/v1/organizations/" + orgPath + "/teams/" + other
                 + "/match-stats");
-        ScopeContentMatrixTable.Route userStats = adhoc("/api/v1/organizations/" + org + "/users/" + opponent
+        ScopeContentMatrixTable.Route userStats = adhoc("/api/v1/organizations/" + orgPath + "/users/" + opponent
                 + "/teams/" + other + "/match-stats");
-        ScopeContentMatrixTable.Route timeline = adhoc("/api/v1/organizations/" + org + "/users/" + opponent
+        ScopeContentMatrixTable.Route timeline = adhoc("/api/v1/organizations/" + orgPath + "/users/" + opponent
                 + "/teams/" + other + "/match-stats/timeline");
 
         // 対照: 記録主体チームが公開なら、対戦相手側の統計・タイムラインに含まれる
@@ -172,7 +172,7 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                 .asLong()).as("公開中はタイムラインの total に含まれる（対照）").isEqualTo(1);
 
         setTeamVisibility("MEMBERS_AND_ABOVE");
-        ScopeContentMatrixTable.Route detail = adhoc("/api/v1/organizations/" + org + "/teams/{teamId}/matches/"
+        ScopeContentMatrixTable.Route detail = adhoc("/api/v1/organizations/" + orgPath + "/teams/{teamId}/matches/"
                 + opponentMatch);
         org.assertj.core.api.Assertions.assertThat(sameAsOutsider(perform(detail, Actor.OTHER_TEAM_MEMBER),
                 perform(detail, Actor.OUTSIDER))).as("詳細は部外者と同一応答").isTrue();
