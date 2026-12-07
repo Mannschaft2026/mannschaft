@@ -78,20 +78,9 @@ public interface ShiftSlotRepository extends JpaRepository<ShiftSlotEntity, Long
      * <p>公開の予算連動判定に使う候補の取得範囲を、公開 TX の外（認可の後）で決めるために使う。
      * 公開 TX は親ロックの後に枠を読み直し、この範囲から外れていれば再操作を促す。</p>
      */
-    default com.mannschaft.app.shift.service.ShiftSlotDateRange findSlotDateRange(Long scheduleId) {
-        // slotDate は @JdbcType(LocalDateJdbcType) で直接 JDBC DATE に固定しており、HQL の MIN/MAX は
-        // この型を COMPARABLE と認めず起動時検証で落ちる。並べ替えの先頭・末尾で同じ範囲を取る。
-        return findFirstByScheduleIdOrderBySlotDateAsc(scheduleId)
-                .map(first -> new com.mannschaft.app.shift.service.ShiftSlotDateRange(
-                        first.getSlotDate(),
-                        findFirstByScheduleIdOrderBySlotDateDesc(scheduleId)
-                                .map(ShiftSlotEntity::getSlotDate).orElse(first.getSlotDate())))
-                .orElse(null);
-    }
-
-    java.util.Optional<ShiftSlotEntity> findFirstByScheduleIdOrderBySlotDateAsc(Long scheduleId);
-
-    java.util.Optional<ShiftSlotEntity> findFirstByScheduleIdOrderBySlotDateDesc(Long scheduleId);
+    @Query("SELECT new com.mannschaft.app.shift.service.ShiftSlotDateRange(MIN(s.slotDate), MAX(s.slotDate)) "
+            + "FROM ShiftSlotEntity s WHERE s.scheduleId = :scheduleId")
+    com.mannschaft.app.shift.service.ShiftSlotDateRange findSlotDateRange(@Param("scheduleId") Long scheduleId);
 
     /**
      * スケジュールの特定日のシフト枠を取得する。

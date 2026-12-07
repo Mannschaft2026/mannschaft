@@ -325,6 +325,14 @@ class ShiftScheduleSlotFacadeContractIT extends AbstractMySqlIntegrationTest {
                         LocalDate.of(2028, 3, 1), LocalDate.of(2028, 3, 1)));
     }
 
+    /**
+     * シフト日付3列（startDate・endDate・slotDate）の境界値回帰。
+     *
+     * <p>DATE 列が前日へずれる根因（接続作成時と使用時の JVM 既定 TZ の食い違い）は全 LocalDate 列共通の設定で
+     * 塞いでおり（CMP-261123-1334/1335）、その発生条件の再現と防波堤の検証は
+     * {@code DateColumnTimeZoneShiftDriverContractTest}・{@code DateColumnTimeZoneShiftIT} が担う。
+     * 本試験はシフトの3列が年末・うるう日でも保存・更新・派生クエリ検索で保たれることを固定する。</p>
+     */
     @ParameterizedTest
     @MethodSource("localDateRoundtripCases")
     @DisplayName("CMP0656: 年末・うるう日の3日付はMySQL保存更新と期間・枠日付検索で保持される")
