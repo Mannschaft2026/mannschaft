@@ -179,6 +179,10 @@
     "target_range_pick_group": "グループを選択",
     "preview_loading": "宛先を確認中…",
     "preview_failed": "宛先を確認できませんでした",
-    "broadcast_done_title": "告知を送信しました"
+    "broadcast_done_title": "告知を送信しました",
+    "feed": {
+      "unavailable": "このお知らせ一覧は表示できません。存在しないか、閲覧する権限がありません。",
+      "load_failed": "お知らせの取得に失敗しました"
+    }
   }
 }

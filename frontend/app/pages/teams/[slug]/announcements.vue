@@ -11,6 +11,9 @@
  * → ②LOCKED なら gate-check してロックのモーダル → ③sourceUrl が無ければ何もしない → ④既読にしてから遷移。
  * gate-check の失敗は遷移させない（fail-closed）。
  *
+ * CMP-261206-1822: 一覧 API が 404（不在・準備中・アーカイブ・公開範囲外のチーム。不在 slug と同じ COMMON_005）を
+ * 返したら「表示できません」を出す。再試行しても変わらないので、再試行つきのエラー表示・空状態・全件既読は出さない。
+ *
  * 権限: チームメンバー以上（middleware: auth で保護）
  */
 import { canRemoveAnnouncement } from '~/utils/announcementPermissions'
@@ -45,6 +48,7 @@ const {
   meta,
   loading,
   error,
+  unavailable,
   fetchFeed,
   togglePin,
   deleteAnnouncement,
@@ -269,11 +273,11 @@ function onDeleteConfirm(id: number) {
 
         <!-- アクションバー -->
         <div class="mb-4 flex items-center justify-between">
-          <span v-if="meta" class="text-sm text-surface-500">
+          <span v-if="meta && !unavailable" class="text-sm text-surface-500">
             {{ t('announcement.unread_count', { count: meta.unreadCount }) }}
           </span>
           <Button
-            v-if="meta && meta.unreadCount > 0"
+            v-if="meta && meta.unreadCount > 0 && !unavailable"
             :label="t('announcement.mark_all_read')"
             icon="pi pi-check-circle"
             size="small"
@@ -284,6 +288,17 @@ function onDeleteConfirm(id: number) {
 
         <!-- ローディング -->
         <PageLoading v-if="loading && feed.length === 0" />
+
+        <!-- 見えないチーム（404。CMP-261206-1822）: 再試行しても変わらないので再試行は出さない -->
+        <div
+          v-else-if="unavailable"
+          class="rounded-xl border border-surface-200 p-6 text-center text-sm text-surface-500 dark:border-surface-700"
+          role="status"
+          data-testid="announcement-feed-unavailable"
+        >
+          <i class="pi pi-eye-slash mb-2 text-2xl" aria-hidden="true" />
+          <p>{{ t('announcement.feed.unavailable') }}</p>
+        </div>
 
         <!-- エラー -->
         <DashboardErrorState v-else-if="error" :message="error" @retry="loadPage" />
