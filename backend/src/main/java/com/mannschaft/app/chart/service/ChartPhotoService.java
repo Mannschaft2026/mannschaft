@@ -11,6 +11,8 @@ import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +47,7 @@ public class ChartPhotoService {
     private final ChartPhotoUrlProvider photoUrlProvider;
     private final StorageService storageService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -59,7 +62,9 @@ public class ChartPhotoService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        if (!scopeContentAccessGate.isScopeAdmin(actorUserId, record.getTeamId(), SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         // ファイルバリデーション
         validateFile(file);
@@ -78,6 +83,9 @@ public class ChartPhotoService {
         String extension = getFileExtension(file.getOriginalFilename());
         String s3Key = String.format("charts/%d/%s/%d/%s.%s",
                 teamId, yearMonth, chartId, UUID.randomUUID(), extension);
+
+        var expiresAt = photoUrlProvider.getExpiresAt();
+        String signedUrl = photoUrlProvider.generateSignedUrl(s3Key);
 
         try {
             storageService.upload(s3Key, file.getBytes(), file.getContentType());
@@ -100,9 +108,7 @@ public class ChartPhotoService {
         ChartPhotoEntity saved = photoRepository.save(entity);
         log.info("写真アップロード: chartId={}, photoId={}", chartId, saved.getId());
 
-        return chartMapper.toPhotoResponse(saved,
-                photoUrlProvider.generateSignedUrl(saved.getS3Key()),
-                photoUrlProvider.getExpiresAt());
+        return chartMapper.toPhotoResponse(saved, signedUrl, expiresAt);
     }
 
     /**
