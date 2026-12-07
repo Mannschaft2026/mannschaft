@@ -741,6 +741,8 @@ DELETE	/api/v1/recruitment-listings/{listingId}/applications/me	out	recruitment	
 GET	/api/v1/recruitment-listings/{listingId}/participants	out	recruitment	RecruitmentApplicationController	A3-3	2
 PATCH	/api/v1/recruitment-listings/{listingId}/participants/{participantId}/attend	out	recruitment	RecruitmentApplicationController	A3-3	2
 POST	/api/v1/recruitment-listings/{listingId}/participants/{participantId}/confirm	out	recruitment	RecruitmentListingController	A3-3	2
+PATCH	/api/v1/recruitment-templates/{id}	out	recruitment	RecruitmentTemplateController	A3-3	2
+POST	/api/v1/recruitment-templates/{id}/archive	out	recruitment	RecruitmentTemplateController	A3-3	2
 GET	/api/v1/recruitment/no-shows/me	out	recruitment	RecruitmentNoShowController	A3-3	2
 POST	/api/v1/recruitment/no-shows/{noShowId}/dispute	out	recruitment	RecruitmentNoShowController	A3-3	2
 GET	/api/v1/recruitment/penalties/me	out	recruitment	RecruitmentPenaltyController	A3-3	2
