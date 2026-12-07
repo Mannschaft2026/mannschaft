@@ -75,6 +75,8 @@ export function resolveApiErrorMessage(
   if (tournamentKey && te(tournamentKey)) return t(tournamentKey)
   const chartKey = Object.hasOwn(CHART_I18N_KEYS, code) ? CHART_I18N_KEYS[code] : undefined
   if (chartKey && te(chartKey)) return t(chartKey)
+  // 機能の閉鎖は権限拒否と区別し、BE の日本語 message より利用言語の文言を優先する。
+  if (code === 'FEATURE_GATE_001' && te('error.featureDisabled')) return t('error.featureDisabled')
   if (code === 'COMMON_003' && context === 'team-loyalty') return t('loyalty.error.changed')
   if (code === 'MEMBERSHIP_003' && context === 'team-loyalty')
     return t('loyalty.memberQr.disabled')
