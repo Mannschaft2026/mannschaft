@@ -401,6 +401,12 @@ public enum AuditEventType {
     // ─── SHIFT (F03.5 シフト管理) ──────────────────────────────
     /** 管理者がシフト希望未提出者に手動でリマインドを送信した。 */
     SHIFT_MANUAL_REMINDER_SENT(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を新規入力した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_CREATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を変更した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_UPDATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を削除した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_DELETED(AuditEventCategory.SHIFT),
 
     // ─── SECURITY_RATE_LIMIT (F15.4 組織内チーム検索) ───────────
     /** 組織内チーム検索 API がレート制限に到達した（429 応答）。 */

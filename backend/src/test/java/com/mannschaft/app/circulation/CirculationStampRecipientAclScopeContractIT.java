@@ -98,6 +98,9 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        // 回覧の閲覧はスコープのメンバーであることが前提（CMP-261206-0222）。あて先もチームメンバーとして登録する
+        MembershipTestHelper.insertMembership(em, recipientId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, otherRecipientId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         MembershipTestHelper.insertUserRole(em, orgAdminAId, "ADMIN", null, orgAId);
         MembershipTestHelper.insertMembership(em, orgAdminAId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);

@@ -32,6 +32,7 @@ const spectator = useMatchLiveSpectator({
 const { snapshot, connectionState, hasSnapshot } = spectator
 
 const isDenied = computed(() => connectionState.value === 'DENIED')
+const isClosed = computed(() => connectionState.value === 'CLOSED')
 const isOffline = computed(() => connectionState.value === 'OFFLINE')
 const isUnauthenticated = computed(() => connectionState.value === 'UNAUTHENTICATED')
 
@@ -40,7 +41,7 @@ function onOnline(): void {
 }
 function onOffline(): void {
   // 端末オフライン: 即座に OFFLINE を示す（HTTP も WS も不通になる・§G.17）。
-  if (connectionState.value !== 'DENIED' && connectionState.value !== 'UNAUTHENTICATED') {
+  if (connectionState.value !== 'DENIED' && connectionState.value !== 'CLOSED' && connectionState.value !== 'UNAUTHENTICATED') {
     connectionState.value = 'OFFLINE'
   }
 }
@@ -79,6 +80,17 @@ onBeforeUnmount(() => {
       <i class="pi pi-lock mb-2 text-2xl text-surface-400" />
       <p class="text-sm font-medium text-surface-700">{{ t('match.live.spectator.denied.title') }}</p>
       <p class="mt-1 text-xs text-surface-500">{{ t('match.live.spectator.denied.detail') }}</p>
+    </div>
+
+    <!-- 機能の閉鎖（FEATURE_DISABLED）。権限なしの DENIED とは文言を分ける -->
+    <div
+      v-else-if="isClosed"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-6 text-center"
+      data-testid="match-spectator-closed"
+    >
+      <i class="pi pi-ban mb-2 text-2xl text-surface-400" />
+      <p class="text-sm font-medium text-surface-700">{{ t('match.live.spectator.closed.title') }}</p>
+      <p class="mt-1 text-xs text-surface-500">{{ t('match.live.spectator.closed.detail') }}</p>
     </div>
 
     <template v-else>

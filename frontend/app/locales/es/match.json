@@ -252,6 +252,7 @@
           "connecting": "Conectando…",
           "reconnecting": "Reconectando…",
           "offline": "Sin conexión",
+          "closed": "No disponible",
           "denied": "No se puede ver",
           "unauthenticated": "Inicio de sesión requerido"
         },
@@ -261,6 +262,10 @@
           "COMPLETED": "Finalizado",
           "POSTPONED": "Aplazado",
           "CANCELLED": "Cancelado"
+        },
+        "closed": {
+          "title": "Esta función no está disponible actualmente",
+          "detail": "La transmisión en directo no está disponible por el momento."
         },
         "denied": {
           "title": "No se puede ver este partido",
