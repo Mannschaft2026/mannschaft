@@ -61698,6 +61698,37 @@
         }
       }
     },
+    "/api/v1/shifts/requests/admin-input": {
+      "post": {
+        "tags": [
+          "シフト希望管理"
+        ],
+        "summary": "シフト希望の管理者入力",
+        "operationId": "submitAdminInput",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminShiftRequestInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "入力成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/positions": {
       "get": {
         "tags": [
@@ -132073,6 +132104,74 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/batch/{name}/history": {
+      "get": {
+        "tags": [
+          "システム管理 - バッチ起動"
+        ],
+        "summary": "バッチ実行履歴取得",
+        "operationId": "getSystemAdminBatchHistory",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（履歴が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseBatchJobLogResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page / size が範囲外",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "未登録のバッチ（本文なし）"
           }
         }
       }
@@ -204466,9 +204565,20 @@
       "ShiftRequestResponse": {
         "type": "object",
         "properties": {
+          "adminInputAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "adminInputBy": {
+            "type": "integer",
+            "format": "int64"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "inputSource": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -204500,6 +204610,41 @@
             "format": "int64"
           }
         }
+      },
+      "AdminShiftRequestInputRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "preference": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "preference",
+          "scheduleId",
+          "slotDate",
+          "userId"
+        ]
       },
       "CreatePositionRequest": {
         "type": "object",
@@ -243507,6 +243652,20 @@
           }
         }
       },
+      "PagedResponseBatchJobLogResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchJobLogResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ApiResponseListBatchJobLogResponse": {
         "type": "object",
         "properties": {
@@ -245537,6 +245696,10 @@
         "type": "object",
         "properties": {
           "absoluteRestCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "adminInputCount": {
             "type": "integer",
             "format": "int64"
           },

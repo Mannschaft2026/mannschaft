@@ -1,5 +1,6 @@
 package com.mannschaft.app.role;
 
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
@@ -87,6 +88,8 @@ class RoleServiceTest {
 
     @org.mockito.Mock
     private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
+    @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     @InjectMocks
     private RoleService roleService;
@@ -1058,5 +1061,106 @@ class RoleServiceTest {
     private UserRoleEntity operatorAdminRole() {
         return UserRoleEntity.builder()
                 .id(99L).userId(USER_ID).roleId(ADMIN_ROLE_ID).organizationId(SCOPE_ID).build();
+    }
+
+    // ========================================
+    // 入口の関所の判定順（CMP-261124-0159: 既存の認可 → 公開範囲）
+    // ========================================
+
+    @Nested
+    @DisplayName("入口の関所の判定順")
+    class EntryGateOrdering {
+
+        private static final Long DEPUTY_ROLE_ID = 102L;
+        private static final Long GUEST_ROLE_ID = 103L;
+
+        private void stubDeputyActorAndAdminTarget() {
+            stubDeputyActor();
+            given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(ADMIN_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+        }
+
+        private void stubDeputyActor() {
+            given(userRoleRepository.isActiveUser(USER_ID)).willReturn(true);
+            given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(98L).userId(USER_ID).roleId(DEPUTY_ROLE_ID).teamId(SCOPE_ID).build()));
+            given(roleRepository.findById(DEPUTY_ROLE_ID)).willReturn(Optional.of(
+                    RoleEntity.builder().id(DEPUTY_ROLE_ID).name("DEPUTY_ADMIN").displayName("副管理者").priority(2)
+                            .isSystem(true).build()));
+            // GUEST への変更を扱わないケース（関所の対象外の変更）でも共通で使うため lenient。
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(
+                    RoleEntity.builder().id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6)
+                            .isSystem(true).build()));
+        }
+
+        @Test
+        @DisplayName("changeRole: DEPUTY_ADMIN が現職 ADMIN を GUEST へ降格しようとすると、公開範囲より先に COMMON_002")
+        void changeRoleは降格権限が先() {
+            stubDeputyActorAndAdminTarget();
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("changeRole: ADMIN 専用権限グループを持つ非 ADMIN メンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に COMMON_002")
+        void changeRoleは管理者専用の剥奪権限が先() {
+            stubDeputyActor();
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+            given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
+            given(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                    TARGET_USER_ID, SCOPE_ID, "TEAM", "GUEST")).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("changeRole: 関所の対象外のロール変更（DEPUTY_ADMIN へ）で対象が凍結済みなら、剥奪権限より先に ROLE_001")
+        void changeRole関所対象外は生存確認が先() {
+            stubDeputyActor();
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+            given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
+            // isActiveUser(TARGET_USER_ID) は未スタブ（false = 凍結済み）
+            // 剥奪権限の判定が先に走れば COMMON_002 になる状態にしておく（Codex 再指摘 P2: 返すエラーが
+            // ROLE_001 から COMMON_002 に変わる回帰の固定）。正しい順序では呼ばれないので lenient。
+            lenient().when(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                    TARGET_USER_ID, SCOPE_ID, "TEAM", "DEPUTY_ADMIN")).thenReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(DEPUTY_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("ROLE_001");
+            verify(rolePermissionCleanupService, never()).wouldRemoveAdminOnlyAssignments(any(), any(), any(), any());
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("assignRole: DEPUTY_ADMIN が現職 ADMIN を GUEST で上書きしようとすると、公開範囲より先に COMMON_002")
+        void assignRoleは降格権限が先() {
+            stubDeputyActorAndAdminTarget();
+            given(userRoleRepository.isActiveUser(TARGET_USER_ID)).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.assignRole(SCOPE_ID, "TEAM", TARGET_USER_ID, GUEST_ROLE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
     }
 }

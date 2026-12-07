@@ -21,7 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
-HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|3
+HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchLogController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBetaRestrictionController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminDashboardController|6|7
@@ -620,7 +620,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
 HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPositionController|0|4
-HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|6
+HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftScheduleController|0|9
 HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5

@@ -23,30 +23,58 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class ContentGateAccessService {
+    /** 判定対象の種別 → F00 の ReferenceType の明示表（表外の種別は 404。CMP-261125-2120 範囲B）。 */
+    private static final Map<String, ReferenceType> REFERENCE_TYPES = Map.of(
+            ContentGateType.POST, ReferenceType.BLOG_POST,
+            ContentGateType.ANNOUNCEMENT, ReferenceType.ANNOUNCEMENT_FEED);
+
     private final ContentGateResolverRegistry resolverRegistry;
+    /** スコープ（チーム／組織）の実在・ACTIVE・可視の門（CMP-261125-2120 範囲B）。 */
+    private final ContentGateScopeGate scopeGate;
     private final ContentVisibilityChecker visibilityChecker;
     private final AccessControlService accessControlService;
     private final PaymentGateService paymentGateService;
     private final PaymentBeneficiaryEligibilityGate beneficiaryEligibilityGate;
 
+    /**
+     * 課金ゲート判定 API の判定順（存在秘匿。拒否・例外はすべて不在 ID と同じ {@link PaymentErrorCode#CONTENT_NOT_FOUND}）:
+     * <ol>
+     *   <li>種別を {@link #REFERENCE_TYPES}（明示表）で引く。表外は 404。</li>
+     *   <li>Resolver で実在と所有スコープを解決する（チームと組織のどちらか一方だけ）。別ドメインのエラーコードも 404 に畳む。</li>
+     *   <li>スコープの門 {@link ContentGateScopeGate}: スコープが ACTIVE で閲覧者に可視であること（CMP-261125-2120 範囲B）。
+     *       SYSTEM_ADMIN・スコープ ADMIN のバイパスより前に評価する（管理者でも消えたスコープの存在は返さない）。</li>
+     *   <li>F00 でコンテンツ自体の可視性。</li>
+     *   <li>管理者バイパス → 課金判定 → titleHidden の秘匿 → payable の付与。</li>
+     * </ol>
+     */
     public GateCheckResponse check(String contentType, Long contentId, Long viewerUserId) {
-        if (contentType == null || contentId == null
-                || (!ContentGateType.POST.equals(contentType)
-                    && !ContentGateType.ANNOUNCEMENT.equals(contentType))) {
+        ReferenceType referenceType = contentType == null ? null : REFERENCE_TYPES.get(contentType);
+        if (referenceType == null || contentId == null) {
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
         }
-        ContentGateTarget target;
+        final ContentGateTarget target;
         try {
             target = resolverRegistry.resolveForAccess(contentType, contentId)
                     .filter(ContentGateTarget::hasExactlyOneScope)
-                    .orElseThrow(() -> new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND));
+                    .orElse(null);
+            if (target != null) {
+                scopeGate.assertVisible(target, viewerUserId);
+            }
         } catch (BusinessException e) {
-            throw e;
+            // 別コードの BusinessException（例: TEAM_001）を含め、コードの違いで存在が漏れないよう 404 に畳む（fail-closed）。
+            // 拒否は想定内の結果なのでログは debug に留める
+            log.debug("課金ゲート判定の解決・スコープの門で拒否したため 404 にします: contentType={}, contentId={}, viewerUserId={}, code={}",
+                    contentType, contentId, viewerUserId, e.getErrorCode().getCode());
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         } catch (RuntimeException e) {
+            // 基盤障害も 404 に畳む（存在秘匿・fail-closed）が、障害を見落とさないよう原因例外付きの error で残す
+            log.error("課金ゲート判定の解決・スコープの門で障害が発生したため 404 にします: contentType={}, contentId={}, viewerUserId={}",
+                    contentType, contentId, viewerUserId, e);
             throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND, e);
         }
-        ReferenceType referenceType = ContentGateType.POST.equals(contentType)
-                ? ReferenceType.BLOG_POST : ReferenceType.ANNOUNCEMENT_FEED;
+        if (target == null) {
+            throw new BusinessException(PaymentErrorCode.CONTENT_NOT_FOUND);
+        }
         final boolean visible;
         try {
             visible = visibilityChecker.canView(referenceType, contentId, viewerUserId);
