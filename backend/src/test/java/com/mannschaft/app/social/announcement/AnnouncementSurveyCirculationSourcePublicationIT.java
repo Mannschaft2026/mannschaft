@@ -139,7 +139,7 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
                 "SURVEY, DRAFT", "SURVEY, ARCHIVED", "SURVEY, DELETED",
                 "CIRCULATION_DOCUMENT, DRAFT", "CIRCULATION_DOCUMENT, CANCELLED", "CIRCULATION_DOCUMENT, DELETED"})
         @DisplayName("AC1/AC2/AC3/AC6: 非公開状態・論理削除の元は、ADMIN・著者・非著者・他テナントの誰でも不在の sourceId と同一"
-                + "（404 ANNOUNCE_006。スコープ不一致の ANNOUNCE_005 より先行）・行を作らない")
+                + "（不在と同じ 404・同じ本文で、元の存在も状態も悟らせない）・行を作らない")
         void nonPublicSource_sameAsMissing_forAllActors(String sourceType, String state) throws Exception {
             for (AnnouncementScopeType scope : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
                 Long sourceId = source(sourceType, state, scope, ownScopeId(scope), null);
@@ -183,6 +183,9 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
                     MvcResult missing = perform(actorId(actor), create(scope, pathScopeId, sourceType, MISSING_ID));
                     MvcResult actual = perform(actorId(actor), create(scope, pathScopeId, sourceType, forOthers));
                     String cell = label + " " + actor;
+                    // 基準（不在の sourceId）が 404 の業務拒否であること。コード値は入口の門（CMP-261207-0819）で変わりうるので固定しない
+                    assertThat(missing.getResponse().getStatus()).as(cell + ": 基準（不在の sourceId）は 404").isEqualTo(404);
+                    assertThat(code(missing)).as(cell + ": 基準（不在の sourceId）は error.code を持つ").isNotBlank();
                     assertThat(actual.getResponse().getStatus()).as(cell + ": status は不在と同一")
                             .isEqualTo(missing.getResponse().getStatus());
                     assertThat(code(actual)).as(cell + ": error.code は不在と同一").isEqualTo(code(missing));

@@ -205,8 +205,8 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
             return switch (state) {
                 case FOREIGN_PUBLISHED -> blog(scope, foreignScopeId(scope), null, null, PostStatus.PUBLISHED);
                 case PERSONAL_PUBLISHED -> blog(null, null, authorId, null, PostStatus.PUBLISHED);
-                case SOCIAL_PROFILE -> blog(null, null, null, 9_000_000L + Math.abs(key.hashCode() % 1000),
-                        PostStatus.PUBLISHED);
+                // chk_bp_scope / chk_bp_social_profile（V6.002）: social_profile_id を持つ記事は user_id（著者）必須
+                case SOCIAL_PROFILE -> blog(null, null, authorId, socialProfile(authorId), PostStatus.PUBLISHED);
                 case SAME_SCOPE_DRAFT -> blog(scope, own, null, null, PostStatus.DRAFT);
                 case SAME_SCOPE_PUBLISHED -> blog(scope, own, null, null, PostStatus.PUBLISHED);
                 case SAME_SCOPE_ANNOUNCED -> {
@@ -301,7 +301,8 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
                 + "ADMIN・著者でも不在の sourceId と同一（旧 400 ANNOUNCE_005）・行を作らない")
         void unsupported_sameAsMissing(AnnouncementSourceType type) throws Exception {
             for (AnnouncementScopeType scope : SCOPES) {
-                Long sourceId = committeeLog(ownScopeId(scope));
+                // COMMITTEE_* は実在する委員会の配信ログ（fk_cdl_committee）。それ以外は実在 ID 不要のため同じ ID を流用する
+                Long sourceId = committeeLog(committee());
                 for (Actor actor : List.of(Actor.ADMIN, Actor.AUTHOR, Actor.NON_AUTHOR)) {
                     String label = type + " " + scope + " " + actor;
                     MvcResult actual = perform(actor, create(scope, pathScopeId(actor, scope), type.name(), sourceId));
@@ -324,7 +325,8 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
                                      MvcResult actual) throws Exception {
         MvcResult missing = perform(actor, create(scope, pathScopeId(actor, scope), sourceType, MISSING_ID));
         int missingStatus = missing.getResponse().getStatus();
-        assertThat(missingStatus).as(label + ": 基準（不在の sourceId）は 4xx の業務拒否であること").isBetween(400, 499);
+        // 基準は 404 かつ error.code あり。コード値は入口の門（CMP-261207-0819）で COMMON_005 等へ変わりうるので固定しない
+        assertThat(missingStatus).as(label + ": 基準（不在の sourceId）は 404 であること").isEqualTo(404);
         assertThat(code(missing)).as(label + ": 基準（不在の sourceId）は error.code を持つこと").isNotBlank();
 
         assertThat(code(actual)).as(label + ": 旧コード（ANNOUNCE_005/007/002）を出さない").isNotIn(RETIRED_CODES);
@@ -416,14 +418,43 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
         };
     }
 
-    /** 実在する委員会配信ログ（委員会 ID は任意。TEAM / ORG path からの参照を拒否できることを見る）。 */
+    /**
+     * 実在する委員会配信ログ（TEAM / ORG path からの参照を拒否できることを見る）。
+     * committee_id は fk_cdl_committee（V13.039）により実在する委員会を指す。content_type は V13.039 の列挙値。
+     */
     private Long committeeLog(Long committeeId) {
         CommitteeDistributionLogEntity log = CommitteeDistributionLogEntity.builder().committeeId(committeeId)
-                .contentType("DECISION").customTitle("N1137 委員会決定 " + key).targetScope(DistributionScope.COMMITTEE_ONLY)
+                .contentType("CUSTOM_MESSAGE").customTitle("N1137 委員会決定 " + key).targetScope(DistributionScope.COMMITTEE_ONLY)
                 .announcementEnabled(true).confirmationMode(ConfirmationMode.NONE).createdBy(authorId).build();
         em.persist(log);
         em.flush();
         return log.getId();
+    }
+
+    /**
+     * 被害組織に属する委員会を1件作る（V9.080: organization_id・name 必須、uq_committees_org_name は名前の一意化で避ける。
+     * fk_committees_org は V62.006 で撤廃済みだが、実在する組織を親にする）。
+     */
+    private Long committee() {
+        String name = "N1137 委員会 " + UUID.randomUUID();
+        em.createNativeQuery("INSERT INTO committees (organization_id, name, status, created_by, created_at, updated_at) "
+                        + "VALUES (:o, :n, 'ACTIVE', :c, NOW(), NOW())")
+                .setParameter("o", orgId).setParameter("n", name).setParameter("c", authorId).executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM committees WHERE name = :n")
+                .setParameter("n", name).getSingleResult()).longValue();
+    }
+
+    /**
+     * 実在するソーシャルプロフィールを作る（V4.005: user_id・handle 必須、handle は VARCHAR(30) かつ一意）。
+     * blog_posts.social_profile_id の FK は未設定（V6.025 でコメントアウト）だが、実体を指させる。
+     */
+    private Long socialProfile(Long userId) {
+        String handle = "n1137-" + UUID.randomUUID().toString().substring(0, 18);
+        em.createNativeQuery("INSERT INTO user_social_profiles (user_id, handle, display_name, is_active, "
+                        + "created_at, updated_at) VALUES (:u, :h, 'N1137', 1, NOW(), NOW())")
+                .setParameter("u", userId).setParameter("h", handle).executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM user_social_profiles WHERE handle = :h")
+                .setParameter("h", handle).getSingleResult()).longValue();
     }
 
     private void feed(AnnouncementScopeType scope, Long scopeId, AnnouncementSourceType type, Long sourceId) {
