@@ -8,6 +8,7 @@ import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.village.entity.VillageNewsletterIssueEntity;
 import com.mannschaft.app.village.entity.VillageNewsletterOptOutEntity;
+import com.mannschaft.app.village.entity.enums.VillageNewsletterFrequency;
 import com.mannschaft.app.village.entity.enums.VillageNewsletterIssueStatus;
 import com.mannschaft.app.village.repository.VillageMembershipRepository;
 import com.mannschaft.app.village.repository.VillageNewsletterIssueRepository;
@@ -22,8 +23,11 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -73,8 +77,9 @@ public class VillageNewsletterDispatchBatchService {
      */
     @BatchEndpoint(name = "village-newsletter-dispatch-daily",
             description = "配信予定が到来した凍結済み村ニュースレター号を配信・公開する（毎日 18:00 UTC）")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の便りの配信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村の便りの配信が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 配信するのは scheduled_publish_at が 1 周期以内の FROZEN 号だけで、古い号は配信せず CANCELED にし、同一の村・頻度で複数あれば最新の 1 号だけを配信する")
     @Scheduled(cron = "0 0 18 * * *", zone = "UTC")
     @SchedulerLock(
             name = "villageNewsletterDispatch",
@@ -90,6 +95,16 @@ public class VillageNewsletterDispatchBatchService {
      *
      * <p>配信予定が {@code now} 以前の FROZEN 号を号単位で配信・公開する。1 件失敗しても次へ進む。</p>
      *
+     * <h3>再開時の下限（陣 A2b・マスター裁可 2026-12-05「最新1号だけ」）</h3>
+     * <ul>
+     *   <li>配信予定が 1 周期（WEEKLY=1週・MONTHLY=1か月）より古い FROZEN 号は配信せず {@code CANCELED} にする。
+     *       停止・閉鎖明けに、期限の過ぎた村だよりを遅れて配らないため。</li>
+     *   <li>同一村×頻度で、それより新しい号（集計期間の終端が後）が既に PUBLISHED 済みの FROZEN 号は配信せず
+     *       {@code CANCELED} にする。</li>
+     *   <li>同一村×頻度で複数の号が到来していれば、配信予定が最も新しい 1 号だけを配信し、他は
+     *       {@code CANCELED} にする（同じ村へ一度に何通も届けない）。</li>
+     * </ul>
+     *
      * @param now 配信基準時刻
      * @return 配信・公開した号数
      */
@@ -98,8 +113,43 @@ public class VillageNewsletterDispatchBatchService {
                 .findByStatusAndScheduledPublishAtLessThanEqualAndDeletedAtIsNull(
                         VillageNewsletterIssueStatus.FROZEN, now);
         log.info("ニュースレター配信バッチ開始: 対象号数={} now={}", due.size(), now);
-        int published = 0;
+
+        // 1. 下限より古い号と、同一村×頻度で最新でない号を取り消す。
+        Map<String, VillageNewsletterIssueEntity> latestByVillageAndFrequency = new LinkedHashMap<>();
+        List<VillageNewsletterIssueEntity> toCancel = new ArrayList<>();
         for (VillageNewsletterIssueEntity issue : due) {
+            if (issue.getScheduledPublishAt().isBefore(onePeriodBefore(issue.getFrequency(), now))) {
+                toCancel.add(issue);
+                continue;
+            }
+            if (hasNewerPublishedIssue(issue)) {
+                // 同一村×頻度でこの号より新しい号が既に PUBLISHED 済み（再開前に先に配られた）。古い号は配らない。
+                toCancel.add(issue);
+                continue;
+            }
+            String key = issue.getVillageId() + "|" + issue.getFrequency();
+            VillageNewsletterIssueEntity current = latestByVillageAndFrequency.get(key);
+            if (current == null) {
+                latestByVillageAndFrequency.put(key, issue);
+            } else if (isNewer(issue, current)) {
+                toCancel.add(current);
+                latestByVillageAndFrequency.put(key, issue);
+            } else {
+                toCancel.add(issue);
+            }
+        }
+        for (VillageNewsletterIssueEntity issue : toCancel) {
+            try {
+                publishService.cancelIssue(issue.getId());
+            } catch (Exception e) {
+                log.error("ニュースレター号の取り消し失敗（次回再判定）: issueId={} villageId={}",
+                        issue.getId(), issue.getVillageId(), e);
+            }
+        }
+
+        // 2. 残った号（村×頻度ごとに最新 1 号）を配信する。
+        int published = 0;
+        for (VillageNewsletterIssueEntity issue : latestByVillageAndFrequency.values()) {
             try {
                 dispatchIssue(issue);
                 published++;
@@ -109,6 +159,31 @@ public class VillageNewsletterDispatchBatchService {
             }
         }
         return published;
+    }
+
+    /** 同一村×頻度で、この号より新しい（集計期間の終端が後の）号が既に PUBLISHED 済みか。 */
+    private boolean hasNewerPublishedIssue(VillageNewsletterIssueEntity issue) {
+        if (issue.getFrequency() == null || issue.getPeriodEnd() == null) {
+            return false;
+        }
+        return issueRepository
+                .existsByVillageIdAndFrequencyAndStatusAndPeriodEndGreaterThanAndDeletedAtIsNull(
+                        issue.getVillageId(), issue.getFrequency(),
+                        VillageNewsletterIssueStatus.PUBLISHED, issue.getPeriodEnd());
+    }
+
+    /** 頻度 1 周期ぶん前の時刻（配信の下限）。 */
+    private static LocalDateTime onePeriodBefore(VillageNewsletterFrequency frequency, LocalDateTime now) {
+        return frequency == VillageNewsletterFrequency.WEEKLY ? now.minusWeeks(1) : now.minusMonths(1);
+    }
+
+    /** a が b より新しい号か（配信予定 → 集計期間の終端の順に比べる）。 */
+    private static boolean isNewer(VillageNewsletterIssueEntity a, VillageNewsletterIssueEntity b) {
+        int byScheduled = a.getScheduledPublishAt().compareTo(b.getScheduledPublishAt());
+        if (byScheduled != 0) {
+            return byScheduled > 0;
+        }
+        return a.getPeriodEnd() != null && b.getPeriodEnd() != null && a.getPeriodEnd().isAfter(b.getPeriodEnd());
     }
 
     /**

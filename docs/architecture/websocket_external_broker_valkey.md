@@ -4,6 +4,9 @@
 > 作成日: 2026-07-10
 > 改訂: 2026-11-04 §2.3.1（Cookie 認証ハンドシェイクの採用条件・優先順位）／§2.3.2（STOMP ERROR の `x-error-code` 約束事）を追加（CMP-261104-0337）
 > 改訂: 2026-12-04 §2.3.2 に `FEATURE_DISABLED`（範囲外機能の STOMP 閉鎖）、§2.3.3 に共有接続での送信の拒否を追加（基本機能の先行リリース戦役・陣 A2）
+> 改訂: 2026-12-05 §2.7（クライアント SEND・SUBSCRIBE の宛先ポリシー。broker 直送とワイルドカード購読による認可迂回の根治）を追加（CMP-261205-1531）
+> 改訂: 2026-12-05 §2.7 独立検分の対応（クライアントが送るサーバ専用コマンド MESSAGE 等の拒否・判定のメッセージ型化、チャネルイベントの購読認可、入力中通知の所属検査、許可リストの書き方）（CMP-261205-1531）
+> 改訂: 2026-12-05 §2.7 再検分の対応（チャネルの購読認可・入力中通知を全種別で REST と同一の閲覧述語へ委譲、kick・退出後の本文購読の残存を既知課題に明記、番人の配信部品検出を総称型・brokerChannel へ拡張）（CMP-261205-1531）
 > 対象ブランチ: `docs/websocket-external-broker-design` → `main`
 > 担当: kenta（殿の軍議 + 家老偵察 + 足軽起草）
 > 関連: [`docs/features/F08.10_match_record_analytics/07_realtime_spectator.md`](../features/F08.10_match_record_analytics/07_realtime_spectator.md) §J.5（「WS 基盤全体の別軍議」の正本は本書）／[`docs/architecture/db_scalability.md`](db_scalability.md)（1000 万ユーザー方針）
@@ -149,7 +152,7 @@ messagingTemplate.convertAndSendToUser(
 
 #### 2.3.2 拒否理由コード `x-error-code`（STOMP ERROR フレームの約束事）
 
-CONNECT／SUBSCRIBE をインターセプタで拒否するときは `StompRejectedException`（`MessagingException` 派生・`common.websocket`）を送出する。共通エラーハンドラ `StompErrorCodeErrorHandler`（`StompSubProtocolErrorHandler` 派生・`WebSocketConfig` で登録。`/ws`・`/ws/signage` 共通）が、ブラウザへ届く ERROR フレームのネイティブヘッダ **`x-error-code`** にコードを載せる。人間向けの `message` ヘッダは従来の文言を維持する。通常の終端拒否では、ERROR フレームを実際に送信してからサーバが接続を閉じる。
+CONNECT／SUBSCRIBE／SEND をインターセプタで拒否するときは `StompRejectedException`（`MessagingException` 派生・`common.websocket`）を送出する。共通エラーハンドラ `StompErrorCodeErrorHandler`（`StompSubProtocolErrorHandler` 派生・`WebSocketConfig` で登録。`/ws`・`/ws/signage` 共通）が、ブラウザへ届く ERROR フレームのネイティブヘッダ **`x-error-code`** にコードを載せる。人間向けの `message` ヘッダは従来の文言を維持する。通常の終端拒否では、ERROR フレームを実際に送信してからサーバが接続を閉じる。
 
 **終端拒否時の送信・受信境界（CMP-261110-2011）:**
 
@@ -162,13 +165,13 @@ CONNECT／SUBSCRIBE をインターセプタで拒否するときは `StompRejec
 | --------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
 | `UNAUTHENTICATED`     | 認証なし、または提示された資格情報が無効                                           | トークン更新・ログイン後の再接続で解消しうる |
 | `FORBIDDEN`           | 認証済みだが購読権限なし（対象の不在・削除済みも同じコードで返し存在を漏らさない） | 解消しない（再接続を止める）                 |
-| `INVALID_DESTINATION` | 宛先の識別子が解釈できない（数値範囲外・UUID 不正など）                            | 解消しない                                   |
+| `INVALID_DESTINATION` | 宛先の識別子が解釈できない（数値範囲外・UUID 不正など）、または宛先ポリシー（§2.7）の許可リスト外・ワイルドカード・非正規形 | 解消しない                                   |
 | `FEATURE_DISABLED`    | 宛先の機能が閉じている（先行リリースの範囲外機能。閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` が無効） | 解消しない（再接続を止める）                 |
 | （ヘッダなし）        | 想定外の失敗                                                                       | クライアントは未知のエラーとして扱う         |
 
-**範囲外機能の閉鎖（`FEATURE_DISABLED`・基本機能の先行リリース戦役の陣 A2）**: `config/websocket/ExtendedScopeStompClosureInterceptor` を、inbound では**認証の直後・下記の各購読 Interceptor より前**、outbound では**先頭**に登録する（両チャンネルはコンテキストで 1 組のため `/ws`・`/ws/signage` の両端点に効く）。閉鎖キーが無効な間、範囲外の宛先（`/topic/corkboard/**`・`/topic/matches/**`・`/topic/teams/*/emergency-closures/*/confirmations`・`/topic/signage/**`・`/topic/villages/**`・`/app/villages/**`）への SUBSCRIBE／SEND は誰が送っても `FEATURE_DISABLED` で拒否し（業務側の `FORBIDDEN`／`UNAUTHENTICATED` より先。権限の有無・対象の存在を漏らさない）、閉鎖キー ON のまま成立していた既存購読への配信は outbound で破棄する。宛先表に当たらないフレーム（チャット・通知など範囲内）と CONNECT／UNSUBSCRIBE／DISCONNECT では閉鎖キーを評価しない。宛先表と範囲外の宛先リテラルの整合は番人 `EarlyReleaseBackgroundClosureGuardTest` (f) が検査する。
+**範囲外機能の閉鎖（`FEATURE_DISABLED`・基本機能の先行リリース戦役の陣 A2）**: `config/websocket/ExtendedScopeStompClosureInterceptor` を、inbound では**宛先ポリシー（§2.7）の直後・下記の各購読 Interceptor より前**（inbound の順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」）、outbound では**先頭**に登録する（両チャンネルはコンテキストで 1 組のため `/ws`・`/ws/signage` の両端点に効く）。閉鎖キーが無効な間、範囲外の宛先（`/topic/corkboard/**`・`/topic/matches/**`・`/topic/teams/*/emergency-closures/*/confirmations`・`/topic/signage/**`・`/topic/villages/**`・`/app/villages/**`）への SUBSCRIBE／SEND は誰が送っても `FEATURE_DISABLED` で拒否し（業務側の `FORBIDDEN`／`UNAUTHENTICATED` より先。権限の有無・対象の存在を漏らさない）、閉鎖キー ON のまま成立していた既存購読への配信は outbound で破棄する。宛先表に当たらないフレーム（チャット・通知など範囲内）と CONNECT／UNSUBSCRIBE／DISCONNECT では閉鎖キーを評価しない。宛先表と範囲外の宛先リテラルの整合は番人 `EarlyReleaseBackgroundClosureGuardTest` (f) が検査する。
 
-適用している購読 Interceptor: 臨時休業確認状況（未認証→`UNAUTHENTICATED`／ADMIN・DEPUTY_ADMIN 以外→`FORBIDDEN`）、match ライブ観戦（購読可否は `MatchAccessService.canView` → F00 `MatchVisibilityResolver` に委譲し、Interceptor は匿名を事前拒否しない。`canView=false` のとき未認証なら `UNAUTHENTICATED`・認証済みなら `FORBIDDEN`。**現状の `MatchVisibilityResolver` は閲覧者 null を常に不可とするため、匿名の match 購読は常に `UNAUTHENTICATED` で拒否される**＝匿名で観戦できる公開試合は現状存在しない。匿名 CONNECT 自体は従来どおり成立する）、チャットチャネル（未認証→`UNAUTHENTICATED`／不在・削除済み・非メンバー→`FORBIDDEN`）。いずれも宛先不正は `INVALID_DESTINATION`。
+適用している購読 Interceptor: 臨時休業確認状況（未認証→`UNAUTHENTICATED`／ADMIN・DEPUTY_ADMIN 以外→`FORBIDDEN`）、match ライブ観戦（購読可否は `MatchAccessService.canView` → F00 `MatchVisibilityResolver` に委譲し、Interceptor は匿名を事前拒否しない。`canView=false` のとき未認証なら `UNAUTHENTICATED`・認証済みなら `FORBIDDEN`。**現状の `MatchVisibilityResolver` は閲覧者 null を常に不可とするため、匿名の match 購読は常に `UNAUTHENTICATED` で拒否される**＝匿名で観戦できる公開試合は現状存在しない。匿名 CONNECT 自体は従来どおり成立する）、チャットチャネルの本文・イベント（未認証→`UNAUTHENTICATED`／不在・削除済み・非メンバー→`FORBIDDEN`）。いずれも宛先不正は `INVALID_DESTINATION`。これらの前段（範囲外機能の閉鎖より更に前）で宛先ポリシー（§2.7）が、クライアントからのサーバ専用コマンド（`MESSAGE` 等）とブローカー宛ての SEND を `FORBIDDEN`、許可リスト外の SUBSCRIBE を `INVALID_DESTINATION` で拒否する。
 
 #### 2.3.3 FE 側の扱い（CMP-261104-0337）
 
@@ -231,6 +234,50 @@ publisherの所有はchannel購読とは独立する。認証済みsetup時の�
 SUBSCRIBE 認可インターセプタが存在するのは現状 **2 destination のみ**（`MatchLiveSubscriptionInterceptor`・`EmergencyClosureSubscriptionInterceptor`）。チャットチャネル `/topic/channels/{channelId}` には **SUBSCRIBE 認可が無く**、認証済みユーザーが任意の channelId を購読すると**他チームのチャット本文を受信できる既存 IDOR** がある（マルチノード化以前からの欠陥）。
 
 マスター裁可により**本戦役に隊を追加して塞ぐ**（隊 6）: 既存 2 インターセプタと同パターンの `ChatChannelSubscriptionInterceptor`（チャネルメンバーシップ検査・非メンバーは購読拒否）を新設する（AC-11・red 先行）。認可 E2E は使い捨てチャネルの新規作成が頑健（`feedback_authz_e2e_seed_membership_pollution`）。
+
+### 2.7 宛先ポリシー: クライアント SEND の broker 直送とワイルドカード購読の封止（CMP-261205-1531）
+
+**欠陥（実接続 IT `StompClientSendAndWildcardSubscribeAuthzIntegrationTest` で 12 件中 11 件の攻撃成立を確認）**:
+
+- **broker 直送（なりすまし）**: SimpleBroker はクライアントから来た `/topic`・`/queue` 宛ての SEND をそのまま購読者へ配り、`/user/{userId}/queue/...` 宛ての SEND も `UserDestinationMessageHandler` が被害者のセッションへ解決する。非メンバーや匿名接続が `/topic/channels/{id}` へ偽チャット、`/user/{被害者}/queue/notifications` へ偽通知、`/topic/corkboard/{id}` へ偽イベントを注入できた。SEND を拒否していたのは掲示（`/topic/signage`）だけだった。
+- **サーバ専用コマンドの偽造（独立検分で追加発見）**: `StompDecoder` はクライアントが送った `MESSAGE` フレーム（本来サーバ → クライアントのコマンド）を拒まず、その `SimpMessageType.MESSAGE` のまま SimpleBroker と `UserDestinationMessageHandler` が購読者へ配る。SEND だけを検査する作りでは、生の WebSocket テキストフレームで `MESSAGE` を送ると `/topic/channels/{id}` への偽チャットも `/user/{被害者}/queue/notifications` への偽通知も通った（実接続 IT で修正前に再現）。掲示の SEND 拒否も同じ穴を持っていた。
+- **ワイルドカード購読（盗聴）**: `DefaultSubscriptionRegistry` は `*`・`**`・`?` を含む購読を AntPathMatcher のパターンとして受け付ける。一方、各購読認可インターセプタは厳密一致の正規表現に当たらない宛先を素通ししていたため、`/topic/channels/*`・`/topic/**`・`/topic/matches/*/live`・`/topic/teams/*/emergency-closures/*/confirmations` で他チャネル・他試合・他チームの配信を受け取れた。`/queue/**` を直接購読すると、解決後の `/queue/notifications-user{sessionId}` 宛ての他人の通知も受け取れた。
+
+**根治**: `StompDestinationPolicyInterceptor`（`common.websocket`）を inbound に置き、宛先の形を既定拒否の許可リストで縛る。誰が購読してよいかは従来どおり後段の各購読認可が決め、本ポリシーはその前提（宛先が具体的な 1 つであること）を保証する。
+
+判定はコマンド名でなく、ブローカーが配るか否かを決めるメッセージ型（`SimpMessageType`）で行う。
+
+| 対象 | 許可 | 拒否（`x-error-code`） |
+| --- | --- | --- |
+| サーバ専用コマンド（`MESSAGE`・`CONNECTED`・`RECEIPT`・`ERROR`） | なし | 宛先を問わず `FORBIDDEN` |
+| 配信型（`SimpMessageType.MESSAGE`） | コマンドが `SEND` かつ `/app/` 始まりの正規形の宛先（`@MessageMapping` 宛て） | `SEND` 以外のコマンド、`/app/` 以外（`/topic`・`/queue`・`/user` ほか）は形を問わず `FORBIDDEN`。宛先なし・非正規形の `/app/` 宛ては `INVALID_DESTINATION` |
+| 購読型（`SimpMessageType.SUBSCRIBE`） | 正規形かつ下表のいずれかに一致 | ワイルドカード（`*` `?` `{` `}`）・非正規形（`//`・`.`／`..` の区間・末尾 `/`・空白や制御文字）・`/queue/...` の直接購読・許可リスト外はすべて `INVALID_DESTINATION` |
+| その他（CONNECT・UNSUBSCRIBE・DISCONNECT・ACK 等・ハートビート） | 対象外 | — |
+
+購読の許可リスト（サーバが実際に配信する宛先と 1 対 1。`{id}` は数値、`{uuid}` は UUID）:
+
+| 宛先 | 配信元 | 購読認可 |
+| --- | --- | --- |
+| `/topic/channels/{id}` | `ChatMessagePublisher`・`ChatTypingController` | `ChatChannelSubscriptionInterceptor`（REST と同じ閲覧認可 `ChatChannelAccessGuard#canViewChannel`） |
+| `/topic/channels/{id}/events` | `ChatChannelEventPublisher` | `ChatChannelSubscriptionInterceptor`（本文と同じ閲覧認可） |
+| `/topic/corkboard/{id}` | `CorkboardEventListener` | なし（既知課題） |
+| `/topic/matches/{uuid}/live` | `MatchLiveBroadcastListener` | `MatchLiveSubscriptionInterceptor`（`canView`） |
+| `/topic/teams/{id}/emergency-closures/{id}/confirmations` | `EmergencyClosureBroadcastListener` | `EmergencyClosureSubscriptionInterceptor`（ADMIN・DEPUTY_ADMIN） |
+| `/topic/villages/{uuid}/lobby/presence` | `VillageLobbyPresenceService` | なし（既知課題） |
+| `/topic/signage/{id}/emergency`・`/topic/signage/{id}/update` | `SignageWebSocketPublisher` | `SignageSubscriptionInterceptor`（端末 token） |
+| `/user/queue/notifications` | `NotificationDispatchService`（`convertAndSendToUser`） | ユーザー宛解決（自分のセッションにしか解決されない） |
+
+- **多重防御**: チャット・試合ライブ・臨時休業の各購読認可は、自分の名前空間（`/topic/channels`・`/topic/matches`・`/topic/teams/{任意}/emergency-closures`）に入るのに厳密形に一致しない宛先を、素通しせず `INVALID_DESTINATION` で拒否する。掲示の `SignageSubscriptionInterceptor` も、掲示名前空間への配信型（SEND に限らず偽造 `MESSAGE` を含む）を拒否する（一次防御は宛先ポリシーで、こちらは多重防御）。
+- **チャネルの購読認可は REST と同一の述語**: `ChatChannelStompAccess` は全種別の閲覧可否を REST の正準判定 `ChatChannelAccessGuard#canViewChannel`（REST の `checkChannelViewAccess` と同じ述語本体を共有する真偽値版）へ委譲し、WS 層で独自の述語を持たない。種別ごとの判定は、メンバーシップ制の種別（チーム・組織・DM・グループ DM）が `chat_channel_members` 行、`TOURNAMENT_CHAT`／`TOURNAMENT_DIVISION_CHAT` が大会連絡スペースの閲覧権（`TournamentContactSpaceAccessGate#canView`。`requireView` と同一の述語）、`EVENT_CHAT` がイベントスコープのメンバー（`EventScopeAccessGuard#isEventScopeMember`）、`VILLAGE_LOBBY` が村の現役メンバー（`PostingIdentityService#isUserVillageMember`）、未知種別は fail-closed。不在・論理削除済み・非該当は区別せず `FORBIDDEN`（存在を漏らさない）。修正前はメンバー行を持たない種別（村ロビー・イベント・大会）を認証済みなら無条件に許可しており、非参加者が本文・events を購読し `chat.typing` で TYPING を配れた（再検分 中-1）。述語の一致は `ChatChannelAccessGuardTest`（種別ごとに REST と STOMP の可否を突き合わせる）と `ChatChannelAccessScopeContractIT`（実 DB で村・イベント・大会・ディビジョンの参加者／非参加者を突き合わせる）で固定する。
+- **チャネルイベントの購読認可**: `/topic/channels/{id}/events` は非公開チャネル・DM の存在、削除・アーカイブ、kick された userId を運ぶため、本文と同じ閲覧認可で認可する（`ChatChannelSubscriptionInterceptor` の対象を `^/topic/channels/(\d+)(/events)?$` に拡張）。判定は `ChatChannelStompAccess` に置き、入力中通知と共有する。認可は SUBSCRIBE 時だけなので、kick された本人は kick 前に成立した購読で `MEMBER_KICKED` を受け取れる（FE がチャネルを閉じる合図）。FE はメッセージ購読と同じチャネル画面（`ChatMessagePanel`）でだけ events を購読し、拒否時は本文・events をまとめて外す（`useChatWebSocket` の `_denyDestination`）。
+- **入力中通知の所属検査**: `/app/chat.typing`（`ChatTypingController`）は配信前に `ChatChannelStompAccess` で送信者を判定し、`ALLOWED` 以外（閲覧できない・不在・削除済み）は配信しない。`/app/chat.send` と同じく ERROR にはせず処理をやめ、WARN ログに理由を残す。
+- **許可リストの書き方**: テンプレートは接頭辞の定数（`TOPIC`・`USER`）と `{id}`・`{uuid}` の連結で書き、正規表現はテンプレートから組み立てる。宛先そのものを文字列リテラルで書くと、STOMP 宛先リテラルを読む番人（拡張スコープの閉鎖宛先表の検査 `EarlyReleaseBackgroundClosureGuardTest` (f)）が「範囲内のパッケージが閉鎖対象の宛先を使っている」と誤読するため。
+- **登録順**: 認証（`WebSocketAuthChannelInterceptor`）→ 宛先ポリシー → 範囲外機能の閉鎖（`ExtendedScopeStompClosureInterceptor`、§2.3.2）→ 各購読認可（宛先の形を先に確定させ、閉鎖判定と認可が具体的な 1 宛先だけを相手にするため）。
+- **番人**: `StompDestinationPolicyGuardTest` が、`src/main` の配信元（宛先リテラル・`convertAndSend` を持つファイル、および配信部品 `MessageSendingOperations`（`SimpMessagingTemplate` 等）と `@Qualifier("brokerChannel")` 付き（または名前が `brokerChannel` の）`MessageChannel` を、フィールド・コンストラクタ引数・メソッド引数で、総称型の型引数（`ObjectProvider<SimpMessagingTemplate>` 等）を含めて受け取る型）が配信元表か除外表に載っていること、両表に死んだ行が無いこと、許可リストと配信元表のテンプレート集合が一致すること（死んだ行・欠けた行なし）、FE（`frontend/app`）の購読先がポリシーを通り送信先が `/app/` 宛てであることを検査する。**配信先を足すときは許可リストと番人の表を同時に更新する。**
+- **FE への影響なし**: FE の SEND は `/app/chat.typing`・`/app/villages/{villageId}/lobby/presence/{join,heartbeat,leave}` のみ、購読は上表の具体宛先のみ（ワイルドカード購読・`/topic` への SEND なし）。
+- **既知課題（kick・退出後の本文購読の残存）**: チャネルの認可は SUBSCRIBE 時だけで、kick・退出の時点でサーバは成立済みの購読を外さない。このため kick・退出された利用者は、それ以前に成立した本文購読 `/topic/channels/{id}` で新しい本文を受け続けられる（修正前からの既存挙動。events の `MEMBER_KICKED` を合図に FE は購読を外すが、改造クライアントは外さずにいられる）。根治は kick・退出時にサーバ側で該当利用者のセッションの購読を外すこと（台帳で追跡）。
+- **既知課題（本修正の範囲外）**: `/topic/corkboard/{id}`・`/topic/villages/{uuid}/lobby/presence` は購読認可を持たず、具体 ID を知る認証済み・匿名の接続が購読できる。いずれも先行リリースの範囲外機能で、拡張スコープの閉鎖キーが OFF の間は閉鎖インターセプタが購読を拒否し配信を破棄するため、安全性は閉鎖キー OFF に依存している。**閉鎖キーを ON に戻す前に購読認可を実装すること**（台帳で追跡）。
+- **試験の観測先**: 購読の成立・後片付けを観測する試験（`WebSocketTerminalLifecycleIT`・`WebSocketTerminalContextShutdownIT`・掲示の対照配送・`WebSocketPrincipalWiringIntegrationTest`・中継の `WebSocketRelayMultiNodeIntegrationTest` AC-1）は、閉鎖され得る範囲外の宛先を使わず、範囲内で必ず残る `/user/queue/notifications`（broker 上は `/queue/notifications-user{sessionId}`）か、使い捨てチャネルのメンバーとしての `/topic/channels/{id}` を使う。fatal 拒否を起こす購読も、閉鎖状態に依らない宛先ポリシーの拒否（ワイルドカード購読）で起こす。
 
 ---
 

@@ -37,7 +37,6 @@ com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ 
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1
-com/mannschaft/app/cms/service/BlogPostPreviewService.java	isSystemAdmin( @ metadata	1
 com/mannschaft/app/cms/service/BlogPostSearchContributor.java	"SYSTEM_ADMIN" @ visibilitiesFor	1
 com/mannschaft/app/common/AccessControlService.java	checkNotLastSystemAdmin( @ -	1
 com/mannschaft/app/common/AccessControlService.java	checkSystemAdmin( @ -	1

@@ -918,7 +918,6 @@
       "createNew": "Nuevo artículo",
       "editPost": "Editar",
       "deletePost": "Eliminar",
-      "togglePublish": "Publicar/Despublicar",
       "myPosts": "Mis publicaciones",
       "allPosts": "Todas las publicaciones",
       "latestCount": "Últimas {count} / {total} en total",
@@ -954,7 +953,20 @@
       "deleteFailed": "No se pudo eliminar",
       "publishButton": "Publicar",
       "unpublishButton": "Retirar",
-      "updatedAt": "Actualizado el"
+      "updatedAt": "Actualizado el",
+      "unpublished": "No publicado",
+      "republishButton": "Volver a publicar",
+      "republishSuccess": "Entrada publicada de nuevo",
+      "status": {
+        "draft": "Borrador",
+        "published": "Publicado",
+        "scheduled": "Programado",
+        "pendingSelfReview": "Pendiente de autorrevisión",
+        "pendingReview": "Pendiente de revisión",
+        "rejected": "Rechazado",
+        "archived": "Archivado",
+        "unpublished": "No publicado"
+      }
     },
     "autoSave": {
       "label": "Guardado automático",
@@ -1836,7 +1848,9 @@
         "title": "Capas",
         "count": "{count} capas",
         "color": "Cambiar color",
-        "colorAuto": "Restablecer a automático"
+        "colorAuto": "Restablecer a automático",
+        "hiddenCount": "Hay {count} capa(s) oculta(s). Sus eventos no se muestran en esta lista",
+        "showAll": "Mostrar todas"
       },
       "more": "+{count} más",
       "today": "Hoy",
@@ -2965,7 +2979,8 @@
       "loadMore": "Cargar más",
       "loadMoreError": "No se pudieron cargar más",
       "approveSuccess": "Se aprobó la solicitud de ingreso",
-      "rejectSuccess": "Se rechazó la solicitud de ingreso"
+      "rejectSuccess": "Se rechazó la solicitud de ingreso",
+      "staleConflict": "Esta solicitud ya fue retirada o procesada. La lista se ha actualizado."
     }
   },
   "myPage": {

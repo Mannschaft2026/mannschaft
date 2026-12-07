@@ -416,7 +416,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutStuckRecover
 NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutWorker|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationBulkFanoutService|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationService|1
-NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|4
+NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|3
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingStepCompletionEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingTemplateEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.SystemOnboardingPresetEntity|1

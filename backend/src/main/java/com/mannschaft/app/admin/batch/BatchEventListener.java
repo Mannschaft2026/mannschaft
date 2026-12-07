@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,6 +56,9 @@ public class BatchEventListener {
     static final int CAUSE_MAX_LENGTH = 200;
     /** 原因が無いときの本文。 */
     static final String NO_CAUSE = "(no cause)";
+
+    /** 通知の遷移先（FE ページ frontend/app/pages/system-admin/batches.vue のルート）。 */
+    static final String BATCHES_PAGE_PATH = "/system-admin/batches";
 
     private static final String SOURCE_TYPE = "BATCH_JOB_LOG";
 
@@ -116,7 +121,7 @@ public class BatchEventListener {
                         sourceId,
                         NotificationScopeType.SYSTEM,
                         null,
-                        actionUrl(sourceId),
+                        actionUrl(event.name()),
                         null));
             } catch (Exception ex) {
                 log.error("BatchFailedEvent 通知配信失敗（当該管理者のみスキップして継続）: name={}, adminUserId={}",
@@ -138,8 +143,15 @@ public class BatchEventListener {
         }
     }
 
-    private static String actionUrl(Long sourceId) {
-        return "/system-admin/batch-jobs" + (sourceId != null ? "/" + sourceId : "");
+    /**
+     * 通知の遷移先。FE の実画面 {@code /system-admin/batches} へ、バッチ名をクエリ {@code job} で渡す
+     * （画面が詳細ダイアログを開く）。ログ行（sourceId）が無くても有効な URL になる（CMP-261202-1953）。
+     */
+    static String actionUrl(String batchName) {
+        if (batchName == null || batchName.isBlank()) {
+            return BATCHES_PAGE_PATH;
+        }
+        return BATCHES_PAGE_PATH + "?job=" + URLEncoder.encode(batchName, StandardCharsets.UTF_8);
     }
 
     private static String truncate(String s, int max) {

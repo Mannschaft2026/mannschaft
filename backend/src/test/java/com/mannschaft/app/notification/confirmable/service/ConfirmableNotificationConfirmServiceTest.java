@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.service;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -65,6 +66,10 @@ class ConfirmableNotificationConfirmServiceTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    /** CMP-261124-0159: 親チーム上限の判定（既定では上限に掛からない）。 */
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ConfirmableNotificationConfirmService confirmService;
@@ -272,7 +277,7 @@ class ConfirmableNotificationConfirmServiceTest {
         void confirmByToken_無効トークン_存在しないtokenでconfirmByTokenを呼ぶとINVALID_TOKENエラーがthrowされる() {
             // given
             String invalidToken = "invalid-uuid-token";
-            given(recipientRepository.findByConfirmToken(invalidToken))
+            given(recipientRepository.findGateViewByConfirmToken(invalidToken))
                     .willReturn(Optional.empty());
 
             // when / then
@@ -288,14 +293,27 @@ class ConfirmableNotificationConfirmServiceTest {
             String token = java.util.UUID.randomUUID().toString();
             ConfirmableNotificationEntity notification =
                     createActiveNotification(1, 1, ConfirmableNotificationDeliveryStatus.DELIVERED);
-            ConfirmableNotificationRecipientEntity unlockedRecipient = createRecipient(notification, USER_ID_2, false);
             ConfirmableNotificationRecipientEntity lockedRecipient = createRecipient(notification, USER_ID_2, false);
 
-            given(recipientRepository.findByConfirmToken(token)).willReturn(Optional.of(unlockedRecipient));
+            ConfirmableNotificationRecipientRepository.ConfirmTokenGateView gate =
+                    mock(ConfirmableNotificationRecipientRepository.ConfirmTokenGateView.class);
+            given(gate.getNotificationId()).willReturn(NOTIFICATION_ID);
+            given(gate.getRecipientUserId()).willReturn(USER_ID_2);
+            given(gate.getScopeType()).willReturn(com.mannschaft.app.membership.ScopeType.ORGANIZATION);
+            given(gate.getScopeId()).willReturn(1L);
+            given(recipientRepository.findGateViewByConfirmToken(token)).willReturn(Optional.of(gate));
             given(notificationRepository.findByIdForUpdate(any())).willReturn(Optional.of(notification));
             given(recipientRepository.findByConfirmTokenForUpdate(token)).willReturn(Optional.of(lockedRecipient));
 
             confirmService.confirmByToken(token);
+
+            // CMP-261124-0159 P1: ロック前の認可はスカラー投影だけ。親・受信者のエンティティをロック前に読まない
+            // （読むと findByIdForUpdate が古い状態を返し、古い未確認件数での減算・取消済みの確認を許す）。
+            verify(recipientRepository, never()).findByConfirmToken(any());
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(recipientRepository, notificationRepository);
+            order.verify(recipientRepository).findGateViewByConfirmToken(token);
+            order.verify(notificationRepository).findByIdForUpdate(any());
+            order.verify(recipientRepository).findByConfirmTokenForUpdate(token);
 
             assertThat(lockedRecipient.getIsConfirmed())
                     .as("§10.1: 確定はロック済みの受信者行（手順3で再取得したもの）に対して行う")

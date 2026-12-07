@@ -918,7 +918,6 @@
       "createNew": "New Post",
       "editPost": "Edit",
       "deletePost": "Delete",
-      "togglePublish": "Publish/Unpublish",
       "myPosts": "My Posts",
       "allPosts": "All Posts",
       "latestCount": "Latest {count} / {total} total",
@@ -954,7 +953,20 @@
       "deleteFailed": "Failed to delete",
       "publishButton": "Publish",
       "unpublishButton": "Unpublish",
-      "updatedAt": "Updated"
+      "updatedAt": "Updated",
+      "unpublished": "Unpublished",
+      "republishButton": "Republish",
+      "republishSuccess": "Post republished",
+      "status": {
+        "draft": "Draft",
+        "published": "Published",
+        "scheduled": "Scheduled",
+        "pendingSelfReview": "Awaiting self-review",
+        "pendingReview": "Awaiting review",
+        "rejected": "Rejected",
+        "archived": "Archived",
+        "unpublished": "Unpublished"
+      }
     },
     "autoSave": {
       "label": "Auto-save",
@@ -1836,7 +1848,9 @@
         "title": "Layers",
         "count": "{count} layers",
         "color": "Change color",
-        "colorAuto": "Reset to auto"
+        "colorAuto": "Reset to auto",
+        "hiddenCount": "{count} hidden layer(s). Events in hidden layers are not shown in this list",
+        "showAll": "Show all"
       },
       "more": "+{count} more",
       "today": "Today",
@@ -2965,7 +2979,8 @@
       "loadMore": "Load more",
       "loadMoreError": "Failed to load more",
       "approveSuccess": "Join request approved",
-      "rejectSuccess": "Join request rejected"
+      "rejectSuccess": "Join request rejected",
+      "staleConflict": "This request has already been withdrawn or processed. The list has been refreshed."
     }
   },
   "myPage": {

@@ -68,20 +68,41 @@ public class TournamentContactSpaceAccessGate {
      */
     public void requireView(ContactSpaceScopeType scopeType, Long scopeId, ContactSpaceKind kind, Long userId,
                             ErrorCode notFoundCode) {
-        TournamentContactSpaceEntity space = findSpaceOrThrow(scopeType, scopeId, kind, notFoundCode);
-        if (isPublic(space)) {
-            return;
-        }
-        if (userId == null) {
+        if (!canView(scopeType, scopeId, kind, userId)) {
             throw new BusinessException(notFoundCode);
         }
+    }
+
+    /**
+     * 閲覧できるかを例外なしで返す（{@link #requireView} と同一の述語。requireView はこれの否定を不在応答にするだけ）。
+     *
+     * <p>STOMP の購読認可・入力中通知の所属検査など、例外ではなく真偽値で拒否を作る経路向け
+     * （CMP-261205-1531: REST と WS で閲覧の述語を一致させる）。スペース不在・大会／ディビジョン不在は {@code false}。</p>
+     *
+     * @param scopeType スコープ種別
+     * @param scopeId   大会 ID またはディビジョン ID
+     * @param kind      スペース種別（BULLETIN / CHAT）
+     * @param userId    ユーザー ID（未ログインは null。公開スペースのみ true）
+     * @return 閲覧できれば {@code true}
+     */
+    public boolean canView(ContactSpaceScopeType scopeType, Long scopeId, ContactSpaceKind kind, Long userId) {
+        Optional<TournamentContactSpaceEntity> space =
+                contactSpaceRepository.findByScopeTypeAndScopeIdAndSpaceKind(scopeType, scopeId, kind);
+        if (space.isEmpty()) {
+            return false;
+        }
+        if (isPublic(space.get())) {
+            return true;
+        }
+        if (userId == null) {
+            return false;
+        }
         if (isActiveParticipantMember(scopeType, scopeId, userId)) {
-            return;
+            return true;
         }
-        if (isOrganizerAdmin(scopeType, scopeId, userId, notFoundCode)) {
-            return;
-        }
-        throw new BusinessException(notFoundCode);
+        Optional<Long> organizationId = resolveOrganizationId(scopeType, scopeId);
+        // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した（§3.6: 非所属の SYSTEM_ADMIN は false＝不在と同一の 404）
+        return organizationId.isPresent() && isOrganizationAdmin(userId, organizationId.get());
     }
 
     /**
@@ -218,6 +239,11 @@ public class TournamentContactSpaceAccessGate {
                                                   ErrorCode notFoundCode) {
         Long organizationId = resolveOrganizationId(scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(notFoundCode));
+        return isOrganizationAdmin(userId, organizationId);
+    }
+
+    /** 主催組織 ADMIN か（SYSTEM_ADMIN の素通しは持たない。戦役 Z-C1）。 */
+    private boolean isOrganizationAdmin(Long userId, Long organizationId) {
         return accessControlService.isAdmin(userId, organizationId, ORGANIZATION_SCOPE);
     }
 
