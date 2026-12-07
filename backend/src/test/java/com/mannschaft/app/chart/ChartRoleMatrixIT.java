@@ -7,6 +7,7 @@ import com.mannschaft.app.chart.entity.ChartPhotoEntity;
 import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartFormulaRepository;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -28,12 +29,14 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -44,6 +47,9 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -78,6 +84,17 @@ class ChartRoleMatrixIT extends AbstractMySqlIntegrationTest {
     @Autowired private ChartRecordRepository chartRecordRepository;
     @Autowired private ChartFormulaRepository chartFormulaRepository;
     @Autowired private ChartPhotoRepository chartPhotoRepository;
+
+    /**
+     * 外部ストレージ（presign・実体の読み書き）をモックする。
+     *
+     * <p>詳細・更新の応答は写真ごとに {@code StorageService#generateDownloadUrl} で署名し、PDF は
+     * {@code StorageService#download} で実体を読む。test プロファイルでは R2 の資格情報が空で AWS SDK の
+     * 既定資格情報チェーンに落ちるため、資格情報の無い CI では presign が STORAGE_004（500）になる。
+     * 金型: {@code CirculationExportScopeContractIT}（具象 {@link R2StorageService} を bean 名
+     * {@code r2StorageService} で置換し、{@code addFilters=false} の既存共有 context と同じ構成にそろえる）。</p>
+     */
+    @MockitoBean private R2StorageService r2StorageService;
 
     @PersistenceContext private EntityManager em;
 
@@ -127,6 +144,9 @@ class ChartRoleMatrixIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
+                .willAnswer(inv -> "https://r2.example.com/signed/" + inv.getArgument(0, String.class));
+        given(r2StorageService.download(anyString())).willReturn(new byte[] {1, 2, 3});
         otherTeamId = insertTeam("CHARTMATRIX 他チーム", "PUBLIC");
         Long otherAdmin = insertUser("chartmatrix-other-admin");
         MembershipTestHelper.insertMembership(em, otherAdmin, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);

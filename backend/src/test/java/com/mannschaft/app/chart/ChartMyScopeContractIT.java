@@ -4,6 +4,7 @@ import com.mannschaft.app.chart.entity.ChartPhotoEntity;
 import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.hamcrest.Description;
 import org.hamcrest.TypeSafeMatcher;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,12 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
@@ -58,10 +66,25 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
     private static final Long TEAM_A = 18_351_001L;
     private static final Long TEAM_B = 18_351_002L;
     private static final Long TEAM_UNRELATED = 18_351_999L;
+    private static final String SIGNED_URL_PREFIX = "https://r2.example.com/signed/";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ChartRecordRepository chartRecordRepository;
     @Autowired private ChartPhotoRepository chartPhotoRepository;
+
+    /**
+     * 外部ストレージ（presign）をモックする。
+     *
+     * <p>マイカルテ詳細は写真ごとに {@code DefaultChartPhotoUrlProvider} → {@code StorageService#generateDownloadUrl}
+     * で署名する。test プロファイルでは {@code mannschaft.storage.access-key} / {@code secret-key} が空で、
+     * {@code R2Config} は AWS SDK の既定資格情報チェーンに落ちる。CI には資格情報が無いので presign が
+     * {@code SdkClientException: Unable to load credentials ...} → STORAGE_004（500）で失敗する
+     * （開発機に {@code AWS_ACCESS_KEY_ID} があると通ってしまい、この欠落が隠れる）。</p>
+     *
+     * <p>金型: {@code CirculationExportScopeContractIT} などと同じく具象 {@link R2StorageService} を
+     * bean 名 {@code r2StorageService} で置換し、{@code addFilters=false} の既存共有 context と同じ構成にそろえる。</p>
+     */
+    @MockitoBean private R2StorageService r2StorageService;
 
     private Long mineSharedA;
     private Long mineUnsharedA;
@@ -78,6 +101,8 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
+                .willAnswer(inv -> SIGNED_URL_PREFIX + inv.getArgument(0, String.class));
         mineSharedA = persistChart(ME, TEAM_A, true);
         mineUnsharedA = persistChart(ME, TEAM_A, false);
         mineSharedB = persistChart(ME, TEAM_B, true);
@@ -193,11 +218,16 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.photos", hasSize(1)))
                     .andExpect(jsonPath("$.data.photos[0].id").value(sharedPhotoOfMineSharedA.intValue()))
                     .andExpect(jsonPath("$.data.photos[0].signedUrl", not(emptyOrNullString())))
+                    // 署名したのは共有済みの写真のキーで、未共有の写真のキーは署名にすら渡さない
+                    .andExpect(jsonPath("$.data.photos[0].signedUrl")
+                            .value(SIGNED_URL_PREFIX + photoKey(mineSharedA, 0)))
                     // 有効期限は起きた瞬間なので Instant（UTC の ISO 8601、末尾 Z）。時刻方針どおり LocalDateTime にしない
                     .andExpect(jsonPath("$.data.photos[0].signedUrlExpiresAt",
                             matchesPattern("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z")))
                     .andExpect(jsonPath("$.data.photos[0].signedUrlExpiresAt",
                             new ExpiresWithinTtlMatcher(Instant.now())));
+            verify(r2StorageService, never()).generateDownloadUrl(
+                    eq(photoKey(mineSharedA, 1)), any(Duration.class));
         }
 
         @Test
@@ -270,13 +300,17 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
         return chartPhotoRepository.save(ChartPhotoEntity.builder()
                 .chartRecordId(chartId)
                 .photoType("BEFORE")
-                .s3Key("charts/test/my-chart-" + chartId + "-" + sortOrder + ".jpg")
+                .s3Key(photoKey(chartId, sortOrder))
                 .originalFilename("my-chart-" + sortOrder + ".jpg")
                 .fileSizeBytes(1000)
                 .contentType("image/jpeg")
                 .sortOrder(sortOrder)
                 .isSharedToCustomer(shared)
                 .build()).getId();
+    }
+
+    private static String photoKey(Long chartId, int sortOrder) {
+        return "charts/test/my-chart-" + chartId + "-" + sortOrder + ".jpg";
     }
 
     private Long persistChart(Long customerUserId, Long teamId, boolean shared) {
