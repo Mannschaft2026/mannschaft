@@ -120,3 +120,36 @@ describe('EmergencyClosureHistory 確認状況の患者名', () => {
     wrapper.unmount()
   }, 120000)
 })
+
+/**
+ * CMP-261201-2347 A4-4: 接続状態ラベル。機能の閉鎖（CLOSED）は権限なし（DENIED）と別ラベルで表示する。
+ */
+describe('EmergencyClosureHistory 接続状態ラベルの閉鎖/権限なし分離', () => {
+  async function textFor(connectionState: 'CLOSED' | 'DENIED'): Promise<string> {
+    const wrapper = await mountSuspended(EmergencyClosureHistory, {
+      props: {
+        loading: false,
+        items: [beRow] as unknown as ClosureHistoryItem[],
+        expandedClosureId: 10,
+        confirmations: [] as unknown as ClosureConfirmationItem[],
+        confirmedCount: 0,
+        totalCount: 0,
+        confirmationsLoading: false,
+        connectionState,
+        formatDate: (iso: string) => iso,
+      },
+    })
+    const text = wrapper.text()
+    wrapper.unmount()
+    return text
+  }
+
+  it('CLOSED は「Not available」、DENIED は「No access」で別表示', async () => {
+    const closed = await textFor('CLOSED')
+    const denied = await textFor('DENIED')
+    expect(closed).toContain('Not available')
+    expect(closed).not.toContain('No access')
+    expect(denied).toContain('No access')
+    expect(denied).not.toContain('Not available')
+  }, 120000)
+})

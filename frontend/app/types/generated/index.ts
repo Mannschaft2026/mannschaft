@@ -15464,6 +15464,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/requests/admin-input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフト希望の管理者入力 */
+        post: operations["submitAdminInput"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/positions": {
         parameters: {
             query?: never;
@@ -39114,6 +39131,23 @@ export interface paths {
         };
         /** バッチ直近実行状況取得 */
         get: operations["getStatus_5"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/batch/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** バッチ実行履歴取得 */
+        get: operations["getSystemAdminBatchHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67282,8 +67316,13 @@ export interface components {
             data?: components["schemas"]["ShiftRequestResponse"];
         };
         ShiftRequestResponse: {
+            /** Format: date-time */
+            adminInputAt?: string;
+            /** Format: int64 */
+            adminInputBy?: number;
             /** Format: int64 */
             id?: number;
+            inputSource?: string;
             note?: string;
             preference?: string;
             scheduleDeleted?: boolean;
@@ -67297,6 +67336,18 @@ export interface components {
             submittedAt?: string;
             /** Format: int64 */
             userId?: number;
+        };
+        AdminShiftRequestInputRequest: {
+            note?: string;
+            preference: string;
+            /** Format: int64 */
+            scheduleId: number;
+            /** Format: date */
+            slotDate: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** Format: int64 */
+            userId: number;
         };
         CreatePositionRequest: {
             /** Format: int32 */
@@ -81484,6 +81535,10 @@ export interface components {
             lastJobLog?: components["schemas"]["BatchJobLogResponse"];
             name?: string;
         };
+        PagedResponseBatchJobLogResponse: {
+            data?: components["schemas"]["BatchJobLogResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
@@ -82206,6 +82261,8 @@ export interface components {
         ShiftRequestSummaryResponse: {
             /** Format: int64 */
             absoluteRestCount?: number;
+            /** Format: int64 */
+            adminInputCount?: number;
             /** Format: int64 */
             availableCount?: number;
             /** Format: int64 */
@@ -124324,6 +124381,30 @@ export interface operations {
         };
         responses: {
             /** @description 提出成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftRequestResponse"];
+                };
+            };
+        };
+    };
+    submitAdminInput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminShiftRequestInputRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力成功 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -166574,6 +166655,47 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseBatchStatusResponse"];
                 };
+            };
+        };
+    };
+    getSystemAdminBatchHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（履歴が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseBatchJobLogResponse"];
+                };
+            };
+            /** @description page / size が範囲外 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登録のバッチ（本文なし） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

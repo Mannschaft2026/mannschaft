@@ -11,6 +11,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 const { invalid: kickoffDateInvalid, listeners: kickoffDateListeners } = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
 const kickoffDatePt = { pcInputText: { root: { 'aria-describedby': 'match-kickoff-date-error' } } }
@@ -142,14 +143,21 @@ function cancel(): void {
   void router.push({ path: `/teams/${teamSlug}/matches`, query: orgQuery.value })
 }
 
-onMounted(() => loadOrganizationId())
+onGateOk(() => loadOrganizationId())
 watch(
   () => route.query.org,
-  () => loadOrganizationId(),
+  () => (gateState.value === 'ok' ? loadOrganizationId() : undefined),
 )
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-xl">
     <div class="mb-1 flex items-center gap-3">
       <PageHeader :title="$t('match.create.title')" size="sm" :back-to="orgQuery.org ? `/teams/${teamSlug}/matches?org=${orgQuery.org}` : `/teams/${teamSlug}/matches`" />
@@ -261,5 +269,7 @@ watch(
         {{ submitError }}
       </p>
     </form>
+  </div>
+    </template>
   </div>
 </template>

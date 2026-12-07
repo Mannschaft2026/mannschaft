@@ -226,6 +226,21 @@ describe.each(targets)('$name — 専用 STOMP 接続の認証・拒否', ({ des
     expect(await simulateConnect()).toBe(false)
   })
 
+  it('WSDED-009: FEATURE_DISABLED（機能の閉鎖）は CLOSED にして deactivate し、FORBIDDEN の DENIED とは別状態。再接続しない', async () => {
+    const live = await create()
+    await live.start()
+    await simulateConnect()
+    simulateError({ 'x-error-code': 'FEATURE_DISABLED', message: 'closed' })
+    await flush()
+    const c = lastClient()
+    expect(live.connectionState.value).toBe('CLOSED')
+    expect(c.deactivate).toHaveBeenCalledTimes(1)
+    const activations = c.activate.mock.calls.length
+    await live.resync()
+    expect(c.activate.mock.calls.length).toBe(activations)
+    expect(await simulateConnect()).toBe(false)
+  })
+
   it('WSDED-004: UNAUTHENTICATED → 更新 1 回 → 新トークンで再接続して LIVE', async () => {
     h.refresh.mockImplementation(async () => {
       h.authStore.accessToken = 'fresh-token'

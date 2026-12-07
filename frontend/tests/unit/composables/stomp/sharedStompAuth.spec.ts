@@ -497,14 +497,14 @@ describe('corkboard 共有接続 — 認証・拒否', () => {
     expect(await simulateConnect()).toBe(false)
   })
 
-  it('WSCORK-008: FEATURE_DISABLED（範囲外機能の閉鎖）も DENIED にして deactivate（再接続ループに陥らない）', async () => {
+  it('WSCORK-008: FEATURE_DISABLED（範囲外機能の閉鎖）は CLOSED（権限なしの DENIED と表示を分ける）にして deactivate（再接続ループに陥らない）', async () => {
     const useListener = await freshCorkboard()
     const listener = useListener({ boardId: 1, onEvent: vi.fn() })
     listener.connect()
     await simulateConnect()
     simulateError({ 'x-error-code': 'FEATURE_DISABLED' })
     await flush()
-    expect(listener.connectionState.value).toBe('DENIED')
+    expect(listener.connectionState.value).toBe('CLOSED')
     expect(lastClient().deactivate).toHaveBeenCalledTimes(1)
     expect(await simulateConnect()).toBe(false)
     expect(h.refresh).not.toHaveBeenCalled()

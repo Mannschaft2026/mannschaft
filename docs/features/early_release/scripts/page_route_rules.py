@@ -141,6 +141,7 @@ ROUTE_RULES = [
     ("/system-admin/beta-restriction", IN, "β 制限（admin）"),
     ("/system-admin/teams/deleted", IN, "削除済みチーム（admin）"),
     ("/system-admin/email-outbox/**", IN, "メール送信箱（admin。mail は keep-running）"),
+    ("/system-admin/batch-jobs/**", IN, "旧バッチ画面 URL の互換転送（CMP-261202-1953）。API は呼ばず、範囲内の /system-admin/batches へ replace 転送するだけ。配信済みの BATCH_FAILED 通知の旧 actionUrl 救済"),
     # --- マスター裁可 2026-12-06: チーム間フレンドは範囲内 ---
     ("/teams/*/nav", IN, "チーム間フレンド（social の TeamFriends）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
     ("/teams/*/friends", IN, "チーム間フレンドの旧 URL（nav.vue への救済リダイレクト）。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま"),
