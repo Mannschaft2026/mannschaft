@@ -325,7 +325,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で元の内容に戻る（再公開で部外者にも元の題名）")
+    @DisplayName("AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で公開のまま元の内容に戻り部外者にも即座に元の題名")
     void ac9_自動保存から復元までの流れ() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, Visibility.PUBLIC, PostStatus.PUBLISHED);
         String originalTitle = post.getTitle();
@@ -360,17 +360,19 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(outsiderDetail(post.getSlug())).contains(NEW_TITLE).doesNotContain(originalTitle);
         assertThat(publicTeamList()).contains(NEW_TITLE).doesNotContain(originalTitle);
 
-        // 5. 元の公開版から復元すると元の題名・本文に戻る（復元した内容は下書きに戻る仕様。再公開すると部外者に元の題名が出る）
+        // 5. 元の公開版から復元すると、公開のまま（状態を変えない。CMP-261206-2116）元の題名・本文に戻り、
+        //    version が進み、部外者の詳細・公開ページの一覧にも即座に元の題名・本文が出る（再公開は要らない）
+        int versionBeforeRestore = versionInDb(post.getId());
         MvcResult restored = mockMvc.perform(post(POSTS + "/{id}/revisions/{revisionId}/restore",
                 post.getId(), ((Number) revision[0]).longValue()).with(user(authorId.toString()))).andReturn();
         assertThat(restored.getResponse().getStatus()).isEqualTo(200);
         assertThat(titleInDb(post.getId())).isEqualTo(originalTitle);
         assertThat(String.valueOf(em.createNativeQuery("SELECT CONCAT(body, '|', status) FROM blog_posts WHERE id = :id")
-                .setParameter("id", post.getId()).getSingleResult())).isEqualTo(originalBody + "|DRAFT");
-        MvcResult republished = mockMvc.perform(json(patch(POSTS + "/{id}/publish", post.getId()),
-                Map.of("status", "PUBLISHED")).with(user(authorId.toString()))).andReturn();
-        assertThat(republished.getResponse().getStatus()).isEqualTo(200);
-        assertThat(outsiderDetail(post.getSlug())).contains(originalTitle).doesNotContain(NEW_TITLE);
+                .setParameter("id", post.getId()).getSingleResult())).isEqualTo(originalBody + "|PUBLISHED");
+        assertThat(versionInDb(post.getId())).isEqualTo(versionBeforeRestore + 1);
+        assertThat(outsiderDetail(post.getSlug())).contains(originalTitle).contains(originalBody)
+                .doesNotContain(NEW_TITLE);
+        assertThat(publicTeamList()).contains(originalTitle).doesNotContain(NEW_TITLE);
     }
 
     // ═════════════════════════════════════════════════════════════════════
