@@ -28,8 +28,17 @@ class TeamServiceFollowableTeamTest {
     @Mock
     private TeamRepository teamRepository;
 
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private TeamService teamService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void injectExtendedScopeGate() {
+        // 本体はフィールド注入（コンストラクタを変えない）。@InjectMocks は構築後にフィールドへ入れないので手で入れる。
+        org.springframework.test.util.ReflectionTestUtils.setField(teamService, "extendedScopeGate", extendedScopeGate);
+    }
 
     private static final Long ID = 20L;
     private static final String SLUG = "rival-fc";

@@ -70,7 +70,14 @@ class TeamServiceTest {
     @Mock private AdminRoleMutationLockService adminRoleMutationLockService;
     @Mock private DuplicateNameGuardService duplicateNameGuardService;
     @Mock private com.mannschaft.app.team.service.TeamOrgLifecycleCleanupService teamOrgLifecycleCleanupService;
+    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
     @InjectMocks private TeamService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void injectExtendedScopeGate() {
+        // 本体はフィールド注入（コンストラクタを変えない）。@InjectMocks は構築後にフィールドへ入れないので手で入れる。
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "extendedScopeGate", extendedScopeGate);
+    }
 
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 10L;

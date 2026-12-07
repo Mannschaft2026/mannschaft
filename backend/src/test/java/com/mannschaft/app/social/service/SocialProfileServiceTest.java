@@ -39,6 +39,9 @@ class SocialProfileServiceTest {
     @Mock
     private FollowRepository followRepository;
 
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private SocialProfileService socialProfileService;
 
@@ -308,6 +311,30 @@ class SocialProfileServiceTest {
 
             // then
             verify(profileRepository).save(any(UserSocialProfileEntity.class));
+        }
+    }
+
+    // ========================================
+    // 閉鎖中のフォロー数（陣 A3-4 追補。検分 M5）
+    // ========================================
+    @Nested
+    @DisplayName("閉鎖中のフォロー数")
+    class WhileClosed {
+
+        @Test
+        @DisplayName("閉鎖中はフォロー数・フォロワー数を USER 相手だけで数える")
+        void 閉鎖中はユーザー相手だけ数える() {
+            given(extendedScopeGate.isClosed()).willReturn(true);
+            given(profileRepository.findByUserId(USER_ID)).willReturn(Optional.of(createProfile()));
+            given(followRepository.countByFollowerTypeAndFollowerIdAndFollowedType(
+                    FollowerType.USER, USER_ID, FollowerType.USER)).willReturn(2L);
+            given(followRepository.countByFollowedTypeAndFollowedIdAndFollowerType(
+                    FollowerType.USER, USER_ID, FollowerType.USER)).willReturn(4L);
+
+            ProfileResponse result = socialProfileService.getMyProfile(USER_ID);
+
+            assertThat(result.getFollowingCount()).isEqualTo(2L);
+            assertThat(result.getFollowerCount()).isEqualTo(4L);
         }
     }
 }

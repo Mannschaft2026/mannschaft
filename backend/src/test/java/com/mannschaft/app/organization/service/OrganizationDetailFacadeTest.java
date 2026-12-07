@@ -34,6 +34,7 @@ class OrganizationDetailFacadeTest {
 
     @Mock private OrganizationService organizationService;
     @Mock private MembershipService membershipService;
+    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private OrganizationDetailFacade facade;

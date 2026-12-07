@@ -11,6 +11,9 @@ import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,6 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @DisplayName("個人→チーム/組織のフォロー・サポーターの閉鎖（陣 A3-4）実 HTTP 統合試験")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
 
     private static final String GATE_CODE = "FEATURE_GATE_001";
@@ -78,6 +82,22 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
             return;
         }
         fixture = new TransactionTemplate(transactionManager).execute(tx -> createFixture());
+    }
+
+    /** 各試験が入れた follows 行を次の試験へ持ち越さない（USER 同士のフォロー成立などが順序依存にならないように）。 */
+    @org.junit.jupiter.api.AfterEach
+    void clearFollows() {
+        String ids = Arrays.stream(Persona.values()).map(p -> Long.toString(p.userId))
+                .reduce((a, b) -> a + "," + b).orElseThrow();
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            em.createNativeQuery("DELETE FROM follows WHERE follower_id IN (" + ids + ") OR followed_id IN (" + ids + ")")
+                    .executeUpdate();
+            if (fixture != null) {
+                em.createNativeQuery("DELETE FROM follows WHERE follower_id = :t OR followed_id = :t "
+                                + "OR follower_id = :o OR followed_id = :o")
+                        .setParameter("t", fixture.teamId()).setParameter("o", fixture.orgId()).executeUpdate();
+            }
+        });
     }
 
     @AfterAll
@@ -247,21 +267,146 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(3));
     }
 
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中は size=1 でも古い USER 宛てが落ちない（取得後の除外で 1 ページが欠ける不具合の根治）")
+    void 閉鎖中は件数が欠けない() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/following?size=1").with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followedType").value("USER"));
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中の他人の following 一覧（/users/{id}/following）も USER 宛てだけを size 分返す")
+    void 閉鎖中の他人のフォロー中一覧はユーザー宛てだけ() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/users/" + OUTSIDER_ID + "/following?size=1")
+                        .with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followedType").value("USER"));
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中の他人の followers 一覧（/users/{id}/followers）は発信が USER のものだけ")
+    void 閉鎖中の他人のフォロワー一覧はユーザー発だけ() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/users/" + SCOPE_ADMIN_ID + "/followers")
+                        .with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followerType").value("USER"));
+    }
+
+    @Test
+    @DisplayName("(AC6) 開放中の他人の following / followers 一覧は TEAM・ORGANIZATION を含めて従来どおり（回帰）")
+    void 開放中の他人の一覧は全部返す() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/users/" + OUTSIDER_ID + "/following")
+                        .with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/users/" + SCOPE_ADMIN_ID + "/followers")
+                        .with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    // =====================================================================
+    // AC8: チームの followers 一覧とサポーター数
+    // =====================================================================
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC8) 閉鎖中の GET /teams/{slug}/followers は発信が TEAM（チーム間フレンド）だけ。USER 発は除く")
+    void 閉鎖中のチームフォロワーはチーム発だけ() throws Exception {
+        seedTeamFollowers();
+        mockMvc.perform(build(Endpoint.TEAM_FOLLOWERS).with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followerType").value("TEAM"));
+    }
+
+    @Test
+    @DisplayName("(AC8) 開放中の GET /teams/{slug}/followers は USER 発・TEAM 発とも返す（回帰）")
+    void 開放中のチームフォロワーは全部返す() throws Exception {
+        seedTeamFollowers();
+        mockMvc.perform(build(Endpoint.TEAM_FOLLOWERS).with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    /** チームに USER 発（OUTSIDER）と TEAM 発（他テナントのチーム）のフォロワーを入れる。 */
+    private void seedTeamFollowers() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            em.createNativeQuery("DELETE FROM follows WHERE followed_type = 'TEAM' AND followed_id = :t")
+                    .setParameter("t", fixture.teamId()).executeUpdate();
+            insertFollow("USER", OUTSIDER_ID, "TEAM", fixture.teamId(), 2);
+            insertFollow("TEAM", fixture.otherTeamId(), "TEAM", fixture.teamId(), 1);
+        });
+    }
+
+    @Test
+    @Order(1)
+    @DisplayName("(AC8) 開放中: チーム・組織の詳細のサポーター数は実数（キャッシュを温める）")
+    void 開放中のサポーター数は実数() throws Exception {
+        seedSupporters();
+        mockMvc.perform(build(Endpoint.TEAM_DETAIL).with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.social.supporterCount").value(1));
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/organizations/" + fixture.orgSlug())
+                        .with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.social.supporterCount").value(1));
+    }
+
+    @Test
+    @Order(2)
+    @ExtendedScopeClosed
+    @DisplayName("(AC8) 閉鎖中: チーム・組織の詳細のサポーター数は 0（開放中に温めたキャッシュの値を返さない）")
+    void 閉鎖中のサポーター数は0() throws Exception {
+        seedSupporters();
+        mockMvc.perform(build(Endpoint.TEAM_DETAIL).with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.social.supporterCount").value(0));
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/organizations/" + fixture.orgSlug())
+                        .with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.social.supporterCount").value(0));
+    }
+
+    /** OUTSIDER をチーム・組織の SUPPORTER として在籍させる（既存の在籍行は一度消す）。 */
+    private void seedSupporters() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            em.createNativeQuery("DELETE FROM memberships WHERE user_id = :u AND scope_id IN (:t, :o)")
+                    .setParameter("u", OUTSIDER_ID).setParameter("t", fixture.teamId())
+                    .setParameter("o", fixture.orgId()).executeUpdate();
+            MembershipTestHelper.insertMembership(em, OUTSIDER_ID, ScopeType.TEAM, fixture.teamId(), RoleKind.SUPPORTER);
+            MembershipTestHelper.insertMembership(em, OUTSIDER_ID, ScopeType.ORGANIZATION, fixture.orgId(),
+                    RoleKind.SUPPORTER);
+        });
+    }
+
     /** OUTSIDER が ADMIN(USER)・チーム・組織をフォロー、チームが ADMIN をフォローする関係を直接入れる。 */
     private void seedFollows() {
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             em.createNativeQuery("DELETE FROM follows WHERE follower_id IN (:u) OR followed_id IN (:u)")
                     .setParameter("u", java.util.List.of(OUTSIDER_ID, SCOPE_ADMIN_ID)).executeUpdate();
-            insertFollow("USER", OUTSIDER_ID, "USER", SCOPE_ADMIN_ID);
-            insertFollow("USER", OUTSIDER_ID, "TEAM", fixture.teamId());
-            insertFollow("USER", OUTSIDER_ID, "ORGANIZATION", fixture.orgId());
-            insertFollow("TEAM", fixture.teamId(), "USER", SCOPE_ADMIN_ID);
+            // USER 宛てを最も古くする（新しい TEAM・ORGANIZATION が size を占めても USER が落ちないことを見る）
+            insertFollow("USER", OUTSIDER_ID, "USER", SCOPE_ADMIN_ID, 3);
+            insertFollow("USER", OUTSIDER_ID, "TEAM", fixture.teamId(), 2);
+            insertFollow("USER", OUTSIDER_ID, "ORGANIZATION", fixture.orgId(), 1);
+            insertFollow("TEAM", fixture.teamId(), "USER", SCOPE_ADMIN_ID, 0);
         });
     }
 
-    private void insertFollow(String followerType, long followerId, String followedType, long followedId) {
+    private void insertFollow(String followerType, long followerId, String followedType, long followedId,
+                              int minutesAgo) {
         em.createNativeQuery("INSERT INTO follows (follower_type, follower_id, followed_type, followed_id, created_at) "
-                        + "VALUES (:ft, :fid, :tt, :tid, NOW())")
+                        + "VALUES (:ft, :fid, :tt, :tid, NOW() - INTERVAL :ago MINUTE)")
+                .setParameter("ago", minutesAgo)
                 .setParameter("ft", followerType).setParameter("fid", followerId)
                 .setParameter("tt", followedType).setParameter("tid", followedId).executeUpdate();
     }
@@ -397,6 +542,9 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
         FRIENDS_LIST(HttpMethod.GET, "/api/v1/teams/{teamId}/friends", null, false, true),
         FRIENDS_PENDING(HttpMethod.GET, "/api/v1/teams/{teamId}/friends/pending", null, false, false),
         FRIENDS_INCOMING(HttpMethod.GET, "/api/v1/teams/{teamId}/friends/incoming", null, false, false),
+        FRIEND_FEED(HttpMethod.GET, "/api/v1/teams/{teamId}/friend-feed", null, false, false),
+        FRIEND_FOLDERS(HttpMethod.GET, "/api/v1/teams/{teamId}/friend-folders", null, false, false),
+        FRIEND_FORWARD_EXPORTS(HttpMethod.GET, "/api/v1/teams/{teamId}/friend-forward-exports", null, false, false),
         TEAM_FOLLOWERS(HttpMethod.GET, "/api/v1/teams/{teamSlug}/followers", null, false, true),
         TEAM_DETAIL(HttpMethod.GET, "/api/v1/teams/{teamSlug}", null, false, true);
 
@@ -441,7 +589,7 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, SCOPE_MEMBER_ID, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, SCOPE_MEMBER_ID, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
         insertAdmin(OTHER_TENANT_ADMIN_ID, otherTeamId, otherOrgId);
-        return new Fixture(teamId, teamSlug, orgId, orgSlug);
+        return new Fixture(teamId, teamSlug, orgId, orgSlug, otherTeamId);
     }
 
     private void insertAdmin(long userId, Long teamId, Long orgId) {
@@ -474,6 +622,6 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
         return builder;
     }
 
-    private record Fixture(Long teamId, String teamSlug, Long orgId, String orgSlug) {
+    private record Fixture(Long teamId, String teamSlug, Long orgId, String orgSlug, Long otherTeamId) {
     }
 }

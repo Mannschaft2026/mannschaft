@@ -135,7 +135,10 @@
 
 - 公開ページ（チーム・組織の公開トップ等）のレスポンスにはイベント一覧の要素が無い（`publicEventsEnabled` の真偽値のみ）ので、閉鎖中に空にする対象は無い。範囲内の公開ページは閉鎖中も 200 のまま（`FollowSupporterClosureIT` ほか）。
 - 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 で行う。
-- 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。
+- **新しい応援者は作らせない（検分 H2）**: 閉鎖中は SUPPORTER ロールの発行（共有招待 `InviteService`・個人指名 `MembershipInviteService`）・再招待（`InviteReissueRequestService`）・承諾（`InviteAcceptanceWriter`）・参加申請承認を含む付与の共通口（`MembershipGrantService`）を 403 `FEATURE_GATE_001` で拒否する。判定は `InviteRolePolicy#requireOpenFor`（`ExtendedScopeGate`）に集約。MEMBER は影響なし。`SupporterInviteClosureIT`・`SupporterInviteClosureUnitTest` で固定。
+- **フォロー関係の除外は FollowService が DB 側で行う（検分 M1・M3〜M5）**: 閉鎖中の `/social/follows/following|followers`・`GET /users/{id}/following|followers`・`GET /teams/{slug}/followers`（TEAM 発のみ＝チーム間フレンド）・プロフィールのフォロー数は、対象種別を DB 側で絞って取得・集計する（取得後に除くと 1 ページが size に満たない）。
+- **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細キャッシュ（`team-detail`）は閉鎖中は読み書きしない（開放中に温めた値を返さない）。
+- 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。**閉鎖中に新規の応援者は発生しない。既存の応援者は対象外**（本番に既存の応援者は無い。既存の SUPPORTER が限定コンテンツ・告知を受け取ること、メンバー一覧に表示されることは本陣では扱わず、既知の許容事項とする。検分 L1・L2）。
 
 ## 機械抽出について
 

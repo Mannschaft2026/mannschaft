@@ -26,6 +26,7 @@ public class OrganizationDetailFacade {
 
     private final OrganizationService organizationService;
     private final MembershipService membershipService;
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
     /** 組織詳細を slug で取得する（認可は呼び出し側の Controller が先に行う）。 */
     public ApiResponse<OrganizationResponse> getOrganization(String slug) {
@@ -40,19 +41,19 @@ public class OrganizationDetailFacade {
      * 「更新はコミット済みだが集計失敗で 500」という不整合（保存済みなのにエラー）を避けられる。</p>
      */
     public ApiResponse<OrganizationResponse> updateOrganization(Long orgId, UpdateOrganizationRequest req) {
-        long supporterCount = membershipService.countActiveSupporters(ScopeType.ORGANIZATION, orgId);
+        long supporterCount = countSupporters(orgId);
         return withSocial(organizationService.updateOrganization(orgId, req), supporterCount);
     }
 
     /** 組織 slug をリネームし、リネーム後の詳細を返す（サポーター数は更新前に数える。理由は {@link #updateOrganization} 参照）。 */
     public ApiResponse<OrganizationResponse> renameSlug(Long orgId, String newSlug) {
-        long supporterCount = membershipService.countActiveSupporters(ScopeType.ORGANIZATION, orgId);
+        long supporterCount = countSupporters(orgId);
         return withSocial(organizationService.renameSlug(orgId, newSlug), supporterCount);
     }
 
     private ApiResponse<OrganizationResponse> withSocial(ApiResponse<OrganizationResponse> response) {
         OrganizationResponse org = response.getData();
-        long supporterCount = membershipService.countActiveSupporters(ScopeType.ORGANIZATION, org.getNumericId());
+        long supporterCount = countSupporters(org.getNumericId());
         return withSocial(response, supporterCount);
     }
 
@@ -61,5 +62,10 @@ public class OrganizationDetailFacade {
         return ApiResponse.of(org.toBuilder()
                 .social(new OrganizationResponse.OrgSocialDto(supporterCount))
                 .build());
+    }
+
+    /** サポーター数。閉鎖中（先行リリース。陣 A3-4 追補）はサポーター（範囲外機能）の人数を出さず 0。 */
+    private long countSupporters(Long orgId) {
+        return extendedScopeGate.isClosed() ? 0L : membershipService.countActiveSupporters(ScopeType.ORGANIZATION, orgId);
     }
 }

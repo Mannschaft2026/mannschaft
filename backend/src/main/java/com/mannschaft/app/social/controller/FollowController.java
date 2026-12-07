@@ -83,9 +83,7 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:98-103）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowing(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size).stream()
-                .filter(f -> !isClosedType(f.getFollowedType()))
-                .toList();
+        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size);
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -99,9 +97,7 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:112-117）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowers(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size).stream()
-                .filter(f -> !isClosedType(f.getFollowerType()))
-                .toList();
+        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size);
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 
@@ -126,8 +122,9 @@ public class FollowController {
      * 個人→チーム・組織のフォロー関係は先行リリースの範囲外（陣 A3-4。マスター裁可 2026-12-06 論点2・殿の追加裁可）。
      *
      * <p>種別による判定はここ一箇所に集約する。閉鎖中は対象種別が TEAM・ORGANIZATION の
-     * フォロー・解除・状態確認を {@code FEATURE_GATE_001}（403）で拒否し、一覧
-     * （following / followers）からは TEAM・ORGANIZATION の関係を除く。
+     * フォロー・解除・状態確認を {@code FEATURE_GATE_001}（403）で拒否する。一覧（following / followers）と
+     * フォロー数からの TEAM・ORGANIZATION の除外は {@code FollowService} が DB 側で種別を絞って行う（取得後に除くと
+     * 1 ページの件数が size に満たなくなるため）。
      * 個人→ユーザーのフォロー（ソーシャルプロフィール）は範囲内なので閉じない。チーム間フレンドの相互フォローは
      * {@code TeamFriendsController} 経由で別経路のため巻き込まない。</p>
      */
