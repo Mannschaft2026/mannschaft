@@ -390,7 +390,7 @@ public class ShiftScheduleService {
      * アーカイブを解除して公開（PUBLISHED）に戻す（CMP-261203-1211 PR-2・マスター裁定）。
      *
      * <p>検査の順（いずれも親スケジュールを FOR UPDATE した後）: ARCHIVED か（{@code SHIFT_012}）→ 一度でも公開されたか
-     * （{@code SHIFT_051}）→ 期間終了から {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日以内か（{@code SHIFT_050}。
+     * （{@code SHIFT_052}）→ 期間終了から {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日以内か（{@code SHIFT_051}。
      * 自動アーカイブと同じ定数・基準日）→ 予算連動日の割当者の時給（{@code SHIFT_047}。公開時と同じ検証）。</p>
      *
      * <p>戻した公開は公開世代を +1 し（予算の再計上が旧世代の取消済み消化と区別できる）、{@link ShiftUnarchivedEvent} を発行する。

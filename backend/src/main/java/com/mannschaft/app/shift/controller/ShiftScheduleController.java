@@ -146,7 +146,7 @@ public class ShiftScheduleController {
             content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
                     implementation = com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse.class)))
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
-            description = "ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_050）／一度も公開されていない（SHIFT_051）")
+            description = "ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052）")
     @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> unarchiveSchedule(
             @PathVariable Long scheduleId) {

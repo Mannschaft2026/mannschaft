@@ -266,7 +266,7 @@ public class ShiftScheduleEntity extends BaseEntity {
      * <p>期間終了からの期限（{@link com.mannschaft.app.shift.ShiftArchivePolicy}）・時給の検証は、親行ロックの下で
      * 呼び出し側（{@code ShiftScheduleService#unarchiveSchedule}）が済ませてから呼ぶ。ここでは状態と公開履歴だけを検査する。</p>
      *
-     * @throws BusinessException ARCHIVED でない（{@code SHIFT_012}・409）、または一度も公開されていない（{@code SHIFT_051}・409）
+     * @throws BusinessException ARCHIVED でない（{@code SHIFT_012}・409）、または一度も公開されていない（{@code SHIFT_052}・409）
      */
     public void unarchive() {
         if (status != ShiftScheduleStatus.ARCHIVED) {

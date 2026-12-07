@@ -48,6 +48,25 @@ describe('DashboardErrorState.vue', () => {
     expect(wrapper.find('[data-testid="classified-error-retry"]').exists()).toBe(false)
   })
 
+  it('閉鎖の 403（FEATURE_GATE_001）は権限なしと別の「提供していない」案内で、再試行なし・pi-ban', () => {
+    const wrapper = mountErrorState({
+      error: { statusCode: 403, data: { error: { code: 'FEATURE_GATE_001' } } },
+      testid: 'closed-error',
+    })
+
+    expect(wrapper.text()).toContain('This feature is not currently available')
+    expect(wrapper.text()).not.toContain("This page isn't available for this account")
+    expect(wrapper.find('[data-testid="closed-error-retry"]').exists()).toBe(false)
+    expect(wrapper.find('i.pi-ban').exists()).toBe(true)
+    expect(wrapper.find('i.pi-lock').exists()).toBe(false)
+  })
+
+  it('kind=featureDisabled の明示指定でも同じ表示', () => {
+    const wrapper = mountErrorState({ kind: 'featureDisabled', testid: 'k' })
+    expect(wrapper.text()).toContain('This feature is not currently available')
+    expect(wrapper.find('[data-testid="k-retry"]').exists()).toBe(false)
+  })
+
   it('通信断は接続確認を案内して再試行を表示する', () => {
     const wrapper = mountErrorState({
       error: new TypeError('Failed to fetch'),

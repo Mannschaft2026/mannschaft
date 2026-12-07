@@ -193,7 +193,7 @@ class ShiftScheduleStatusTransitionTableTest {
         }
 
         @Test
-        @DisplayName("一度も公開されていない（publishedAt が NULL）ARCHIVED は SHIFT_051 で拒否する")
+        @DisplayName("一度も公開されていない（publishedAt が NULL）ARCHIVED は SHIFT_052 で拒否する")
         void 未公開のアーカイブは解除できない() {
             ShiftScheduleEntity entity = schedule(ShiftScheduleStatus.ARCHIVED).toBuilder().publishedAt(null).build();
 

@@ -188,7 +188,7 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-5 期間終了から 7 日以内（境界の日を含む）は解除でき、8 日以上前なら 409（SHIFT_050）")
+    @DisplayName("AC-5 期間終了から 7 日以内（境界の日を含む）は解除でき、8 日以上前なら 409（SHIFT_051）")
     void 期限は終了から7日以内で境界の日を含む() throws Exception {
         Long onBoundary = newSchedule(ShiftScheduleStatus.ARCHIVED, TODAY.minusDays(7), true);
         mockMvc.perform(post(UNARCHIVE, onBoundary))
@@ -199,19 +199,19 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
         Map<String, Object> before = scheduleRow(pastBoundary);
         mockMvc.perform(post(UNARCHIVE, pastBoundary))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_050"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_051"));
         assertThat(scheduleRow(pastBoundary)).as("期限切れは変わらない").isEqualTo(before);
     }
 
     @Test
-    @DisplayName("AC-6 一度も公開されていない（publishedAt が NULL）ARCHIVED は 409（SHIFT_051）")
+    @DisplayName("AC-6 一度も公開されていない（publishedAt が NULL）ARCHIVED は 409（SHIFT_052）")
     void 一度も公開されていなければ409() throws Exception {
         Long scheduleId = newSchedule(ShiftScheduleStatus.ARCHIVED, TODAY, false);
         Map<String, Object> before = scheduleRow(scheduleId);
 
         mockMvc.perform(post(UNARCHIVE, scheduleId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("SHIFT_051"));
+                .andExpect(jsonPath("$.error.code").value("SHIFT_052"));
 
         assertThat(scheduleRow(scheduleId)).isEqualTo(before);
     }

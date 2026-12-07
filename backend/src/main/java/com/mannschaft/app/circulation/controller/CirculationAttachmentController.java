@@ -33,6 +33,7 @@ import java.util.List;
 public class CirculationAttachmentController {
 
     private final CirculationService circulationService;
+    private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
     /**
      * 添付ファイル一覧を取得する。
@@ -42,6 +43,10 @@ public class CirculationAttachmentController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<AttachmentResponse>>> listAttachments(
             @PathVariable Long documentId) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.circulation.CirculationErrorCode.DOCUMENT_NOT_FOUND);
         List<AttachmentResponse> attachments = circulationService.listAttachments(documentId);
         return ResponseEntity.ok(ApiResponse.of(attachments));
     }

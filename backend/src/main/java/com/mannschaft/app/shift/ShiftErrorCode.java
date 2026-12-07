@@ -164,14 +164,22 @@ public enum ShiftErrorCode implements ErrorCode {
     ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN),
 
     /**
+     * 管理者が希望を入力する対象が、シフト表のチームの現役メンバーではない（CMP-261204-2259・400）。
+     *
+     * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない
+     * （{@link #ASSIGNEE_NOT_TEAM_MEMBER} と同じ扱い）。</p>
+     */
+    REQUEST_TARGET_NOT_TEAM_MEMBER("SHIFT_050", "希望を入力できないメンバーです", Severity.WARN),
+
+    /**
      * アーカイブ解除の期限切れ（CMP-261203-1211 PR-2・409）。期間終了から
      * {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日を過ぎたシフト表は解除できない。
      */
-    UNARCHIVE_PERIOD_EXPIRED("SHIFT_050",
+    UNARCHIVE_PERIOD_EXPIRED("SHIFT_051",
             "期間の終了から7日を過ぎたシフト表は、アーカイブを解除できません", Severity.WARN),
 
     /** 一度も公開されていないシフト表はアーカイブ解除で公開に戻せない（CMP-261203-1211 PR-2・409）。 */
-    NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE("SHIFT_051",
+    NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE("SHIFT_052",
             "一度も公開されていないシフト表は、アーカイブを解除して公開に戻せません", Severity.WARN);
 
     private final String code;
