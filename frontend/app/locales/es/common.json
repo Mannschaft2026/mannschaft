@@ -989,7 +989,18 @@
       "deleteSuccess": "Etiqueta eliminada",
       "deleteFailed": "No se pudo eliminar"
     },
-    "pageTitle": "Blog y anuncios"
+    "pageTitle": "Blog y anuncios",
+    "scopeSettings": {
+      "title": "Configuración del blog",
+      "description": "Define cómo se gestionan las solicitudes de publicación cuando los miembros envían artículos de su blog personal a este blog.",
+      "autoApprove": "Publicar solicitudes sin aprobación",
+      "autoApproveHint": "Si está activado, los artículos solicitados se publican de inmediato sin esperar aprobación y se notifica a los administradores, que pueden retirarlos después. Si está desactivado (predeterminado), se requiere la aprobación de un administrador.",
+      "saved": "Configuración del blog guardada",
+      "loadError": "No se pudo cargar la configuración del blog",
+      "saveError": "No se pudo guardar la configuración del blog",
+      "conflict": "Otro administrador cambió la configuración del blog. Se ha recargado la versión más reciente; vuelve a realizar el cambio.",
+      "retry": "Recargar"
+    }
   },
   "todo": {
     "backToList": "Volver a la lista de tareas",

@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 13
+- テーブル数: 14
 - ビュー数: 0
 
 ## ER 図
@@ -68,6 +68,11 @@ erDiagram
         binary id PK
         bigint recipient_user_id "ID参照"
     }
+    blog_scope_settings {
+        binary id PK
+        bigint team_id UK "ID参照"
+        bigint organization_id UK "ID参照"
+    }
     blog_tags {
         bigint id PK
         bigint team_id "ID参照"
@@ -105,6 +110,8 @@ erDiagram
     users ||..o{ blog_ranch_admin_commands : "ID参照(FKなし) actor_user_id"
     users ||..o{ blog_ranch_outboxes : "ID参照(FKなし) recipient_user_id"
     users ||..o{ blog_ranch_witnesses : "ID参照(FKなし) recipient_user_id"
+    organizations |o..o| blog_scope_settings : "ID参照(FKなし) organization_id"
+    teams |o..o| blog_scope_settings : "ID参照(FKなし) team_id"
     organizations |o..o{ blog_tags : "ID参照(FKなし) organization_id"
     teams |o..o{ blog_tags : "ID参照(FKなし) team_id"
     users ||..o| user_blog_settings : "ID参照(FKなし) user_id"
@@ -335,6 +342,18 @@ erDiagram
 | `content_digest` | `binary(32)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
+
+### `blog_scope_settings`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `team_id` | `bigint unsigned` | YES | NULL |  |
+| `organization_id` | `bigint unsigned` | YES | NULL |  |
+| `publication_auto_approve` | `tinyint(1)` | NO | `0` |  |
+| `version` | `int unsigned` | NO | `1` |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `blog_tags`
 

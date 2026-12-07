@@ -142,6 +142,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // （BaseSidebar が access で判定。URL 直打ちは hourly-rate.vue が「見つかりません」にする）。
       { labelKey: 'teamSidebar.item.hourlyRate', icon: 'pi pi-wallet', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-hourly-rate' },
       { labelKey: 'teamSidebar.item.faqSettings', icon: 'pi pi-question-circle', path: 'settings/faq-settings', moduleSlug: null, requiredRole: 'ADMIN' },
+      // CMP-261207-0833: ブログ設定（掲載申請の承認不要設定）。ADMIN と MANAGE_CONTENT の DEPUTY_ADMIN だけ（BE と同じ判定）。
+      { labelKey: 'teamSidebar.item.blogSettings', icon: 'pi pi-pen-to-square', path: 'settings/blog', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'content-manage' },
 
       // F20.1: 課金・プラン管理（閲覧はメンバー可・操作はADMIN限定。ナビはメンバー以上に表示）
       { labelKey: 'teamSidebar.item.billing', icon: 'pi pi-credit-card', path: 'settings/billing', moduleSlug: null, requiredRole: 'MEMBER' },

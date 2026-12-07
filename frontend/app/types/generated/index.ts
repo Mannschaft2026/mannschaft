@@ -2161,6 +2161,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームのブログ設定取得 */
+        get: operations["getTeamBlogSettings"];
+        /** チームのブログ設定更新 */
+        put: operations["updateTeamBlogSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/billing/contracts/{contractId}": {
         parameters: {
             query?: never;
@@ -4556,6 +4574,24 @@ export interface paths {
         get: operations["getSettings_15"];
         /** 確認通知設定更新（組織） */
         put: operations["updateSettings_15"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織のブログ設定取得 */
+        get: operations["getOrganizationBlogSettings"];
+        /** 組織のブログ設定更新 */
+        put: operations["updateOrganizationBlogSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -54814,6 +54850,19 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
         };
+        UpdateBlogScopeSettingsRequest: {
+            publicationAutoApprove: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        ApiResponseBlogScopeSettingsResponse: {
+            data?: components["schemas"]["BlogScopeSettingsResponse"];
+        };
+        BlogScopeSettingsResponse: {
+            publicationAutoApprove?: boolean;
+            /** Format: int32 */
+            version?: number;
+        };
         /** @description F20.1 プラン変更リクエスト */
         BillingChangePlanRequest: {
             /**
@@ -95216,6 +95265,54 @@ export interface operations {
             };
         };
     };
+    getTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
     changeForTeam: {
         parameters: {
             query?: never;
@@ -101989,6 +102086,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseConfirmableNotificationSettingsResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
                 };
             };
         };

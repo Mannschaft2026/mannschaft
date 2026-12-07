@@ -989,7 +989,18 @@
       "deleteSuccess": "标签已删除",
       "deleteFailed": "删除失败"
     },
-    "pageTitle": "博客与公告"
+    "pageTitle": "博客与公告",
+    "scopeSettings": {
+      "title": "博客设置",
+      "description": "设置成员将个人博客文章申请发布到本博客时的处理方式。",
+      "autoApprove": "无需审批即发布申请的文章",
+      "autoApproveHint": "开启后，申请的文章无需等待审批即刻发布，并通知管理员。发布后管理员仍可撤下。关闭（默认）时需要管理员审批。",
+      "saved": "博客设置已保存",
+      "loadError": "无法加载博客设置",
+      "saveError": "无法保存博客设置",
+      "conflict": "其他管理员已更改博客设置。已重新加载最新内容，请再次设置。",
+      "retry": "重新加载"
+    }
   },
   "todo": {
     "backToList": "返回待办列表",

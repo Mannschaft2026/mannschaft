@@ -2175,6 +2175,10 @@
       "description": "F03.9 時間割のCRUD・ステータス遷移・複製"
     },
     {
+      "name": "ブログ設定（チーム・組織）",
+      "description": "F06.1 掲載申請の承認不要設定"
+    },
+    {
       "name": "チームコルクボード",
       "description": "F09.8 チームコルクボードCRUD"
     },
@@ -13303,6 +13307,78 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/blog/settings": {
+      "get": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "チームのブログ設定取得",
+        "operationId": "getTeamBlogSettings",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "チームのブログ設定更新",
+        "operationId": "updateTeamBlogSettings",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBlogScopeSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/billing/contracts/{contractId}": {
       "put": {
         "tags": [
@@ -24145,6 +24221,78 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseConfirmableNotificationSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/blog/settings": {
+      "get": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "組織のブログ設定取得",
+        "operationId": "getOrganizationBlogSettings",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "組織のブログ設定更新",
+        "operationId": "updateOrganizationBlogSettings",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBlogScopeSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
                 }
               }
             }
@@ -170515,6 +170663,43 @@
           },
           "scopeType": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateBlogScopeSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "publicationAutoApprove": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "publicationAutoApprove",
+          "version"
+        ]
+      },
+      "ApiResponseBlogScopeSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogScopeSettingsResponse"
+          }
+        }
+      },
+      "BlogScopeSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "publicationAutoApprove": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

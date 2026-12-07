@@ -20,7 +20,7 @@ export interface SidebarItem {
    */
   gateKey?: string
   requiredRole: 'MEMBER' | 'DEPUTY_ADMIN' | 'ADMIN'
-  access?: 'loyalty-operate' | 'scope-admin' | 'shift-manage' | 'shift-hourly-rate'
+  access?: 'loyalty-operate' | 'scope-admin' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage'
 }
 
 export interface SidebarCategory {

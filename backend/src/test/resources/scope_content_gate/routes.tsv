@@ -68,6 +68,7 @@ R-chart-10	HTTP	GET /api/v1/teams/{teamId}/charts/settings/record-templates	com.
 R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getDocument	門	PR-D3		未移行
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3		未移行
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3		未移行
+R-cms-1	HTTP	GET /api/v1/teams/{teamId}/blog/settings	com.mannschaft.app.cms.controller.BlogScopeSettingsController#getTeamBlogSettings	門	PR-D2		未移行
 R-contact-1	HTTP	GET /api/v1/teams/{teamId}/members/contactable	com.mannschaft.app.contact.controller.ContactableMemberController#getTeamContactableMembers	未分類	PR-Z		未移行
 R-corkboard-1	HTTP	GET /api/v1/teams/{teamId}/corkboards/{id}	com.mannschaft.app.corkboard.controller.TeamCorkboardController#getBoard	門	PR-D4		未移行
 R-corkboard-2	HTTP	GET /api/v1/teams/{teamId}/corkboards	com.mannschaft.app.corkboard.controller.TeamCorkboardController#listBoards	門	PR-D4		未移行

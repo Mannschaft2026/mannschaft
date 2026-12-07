@@ -989,7 +989,18 @@
       "deleteSuccess": "Tag gelöscht",
       "deleteFailed": "Löschen fehlgeschlagen"
     },
-    "pageTitle": "Blog & Ankündigungen"
+    "pageTitle": "Blog & Ankündigungen",
+    "scopeSettings": {
+      "title": "Blog-Einstellungen",
+      "description": "Legen Sie fest, wie Veröffentlichungsanträge behandelt werden, wenn Mitglieder Beiträge aus ihrem persönlichen Blog für diesen Blog einreichen.",
+      "autoApprove": "Anträge ohne Freigabe veröffentlichen",
+      "autoApproveHint": "Wenn aktiviert, werden beantragte Beiträge sofort ohne Freigabe veröffentlicht und die Administratoren benachrichtigt. Administratoren können sie später zurückziehen. Wenn deaktiviert (Standard), ist eine Freigabe durch Administratoren erforderlich.",
+      "saved": "Blog-Einstellungen gespeichert",
+      "loadError": "Blog-Einstellungen konnten nicht geladen werden",
+      "saveError": "Blog-Einstellungen konnten nicht gespeichert werden",
+      "conflict": "Ein anderer Administrator hat die Blog-Einstellungen geändert. Die aktuellen Einstellungen wurden neu geladen; bitte nehmen Sie Ihre Änderung erneut vor.",
+      "retry": "Neu laden"
+    }
   },
   "todo": {
     "backToList": "Zurück zur Aufgabenliste",
