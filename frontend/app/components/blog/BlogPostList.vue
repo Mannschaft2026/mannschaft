@@ -154,12 +154,26 @@ function canModeratePost(post: BlogPostResponse): boolean {
   return props.canManage || isOwnPost(post)
 }
 
+/**
+ * 公開切替の行き先（CMP-261202-1047）。公開中は「非公開」で UNPUBLISHED（下書きには戻さない。下書きにすると
+ * 管理者の一覧から消えるため）、非公開は「再公開」で PUBLISHED、それ以外は「公開」で PUBLISHED。
+ */
+function publishToggle(post: BlogPostResponse): { status: 'PUBLISHED' | 'UNPUBLISHED', label: string, toast: string } {
+  const current = post.meta?.status
+  if (current === 'PUBLISHED') {
+    return { status: 'UNPUBLISHED', label: t('blog.post.unpublishButton'), toast: t('blog.post.unpublishSuccess') }
+  }
+  if (current === 'UNPUBLISHED') {
+    return { status: 'PUBLISHED', label: t('blog.post.republishButton'), toast: t('blog.post.republishSuccess') }
+  }
+  return { status: 'PUBLISHED', label: t('blog.post.publishButton'), toast: t('blog.post.publishSuccess') }
+}
+
 async function togglePublish(post: BlogPostResponse) {
-  const currentStatus = post.meta?.status
-  const newStatus = currentStatus === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
+  const toggle = publishToggle(post)
   try {
-    await changePublishStatus(post.id, newStatus)
-    success(newStatus === 'PUBLISHED' ? t('blog.post.publishSuccess') : t('blog.post.unpublishSuccess'))
+    await changePublishStatus(post.id, toggle.status)
+    success(toggle.toast)
     await loadPosts()
   } catch {
     showError(t('blog.post.publishStatusFailed'))
@@ -236,6 +250,8 @@ function getStatusClass(status: string): string {
       return 'bg-green-100 text-green-700'
     case 'SCHEDULED':
       return 'bg-blue-100 text-blue-700'
+    case 'UNPUBLISHED':
+      return 'bg-orange-100 text-orange-700'
     default:
       return 'bg-surface-100'
   }
@@ -251,6 +267,8 @@ function getStatusLabel(status: string): string {
       return t('blog.post.scheduled')
     case 'ARCHIVED':
       return t('blog.post.archived')
+    case 'UNPUBLISHED':
+      return t('blog.post.unpublished')
     default:
       return status
   }
@@ -359,9 +377,9 @@ defineExpose({ refresh: loadPosts })
           />
           <Button
             v-if="canModeratePost(post)"
-            :label="post.meta?.status === 'PUBLISHED' ? $t('blog.post.unpublishButton') : $t('blog.post.publishButton')"
+            :label="publishToggle(post).label"
             size="small"
-            :severity="post.meta?.status === 'PUBLISHED' ? 'secondary' : 'success'"
+            :severity="publishToggle(post).status === 'UNPUBLISHED' ? 'secondary' : 'success'"
             text
             :data-testid="`blog-post-toggle-publish-${post.id}`"
             @click.stop="togglePublish(post)"

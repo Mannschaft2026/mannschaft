@@ -272,6 +272,8 @@ public class BlogPostVisibilityResolver
      *   <li>{@code ARCHIVED} → {@link ContentStatus#ARCHIVED}</li>
      *   <li>{@code DRAFT} / {@code PENDING_REVIEW} / {@code PENDING_SELF_REVIEW} / {@code REJECTED}
      *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者本人のみ可視）</li>
+     *   <li>{@code UNPUBLISHED}（公開後に下げた非公開・CMP-261202-1047）→ {@link ContentStatus#DRAFT}。
+     *       スコープ ADMIN/DEPUTY_ADMIN の一覧には {@code BlogPostService} が別途含める（F00 は変えない）</li>
      * </ul>
      *
      * <p>論理削除 ({@code deleted_at IS NOT NULL}) は射影段階の WHERE 句で除外されるため、
@@ -285,7 +287,7 @@ public class BlogPostVisibilityResolver
         return switch (status) {
             case PUBLISHED -> ContentStatus.PUBLISHED;
             case ARCHIVED -> ContentStatus.ARCHIVED;
-            case DRAFT, PENDING_REVIEW, PENDING_SELF_REVIEW, REJECTED -> ContentStatus.DRAFT;
+            case DRAFT, PENDING_REVIEW, PENDING_SELF_REVIEW, REJECTED, UNPUBLISHED -> ContentStatus.DRAFT;
         };
     }
 }

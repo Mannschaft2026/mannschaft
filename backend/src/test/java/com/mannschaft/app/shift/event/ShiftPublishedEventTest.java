@@ -99,7 +99,7 @@ class ShiftPublishedEventTest {
                     eq(FanoutMessageKind.SHIFT_PUBLISHED), eq(new String[0]),
                     eq(NotificationPriority.NORMAL),
                     eq("SHIFT_SCHEDULE"), eq(SCHEDULE_ID),
-                    eq("/shifts/schedules/" + SCHEDULE_ID),
+                    eq(ShiftNotificationLinks.myShift()),
                     eq(TRIGGERED_BY));
         }
 
