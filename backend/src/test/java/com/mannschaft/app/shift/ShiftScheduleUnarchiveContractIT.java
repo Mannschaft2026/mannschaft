@@ -355,8 +355,8 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
         newHourlyRate(bId, new BigDecimal("2000"));
         // 公開時の計上（世代 = 現在の公開世代）が済んでいる状態
         long generation = ((Number) scheduleRow(scheduleId).get("publication_generation")).longValue();
-        insertPlanned(allocationId, scheduleId, slot, aId, generation, "1000.00", "8.00");
-        insertPlanned(allocationId, scheduleId, slot, bId, generation, "2000.00", "8.00");
+        insertPlanned(allocationId, scheduleId, slot, day, aId, generation, "1000.00", "8.00");
+        insertPlanned(allocationId, scheduleId, slot, day, bId, generation, "2000.00", "8.00");
         jdbcTemplate.update("UPDATE shift_budget_allocations SET consumed_amount = 24000.00 WHERE id = ?", allocationId);
 
         // アーカイブ（実 API）→ 消化が取り消される
@@ -591,13 +591,17 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
                 userId, teamId, rate, TODAY.minusDays(365));
     }
 
-    private void insertPlanned(Long allocationId, Long scheduleId, Long slotId, Long userId, long generation,
-                               String rate, String hours) {
+    /**
+     * 公開時に計上済みの PLANNED 消化行を直接置く。{@code work_date} は勤務日（枠の {@code slot_date}）で NOT NULL
+     * （CMP-260909-2152 #4615 の V287.20261119175107〜175111）。締めの印 {@code close_event_id} は付けない（締め前の行）。
+     */
+    private void insertPlanned(Long allocationId, Long scheduleId, Long slotId, LocalDate workDate, Long userId,
+                               long generation, String rate, String hours) {
         BigDecimal amount = new BigDecimal(rate).multiply(new BigDecimal(hours));
-        jdbcTemplate.update("INSERT INTO shift_budget_consumptions (allocation_id, shift_id, slot_id, user_id, "
+        jdbcTemplate.update("INSERT INTO shift_budget_consumptions (allocation_id, shift_id, slot_id, work_date, user_id, "
                 + "publication_generation, hourly_rate_snapshot, hours, amount, currency, status, recorded_at, "
-                + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'JPY', 'PLANNED', NOW(), NOW(), NOW())",
-                allocationId, scheduleId, slotId, userId, generation, rate, hours, amount);
+                + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'JPY', 'PLANNED', NOW(), NOW(), NOW())",
+                allocationId, scheduleId, slotId, java.sql.Date.valueOf(workDate), userId, generation, rate, hours, amount);
     }
 
     private Long insertOrganization(String name) {
