@@ -933,6 +933,8 @@
       "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "versionConflict": "Der Beitrag wurde anderswo geändert, daher konnten Ihre Änderungen nicht gespeichert werden. Ihre Eingaben sind weiterhin auf dieser Seite. Das automatische Speichern wurde angehalten.",
+      "saveFailed": "Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie erneut auf „Speichern“.",
+      "saveInvalid": "Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite.",
       "versionConflictReload": "Neueste Version laden",
       "versionConflictReloadConfirm": "Ihre aktuellen Eingaben werden durch die neueste Version ersetzt. Neu laden?",
       "listHeading": "Beiträge",
@@ -977,7 +979,9 @@
       "disabled": "Automatisches Speichern deaktiviert",
       "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
       "suspendedWhileArchived": "Archivierte Artikel werden nicht automatisch gespeichert. Übernehmen Sie Änderungen mit „Speichern“",
-      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“"
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“",
+      "failed": "Automatisches Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie auf „Speichern“.",
+      "failedInvalid": "Automatisches Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite."
     },
     "tag": {
       "heading": "Tags",
