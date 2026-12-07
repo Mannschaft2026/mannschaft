@@ -12858,7 +12858,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化
-         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。
+         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement"];
         delete?: never;
@@ -20545,7 +20545,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化（組織）
-         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。
+         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement_2"];
         delete?: never;
