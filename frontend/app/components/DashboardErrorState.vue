@@ -47,10 +47,11 @@ const displayMessage = computed(
 )
 const shouldShowRetry = computed(() => {
   if (props.showRetry !== undefined) return props.showRetry
-  return !['forbidden', 'notFoundOrForbidden'].includes(displayKind.value)
+  return !['forbidden', 'featureDisabled', 'notFoundOrForbidden'].includes(displayKind.value)
 })
 const icon = computed(() => {
   if (displayKind.value === 'forbidden') return 'pi pi-lock'
+  if (displayKind.value === 'featureDisabled') return 'pi pi-ban'
   if (displayKind.value === 'notFoundOrForbidden') return 'pi pi-search'
   if (displayKind.value === 'network') return 'pi pi-wifi'
   return 'pi pi-exclamation-circle'
