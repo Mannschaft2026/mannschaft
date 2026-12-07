@@ -171,6 +171,20 @@ class FollowServiceTest {
         }
     }
 
+    @Test
+    @DisplayName("通知先の取得は呼び出し元の1万件上限と利用者フォローの新着順を保つ")
+    void 通知先の取得は内部走査上限と利用者フォローの順序を保つ() {
+        List<FollowEntity> follows = List.of(
+                FollowEntity.builder().followerType(FollowerType.USER).followerId(31L).build(),
+                FollowEntity.builder().followerType(FollowerType.TEAM).followerId(51L).build(),
+                FollowEntity.builder().followerType(FollowerType.USER).followerId(11L).build());
+        given(followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                FollowerType.TEAM, FOLLOWED_ID, PageRequest.of(0, 10_000))).willReturn(follows);
+
+        assertThat(followService.listUserFollowerIds(FollowerType.TEAM, FOLLOWED_ID, 10_000))
+                .containsExactly(31L, 11L);
+    }
+
     // ========================================
     // isFollowing
     // ========================================
