@@ -36,6 +36,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OnboardingReminderRunner {
 
+    /**
+     * 期限超過通知の鮮度下限（日）。期限からこの日数を超えて経った超過には通知しない
+     * （陣 A2b・マスター裁可 2026-12-05「鮮度 7 日以内・1回限り」）。
+     */
+    public static final int OVERDUE_FRESHNESS_DAYS = 7;
+
     private final OnboardingProgressRepository progressRepository;
     private final OnboardingTemplateRepository templateRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -77,6 +83,15 @@ public class OnboardingReminderRunner {
                 // 抽出後に期限が延長された。超過通知は出さない。
                 return false;
             }
+            if (progress.getDeadlineAt().isBefore(now.minusDays(OVERDUE_FRESHNESS_DAYS))) {
+                // 鮮度下限: 期限から 7 日を超えた超過には送らない（再開直後の古い通知の一斉送信を防ぐ）。
+                return false;
+            }
+            if (progress.getLastRemindedAt() != null
+                    && !progress.getLastRemindedAt().isBefore(progress.getDeadlineAt())) {
+                // 1回限り（仕様 F02.4）: 期限後に既に日次バッチが超過通知を送り、last_reminded_at を記録している。
+                return false;
+            }
         } else {
             if (progress.getDeadlineAt().isBefore(now)) {
                 // 既に超過している。期限前リマインドではなく超過通知の対象なので、ここでは出さない。
@@ -92,7 +107,8 @@ public class OnboardingReminderRunner {
             }
         }
 
-        progress.updateLastRemindedAt();
+        // 判定基準時刻をそのまま記録する（期限 deadline_at と同じ JST 壁時計の軸で「期限後に送ったか」を比べるため）。
+        progress.updateLastRemindedAt(now);
         progressRepository.save(progress);
 
         eventPublisher.publishEvent(new OnboardingReminderNotificationEvent(

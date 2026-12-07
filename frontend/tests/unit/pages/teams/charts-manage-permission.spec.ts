@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   role: { roleName: null as string | null, permissions: [] as string[], isScopeAdmin: false },
 }))
 
+// ゲート（useTeamAccessGate, CMP-261124-0159 PR-F2a）の可否判定。200 で ok にして本文の読み込みへ進める
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 5, slug: 'team-a' } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/charts' }))
 mockNuxtImport('useChartApi', () => () => ({
   list: mocks.list, get: vi.fn(), create: vi.fn(), update: vi.fn(), togglePin: vi.fn(), uploadPhoto: vi.fn(), share: vi.fn(),
