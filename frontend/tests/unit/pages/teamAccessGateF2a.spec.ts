@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, type Component } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -44,9 +44,12 @@ mockNuxtImport('useAnnouncementFeed', () => () => ({
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
   markAllAsRead: mocks.api, setReadLocally: vi.fn(), removeFromFeedLocally: vi.fn(), runKeepingPinFocus: mocks.api,
 }))
-mockNuxtImport('useAnnouncementPaywallGate', () => () => ({
-  visible: { value: false }, loading: { value: false }, result: { value: null }, scopeLink: { value: { link: null, kind: null } },
-  open: vi.fn(), close: vi.fn(), check: vi.fn(),
+vi.mock('~/composables/useAnnouncementPaywallGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/composables/useAnnouncementPaywallGate')>()),
+  useAnnouncementPaywallGate: () => ({
+    visible: { value: false }, loading: { value: false }, result: { value: null },
+    scopeLink: { value: { link: null, kind: null } }, close: vi.fn(), check: vi.fn(),
+  }),
 }))
 mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
@@ -89,6 +92,12 @@ async function mountPage(file: string) {
 function bodyCalls(): number {
   return mocks.api.mock.calls.length + mocks.rawFetch.mock.calls.length
 }
+
+// 35 画面の初回 import（変換）は重く、最初の case の 5 秒に収まらないことがある。
+// 試験本体の判定は緩めず、読み込みだけを hook（hookTimeout）側で先に済ませる。
+beforeAll(async () => {
+  await Promise.all(F2A_FILES.map(file => loaderOf(file)()))
+})
 
 beforeEach(() => {
   vi.clearAllMocks()

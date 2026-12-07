@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AnalyticsPage from '~/pages/teams/[slug]/analytics.vue'
 import AuditLogsPage from '~/pages/teams/[slug]/audit-logs.vue'
@@ -64,6 +64,12 @@ async function flush() {
   for (let i = 0; i < 8; i++) await Promise.resolve()
   await nextTick()
 }
+
+// 初回マウント（ページ・PrimeVue の初回変換）は最初の case の 5 秒に収まらないことがあるため、hook 側で先に済ませる。
+beforeAll(async () => {
+  const warmup = await mountSuspended(AnalyticsPage)
+  warmup.unmount()
+})
 
 beforeEach(() => {
   for (const m of [getAnalytics, listByTeam, getSessions, getRecords, getMyPoints, getMyBadges, getRankings, getMyResponses, listSchedules, notifyError]) {
