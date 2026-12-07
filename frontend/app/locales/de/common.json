@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Verbindung unterbrochen. Verbindungsversuch läuft…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Du hast keine Berechtigung, diesen Kanal anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Bitte melden Sie sich an",
     "section_load_failed": "Dieser Abschnitt konnte nicht geladen werden. Bitte neu laden.",
     "unknown": "Ein Fehler ist aufgetreten",
+    "featureDisabled": "Diese Funktion ist derzeit nicht verfügbar",
     "notFound": "Nicht gefunden",
     "TEAM_001": "Das Team wurde nicht gefunden.",
     "TEAM_006": "Dieses Team kann nicht wiederhergestellt werden, da es nicht gelöscht wurde.",
@@ -1729,6 +1731,7 @@
     "ws": {
       "disconnected": "Verbindung verloren",
       "reconnecting": "Verbindung wird wiederhergestellt…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Die Echtzeit-Updates wurden gestoppt, weil du keine Berechtigung hast, diese Pinnwand anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -3141,6 +3144,10 @@
       "forbidden": {
         "title": "Diese Seite ist für dieses Konto nicht verfügbar",
         "message": "Wenn Sie Zugriff benötigen, wenden Sie sich bitte an die Administration."
+      },
+      "featureDisabled": {
+        "title": "Diese Funktion ist derzeit nicht verfügbar",
+        "message": "Diese Funktion ist derzeit nicht verfügbar. Bitte warten Sie, bis sie angeboten wird."
       },
       "notFoundOrForbidden": {
         "title": "Die gesuchten Informationen konnten nicht angezeigt werden",
