@@ -71,6 +71,7 @@ public class ChartRecordService {
     private final NameResolverService nameResolverService;
     private final StorageService storageService;
     private final ChartAccessAuthorizer chartAccessAuthorizer;
+    private final ChartResponseBuilder responseBuilder;
 
     /**
      * カルテ一覧をフィルタ付きでページング取得する。
@@ -111,8 +112,11 @@ public class ChartRecordService {
     public ChartRecordResponse getChart(Long teamId, Long chartId, Long actorUserId) {
         // CMP-261205-2113: 管理者判定をカルテを引く前に行う（存在の有無で 403/404 を変えない）。
         // カルテは (id, path teamId) で引くので、他チームのカルテは自チームの経路では 404 になる（BOLA 防止）。
+        // 顧客本人の閲覧は GET /api/v1/charts/me/{id}（ChartMyFacade）が担い、この経路は管理者専用。
+        // 管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）は顧客に共有していない写真も含めて全件見る（staff=true）。
+        // 写真の署名は ChartResponseBuilder が認可後にだけ行う（CMP-260907-0001）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
-        return buildChartResponse(findChartOrThrow(teamId, chartId));
+        return responseBuilder.buildChartResponse(findChartOrThrow(teamId, chartId), true, actorUserId);
     }
 
     /**
@@ -167,7 +171,7 @@ public class ChartRecordService {
         }
 
         log.info("カルテ作成: teamId={}, chartId={}, customerUserId={}", teamId, saved.getId(), request.getCustomerUserId());
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, true, actorUserId);
     }
 
     /**
@@ -204,7 +208,7 @@ public class ChartRecordService {
         }
 
         log.info("カルテ更新: chartId={}", chartId);
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, true, actorUserId);
     }
 
     /**
@@ -312,7 +316,7 @@ public class ChartRecordService {
         });
 
         log.info("カルテコピー: sourceId={}, newId={}", chartId, saved.getId());
-        return buildChartResponse(saved);
+        return responseBuilder.buildChartResponse(saved, true, actorUserId);
     }
 
     /**
@@ -372,14 +376,17 @@ public class ChartRecordService {
     public ChartRecordResponse getChartForPdf(Long teamId, Long chartId, Long actorUserId) {
         // 認可は getChart と同じ（ここで直接呼ぶのは Wave4 の認可シグナル探索の深さに収めるため）
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
-        return buildChartResponse(findChartOrThrow(teamId, chartId));
+        return responseBuilder.buildChartResponse(findChartOrThrow(teamId, chartId), true, actorUserId);
     }
 
     /**
      * PDF埋め込み用に写真をS3からダウンロードしBase64変換したリストを返す。
      * 各要素は contentType, base64Data, originalFilename, photoType, note を持つMapである。
      */
-    public List<Map<String, String>> getPhotoBase64List(Long chartId) {
+    public List<Map<String, String>> getPhotoBase64List(Long teamId, Long chartId, Long actorUserId) {
+        // 写真の実体を読む前に管理者を要求する（CMP-260907-0001 の「認可後に読む」と CMP-261205-2113 の管理権限を同じ門で判定）。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        findChartOrThrow(teamId, chartId);
         List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(chartId);
         return photos.stream()
                 .map(photo -> {
@@ -408,53 +415,5 @@ public class ChartRecordService {
     ChartRecordEntity findChartOrThrow(Long teamId, Long chartId) {
         return recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-    }
-
-    /**
-     * カルテの全セクションデータを組み立てて完全なレスポンスを構築する。
-     */
-    private ChartRecordResponse buildChartResponse(ChartRecordEntity entity) {
-        // セクション設定
-        List<ChartSectionSettingEntity> sectionSettings = sectionSettingRepository.findByTeamId(entity.getTeamId());
-        Map<String, Boolean> sectionsEnabled = new HashMap<>();
-        sectionSettings.forEach(s -> sectionsEnabled.put(s.getSectionType(), s.getIsEnabled()));
-
-        // カスタムフィールド値
-        List<ChartCustomValueEntity> values = customValueRepository.findByChartRecordId(entity.getId());
-        List<CustomFieldValueResponse> customFieldValues = values.stream()
-                .map(v -> {
-                    ChartCustomFieldEntity field = customFieldRepository.findById(v.getFieldId()).orElse(null);
-                    if (field == null) return null;
-                    return chartMapper.toCustomFieldValueResponse(v, field);
-                })
-                .filter(v -> v != null)
-                .collect(Collectors.toList());
-
-        // 写真
-        List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(entity.getId());
-        List<ChartPhotoResponse> photoResponses = photos.stream()
-                .map(p -> chartMapper.toPhotoResponse(p,
-                        photoUrlProvider.generateSignedUrl(p.getS3Key()),
-                        photoUrlProvider.getExpiresAt()))
-                .collect(Collectors.toList());
-
-        // 薬剤レシピ
-        List<ChartFormulaEntity> formulas = formulaRepository.findByChartRecordIdOrderBySortOrder(entity.getId());
-        List<ChartFormulaResponse> formulaResponses = chartMapper.toFormulaResponseList(formulas);
-
-        // 身体チャート
-        List<ChartBodyMarkEntity> bodyMarks = bodyMarkRepository.findByChartRecordId(entity.getId());
-        List<ChartBodyMarkResponse> bodyMarkResponses = chartMapper.toBodyMarkResponseList(bodyMarks);
-
-        return chartMapper.toChartRecordResponse(
-                entity,
-                nameResolverService.resolveUserDisplayName(entity.getCustomerUserId()),
-                nameResolverService.resolveUserDisplayName(entity.getStaffUserId()),
-                sectionsEnabled,
-                customFieldValues,
-                photoResponses,
-                formulaResponses,
-                bodyMarkResponses
-        );
     }
 }

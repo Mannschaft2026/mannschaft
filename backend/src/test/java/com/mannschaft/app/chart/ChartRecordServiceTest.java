@@ -17,6 +17,7 @@ import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.chart.dto.CopyChartRequest;
 import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
 import com.mannschaft.app.chart.service.ChartAccessAuthorizer;
+import com.mannschaft.app.chart.service.ChartResponseBuilder;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -46,6 +47,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -69,6 +71,14 @@ class ChartRecordServiceTest {
     @InjectMocks
     private ChartRecordService service;
 
+    @org.junit.jupiter.api.BeforeEach
+    void 応答組立を接続する() {
+        ChartResponseBuilder builder = new ChartResponseBuilder(sectionSettingRepository, customValueRepository,
+                customFieldRepository, photoRepository, formulaRepository, bodyMarkRepository, chartMapper,
+                photoUrlProvider, nameResolverService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "responseBuilder", builder);
+    }
+
     private static final Long TEAM_ID = 1L;
     private static final Long CHART_ID = 10L;
     private static final Long USER_ID = 100L;
@@ -84,6 +94,99 @@ class ChartRecordServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("CHART_001"));
+        }
+    }
+
+    /**
+     * CMP-260907-0001（写真は認可後にだけ署名する）× CMP-261205-2113（チームのカルテ経路は管理者だけ）。
+     * 顧客本人の閲覧は GET /api/v1/charts/me/{id}（ChartMyFacade）へ移ったため、チームの経路では本人でも 403 で、署名しない。
+     * 本人に共有済みの写真だけを署名する検証は ChartMyFacadeTest が持つ。
+     */
+    @Nested
+    @DisplayName("写真の閲覧境界")
+    class PhotoAccess {
+        private ChartRecordEntity chart(Long customerId, boolean shared) {
+            ChartRecordEntity record = ChartRecordEntity.builder().teamId(TEAM_ID)
+                    .customerUserId(customerId).visitDate(LocalDate.now()).isSharedToCustomer(shared).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(record, "id", CHART_ID);
+            return record;
+        }
+
+        private ChartPhotoEntity photo(String key, boolean shared) {
+            return ChartPhotoEntity.builder().chartRecordId(CHART_ID).photoType("BEFORE")
+                    .s3Key(key).isSharedToCustomer(shared).build();
+        }
+
+        private void denyManage() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("管理権限のない別顧客は詳細を拒否され、署名されない")
+        void 別顧客は詳細を拒否される() {
+            denyManage();
+
+            assertThatThrownBy(() -> service.getChart(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            verify(photoUrlProvider, never()).generateSignedUrl(any());
+        }
+
+        @Test
+        @DisplayName("管理権限のない本人もチームの経路では拒否され、共有写真であっても署名されない")
+        void 本人もチーム経路では署名されない() {
+            denyManage();
+
+            assertThatThrownBy(() -> service.getChart(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(photoUrlProvider, never()).generateSignedUrl(any());
+            verify(photoUrlProvider, never()).getExpiresAt();
+        }
+
+        @Test
+        @DisplayName("管理権限者は共有状態に関係なく写真を閲覧できる（期限は署名より先に取る）")
+        void 管理権限者は全写真を閲覧できる() {
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(chart(200L, false)));
+            given(photoRepository.findByChartRecordIdOrderBySortOrder(CHART_ID))
+                    .willReturn(List.of(photo("shared", true), photo("private", false)));
+            service.getChart(TEAM_ID, CHART_ID, USER_ID);
+            InOrder order = inOrder(chartAccessAuthorizer, photoUrlProvider);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(photoUrlProvider).getExpiresAt();
+            order.verify(photoUrlProvider).generateSignedUrl("shared");
+            verify(photoUrlProvider).generateSignedUrl("private");
+        }
+
+        @Test
+        @DisplayName("写真がなければ署名しない")
+        void 写真がなければ署名しない() {
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(chart(USER_ID, true)));
+            service.getChart(TEAM_ID, CHART_ID, USER_ID);
+            verify(photoUrlProvider, never()).generateSignedUrl(any());
+        }
+
+        @Test
+        @DisplayName("管理権限のない本人はPDFと写真バイトを取得できない")
+        void 本人はPDFの写真バイトを取得できない() {
+            denyManage();
+            assertThatThrownBy(() -> service.getChartForPdf(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service.getPhotoBase64List(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            verify(storageService, never()).download(any());
+            verify(photoUrlProvider, never()).generateSignedUrl(any());
+        }
+
+        @Test
+        @DisplayName("管理権限のない本人の非共有カルテは拒否され、署名されない")
+        void 非共有の本人カルテは拒否される() {
+            denyManage();
+
+            assertThatThrownBy(() -> service.getChart(TEAM_ID, CHART_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            verify(photoUrlProvider, never()).generateSignedUrl(any());
         }
     }
 
@@ -132,6 +235,12 @@ class ChartRecordServiceTest {
     @Nested
     @DisplayName("getPhotoBase64List")
     class GetPhotoBase64List {
+        @org.junit.jupiter.api.BeforeEach
+        void 管理者のカルテを用意する() {
+            // 管理者（chartAccessAuthorizer の requireManage が通る）のカルテ
+            ChartRecordEntity record = ChartRecordEntity.builder().teamId(TEAM_ID).build();
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(record));
+        }
         @Test
         @DisplayName("正常系: 写真がBase64変換されたリストで返る")
         void 写真あり_Base64リスト返却() {
@@ -145,7 +254,7 @@ class ChartRecordServiceTest {
             given(storageService.download("photos/test.jpg"))
                     .willReturn(new byte[]{1, 2, 3});
 
-            List<Map<String, String>> result = service.getPhotoBase64List(CHART_ID);
+            List<Map<String, String>> result = service.getPhotoBase64List(TEAM_ID, CHART_ID, USER_ID);
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0).get("contentType")).isEqualTo("image/jpeg");
@@ -161,7 +270,7 @@ class ChartRecordServiceTest {
             given(photoRepository.findByChartRecordIdOrderBySortOrder(CHART_ID))
                     .willReturn(List.of());
 
-            List<Map<String, String>> result = service.getPhotoBase64List(CHART_ID);
+            List<Map<String, String>> result = service.getPhotoBase64List(TEAM_ID, CHART_ID, USER_ID);
 
             assertThat(result).isEmpty();
         }
@@ -178,7 +287,7 @@ class ChartRecordServiceTest {
             given(storageService.download("photos/broken.jpg"))
                     .willThrow(new RuntimeException("S3 error"));
 
-            List<Map<String, String>> result = service.getPhotoBase64List(CHART_ID);
+            List<Map<String, String>> result = service.getPhotoBase64List(TEAM_ID, CHART_ID, USER_ID);
 
             assertThat(result).isEmpty();
         }

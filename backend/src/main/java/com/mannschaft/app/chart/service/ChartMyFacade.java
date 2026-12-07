@@ -51,13 +51,18 @@ public class ChartMyFacade {
                 .findByIdAndCustomerUserIdAndIsSharedToCustomerTrue(chartId, userId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
 
+        // 写真の署名は本人かつ共有済みのカルテを引けた後（認可後）にだけ行い、共有済みの写真だけを署名する
+        // （CMP-260907-0001）。期限は署名より先に取り、応答の期限が実際の署名期限より後にならないようにする。
         List<MyChartPhotoResponse> photos = photoRepository
                 .findByChartRecordIdAndIsSharedToCustomerTrueOrderBySortOrder(entity.getId()).stream()
-                .map(p -> new MyChartPhotoResponse(
-                        p.getId(),
-                        p.getPhotoType(),
-                        photoUrlProvider.generateSignedUrl(p.getS3Key()),
-                        toInstant(photoUrlProvider.getExpiresAt())))
+                .map(p -> {
+                    LocalDateTime expiresAt = photoUrlProvider.getExpiresAt();
+                    return new MyChartPhotoResponse(
+                            p.getId(),
+                            p.getPhotoType(),
+                            photoUrlProvider.generateSignedUrl(p.getS3Key()),
+                            toInstant(expiresAt));
+                })
                 .toList();
 
         String teamName = nameResolverService.resolveTeamNames(List.of(entity.getTeamId())).get(entity.getTeamId());
