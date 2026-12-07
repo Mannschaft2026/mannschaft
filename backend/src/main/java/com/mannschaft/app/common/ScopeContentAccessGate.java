@@ -132,8 +132,8 @@ public class ScopeContentAccessGate {
      * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContent} の
      * ユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
      *
-     * <p>在籍資格は {@link AccessControlService#getTeamMembershipStates}（2 照会）で求め、在籍はあるが正式メンバー以上でない
-     * ユーザーがいるときだけ、チームの公開範囲の照会を 1 本追加する（ユーザー数に依存しない）。</p>
+     * <p>結果は常に {@link #canAccessScopeContent} と一致する。正規メンバーは 1 照会でまとめて確定し、それ以外のユーザーだけ
+     * 単体判定で確定する（宛先の通常ケース＝正規メンバーでは問い合わせ本数が人数に依存しない）。</p>
      */
     public Set<Long> filterAccessibleUserIdsInTeam(Long teamId, Collection<Long> userIds) {
         if (teamId == null || userIds == null || userIds.isEmpty()) {
@@ -143,24 +143,17 @@ public class ScopeContentAccessGate {
         if (ids.isEmpty()) {
             return Set.of();
         }
-        Map<AccessControlService.TeamUserKey, AccessControlService.TeamMembershipState> states =
-                accessControlService.getTeamMembershipStates(
-                        ids.stream().map(id -> new AccessControlService.TeamUserKey(teamId, id)).toList());
-        List<Long> active = new ArrayList<>();
-        boolean anyNonRegular = false;
+        // 正規メンバー行を持つユーザーは、公開範囲に関わらず単体判定が必ず真（在籍かつ正式メンバー以上）。1 照会で確定する。
+        Set<Long> confirmed = accessControlService.findActiveMemberRoleUserIds(teamId, ids);
+        Set<Long> result = new LinkedHashSet<>();
         for (Long id : ids) {
-            AccessControlService.TeamMembershipState state = states.get(new AccessControlService.TeamUserKey(teamId, id));
-            if (state == null || !state.active()) {
-                continue;
+            // それ以外（サポーター・管理者ロールだけ・アーカイブ済み在籍・非在籍など）は、凍結ユーザーの扱いやアーカイブ在籍の扱いが
+            // 単体判定と食い違わないよう、単体判定そのもので確定する（宛先に正規メンバー以外が混じる稀な場合だけ追加照会）。
+            if (confirmed.contains(id) || canAccessScopeContent(id, teamId, TEAM)) {
+                result.add(id);
             }
-            active.add(id);
-            anyNonRegular |= !state.regularMemberOrAbove();
         }
-        if (!anyNonRegular || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId)) {
-            return new LinkedHashSet<>(active);
-        }
-        return active.stream().filter(id -> states.get(new AccessControlService.TeamUserKey(teamId, id))
-                .regularMemberOrAbove()).collect(Collectors.toCollection(LinkedHashSet::new));
+        return result;
     }
 
     /**

@@ -64,10 +64,48 @@ class ScopeContentAccessGateBatchUsersIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("凍結ユーザー（サポーター在籍＋ADMIN ロール）とアーカイブ済み在籍も単体判定と一致する")
+    void 凍結ユーザーとアーカイブ在籍も単体判定と一致する() {
+        Long frozen = fixture.user(Actor.OUTSIDER) + 100;
+        Long archived = fixture.user(Actor.OUTSIDER) + 101;
+        tx.executeWithoutResult(t -> {
+            com.mannschaft.app.support.test.MembershipTestHelper.insertActiveUser(em, frozen);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertActiveUser(em, archived);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(em, frozen,
+                    com.mannschaft.app.membership.domain.ScopeType.TEAM, fixture.teamId,
+                    com.mannschaft.app.membership.domain.RoleKind.SUPPORTER);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, frozen, "ADMIN", fixture.teamId, null);
+            em.createNativeQuery("UPDATE users SET status = 'FROZEN' WHERE id = :id").setParameter("id", frozen).executeUpdate();
+            com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(em, archived,
+                    com.mannschaft.app.membership.domain.ScopeType.TEAM, fixture.teamId,
+                    com.mannschaft.app.membership.domain.RoleKind.MEMBER);
+            em.createNativeQuery("UPDATE memberships SET archived_at = NOW() WHERE user_id = :id AND scope_id = :team")
+                    .setParameter("id", archived).setParameter("team", fixture.teamId).executeUpdate();
+        });
+        try {
+            for (String visibility : List.of("MEMBERS_AND_ABOVE", "SUPPORTERS_AND_ABOVE")) {
+                tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, visibility));
+                Set<Long> accessible = gate.filterAccessibleUserIdsInTeam(fixture.teamId, List.of(frozen, archived));
+                for (Long userId : List.of(frozen, archived)) {
+                    assertThat(accessible.contains(userId)).as("%s userId=%d", visibility, userId)
+                            .isEqualTo(gate.canAccessScopeContent(userId, fixture.teamId, "TEAM"));
+                }
+            }
+        } finally {
+            tx.executeWithoutResult(t -> {
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", List.of(frozen, archived)).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", List.of(frozen, archived)).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", List.of(frozen, archived)).executeUpdate();
+            });
+        }
+    }
+
+    @Test
     @DisplayName("問い合わせ本数は宛先数（2 人と全区分）に依存しない")
     void 問い合わせ本数は宛先数に依存しない() {
-        List<Long> two = List.of(fixture.user(Actor.MEMBER), fixture.user(Actor.SUPPORTER));
-        List<Long> all = Arrays.stream(Actor.values()).map(fixture::user).toList();
+        // 宛先の通常ケース（正規メンバー）: 1 人と 3 人で本数が同じ
+        List<Long> two = List.of(fixture.user(Actor.MEMBER));
+        List<Long> all = List.of(fixture.user(Actor.MEMBER), fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN));
 
         long countTwo = count(() -> gate.filterAccessibleUserIdsInTeam(fixture.teamId, two));
         long countAll = count(() -> gate.filterAccessibleUserIdsInTeam(fixture.teamId, all));

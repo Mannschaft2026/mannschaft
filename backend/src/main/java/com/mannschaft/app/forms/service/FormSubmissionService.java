@@ -103,6 +103,10 @@ public class FormSubmissionService {
             String scopeType, Long scopeId, Long userId, Long templateId, String status, Pageable pageable) {
         // findTemplateOrThrow相当: スコープ不一致は TEMPLATE_NOT_FOUND(404)で存在秘匿
         templateService.getTemplateEntityInScope(scopeType, scopeId, templateId);
+        // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者には出さない（権限なしと同一の COMMON_002）
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, FormScopes.canonical(scopeType))) {
+            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormSubmissionEntity> page;
         if (status != null) {

@@ -108,6 +108,9 @@ public class TodoHandoffService {
 
         // (4) 全宛先ユーザーがスコープのメンバーか（自己 handoff も許可）
         List<Long> toUserIds = new ArrayList<>(new java.util.LinkedHashSet<>(request.getToUserIds()));
+        if (toUserIds.contains(null)) {
+            throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
+        }
         if (scopeType == TodoScopeType.TEAM) {
             // チームは宛先の在籍・ロールと公開範囲を一括で判定する（宛先数に比例して問い合わせを増やさない）
             if (!scopeContentAccessGate.filterAccessibleUserIdsInTeam(scopeId, toUserIds).containsAll(toUserIds)) {

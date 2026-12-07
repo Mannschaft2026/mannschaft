@@ -67,6 +67,21 @@ public class DefaultAccessControlService implements AccessControlService {
         return Map.copyOf(states);
     }
 
+    @Override
+    public java.util.Set<Long> findActiveMemberRoleUserIds(Long teamId, java.util.Collection<Long> userIds) {
+        if (teamId == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return membershipRepository.findTeamMembershipStateRows(List.of(teamId), ids).stream()
+                .filter(row -> row.getRoleKind() == RoleKind.MEMBER && Boolean.TRUE.equals(row.getActive()))
+                .map(MembershipRepository.TeamMembershipStateRow::getUserId)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
     private final UserRoleRepository userRoleRepository;
     private final RoleRepository roleRepository;
     private final RoleService roleService;

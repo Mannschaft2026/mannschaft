@@ -17,7 +17,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -44,6 +43,8 @@ class SurveyResultAccessGuardTest {
     private ContentVisibilityChecker contentVisibilityChecker;
 
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock private com.mannschaft.app.common.AccessControlService accessControlService;
 
     @InjectMocks
     private SurveyResultAccessGuard policy;
@@ -110,11 +111,24 @@ class SurveyResultAccessGuardTest {
         verifyNoInteractions(contentVisibilityChecker);
     }
 
-    /** SYSTEM_ADMIN の既存挙動を維持する（F00 §20.2 規則 6）: 作成者以外は上限を先に判定せず、可視性基盤の結果に従う。 */
+    /** 在籍を失い ADMIN ロールだけ残った非作成者は、Resolver が通しても上限で拒否する（権限範囲外のデータを返さない）。 */
     @Test
-    @DisplayName("AC-07: 作成者でない利用者（SYSTEM_ADMIN を含む）は上限で先に拒否せず、可視性基盤の許可に従う")
-    void ac07_nonCreatorFollowsCheckerEvenIfBeyondCap() {
-        lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(OTHER_USER_ID, 1L, "TEAM")).thenReturn(true);
+    @DisplayName("AC-16: 非作成者が上限を越える（在籍なし・ロール残存）なら、可視性基盤が許可しても false")
+    void ac16_nonCreatorBeyondCapIsDenied() {
+        given(scopeContentAccessGate.isBeyondTeamContentCap(OTHER_USER_ID, 1L, "TEAM")).willReturn(true);
+        given(accessControlService.isSystemAdmin(OTHER_USER_ID)).willReturn(false);
+
+        assertThat(policy.canViewResults(survey(), OTHER_USER_ID)).isFalse();
+
+        verifyNoInteractions(contentVisibilityChecker);
+    }
+
+    /** SYSTEM_ADMIN の既存挙動を維持する（F00 §20.2 規則 6）。 */
+    @Test
+    @DisplayName("AC-07: SYSTEM_ADMIN は上限の対象外で、可視性基盤の許可に従う")
+    void ac07_systemAdminFollowsChecker() {
+        given(scopeContentAccessGate.isBeyondTeamContentCap(OTHER_USER_ID, 1L, "TEAM")).willReturn(true);
+        given(accessControlService.isSystemAdmin(OTHER_USER_ID)).willReturn(true);
         given(contentVisibilityChecker.canView(ReferenceType.SURVEY, SURVEY_ID, OTHER_USER_ID)).willReturn(true);
 
         assertThat(policy.canViewResults(survey(), OTHER_USER_ID)).isTrue();

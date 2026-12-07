@@ -1,6 +1,7 @@
 package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.survey.entity.SurveyEntity;
@@ -44,6 +45,7 @@ public class SurveyResultAccessGuard {
 
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final AccessControlService accessControlService;
 
     /**
      * 結果を閲覧できるかを判定する。
@@ -60,10 +62,13 @@ public class SurveyResultAccessGuard {
             return false;
         }
         // 作成者の高速パスにも親チーム上限（F00 §20.4・AC-0159-16）を AND する（非公開チームの MEMBER 未満は不可）。
-        // 作成者以外は Resolver へ委譲する。Resolver は上限を内蔵し、SYSTEM_ADMIN は上限の対象外（§20.2 規則 6・既存挙動維持）
-        // なので、ここで先に拒否しない。
         if (survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId)) {
             return !isBeyondTeamContentCap(survey, userId);
+        }
+        // 作成者以外: Resolver は user_roles の直接ロールだけで通すため、在籍を失い ADMIN ロールだけ残った利用者は
+        // 在籍を含む上限判定で拒否する。例外は SYSTEM_ADMIN（§20.2 規則 6・既存挙動維持）だけ。
+        if (isBeyondTeamContentCap(survey, userId) && !accessControlService.isSystemAdmin(userId)) {
+            return false;
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);
     }

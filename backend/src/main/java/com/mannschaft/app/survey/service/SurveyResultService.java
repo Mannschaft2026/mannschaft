@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;
@@ -451,6 +452,12 @@ public class SurveyResultService {
     public SurveyTeamBreakdownResponse getTeamBreakdown(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
+
+        // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者にも返さない（権限なしと同一の応答）
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, userId)) {
+            throw new BusinessException(survey.getStatus() == SurveyStatus.DRAFT
+                    ? SurveyErrorCode.SURVEY_NOT_FOUND : CommonErrorCode.COMMON_002);
+        }
 
         // 認可: 組織の管理ビューゆえ ADMIN/DEPUTY_ADMIN を強制（ResultsVisibility より厳格）。
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）。COMMON_002 は従来どおり維持。
