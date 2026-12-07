@@ -34,6 +34,7 @@ mockNuxtImport('useChatApi', () => () => ({
   wsConnectionFailed: ref(false),
   wsUnauthenticated: ref(false),
   isChannelDenied: () => false,
+  isChannelClosed: () => false,
 }))
 mockNuxtImport('useChatChannelEventListener', () => () => undefined)
 mockNuxtImport('useRoleAccess', () => () => ({

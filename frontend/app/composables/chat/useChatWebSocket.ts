@@ -10,6 +10,7 @@ import {
 import {
   buildStompConnectHeaders,
   handleStompErrorFrame,
+  isFeatureDisabledRejection,
   createStompAuthRecovery,
   type StompAuthRecovery,
 } from '~/composables/stomp/stompAuth'
@@ -70,6 +71,8 @@ let _connectWaiters: Array<{ resolve: () => void; reject: (error: Error) => void
 
 /** 購読を拒否された宛先（FORBIDDEN / INVALID_DESTINATION）。再接続時に張り直さない。 */
 const _deniedDestinations = ref<string[]>([])
+/** 機能の閉鎖（FEATURE_DISABLED）で拒否された宛先。権限なしの拒否とは画面表示を分ける（_deniedDestinations の部分集合）。 */
+const _closedDestinations = ref<string[]>([])
 /** 共有接続の認証状態。UNAUTHENTICATED はトークン更新でも回復しなかった（再接続を止めている）。 */
 const _wsAuthState = ref<'OK' | 'UNAUTHENTICATED'>('OK')
 /** UNAUTHENTICATED の回復手順（最初の composable 呼び出し＝setup コンテキストで取得）。 */
@@ -203,6 +206,7 @@ function _registerRoute(key: string, route: StompRoute): void {
   // 拒否は組でまとめて記録しているため、解除も組でまとめて行う（送信先の拒否だけが残らないように）。
   const group = _denialGroup(route.destination)
   _deniedDestinations.value = _deniedDestinations.value.filter((d) => !group.includes(d))
+  _closedDestinations.value = _closedDestinations.value.filter((d) => !group.includes(d))
   if (_stompClient !== null && _stompClient.connected) {
     _subscribeRoute(key)
   } else {
@@ -221,11 +225,12 @@ function _unregisterRoute(key: string): void {
  * ERROR 後にサーバが接続を閉じるが、stompjs が自動再接続し、onConnect が残りの購読
  * （ユーザー宛通知・他チャンネル）を張り直すため、拒否された宛先以外は止まらない。
  */
-function _denyDestination(destination: string): void {
+function _denyDestination(destination: string, closed = false): void {
   // 同じ認可・同じ機能の宛先はまとめて外す（片方ずつ拒否されて再接続を繰り返さないため）。
   const targets = _denialGroup(destination)
   const merged = new Set([..._deniedDestinations.value, ...targets])
   _deniedDestinations.value = [...merged]
+  if (closed) _closedDestinations.value = [...new Set([..._closedDestinations.value, ...targets])]
   for (const [key, route] of _routes) {
     if (targets.includes(route.destination)) {
       // ERROR 後にサーバが接続を閉じるため UNSUBSCRIBE は送らない（閉じかけの接続へ送ると stompjs が例外を投げる）。
@@ -250,6 +255,7 @@ function _resetIdentity(): void {
   _eventSubscriptionCounts.clear()
   _lastMessageIdByChannel.clear()
   _deniedDestinations.value = []
+  _closedDestinations.value = []
   _rejectWaiters(new Error('STOMP session changed'))
   _pendingAuthRecovery = null
   _authRecovery = _createRecovery?.() ?? null
@@ -345,11 +351,11 @@ function _ensureClientActive(): void {
         return
       }
       const recovery = handleStompErrorFrame(frame, _authRecovery, {
-        onDenied: () => {
+        onDenied: (code) => {
           if (!isCurrentClient()) return
           if (destination !== undefined) {
             // 拒否された宛先だけを外し、通知購読など他の購読は再接続で維持する。
-            _denyDestination(destination)
+            _denyDestination(destination, isFeatureDisabledRejection(code))
             return
           }
           // 宛先を特定できない拒否（CONNECT 段階など）は再接続しても解消しないため止める。
@@ -715,6 +721,14 @@ export function useChatWebSocket() {
     )
   }
 
+  /** そのチャンネルの購読が機能の閉鎖（FEATURE_DISABLED）で拒否されたか（権限なしの isChannelDenied とは表示を分ける）。 */
+  function isChannelClosed(channelId: number): boolean {
+    return (
+      _closedDestinations.value.includes(channelDestination(channelId)) ||
+      _closedDestinations.value.includes(channelEventsDestination(channelId))
+    )
+  }
+
   return {
     sendTyping,
     subscribeChannel,
@@ -725,6 +739,7 @@ export function useChatWebSocket() {
     wsUnauthenticated: computed(() => _wsAuthState.value === 'UNAUTHENTICATED'),
     deniedDestinations: readonly(_deniedDestinations),
     isChannelDenied,
+    isChannelClosed,
     subscribeRaw,
     publishRaw,
   }
