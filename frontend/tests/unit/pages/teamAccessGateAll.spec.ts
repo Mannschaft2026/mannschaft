@@ -21,7 +21,8 @@ dayjs.extend(timezone)
 const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
 /**
  * 画面ごとの「ゲートが 200 を返したあとにだけ現れる」本文の期待値（権限 API・チーム詳細の判定そのものではなく、画面が成立した証拠）。
- *  - api: 本文の初回取得として呼ばれるべき API（/api/v1 以降のパスの部分一致。useApi / $fetch / fetch の呼び出しを観測）。onGateOk の登録漏れで消える。
+ *  - api: 呼ばれるべき API（/api/v1 以降のクエリを除いたパスの完全一致。useApi / $fetch / fetch の呼び出しを観測）。onGateOk の登録漏れで消える。
+ *    権限 API（/teams/a/me/permissions）は成功させて本文へ進ませるための前提で、それだけでは本文が成立した証拠にしない（本文固有の API・部品・遷移が別に必要）。
  *  - ui: 本文が描かれたときだけ出る部品・属性（shallow マウントのスタブ名と属性。数値 ID を渡す部品はその値まで）。
  *  - navigate: 描く本文を持たず、ゲート通過後に別画面へ遷移する画面。
  *  - noScheduleId: ルートに scheduleId を持たない一覧側を描かせる（既定のモック route は動的セグメントに '1' を返す）。
@@ -29,49 +30,49 @@ const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
  */
 interface BodyExpectation { api?: string[], ui?: string[], navigate?: boolean, noScheduleId?: boolean }
 const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
-  "activity-templates.vue": { api: ["/me/teams","/teams/a/me/permissions"] },
+  "activity-templates.vue": { api: ["/me/teams","/teams/a/me/permissions"], ui: ["activity.template.fetch_error"] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
   "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
-  "admin/matching.vue": { api: ["/teams/42/matching/requests"] },
+  "admin/matching.vue": { api: ["/teams/42/matching/requests"], ui: ["team-admin-matching-received"] },
   "advertiser/campaigns/[campaignId].vue": { api: ["/teams/a/advertiser/campaigns/1/performance","/teams/a/advertiser/campaigns/1/creatives","/teams/a/advertiser/campaigns/1/breakdown"] },
-  "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/NaN/creatives"] },
+  "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/7/creatives"] },
   "advertiser/credit-limit-requests.vue": { api: ["/teams/a/advertiser/credit-limit-requests"] },
   "advertiser/index.vue": { api: ["/teams/a/advertiser/account"] },
   "advertiser/invoices.vue": { api: ["/teams/a/advertiser/invoices"] },
   "advertiser/messaging-campaigns/[campaignId]/index.vue": { api: ["/teams/a/advertiser/campaigns/messaging/1"] },
   "advertiser/messaging-campaigns/[campaignId]/report.vue": { api: ["/advertiser/campaigns/messaging/1/report"], ui: ["date-picker-stub"] },
   "advertiser/messaging-campaigns/index.vue": { api: ["/teams/a/advertiser/campaigns/messaging"] },
-  "advertiser/messaging-campaigns/new.vue": { ui: ["page-header-stub title=\"advertising.pages.advertiser_campaign_create.title\""] },
+  "advertiser/messaging-campaigns/new.vue": { ui: ["advertising.advertiser_crud.create_step.basic"] },
   "advertiser/operational-campaigns/[campaignId]/edit.vue": { ui: ["operational-campaign-form-view-stub"] },
   "advertiser/operational-campaigns/index.vue": { ui: ["operational-campaign-list-view-stub"] },
   "advertiser/operational-campaigns/new.vue": { ui: ["operational-campaign-form-view-stub"] },
-  "advertiser/rate-simulator.vue": { ui: ["page-header-stub title=\"advertising.teams_page.rate_simulator.title\""] },
-  "advertiser/register.vue": { ui: ["page-header-stub title=\"advertising.teams_page.register.title\""] },
+  "advertiser/rate-simulator.vue": { ui: ["section-card-stub","advertising.teams_page.rate_simulator.title"] },
+  "advertiser/register.vue": { ui: ["section-card-stub","advertising.teams_page.register.title"] },
   "advertiser/report-schedules.vue": { api: ["/teams/a/advertiser/report-schedules"] },
   "analytics.vue": { api: ["/teams/a/analytics"], ui: ["analytics-guide-modal-stub"] },
   "anniversaries.vue": { api: ["/teams/a/me/permissions","/teams/a/anniversaries","/teams/a/anniversaries/upcoming"] },
-  "announcements.vue": { api: ["/teams/a/me/permissions"], ui: ["announcement-detail-modal-stub"] },
+  "announcements.vue": { api: ["/teams/a/me/permissions"], ui: ["announcement-detail-modal-stub","data-announcement-list"] },
   "annual-plan.vue": { api: ["/teams/a/schedules/annual"] },
   "audit-logs.vue": { api: ["/teams/a/me/permissions","/teams/a/audit-logs"] },
-  "billing/fee-statements.vue": { api: ["/teams/a/me/permissions"] },
+  "billing/fee-statements.vue": { api: ["/teams/a/me/permissions","/me/teams"] },
   "budget.vue": { api: ["/teams/a/budget/fiscal-years"], ui: ["budget-guide-modal-stub"] },
   "charts.vue": { api: ["/teams/a/me/permissions","/teams/a/charts"], ui: ["chart-list-stub"] },
-  "coin-toss.vue": { ui: ["page-header-stub title=\"コイントス\""] },
+  "coin-toss.vue": { ui: ["section-card-stub","コイントス履歴"] },
   "direct-mail.vue": { api: ["/teams/a/direct-mails"] },
   "duties.vue": { api: ["/teams/a/me/permissions","/teams/a/duties","/teams/a/duties/today"] },
   "equipment.vue": { api: ["/teams/a/me/permissions"], ui: ["equipment-list-stub","equipment-trending-stub"] },
   "events/[eventId]/index.vue": { api: ["/teams/a/me/permissions"], ui: ["event-detail-stub"] },
   "events/[eventId]/roll-call.vue": { api: ["/teams/a/events/1/advance-notices","/teams/a/events/1/roll-call/candidates"], ui: ["roll-call-history-drawer-stub"] },
   "events/index.vue": { api: ["/teams/a/me/permissions"], ui: ["event-list-stub","event-form-stub"] },
-  "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"] },
+  "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"], ui: ["textarea-stub"] },
   "facilities.vue": { api: ["/teams/a/facilities"] },
   "files.vue": { ui: ["file-browser-stub"] },
   "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/a/form-templates"], ui: ["form-submission-list-stub"] },
   "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","form-template-editor-stub"] },
-  "friend-feed.vue": { api: ["/teams/a/me/permissions"] },
-  "friend-folders.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-folder-form-dialog-stub","friend-folder-members-panel-stub"] },
-  "friend-forward-exports.vue": { api: ["/teams/a/me/permissions"] },
+  "friend-feed.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-feed-post-list-stub","friend-forward-modal-stub"] },
+  "friend-folders.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-folder-list-stub","friend-folder-form-dialog-stub"] },
+  "friend-forward-exports.vue": { api: ["/teams/a/me/permissions"], ui: ["section-card-stub"] },
   "friends.vue": { navigate: true },
   "gamification.vue": { api: ["/teams/a/gamification/points/me","/teams/a/gamification/badges/me","/teams/a/gamification/rankings"] },
   "homerooms.vue": { ui: ["homeroom-assignment-panel-stub"] },
@@ -83,7 +84,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "jobs/new.vue": { ui: ["job-posting-form-stub"] },
   "kb.vue": { api: ["/teams/a/me/permissions"], ui: ["kb-page-tree-stub","kb-page-form-stub"] },
   "league-transfers.vue": { api: ["/teams/a/league-transfers"] },
-  "loyalty.vue": { api: ["/teams/a/me/permissions"] },
+  "loyalty.vue": { api: ["/teams/a/me/permissions","/teams/42/loyalty/operation-catalog"] },
   "market/index.vue": { ui: ["scope-market-hub-stub"] },
   "matches/[matchId]/live.vue": { api: ["/me/teams"] },
   "matches/index.vue": { api: ["/me/teams"], ui: ["match-org-select-stub"] },
@@ -97,18 +98,18 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
   "settings/faq-settings.vue": { ui: ["faq-settings-editor-stub"] },
-  "settings/hourly-rate.vue": { api: ["/teams/a/me/permissions"], ui: ["hourly-rate-table"] },
-  "settings/loyalty.vue": { api: ["/teams/a/me/permissions"] },
+  "settings/hourly-rate.vue": { api: ["/teams/a/me/permissions","/teams/a/members/all","/shifts/hourly-rates"], ui: ["hourly-rate-table"] },
+  "settings/loyalty.vue": { api: ["/teams/a/me/permissions","/teams/42/loyalty/settings"] },
   "settings/member-info.vue": { api: ["/teams/a/me/permissions","/teams/a/member-info/fields"] },
-  "settings/public-settings.vue": { api: ["/teams/a/me/permissions"] },
-  "settings/shift.vue": { api: ["/teams/a/me/permissions","/teams/a/shift-settings"] },
+  "settings/public-settings.vue": { api: ["/teams/a/me/permissions","/admin/teams/a/public-settings"] },
+  "settings/shift.vue": { api: ["/teams/a/me/permissions","/teams/a/shift-settings"], ui: ["shift-manage-notice-stub"] },
   "settings/todo-status-labels.vue": { api: ["/teams/a/me/permissions"], ui: ["todo-status-label-management-stub"] },
   "shifts.vue": { api: ["/teams/a/me/permissions"], ui: ["shift-schedule-list-stub","teamid=\"42\""], noScheduleId: true },
   "shifts/[scheduleId]/board.vue": { api: ["/shifts/schedules/1"], ui: ["shift-auto-assign-modal-stub"] },
   "shifts/[scheduleId]/change-requests.vue": { api: ["/shifts/schedules/1","/shifts/change-requests","/teams/a/me/permissions","/teams/a/members/all"] },
   "shopping-lists.vue": { api: ["/teams/a/me/permissions","/teams/a/shopping-lists"] },
   "signage.vue": { ui: ["signage-scope-page-stub"] },
-  "skills.vue": { api: ["/teams/a/me/permissions"] },
+  "skills.vue": { api: ["/teams/a/me/permissions","/teams/a/skill-categories"], ui: ["skill-form-stub"] },
   "tickets.vue": { api: ["/teams/a/ticket-products","/teams/a/ticket-books"] },
   "timeline-digest.vue": { api: ["/timeline-digest"], ui: ["digest-generate-dialog-stub"] },
   "timetable.vue": { api: ["/teams/a/me/permissions","/teams/a/timetables"], ui: ["timetable-create-dialog-stub","timetable-change-dialog-stub"] },
@@ -118,6 +119,13 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "workflows/index.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-request-list-stub","workflow-request-form-stub"] },
   "workflows/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-template-list-stub"] },
 }
+/** 画面が URL のクエリで ID を要求するときの有効な値（空クエリで NaN の API パスを正解にしない）。 */
+const QUERY_FOR: Record<string, Record<string, string>> = {
+  'advertiser/creatives/index.vue': { campaignId: '7' },
+}
+const PERMISSIONS_API = '/teams/a/me/permissions'
+/** useApi / $fetch / fetch に渡されたパスを、クエリを分離して /api/v1 以降の完全なパスに正規化する。 */
+const normalizeCall = (c: unknown) => String(c).split('?')[0]!.replace(/^\/api\/v1/, '')
 const GATE_FILES = SYSTEM2_ENTRIES.filter(e => e.handling === 'gate').map(e => e.file)
 
 const mocks = vi.hoisted(() => ({
@@ -192,6 +200,7 @@ const errors: unknown[] = []
 async function mountPage(file: string) {
   const page = (await loaderOf(file)()).default
   errors.length = 0
+  mocks.route.query = QUERY_FOR[file] ?? {}
   mocks.noScheduleId = Boolean(BODY_EXPECTATIONS[file]?.noScheduleId)
   const wrapper = mount(page, {
     shallow: true,
@@ -207,7 +216,14 @@ function bodyCalls(): number {
 beforeEach(() => {
   vi.clearAllMocks()
   setActivePinia(createPinia())
-  mocks.api.mockRejectedValue(new Error('本文 API の応答は本試験の対象外'))
+  // 権限 API（useRoleAccess）は成功させ、権限を得た後に走る本文固有の初回取得・本文フォームの描画まで進ませる。
+  // それ以外の本文 API は応答させず（対象外）、呼び出しだけを観測する。
+  mocks.api.mockImplementation(async (url: unknown) => {
+    if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
+      return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+    }
+    throw new Error('本文 API の応答は本試験の対象外')
+  })
   mocks.resolve.mockResolvedValue({ status: 'NOT_FOUND' })
   vi.stubGlobal('$fetch', mocks.rawFetch)
   vi.stubGlobal('fetch', mocks.rawFetch)
@@ -218,7 +234,9 @@ describe('台帳の系統 2 を取りこぼさない', () => {
     expect(GATE_FILES.filter(f => !BODY_EXPECTATIONS[f])).toEqual([])
     for (const f of GATE_FILES) {
       const e = BODY_EXPECTATIONS[f]!
-      expect(Boolean(e.navigate) || (e.api?.length ?? 0) > 0 || (e.ui?.length ?? 0) > 0, f).toBe(true)
+      // 権限 API の呼び出しだけは本文が成立した証拠にならない。本文固有の API・部品・遷移のどれかが必須。
+      const bodySpecificApi = (e.api ?? []).filter(a => a !== PERMISSIONS_API)
+      expect(Boolean(e.navigate) || bodySpecificApi.length > 0 || (e.ui?.length ?? 0) > 0, f).toBe(true)
     }
   })
 
@@ -279,9 +297,10 @@ describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
     if (expectation.navigate) {
       expect(mocks.navigate, 'ゲート通過後に遷移していない（onGateOk の登録漏れ）').toHaveBeenCalled()
     }
-    const calls = [...mocks.api.mock.calls, ...mocks.rawFetch.mock.calls].map(c => String(c[0]))
+    const calls = [...mocks.api.mock.calls, ...mocks.rawFetch.mock.calls].map(c => normalizeCall(c[0]))
     for (const api of expectation.api ?? []) {
-      expect(calls.some(c => c.includes(api)), `本文の初回取得 ${api} が呼ばれていない（onGateOk の登録漏れ・数値 ID の未解決）。呼び出し: ${calls.join(', ')}`).toBe(true)
+      // パスの完全一致（/duties と /duties/today のように前方が同じ別 API を取り違えない）
+      expect(calls, `本文の初回取得 ${api} が呼ばれていない（onGateOk の登録漏れ・数値 ID の未解決）`).toContain(api)
     }
     for (const ui of expectation.ui ?? []) {
       expect(html, `本文の部品 ${ui} が描かれていない`).toContain(ui)

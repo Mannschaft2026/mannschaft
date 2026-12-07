@@ -53,18 +53,22 @@ const MISSING_SLUG_VIEWER: Viewer = VIEWERS.find(v => v.role === 'OUTSIDER') ?? 
  * レイアウト（layouts/team.vue）・親シェル・認証基盤が画面とは無関係に呼ぶ共通の通信。本文 API とはみなさない。
  * パスは /api/v1 以降。{slug} は対象チームの slug。
  */
-const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, reason: string }[] = [
-  { method: 'POST', pattern: /^\/auth\/(login|refresh)$/, reason: '認証（ログイン・トークン更新）' },
-  { method: 'GET', pattern: /^\/users\/me(\/[^/]+)*$/, reason: '自分のプロフィール・設定（ヘッダ・ロケール）' },
-  { method: 'GET', pattern: /^\/teams\/{slug}$/, reason: 'チーム詳細（useTeamAccessGate / 親シェルの可否判定そのもの）' },
-  { method: 'GET', pattern: /^\/teams\/{slug}\/me\/permissions$/, reason: 'layouts/team.vue のサイドバー用の権限取得（useRoleAccess）' },
-  { method: 'GET', pattern: /^\/public\/(teams|organizations)\/slug-resolve$/, reason: '404 時の slug 移転の解決（useSlugRedirect）' },
-  { method: 'GET', pattern: /^\/inbox\/summary$/, reason: 'layouts/default.vue の受信箱バッジ（ログイン中は直打ちでも必ず出る）' },
-  { method: 'GET', pattern: /^\/notifications\/unread-count$/, reason: 'ヘッダの通知ベル（NotificationBell）' },
-  { method: 'GET', pattern: /^\/mentions$/, reason: 'ヘッダの通知ベル（メンション）' },
-  { method: 'GET', pattern: /^\/chat\/channels$/, reason: 'ヘッダの通知ベル（チャット未読）' },
-  { method: 'GET', pattern: /^\/me\/(teams|organizations)$/, reason: 'グローバルサイドバーの所属スコープ（useTeamStore / useOrganizationStore）' },
-  { method: 'GET', pattern: /\/nav-settings$/, reason: 'グローバルサイドバーのナビ設定（useNavSettingsStore）' },
+/** クエリ文字列が空（スコープ指定なし）であること。 */
+const NO_QUERY = (q: URLSearchParams) => [...q.keys()].length === 0
+
+const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, query: (q: URLSearchParams, slug: string) => boolean, reason: string }[] = [
+  { method: 'POST', pattern: /^\/auth\/(login|refresh)$/, query: NO_QUERY, reason: '認証（ログイン・トークン更新）' },
+  { method: 'GET', pattern: /^\/users\/me(\/[^/]+)*$/, query: NO_QUERY, reason: '自分のプロフィール・設定（ヘッダ・ロケール）' },
+  { method: 'GET', pattern: /^\/teams\/{slug}$/, query: NO_QUERY, reason: 'チーム詳細（useTeamAccessGate / 親シェルの可否判定そのもの）' },
+  { method: 'GET', pattern: /^\/teams\/{slug}\/me\/permissions$/, query: NO_QUERY, reason: 'layouts/team.vue のサイドバー用の権限取得（useRoleAccess）' },
+  { method: 'GET', pattern: /^\/public\/(teams|organizations)\/slug-resolve$/, query: (q, slug) => [...q.keys()].join() === 'slug' && q.get('slug') === slug, reason: '404 時の slug 移転の解決（useSlugRedirect。slug だけを渡す）' },
+  { method: 'GET', pattern: /^\/inbox\/summary$/, query: NO_QUERY, reason: 'layouts/default.vue の受信箱バッジ（ログイン中は直打ちでも必ず出る）' },
+  { method: 'GET', pattern: /^\/notifications\/unread-count$/, query: NO_QUERY, reason: 'ヘッダの通知ベル（NotificationBell）' },
+  { method: 'GET', pattern: /^\/mentions$/, query: NO_QUERY, reason: 'ヘッダの通知ベル（メンション）' },
+  // NotificationBell はスコープ指定なし。チーム画面の ChatChannelList は同じパスに team_id を付けるため、クエリ無しだけを許可する。
+  { method: 'GET', pattern: /^\/chat\/channels$/, query: NO_QUERY, reason: 'ヘッダの通知ベル（チャット未読。スコープ指定なし）' },
+  { method: 'GET', pattern: /^\/me\/(teams|organizations)$/, query: NO_QUERY, reason: 'グローバルサイドバーの所属スコープ（useTeamStore / useOrganizationStore）' },
+  { method: 'GET', pattern: /^\/settings\/nav$/, query: NO_QUERY, reason: '起動時プラグインのナビ設定（useNavSettingsApi.getNavSettings）' },
 ]
 
 /** 台帳の相対パス（'jobs/[jobId]/edit.vue' など）を URL に直す。動的セグメントは存在しない ID にする。 */
@@ -75,9 +79,12 @@ async function login(page: Page, v: Viewer) {
   await loginViaApi(page, v, { apiBaseUrl: API })
 }
 
-function isLayoutApi(method: string, pathname: string, slug: string): boolean {
-  const rest = pathname.replace(/^\/api\/v1/, '')
-  return LAYOUT_API_ALLOW.some(a => a.method === method && new RegExp(a.pattern.source.replaceAll('{slug}', slug)).test(rest))
+function isLayoutApi(method: string, url: URL, slug: string): boolean {
+  const rest = url.pathname.replace(/^\/api\/v1/, '')
+  return LAYOUT_API_ALLOW.some(a =>
+    a.method === method
+    && new RegExp(a.pattern.source.replaceAll('{slug}', slug)).test(rest)
+    && a.query(url.searchParams, slug))
 }
 
 async function expectNotFound(page: Page, slug: string, file: string) {
@@ -86,7 +93,7 @@ async function expectNotFound(page: Page, slug: string, file: string) {
   page.on('pageerror', e => errors.push(String(e)))
   page.on('request', (r) => {
     const u = new URL(r.url())
-    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(r.method(), u.pathname, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
+    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(r.method(), u, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
   })
   const tail = pathOf(file)
   await page.goto(`/teams/${slug}${tail ? `/${tail}` : ''}`, { waitUntil: 'domcontentloaded' })
@@ -137,9 +144,21 @@ test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開く
         seen.set(me.data.id, v.role)
 
         // 実際のロール: 当該チームの権限 API（roleName）。取れなければ自分の所属一覧（/me/teams）の role で補う。
+        // 契約上の「非所属・不可視」は 403/404 だけ。500 などの予期しない失敗は非所属扱いにせず赤にする。
         const perm = await page.request.get(`${API}/api/v1/teams/${PRIVATE_SLUG}/me/permissions`)
-        const permRole = perm.ok() ? (((await perm.json()) as { data?: { roleName?: string | null } }).data?.roleName ?? null) : null
-        const mine = (((await (await page.request.get(`${API}/api/v1/me/teams`)).json()) as { data?: { slug: string, role: string }[] }).data ?? [])
+        let permRole: string | null = null
+        if (perm.ok()) {
+          permRole = ((await perm.json()) as { data?: { roleName?: string | null } }).data?.roleName ?? null
+        }
+        else {
+          expect([403, 404], `${v.email}: 権限 API が予期しない失敗（${perm.status()}）。非所属とは扱わない`).toContain(perm.status())
+        }
+        // 所属一覧は HTTP 成功と配列の存在が必須（エラー JSON を空の所属一覧とみなさない）。
+        const teamsRes = await page.request.get(`${API}/api/v1/me/teams`)
+        expect(teamsRes.ok(), `${v.email}: /me/teams が失敗（${teamsRes.status()}）`).toBe(true)
+        const teamsBody = (await teamsRes.json()) as { data?: unknown }
+        expect(Array.isArray(teamsBody.data), `${v.email}: /me/teams の data が配列ではない`).toBe(true)
+        const mine = teamsBody.data as { slug: string, role: string }[]
         const effective = permRole ?? mine.find(t => t.slug === PRIVATE_SLUG)?.role ?? null
 
         if (v.role === 'SUPPORTER' || v.role === 'GUEST') {
