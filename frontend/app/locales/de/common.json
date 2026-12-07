@@ -875,7 +875,10 @@
       "emptyList": "Du hast niemanden ausgeblendet.",
       "unmuteAction": "Wieder anzeigen",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Weitere Beiträge konnten nicht geladen werden",
+    "feedRetry": "Erneut laden",
+    "feedOpenAll": "Gesamte Timeline anzeigen"
   },
   "gallery": {
     "title": "Galerie",

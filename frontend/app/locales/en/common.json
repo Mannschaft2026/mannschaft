@@ -875,7 +875,10 @@
       "emptyList": "You have not hidden anyone.",
       "unmuteAction": "Show again",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Could not load more posts",
+    "feedRetry": "Try again",
+    "feedOpenAll": "View the full timeline"
   },
   "gallery": {
     "title": "Gallery",

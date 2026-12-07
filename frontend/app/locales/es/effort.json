@@ -182,7 +182,8 @@
         "message": "Se retirará el registro del equipo. Tu registro personal se conserva. ¿Continuar?",
         "accept": "Retirar",
         "reject": "Cancelar"
-      }
+      },
+      "snapshotLoadError": "No se pudieron cargar los campos del registro del equipo"
     },
     "filter": {
       "person": "Persona",

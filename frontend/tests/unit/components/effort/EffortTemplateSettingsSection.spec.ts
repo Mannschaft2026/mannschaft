@@ -83,6 +83,29 @@ describe('EffortTemplateSettingsSection', () => {
     expect(w.find('[data-testid="effort-settings-saved"]').exists()).toBe(false)
   })
 
+  it('409 の後の再読込も、未保存の入力があれば先に破棄を確認し、拒否なら入力を残して取り直さない（E20）', async () => {
+    getMock.mockResolvedValue(settings(3))
+    updateMock.mockRejectedValue(httpError(409))
+    const w = await mountSection()
+    await (w.findComponent('[data-testid="effort-setting-semantic-f1_aaaaaaaaaa"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 'NUMBER')
+    await flushPromises()
+    // 保存時の系列変更の確認（E22）は承諾する
+    confirmRequire.mockImplementationOnce((o: { accept?: () => void }) => o.accept?.())
+    await w.find('[data-testid="effort-settings-save"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="effort-settings-conflict"]').exists()).toBe(true)
+    const before = confirmRequire.mock.calls.length
+    await w.find('[data-testid="effort-settings-conflict"] button').trigger('click')
+    await flushPromises()
+    expect(confirmRequire.mock.calls.length).toBe(before + 1)
+    confirmRequire.mock.calls[before]![0].reject()
+    await flushPromises()
+    expect(getMock).toHaveBeenCalledTimes(1)
+    const sem = w.findComponent('[data-testid="effort-setting-semantic-f1_aaaaaaaaaa"]') as unknown as VueWrapper
+    expect((sem.props() as { modelValue: string }).modelValue).toBe('NUMBER')
+    expect(w.find('[data-testid="effort-settings-conflict"]').exists()).toBe(true)
+  })
+
   it('409 は競合を表示し、再読込ボタンで最新を取り直す', async () => {
     getMock.mockResolvedValueOnce(settings(3)).mockResolvedValueOnce(settings(5))
     updateMock.mockRejectedValue(httpError(409))

@@ -496,4 +496,41 @@ describe('EffortSharePanel', () => {
       vi.useRealTimers()
     }
   })
+
+  it('取消の確認は開いた時点の原本に固定し、確認中に原本が切り替わったら別の原本を取り消さない', async () => {
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'VISIBLE', version: 5 }))
+    await w.find('[data-testid="effort-share-revoke"]').trigger('click')
+    expect(m.confirmRequire).toHaveBeenCalledTimes(1)
+    const other = { ...(baseRecord({ id: 's2', state: 'VISIBLE', version: 5 }) as object), id: 'rec-2' }
+    await w.setProps({ record: other as never })
+    await flushPromises()
+    m.confirmRequire.mock.calls[0]![0].accept()
+    await flushPromises()
+    expect(m.revoke).not.toHaveBeenCalled()
+  })
+
+  it('取消の確認中に共有の版が変わったら、その確認では取り消さない', async () => {
+    const { w } = await mountPanel(baseRecord({ id: 's1', state: 'VISIBLE', version: 5 }))
+    await w.find('[data-testid="effort-share-revoke"]').trigger('click')
+    await w.setProps({ record: baseRecord({ id: 's1', state: 'VISIBLE', version: 7 }) })
+    await flushPromises()
+    m.confirmRequire.mock.calls[0]![0].accept()
+    await flushPromises()
+    expect(m.revoke).not.toHaveBeenCalled()
+  })
+
+  it('定義スナップショットの取得失敗は再試行を出し、同じチーム・テンプレートで取り直せる', async () => {
+    m.createDefinitionSnapshot.mockRejectedValueOnce(httpError(503))
+    const { w } = await mountPanel()
+    await (w.findComponent('[data-testid="effort-share-template"]') as unknown as VueWrapper).vm.$emit('update:modelValue', 11)
+    await flushPromises()
+    expect(w.find('[data-testid="effort-share-snapshot-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="effort-share-fields"]').exists()).toBe(false)
+    await w.find('[data-testid="effort-share-snapshot-error"] button').trigger('click')
+    await flushPromises()
+    expect(m.createDefinitionSnapshot).toHaveBeenCalledTimes(2)
+    expect(m.createDefinitionSnapshot.mock.calls[1]).toEqual([5, 11])
+    expect(w.find('[data-testid="effort-share-snapshot-error"]').exists()).toBe(false)
+    expect(w.find('[data-testid="effort-share-fields"]').exists()).toBe(true)
+  })
 })

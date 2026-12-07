@@ -441,6 +441,37 @@ defineExpose({ refresh })
       <LoadingBounce v-else-if="loading" />
     </div>
 
+    <!--
+      表示上限つき（ダッシュボード等）は追加ロードを持たないため、空ページの自動継続が上限で止まったり
+      続きの取得が失敗したりすると、hasNext のまま空状態も出ず空白になる。中断を示し、再試行と一覧への導線を出す。
+    -->
+    <div
+      v-if="limit != null && hasNext && !loading && (loadMoreFailed || emptyRunStalled) && displayPosts.length === 0 && pinnedPosts.length === 0"
+      class="flex flex-col items-center gap-2 py-6 text-center"
+      role="alert"
+      data-testid="timeline-limited-interrupted"
+    >
+      <p class="text-sm text-surface-500 dark:text-surface-300">{{ t('timeline.feedInterrupted') }}</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <Button
+          :label="t('timeline.feedRetry')"
+          icon="pi pi-refresh"
+          outlined
+          class="min-h-11"
+          data-testid="timeline-limited-retry"
+          @click="loadMoreAfterStall"
+        />
+        <NuxtLink
+          v-if="myFeed"
+          to="/timeline"
+          class="inline-flex min-h-11 items-center text-sm text-primary underline"
+          data-testid="timeline-limited-open-all"
+        >
+          {{ t('timeline.feedOpenAll') }}
+        </NuxtLink>
+      </div>
+    </div>
+
     <!-- ローディング -->
     <div v-if="loading && !initialLoaded" class="flex justify-center py-8">
       <LoadingBounce />

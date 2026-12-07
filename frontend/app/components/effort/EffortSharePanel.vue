@@ -63,6 +63,8 @@ const templates = ref<ActivityTemplate[]>([])
 const templatesLoading = ref(false)
 /** テンプレート取得の失敗（空状態と区別して再試行を出す）。 */
 const templatesError = ref<unknown>(null)
+/** 定義スナップショットの取得失敗（再試行の表示に使う）。 */
+const snapshotError = ref<unknown>(null)
 const teamId = ref<number | null>(null)
 const templateId = ref<number | null>(null)
 const snapshot = ref<EffortDefinitionToken | null>(null)
@@ -181,6 +183,7 @@ function resetFromTemplate() {
   busy.value = false
   accepted.value = null
   snapshot.value = null
+  snapshotError.value = null
   rows.value = []
   defaultRowsSignature = '[]'
   selected.value = []
@@ -296,10 +299,19 @@ async function selectTemplate(next: number | null) {
       selected.value = (share.value?.selectedFieldKeys ?? []).filter((k) => keys.has(k))
     }
   } catch (e) {
-    if (isLatest()) showError(e)
+    // 業務上の拒否（廃止テンプレート等）は理由を示す。通信断・5xx 等の取得失敗は空の項目一覧と区別し、
+    // 同じチーム・テンプレートの取得を再試行できるようにする（FE 規約 §取得失敗）。
+    if (!isLatest()) return
+    if (effortShareErrorKey(e)) showError(e)
+    else snapshotError.value = e
   } finally {
     if (isLatest()) busy.value = false
   }
+}
+
+/** 定義スナップショットの取得失敗からの再試行。選択中のチーム・テンプレートのまま同じ取得をやり直す。 */
+function retrySnapshot() {
+  void selectTemplate(templateId.value)
 }
 
 function tokenExpiresAt(): number {
@@ -483,7 +495,15 @@ async function retryShare() {
   }
 }
 
+/**
+ * 取り消しの確認は、開いた時点の原本 ID と共有の版に固定する。確認中に表示中の原本が切り替わったり、
+ * 共有が更新されたりしたら、その確認では取り消さない（別の原本・別の状態を取り消さないため）。
+ */
 function askRevoke() {
+  const rec = props.record
+  const sh = share.value
+  if (!rec?.id || !sh) return
+  const target = { recordId: rec.id, shareVersion: sh.version ?? 0 }
   confirm.require({
     header: t('effort.share.revokeConfirm.header'),
     message: t('effort.share.revokeConfirm.message'),
@@ -491,14 +511,14 @@ function askRevoke() {
     acceptLabel: t('effort.share.revokeConfirm.accept'),
     rejectLabel: t('effort.share.revokeConfirm.reject'),
     acceptClass: 'p-button-danger',
-    accept: revokeShare,
+    accept: () => revokeShare(target),
   })
 }
 
-async function revokeShare() {
+async function revokeShare(target: { recordId: string, shareVersion: number }) {
   const rec = props.record
   const sh = share.value
-  if (!rec?.id || !sh) return
+  if (!rec?.id || !sh || rec.id !== target.recordId || (sh.version ?? 0) !== target.shareVersion) return
   const isSameRecord = beginShareOperation()
   try {
     const res = await shareApi.revoke(rec.id, rec.version ?? 0, sh.version ?? 0, keyFor(`revoke:${sh.version}`))
@@ -726,6 +746,14 @@ onBeforeUnmount(() => {
             class="min-h-11 w-full"
             data-testid="effort-share-template"
             @update:model-value="onTemplateChange"
+          />
+          <DashboardErrorState
+            v-if="snapshotError && !snapshot"
+            class="mt-2"
+            :error="snapshotError"
+            :message="t('effort.share.snapshotLoadError')"
+            testid="effort-share-snapshot-error"
+            @retry="retrySnapshot"
           />
         </div>
 

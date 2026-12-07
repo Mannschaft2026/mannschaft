@@ -182,7 +182,8 @@
         "message": "This withdraws the record from the team. Your personal record stays. Continue?",
         "accept": "Withdraw",
         "reject": "Cancel"
-      }
+      },
+      "snapshotLoadError": "Could not load the team record fields"
     },
     "filter": {
       "person": "Person",

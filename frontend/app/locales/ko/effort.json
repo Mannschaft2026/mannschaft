@@ -182,7 +182,8 @@
         "message": "팀에 대한 공유를 취소합니다. 개인 기록은 남습니다. 계속할까요?",
         "accept": "취소하기",
         "reject": "닫기"
-      }
+      },
+      "snapshotLoadError": "팀 기록 항목을 불러오지 못했습니다"
     },
     "filter": {
       "person": "사람",

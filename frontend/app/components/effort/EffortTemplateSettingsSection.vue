@@ -176,7 +176,9 @@ async function load() {
   }
 }
 
+/** 競合後の再読込も未保存の入力を置き換えるので、先に破棄を確認する（E20。拒否なら入力と競合表示を残す）。 */
 async function reloadAfterConflict() {
+  if (!(await confirmDiscard())) return
   conflict.value = false
   saved.value = false
   await load()

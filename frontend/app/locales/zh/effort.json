@@ -182,7 +182,8 @@
         "message": "将撤销对团队的分享，个人记录会保留。确定吗？",
         "accept": "撤销",
         "reject": "取消"
-      }
+      },
+      "snapshotLoadError": "无法加载团队记录的项目"
     },
     "filter": {
       "person": "成员",

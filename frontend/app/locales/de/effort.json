@@ -182,7 +182,8 @@
         "message": "Der Eintrag wird beim Team zurückgezogen. Ihr persönlicher Eintrag bleibt erhalten. Fortfahren?",
         "accept": "Zurückziehen",
         "reject": "Abbrechen"
-      }
+      },
+      "snapshotLoadError": "Die Felder des Teamprotokolls konnten nicht geladen werden"
     },
     "filter": {
       "person": "Person",

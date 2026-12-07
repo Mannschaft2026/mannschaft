@@ -98,4 +98,30 @@ describe('TimelineFeed — 走査上限の空ページ', () => {
     expect(getMyTimeline).toHaveBeenCalledTimes(2)
     expect(getMyTimeline.mock.calls[1]![0]).toBe(-7)
   })
+
+  it('表示上限つき（ダッシュボード）で空ページが上限まで続いたら、空白にせず中断を示して再試行と一覧への導線を出す', async () => {
+    getMyTimeline.mockResolvedValue(emptyPage(-1))
+    const w = await mountSuspended(TimelineFeed, { props: { myFeed: true, limit: 10 } })
+    await flushPromises()
+    expect(getMyTimeline).toHaveBeenCalledTimes(5)
+    expect(w.find('[data-testid="timeline-limited-interrupted"]').exists()).toBe(true)
+    expect(w.find('[data-testid="timeline-limited-open-all"]').attributes('href')).toBe('/timeline')
+    getMyTimeline.mockResolvedValueOnce({ data: { pinned: [], posts: [makePost(3)] }, meta: { nextCursor: null, limit: 10, hasNext: false } })
+    await w.find('[data-testid="timeline-limited-retry"]').trigger('click')
+    await flushPromises()
+    expect(getMyTimeline).toHaveBeenCalledTimes(6)
+    expect(w.find('[data-testid="timeline-limited-interrupted"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="team-timeline-post"]')).toHaveLength(1)
+  })
+
+  it('表示上限つきで続きの取得が失敗したときも、中断を示して再試行を出す', async () => {
+    getFeed
+      .mockResolvedValueOnce(emptyPage(-3))
+      .mockRejectedValueOnce(new Error('network'))
+    const w = await mountSuspended(TimelineFeed, { props: { scopeType: 'TEAM', scopeId: '7', limit: 5 } })
+    await flushPromises()
+    expect(getFeed).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-testid="timeline-limited-interrupted"]').exists()).toBe(true)
+    expect(w.find('[data-testid="timeline-limited-retry"]').exists()).toBe(true)
+  })
 })

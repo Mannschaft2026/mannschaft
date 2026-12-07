@@ -380,6 +380,18 @@ const nextCursor = ref<string | null>(null)
 /** 一覧の要求の世代。保存後の取り直し・追加読み込みが重なっても、最新の要求の応答だけを反映する。 */
 const recordsGuard = createLatestGuard()
 
+/**
+ * 一覧の応答は共有操作・状態確認より前に作られていることがある（一覧の世代は共有の更新では進まない）。
+ * 手元にある同じ原本のほうが新しければ（原本の版、同じ版なら共有の版で比べる）手元を残し、確定済みの共有状態を巻き戻さない。
+ */
+function keepNewerHeld(incoming: EffortRecordResponse[]): EffortRecordResponse[] {
+  const held = new Map(records.value.map((r) => [r.id, r]))
+  return incoming.map((r) => {
+    const current = held.get(r.id)
+    return current && isStaleOwnerRecord(r, current) ? current : r
+  })
+}
+
 async function loadRecords(reset: boolean) {
   const isLatest = recordsGuard.next()
   recordsLoading.value = true
@@ -387,7 +399,8 @@ async function loadRecords(reset: boolean) {
   try {
     const page = await api.list({ limit: 20, cursor: reset ? undefined : (nextCursor.value ?? undefined) })
     if (!isLatest()) return
-    records.value = reset ? mergeEffortRecords([], page.data ?? []) : mergeEffortRecords(records.value, page.data ?? [])
+    const incoming = keepNewerHeld(page.data ?? [])
+    records.value = reset ? mergeEffortRecords([], incoming) : mergeEffortRecords(records.value, incoming)
     nextCursor.value = page.meta?.hasNext ? (page.meta.nextCursor ?? null) : null
   } catch (e) {
     if (isLatest()) recordsError.value = e
