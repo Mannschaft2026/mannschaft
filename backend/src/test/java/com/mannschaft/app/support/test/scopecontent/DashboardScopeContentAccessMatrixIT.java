@@ -157,6 +157,14 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         Response supporter = perform(route("/api/v1/dashboard/chat-hub"), Actor.SUPPORTER);
         assertThat(supporter.status()).isEqualTo(200);
         assertThat(supporter.body()).as("メンバー行を残したサポーターのチャットハブに出さない").doesNotContain(CHANNEL_NAME);
+        assertThat(hubTotalUnread(member)).as("権限あり MEMBER のハブの未読合計には数える").isEqualTo(3);
+        assertThat(hubTotalUnread(supporter)).as("サポーターのハブの未読合計（件数バッジ）にも含めない").isZero();
+    }
+
+    private long hubTotalUnread(Response response) throws Exception {
+        JsonNode summary = objectMapper.readTree(response.body()).path("data").path("summary");
+        return summary.has("totalUnread") ? summary.path("totalUnread").asLong()
+                : summary.path("total_unread").asLong();
     }
 
     @Test

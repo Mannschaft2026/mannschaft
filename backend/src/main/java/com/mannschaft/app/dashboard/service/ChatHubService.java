@@ -286,7 +286,10 @@ public class ChatHubService {
 
         // ── 8. サマリー算出 ───────────────────────────────────────────────────
         // TODO: totalUnread は未読数集計フェーズで正確な値に置き換える予定。現在はメンバーシップの合計値を使用。
-        int totalUnread = memberships.stream()
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限で除いたチャンネルの未読は件数バッジに含めない。
+        int totalUnread = membershipByChannelId.entrySet().stream()
+                .filter(entry -> !excludedChannelIds.contains(entry.getKey()))
+                .map(Map.Entry::getValue)
                 .mapToInt(ChatChannelMemberEntity::getUnreadCount)
                 .sum();
         int totalDmCount = directMessages.size();
