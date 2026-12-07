@@ -14,7 +14,7 @@ const execFileAsync = promisify(execFile);
 
 // PR 照合の対象リポジトリ（主: 移管後、従: 移管前）。どちらかの取得に失敗したら推測せず温存する。
 const PR_REPOS = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
-const PR_FETCH_LIMIT = 3000;
+const PR_FETCH_LIMIT = 20000;
 // 撤去候補（--apply で撤去する）になる理由。
 const REMOVABLE_REASONS = ['clean-stale-agent', 'pr-merged-clean'];
 
@@ -34,7 +34,10 @@ async function fetchPrIndex() {
       try {
         const { stdout } = await execFileAsync('gh', ['pr', 'list', '--repo', repo, '--state', 'all', '--limit', String(PR_FETCH_LIMIT),
           '--json', 'headRefName,headRefOid,number,state'], { windowsHide: true, maxBuffer: 256 * 1024 * 1024, timeout: 600000 });
-        batches.push(JSON.parse(stdout));
+        const list = JSON.parse(stdout);
+        // 上限ちょうどなら取り切れていない恐れ。PR なしと誤判定しないよう失敗扱いにする。
+        if (list.length >= PR_FETCH_LIMIT) throw new Error(`PR が上限 ${PR_FETCH_LIMIT} 件に達した（取得が切れた恐れ）`);
+        batches.push(list);
       } catch (error) {
         throw new Error(`gh pr list ${repo}: ${(error.stderr || error.message).toString().trim().slice(0, 200)}`);
       }
