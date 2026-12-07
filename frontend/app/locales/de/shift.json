@@ -284,6 +284,7 @@
         "save": "Speichern",
         "delete": "Löschen",
         "cancel": "Abbrechen",
+        "deleteBack": "Zurück",
         "deleteConfirmTitle": "Wunsch löschen",
         "deleteConfirmMessage": "Den Wunsch von {member} für „{column}“ löschen? Das Mitglied wird benachrichtigt.",
         "lastAdminInput": "Zuletzt von einem Verwalter eingetragen: {at}",

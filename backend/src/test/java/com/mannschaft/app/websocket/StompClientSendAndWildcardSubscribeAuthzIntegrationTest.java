@@ -23,6 +23,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.lang.NonNull;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.ConnectionLostException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -45,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -124,7 +126,7 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
 
     private WebSocketStompClient stompClient;
 
-    private final List<StompSession> sessions = new ArrayList<>();
+    private final List<Client> clients = new ArrayList<>();
 
     private final List<WebSocketSession> rawSessions = new ArrayList<>();
 
@@ -155,12 +157,38 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
 
     @AfterEach
     void tearDown() throws Exception {
-        for (StompSession s : sessions) {
-            if (s.isConnected()) {
-                s.disconnect();
+        try {
+            for (Client client : clients) {
+                closeClient(client);
             }
+        } finally {
+            clients.clear();
+            cleanUpRawSessionsClientAndChannel();
         }
-        sessions.clear();
+    }
+
+    /**
+     * STOMP クライアントを後始末する。
+     *
+     * <p>サーバは ERROR フレームを送った直後に WebSocket を閉じる（{@code StompSubProtocolHandler} が
+     * {@code CloseStatus.PROTOCOL_ERROR} で close）。クライアント側の {@code isConnected()} はその切断通知
+     * （{@code afterConnectionClosed}）が処理されるまで true のままなので、ERROR を受けた直後に
+     * {@code isConnected()} を見て {@code disconnect()} すると、閉じ終わった WebSocket へ DISCONNECT を書き込んで
+     * {@code MessageDeliveryException}（原因: "WebSocket session has been closed"）になる競合がある。
+     * そこで ERROR を受けたセッションには DISCONNECT を送らず、サーバ側の切断（{@link ConnectionLostException}）が
+     * 届くのを待つ。期限内に届かなければ「ERROR 後にサーバが接続を閉じない」不具合なので、待ちの失敗をそのまま表に出す。</p>
+     */
+    private static void closeClient(Client client) throws Exception {
+        if (client.serverError().isDone()) {
+            client.connectionLost().get(WAIT.toSeconds(), TimeUnit.SECONDS);
+            return;
+        }
+        if (client.session().isConnected()) {
+            client.session().disconnect();
+        }
+    }
+
+    private void cleanUpRawSessionsClientAndChannel() throws Exception {
         for (WebSocketSession ws : rawSessions) {
             if (ws.isOpen()) {
                 ws.close();
@@ -525,12 +553,23 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
             connectHeaders.add("Authorization", "Bearer " + bearerToken);
         }
         BlockingQueue<String> errors = new LinkedBlockingQueue<>();
+        CompletableFuture<Void> serverError = new CompletableFuture<>();
+        CompletableFuture<Void> connectionLost = new CompletableFuture<>();
         StompSessionHandlerAdapter handler = new StompSessionHandlerAdapter() {
             @Override
             public void handleFrame(@NonNull StompHeaders headers, Object payload) {
-                // セッションハンドラへ届くフレームは ERROR のみ。
+                // セッションハンドラへ届くフレームは ERROR のみ。ERROR の後、サーバは接続を閉じる。
                 String code = headers.getFirst(StompErrorCode.HEADER);
                 errors.offer(code != null ? code : "NO-CODE");
+                serverError.complete(null);
+            }
+
+            @Override
+            public void handleTransportError(@NonNull StompSession session, @NonNull Throwable exception) {
+                // クライアントから DISCONNECT していない接続が閉じられると ConnectionLostException で通知される。
+                if (exception instanceof ConnectionLostException) {
+                    connectionLost.complete(null);
+                }
             }
 
             @Override
@@ -543,8 +582,9 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
         StompSession session = stompClient
                 .connectAsync(url, new WebSocketHttpHeaders(), connectHeaders, handler)
                 .get(5, TimeUnit.SECONDS);
-        sessions.add(session);
-        return new Client(session, errors);
+        Client client = new Client(session, errors, serverError, connectionLost);
+        clients.add(client);
+        return client;
     }
 
     /**
@@ -566,7 +606,12 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
         return new RawStomp(ws, frames);
     }
 
-    private record Client(StompSession session, BlockingQueue<String> errors) {
+    /**
+     * @param serverError    サーバから ERROR フレームを受けたら完了する
+     * @param connectionLost サーバ側から接続が閉じられたら完了する
+     */
+    private record Client(StompSession session, BlockingQueue<String> errors,
+                          CompletableFuture<Void> serverError, CompletableFuture<Void> connectionLost) {
         /** ERROR の x-error-code を待つ。来なければ null。 */
         String awaitErrorCode() throws InterruptedException {
             return errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);

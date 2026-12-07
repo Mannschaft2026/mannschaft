@@ -54,6 +54,8 @@ public class MembershipEligibilityLossService {
 
     private final MembershipSubscriptionRepository membershipSubscriptionRepository;
     private final MembershipEligibilityLossRunner runner;
+    /** CMP-261203-2043: 利用者解約の意図（user_cancel_intent_id）の日次整合。 */
+    private final MembershipUserCancelRunner userCancelRunner;
     private final WithdrawalStateQueryService withdrawalStateQueryService;
     private final MembershipEligibilityReconcileCursorRepository cursorRepository;
     @Qualifier("wallClock")
@@ -171,13 +173,37 @@ public class MembershipEligibilityLossService {
         }
     }
 
-    /** 契約 1 件を評価して集計する。 */
-    private void evaluate(UUID id, EvaluationContext context, Sweep sweep) {
+    /**
+     * 契約 1 件を評価して集計する。
+     *
+     * <p>利用者解約の意図が残る契約は、適格の再判定より先に Stripe の実状態で収束させる（CMP-261203-2043）。
+     * その収束が失敗し、Stripe の連続失敗が閾値を超えたら、この契約の適格の再判定は見送る（同じ Stripe 障害へ
+     * 続けて呼び出さない。走査の打ち切りは次の契約の前の {@link #checkStop} が判断する）。失敗は 1 件として数える。</p>
+     *
+     * @param hasUserCancelIntent 利用者解約の意図が残っているか（無ければ収束の処理を呼ばない）
+     */
+    private void evaluate(UUID id, EvaluationContext context, Sweep sweep, boolean hasUserCancelIntent) {
         sweep.evaluated++;
+        boolean failed = false;
+        if (hasUserCancelIntent) {
+            try {
+                userCancelRunner.reconcileIntent(id, context);
+            } catch (Exception e) {
+                log.error("利用者解約の意図の日次整合に失敗しました（次回に拾い直します） subscriptionId={}", id, e);
+                failed = true;
+                if (context.consecutiveStripeFailures() > maxConsecutiveStripeFailures) {
+                    sweep.failed++;
+                    return;
+                }
+            }
+        }
         Outcome outcome = runner.process(id, context, true);
         if (outcome == Outcome.SCHEDULED) {
             sweep.scheduled.add(id);
         } else if (outcome == Outcome.FAILED) {
+            failed = true;
+        }
+        if (failed) {
             sweep.failed++;
         }
     }
@@ -231,6 +257,9 @@ public class MembershipEligibilityLossService {
                 if (page.isEmpty()) {
                     break;
                 }
+                // CMP-261203-2043: 利用者解約の意図が残る契約だけを先に絞る（意図の無い契約で読み取りを増やさない）。
+                java.util.Set<UUID> withUserCancelIntent =
+                        new java.util.HashSet<>(membershipSubscriptionRepository.findIdsWithUserCancelIntent(page));
                 for (UUID id : page) {
                     Stop stop = checkStop(context, sweep, sweep.reservedDeadline);
                     if (stop != Stop.NONE) {
@@ -238,7 +267,7 @@ public class MembershipEligibilityLossService {
                         return stop;
                     }
                     lastEvaluated = id;
-                    evaluate(id, context, sweep);
+                    evaluate(id, context, sweep, withUserCancelIntent.contains(id));
                 }
                 after = page.get(page.size() - 1);
                 // ページごとに位置を残す（プロセス停止でも続きから拾える）。
@@ -286,7 +315,8 @@ public class MembershipEligibilityLossService {
                 }
                 evaluated++;
                 lastEvaluated = id;
-                evaluate(id, context, sweep);
+                // 未予約の走査の候補は利用者解約の意図を持たない（findUnreservedReconcileCandidateIdsAfter が除外する）。
+                evaluate(id, context, sweep, false);
             }
             after = page.get(page.size() - 1);
             saveCursor(key, lastEvaluated);

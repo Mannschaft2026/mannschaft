@@ -65,6 +65,9 @@ class SurveyPublishNotificationListenerTest {
     @Mock
     private com.mannschaft.app.organization.service.OrganizationMembershipService organizationMembershipService;
 
+    /** CMP-261206-0224: 通知のリンクに載せるスコープの slug を引く。 */
+    @Mock private com.mannschaft.app.common.NameResolverService nameResolverService;
+
     /** Issue #2715 CMP-055 lot C-5: newly added i18n dependencies. */
     @Mock private MessageSource messageSource;
 
@@ -193,6 +196,58 @@ class SurveyPublishNotificationListenerTest {
                     anyString(),
                     eq(ACTOR_ID),
                     any());
+    }
+
+    // ---- CMP-261206-0224: 通知のリンクはアンケート詳細ページが受け付ける形（?scope=&scopeSlug=）で載る ----
+
+    @Test
+    @DisplayName("公開_組織ALL_fanoutジョブの遷移先に組織の指定が入る")
+    void 公開_組織ALL_遷移先に組織スコープ() {
+        given(nameResolverService.resolveScopeSlug("ORGANIZATION", SCOPE_ID)).willReturn("org-slug");
+        SurveyPublishedEvent event = new SurveyPublishedEvent(
+                SURVEY_ID, "ORGANIZATION", SCOPE_ID, "組織アンケート",
+                DistributionMode.ALL, false, ACTOR_ID);
+
+        listener.onSurveyPublished(event);
+
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(fanoutJobService).enqueue(
+                anyString(), anyString(), anyString(), any(UUID.class), any(), any(FanoutMessageKind.class),
+                any(String[].class), any(), anyString(), any(), url.capture(), any(), anyBoolean());
+        assertThat(url.getValue()).isEqualTo("/surveys/100?scope=ORGANIZATION&scopeSlug=org-slug");
+    }
+
+    @Test
+    @DisplayName("公開_チームALL_同期通知の遷移先にチームの指定が入る")
+    void 公開_チームALL_遷移先にチームスコープ() {
+        given(nameResolverService.resolveScopeSlug("TEAM", SCOPE_ID)).willReturn("team-slug");
+        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
+        SurveyPublishedEvent event = new SurveyPublishedEvent(
+                SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
+                DistributionMode.ALL, false, ACTOR_ID);
+
+        listener.onSurveyPublished(event);
+
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(notificationHelper).notifyAllPreAuthorizedLocalized(
+                any(), anyString(), anyString(), any(), any(), any(), url.capture(), any(), any());
+        assertThat(url.getValue()).isEqualTo("/surveys/100?scope=TEAM&scopeSlug=team-slug");
+    }
+
+    @Test
+    @DisplayName("公開_slugが引けないスコープ_内部IDで指定する（URLは無効にならない）")
+    void 公開_slug不明_IDで指定() {
+        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
+        SurveyPublishedEvent event = new SurveyPublishedEvent(
+                SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
+                DistributionMode.ALL, false, ACTOR_ID);
+
+        listener.onSurveyPublished(event);
+
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(notificationHelper).notifyAllPreAuthorizedLocalized(
+                any(), anyString(), anyString(), any(), any(), any(), url.capture(), any(), any());
+        assertThat(url.getValue()).isEqualTo("/surveys/100?scope=TEAM&scopeSlug=1");
     }
 
     @Test
