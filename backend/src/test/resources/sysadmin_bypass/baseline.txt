@@ -36,10 +36,11 @@ com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ isA
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireChannelAdminAccess	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireInquiryChannelAdmin	1
 com/mannschaft/app/circulation/service/CirculationExportService.java	isSystemAdmin( @ assertCanAccessExport	1
-com/mannschaft/app/circulation/service/CirculationScopeAccessGuard.java	isSystemAdmin( @ requireScopeMemberOrNotFound	1
+com/mannschaft/app/circulation/service/CirculationReadAccess.java	isSystemAdmin( @ canReadScope	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkAttachmentManageAccess	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
+com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ listDocuments	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/cms/service/BlogPostSearchContributor.java	"SYSTEM_ADMIN" @ visibilitiesFor	1
 com/mannschaft/app/cms/service/BlogPostService.java	isSystemAdmin( @ applyPaywallMask	1
@@ -309,6 +310,7 @@ com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	orga
 com/mannschaft/app/tournament/service/TournamentService.java	isSystemAdmin( @ listTournaments	2
 com/mannschaft/app/tournament/service/TournamentViewAccessGate.java	isSystemAdmin( @ isViewableBy	1
 com/mannschaft/app/tournament/submission/TournamentSubmissionRequirementService.java	isSystemAdmin( @ requireOrganizerAdmin	1
+com/mannschaft/app/tournament/visibility/TournamentVisibilityResolver.java	isSystemAdmin( @ prepareAdditionalAxisContext	1
 com/mannschaft/app/village/controller/VillageCreationRequestController.java	checkSystemAdmin( @ approve	1
 com/mannschaft/app/village/controller/VillageCreationRequestController.java	checkSystemAdmin( @ listForAdmin	1
 com/mannschaft/app/village/controller/VillageCreationRequestController.java	checkSystemAdmin( @ reject	1
