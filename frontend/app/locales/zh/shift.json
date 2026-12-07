@@ -284,6 +284,7 @@
         "save": "保存",
         "delete": "删除",
         "cancel": "取消",
+        "deleteBack": "返回",
         "deleteConfirmTitle": "删除意愿",
         "deleteConfirmMessage": "确定要删除 {member} 在“{column}”的意愿吗？将通知本人。",
         "lastAdminInput": "管理员最后录入时间：{at}",

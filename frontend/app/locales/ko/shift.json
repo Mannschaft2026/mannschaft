@@ -284,6 +284,7 @@
         "save": "저장",
         "delete": "삭제",
         "cancel": "취소",
+        "deleteBack": "뒤로",
         "deleteConfirmTitle": "희망 삭제",
         "deleteConfirmMessage": "{member}님의 \"{column}\" 희망을 삭제합니다. 본인에게 알림이 갑니다. 계속하시겠습니까?",
         "lastAdminInput": "관리자 마지막 입력: {at}",
