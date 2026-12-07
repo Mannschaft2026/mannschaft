@@ -152,7 +152,7 @@ public class AnnouncementFeedVisibilityResolver
         // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
         if (extendedScopeGate.isClosed()) {
             return com.mannschaft.app.payment.spi.ClosedPaywallAudience.canViewFree(
-                    snapshot, row.scopeType(), row.scopeId());
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
         }
         // content_type="ANNOUNCEMENT" で announcement_feeds.id をゲートキーとして評価
         return paymentGateService.checkAccess(ContentGateType.ANNOUNCEMENT, row.id(), viewerUserId,

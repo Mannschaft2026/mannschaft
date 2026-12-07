@@ -3,6 +3,8 @@ package com.mannschaft.app.payment.spi;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.common.visibility.UserScopeRoleSnapshot;
 
+import java.util.Objects;
+
 /**
  * 決済無効（範囲外の閉鎖中）に、有料会員限定（visibility=CUSTOM）のコンテンツを「無料扱い」で見せてよい閲覧者の判定
  * （戦役 CMP-261201-2347 陣 A3-2・マスター裁可 2026-12-06）。
@@ -20,8 +22,11 @@ import com.mannschaft.app.common.visibility.UserScopeRoleSnapshot;
  * （可視性判定は各ドメインの {@code @Transactional} 入口の中で走るため、他ドメインの Repository へ届かせない。D-3T）。</p>
  *
  * <p>既定と違う設定（「会員のみ」OFF のスコープで応援者も購入できる）は閉鎖中は反映しない。閉鎖中に見せる範囲を
- * 狭める側（fail-closed）にずれるだけで、漏洩側にはずれない。個人コンテンツ（所有スコープなし）は所属の判定が
- * できないため見せない。SYSTEM_ADMIN はスナップショットの規則どおり常に可。</p>
+ * 狭める側（fail-closed）にずれるだけで、漏洩側にはずれない（殿判断・許容）。</p>
+ *
+ * <p><b>作成者本人は常に可</b>（個人ブログを含む。殿判断 2026-12-07）。個人コンテンツ（所有スコープなし）には
+ * 「所属者」が無いため、閉鎖中は作成者本人（と SYSTEM_ADMIN）以外には見せない。SYSTEM_ADMIN はスナップショットの
+ * 規則どおり常に可。</p>
  */
 public final class ClosedPaywallAudience {
 
@@ -31,12 +36,21 @@ public final class ClosedPaywallAudience {
     /**
      * 閉鎖中の CUSTOM コンテンツを無料扱いで見せてよいか。
      *
-     * @param snapshot  閲覧者のスコープロール（null は不可）
+     * @param snapshot     閲覧者のスコープロール（null は不可）
+     * @param viewerUserId 閲覧者（null は未認証＝不可）
+     * @param authorUserId コンテンツの作成者（閲覧者と一致すれば可）
      * @param scopeType 所有スコープ種別（{@code TEAM} / {@code ORGANIZATION}。null は個人コンテンツ）
      * @param scopeId   所有スコープ ID
-     * @return 所有スコープの MEMBER 以上（組織は配下チームの MEMBER 以上を含む）なら true
+     * @return 作成者本人、または所有スコープの MEMBER 以上（組織は配下チームの MEMBER 以上を含む）なら true
      */
-    public static boolean canViewFree(UserScopeRoleSnapshot snapshot, String scopeType, Long scopeId) {
+    public static boolean canViewFree(UserScopeRoleSnapshot snapshot, Long viewerUserId, Long authorUserId,
+                                      String scopeType, Long scopeId) {
+        if (viewerUserId == null) {
+            return false;
+        }
+        if (Objects.equals(viewerUserId, authorUserId)) {
+            return true;
+        }
         if (snapshot == null) {
             return false;
         }

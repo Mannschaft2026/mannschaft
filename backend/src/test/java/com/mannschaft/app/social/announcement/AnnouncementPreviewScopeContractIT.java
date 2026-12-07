@@ -1232,6 +1232,30 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @ExtendedScopeClosed
+    @DisplayName("[A3-2 閉鎖中] 個人ブログの CUSTOM 有料記事: 作成者本人は本文を取得でき、他人（所属の有無を問わない）は 404")
+    void 閉鎖中の個人CUSTOM有料記事は作成者だけ() throws Exception {
+        // 個人ブログは blog_posts.user_id（所有者）で引く（team/org なし）。作成者＝所有者。
+        BlogPostEntity personal = BlogPostEntity.builder().userId(authorId).authorId(authorId)
+                .title("個人の有料記事").slug("post-" + UUID.randomUUID()).body("個人の有料本文")
+                .visibility(Visibility.CUSTOM).status(PostStatus.PUBLISHED).postType(PostType.BLOG).build();
+        em.persist(personal);
+        addGate("POST", personal.getId(), false);
+        em.flush();
+        String path = "/api/v1/blog/posts/" + personal.getSlug();
+
+        mockMvc.perform(get(path).servletPath(path).param("userId", String.valueOf(authorId))
+                        .with(user(authorId.toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.body").value(containsString("個人の有料本文")));
+        for (Long viewer : java.util.List.of(memberId, outsiderId)) {
+            mockMvc.perform(get(path).servletPath(path).param("userId", String.valueOf(authorId))
+                            .with(user(viewer.toString())))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     @DisplayName("[A3-2 回帰・ON] CUSTOM の有料お知らせは未払いなら所属 MEMBER でも 404、支払い済みなら閲覧可")
     void 開放中のCUSTOM有料お知らせは支払い済みだけ() throws Exception {
         AnnouncementFeedEntity custom = saveCustomFeed();

@@ -116,7 +116,8 @@ public class BlogPostVisibilityResolver
         // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
         if (extendedScopeGate.isClosed()) {
             return viewerUserId != null && row != null
-                    && ClosedPaywallAudience.canViewFree(snapshot, row.scopeType(), row.scopeId());
+                    && ClosedPaywallAudience.canViewFree(
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
         }
         if (additionalAxisContext instanceof PreviewGatesContext context) {
             GateCheckResponse gate = row == null ? null : context.gates().get(row.id());
@@ -195,7 +196,8 @@ public class BlogPostVisibilityResolver
         // 決済無効（範囲外の閉鎖中）は課金ゲートが無料扱い（誰でも閲覧可）を返すため、CUSTOM の可否をゲートだけで決めると
         // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
         if (extendedScopeGate.isClosed()) {
-            return ClosedPaywallAudience.canViewFree(snapshot, row.scopeType(), row.scopeId());
+            return ClosedPaywallAudience.canViewFree(
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
         }
         return paymentGateService.checkAccess(CONTENT_TYPE_BLOG_POST, row.id(), viewerUserId,
                 targetOf(row))
