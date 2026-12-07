@@ -19,6 +19,36 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 
 const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
+/**
+ * 初回取得を画面自身では行わず、子コンポーネント（API 合成関数を持つ部品）に任せている画面。
+ * ここに載せた画面は 200 で「本文の子コンポーネントが描かれる」ことを、それ以外は「初回の本文 API が呼ばれる」ことを検証する。
+ */
+const CHILD_DRIVEN_BODY = new Set<string>([
+  'admin/reservations.vue',
+  'admin/settings.vue',
+  'advertiser/messaging-campaigns/new.vue',
+  'advertiser/operational-campaigns/[campaignId]/edit.vue',
+  'advertiser/operational-campaigns/index.vue',
+  'advertiser/operational-campaigns/new.vue',
+  'advertiser/rate-simulator.vue',
+  'advertiser/register.vue',
+  'coin-toss.vue',
+  'files.vue',
+  'homerooms.vue',
+  'index.vue',
+  'jobs/new.vue',
+  'market/index.vue',
+  'matching.vue',
+  'member-cards.vue',
+  'member-fields.vue',
+  'parking.vue',
+  'settings/confirmable-notifications.vue',
+  'settings/faq-settings.vue',
+  'signage.vue',
+  'webhooks.vue',
+  'workflows/[requestId].vue',
+])
+const REDIRECT_ON_OK = new Set<string>(['friends.vue'])
 const GATE_FILES = SYSTEM2_ENTRIES.filter(e => e.handling === 'gate').map(e => e.file)
 
 const mocks = vi.hoisted(() => ({
@@ -91,7 +121,7 @@ async function mountPage(file: string) {
   errors.length = 0
   const wrapper = mount(page, {
     shallow: true,
-    global: { plugins: [createPinia()], stubs: { ScopeNotFound: NotFound }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
+    global: { mocks: { $t: (key: string) => key, $route: mocks.route }, plugins: [createPinia()], stubs: { ScopeNotFound: NotFound }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
   })
   return wrapper
 }
@@ -155,11 +185,28 @@ describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
     expect(bodyCalls()).toBe(0)
   })
 
-  it('200: 従来どおり本文を描き、「見つかりません」は出さない', async () => {
+  it('200: 本文へ進む（判定中・通信失敗の枠に留まらず、onGateOk 経由で初回取得が走る／子の本文を描く）', async () => {
     mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 42 } })
     const wrapper = await mountPage(file)
     await flushPromises()
+    expect(errors).toEqual([])
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.getTeam).toHaveBeenCalledWith('a')
+    const html = wrapper.html()
+    // ゲートの判定中（LoadingBounce）・通信失敗（DashboardErrorState）の枠のままではない
+    expect(html).not.toContain('loadingbounce-stub')
+    expect(html).not.toContain('dashboarderrorstate-stub')
+    if (REDIRECT_ON_OK.has(file)) {
+      // 描く本文を持たず、ゲート通過後に別画面へ遷移する旧 URL の救済画面
+      expect(mocks.navigate, 'ゲート通過後に遷移していない（onGateOk の登録漏れ）').toHaveBeenCalled()
+    }
+    else if (CHILD_DRIVEN_BODY.has(file)) {
+      // 初回取得を子コンポーネントが持つ画面: 本文（子コンポーネント）が描かれている
+      expect(html, '本文の子コンポーネントが描かれていない').toMatch(/-stub/)
+    }
+    else {
+      // 初回取得を画面自身が持つ画面: onGateOk の登録漏れなら本文 API が 1 度も呼ばれない
+      expect(bodyCalls(), 'ゲート通過後に初回の本文 API が呼ばれていない（onGateOk の登録漏れ）').toBeGreaterThan(0)
+    }
   })
 })

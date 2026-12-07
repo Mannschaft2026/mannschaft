@@ -5,7 +5,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const shiftApi = useShiftApi()
 
 // 数値 teamId が必要な API 向けの解決経路。
@@ -18,7 +18,6 @@ const shiftApi = useShiftApi()
 const { team } = useTeamShellContext()
 const notification = useNotification()
 const { t } = useI18n()
-const teamApi = useTeamApi()
 const resolvedNumericId = ref<number | null>(null)
 const teamLoading = ref(true)
 const teamLoadFailed = ref(false)
@@ -26,44 +25,21 @@ const teamNumericId = computed<number | null>(
   () => team.value?.numericId ?? resolvedNumericId.value,
 )
 
-async function resolveTeamNumericId() {
+// 数値 ID はゲート（useTeamAccessGate）が 200 で取得済みのチーム詳細から得る。ここで getTeam を再取得しない。
+// 403/404 はゲートが「見つかりません」にするため、本関数はゲートが ok になった後（onGateOk）でだけ呼ばれる。
+function resolveTeamNumericId() {
   teamLoading.value = true
   teamLoadFailed.value = false
-  try {
-    if (teamNumericId.value !== null) return
-    const res = await teamApi.getTeam(teamSlug)
-    const numericId = res.data.numericId
-    if (!Number.isInteger(numericId) || Number(numericId) <= 0) {
-      throw new Error('team_numeric_id_missing')
+  const numericId = Number(gateTeam.value?.numericId)
+  if (teamNumericId.value === null) {
+    if (Number.isInteger(numericId) && numericId > 0) {
+      resolvedNumericId.value = numericId
+    } else {
+      teamLoadFailed.value = true
+      notification.error(t('shift.page.teamLoadFailed'))
     }
-    resolvedNumericId.value = Number(numericId)
-  } catch (error) {
-    const status =
-      (
-        error as {
-          statusCode?: number
-          status?: number
-          response?: { status?: number }
-        }
-      ).statusCode ??
-      (error as { status?: number }).status ??
-      (error as { response?: { status?: number } }).response?.status
-
-    if (status === 403 || status === 404) {
-      showError(
-        createError({
-          statusCode: status,
-          statusMessage: t('shift.page.teamLoadFailed'),
-        }),
-      )
-      return
-    }
-
-    teamLoadFailed.value = true
-    notification.error(t('shift.page.teamLoadFailed'))
-  } finally {
-    teamLoading.value = false
   }
+  teamLoading.value = false
 }
 // CMP-261125-2114: シフトの管理操作・閲覧の出し分けは useShiftPermission に集約する。
 // 管理操作（作成・公開・ポジション管理・ボード等）は、チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
@@ -141,7 +117,7 @@ function onScheduleSelect(id: number) {
 
 onGateOk(() => {
   loadPermissions()
-  void resolveTeamNumericId()
+  resolveTeamNumericId()
 })
 </script>
 

@@ -5,43 +5,83 @@ import { TEAM_ACCESS_LEDGER } from '../../../unit/pages/teamAccessLedger'
 
 /**
  * CMP-261124-0159 PR-F2d / AC-0159-88: チーム配下の全画面（FE 画面台帳 teamAccessLedger.ts の系統 1・2 全行）を、
- * 権限のない閲覧者が URL 直打ちすると、共通部品 ScopeNotFound の「見つかりません」が出ることを表駆動で踏む（実BE・実FE）。
- *
+ * 権限のない閲覧者が URL 直打ちすると、共通部品 ScopeNotFound の「見つかりません」が出ることを表駆動で踏む（実BE・実FE。モックなし）。
  * 台帳に行が増えれば対象が自動で増える（台帳は pages の glob と突き合わせる番人 teamAccessLedger.spec.ts が守る）。
  *
- * - 不在 slug（常時実行）: 403 と不在 slug は表示が同じ（理由を出さない）。実在しない slug を全画面で開く。
- * - 非公開チーム（AC88_PRIVATE_TEAM_SLUG を指定したときだけ実行）: 閲覧者（既定は他テナントの部外者）が
- *   MEMBERS_AND_ABOVE の非公開チームを開く。サポーター・GUEST・他チームの ADMIN は、閲覧者の資格情報を
- *   AC88_VIEWER_EMAIL / AC88_VIEWER_PASSWORD で差し替えて同じ表を流す（フィクスチャは実機側で用意する）。
+ * 【実行に必要な前提（/実機 で用意する。未充足のときは「前提の充足」テストが赤になり、未実施であることが明示される）】
+ * 1. 検証用 BE / FE が起動していること（playwright-cmp261124-0159.config.ts の既定は BE 8081・FE 3001）。
+ * 2. 非公開チーム: 閲覧上限が MEMBERS_AND_ABOVE のチームを seed し、その slug を AC88_PRIVATE_TEAM_SLUG に指定する。
+ * 3. 閲覧者 4 種を seed し、AC88_VIEWERS に JSON 配列で指定する。role は次の 4 つを必ず含める。
+ *    SUPPORTER（是正前データを模したフィクスチャ。非公開チームに在籍中のサポーター）／ GUEST ／ OUTSIDER（部外者）／ OTHER_TEAM_ADMIN（他チームの ADMIN）
+ *    例: AC88_VIEWERS='[{"role":"SUPPORTER","email":"...","password":"..."},{"role":"GUEST",...},{"role":"OUTSIDER",...},{"role":"OTHER_TEAM_ADMIN",...}]'
+ * 4. 不在 slug との区別: 各閲覧者で GET /api/v1/teams/{AC88_PRIVATE_TEAM_SLUG} が **403**、不在 slug が **404** であることを確かめる
+ *    （非公開チームの slug が実在せず 404 のまま合格する、を防ぐ）。
  *
- * 各画面で確かめること: 「見つかりません」が出る・空表示やクラッシュ（pageerror）・無限スピナーにならない。
- * 非公開チームでは加えて、そのチームの下位 API（/api/v1/teams/{slug}/…）を一切呼ばない。
+ * 各画面で確かめること: 「見つかりません」が出る・クラッシュ（pageerror）しない・無限スピナーにならない。
+ * 本文 API の遮断: 画面ごとに、レイアウト・親シェルが呼ぶ共通の通信（LAYOUT_API_ALLOW）を除くすべての /api/v1/ への通信を
+ * 本文 API とみなし、0 件であること（URL 接頭辞の絞り込みでは /api/v1/shifts/… 等を取りこぼす・layouts/team.vue の
+ * /teams/{slug}/me/permissions を誤検出するため、許可リスト方式にした）。未知の共通通信で赤になったら LAYOUT_API_ALLOW へ理由付きで足す。
  */
 test.use({ storageState: { cookies: [], origins: [] } })
 
 const API = process.env.API_BASE_URL ?? 'http://localhost:8081'
-const viewer = {
-  email: process.env.AC88_VIEWER_EMAIL ?? process.env.TEST_OUTSIDER_EMAIL ?? 'e2e-outsider@test.mannschaft.local',
-  password: process.env.AC88_VIEWER_PASSWORD ?? 'TestPass2026!',
-}
+const PASSWORD = 'TestPass2026!'
 const MISSING_SLUG = 'ac88-no-such-team'
 const PRIVATE_SLUG = process.env.AC88_PRIVATE_TEAM_SLUG ?? ''
+
+interface Viewer { role: string, email: string, password: string }
+const REQUIRED_ROLES = ['SUPPORTER', 'GUEST', 'OUTSIDER', 'OTHER_TEAM_ADMIN'] as const
+
+function parseViewers(): Viewer[] {
+  const raw = process.env.AC88_VIEWERS
+  if (!raw) return []
+  return (JSON.parse(raw) as Partial<Viewer>[]).map(v => ({
+    role: String(v.role),
+    email: String(v.email),
+    password: v.password ?? PASSWORD,
+  }))
+}
+const VIEWERS = parseViewers()
+// 不在 slug の確認は、部外者（未指定なら既定の e2e-outsider）で常時行う。
+const MISSING_SLUG_VIEWER: Viewer = VIEWERS.find(v => v.role === 'OUTSIDER') ?? {
+  role: 'OUTSIDER',
+  email: process.env.TEST_OUTSIDER_EMAIL ?? 'e2e-outsider@test.mannschaft.local',
+  password: PASSWORD,
+}
+
+/**
+ * レイアウト（layouts/team.vue）・親シェル・認証基盤が画面とは無関係に呼ぶ共通の通信。本文 API とはみなさない。
+ * パスは /api/v1 以降。{slug} は対象チームの slug。
+ */
+const LAYOUT_API_ALLOW: { pattern: RegExp, reason: string }[] = [
+  { pattern: /^\/auth\//, reason: '認証（ログイン・トークン更新）' },
+  { pattern: /^\/users\/me(\/|$)/, reason: '自分のプロフィール・設定（ヘッダ・ロケール）' },
+  { pattern: /^\/teams\/{slug}$/, reason: 'チーム詳細（useTeamAccessGate / 親シェルの可否判定そのもの）' },
+  { pattern: /^\/teams\/{slug}\/me\/permissions$/, reason: 'layouts/team.vue のサイドバー用の権限取得' },
+  { pattern: /^\/(notifications|me\/notifications)(\/|$)/, reason: 'ヘッダの通知バッジ' },
+  { pattern: /^\/slugs\//, reason: 'slug 移転の解決（404 時の useSlugRedirect）' },
+]
 
 /** 台帳の相対パス（'jobs/[jobId]/edit.vue' など）を URL に直す。動的セグメントは存在しない ID にする。 */
 const pathOf = (file: string) =>
   file.replace(/\.vue$/, '').replace(/(^|\/)index$/, '').replace(/\[[^\]]+\]/g, '999999')
 
-async function openAs(page: Page) {
-  await loginViaApi(page, viewer, { apiBaseUrl: API })
+async function login(page: Page, v: Viewer) {
+  await loginViaApi(page, v, { apiBaseUrl: API })
+}
+
+function isLayoutApi(pathname: string, slug: string): boolean {
+  const rest = pathname.replace(/^\/api\/v1/, '')
+  return LAYOUT_API_ALLOW.some(a => new RegExp(a.pattern.source.replaceAll('{slug}', slug)).test(rest))
 }
 
 async function expectNotFound(page: Page, slug: string, file: string) {
   const errors: string[] = []
-  const subCalls: string[] = []
+  const bodyCalls: string[] = []
   page.on('pageerror', e => errors.push(String(e)))
   page.on('request', (r) => {
     const u = new URL(r.url())
-    if (u.pathname.startsWith(`/api/v1/teams/${slug}/`)) subCalls.push(`${r.method()} ${u.pathname}`)
+    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(u.pathname, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
   })
   const tail = pathOf(file)
   await page.goto(`/teams/${slug}${tail ? `/${tail}` : ''}`, { waitUntil: 'domcontentloaded' })
@@ -49,27 +89,52 @@ async function expectNotFound(page: Page, slug: string, file: string) {
   await expect(page.getByTestId('scope-not-found')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.pi-spin, .p-progressspinner')).toHaveCount(0)
   expect(errors, '画面がクラッシュしていない').toEqual([])
-  return subCalls
+  return bodyCalls
 }
 
-test.describe('AC-0159-88 不在 slug を全画面で開くと「見つかりません」', () => {
+async function detailStatus(page: Page, slug: string): Promise<number> {
+  const res = await page.request.get(`${API}/api/v1/teams/${slug}`)
+  return res.status()
+}
+
+test.describe('AC-0159-88 不在 slug を全画面で開くと「見つかりません」（404 と同じ表示）', () => {
   test.setTimeout(120_000)
   for (const entry of TEAM_ACCESS_LEDGER) {
     test(`${entry.id} ${entry.file}`, async ({ page }) => {
-      await openAs(page)
-      await expectNotFound(page, MISSING_SLUG, entry.file)
+      await login(page, MISSING_SLUG_VIEWER)
+      expect(await detailStatus(page, MISSING_SLUG), '不在 slug の詳細取得は 404').toBe(404)
+      const bodyCalls = await expectNotFound(page, MISSING_SLUG, entry.file)
+      expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
     })
   }
 })
 
-test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開くと「見つかりません」（本文 API を呼ばない）', () => {
-  test.skip(!PRIVATE_SLUG, 'AC88_PRIVATE_TEAM_SLUG（閲覧上限が MEMBERS_AND_ABOVE の非公開チームの slug）が未指定')
+test.describe('AC-0159-88 非公開チームを権限なしの閲覧者が開くと「見つかりません」（403 と不在 slug は同じ表示・本文 API は 0 件）', () => {
+  test('前提の充足（未充足ならこのテストが赤＝非公開チームの検証は未実施）', () => {
+    const missing: string[] = []
+    if (!PRIVATE_SLUG) missing.push('AC88_PRIVATE_TEAM_SLUG')
+    for (const role of REQUIRED_ROLES) {
+      if (!VIEWERS.some(v => v.role === role)) missing.push(`AC88_VIEWERS の role=${role}`)
+    }
+    expect(missing, `未実施: 前提が足りない（実行に必要な環境変数・seed はこのファイルの冒頭を参照）: ${missing.join(', ')}`).toEqual([])
+  })
+
   test.setTimeout(120_000)
-  for (const entry of TEAM_ACCESS_LEDGER) {
-    test(`${entry.id} ${entry.file}`, async ({ page }) => {
-      await openAs(page)
-      const subCalls = await expectNotFound(page, PRIVATE_SLUG, entry.file)
-      expect(subCalls, '本文の下位 API を呼んでいない').toEqual([])
+  for (const viewer of VIEWERS.filter(v => PRIVATE_SLUG && (REQUIRED_ROLES as readonly string[]).includes(v.role))) {
+    test.describe(`閲覧者 ${viewer.role}`, () => {
+      test('非公開チームの詳細取得は 403、不在 slug は 404（別物であることを確認）', async ({ page }) => {
+        await login(page, viewer)
+        expect(await detailStatus(page, PRIVATE_SLUG), '実在する非公開チームは 403').toBe(403)
+        expect(await detailStatus(page, MISSING_SLUG), '不在 slug は 404').toBe(404)
+      })
+
+      for (const entry of TEAM_ACCESS_LEDGER) {
+        test(`${entry.id} ${entry.file}`, async ({ page }) => {
+          await login(page, viewer)
+          const bodyCalls = await expectNotFound(page, PRIVATE_SLUG, entry.file)
+          expect(bodyCalls, '本文の API を呼んでいない').toEqual([])
+        })
+      }
     })
   }
 })

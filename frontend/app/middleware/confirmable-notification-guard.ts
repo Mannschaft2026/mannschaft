@@ -1,6 +1,16 @@
-import type { FetchError } from 'ofetch'
+import { isScopeNotFound } from '~/utils/loadError'
 
-/** 確認通知の管理画面を、BE と同じ ADMIN / SEND_NOTIFICATION 境界で保護する。 */
+/**
+ * 確認通知の管理画面を、BE と同じ ADMIN / SEND_NOTIFICATION 境界で保護する。
+ *
+ * 拒否は FRONTEND_CODING_CONVENTION §12「スコープ子ページの 403/404 は『見つかりません』に寄せる」に従い、
+ * トースト・リダイレクト・全画面エラーを出さず `setRouteDenied` でルートを拒否する（CMP-261124-0159 PR-F2d）。
+ * チーム／組織シェルがそのパスで子ページを描画せず、共通の ScopeNotFound を出す。
+ *  - 権限情報の 403/404（非所属の非公開スコープ・不存在 slug）→ 拒否
+ *  - 権限なし（ADMIN でも SEND_NOTIFICATION 保有者でもない）→ 拒否
+ *  - 取得失敗（5xx・通信断）→ 従来どおり 503 のフルページエラー（権限なしに誤倒さない）
+ *  - 許可 → 同じパスの以前の拒否を解除
+ */
 export default defineNuxtRouteMiddleware(async (to) => {
   if (import.meta.server) return
 
@@ -8,31 +18,17 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!slug) return
 
   const scopeType = to.path.startsWith('/organizations/') ? 'organization' : 'team'
-  const scopeTop = `/${scopeType === 'team' ? 'teams' : 'organizations'}/${slug}`
   const access = useRoleAccess(scopeType, slug)
+  const { setRouteDenied } = useScopeNotFound()
   const result = await access.loadPermissions()
 
   if (!result.ok) {
-    const status = (result.error as FetchError)?.response?.status
-    if (status === 403 || status === 404) {
-      throw createError({ statusCode: 404, statusMessage: 'Not Found', fatal: true })
+    if (isScopeNotFound(result.error)) {
+      setRouteDenied(to.path, true)
+      return
     }
     throw createError({ statusCode: 503, statusMessage: 'Service Unavailable', fatal: true })
   }
 
-  if (access.isAdmin.value || access.can('SEND_NOTIFICATION')) return
-
-  const nuxtApp = useNuxtApp()
-  const toast = nuxtApp.$toast as
-    | { add: (opts: Record<string, unknown>) => void }
-    | undefined
-  if (toast) {
-    toast.add({
-      severity: 'error',
-      summary: nuxtApp.$i18n.t('adminConsole.middleware.accessDeniedTitle'),
-      detail: nuxtApp.$i18n.t('adminConsole.middleware.accessDeniedBody'),
-      life: 5000,
-    })
-  }
-  return navigateTo(scopeTop)
+  setRouteDenied(to.path, !(access.isAdmin.value || access.can('SEND_NOTIFICATION')))
 })
