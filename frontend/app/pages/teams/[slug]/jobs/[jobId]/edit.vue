@@ -27,6 +27,7 @@ const { success, error } = useNotification()
 const { markIfDenied } = useScopeNotFound()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const jobId = computed(() => Number(route.params.jobId))
 
 const job = ref<JobPostingResponse | null>(null)
@@ -157,10 +158,17 @@ function cancel() {
   router.push(`/teams/${teamSlug.value}/jobs/${jobId.value}`)
 }
 
-onMounted(() => load())
+onGateOk(() => load())
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="container mx-auto max-w-3xl p-4">
     <PageHeader :title="t('jobmatching.edit.title')" :back-to="`/teams/${teamSlug}/jobs/${jobId}`" />
     <p class="mb-4 text-sm text-surface-500">
@@ -206,5 +214,7 @@ onMounted(() => load())
         />
       </template>
     </JobPostingForm>
+  </div>
+    </template>
   </div>
 </template>

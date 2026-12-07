@@ -383,7 +383,8 @@ class DateTimeAndZoneGuardTest {
     // CMP-261122-2356: 承認者の年齢判定を Clock 注入＋承認者の users.timezone へ移し、ParentalConsentService の
     // 無引数nowを返済（3→2、1639→1638）。
     // 陣 A2b（再開時の下限）: 呼び出し元ゼロの OnboardingProgressEntity#updateLastRemindedAt() を削除し無引数nowを返済（4→3、1638→1637）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1637;
+    // CMP-260907-0001: カルテ写真の旧署名プロバイダ2実装を廃止し、無引数nowを2件返済。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1635;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を

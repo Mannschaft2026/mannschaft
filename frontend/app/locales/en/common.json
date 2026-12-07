@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Connection lost. Attempting to reconnect…",
+      "closed": "Real-time updates have stopped because this feature is not currently available",
       "denied": "You do not have permission to view this channel",
       "unauthenticated": "Your login has expired, so real-time updates have stopped. Please log in again"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Please log in",
     "section_load_failed": "Failed to load this section. Please reload.",
     "unknown": "An error occurred",
+    "featureDisabled": "This feature is not currently available",
     "notFound": "Not found",
     "TEAM_001": "Team not found.",
     "TEAM_006": "This team cannot be restored because it has not been deleted.",
@@ -1728,6 +1730,7 @@
     "ws": {
       "disconnected": "Connection lost",
       "reconnecting": "Reconnecting…",
+      "closed": "Real-time updates have stopped because this feature is not currently available",
       "denied": "Real-time updates have stopped because you do not have permission to view this board",
       "unauthenticated": "Your login has expired, so real-time updates have stopped. Please log in again"
     },
@@ -3140,6 +3143,10 @@
       "forbidden": {
         "title": "This page isn't available for this account",
         "message": "If you need access, please check with an administrator."
+      },
+      "featureDisabled": {
+        "title": "This feature is not currently available",
+        "message": "This feature is not currently available. Please wait until it is offered."
       },
       "notFoundOrForbidden": {
         "title": "We couldn't display what you're looking for",
