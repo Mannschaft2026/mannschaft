@@ -178,7 +178,7 @@ jobs:
       # 先行リリース戦役（陣 A3-0）: 閉鎖中の範囲内 API 巡回 IT の入力 scope-in-screen-apis.tsv が、抽出スクリプト
       # （FE の画面→API→BE の Controller）の現在の出力と一致することを検査する（画面・Controller の変更での再生成漏れを赤にする）。
       - name: "[Harness] 先行リリースの範囲内画面→API 正本の整合"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 5
         run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 
