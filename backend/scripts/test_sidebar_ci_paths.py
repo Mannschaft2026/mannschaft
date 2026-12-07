@@ -54,6 +54,13 @@ class SidebarCiPathsTest(unittest.TestCase):
         result = self.detect('backend/src/main/resources/db/migration/V1.sql')
         self.assertEqual((result['backend_changed'], result['sidebar_changed']), ('true', 'false'))
 
+    def test_guard_and_workflow_changes_run_both(self):
+        for path in ('backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java',
+                     '.github/workflows/backend-ci.yml'):
+            with self.subTest(path=path):
+                result = self.detect(path)
+                self.assertEqual((result['backend_changed'], result['sidebar_changed']), ('true', 'true'))
+
     def test_unknown_diff_runs_both(self):
         for status in (2, 3, 10):
             with self.subTest(status=status):

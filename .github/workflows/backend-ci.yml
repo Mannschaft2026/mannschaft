@@ -145,8 +145,9 @@ jobs:
             exit 0
           fi
           # 番人の定義・表示契約に直接関わる入力に限る。FE 側入力は Gradle の
-          # テストキャッシュに含まれないため別ジョブで必ず再実行する。
-          if printf '%s\n' "${CHANGED}" | grep -Eq '^frontend/app/(components/(TeamSidebar|OrganizationSidebar|BaseSidebar)\.vue|types/sidebar\.ts|constants/featureDisplay\.ts|stores/featureFlags\.ts|composables/(useRoleAccess|useModuleApi|useOrganizationModuleApi|useScopeFeatureVisibility|useLoyaltyStaffAccess|useShiftPermission)\.ts)$'; then
+          # テストキャッシュに含まれないため別ジョブで必ず再実行する。番人自身と
+          # この workflow の変更時にも限定ジョブの設定と実行結果を検証する。
+          if printf '%s\n' "${CHANGED}" | grep -Eq '^frontend/app/(components/(TeamSidebar|OrganizationSidebar|BaseSidebar)\.vue|types/sidebar\.ts|constants/featureDisplay\.ts|stores/featureFlags\.ts|composables/(useRoleAccess|useModuleApi|useOrganizationModuleApi|useScopeFeatureVisibility|useLoyaltyStaffAccess|useShiftPermission)\.ts)$|^backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT\.java$|^\.github/workflows/backend-ci\.yml$'; then
             echo "sidebar_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "sidebar_changed=false" >> "$GITHUB_OUTPUT"
