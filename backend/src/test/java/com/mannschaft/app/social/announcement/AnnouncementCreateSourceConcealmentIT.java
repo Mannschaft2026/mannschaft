@@ -11,6 +11,8 @@ import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
+import com.mannschaft.app.committee.entity.CommitteeEntity;
+import com.mannschaft.app.committee.entity.CommitteeStatus;
 import com.mannschaft.app.committee.entity.ConfirmationMode;
 import com.mannschaft.app.committee.entity.DistributionScope;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -432,16 +434,17 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
     }
 
     /**
-     * 被害組織に属する委員会を1件作る（V9.080: organization_id・name 必須、uq_committees_org_name は名前の一意化で避ける。
-     * fk_committees_org は V62.006 で撤廃済みだが、実在する組織を親にする）。
+     * 被害組織に属する委員会を1件作る。IT のスキーマは Flyway ではなく Entity からの生成（application-test.yml の
+     * ddl-auto: create）なので、native INSERT では Entity の {@code @Builder.Default} が効かず、既定値を持たない
+     * NOT NULL 列（default_announcement_enabled・disclose_* 等）が埋まらない。Entity 経由で永続化して全列を埋める。
+     * uq_committees_org_name は名前の一意化で避け、実在する組織を親にする。
      */
     private Long committee() {
-        String name = "N1137 委員会 " + UUID.randomUUID();
-        em.createNativeQuery("INSERT INTO committees (organization_id, name, status, created_by, created_at, updated_at) "
-                        + "VALUES (:o, :n, 'ACTIVE', :c, NOW(), NOW())")
-                .setParameter("o", orgId).setParameter("n", name).setParameter("c", authorId).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM committees WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        CommitteeEntity committee = CommitteeEntity.builder().organizationId(orgId)
+                .name("N1137 委員会 " + UUID.randomUUID()).status(CommitteeStatus.ACTIVE).createdBy(authorId).build();
+        em.persist(committee);
+        em.flush();
+        return committee.getId();
     }
 
     /**
