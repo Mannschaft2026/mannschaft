@@ -70,7 +70,7 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
                 CHANNEL_NAME);
         em.createNativeQuery("INSERT INTO dashboard_widget_role_visibility "
                         + "(scope_type, scope_id, widget_key, min_role, updated_by, created_at, updated_at) "
-                        + "VALUES ('TEAM', :scopeId, 'TEAM_TODO', 'ADMIN', :admin, NOW(), NOW())")
+                        + "VALUES ('TEAM', :scopeId, 'TEAM_TODO', 'PUBLIC', :admin, NOW(), NOW())")
                 .setParameter("scopeId", fx.teamId).setParameter("admin", fx.user(Actor.ADMIN)).executeUpdate();
     }
 

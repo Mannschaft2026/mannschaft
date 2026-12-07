@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.security;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,8 @@ import org.springframework.stereotype.Component;
 public class AccessGuard {
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: スコープの中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * SYSTEM_ADMIN もしくは当該スコープの ADMIN/DEPUTY_ADMIN なら true。
@@ -90,6 +93,53 @@ public class AccessGuard {
             return true;
         }
         return accessControlService.isMember(userId, scopeId, scopeType);
+    }
+
+    /**
+     * SYSTEM_ADMIN もしくは当該スコープの中身を読める（共通の門 {@link ScopeContentAccessGate#canAccessScopeContent}）なら true
+     * （CMP-261124-0159）。
+     *
+     * <p>{@link #isScopeMember} の読み取り版。非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけが真
+     * （在籍サポーター等は部外者と同じく {@code @PreAuthorize} で拒否され、応答も部外者と同一の 403 COMMON_002 になる）。
+     * 組織・公開側のチームでは {@link #isScopeMember} と同じ。SYSTEM_ADMIN の扱いは本クラスの取り決めどおり（結果を変えない）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean canAccessScopeContent(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        if (accessControlService.isSystemAdmin(userId)) {
+            return true;
+        }
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
+    }
+
+    /**
+     * SYSTEM_ADMIN・本人（{@code targetUserId} が自分）、または当該チームで親チーム上限を越えないなら true（CMP-261124-0159）。
+     *
+     * <p>チームに帰属する他者のデータ（チーム内の他者の個人統計等）を、メソッド内の既存の認可（管理者・公開設定・所属）の
+     * 前に絞るための前段。非公開チームで正式メンバー以上でない閲覧者（在籍サポーター・部外者等）を一律に同じ応答
+     * （403 COMMON_002）で拒否する。公開側のチームでは常に true（メソッド内の既存の認可だけで判定され、挙動を変えない）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param targetUserId   データの持ち主のユーザー ID
+     * @param teamId         チーム ID
+     * @return 許可なら true
+     */
+    public boolean isSelfOrWithinTeamContentCap(Authentication authentication, Long targetUserId, Long teamId) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        if (accessControlService.isSystemAdmin(userId) || userId.equals(targetUserId)) {
+            return true;
+        }
+        return !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM");
     }
 
     /**

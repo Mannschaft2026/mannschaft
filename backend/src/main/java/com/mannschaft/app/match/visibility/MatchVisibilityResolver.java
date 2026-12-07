@@ -1,6 +1,8 @@
 package com.mannschaft.app.match.visibility;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.MembershipScopeQueryService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ContentVisibilityResolver;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.match.entity.MatchEntity;
@@ -44,11 +46,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MatchVisibilityResolver implements ContentVisibilityResolver<Enum<?>> {
 
-    private static final String SCOPE_TEAM = "TEAM";
-    private static final String SCOPE_ORG = "ORGANIZATION";
-
     private final MatchRepository matchRepository;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: チーム（主体・相手）の中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 主催組織の在籍（memberships の離脱していない行。従来の isMember と同じ判定源）を一括で引く。 */
+    private final MembershipScopeQueryService membershipScopeQueryService;
 
     @Override
     public ReferenceType referenceType() {
@@ -79,7 +82,7 @@ public class MatchVisibilityResolver implements ContentVisibilityResolver<Enum<?
         // テナント絞り込み無しで取得（可視性判定はテナント越境も含めて関係性で判定する）。
         // @SQLRestriction により削除済みは取得されない。
         Optional<MatchEntity> opt = matchRepository.findById(contentId);
-        return opt.isPresent() && isAuthorized(opt.get(), viewerUserId);
+        return opt.isPresent() && !authorizedMatchIds(List.of(opt.get()), viewerUserId).isEmpty();
     }
 
     @Override
@@ -89,42 +92,60 @@ public class MatchVisibilityResolver implements ContentVisibilityResolver<Enum<?
         }
         // 1 SQL で一括取得し、メモリ上で関係性判定（SQL 数 ≦ 2 の契約・N+1 回避）。
         List<MatchEntity> rows = matchRepository.findAllById(contentIds);
+        return authorizedMatchIds(rows, viewerUserId);
+    }
+
+    /**
+     * 閲覧者が関係 scope（主体チーム・相手チーム・主催組織）のメンバー以上である試合の ID を返す。
+     * SystemAdmin は実存確認後に常に許可する。
+     *
+     * <p>CMP-261124-0159: チーム（主体・相手）は在籍（memberships の離脱していない行。従来の isMember と同じ判定源）から
+     * 共通の門の一括版 {@link ScopeContentAccessGate#findTeamIdsBeyondContentCap} で親チーム上限を越えるチームを除いて判定する
+     * （非公開チームでは正式メンバー以上だけ。在籍サポーター等は部外者と同じく不可。公開側のチームは従来どおり）。主催組織は
+     * 在籍（組織スコープの門は従来の所属判定と同一）を 1 回で引く。試合数・チーム数に比例して問い合わせない
+     * （従来の試合ごとの所属照会を一括化した）。</p>
+     */
+    private Set<UUID> authorizedMatchIds(List<MatchEntity> rows, Long viewerUserId) {
+        List<MatchEntity> matches = rows.stream().filter(m -> m != null && m.getId() != null).toList();
+        if (matches.isEmpty()) {
+            return Collections.emptySet();
+        }
         Set<UUID> accessible = new HashSet<>();
-        for (MatchEntity match : rows) {
-            if (match == null || match.getId() == null) {
-                continue;
+        // SystemAdmin は実在する match に対して常に許可（Checker は高速パスを持たない設計ゆえ Resolver 側で判定）
+        if (accessControlService.isSystemAdmin(viewerUserId)) {
+            matches.forEach(m -> accessible.add(m.getId()));
+            return accessible;
+        }
+        Set<Long> teamIds = new HashSet<>();
+        boolean hasOrganization = false;
+        for (MatchEntity match : matches) {
+            if (match.getTeamId() != null) {
+                teamIds.add(match.getTeamId());
             }
-            if (isAuthorized(match, viewerUserId)) {
+            if (match.getOpponentTeamId() != null) {
+                teamIds.add(match.getOpponentTeamId());
+            }
+            hasOrganization |= match.getOrganizationId() != null;
+        }
+        // チームの在籍（memberships の離脱していない行。従来の isMember と同じ判定源）から、親チーム上限を越えるチームを除く
+        Set<Long> readableTeams = new HashSet<>(membershipScopeQueryService.findCurrentMembershipTeamIds(viewerUserId));
+        readableTeams.retainAll(teamIds);
+        readableTeams.removeAll(scopeContentAccessGate.findTeamIdsBeyondContentCap(viewerUserId, readableTeams));
+        Set<Long> memberOrganizations = hasOrganization
+                ? new HashSet<>(membershipScopeQueryService.findCurrentMembershipOrganizationIds(viewerUserId))
+                : Set.of();
+        for (MatchEntity match : matches) {
+            boolean ownTeam = match.getTeamId() != null && readableTeams.contains(match.getTeamId());
+            // 相手チーム（登録済みの場合）のメンバー以上（共同記録で相手チームも閲覧する）
+            boolean opponentTeam = match.getOpponentTeamId() != null
+                    && readableTeams.contains(match.getOpponentTeamId());
+            // 主催組織（大会/リーグ）のメンバー以上
+            boolean organization = match.getOrganizationId() != null
+                    && memberOrganizations.contains(match.getOrganizationId());
+            if (ownTeam || opponentTeam || organization) {
                 accessible.add(match.getId());
             }
         }
         return accessible;
-    }
-
-    /**
-     * 閲覧者が当該試合の関係 scope（主体チーム・相手チーム・主催組織）のメンバー以上か判定する。
-     * SystemAdmin は実存確認後に常に許可する。
-     */
-    private boolean isAuthorized(MatchEntity match, Long viewerUserId) {
-        // SystemAdmin は実在する match に対して常に許可（Checker は高速パスを持たない設計ゆえ Resolver 側で判定）
-        if (accessControlService.isSystemAdmin(viewerUserId)) {
-            return true;
-        }
-        // 主体チームのメンバー以上
-        if (match.getTeamId() != null
-                && accessControlService.isMember(viewerUserId, match.getTeamId(), SCOPE_TEAM)) {
-            return true;
-        }
-        // 相手チーム（登録済みの場合）のメンバー以上（共同記録で相手チームも閲覧する）
-        if (match.getOpponentTeamId() != null
-                && accessControlService.isMember(viewerUserId, match.getOpponentTeamId(), SCOPE_TEAM)) {
-            return true;
-        }
-        // 主催組織（大会/リーグ）のメンバー以上
-        if (match.getOrganizationId() != null
-                && accessControlService.isMember(viewerUserId, match.getOrganizationId(), SCOPE_ORG)) {
-            return true;
-        }
-        return false;
     }
 }

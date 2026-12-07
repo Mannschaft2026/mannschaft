@@ -149,6 +149,47 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 複数チームのうち、閲覧者が親チーム上限を越えるチーム ID（{@link #isBeyondTeamContentCap} の一括版。CMP-261124-0159 PR-D4）。
+     *
+     * <p>非公開チーム（{@code MEMBERS_AND_ABOVE}）で、閲覧者がそのチームの正式メンバー以上（在籍が MEMBER、または在籍したうえで
+     * ADMIN / DEPUTY_ADMIN）でないものだけを返す。公開側のチーム・非公開チームの正式メンバー以上は含めない。
+     * {@link #filterAccessibleTeamIds} と異なり在籍の有無で絞らないため、ダッシュボードやチャンネル一覧のように
+     * 「所属・参加の母集団から上限を越えるものだけを除く」用途に使う（公開側のチームの結果を本戦役前と変えない）。</p>
+     *
+     * <p>問い合わせは非公開チームの判定 1 本と、非公開チームがあるときだけ在籍資格の一括取得（既存
+     * {@link AccessControlService#getTeamMembershipStates} の 2 本）。チーム数・件数に比例しない。在籍資格の投影は archive 済みの
+     * 在籍を除くため、単体版より上限を越える側（閲覧不可側）に倒れる。</p>
+     */
+    public Set<Long> findTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
+        if (teamIds == null || teamIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> distinct = teamIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> membersOnly = membersOnlyTeamQuery.findMembersOnlyTeamIds(distinct);
+        if (membersOnly.isEmpty()) {
+            return Set.of();
+        }
+        if (userId == null) {
+            return new LinkedHashSet<>(membersOnly);
+        }
+        List<AccessControlService.TeamUserKey> keys = membersOnly.stream()
+                .map(teamId -> new AccessControlService.TeamUserKey(teamId, userId)).toList();
+        Map<AccessControlService.TeamUserKey, AccessControlService.TeamMembershipState> states =
+                accessControlService.getTeamMembershipStates(keys);
+        Set<Long> beyond = new LinkedHashSet<>();
+        for (AccessControlService.TeamUserKey key : keys) {
+            AccessControlService.TeamMembershipState state = states.get(key);
+            if (state == null || !state.active() || !state.regularMemberOrAbove()) {
+                beyond.add(key.teamId());
+            }
+        }
+        return beyond;
+    }
+
+    /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。
      * TEAM 以外・公開側のチームでは false（teams の主キーの問い合わせ 1 本だけ）。

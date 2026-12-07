@@ -1,6 +1,7 @@
 package com.mannschaft.app.match.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -44,6 +45,8 @@ public class MatchAccessService {
     private static final String SCOPE_TEAM = "TEAM";
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: チームの中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ContentVisibilityChecker visibilityChecker;
     /** ターン制個人戦の「対局者本人」判定（player_user_id 突合）に用いる（03 §C.2a）。 */
     private final MatchEventRepository matchEventRepository;
@@ -82,11 +85,11 @@ public class MatchAccessService {
      *
      * @param userId 操作者ユーザー ID
      * @param teamId 対象チーム ID（パス由来）
-     * @return 当該チームのメンバー以上なら true
+     * @return 当該チームのメンバー以上なら true（CMP-261124-0159: 非公開チームでは正式メンバー以上。共通の門）
      */
     public boolean canListTeamMatches(Long userId, Long teamId) {
         return userId != null && teamId != null
-                && accessControlService.isMember(userId, teamId, SCOPE_TEAM);
+                && scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM);
     }
 
     /** チーム試合一覧の閲覧不可（非メンバー）なら 403 でスローする。 */

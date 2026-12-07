@@ -14,7 +14,7 @@ routes:
   - id: R-match-2
     method: GET
     path: /api/v1/teams/{teamId}/matches/{matchId}
-    params: { matchId: "@match" }
+    params: { matchId: "@teamMatch" }
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
@@ -68,7 +68,7 @@ routes:
   - id: R-match-9
     method: GET
     path: /api/v1/teams/{teamId}/matches/{matchId}/appearances
-    params: { matchId: "@match" }
+    params: { matchId: "@teamMatch" }
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
@@ -76,7 +76,7 @@ routes:
   - id: R-match-10
     method: GET
     path: /api/v1/teams/{teamId}/matches/{matchId}/events
-    params: { matchId: "@match" }
+    params: { matchId: "@teamMatch" }
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW

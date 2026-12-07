@@ -181,18 +181,31 @@ class MatchStatsControllerContractTest {
     // ── チーム統計（メンバー以上・ランキングは MEMBER 以上）──────────
 
     @Test
-    @DisplayName("チーム統計: 非メンバーは 403")
-    void teamStats_nonMember_403() throws Exception {
-        given(accessControlService.isMember(VIEWER, TEAM, "TEAM")).willReturn(false);
+    @DisplayName("チーム統計: 閲覧可否は @PreAuthorize の共通の門（AccessGuard#canAccessScopeContent）で判定する（CMP-261124-0159）")
+    void teamStats_gatedByScopeContentAccess() throws Exception {
+        // 非メンバー・非公開チームで上限を越える在籍者の拒否（部外者と同一の 403 COMMON_002）は、Spring Security を通す
+        // MatchScopeContentAccessMatrixIT（R-match-11）が実環境で固定する。ここでは宣言が門であることを固定する。
+        java.lang.reflect.Method method = java.util.Arrays.stream(MatchStatsController.class.getMethods())
+                .filter(m -> m.getName().equals("getTeamStats")).findFirst().orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                .isEqualTo("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')");
+    }
 
-        mockMvc.perform(get("/api/v1/organizations/{orgId}/teams/{teamId}/match-stats", ORG, TEAM))
-                .andExpect(status().isForbidden());
+    @Test
+    @DisplayName("他者 team 統計: 非公開チームの上限を @PreAuthorize（AccessGuard#isSelfOrWithinTeamContentCap）で前段に課す（CMP-261124-0159）")
+    void otherTeamStats_gatedByTeamContentCap() throws Exception {
+        for (String name : java.util.List.of("getUserTeamStats", "getUserTeamTimeline")) {
+            java.lang.reflect.Method method = java.util.Arrays.stream(MatchStatsController.class.getMethods())
+                    .filter(m -> m.getName().equals(name)).findFirst().orElseThrow();
+            org.assertj.core.api.Assertions.assertThat(method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value())
+                    .as(name)
+                    .isEqualTo("@accessGuard.isSelfOrWithinTeamContentCap(authentication, #userId, #teamId.value())");
+        }
     }
 
     @Test
     @DisplayName("チーム統計: SUPPORTER はランキング除外（includeRankings=false で集計呼出し）")
     void teamStats_supporter_excludesRankings() throws Exception {
-        given(accessControlService.isMember(VIEWER, TEAM, "TEAM")).willReturn(true);
         // MEMBER 以上ではない（SUPPORTER）
         given(accessControlService.hasRoleOrAbove(VIEWER, TEAM, "TEAM", "MEMBER")).willReturn(false);
         given(aggregationService.aggregateTeamStats(
@@ -210,7 +223,6 @@ class MatchStatsControllerContractTest {
     @Test
     @DisplayName("チーム統計: MEMBER 以上はランキング込み（includeRankings=true）")
     void teamStats_member_includesRankings() throws Exception {
-        given(accessControlService.isMember(VIEWER, TEAM, "TEAM")).willReturn(true);
         given(accessControlService.hasRoleOrAbove(VIEWER, TEAM, "TEAM", "MEMBER")).willReturn(true);
         given(aggregationService.aggregateTeamStats(
                 eq(ORG), eq(TEAM), any(), any(), any(), any(), eq(true), anyInt()))

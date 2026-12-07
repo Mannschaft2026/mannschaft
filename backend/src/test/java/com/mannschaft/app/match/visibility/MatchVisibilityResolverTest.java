@@ -16,7 +16,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /**
@@ -38,6 +37,12 @@ class MatchVisibilityResolverTest {
     private MatchRepository matchRepository;
     @Mock
     private AccessControlService accessControlService;
+    /** CMP-261124-0159: 親チーム上限（既定は上限を越えるチーム無し）。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    /** チーム・組織の在籍（memberships の離脱していない行）。 */
+    @Mock
+    private com.mannschaft.app.common.MembershipScopeQueryService membershipScopeQueryService;
 
     @InjectMocks
     private MatchVisibilityResolver resolver;
@@ -72,7 +77,7 @@ class MatchVisibilityResolverTest {
         UUID id = UUID.randomUUID();
         when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
         when(accessControlService.isSystemAdmin(HOME_MEMBER)).thenReturn(false);
-        when(accessControlService.isMember(HOME_MEMBER, TEAM_HOME, "TEAM")).thenReturn(true);
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(HOME_MEMBER)).thenReturn(List.of(TEAM_HOME));
         assertThat(resolver.canViewUuid(id, HOME_MEMBER)).isTrue();
     }
 
@@ -82,8 +87,7 @@ class MatchVisibilityResolverTest {
         UUID id = UUID.randomUUID();
         when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
         when(accessControlService.isSystemAdmin(AWAY_MEMBER)).thenReturn(false);
-        when(accessControlService.isMember(AWAY_MEMBER, TEAM_HOME, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(AWAY_MEMBER, TEAM_AWAY, "TEAM")).thenReturn(true);
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(AWAY_MEMBER)).thenReturn(List.of(TEAM_AWAY));
         assertThat(resolver.canViewUuid(id, AWAY_MEMBER)).isTrue();
     }
 
@@ -93,9 +97,7 @@ class MatchVisibilityResolverTest {
         UUID id = UUID.randomUUID();
         when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
         when(accessControlService.isSystemAdmin(ORG_MEMBER)).thenReturn(false);
-        when(accessControlService.isMember(ORG_MEMBER, TEAM_HOME, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(ORG_MEMBER, TEAM_AWAY, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(ORG_MEMBER, ORG, "ORGANIZATION")).thenReturn(true);
+        when(membershipScopeQueryService.findCurrentMembershipOrganizationIds(ORG_MEMBER)).thenReturn(List.of(ORG));
         assertThat(resolver.canViewUuid(id, ORG_MEMBER)).isTrue();
     }
 
@@ -105,10 +107,34 @@ class MatchVisibilityResolverTest {
         UUID id = UUID.randomUUID();
         when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
         when(accessControlService.isSystemAdmin(STRANGER)).thenReturn(false);
-        when(accessControlService.isMember(STRANGER, TEAM_HOME, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(STRANGER, TEAM_AWAY, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(STRANGER, ORG, "ORGANIZATION")).thenReturn(false);
         assertThat(resolver.canViewUuid(id, STRANGER)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 主体チームが非公開チームで在籍が上限を越える（サポーター等）なら、在籍があっても閲覧不可")
+    void beyondTeamContentCapDenied() {
+        UUID id = UUID.randomUUID();
+        when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
+        when(accessControlService.isSystemAdmin(HOME_MEMBER)).thenReturn(false);
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(HOME_MEMBER)).thenReturn(List.of(TEAM_HOME));
+        when(scopeContentAccessGate.findTeamIdsBeyondContentCap(org.mockito.ArgumentMatchers.eq(HOME_MEMBER),
+                org.mockito.ArgumentMatchers.anyCollection())).thenReturn(java.util.Set.of(TEAM_HOME));
+        assertThat(resolver.canViewUuid(id, HOME_MEMBER)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 試合が何件あっても在籍・上限の照会は各 1 回（試合ごとに所属を引かない）")
+    void batchQueriesDoNotScaleWithMatches() {
+        List<UUID> ids = java.util.stream.IntStream.range(0, 20).mapToObj(i -> UUID.randomUUID()).toList();
+        when(matchRepository.findAllById(ids)).thenReturn(ids.stream().map(this::buildMatch).toList());
+        when(accessControlService.isSystemAdmin(HOME_MEMBER)).thenReturn(false);
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(HOME_MEMBER)).thenReturn(List.of(TEAM_HOME));
+
+        assertThat(resolver.filterAccessibleUuid(ids, HOME_MEMBER)).hasSize(20);
+        org.mockito.Mockito.verify(membershipScopeQueryService).findCurrentMembershipTeamIds(HOME_MEMBER);
+        org.mockito.Mockito.verify(membershipScopeQueryService).findCurrentMembershipOrganizationIds(HOME_MEMBER);
+        org.mockito.Mockito.verify(scopeContentAccessGate).findTeamIdsBeyondContentCap(
+                org.mockito.ArgumentMatchers.eq(HOME_MEMBER), org.mockito.ArgumentMatchers.anyCollection());
     }
 
     @Test
@@ -143,10 +169,8 @@ class MatchVisibilityResolverTest {
         MatchEntity mb = buildMatch(b);
         when(matchRepository.findAllById(List.of(a, b))).thenReturn(List.of(ma, mb));
         when(accessControlService.isSystemAdmin(HOME_MEMBER)).thenReturn(false);
-        // a は HOME メンバー可、b はどの scope も不可
-        when(accessControlService.isMember(HOME_MEMBER, TEAM_HOME, "TEAM")).thenReturn(true);
-        lenient().when(accessControlService.isMember(HOME_MEMBER, TEAM_AWAY, "TEAM")).thenReturn(false);
-        lenient().when(accessControlService.isMember(HOME_MEMBER, ORG, "ORGANIZATION")).thenReturn(false);
+        // HOME メンバー（相手チーム・主催組織の在籍は無い）
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(HOME_MEMBER)).thenReturn(List.of(TEAM_HOME));
 
         var accessible = resolver.filterAccessibleUuid(List.of(a, b), HOME_MEMBER);
         // 両方 HOME=TEAM_HOME ゆえ両方アクセス可（同一 owning team 設定のため）

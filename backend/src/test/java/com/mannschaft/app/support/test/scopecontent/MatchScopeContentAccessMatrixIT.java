@@ -38,7 +38,10 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
     @Autowired private MatchRepository matchRepository;
     @Autowired private PlatformTransactionManager tm;
 
+    /** 組織配下のパス（/organizations/{orgId}/teams/{teamId}/...）用の試合（主催組織あり）。 */
     private UUID matchId;
+    /** チーム単体のパス（/teams/{teamId}/...）用の試合（主催組織なし）。 */
+    private UUID teamMatchId;
 
     @Override
     protected Path matrixFile() {
@@ -49,6 +52,7 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
     protected String resolveParam(String name, String value) {
         return switch (value) {
             case "@match" -> matchId.toString();
+            case "@teamMatch" -> teamMatchId.toString();
             case "@target" -> String.valueOf(fixture.user(Actor.ADMIN));
             default -> super.resolveParam(name, value);
         };
@@ -62,6 +66,12 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                 .stateModel(StateModel.CONTINUOUS_TIME).kind(MatchKind.FRIENDLY).homeAway(HomeAway.HOME)
                 .opponentName("上限試練の対戦相手").kickoffAt(LocalDateTime.now().minusDays(1)).durationMinutes(90)
                 .status(MatchStatus.IN_PROGRESS).hasScorekeeper(false).createdBy(admin).build()).getId();
+        teamMatchId = matchRepository.save(MatchEntity.builder()
+                .teamId(fx.teamId).sport(Sport.SOCCER)
+                .stateModel(StateModel.CONTINUOUS_TIME).kind(MatchKind.FRIENDLY).homeAway(HomeAway.HOME)
+                .opponentName("上限試練の対戦相手（チーム単体）").kickoffAt(LocalDateTime.now().minusDays(2))
+                .durationMinutes(90).status(MatchStatus.IN_PROGRESS).hasScorekeeper(false).createdBy(admin).build())
+                .getId();
         // 他者の個人統計: 対象者（ADMIN）の公開設定 ON（上限が無ければチームの在籍者なら誰でも見える状態にする）
         em.createNativeQuery("UPDATE users SET public_profile_enabled = TRUE WHERE id = :id")
                 .setParameter("id", admin).executeUpdate();

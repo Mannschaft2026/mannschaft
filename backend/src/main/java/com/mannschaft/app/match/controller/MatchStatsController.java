@@ -117,6 +117,8 @@ public class MatchStatsController {
 
     @GetMapping("/users/{userId}/teams/{teamId}/match-stats")
     @Operation(summary = "個人キャリア統計（team スコープ・他者閲覧）")
+    // CMP-261124-0159: 非公開チームでは、他者のチーム内統計を正式メンバー以上にだけ見せる（親チーム上限の前段。本人は除く）
+    @PreAuthorize("@accessGuard.isSelfOrWithinTeamContentCap(authentication, #userId, #teamId.value())")
     public ResponseEntity<ApiResponse<UserMatchStatsResponse>> getUserTeamStats(
             @PathVariable OrgScopeId orgId,
             @PathVariable Long userId,
@@ -133,6 +135,8 @@ public class MatchStatsController {
 
     @GetMapping("/users/{userId}/teams/{teamId}/match-stats/timeline")
     @Operation(summary = "個人タイムライン（team スコープ・他者閲覧・ページング）")
+    // CMP-261124-0159: 非公開チームでは、他者のチーム内統計を正式メンバー以上にだけ見せる（親チーム上限の前段。本人は除く）
+    @PreAuthorize("@accessGuard.isSelfOrWithinTeamContentCap(authentication, #userId, #teamId.value())")
     public ResponseEntity<PagedResponse<UserMatchTimelineEntry>> getUserTeamTimeline(
             @PathVariable OrgScopeId orgId,
             @PathVariable Long userId,
@@ -154,7 +158,8 @@ public class MatchStatsController {
 
     @GetMapping("/teams/{teamId}/match-stats")
     @Operation(summary = "チーム統計（メンバー以上・ランキングは MEMBER 以上＝SUPPORTER 除外）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    // CMP-261124-0159: チーム統計はチームの中身。非公開チームでは正式メンバー以上だけ（共通の門。在籍サポーター等は部外者と同一応答）
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<TeamMatchStatsResponse>> getTeamStats(
             @PathVariable OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -163,10 +168,7 @@ public class MatchStatsController {
             @RequestParam(required = false) MatchKind kind,
             @RequestParam(required = false) Sport sport) {
         Long viewer = SecurityUtils.getCurrentUserId();
-        // 第一防御（Service 層相当の明示判定）: メンバー以上であること
-        if (!accessControlService.isMember(viewer, teamId.value(), SCOPE_TEAM)) {
-            throw new BusinessException(MatchErrorCode.MATCH_010);
-        }
+        // 閲覧可否（所属・親チーム上限）は @PreAuthorize の共通の門で判定済み（CMP-261124-0159 で旧来の所属の再判定を門へ一本化）。
         // playerRankings は MEMBER 以上（SUPPORTER 除外・02 §F.3）。SUPPORTER はランキングを隠す。
         boolean includeRankings = accessControlService.hasRoleOrAbove(viewer, teamId.value(), SCOPE_TEAM, "MEMBER");
         return ResponseEntity.ok(ApiResponse.of(

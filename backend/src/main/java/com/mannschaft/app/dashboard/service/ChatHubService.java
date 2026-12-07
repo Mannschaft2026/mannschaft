@@ -27,9 +27,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -79,12 +81,28 @@ public class ChatHubService {
         Map<Long, ChatChannelEntity> channelMap = channels.stream()
                 .collect(Collectors.toMap(c -> c.getId(), Function.identity()));
 
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネル（メンバー行を残したまま外されたサポーター等）を
+        // ハブに出さない。判定は chat ドメインの照会 Service で一括（チャンネル数・チーム数に比例しない）。除外は ID の集合で行い、
+        // 公開側のチーム・DM の扱いは本戦役前と同じ。
+        Set<Long> excludedChannelIds =
+                chatMemberBatchQueryService.findChannelIdsBeyondTeamContentCap(userId, channelMap.keySet());
+        Set<ChatChannelEntity> excludedChannels = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Long excludedId : excludedChannelIds) {
+            ChatChannelEntity excluded = channelMap.get(excludedId);
+            if (excluded != null) {
+                excludedChannels.add(excluded);
+            }
+        }
+        List<ChatChannelEntity> visibleChannels = excludedChannels.isEmpty()
+                ? channels
+                : channels.stream().filter(channel -> !excludedChannels.contains(channel)).toList();
+
         // ── 3. チームチャンネルと DM に振り分け ──────────────────────────────────
-        List<ChatChannelEntity> teamChannelEntities = channels.stream()
+        List<ChatChannelEntity> teamChannelEntities = visibleChannels.stream()
                 .filter(c -> !isDm(c.getChannelType()))
                 .toList();
 
-        List<ChatChannelEntity> dmChannelEntities = channels.stream()
+        List<ChatChannelEntity> dmChannelEntities = visibleChannels.stream()
                 .filter(c -> isDm(c.getChannelType()))
                 .toList();
 

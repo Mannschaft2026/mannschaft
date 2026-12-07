@@ -3,6 +3,9 @@ package com.mannschaft.app.dashboard.service;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.dashboard.dto.ActionRequiredSummaryResponse;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationQueryService;
@@ -60,10 +63,27 @@ public class ScopeActionRequiredFacade {
     private final AccessControlService accessControlService;
     /** CMP-261002-1602: 確認通知（未確認）区分の材料（ドメイン間は Service 経由）。 */
     private final ConfirmableNotificationQueryService confirmableNotificationQueryService;
+    /**
+     * CMP-261124-0159: チームの中身を読む共通の門（親チーム上限）。ダッシュボードの集約（{@link DashboardService}）は
+     * コンストラクタ署名が凍結ストア（D-3 / D-5）の照合キーに含まれるため、注入済みの本ファサードから門を受け取る
+     * （{@link #checkScopeContentAccess}。{@code SurveyService#draftAccessGate} と同じ型）。
+     */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 各区分の直近アイテム最大件数（04 §5.1: 直近 3 件）。 */
     private static final int RECENT_ITEM_LIMIT = 3;
     private static final int CANDIDATE_BATCH_SIZE = 1000;
+
+    /**
+     * ダッシュボード集約（チーム・組織ダッシュボード）の読み取り入口の門（CMP-261124-0159・AC-0159-23）。
+     *
+     * <p>{@link ScopeContentAccessGate#checkScopeContentAccess} への委譲（判定は門そのもの。二つ目の判定器を作らない）。
+     * {@link DashboardService} はコンストラクタ署名が凍結ストア（D-3 / D-5）の照合キーに含まれ門を注入できないため、
+     * 注入済みの本ファサードを経由する。拒否は {@code checkMembership} の部外者拒否と同一の 403（COMMON_002）。</p>
+     */
+    public void checkScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
 
     /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */
     public Set<ScopeKey> findCandidateScopes(Long userId, Set<Long> teamIds, Set<Long> orgIds) {
@@ -117,6 +137,11 @@ public class ScopeActionRequiredFacade {
         // per-content の絞りは各未回答クエリ（buildAttendance/buildSurvey）が userId の materialize 済み行で
         // 自然に効くため、過小排除も漏洩も起きない（母集団外ユーザーは未回答 0 件になる）。
         accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, true);
+        // CMP-261124-0159（AC-0159-23）: 非公開チームの「要対応」は正式メンバー以上にだけ見せる。上限を越える在籍者
+        // （是正前のサポーター等）への拒否は、入口の所属検証が部外者に返すのと同一の 403（COMMON_002）にする。
+        if ("TEAM".equals(scopeType) && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         CompletableFuture<ActionRequiredSummaryResponse.CirculationSection> circulationFuture =
                 CompletableFuture.supplyAsync(() -> buildCirculation(userId, scopeType, scopeId));
