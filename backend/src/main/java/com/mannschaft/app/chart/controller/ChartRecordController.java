@@ -179,7 +179,7 @@ public class ChartRecordController {
             @PathVariable Long teamId,
             @PathVariable Long id) {
         ChartRecordResponse chart = chartRecordService.getChartForPdf(teamId, id, SecurityUtils.getCurrentUserId());
-        List<Map<String, String>> photoBase64List = chartRecordService.getPhotoBase64List(id);
+        List<Map<String, String>> photoBase64List = chartRecordService.getPhotoBase64List(teamId, id, SecurityUtils.getCurrentUserId());
 
         Map<String, Object> variables = new HashMap<>();
         variables.put("chart", chart);

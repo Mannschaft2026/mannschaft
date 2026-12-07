@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-1033",
+  "scope": "app",
+  "implementation": {
+    "pr": 5270,
+    "sha": "d0d5afa68b8e8e80d4cdfea6298524e9a66feb79"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "申請者が自分のPENDING参加申請を本人限定のAPIで取り消せ（WITHDRAWN）、取消と審査の競合がBE統合テストで固定されること",
+      "tests": [
+        {
+          "name": "JoinRequestScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/joinrequest/controller/JoinRequestScopeContractIT.java"
+        },
+        {
+          "name": "JoinRequestWithdrawReviewRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/joinrequest/controller/JoinRequestWithdrawReviewRaceIT.java"
+        },
+        {
+          "name": "JoinRequestSelfStatusControl.spec.ts",
+          "evidence": "frontend/app/components/joinRequest/JoinRequestSelfStatusControl.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47280038052
+    },
+    {
+      "runId": 47280038075
+    },
+    {
+      "runId": 47280038218
+    },
+    {
+      "runId": 47280038261
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5270"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}
