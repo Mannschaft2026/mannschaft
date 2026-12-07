@@ -4,7 +4,16 @@
   "scope": "app",
   "implementation": {
     "pr": 5392,
-    "sha": "080a9702aeb461ad818338548bc0197aae940d77"
+    "sha": "080a9702aeb461ad818338548bc0197aae940d77",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 47699815180,
+        "baseEvidenceRunIds": [47698510189],
+        "fixPr": 5440,
+        "reason": "#5392 の head の PR 軽量検査は、main 側の FE ページ棚卸し未分類（/system-admin/batch-jobs）に巻き込まれて失敗した。同時期の別ブランチ（run 47698510189）でも同じステップで失敗しており、#5440 で main が修正済み。"
+      }
+    ]
   },
   "acceptanceCriteria": [
     {
