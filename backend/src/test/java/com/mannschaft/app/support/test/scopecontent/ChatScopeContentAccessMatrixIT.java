@@ -141,4 +141,52 @@ class ChatScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     private static ScopeContentMatrixTable.Route route(String path) {
         return new ScopeContentMatrixTable.Route("adhoc", "GET", path, Map.of(), Map.of());
     }
+
+    @Autowired private com.mannschaft.app.event.repository.EventRepository eventRepository;
+    @Autowired private com.mannschaft.app.chat.ws.ChatChannelStompAccess chatChannelStompAccess;
+
+    @Test
+    @DisplayName("CMP-261124-0159 AC-0159-21: チームイベントのチャット（EVENT_CHAT・team_id あり）も、在籍サポーターには詳細・メッセージ・購読判定が部外者と同一（権限ありは従来どおり）")
+    void イベントチャットも親チーム上限を課す() throws Exception {
+        Long admin = fixture.user(Actor.ADMIN);
+        Long[] ids = new TransactionTemplate(tm).execute(t -> {
+            Long eventId = eventRepository.save(com.mannschaft.app.event.entity.EventEntity.builder()
+                    .scopeType(com.mannschaft.app.event.EventScopeType.TEAM).scopeId(fixture.teamId)
+                    .slug("c59-event-" + fixture.teamSlug).createdBy(admin).build()).getId();
+            Long channel = channelRepository.save(ChatChannelEntity.builder()
+                    .channelType(ChannelType.EVENT_CHAT).teamId(fixture.teamId).name("上限試練のイベントチャット")
+                    .sourceType("EVENT").sourceId(eventId).createdBy(admin).build()).getId();
+            messageRepository.save(ChatMessageEntity.builder()
+                    .channelId(channel).senderId(admin).body("上限試練のイベント本文").build());
+            return new Long[]{eventId, channel};
+        });
+        try {
+            for (String path : List.of("/api/v1/chat/channels/" + ids[1],
+                    "/api/v1/chat/channels/" + ids[1] + "/messages")) {
+                Response member = perform(route(path), Actor.MEMBER);
+                assertThat(member.status()).as("%s 権限あり MEMBER は従来どおり 200", path).isEqualTo(200);
+                Response outsider = perform(route(path), Actor.OUTSIDER);
+                assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider).isTrue();
+                Response supporter = perform(route(path), Actor.SUPPORTER);
+                assertThat(sameAsOutsider(supporter, outsider))
+                        .as("%s 在籍サポーターは部外者と同一応答: actual=%s outsider=%s", path, supporter, outsider).isTrue();
+                assertThat(supporter.body()).doesNotContain("上限試練のイベント本文");
+            }
+            // 購読（STOMP の購読認可が使う判定。REST と同じ閲覧述語）
+            assertThat(chatChannelStompAccess.decide(ids[1], fixture.user(Actor.MEMBER)))
+                    .isEqualTo(com.mannschaft.app.chat.ws.ChatChannelStompAccess.Decision.ALLOWED);
+            assertThat(chatChannelStompAccess.decide(ids[1], fixture.user(Actor.SUPPORTER)))
+                    .as("在籍サポーターは購読も不可").isEqualTo(com.mannschaft.app.chat.ws.ChatChannelStompAccess.Decision.DENIED);
+            assertThat(chatChannelStompAccess.decide(ids[1], fixture.user(Actor.OUTSIDER)))
+                    .isEqualTo(com.mannschaft.app.chat.ws.ChatChannelStompAccess.Decision.DENIED);
+        } finally {
+            new TransactionTemplate(tm).executeWithoutResult(t -> {
+                em.createNativeQuery("DELETE FROM chat_messages WHERE channel_id = :id").setParameter("id", ids[1])
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM chat_channels WHERE id = :id").setParameter("id", ids[1])
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM events WHERE id = :id").setParameter("id", ids[0]).executeUpdate();
+            });
+        }
+    }
 }

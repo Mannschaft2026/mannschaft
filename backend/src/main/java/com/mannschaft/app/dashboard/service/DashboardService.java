@@ -189,7 +189,10 @@ public class DashboardService {
         List<TodoEntity> incompleteTodos = myTodos.stream()
                 .filter(t -> t.getStatus() == TodoStatus.OPEN || t.getStatus() == TodoStatus.IN_PROGRESS)
                 .toList();
-        builder.personalTodo(personalTodoSummary(userId, incompleteTodos.stream().map(this::toTodoMap).toList()));
+        long overdueCount = incompleteTodos.stream()
+                .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
+                .count();
+        builder.personalTodo(personalTodoSummary(userId, incompleteTodos, overdueCount));
 
         // platform_announcements 連携: 有効な告知を取得
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -390,28 +393,36 @@ public class DashboardService {
         List<TodoEntity> incompleteTodos = myTodos.stream()
                 .filter(t -> t.getStatus() == TodoStatus.OPEN || t.getStatus() == TodoStatus.IN_PROGRESS)
                 .toList();
-        return personalTodoSummary(userId, incompleteTodos.stream().map(this::toTodoMap).toList());
+        long overdueCount = incompleteTodos.stream()
+                .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
+                .count();
+        return personalTodoSummary(userId, incompleteTodos, overdueCount);
     }
 
     /**
-     * 未完了 TODO（{@link #toTodoMap} で表示用に変換済み）の表示用サマリ（items / overdue_count / total_incomplete）。
+     * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
      *
      * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
-     * 表示・件数に含めない。所属チームの判定は TODO の ID をまとめて 1 回だけ行い（todo ドメインの照会 Service 経由・
-     * 件数に比例しない）、表示件数の制限と期限超過・未完了件数の集計の前に除く。</p>
+     * 表示・件数に含めない。除くべき TODO の ID と期限超過件数は todo ドメインの照会 Service が ID・期限だけの投影で
+     * 1 回だけ判定する（本文を再取得しない）。表示用の変換は除外と件数制限の後に、表示する分だけ行う（遅延評価）。</p>
      */
-    private Map<String, Object> personalTodoSummary(Long userId, List<Map<String, Object>> mapped) {
-        Set<Long> excluded = mapped.isEmpty() ? Set.of()
-                : scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(userId,
-                        mapped.stream().map(todo -> (Long) todo.get("id")).toList());
-        List<Map<String, Object>> visible = excluded.isEmpty() ? mapped
-                : mapped.stream().filter(todo -> !excluded.contains((Long) todo.get("id"))).toList();
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
-        long overdueCount = visible.stream()
-                .filter(todo -> todo.get("due_date") instanceof LocalDate dueDate && dueDate.isBefore(today))
-                .count();
-        List<Map<String, Object>> todoItems = visible.stream().limit(DASHBOARD_ITEM_LIMIT).toList();
-        return Map.of("items", todoItems, "overdue_count", overdueCount, "total_incomplete", (long) visible.size());
+    private Map<String, Object> personalTodoSummary(Long userId, List<?> incompleteTodos, long overdueCount) {
+        @SuppressWarnings("unchecked")
+        List<TodoEntity> todos = (List<TodoEntity>) incompleteTodos;
+        com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion excluded =
+                incompleteTodos.isEmpty()
+                        ? com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE
+                        : java.util.Objects.requireNonNullElse(scopeActionRequiredFacade.findPersonalTodoExclusion(
+                                userId, LocalDate.now(TimezoneContextHolder.get())),
+                                com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE);
+        List<Map<String, Object>> todoItems = todos.stream()
+                .map(this::toTodoMap)
+                .filter(todo -> !excluded.todoIds().contains((Long) todo.get("id")))
+                .limit(DASHBOARD_ITEM_LIMIT)
+                .toList();
+        return Map.of("items", todoItems,
+                "overdue_count", Math.max(0L, overdueCount - excluded.overdueCount()),
+                "total_incomplete", Math.max(0L, (long) incompleteTodos.size() - excluded.todoIds().size()));
     }
 
     /**

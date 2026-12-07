@@ -173,7 +173,7 @@ public class ChatChannelAccessGuard {
             return userId != null && memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)
                     && !isBeyondTeamContentCap(channel, userId);
         }
-        return switch (type) {
+        boolean allowed = switch (type) {
             case VILLAGE_LOBBY -> channel.getVillageId() != null
                     && userId != null
                     && postingIdentityService.isUserVillageMember(channel.getVillageId(), userId);
@@ -181,6 +181,9 @@ public class ChatChannelAccessGuard {
             // TOURNAMENT_* は前段で委譲済みのため未到達。未知種別は fail-closed で拒否する。
             default -> false;
         };
+        // CMP-261124-0159: チームに帰属する横断スペース（チームイベントのチャット等。team_id を持つ）にも、種別ごとの既存の
+        // 認可に親チーム上限を AND する（一覧・詳細・メッセージ・STOMP 購読で判定を揃える）
+        return allowed && !isBeyondTeamContentCap(channel, userId);
     }
 
     /**
@@ -356,8 +359,20 @@ public class ChatChannelAccessGuard {
      * 公開側のチーム・チームを持たないチャンネルでは false（挙動不変）。
      */
     private boolean isBeyondTeamContentCap(ChatChannelEntity channel, Long userId) {
+        // 種別を問わず team_id を持つチャンネルに課す。SYSTEM_ADMIN は既存の閲覧の結果を変えない（F00 §20.2 規則 6・
+        // AC-0159-07。上限を越える判定が出たときだけ照会する）
         return channel.getTeamId() != null
-                && scopeContentAccessGate.isBeyondTeamContentCap(userId, channel.getTeamId(), "TEAM");
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, channel.getTeamId(), "TEAM")
+                && (userId == null || !accessControlService.isSystemAdmin(userId));
+    }
+
+    /** 一括版の上限越えチーム ID（SYSTEM_ADMIN は既存の結果を変えないため空。CMP-261124-0159）。 */
+    private Set<Long> teamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        if (beyond.isEmpty() || (userId != null && accessControlService.isSystemAdmin(userId))) {
+            return Set.of();
+        }
+        return beyond;
     }
 
     /**
@@ -367,7 +382,7 @@ public class ChatChannelAccessGuard {
      * （チャンネル数・チーム数に比例しない）。公開側のチーム・チームを持たないチャンネルは除かない（挙動不変）。</p>
      */
     List<ChatChannelEntity> filterContentReadable(List<ChatChannelEntity> channels, Long userId) {
-        Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId,
+        Set<Long> beyond = teamIdsBeyondContentCap(userId,
                 channels.stream().map(ChatChannelEntity::getTeamId).filter(Objects::nonNull).distinct().toList());
         if (beyond.isEmpty()) {
             return channels;
@@ -390,7 +405,7 @@ public class ChatChannelAccessGuard {
             return Set.of();
         }
         List<ChatChannelEntity> channels = channelRepository.findAllById(channelIds);
-        Set<Long> beyondTeams = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId,
+        Set<Long> beyondTeams = teamIdsBeyondContentCap(userId,
                 channels.stream().map(ChatChannelEntity::getTeamId).filter(Objects::nonNull).distinct().toList());
         if (beyondTeams.isEmpty()) {
             return Set.of();

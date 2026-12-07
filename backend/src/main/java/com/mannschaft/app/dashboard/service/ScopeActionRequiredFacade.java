@@ -88,11 +88,12 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
-     * 個人ダッシュボードの「自分の TODO」のうち、所属チームで親チーム上限を越える TODO の ID（CMP-261124-0159・AC-0159-23）。
-     * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
+     * 個人ダッシュボードの「自分の TODO」のうち、所属チームで親チーム上限を越える未完了 TODO の ID と期限超過件数
+     * （CMP-261124-0159・AC-0159-23）。{@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
      */
-    public java.util.Set<Long> findTodoIdsBeyondTeamContentCap(Long userId, java.util.Collection<Long> todoIds) {
-        return todoTeamContentCapQueryService.findTodoIdsBeyondTeamContentCap(userId, todoIds);
+    public com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion
+            findPersonalTodoExclusion(Long userId, java.time.LocalDate today) {
+        return todoTeamContentCapQueryService.findPersonalTodoExclusion(userId, today);
     }
 
     /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */

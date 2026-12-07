@@ -98,7 +98,13 @@ public class MatchAccessService {
      * （{@link com.mannschaft.app.match.visibility.MatchVisibilityResolver} の詳細の判定と一致させる）。
      */
     public java.util.Set<Long> findTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
-        return scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        // SYSTEM_ADMIN は詳細（MatchVisibilityResolver）で既存どおり許可されるため、集計でも既存の結果を変えない
+        //（F00 §20.2 規則 6・AC-0159-07。上限を越えるチームがあるときだけ照会する）
+        if (beyond.isEmpty() || (userId != null && accessControlService.isSystemAdmin(userId))) {
+            return java.util.Set.of();
+        }
+        return beyond;
     }
 
     /** チーム試合一覧の閲覧不可（非メンバー）なら 403 でスローする。 */
