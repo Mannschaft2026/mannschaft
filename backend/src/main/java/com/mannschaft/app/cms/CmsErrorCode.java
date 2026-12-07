@@ -117,7 +117,17 @@ public enum CmsErrorCode implements ErrorCode {
      * <p>PUBLISHED は {@link #ALREADY_PUBLISHED}（CMS_010）。ARCHIVED・REJECTED・PENDING_SELF_REVIEW はプレビューの
      * 閲覧側が必ず 404 にするため、発行しても使えないリンクになる。HTTP 409 CONFLICT。</p>
      */
-    PREVIEW_STATUS_NOT_ALLOWED("CMS_029", "この状態の記事にはプレビュー用リンクを発行できません", Severity.WARN);
+    PREVIEW_STATUS_NOT_ALLOWED("CMS_029", "この状態の記事にはプレビュー用リンクを発行できません", Severity.WARN),
+
+    /**
+     * 公開側に出る状態（PUBLISHED・ARCHIVED）の記事への自動保存（CMP-261206-0729）。
+     *
+     * <p>自動保存は下書きの保存であり、公開中の内容をその場で書き換えない。公開中の記事の更新は明示の保存（PUT）だけで行い、
+     * PUT は編集前の公開版をリビジョンに残す。書込の門と version 照合（CMS_009）を通った後に判定する。
+     * 記事の状態と操作の競合なので HTTP 409 CONFLICT（CMS_009 と違い、編集画面は競合として扱わず自動保存だけを止める）。
+     * CMS_029 はプレビュー発行（CMP-261202-1736・PR #5253）が使うため 030 を使う。</p>
+     */
+    AUTO_SAVE_NOT_ALLOWED("CMS_030", "公開中・アーカイブ済みの記事は自動保存できません。保存ボタンで更新してください", Severity.WARN);
 
     private final String code;
     private final String message;
