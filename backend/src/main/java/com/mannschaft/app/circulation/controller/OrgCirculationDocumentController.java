@@ -53,6 +53,8 @@ public class OrgCirculationDocumentController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // CMP-261206-0222: スコープの中身を読めない相手（退団者・非公開チームの MEMBER 未満）は 403
+        scopeAccessGuard.requireReadableScopeForList(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, orgId);
         Page<DocumentResponse> result = circulationService.listDocuments(
                 SCOPE_TYPE, orgId, status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
