@@ -11,18 +11,52 @@ const creating = ref(false)
 const form = ref({ title: '', scopeType: 'PERSONAL', scopeId: null as string | null })
 
 /**
- * チーム・組織の記事を直接作れるのはスコープ管理者だけ（BE は MEMBER を 403。掲載申請モデル CMP-261207-0832）。
- * 選択肢は自分が ADMIN / DEPUTY_ADMIN のスコープに限る（DEPUTY_ADMIN の MANAGE_CONTENT の有無は BE が判定する）。
+ * チーム・組織の記事を直接作れるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
+ * （BE は MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN を 403。掲載申請モデル CMP-261207-0832）。
+ * ADMIN のスコープはそのまま並べ、DEPUTY_ADMIN のスコープは既存の /me/permissions で MANAGE_CONTENT を確かめてから並べる
+ * （所属一覧には権限が無いため）。確かめられなかったスコープは出さない（出しても作成で 403 になるため）。
  */
-const DIRECT_WRITE_ROLES = new Set(['ADMIN', 'DEPUTY_ADMIN'])
+const api = useApi()
+const MANAGE_CONTENT = 'MANAGE_CONTENT'
+/** MANAGE_CONTENT を確かめられた DEPUTY_ADMIN のスコープ（`TEAM:1`・`ORGANIZATION:2` の形）。 */
+const deputyWritableKeys = ref<Set<string>>(new Set())
+let permissionRequestSeq = 0
+
+async function deputyCanWrite(base: 'teams' | 'organizations', id: number | string): Promise<boolean> {
+  try {
+    const res = await api<{ data: { permissions?: string[] } }>(`/api/v1/${base}/${id}/me/permissions`)
+    return (res.data?.permissions ?? []).includes(MANAGE_CONTENT)
+  } catch (error) {
+    captureQuiet(error, { context: 'BlogCreateDialog: 投稿先の権限確認' })
+    return false
+  }
+}
+
+async function loadDeputyPermissions() {
+  const seq = ++permissionRequestSeq
+  const targets = [
+    ...teamStore.myTeams.filter(team => team.role === 'DEPUTY_ADMIN')
+      .map(team => ({ key: `TEAM:${team.id}`, base: 'teams' as const, id: team.id })),
+    ...orgStore.myOrganizations.filter(org => org.role === 'DEPUTY_ADMIN')
+      .map(org => ({ key: `ORGANIZATION:${org.id}`, base: 'organizations' as const, id: org.id })),
+  ]
+  const results = await Promise.all(targets.map(async t => (await deputyCanWrite(t.base, t.id)) ? t.key : null))
+  if (seq !== permissionRequestSeq) return
+  deputyWritableKeys.value = new Set(results.filter((k): k is string => k !== null))
+}
+
+function canWriteScope(scopeType: 'TEAM' | 'ORGANIZATION', id: number | string, role: string | undefined): boolean {
+  if (role === 'ADMIN') return true
+  return role === 'DEPUTY_ADMIN' && deputyWritableKeys.value.has(`${scopeType}:${id}`)
+}
 
 const scopeOptions = computed(() => {
   const opts: Array<{ label: string; scopeType: string; scopeId: string | null }> = [
     { label: '個人', scopeType: 'PERSONAL', scopeId: null },
   ]
-  for (const t of teamStore.myTeams.filter(team => DIRECT_WRITE_ROLES.has(team.role)))
+  for (const t of teamStore.myTeams.filter(team => canWriteScope('TEAM', team.id, team.role)))
     opts.push({ label: `チーム: ${t.nickname1 || t.name}`, scopeType: 'TEAM', scopeId: String(t.id) })
-  for (const o of orgStore.myOrganizations.filter(org => DIRECT_WRITE_ROLES.has(org.role)))
+  for (const o of orgStore.myOrganizations.filter(org => canWriteScope('ORGANIZATION', org.id, org.role)))
     opts.push({ label: `組織: ${o.nickname1 || o.name}`, scopeType: 'ORGANIZATION', scopeId: String(o.id) })
   return opts
 })
@@ -39,8 +73,10 @@ const selectedScope = computed({
 })
 
 watch(visible, (v) => {
-  if (v) form.value = { title: '', scopeType: 'PERSONAL', scopeId: null }
-})
+  if (!v) return
+  form.value = { title: '', scopeType: 'PERSONAL', scopeId: null }
+  void loadDeputyPermissions()
+}, { immediate: true })
 
 async function submit() {
   if (!form.value.title.trim()) return

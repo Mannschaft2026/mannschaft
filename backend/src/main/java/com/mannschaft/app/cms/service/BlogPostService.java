@@ -443,6 +443,26 @@ public class BlogPostService {
         return cmsMapper.toBlogPostResponse(saved);
     }
 
+    /**
+     * 書込の門（{@link BlogPostViewAccessGuard#canWrite}）と同じ判定を、取引の中から role ドメインへ越境せずに行う
+     * （{@link ScopeContentAccessGate} 経由。D-3T）。チーム・組織の記事はスコープ ADMIN・{@code MANAGE_CONTENT} を持つ
+     * DEPUTY_ADMIN、個人ブログの記事は作者本人。
+     */
+    private boolean canWriteViaGate(BlogPostEntity post, Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        if (post.getTeamId() != null) {
+            return scopeContentAccessGate.hasScopeAdminOrPermission(
+                    userId, post.getTeamId(), "TEAM", BlogPostViewAccessGuard.MANAGE_CONTENT);
+        }
+        if (post.getOrganizationId() != null) {
+            return scopeContentAccessGate.hasScopeAdminOrPermission(
+                    userId, post.getOrganizationId(), "ORGANIZATION", BlogPostViewAccessGuard.MANAGE_CONTENT);
+        }
+        return userId.equals(post.getAuthorId());
+    }
+
     /** チーム・組織のスコープ管理者でなければ 403（COMMON_002）。判定は書込の門（{@link BlogPostViewAccessGuard}）と同じ。 */
     private void requireScopeManager(Long userId, Long scopeId, String scopeType) {
         if (!scopeContentAccessGate.hasScopeAdminOrPermission(
@@ -807,9 +827,12 @@ public class BlogPostService {
     /**
      * F19.1 Phase 7: 投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。それ以外（スコープ ADMIN/DEPUTY_ADMIN を含む）は、記事を閲覧できるなら
+     * <p>書込の門（{@link BlogPostViewAccessGuard#canWrite}）と同じ判定で通す（CMP-261207-0832 の裁定）。
+     * チーム・組織の記事はスコープ ADMIN と {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN だけ（作者本人でも
+     * スコープ管理者でなければ不可）、個人ブログの記事は作者本人だけ。書けない人には、記事を閲覧できるなら
      * {@link PublicViewErrorCode#PUBLIC_011}（403）、閲覧できないなら存在オラクル対策として不存在と同一の
-     * {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す（CMP-261125-2033）。</p>
+     * {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す（CMP-261125-2033）。スコープ管理者の判定は取引の中で
+     * role ドメインへ越境しないよう {@link ScopeContentAccessGate} 経由で行う（D-3T）。</p>
      *
      * <p>TODO: BlogPostService (cms ドメイン) が PublicViewErrorCode (publicview ドメイン) を参照している。
      *          将来はイベント駆動化 or cms ドメイン内に独自エラーコードを定義することで解消する。</p>
@@ -818,16 +841,16 @@ public class BlogPostService {
      * @param requestUserId 操作ユーザー ID
      * @param publicVisible true=公開ページに表示 / false=非表示
      * @throws BusinessException 記事が存在しない場合（CMS_001、404）
-     * @throws BusinessException 投稿者本人以外が閲覧できない記事を操作した場合（CMS_001、404）
-     * @throws BusinessException 投稿者本人以外が閲覧できる記事を操作した場合（PUBLIC_011、403）
+     * @throws BusinessException 書けない人が閲覧できない記事を操作した場合（CMS_001、404）
+     * @throws BusinessException 書けない人が閲覧できる記事を操作した場合（PUBLIC_011、403）
      */
     @Transactional
     public UpdatePublicVisibleResponse patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
         BlogPostEntity post = findPostOrThrow(postId);
-        // CMP-261125-2033: 書込可は作者本人のみ。それ以外（スコープ管理者を含む）は、閲覧できれば 403 PUBLIC_011、
-        // 閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
+        // CMP-261207-0832: 書込可は書込の門と同じ（チーム・組織の記事はスコープ管理者、個人記事は作者本人）。
+        // 書けない人は、閲覧できれば 403 PUBLIC_011、閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
-                post.getAuthorId().equals(requestUserId), PublicViewErrorCode.PUBLIC_011);
+                canWriteViaGate(post, requestUserId), PublicViewErrorCode.PUBLIC_011);
         post.updatePublicVisible(publicVisible);
         BlogPostEntity saved = postRepository.save(post);
         // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる）

@@ -759,12 +759,13 @@ class BlogPostServiceAdditionalTest {
     @Nested
     @DisplayName("selfReview 追加ブランチ")
     class SelfReviewAdditional {
+        // CMP-261207-0832: セルフレビューは個人ブログだけの機能（チーム・組織の記事は 409 CMS_008）なので、個人記事で確かめる
 
         @Test
         @DisplayName("正常系: PUBLISH アクションで公開される")
         void セルフレビュー_PUBLISH_正常() {
             BlogPostEntity entity = BlogPostEntity.builder()
-                    .teamId(TEAM_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
+                    .userId(USER_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.PENDING_SELF_REVIEW)
                     .readingTimeMinutes((short) 1).build();
@@ -781,7 +782,7 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("正常系: DRAFT アクションでドラフトに戻る")
         void セルフレビュー_DRAFT_正常() {
             BlogPostEntity entity = BlogPostEntity.builder()
-                    .teamId(TEAM_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
+                    .userId(USER_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.PENDING_SELF_REVIEW)
                     .readingTimeMinutes((short) 1).build();
@@ -798,7 +799,7 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("正常系: DELETE アクションで論理削除される")
         void セルフレビュー_DELETE_正常() {
             BlogPostEntity entity = BlogPostEntity.builder()
-                    .teamId(TEAM_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
+                    .userId(USER_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.PENDING_SELF_REVIEW)
                     .readingTimeMinutes((short) 1).build();
@@ -815,7 +816,7 @@ class BlogPostServiceAdditionalTest {
         @DisplayName("異常系: 不明アクションでCMS_008例外")
         void セルフレビュー_不明アクション_例外() {
             BlogPostEntity entity = BlogPostEntity.builder()
-                    .teamId(TEAM_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
+                    .userId(USER_ID).authorId(USER_ID).title("記事").slug("art").body("本文")
                     .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
                     .priority(PostPriority.NORMAL).status(PostStatus.PENDING_SELF_REVIEW)
                     .readingTimeMinutes((short) 1).build();

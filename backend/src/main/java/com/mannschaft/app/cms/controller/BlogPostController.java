@@ -147,7 +147,7 @@ public class BlogPostController {
     @GetMapping("/posts/{id}/edit-source")
     @Operation(summary = "記事の編集用ソース取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @AuthorizedInService // BlogPostEditSourceService#getEditablePostById が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogPostEditSourceService#getEditablePostById が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<BlogPostResponse>> getEditSource(@PathVariable Long id) {
         BlogPostResponse response = editSourceService.getEditablePostById(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
@@ -286,7 +286,7 @@ public class BlogPostController {
     @PostMapping("/posts/{id}/revisions/{revisionId}/restore")
     @Operation(summary = "リビジョン復元")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "復元成功")
-    @AuthorizedInService // BlogPostRevisionService#restoreRevision の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogPostRevisionService#restoreRevision の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<BlogPostResponse>> restoreRevision(
             @PathVariable Long id,
             @PathVariable Long revisionId) {
@@ -300,7 +300,7 @@ public class BlogPostController {
     @PostMapping("/posts/{id}/preview-token")
     @Operation(summary = "プレビュートークン発行")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "発行成功")
-    @AuthorizedInService // BlogPostShareService#issuePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogPostShareService#issuePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<BlogPostResponse>> issuePreviewToken(@PathVariable Long id) {
         BlogPostResponse response = postService.issuePreviewToken(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
@@ -312,7 +312,7 @@ public class BlogPostController {
     @DeleteMapping("/posts/{id}/preview-token")
     @Operation(summary = "プレビュートークン無効化")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "無効化成功")
-    @AuthorizedInService // BlogPostShareService#revokePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogPostShareService#revokePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<Void> revokePreviewToken(@PathVariable Long id) {
         postService.revokePreviewToken(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
@@ -321,12 +321,13 @@ public class BlogPostController {
     /**
      * F19.1 Phase 7: ブログ投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。他のユーザーは、記事を閲覧できるなら 403、閲覧できないなら不存在と同一の 404 を返す（CMP-261125-2033）。</p>
+     * <p>書込の門と同じ人だけが操作できる（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ
+     * DEPUTY_ADMIN。CMP-261207-0832）。他のユーザーは、記事を閲覧できるなら 403、閲覧できないなら不存在と同一の 404 を返す（CMP-261125-2033）。</p>
      */
     @PatchMapping("/posts/{id}/public-visible")
-    @Operation(summary = "投稿公開設定変更", description = "投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。")
+    @Operation(summary = "投稿公開設定変更", description = "個人記事は投稿者本人、チーム・組織の記事はスコープ管理者が public_visible フラグを切り替える（F19.1 Phase 7）。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功（加算後の version を返す）")
-    @AuthorizedInService // BlogPostService#patchPublicVisible が post.getAuthorId() との一致を書込の門（BlogPostViewAccessGuard）で検証する（本メソッド上部の javadoc 参照）
+    @AuthorizedInService // BlogPostService#patchPublicVisible が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。本メソッド上部の javadoc 参照）
     public ResponseEntity<ApiResponse<UpdatePublicVisibleResponse>> patchPublicVisible(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePublicVisibleRequest req) {

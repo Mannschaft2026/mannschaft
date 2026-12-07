@@ -254,6 +254,9 @@ class BlogPostScheduledPublishServiceTest {
         @DisplayName("AC-17: セルフレビュー PUBLISH は予約時刻を持つ記事を DRAFT のまま据え置く")
         void ac17_セルフレビュー公開は予約時刻を尊重する() {
             BlogPostEntity scheduled = createPostEntity(PostStatus.PENDING_SELF_REVIEW);
+            // CMP-261207-0832: セルフレビューは個人ブログだけの機能（チーム・組織の記事は 409 CMS_008）なので、個人記事で確かめる
+            ReflectionTestUtils.setField(scheduled, "teamId", null);
+            ReflectionTestUtils.setField(scheduled, "userId", USER_ID);
             ReflectionTestUtils.setField(scheduled, "publishedAt", LocalDateTime.now().plusDays(3));
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(scheduled));
             given(postRepository.save(scheduled)).willReturn(scheduled);

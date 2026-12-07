@@ -81,7 +81,15 @@ const {
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
+  can,
 } = useRoleAccess('team', teamSlug)
+
+/**
+ * ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。ブログ一覧の canWriteBlog と同じ判定）。
+ * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
+ */
+const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
 const {
   settings: widgetVisibilitySettings,
@@ -765,6 +773,7 @@ provideTeamShellContext({
             :role-name="roleName"
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
+            :can-post-blog="canPostBlog"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

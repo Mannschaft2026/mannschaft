@@ -4,6 +4,7 @@ import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.PublishRequest;
+import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>正本は F06.1「PATCH /api/v1/blog/posts/{id}/publish」の「全体の遷移表」（CMP-261206-2032 で確定）。
  * 表にある遷移だけを許し、表に無い遷移（同じ状態への遷移を含む）は 409 CMS_008 で、拒否したとき記事は変えない。
- * 旧ワークフローの残り（{@code PENDING_REVIEW}・{@code REJECTED}）から出られるのは {@code DRAFT} だけ。
+ * 旧ワークフローの残り（{@code PENDING_REVIEW}・{@code REJECTED}・{@code PENDING_SELF_REVIEW}）から出られるのは {@code DRAFT} だけで、
+ * そのとき {@code published_at} は必ず消す（旧申請の予約で承認を迂回させない）。
  * 役割の判定（403）は書込の門が先に行うので、ここでは遷移だけを見る。</p>
  *
  * <p>個人ブログ（作者本人）の挙動は変えない（{@code UNPUBLISHED} が関わる遷移だけを検証する従来の規則のまま）。</p>
@@ -46,7 +48,7 @@ class BlogPostDirectStatusTransitionTableTest {
             PostStatus.UNPUBLISHED, EnumSet.of(PostStatus.PUBLISHED, PostStatus.DRAFT),
             PostStatus.PENDING_REVIEW, EnumSet.of(PostStatus.DRAFT),
             PostStatus.REJECTED, EnumSet.of(PostStatus.DRAFT),
-            PostStatus.PENDING_SELF_REVIEW, EnumSet.noneOf(PostStatus.class));
+            PostStatus.PENDING_SELF_REVIEW, EnumSet.of(PostStatus.DRAFT));
 
     enum Scope { TEAM, ORGANIZATION }
 
@@ -128,5 +130,81 @@ class BlogPostDirectStatusTransitionTableTest {
                 personalDraft, request(PostStatus.UNPUBLISHED), BASE))
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("CMS_008");
+    }
+
+    static Stream<Arguments> legacyStatesWithSchedule() {
+        return Arrays.stream(Scope.values()).flatMap(scope -> Stream.of(
+                PostStatus.PENDING_REVIEW, PostStatus.REJECTED, PostStatus.PENDING_SELF_REVIEW)
+                .flatMap(from -> Stream.of(Arguments.of(scope, from, PAST), Arguments.of(scope, from, BASE.plusDays(3)))));
+    }
+
+    @ParameterizedTest(name = "{0} {1}（published_at={2}）→ DRAFT")
+    @MethodSource("legacyStatesWithSchedule")
+    @DisplayName("旧ワークフローの残りを DRAFT へ戻すと published_at は過去・未来とも必ず NULL（旧申請の予約で承認を迂回させない）")
+    void 旧状態から下書きへ戻すと公開日時を消す(Scope scope, PostStatus from, LocalDateTime publishedAt) {
+        BlogPostEntity entity = BlogPostEntity.builder()
+                .teamId(scope == Scope.TEAM ? 1L : null)
+                .organizationId(scope == Scope.ORGANIZATION ? 2L : null)
+                .authorId(10L).title("記事").slug("s").body("本文")
+                .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY)
+                .status(from).publishedAt(publishedAt).readingTimeMinutes((short) 1).build();
+
+        BlogRanchNativeMutationRules.changeStatus(entity, request(PostStatus.DRAFT), BASE);
+
+        assertThat(entity.getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(entity.getPublishedAt()).as(from + " → DRAFT").isNull();
+    }
+
+    @ParameterizedTest(name = "{0} {1} → PUBLISHED（publishedAt 指定）")
+    @MethodSource("nonDraftPublishSources")
+    @DisplayName("DRAFT 以外から PUBLISHED へ publishedAt を指定すると 400 COMMON_001（予約は DRAFT からだけ）。記事は変えない")
+    void 下書き以外からの予約公開は400(Scope scope, PostStatus from) {
+        BlogPostEntity entity = post(scope, from);
+        LocalDateTime before = entity.getPublishedAt();
+
+        assertThatThrownBy(() -> BlogRanchNativeMutationRules.changeStatus(entity,
+                new PublishRequest("PUBLISHED", BASE.plusDays(1), null), BASE))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("COMMON_001");
+        assertThat(entity.getStatus()).isEqualTo(from);
+        assertThat(entity.getPublishedAt()).isEqualTo(before);
+    }
+
+    static Stream<Arguments> nonDraftPublishSources() {
+        return Arrays.stream(Scope.values()).flatMap(scope -> Stream.of(PostStatus.ARCHIVED, PostStatus.UNPUBLISHED)
+                .map(from -> Arguments.of(scope, from)));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("selfReviewActions")
+    @DisplayName("チーム・組織の記事のセルフレビューは操作に関わらず 409 CMS_008（旧データは publish の DRAFT 戻しで救済）。記事は変えない")
+    void 直接記事のセルフレビューは409(Scope scope, String action) {
+        BlogPostEntity entity = post(scope, PostStatus.PENDING_SELF_REVIEW);
+
+        assertThatThrownBy(() -> BlogRanchNativeMutationRules.selfReview(entity, new SelfReviewRequest(action), BASE))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("CMS_008");
+        assertThat(entity.getStatus()).isEqualTo(PostStatus.PENDING_SELF_REVIEW);
+        assertThat(entity.getDeletedAt()).isNull();
+    }
+
+    static Stream<Arguments> selfReviewActions() {
+        return Arrays.stream(Scope.values()).flatMap(scope -> Stream.of("PUBLISH", "DRAFT", "DELETE")
+                .map(action -> Arguments.of(scope, action)));
+    }
+
+    @Test
+    @DisplayName("個人ブログのセルフレビューは従来どおり（PUBLISH で公開できる）")
+    void 個人ブログのセルフレビューは従来どおり() {
+        BlogPostEntity personal = BlogPostEntity.builder()
+                .userId(10L).authorId(10L).title("記事").slug("s4").body("本文")
+                .postType(PostType.BLOG).visibility(Visibility.PUBLIC)
+                .status(PostStatus.PENDING_SELF_REVIEW).readingTimeMinutes((short) 1).build();
+
+        BlogRanchNativeMutationRules.selfReview(personal, new SelfReviewRequest("PUBLISH"), BASE);
+
+        assertThat(personal.getStatus()).isEqualTo(PostStatus.PUBLISHED);
     }
 }

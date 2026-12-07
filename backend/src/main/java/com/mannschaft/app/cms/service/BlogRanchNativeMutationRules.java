@@ -39,6 +39,8 @@ final class BlogRanchNativeMutationRules {
         table.put(PostStatus.UNPUBLISHED, EnumSet.of(PostStatus.PUBLISHED, PostStatus.DRAFT));
         table.put(PostStatus.PENDING_REVIEW, EnumSet.of(PostStatus.DRAFT));
         table.put(PostStatus.REJECTED, EnumSet.of(PostStatus.DRAFT));
+        // 旧データ救済（CMP-261207-0832 検分の裁定）: 直接記事のセルフレビューは 409 のため、下書きへ戻す道だけを残す
+        table.put(PostStatus.PENDING_SELF_REVIEW, EnumSet.of(PostStatus.DRAFT));
         return Collections.unmodifiableMap(table);
     }
 
@@ -53,13 +55,24 @@ final class BlogRanchNativeMutationRules {
      * それ以外は 409 CMS_008。</p>
      *
      * <p>再公開（UNPUBLISHED → PUBLISHED）は即時で、{@code publishedAt} の指定（予約再公開）は
-     * {@link CommonErrorCode#COMMON_001}（400）。拒否したとき記事は変えない。</p>
+     * {@link CommonErrorCode#COMMON_001}（400）。直接記事では DRAFT 以外（ARCHIVED など）からの公開に
+     * {@code publishedAt} を付けても同じく 400（予約できるのは下書きだけ）。拒否したとき記事は変えない。</p>
+     *
+     * <p>直接記事を旧ワークフローの状態（PENDING_REVIEW・REJECTED・PENDING_SELF_REVIEW）から DRAFT へ戻すときは、
+     * 未来の {@code published_at} も含めて必ず NULL にする。</p>
      */
     static PostStatus changeStatus(BlogPostEntity entity, PublishRequest request, LocalDateTime baseTime) {
         PostStatus status = EnumInputParser.parse(PostStatus.class, request.getStatus(), "status");
         PostStatus current = entity.getStatus();
         if (isScopePost(entity)) {
             assertScopePostTransition(current, status);
+            if (current != PostStatus.DRAFT && status == PostStatus.PUBLISHED && request.getPublishedAt() != null) {
+                throw new BusinessException(CommonErrorCode.COMMON_001);
+            }
+            if (status == PostStatus.DRAFT && LEGACY_WORKFLOW_STATUSES.contains(current)) {
+                entity.returnToDraftClearingSchedule();
+                return status;
+            }
         } else {
             assertUnpublishedTransition(current, status);
         }
@@ -83,6 +96,10 @@ final class BlogRanchNativeMutationRules {
         return status;
     }
 
+    /** 旧ワークフローの残りの状態。直接記事ではここから DRAFT へ戻すとき予約も消す。 */
+    private static final Set<PostStatus> LEGACY_WORKFLOW_STATUSES = Collections.unmodifiableSet(
+            EnumSet.of(PostStatus.PENDING_REVIEW, PostStatus.REJECTED, PostStatus.PENDING_SELF_REVIEW));
+
     /** チーム・組織の記事（直接記事）か。 */
     private static boolean isScopePost(BlogPostEntity entity) {
         return entity.getTeamId() != null || entity.getOrganizationId() != null;
@@ -105,8 +122,12 @@ final class BlogRanchNativeMutationRules {
         }
     }
 
+    /**
+     * セルフレビューの結果を反映する。個人ブログの記事だけが対象で、チーム・組織の記事（直接記事）は状態を問わず
+     * 409 CMS_008（CMP-261207-0832。直接記事に残った PENDING_SELF_REVIEW は PATCH /publish で DRAFT へ戻す）。
+     */
     static void selfReview(BlogPostEntity entity, SelfReviewRequest request, LocalDateTime baseTime) {
-        if (entity.getStatus() != PostStatus.PENDING_SELF_REVIEW) {
+        if (isScopePost(entity) || entity.getStatus() != PostStatus.PENDING_SELF_REVIEW) {
             throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
         }
         switch (request.getAction().toUpperCase()) {

@@ -32312,7 +32312,7 @@ export interface paths {
         head?: never;
         /**
          * 投稿公開設定変更
-         * @description 投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。
+         * @description 個人記事は投稿者本人、チーム・組織の記事はスコープ管理者が public_visible フラグを切り替える（F19.1 Phase 7）。
          */
         patch: operations["patchPublicVisible"];
         trace?: never;

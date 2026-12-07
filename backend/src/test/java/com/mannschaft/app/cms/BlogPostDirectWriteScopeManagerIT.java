@@ -109,12 +109,21 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
     /** 記事 ID を受ける書込系（書込の門を通る経路）。 */
     enum Op {
         PUT(200), DELETE(204), PUBLISH(200), AUTO_SAVE(200), DUPLICATE(201), RESTORE(200),
-        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(204), EDIT_SOURCE(200);
+        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(204), EDIT_SOURCE(200),
+        /** public-visible も書込の門と同じ（閲覧できて書けないときの 403 は PUBLIC_011）。 */
+        PUBLIC_VISIBLE(200, "PUBLIC_011");
 
         final int success;
+        /** 閲覧できるが書けないときの 403 のエラーコード。 */
+        final String forbidden;
 
         Op(int success) {
+            this(success, "COMMON_002");
+        }
+
+        Op(int success, String forbidden) {
             this.success = success;
+            this.forbidden = forbidden;
         }
     }
 
@@ -223,7 +232,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
         @DisplayName("MEMBER は自分が作者のチーム・組織の記事でも書けない（閲覧できるので 403 COMMON_002）・DB 不変")
         void 作者のMEMBERは403(Scope scope, Op op) throws Exception {
             BlogPostEntity own = save(scope, memberId, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-            assertDenied(op, own, memberId, new Outcome(403, "COMMON_002"));
+            assertDenied(op, own, memberId, new Outcome(403, op.forbidden));
         }
 
         @ParameterizedTest(name = "{0}")
@@ -231,8 +240,8 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
         @DisplayName("閲覧できる公開記事に MANAGE_CONTENT の無い DEPUTY・SYSTEM_ADMIN 単独は 403、閲覧できない SUPPORTER・他テナント ADMIN は同一 404・DB 不変")
         void 管理者でない者は書けない(Op op) throws Exception {
             BlogPostEntity published = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
-            assertDenied(op, published, teamDeputyNoContentId, new Outcome(403, "COMMON_002"));
-            assertDenied(op, published, sysAdminId, new Outcome(403, "COMMON_002"));
+            assertDenied(op, published, teamDeputyNoContentId, new Outcome(403, op.forbidden));
+            assertDenied(op, published, sysAdminId, new Outcome(403, op.forbidden));
             assertDenied(op, published, supporterId, new Outcome(404, "CMS_001"));
             assertDenied(op, published, foreignAdminId, new Outcome(404, "CMS_001"));
         }
@@ -319,6 +328,47 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
             assertTransition(PostStatus.DRAFT, "PENDING_REVIEW", memberId, new Outcome(403, "COMMON_002"));
         }
 
+        @Test
+        @DisplayName("旧ワークフローの残り（PENDING_REVIEW・REJECTED・PENDING_SELF_REVIEW）を DRAFT へ戻すと、未来の published_at も必ず消す（旧申請の予約で承認を迂回させない）")
+        void 旧状態から下書きへ戻すと予約を消す() throws Exception {
+            for (PostStatus from : List.of(PostStatus.PENDING_REVIEW, PostStatus.REJECTED, PostStatus.PENDING_SELF_REVIEW)) {
+                BlogPostEntity post = save(Scope.TEAM, memberId, Visibility.MEMBERS_ONLY, from);
+                em.createNativeQuery("UPDATE blog_posts SET published_at = '2099-01-01 00:00:00' WHERE id = :id")
+                        .setParameter("id", post.getId()).executeUpdate();
+                Outcome actual = outcome(performPath(json(patch(POSTS + "/{id}/publish", post.getId()),
+                        Map.of("status", "DRAFT")), teamAdminId));
+                assertThat(actual).as(from + " → DRAFT").isEqualTo(new Outcome(200, null));
+                assertThat(statusOf(post.getId())).isEqualTo("DRAFT");
+                assertThat(em.createNativeQuery("SELECT published_at FROM blog_posts WHERE id = :id")
+                        .setParameter("id", post.getId()).getSingleResult()).as(from + " の予約は消える").isNull();
+            }
+        }
+
+        @Test
+        @DisplayName("DRAFT 以外（ARCHIVED）から PUBLISHED へ publishedAt を指定すると 400 COMMON_001。記事は変えない")
+        void 下書き以外からの予約公開は400() throws Exception {
+            BlogPostEntity post = save(Scope.TEAM, memberId, Visibility.MEMBERS_ONLY, PostStatus.ARCHIVED);
+            String before = snapshot(post.getId());
+            Outcome actual = outcome(performPath(json(patch(POSTS + "/{id}/publish", post.getId()),
+                    Map.of("status", "PUBLISHED", "publishedAt", "2099-01-01T00:00:00")), teamAdminId));
+            assertThat(actual).isEqualTo(new Outcome(400, "COMMON_001"));
+            assertThat(snapshot(post.getId())).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("チーム・組織の記事のセルフレビューは管理者でも 409 CMS_008（旧データは publish で DRAFT へ戻す）。記事は変えない")
+        void 直接記事のセルフレビューは409() throws Exception {
+            for (Scope scope : Scope.values()) {
+                BlogPostEntity post = save(scope, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.PENDING_SELF_REVIEW);
+                Long admin = scope == Scope.TEAM ? teamAdminId : orgAdminId;
+                String before = snapshot(post.getId());
+                Outcome actual = outcome(performPath(json(patch(MY_POSTS + "/{id}/self-review", post.getId()),
+                        Map.of("action", "PUBLISH")), admin));
+                assertThat(actual).as(scope + " self-review").isEqualTo(new Outcome(409, "CMS_008"));
+                assertThat(snapshot(post.getId())).isEqualTo(before);
+            }
+        }
+
         private void assertTransition(PostStatus from, String to, Long actor, Outcome expected) throws Exception {
             BlogPostEntity post = save(Scope.TEAM, memberId, Visibility.MEMBERS_ONLY, from);
             String before = snapshot(post.getId());
@@ -334,6 +384,35 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
             } else {
                 assertThat(statusOf(post.getId())).isEqualTo(to);
             }
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 一覧の管理者判定（非公開記事を出す相手）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("一覧の管理者判定は書込の門と同じ（ADMIN・MANAGE_CONTENT の DEPUTY だけに UNPUBLISHED を出す）")
+    class ListManager {
+
+        @Test
+        @DisplayName("チーム一覧の UNPUBLISHED は ADMIN と MANAGE_CONTENT の DEPUTY に出て、MANAGE_CONTENT の無い DEPUTY には出ない")
+        void 非公開記事を出す相手() throws Exception {
+            BlogPostEntity hidden = save(Scope.TEAM, memberId, Visibility.MEMBERS_ONLY, PostStatus.UNPUBLISHED);
+            for (Long manager : List.of(teamAdminId, teamDeputyId)) {
+                assertThat(listSlugs(manager)).as("manager=" + manager).contains(hidden.getSlug());
+            }
+            assertThat(listSlugs(teamDeputyNoContentId)).doesNotContain(hidden.getSlug());
+        }
+
+        private List<String> listSlugs(Long viewer) throws Exception {
+            MvcResult res = performPath(get(POSTS).param("teamId", teamId.toString()), viewer);
+            assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+            List<String> slugs = new java.util.ArrayList<>();
+            for (JsonNode item : objectMapper.readTree(res.getResponse().getContentAsString()).path("data")) {
+                slugs.add(item.path("content").path("slug").asText());
+            }
+            return slugs;
         }
     }
 
@@ -440,6 +519,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
             case PREVIEW_TOKEN_ISSUE -> post(POSTS + "/{id}/preview-token", postId);
             case PREVIEW_TOKEN_REVOKE -> delete(POSTS + "/{id}/preview-token", postId);
             case EDIT_SOURCE -> get(POSTS + "/{id}/edit-source", postId);
+            case PUBLIC_VISIBLE -> json(patch(POSTS + "/{id}/public-visible", postId), Map.of("publicVisible", false));
         };
         return performPath(request, viewer);
     }
