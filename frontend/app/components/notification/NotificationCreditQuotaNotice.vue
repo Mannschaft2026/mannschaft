@@ -19,9 +19,11 @@ const props = defineProps<{
 const NEAR_LIMIT_RATIO = 0.9
 
 const { formatDateTime } = useDatetime()
+const { locale } = useI18n()
 
 function formatNumber(n: number): string {
-  return n.toLocaleString('ja-JP')
+  // 桁区切りは表示中のロケールに合わせる。
+  return n.toLocaleString(locale.value)
 }
 
 const remaining = computed(() => Math.max(0, props.balance.freeQuota - props.balance.freeUsedThisMonth))

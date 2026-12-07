@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement.visibility;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver;
 import com.mannschaft.app.common.visibility.ContentStatus;
 import com.mannschaft.app.common.visibility.FollowBatchService;
@@ -68,11 +69,14 @@ public class AnnouncementFeedVisibilityResolver
     private final AnnouncementFeedRepository announcementFeedRepository;
     private final PaymentGateService paymentGateService;
     private final AnnouncementSourcePublicationGuard sourcePublication;
+    /** 範囲外（決済を含む）の閉鎖判定。閉鎖中の CUSTOM は所属者だけに無料で見せる（陣 A3-2）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     public AnnouncementFeedVisibilityResolver(
             AnnouncementFeedRepository announcementFeedRepository,
             PaymentGateService paymentGateService,
             AnnouncementSourcePublicationGuard sourcePublication,
+            ExtendedScopeGate extendedScopeGate,
             MembershipBatchQueryService membershipBatchQueryService,
             VisibilityTemplateEvaluator templateEvaluator,
             VisibilityMetrics visibilityMetrics,
@@ -83,6 +87,7 @@ public class AnnouncementFeedVisibilityResolver
         this.announcementFeedRepository = announcementFeedRepository;
         this.paymentGateService = paymentGateService;
         this.sourcePublication = sourcePublication;
+        this.extendedScopeGate = extendedScopeGate;
     }
 
     @Override
@@ -142,6 +147,12 @@ public class AnnouncementFeedVisibilityResolver
         if (viewerUserId == null || row == null || row.id() == null) {
             // 未認証またはデータ不整合 → fail-closed（漏洩より過剰遮断・03_security §4）
             return false;
+        }
+        // 決済無効（範囲外の閉鎖中）は課金ゲートが無料扱い（誰でも閲覧可）を返すため、CUSTOM の可否をゲートだけで決めると
+        // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
+        if (extendedScopeGate.isClosed()) {
+            return com.mannschaft.app.payment.spi.ClosedPaywallAudience.canViewFree(
+                    snapshot, row.scopeType(), row.scopeId());
         }
         // content_type="ANNOUNCEMENT" で announcement_feeds.id をゲートキーとして評価
         return paymentGateService.checkAccess(ContentGateType.ANNOUNCEMENT, row.id(), viewerUserId,
