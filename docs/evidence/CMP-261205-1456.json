@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261205-1456",
+  "scope": "app",
+  "implementation": {
+    "pr": 5326,
+    "sha": "d3d2c12f00b69c7861e61b982bb9dbbe3407db5e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "vue-i18n・@intlify 系が修正版（11.4.22 以上）に上がり、npm audit で該当 advisory が0件になり FE の Install ジョブの監査が落ちないこと",
+      "tests": [
+        {
+          "name": "audit-with-exemption.mjs（FE 依存監査）",
+          "evidence": "frontend/scripts/audit-with-exemption.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47486404027
+    },
+    {
+      "runId": 47486403971
+    },
+    {
+      "runId": 47486403986
+    },
+    {
+      "runId": 47486404024
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5326"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}
