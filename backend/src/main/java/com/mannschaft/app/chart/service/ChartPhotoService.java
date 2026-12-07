@@ -75,6 +75,9 @@ public class ChartPhotoService {
         String s3Key = String.format("charts/%d/%s/%d/%s.%s",
                 teamId, yearMonth, chartId, UUID.randomUUID(), extension);
 
+        var expiresAt = photoUrlProvider.getExpiresAt();
+        String signedUrl = photoUrlProvider.generateSignedUrl(s3Key);
+
         try {
             storageService.upload(s3Key, file.getBytes(), file.getContentType());
         } catch (IOException e) {
@@ -96,9 +99,7 @@ public class ChartPhotoService {
         ChartPhotoEntity saved = photoRepository.save(entity);
         log.info("写真アップロード: chartId={}, photoId={}", chartId, saved.getId());
 
-        return chartMapper.toPhotoResponse(saved,
-                photoUrlProvider.generateSignedUrl(saved.getS3Key()),
-                photoUrlProvider.getExpiresAt());
+        return chartMapper.toPhotoResponse(saved, signedUrl, expiresAt);
     }
 
     /**

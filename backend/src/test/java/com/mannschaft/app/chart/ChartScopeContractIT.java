@@ -325,6 +325,8 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId))
                     .andExpect(status().isOk());
@@ -362,6 +364,8 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId)
                             .contentType(MediaType.APPLICATION_JSON)
