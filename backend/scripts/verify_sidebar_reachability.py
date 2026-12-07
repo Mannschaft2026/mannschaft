@@ -11,8 +11,13 @@ def verify(path):
     tests = int(root.attrib['tests'])
     if tests < 1 or int(root.attrib['skipped']) or int(root.attrib['failures']) or int(root.attrib['errors']):
         raise ValueError('テストが未実行、skip、または失敗')
-    if len(root.findall('testcase')) != tests:
+    cases = root.findall('testcase')
+    if len(cases) != tests:
         raise ValueError('テスト件数が一致しない')
+    actual = [case for case in cases if case.get('name') == 'actualSidebars()']
+    if (len(actual) != 1 or actual[0].get('classname') != root.get('name')
+            or any(actual[0].find(tag) is not None for tag in ('skipped', 'failure', 'error'))):
+        raise ValueError('実サイドバーの検証が一意に成功していない')
 
 
 if __name__ == '__main__':

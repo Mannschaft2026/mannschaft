@@ -84,7 +84,17 @@ class SidebarResultTest(unittest.TestCase):
                 write(tests, skipped, failures, cases)
                 with self.assertRaises(ValueError):
                     module.verify(path)
-            write(1, 0, 0, '<testcase/>')
+            actual = f'<testcase name="actualSidebars()" classname="{name}"/>'
+            for cases in ('<testcase name="mutationsAndControls()"/>',
+                          '<testcase name="actualSidebars()" classname="wrong"/>',
+                          f'<testcase name="actualSidebars()" classname="{name}"><skipped/></testcase>'):
+                write(1, 0, 0, cases)
+                with self.assertRaises(ValueError):
+                    module.verify(path)
+            write(2, 0, 0, actual + actual)
+            with self.assertRaises(ValueError):
+                module.verify(path)
+            write(1, 0, 0, actual)
             module.verify(path)
 
 
