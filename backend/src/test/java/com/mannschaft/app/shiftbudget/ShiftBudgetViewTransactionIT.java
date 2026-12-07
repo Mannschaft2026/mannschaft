@@ -49,7 +49,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext private EntityManager em;
     private Long org, user, group, allocation, schedule;
     private boolean enabled;
-    private boolean createdViewPermission;
+    private Long createdViewPermissionId;
     private static final long PROJECT = 987654321L;
 
     @BeforeEach
@@ -63,9 +63,13 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
                     .firstName("会員").displayName("会員").status(UserEntity.UserStatus.ACTIVE)
                     .locale("ja").timezone("Asia/Tokyo").isSearchable(false).build()).getId();
             MembershipTestHelper.insertMembership(em, user, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
-            createdViewPermission = em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+            int createdPermission = em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
                     + "SELECT 'BUDGET_VIEW', 'BUDGET_VIEW', 'ORGANIZATION', NOW(), NOW() FROM DUAL "
-                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'BUDGET_VIEW')").executeUpdate() == 1;
+                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'BUDGET_VIEW')").executeUpdate();
+            if (createdPermission == 1) {
+                createdViewPermissionId = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = 'BUDGET_VIEW'")
+                        .getSingleResult()).longValue();
+            }
             String groupName = "budget-" + nonce;
             em.createNativeQuery("INSERT INTO permission_groups (organization_id, target_role, name, created_at, updated_at) "
                     + "VALUES (:org, 'MEMBER', :name, NOW(), NOW())").setParameter("org", org).setParameter("name", groupName).executeUpdate();
@@ -84,7 +88,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
                     .startDate(LocalDate.of(2026, 6, 1)).endDate(LocalDate.of(2026, 6, 7))
                     .linkedProjectId(PROJECT).build()).getId();
             consumptions.saveAndFlush(ShiftBudgetConsumptionEntity.builder().allocationId(allocation).shiftId(schedule)
-                    .slotId(1L).userId(user).hourlyRateSnapshot(new BigDecimal("1200"))
+                    .slotId(1L).userId(user).workDate(LocalDate.of(2026, 6, 1)).hourlyRateSnapshot(new BigDecimal("1200"))
                     .hours(BigDecimal.ONE).amount(new BigDecimal("1200")).currency("JPY")
                     .status(ShiftBudgetConsumptionStatus.PLANNED).recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0)).build());
         });
@@ -102,7 +106,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
             if (group != null) jdbc.update("DELETE FROM user_permission_groups WHERE group_id = ?", group);
             if (group != null) jdbc.update("DELETE FROM permission_group_permissions WHERE group_id = ?", group);
             if (group != null) jdbc.update("DELETE FROM permission_groups WHERE id = ?", group);
-            if (createdViewPermission) jdbc.update("DELETE FROM permissions WHERE name = 'BUDGET_VIEW'");
+            if (createdViewPermissionId != null) jdbc.update("DELETE FROM permissions WHERE id = ?", createdViewPermissionId);
             if (user != null && org != null) jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = 'ORGANIZATION' AND scope_id = ?", user, org);
             if (user != null) jdbc.update("DELETE FROM users WHERE id = ?", user);
             if (org != null) jdbc.update("DELETE FROM organizations WHERE id = ?", org);
