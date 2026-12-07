@@ -3540,7 +3540,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 #### P. 性能
 
-- **AC-0159-90**: 主手段は番人。`filterAccessible`・`filterAccessibleTeamIds`・通知一覧・検索の母集団解決の追加問い合わせが、対象件数（10 件と 1,000 件）・チーム数（1 と 100）で変わらず各 1 本以内（Hibernate statistics）。追加の問い合わせは `EXPLAIN` で `teams` の主キー（`PRIMARY`）参照。補助として 1,000 チーム × 100 コンテンツの試験データで p95 を記録する（閾値は設けず回帰比較に使う）。
+- **AC-0159-90**: 主手段は番人。`filterAccessible`・`filterAccessibleTeamIds`・通知一覧・検索の母集団解決の追加問い合わせが、対象件数（10 件と 1,000 件）・チーム数（1 と 100）で変わらず各 1 本以内（Hibernate statistics）。追加の問い合わせは、実際の束縛値のまま `EXPLAIN` して `teams` を主キー（`PRIMARY`）または可視性索引（`idx_teams_visibility`）によるキー検索・範囲検索（`const` / `eq_ref` / `ref` / `range`）で引くこと（全走査 `ALL`・全索引走査 `index` は不可）。補助として 1,000 チーム × 100 コンテンツの試験データで p95 を記録する（閾値は設けず回帰比較に使う）。
 
 ### 20.10 既知課題（範囲外。握りつぶさず別課題とする）
 

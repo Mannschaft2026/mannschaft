@@ -33,8 +33,20 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import javax.sql.DataSource;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -65,6 +77,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@Import(GlobalSearchTeamContentMembersOnlyCapIT.BindCaptureConfig.class)
 @DisplayName("全体検索の母集団とチーム公開範囲の上限（CMP-261124-0159 PR-S・AC-0159-30〜32）")
 class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
 
@@ -392,9 +405,12 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
                     TeamEntity.Visibility.SUPPORTERS_AND_ABOVE));
             manyTeams.forEach(teamId -> teamSupporter(many, teamId));
 
-            List<String> baseSql = captureResolveSql(baseline);
-            List<String> oneSql = captureResolveSql(one);
-            List<String> manySql = captureResolveSql(many);
+            Captured base = captureResolve(baseline);
+            Captured oneRun = captureResolve(one);
+            Captured manyRun = captureResolve(many);
+            List<String> baseSql = base.sqls();
+            List<String> oneSql = oneRun.sqls();
+            List<String> manySql = manyRun.sqls();
 
             // (1) 計測が効いている: SQL を捕捉し、非公開チームの判定（teams の主キー IN）を捕捉できている
             assertThat(baseSql).as("基準の計測が SQL を捕捉していること").isNotEmpty();
@@ -407,15 +423,22 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
             assertThat(manySql.size() - baseSql.size()).as("100 件での追加本数").isBetween(0, 1);
             assertThat(manySql).as("1 件と 100 件で本数が同じ").hasSameSizeAs(oneSql);
 
-            // (3) 捕捉した判定の問い合わせそのものを EXPLAIN し、teams の PRIMARY を引くこと。
+            // 判定の問い合わせに実際に束縛された ID が、閲覧者の MEMBER 未満のチーム（＝判定対象）そのものであること
+            BoundStatement oneBound = membersOnlyBound(oneRun);
+            BoundStatement manyBound = membersOnlyBound(manyRun);
+            assertThat(oneBound.longParams()).as("1 件側の束縛値").containsExactlyInAnyOrderElementsOf(oneTeams);
+            assertThat(manyBound.longParams()).as("100 件側の束縛値").containsExactlyInAnyOrderElementsOf(manyTeams);
+
+            // (3) 捕捉した判定の問い合わせを、実際の束縛値のまま EXPLAIN し、索引によるキー検索・範囲検索であること
+            //     （全走査 ALL・全索引走査 index は不合格）。
             //     試験 DB の teams は数百行しかなく、IN の 100 件がほぼ全行になると最適化器が全走査を選ぶ
             //     （本番の数十万チームとは選択率が違う）。本番に近い選択率にするため無関係なチームを足して
             //     統計を取り直してから EXPLAIN し、足した行は後で消す。
             List<Long> filler = fillerTeams(3_000);
             try {
                 jdbc.execute("ANALYZE TABLE teams");
-                assertUsesTeamsPrimary(membersOnlyQueries(oneSql).get(0), oneTeams);
-                assertUsesTeamsPrimary(membersOnlyQueries(manySql).get(0), manyTeams);
+                assertIndexedLookup(oneBound);
+                assertIndexedLookup(manyBound);
             } finally {
                 inTx(() -> em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
                         .setParameter("ids", filler).executeUpdate());
@@ -437,10 +460,12 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
             });
         }
 
-        private List<String> captureResolveSql(Long userId) {
-            try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+        /** 1 回の母集団解決で発行された SQL（Hibernate 層）と、JDBC 層で束縛値付きの文を同時に捕捉する。 */
+        private Captured captureResolve(Long userId) {
+            try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread();
+                 BindCapture binds = BindCapture.open()) {
                 viewerResolver.resolve(userId);
-                return capture.capturedSqls();
+                return new Captured(capture.capturedSqls(), binds.statements());
             }
         }
 
@@ -451,23 +476,25 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
                     .toList();
         }
 
-        /** 捕捉した SQL のプレースホルダへ実際の ID を入れて EXPLAIN し、teams を PRIMARY で引くことを確かめる。 */
-        private void assertUsesTeamsPrimary(String capturedSql, List<Long> teamIds) {
-            StringBuilder sql = new StringBuilder();
-            int bound = 0;
-            for (char c : capturedSql.toCharArray()) {
-                if (c == '?') {
-                    sql.append(teamIds.get(Math.min(bound, teamIds.size() - 1)));
-                    bound++;
-                } else {
-                    sql.append(c);
-                }
-            }
-            assertThat(bound).as("IN 句に ID が束縛されていること（%s）", capturedSql).isPositive();
+        private BoundStatement membersOnlyBound(Captured run) {
+            List<BoundStatement> found = run.bound().stream()
+                    .filter(b -> b.sql().toLowerCase(java.util.Locale.ROOT).contains("from teams"))
+                    .filter(b -> b.sql().contains("MEMBERS_AND_ABOVE"))
+                    .toList();
+            assertThat(found).as("JDBC 層で捕捉した非公開判定の文は 1 本").hasSize(1);
+            return found.get(0);
+        }
+
+        /** 実際の束縛値を埋めた判定の問い合わせを EXPLAIN し、teams を索引のキー検索・範囲検索で引くこと。 */
+        private void assertIndexedLookup(BoundStatement bound) {
+            String sql = bound.inlined();
             List<Map<String, Object>> plan = jdbc.queryForList("EXPLAIN " + sql);
             assertThat(plan).as("EXPLAIN（%s）", sql).anySatisfy(row -> {
                 assertThat(String.valueOf(row.get("table"))).isEqualTo("teams");
-                assertThat(String.valueOf(row.get("key"))).isEqualTo("PRIMARY");
+                assertThat(String.valueOf(row.get("type"))).as("アクセス種別（ALL / index は全走査）")
+                        .isIn("const", "eq_ref", "ref", "range");
+                assertThat(String.valueOf(row.get("key"))).as("使う索引（主キーまたは可視性索引）")
+                        .isIn("PRIMARY", "idx_teams_visibility");
             });
         }
     }
@@ -657,6 +684,164 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
                 Integer.class, table, index);
         if (count == null || count == 0) {
             jdbc.execute("ALTER TABLE " + table + " ADD FULLTEXT INDEX " + index + " " + columns + " WITH PARSER ngram");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // JDBC 層の束縛値の捕捉（AC-0159-90 の EXPLAIN を、実際に束縛された値で行うため）
+    // ------------------------------------------------------------------
+
+    /** 1 回の母集団解決の捕捉結果。 */
+    record Captured(List<String> sqls, List<BoundStatement> bound) {
+    }
+
+    /** JDBC で実行された文と、その実行時点の束縛値（パラメータ番号順）。 */
+    record BoundStatement(String sql, java.util.SortedMap<Integer, Object> params) {
+
+        List<Long> longParams() {
+            return params.values().stream().map(v -> ((Number) v).longValue()).toList();
+        }
+
+        /** プレースホルダを実際の束縛値で置き換えた文（数値以外は文字列リテラルとして埋める）。 */
+        String inlined() {
+            StringBuilder out = new StringBuilder();
+            int index = 0;
+            for (char c : sql.toCharArray()) {
+                if (c == '?') {
+                    index++;
+                    Object value = params.get(index);
+                    if (value == null) {
+                        throw new IllegalStateException(index + " 番目の束縛値がない: " + sql);
+                    }
+                    out.append(value instanceof Number ? value.toString()
+                            : "'" + value.toString().replace("'", "''") + "'");
+                } else {
+                    out.append(c);
+                }
+            }
+            assertThat(index).as("束縛値の数とプレースホルダの数が一致すること（%s）", sql).isEqualTo(params.size());
+            return out.toString();
+        }
+    }
+
+    /** 現在スレッドで実行された PreparedStatement を束縛値付きで記録する測定窓。 */
+    static final class BindCapture implements AutoCloseable {
+        private static final ThreadLocal<List<BoundStatement>> ACTIVE = new ThreadLocal<>();
+        private final List<BoundStatement> statements = new ArrayList<>();
+
+        static BindCapture open() {
+            if (ACTIVE.get() != null) {
+                throw new IllegalStateException("束縛値の捕捉は入れ子にできない");
+            }
+            BindCapture capture = new BindCapture();
+            ACTIVE.set(capture.statements);
+            return capture;
+        }
+
+        List<BoundStatement> statements() {
+            return List.copyOf(statements);
+        }
+
+        @Override
+        public void close() {
+            ACTIVE.remove();
+        }
+
+        static void record(String sql, java.util.SortedMap<Integer, Object> params) {
+            List<BoundStatement> sink = ACTIVE.get();
+            if (sink != null && sql != null) {
+                sink.add(new BoundStatement(sql, new java.util.TreeMap<>(params)));
+            }
+        }
+    }
+
+    /** DataSource を包み、PreparedStatement の束縛値を {@link BindCapture} へ流す（測定窓の外では何もしない）。 */
+    @TestConfiguration
+    static class BindCaptureConfig {
+
+        @Bean
+        static BeanPostProcessor globalSearchBindCaptureDataSourceWrapper() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (bean instanceof DataSource ds && !(bean instanceof BindCapturingDataSource)) {
+                        return new BindCapturingDataSource(ds);
+                    }
+                    return bean;
+                }
+            };
+        }
+    }
+
+    /** 束縛値を捕捉する DataSource（標準 JDK の動的プロキシだけで包む。二重に包まれた接続は記録しない）。 */
+    static final class BindCapturingDataSource extends org.springframework.jdbc.datasource.DelegatingDataSource {
+
+        BindCapturingDataSource(DataSource delegate) {
+            super(delegate);
+        }
+
+        @Override
+        public Connection getConnection() throws SQLException {
+            return wrap(super.getConnection());
+        }
+
+        @Override
+        public Connection getConnection(String username, String password) throws SQLException {
+            return wrap(super.getConnection(username, password));
+        }
+
+        private static Connection wrap(Connection real) {
+            if (Proxy.isProxyClass(real.getClass()) && Proxy.getInvocationHandler(real) instanceof ConnectionHandler) {
+                return real;
+            }
+            return (Connection) Proxy.newProxyInstance(BindCapturingDataSource.class.getClassLoader(),
+                    new Class<?>[] {Connection.class}, new ConnectionHandler(real));
+        }
+    }
+
+    private record ConnectionHandler(Connection real) implements InvocationHandler {
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            Object result = invokeReal(real, method, args);
+            if (method.getName().equals("prepareStatement") && args != null && args.length > 0
+                    && args[0] instanceof String sql && result instanceof PreparedStatement ps) {
+                return Proxy.newProxyInstance(BindCapturingDataSource.class.getClassLoader(),
+                        new Class<?>[] {PreparedStatement.class}, new StatementHandler(ps, sql));
+            }
+            return result;
+        }
+    }
+
+    private static final class StatementHandler implements InvocationHandler {
+        private final PreparedStatement real;
+        private final String sql;
+        private final java.util.SortedMap<Integer, Object> params = new java.util.TreeMap<>();
+
+        StatementHandler(PreparedStatement real, String sql) {
+            this.real = real;
+            this.sql = sql;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            String name = method.getName();
+            if (name.startsWith("set") && args != null && args.length >= 2 && args[0] instanceof Integer index
+                    && !name.equals("setNull")) {
+                params.put(index, args[1]);
+            } else if (name.equals("clearParameters")) {
+                params.clear();
+            } else if (name.startsWith("execute")) {
+                BindCapture.record(sql, params);
+            }
+            return invokeReal(real, method, args);
+        }
+    }
+
+    private static Object invokeReal(Object target, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
         }
     }
 }
