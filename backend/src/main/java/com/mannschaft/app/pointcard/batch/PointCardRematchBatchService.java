@@ -117,8 +117,9 @@ public class PointCardRematchBatchService {
      * 監査ログに 1 件のみ記録する。失敗率が 10% を超えた場合は
      * {@link ErrorReportService#recordBackendException} で Sentry HIGH 通知を投げる。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。ポイントカードの提携先再マッチングであり、再開後に同じ条件で拾い直せる。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中はプロバイダー未確定（provider_id NULL）のポイントカードの再マッチングが止まる。運営プロバイダーマスタ・シノニム辞書との照合を毎回現在の設定で行い直し、結果は集計の監査ログ 1 件だけで通知を出さない。再開後の次回実行で追いつく（cron は ConditionalOnProperty でも無効化できる）")
     @Scheduled(cron = "${pointcard.rematch-batch.cron:0 0 3 * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(
             name = JOB_NAME,

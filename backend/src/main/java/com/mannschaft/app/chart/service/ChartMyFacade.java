@@ -9,9 +9,12 @@ import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -54,7 +57,7 @@ public class ChartMyFacade {
                         p.getId(),
                         p.getPhotoType(),
                         photoUrlProvider.generateSignedUrl(p.getS3Key()),
-                        photoUrlProvider.getExpiresAt()))
+                        toInstant(photoUrlProvider.getExpiresAt())))
                 .toList();
 
         String teamName = nameResolverService.resolveTeamNames(List.of(entity.getTeamId())).get(entity.getTeamId());
@@ -75,5 +78,14 @@ public class ChartMyFacade {
                 entity.getNextVisitRecommendedDate(),
                 entity.getAllergyInfo(),
                 photos);
+    }
+
+    /**
+     * 写真 URL 提供者が返す壁時計（サーバー基準ゾーンの {@link LocalDateTime}）を、起きた瞬間の {@link Instant} へ直す。
+     * 時刻方針（docs/architecture/datetime_policy_utc_instant_vs_wallclock.md）に従い、新しい DTO は瞬間型で返す。
+     */
+    private static Instant toInstant(LocalDateTime serverWallClock) {
+        return serverWallClock == null ? null
+                : serverWallClock.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
     }
 }

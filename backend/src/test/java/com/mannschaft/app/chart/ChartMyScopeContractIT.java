@@ -5,6 +5,8 @@ import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import org.hamcrest.Description;
+import org.hamcrest.TypeSafeMatcher;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,11 +20,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.emptyOrNullString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -187,7 +192,12 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.chiefComplaint").value("マイカルテ契約テスト"))
                     .andExpect(jsonPath("$.data.photos", hasSize(1)))
                     .andExpect(jsonPath("$.data.photos[0].id").value(sharedPhotoOfMineSharedA.intValue()))
-                    .andExpect(jsonPath("$.data.photos[0].signedUrl", not(emptyOrNullString())));
+                    .andExpect(jsonPath("$.data.photos[0].signedUrl", not(emptyOrNullString())))
+                    // 有効期限は起きた瞬間なので Instant（UTC の ISO 8601、末尾 Z）。時刻方針どおり LocalDateTime にしない
+                    .andExpect(jsonPath("$.data.photos[0].signedUrlExpiresAt",
+                            matchesPattern("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z")))
+                    .andExpect(jsonPath("$.data.photos[0].signedUrlExpiresAt",
+                            new ExpiresWithinTtlMatcher(Instant.now())));
         }
 
         @Test
@@ -283,5 +293,29 @@ class ChartMyScopeContractIT extends AbstractMySqlIntegrationTest {
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    }
+
+    /**
+     * 署名 URL の有効期限が「要求した瞬間から 15 分前後先」の瞬間を指すことを確かめる。
+     * 壁時計の取り違え（JST を UTC と読む等）は 9 時間ずれとして表に出るため、ここで捕まる。
+     */
+    private static final class ExpiresWithinTtlMatcher extends TypeSafeMatcher<String> {
+
+        private final Instant requestedAt;
+
+        private ExpiresWithinTtlMatcher(Instant requestedAt) {
+            this.requestedAt = requestedAt;
+        }
+
+        @Override
+        protected boolean matchesSafely(String value) {
+            Duration ahead = Duration.between(requestedAt, Instant.parse(value));
+            return !ahead.minusMinutes(14).isNegative() && ahead.compareTo(Duration.ofMinutes(16)) <= 0;
+        }
+
+        @Override
+        public void describeTo(Description description) {
+            description.appendText("要求時刻 " + requestedAt + " から 14〜16 分後の瞬間");
+        }
     }
 }

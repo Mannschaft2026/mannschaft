@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <ul>
  *   <li>AC8: 予約中の契約がある受益者×項目への subscribe は 409 {@code MEMBERSHIP_BILLING_026}
  *       （期末日を文言に含む）。予約のない ACTIVE は従来どおり 409 {@code MEMBERSHIP_BILLING_021}。</li>
- *   <li>AC9: resume の判定順は 404（契約不在）→ 403（所有者でない）→ 404 PAYMENT_001（受益者が非適格。
+ *   <li>AC9: resume の判定順は 404 015（契約不在・所有者でない。両者は完全一致・CMP-261203-2306）→ 404 PAYMENT_001（受益者が非適格。
  *       不在の項目と status・code・message が完全一致）→ 409 NOT_ACTIVE → 409 ENDING_AT_PERIOD_END。</li>
  * </ul>
  */
@@ -57,7 +57,6 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     private static final String ITEM_NOT_FOUND = "PAYMENT_001";
     private static final String NOT_FOUND = "MEMBERSHIP_BILLING_015";
     private static final String NOT_ACTIVE = "MEMBERSHIP_BILLING_016";
-    private static final String NOT_AUTHORIZED = "MEMBERSHIP_BILLING_018";
     private static final String ALREADY_EXISTS = "MEMBERSHIP_BILLING_021";
     private static final String ENDING_AT_PERIOD_END = "MEMBERSHIP_BILLING_026";
 
@@ -125,14 +124,21 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("AC9-2: 所有者でない者の resume は 403 MEMBERSHIP_BILLING_018（受益者適格より先）")
-    void AC9_所有者でなければ403() throws Exception {
+    @DisplayName("AC9-2: 所有者でない者の resume は不在と完全一致の 404 MEMBERSHIP_BILLING_015（受益者適格より先・CMP-261203-2306）")
+    void AC9_所有者でなければ不在と同じ404() throws Exception {
         UUID sub = newContract(member, member, recurringItemId, MembershipSubscriptionStatus.ACTIVE, false, true);
 
         MockHttpServletResponse response = resume(outsider, sub);
+        MockHttpServletResponse absent = resume(outsider, UUID.randomUUID());
 
-        assertThat(response.getStatus()).isEqualTo(403);
-        assertThat(code(response)).isEqualTo(NOT_AUTHORIZED);
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(code(response)).isEqualTo(NOT_FOUND);
+        JsonNode r = objectMapper.readTree(response.getContentAsString()).at("/error");
+        JsonNode a = objectMapper.readTree(absent.getContentAsString()).at("/error");
+        assertThat(absent.getStatus()).isEqualTo(response.getStatus());
+        assertThat(r.at("/code").asText()).isEqualTo(a.at("/code").asText());
+        assertThat(r.at("/message").asText()).isEqualTo(a.at("/message").asText());
+        verifyNoInteractions(stripePaymentProvider);
     }
 
     @Test

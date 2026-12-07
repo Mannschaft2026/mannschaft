@@ -342,6 +342,23 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             """)
     List<Object[]> findMaxCreatedAtByTeamIdIn(@Param("teamIds") Collection<Long> teamIds);
 
+    /**
+     * 公開コメントの対象にできる記事か（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>{@code visibility = PUBLIC} かつ {@code status = PUBLISHED} かつ {@code public_visible = true} で未削除、
+     * かつ非公開チーム（メンバー限定）のスコープの記事ではないこと。非公開チームの判定は
+     * {@link #findPublicPostsByAuthorId} と同じ理由で、論理削除状態を問わず公開範囲だけで決まる SQL 断片で書く
+     * （{@code TeamEntity} の {@code @SQLRestriction} で述語が反転して再公開されるのを防ぐ）。</p>
+     * TODO: publicview → cms のクロスドメイン参照。将来はイベント駆動化候補。
+     */
+    @Query("SELECT COUNT(bp) > 0 FROM BlogPostEntity bp "
+            + "WHERE bp.id = :postId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0)")
+    boolean isPubliclyCommentable(@Param("postId") Long postId);
+
     // ========================================================================
     // F19.1 Phase 6: 公開ユーザープロフィール — 著者単位の公開投稿一覧
     // 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6
@@ -370,6 +387,11 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
             + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
             + "AND bp.publicVisible = true "
+            // CMP-261124-0159: 非公開チーム（メンバー限定）のスコープの投稿は公開プロフィールに出さない（F00 §20.5.3）
+            // TeamEntity は @SQLRestriction("deleted_at IS NULL") で論理削除済みの行を JPQL のサブクエリからも隠すため、
+            // TeamEntity で書くと非公開チームを論理削除した瞬間に述語が反転して再公開される。削除状態を問わず公開範囲だけで
+            // 判定するよう、teams を直接引く SQL 断片（Hibernate の sql() 関数）で書く（MembersOnlyTeamQuery と同じ意味）。
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0) "
             + "ORDER BY bp.createdAt DESC, bp.id DESC")
     Page<BlogPostEntity> findPublicPostsByAuthorId(@Param("authorId") Long authorId, Pageable pageable);
 

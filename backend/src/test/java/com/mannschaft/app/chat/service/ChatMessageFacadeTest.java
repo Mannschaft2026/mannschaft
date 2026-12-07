@@ -170,10 +170,9 @@ class ChatMessageFacadeTest {
         @DisplayName("大会チャットの検索: 閲覧権限なしは不在と同一で、検索クエリを走らせない（本文の漏洩防止）")
         void 大会の検索は非権限者に漏らさない() {
             channelById(tournament(CHANNEL_ID));
-            // ゲートは閲覧権なしを渡された不在コードで投げる
-            willThrow(new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND))
-                    .given(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT,
-                            TOURNAMENT_ID, ContactSpaceKind.CHAT, OTHER_USER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
+            // ゲートは閲覧権なしを false で返し、ガードが当該 EP の不在コードにする
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT,
+                    TOURNAMENT_ID, ContactSpaceKind.CHAT, OTHER_USER_ID)).willReturn(false);
 
             assertDenied(() -> facade.searchMessages(CHANNEL_ID, "秘密", 10, OTHER_USER_ID),
                     ChatErrorCode.CHANNEL_NOT_FOUND);
@@ -184,11 +183,11 @@ class ChatMessageFacadeTest {
         @DisplayName("大会チャットの検索: 権限者は閲覧ゲート（正しい引数）を通って tx 本体へ進む")
         void 大会の検索は権限者に通す() {
             channelById(tournament(CHANNEL_ID));
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID,
+                    ContactSpaceKind.CHAT, SENDER_ID)).willReturn(true);
 
             facade.searchMessages(CHANNEL_ID, "公開", 10, SENDER_ID);
 
-            verify(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT, TOURNAMENT_ID,
-                    ContactSpaceKind.CHAT, SENDER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
             verify(messageService).searchMessages(CHANNEL_ID, "公開", 10, SENDER_ID);
         }
 
@@ -267,10 +266,9 @@ class ChatMessageFacadeTest {
         @DisplayName("スレッド: 大会チャットの閲覧権限なしは不在メッセージと同一で、スレッドを読み出さない")
         void 大会のスレッドは非権限者に漏らさない() {
             messageIn(tournament(CHANNEL_ID), SENDER_ID);
-            // メッセージ ID 指定系は不在メッセージのコードでゲートへ委譲する
-            willThrow(new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND))
-                    .given(tournamentContactSpaceAccessGate).requireView(ContactSpaceScopeType.TOURNAMENT,
-                            TOURNAMENT_ID, ContactSpaceKind.CHAT, OTHER_USER_ID, ChatErrorCode.MESSAGE_NOT_FOUND);
+            // メッセージ ID 指定系は、閲覧権なしを不在メッセージのコードにする
+            given(tournamentContactSpaceAccessGate.canView(ContactSpaceScopeType.TOURNAMENT,
+                    TOURNAMENT_ID, ContactSpaceKind.CHAT, OTHER_USER_ID)).willReturn(false);
 
             assertDenied(() -> facade.getThread(MESSAGE_ID, null, 10, OTHER_USER_ID), ChatErrorCode.MESSAGE_NOT_FOUND);
             verify(messageService, never()).getThread(any(), any(), any(), any());
