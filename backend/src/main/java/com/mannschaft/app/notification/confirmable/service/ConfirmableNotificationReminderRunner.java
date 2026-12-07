@@ -209,14 +209,16 @@ public class ConfirmableNotificationReminderRunner {
      * 作成は {@link #commitSenderAlert(SenderAlertContext, String, String)} が行う。</p>
      *
      * @param notificationId 確認通知ID
+     * @param now バッチの判定日時
      * @return 閾値を下回っていればアラートの素材
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public Optional<SenderAlertContext> evaluateSenderAlert(Long notificationId) {
+    public Optional<SenderAlertContext> evaluateSenderAlert(Long notificationId, LocalDateTime now) {
         ConfirmableNotificationEntity notification = notificationRepository.findById(notificationId).orElse(null);
         if (notification == null || !notification.isSenderAlertPending()
                 || notification.getStatus() != ConfirmableNotificationStatus.ACTIVE
-                || notification.getCreatedByUserId() == null) {
+                || notification.getCreatedByUserId() == null
+                || !ConfirmableNotificationSenderAlertPolicy.isGracePeriodElapsed(notification, now)) {
             return Optional.empty();
         }
 

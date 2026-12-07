@@ -344,7 +344,11 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     @DisplayName("CMP-260925-0905: 受信者1人の保存が DB 例外で失敗しても、残りの受信者の通知と送信済み記録は"
             + "コミットされ、失敗した受信者にはコミット前の通知が出ない")
     void oneRecipientFailureDoesNotRollBackOthers() {
-        List<Long> userIds = seed(3, LocalDateTime.now().minusMinutes(10));
+        LocalDateTime past = LocalDateTime.now().minusMinutes(10);
+        List<Long> userIds = seed(3, past);
+        // 送信者アラートも猶予期間を超えた状態で、受信者側の失敗との独立性を検証する。
+        jdbc.update("UPDATE confirmable_notifications SET created_at = ? WHERE id = ?",
+                ConfirmableFanoutFixture.toUtcColumnValue(past), notificationId);
         List<ConfirmableNotificationRecipientEntity> recipients =
                 recipientRepository.findByConfirmableNotificationId(notificationId);
         Long failingRecipientId = recipients.get(0).getId();
