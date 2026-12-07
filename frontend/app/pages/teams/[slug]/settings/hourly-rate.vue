@@ -32,6 +32,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 const notification = useNotification()
 const { markIfDenied, markDenied } = useScopeNotFound()
@@ -180,7 +181,7 @@ async function submit() {
   }
 }
 
-onMounted(async () => {
+onGateOk(async () => {
   const result = await loadPermissions()
   if (!result.ok) {
     loading.value = false
@@ -201,152 +202,161 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
 </script>
 
 <template>
-  <div class="container mx-auto max-w-4xl p-4">
-    <PageHeader :title="$t('shift.hourlyRate.title')" class="mb-4" />
-    <p class="mb-4 text-sm text-surface-600 dark:text-surface-300">
-      {{ $t('shift.hourlyRate.description') }}
-    </p>
-
-    <PageLoading v-if="loading" />
-
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <Message
-        v-if="!canManageShift"
-        severity="info"
-        :closable="false"
-        class="mb-4"
-        data-testid="hourly-rate-readonly-notice"
-      >
-        {{ $t('shift.hourlyRate.readOnlyNotice') }}
-      </Message>
-      <Message
-        v-if="missingCount > 0"
-        severity="warn"
-        :closable="false"
-        class="mb-4"
-        data-testid="hourly-rate-missing-banner"
-      >
-        {{ $t('shift.hourlyRate.missingWarning', { count: missingCount }) }}
-      </Message>
+      <div class="container mx-auto max-w-4xl p-4">
+        <PageHeader :title="$t('shift.hourlyRate.title')" class="mb-4" />
+        <p class="mb-4 text-sm text-surface-600 dark:text-surface-300">
+          {{ $t('shift.hourlyRate.description') }}
+        </p>
 
-      <div class="overflow-x-auto">
-        <DataTable
-          :value="rows"
-          striped-rows
-          data-key="member.userId"
-          data-testid="hourly-rate-table"
-          :paginator="showPaginator"
-          :rows="MEMBER_PAGE_SIZE"
-          :first="firstRow"
-          @page="onPage"
+        <PageLoading v-if="loading" />
+
+        <template v-else>
+          <Message
+            v-if="!canManageShift"
+            severity="info"
+            :closable="false"
+            class="mb-4"
+            data-testid="hourly-rate-readonly-notice"
+          >
+            {{ $t('shift.hourlyRate.readOnlyNotice') }}
+          </Message>
+          <Message
+            v-if="missingCount > 0"
+            severity="warn"
+            :closable="false"
+            class="mb-4"
+            data-testid="hourly-rate-missing-banner"
+          >
+            {{ $t('shift.hourlyRate.missingWarning', { count: missingCount }) }}
+          </Message>
+
+          <div class="overflow-x-auto">
+            <DataTable
+              :value="rows"
+              striped-rows
+              data-key="member.userId"
+              data-testid="hourly-rate-table"
+              :paginator="showPaginator"
+              :rows="MEMBER_PAGE_SIZE"
+              :first="firstRow"
+              @page="onPage"
+            >
+              <Column :header="$t('shift.hourlyRate.column.member')">
+                <template #body="{ data }: { data: MemberRateRow }">
+                  <span class="font-medium">{{ data.member.displayName }}</span>
+                </template>
+              </Column>
+              <Column :header="$t('shift.hourlyRate.column.rate')">
+                <template #body="{ data }: { data: MemberRateRow }">
+                  <span v-if="data.rate" data-testid="hourly-rate-value">
+                    {{ $t('shift.hourlyRate.perHour', { amount: Number(data.rate.hourlyRate).toLocaleString('ja-JP') }) }}
+                  </span>
+                  <Tag v-else severity="warn" :value="$t('shift.hourlyRate.unset')" data-testid="hourly-rate-unset" />
+                </template>
+              </Column>
+              <Column :header="$t('shift.hourlyRate.column.effectiveFrom')">
+                <template #body="{ data }: { data: MemberRateRow }">
+                  <span v-if="data.rate">{{ data.rate.effectiveFrom }}</span>
+                  <span v-else class="text-surface-400">—</span>
+                </template>
+              </Column>
+              <Column v-if="canManageShift" :header="$t('label.actions')">
+                <template #body="{ data }: { data: MemberRateRow }">
+                  <Button
+                    :label="data.rate ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
+                    :icon="data.rate ? 'pi pi-pencil' : 'pi pi-plus'"
+                    size="small"
+                    text
+                    class="min-h-11"
+                    :data-testid="`hourly-rate-edit-${data.member.userId}`"
+                    @click="openEdit(data)"
+                  />
+                </template>
+              </Column>
+              <template #empty>
+                <DashboardEmptyState :message="$t('shift.hourlyRate.noMembers')" />
+              </template>
+            </DataTable>
+          </div>
+        </template>
+
+        <Dialog
+          v-model:visible="showDialog"
+          :header="$t('shift.hourlyRate.dialogTitle', { name: targetRow?.member.displayName ?? '' })"
+          :style="{ width: '480px' }"
+          modal
         >
-          <Column :header="$t('shift.hourlyRate.column.member')">
-            <template #body="{ data }: { data: MemberRateRow }">
-              <span class="font-medium">{{ data.member.displayName }}</span>
-            </template>
-          </Column>
-          <Column :header="$t('shift.hourlyRate.column.rate')">
-            <template #body="{ data }: { data: MemberRateRow }">
-              <span v-if="data.rate" data-testid="hourly-rate-value">
-                {{ $t('shift.hourlyRate.perHour', { amount: Number(data.rate.hourlyRate).toLocaleString('ja-JP') }) }}
-              </span>
-              <Tag v-else severity="warn" :value="$t('shift.hourlyRate.unset')" data-testid="hourly-rate-unset" />
-            </template>
-          </Column>
-          <Column :header="$t('shift.hourlyRate.column.effectiveFrom')">
-            <template #body="{ data }: { data: MemberRateRow }">
-              <span v-if="data.rate">{{ data.rate.effectiveFrom }}</span>
-              <span v-else class="text-surface-400">—</span>
-            </template>
-          </Column>
-          <Column v-if="canManageShift" :header="$t('label.actions')">
-            <template #body="{ data }: { data: MemberRateRow }">
+          <form class="flex flex-col gap-4" @submit.prevent="submit">
+            <div class="flex flex-col gap-2">
+              <label for="hourly-rate-input">{{ $t('shift.hourlyRate.column.rate') }}</label>
+              <HourlyRateAmountInput
+                v-model="formRate"
+                :error-message="formRateErrorMessage"
+                error-id="hourly-rate-error"
+                @clear-error="formRateError = null"
+              />
+            </div>
+            <div class="flex flex-col gap-2">
+              <label for="hourly-rate-effective-from-input">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
+              <DatePicker
+                id="hourly-rate-effective-from"
+                v-model="formEffectiveFrom"
+                input-id="hourly-rate-effective-from-input"
+                :invalid="effectiveFromInvalid || !formEffectiveFrom"
+                :pt="hourlyRateEffectiveFromDescription"
+                date-format="yy-mm-dd"
+                class="w-full"
+                data-testid="hourly-rate-effective-from"
+                v-on="effectiveFromListeners"
+              />
+              <small
+                v-if="effectiveFromInvalid || !formEffectiveFrom"
+                id="hourly-rate-effective-from-error"
+                class="text-sm text-red-600"
+                role="alert"
+              >{{ t('common.dateInputInvalid') }}</small>
+              <small class="text-surface-500">{{ $t('shift.hourlyRate.effectiveFromHint') }}</small>
+            </div>
+
+            <div class="flex flex-col gap-2">
+              <span class="font-medium">{{ $t('shift.hourlyRate.historyTitle') }}</span>
+              <PageLoading v-if="historyLoading" />
+              <ul v-else-if="history.length > 0" class="text-sm" data-testid="hourly-rate-history">
+                <li v-for="item in history" :key="item.id" class="py-1">
+                  {{ item.effectiveFrom }} —
+                  {{ $t('shift.hourlyRate.perHour', { amount: Number(item.hourlyRate).toLocaleString('ja-JP') }) }}
+                </li>
+              </ul>
+              <span v-else class="text-sm text-surface-500">{{ $t('shift.hourlyRate.noHistory') }}</span>
+            </div>
+
+            <div class="flex justify-end gap-2">
               <Button
-                :label="data.rate ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
-                :icon="data.rate ? 'pi pi-pencil' : 'pi pi-plus'"
-                size="small"
+                :label="$t('button.cancel')"
+                severity="secondary"
                 text
                 class="min-h-11"
-                :data-testid="`hourly-rate-edit-${data.member.userId}`"
-                @click="openEdit(data)"
+                @click="showDialog = false"
               />
-            </template>
-          </Column>
-          <template #empty>
-            <DashboardEmptyState :message="$t('shift.hourlyRate.noMembers')" />
-          </template>
-        </DataTable>
+              <Button
+                type="submit"
+                :label="$t('button.save')"
+                icon="pi pi-save"
+                :loading="saving"
+                class="min-h-11"
+                data-testid="hourly-rate-save-btn"
+              />
+            </div>
+          </form>
+        </Dialog>
       </div>
     </template>
-
-    <Dialog
-      v-model:visible="showDialog"
-      :header="$t('shift.hourlyRate.dialogTitle', { name: targetRow?.member.displayName ?? '' })"
-      :style="{ width: '480px' }"
-      modal
-    >
-      <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <div class="flex flex-col gap-2">
-          <label for="hourly-rate-input">{{ $t('shift.hourlyRate.column.rate') }}</label>
-          <HourlyRateAmountInput
-            v-model="formRate"
-            :error-message="formRateErrorMessage"
-            error-id="hourly-rate-error"
-            @clear-error="formRateError = null"
-          />
-        </div>
-        <div class="flex flex-col gap-2">
-          <label for="hourly-rate-effective-from-input">{{ $t('shift.hourlyRate.column.effectiveFrom') }}</label>
-          <DatePicker
-            id="hourly-rate-effective-from"
-            v-model="formEffectiveFrom"
-            input-id="hourly-rate-effective-from-input"
-            :invalid="effectiveFromInvalid || !formEffectiveFrom"
-            :pt="hourlyRateEffectiveFromDescription"
-            date-format="yy-mm-dd"
-            class="w-full"
-            data-testid="hourly-rate-effective-from"
-            v-on="effectiveFromListeners"
-          />
-          <small
-            v-if="effectiveFromInvalid || !formEffectiveFrom"
-            id="hourly-rate-effective-from-error"
-            class="text-sm text-red-600"
-            role="alert"
-          >{{ t('common.dateInputInvalid') }}</small>
-          <small class="text-surface-500">{{ $t('shift.hourlyRate.effectiveFromHint') }}</small>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <span class="font-medium">{{ $t('shift.hourlyRate.historyTitle') }}</span>
-          <PageLoading v-if="historyLoading" />
-          <ul v-else-if="history.length > 0" class="text-sm" data-testid="hourly-rate-history">
-            <li v-for="item in history" :key="item.id" class="py-1">
-              {{ item.effectiveFrom }} —
-              {{ $t('shift.hourlyRate.perHour', { amount: Number(item.hourlyRate).toLocaleString('ja-JP') }) }}
-            </li>
-          </ul>
-          <span v-else class="text-sm text-surface-500">{{ $t('shift.hourlyRate.noHistory') }}</span>
-        </div>
-
-        <div class="flex justify-end gap-2">
-          <Button
-            :label="$t('button.cancel')"
-            severity="secondary"
-            text
-            class="min-h-11"
-            @click="showDialog = false"
-          />
-          <Button
-            type="submit"
-            :label="$t('button.save')"
-            icon="pi pi-save"
-            :loading="saving"
-            class="min-h-11"
-            data-testid="hourly-rate-save-btn"
-          />
-        </div>
-      </form>
-    </Dialog>
   </div>
 </template>

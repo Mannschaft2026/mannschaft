@@ -7,6 +7,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const scheduleId = computed(() => Number(route.params.scheduleId))
 
 const authStore = useAuthStore()
@@ -97,7 +98,7 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onGateOk(load)
 
 async function onSubmitted(): Promise<void> {
   await fetchRequests()
@@ -119,50 +120,59 @@ async function onWithdraw(id: number): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl space-y-6 px-4 py-6">
-    <!-- ページヘッダー（戻る導線は PageHeader の back-to に一本化） -->
-    <PageHeader :title="$t('shift.changeRequest.title')" :back-to="`/teams/${teamSlug}/shifts`" />
-
-    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy-requests" />
-
-    <SectionCard v-if="loadError">
-      <DashboardErrorState
-        :error="loadError"
-        testid="change-request-load-error"
-        @retry="load"
-      />
-    </SectionCard>
-
-    <PageLoading v-else-if="loading" />
-
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <!-- 変更依頼作成フォーム。受付外（PUBLISHED 以降）は出さず案内に替える -->
-      <ShiftChangeRequestForm
-        v-if="canCreate"
-        :schedule-id="scheduleId"
-        @submitted="onSubmitted"
-      />
-      <p
-        v-else
-        data-testid="change-request-closed-notice"
-        class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-600"
-      >
-        {{ $t('shift.changeRequest.closedForNew') }}
-      </p>
+      <div class="mx-auto max-w-4xl space-y-6 px-4 py-6">
+        <!-- ページヘッダー（戻る導線は PageHeader の back-to に一本化） -->
+        <PageHeader :title="$t('shift.changeRequest.title')" :back-to="`/teams/${teamSlug}/shifts`" />
 
-      <!-- 変更依頼一覧 -->
-      <SectionCard>
-        <ShiftChangeRequestList
-          :requests="requests"
-          :current-user-id="authStore.currentUser?.id ?? null"
-          :can-review="canReview"
-          :is-loading="isLoading"
-          :processing-ids="processingIds"
-          :member-names="memberNames"
-          :submit-review="onReview"
-          @withdraw="onWithdraw"
-        />
-      </SectionCard>
+        <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy-requests" />
+
+        <SectionCard v-if="loadError">
+          <DashboardErrorState
+            :error="loadError"
+            testid="change-request-load-error"
+            @retry="load"
+          />
+        </SectionCard>
+
+        <PageLoading v-else-if="loading" />
+
+        <template v-else>
+          <!-- 変更依頼作成フォーム。受付外（PUBLISHED 以降）は出さず案内に替える -->
+          <ShiftChangeRequestForm
+            v-if="canCreate"
+            :schedule-id="scheduleId"
+            @submitted="onSubmitted"
+          />
+          <p
+            v-else
+            data-testid="change-request-closed-notice"
+            class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-600"
+          >
+            {{ $t('shift.changeRequest.closedForNew') }}
+          </p>
+
+          <!-- 変更依頼一覧 -->
+          <SectionCard>
+            <ShiftChangeRequestList
+              :requests="requests"
+              :current-user-id="authStore.currentUser?.id ?? null"
+              :can-review="canReview"
+              :is-loading="isLoading"
+              :processing-ids="processingIds"
+              :member-names="memberNames"
+              :submit-review="onReview"
+              @withdraw="onWithdraw"
+            />
+          </SectionCard>
+        </template>
+      </div>
     </template>
   </div>
 </template>

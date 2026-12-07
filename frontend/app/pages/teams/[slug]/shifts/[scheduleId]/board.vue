@@ -1,200 +1,209 @@
 <template>
-  <div class="flex flex-col h-screen overflow-hidden">
-    <!-- ヘッダー。見出し・ステータス・ボタン群は PageHeader に寄せ、狭い幅では折り返す -->
-    <div class="flex-shrink-0 border-b border-surface-200 bg-white px-4 pt-2 pb-3" data-testid="shift-board-header">
-      <PageHeader
-        size="sm"
-        :title="$t('shift.board.title')"
-        :subtitle="schedule?.content.title"
-        :back-to="`/teams/${teamSlug}/shifts`"
-        :back-label="$t('shift.board.backToList')"
-        class="!mb-0"
-      >
-        <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" />
-      </PageHeader>
-
-      <!-- 操作群はシフト表が取得できたときだけ出す（取得失敗時に死んだ導線を残さない）。
-           PageHeader の actions 欄に入れると md 以上で見出しが押し潰されて縦書き状に折れるため、
-           見出しの下の折り返す行に置く。 -->
-      <div v-if="schedule" class="mt-2 flex flex-wrap items-center gap-2" data-testid="shift-board-actions">
-        <!-- PDF エクスポートボタン（SUPPORTER は非表示。管理者の形以外は公開済みのシフト表だけ） -->
-        <ShiftPdfExportButton
-          v-if="canExportPdf"
-          :schedule-id="scheduleId"
-        />
-
-        <!-- 変更依頼ページへのリンク -->
-        <NuxtLink :to="`/teams/${teamSlug}/shifts/${scheduleId}/change-requests`">
-          <Button
-            :label="$t('shift.changeRequest.title')"
-            icon="pi pi-list"
-            severity="secondary"
-            outlined
-            size="small"
-          />
-        </NuxtLink>
-
-        <!-- md 未満では未割当プールを常時表示せず、このボタンで開く（DnD は md 以上のみ） -->
-        <Button
-          v-if="canAssign"
-          :label="$t('shift.board.memberPool')"
-          icon="pi pi-users"
-          severity="secondary"
-          outlined
-          size="small"
-          class="md:hidden"
-          data-testid="member-pool-open"
-          @click="memberDrawerVisible = true"
-        />
-
-        <!-- 自動割当は割当権限のある人専用（BE が per-scope 認可で 403 を返す）。
-             フラグ FEATURE_SHIFT_AUTO_ASSIGN_ENABLED が OFF のときは
-             DOM から消さず disabled ＋ 理由ツールチップで「停止中」と示す
-             （docs/features/F03.5_shift/06_manual_authoring.md §11.1.2-4）。 -->
-        <span
-          v-if="canAssign"
-          v-tooltip.bottom="autoAssignEnabled ? '' : t('shift.autoAssign.disabledReason')"
-          :title="autoAssignEnabled ? '' : t('shift.autoAssign.disabledReason')"
-          :data-testid="autoAssignEnabled ? undefined : 'auto-assign-disabled-reason'"
-          class="flex flex-wrap items-center gap-2"
-        >
-          <Tag
-            v-if="!autoAssignEnabled"
-            :value="t('shift.autoAssign.disabledBadge')"
-            severity="secondary"
-            class="text-xs"
-            data-testid="auto-assign-disabled-badge"
-          />
-          <Button
-            :label="$t('shift.autoAssign.history')"
-            icon="pi pi-history"
-            severity="secondary"
-            outlined
-            size="small"
-            :disabled="!autoAssignEnabled"
-            data-testid="auto-assign-history-button"
-            @click="historyVisible = true"
-          />
-          <Button
-            :label="$t('shift.autoAssign.button')"
-            icon="pi pi-bolt"
-            size="small"
-            :disabled="!autoAssignEnabled"
-            data-testid="auto-assign-button"
-            @click="autoAssignVisible = true"
-          />
-        </span>
-      </div>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div class="flex flex-col h-screen overflow-hidden">
+        <!-- ヘッダー。見出し・ステータス・ボタン群は PageHeader に寄せ、狭い幅では折り返す -->
+        <div class="flex-shrink-0 border-b border-surface-200 bg-white px-4 pt-2 pb-3" data-testid="shift-board-header">
+          <PageHeader
+            size="sm"
+            :title="$t('shift.board.title')"
+            :subtitle="schedule?.content.title"
+            :back-to="`/teams/${teamSlug}/shifts`"
+            :back-label="$t('shift.board.backToList')"
+            class="!mb-0"
+          >
+            <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" />
+          </PageHeader>
 
-    <!-- MANAGE_SHIFTS 無しの副管理者には、割当などを操作できない理由を示す（他のシフト画面と同じ案内）。
-         シフト表の取得中・取得失敗のときは操作対象が無いので出さない -->
-    <ShiftManageNotice v-if="isDeputyWithoutManage && !scheduleLoading && scheduleError === undefined" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
+          <!-- 操作群はシフト表が取得できたときだけ出す（取得失敗時に死んだ導線を残さない）。
+               PageHeader の actions 欄に入れると md 以上で見出しが押し潰されて縦書き状に折れるため、
+               見出しの下の折り返す行に置く。 -->
+          <div v-if="schedule" class="mt-2 flex flex-wrap items-center gap-2" data-testid="shift-board-actions">
+            <!-- PDF エクスポートボタン（SUPPORTER は非表示。管理者の形以外は公開済みのシフト表だけ） -->
+            <ShiftPdfExportButton
+              v-if="canExportPdf"
+              :schedule-id="scheduleId"
+            />
 
-    <!-- 労基法34条の休憩不足（CMP-260909-2155）。警告のみで、保存・公開は止めない。
-         判定は BE。管理者の形で閲覧できる人だけに出す（BE も同じ範囲に限る） -->
-    <ShiftBreakWarningPanel
-      v-if="breakWarningsEnabled && !scheduleLoading && scheduleError === undefined"
-      :warnings="breakWarnings"
-      :member-map="memberMap"
-      :error="breakWarningsError"
-      class="mx-4 mt-2 flex-shrink-0"
-      @retry="reloadBreakWarnings"
-    />
+            <!-- 変更依頼ページへのリンク -->
+            <NuxtLink :to="`/teams/${teamSlug}/shifts/${scheduleId}/change-requests`">
+              <Button
+                :label="$t('shift.changeRequest.title')"
+                icon="pi pi-list"
+                severity="secondary"
+                outlined
+                size="small"
+              />
+            </NuxtLink>
 
-    <!-- シフト表の取得中 -->
-    <PageLoading v-if="scheduleLoading" />
+            <!-- md 未満では未割当プールを常時表示せず、このボタンで開く（DnD は md 以上のみ） -->
+            <Button
+              v-if="canAssign"
+              :label="$t('shift.board.memberPool')"
+              icon="pi pi-users"
+              severity="secondary"
+              outlined
+              size="small"
+              class="md:hidden"
+              data-testid="member-pool-open"
+              @click="memberDrawerVisible = true"
+            />
 
-    <!-- シフト表の取得失敗。403/404 は所属外へ実在を示唆しないよう同じ表示に畳む -->
-    <div
-      v-else-if="scheduleError !== undefined"
-      class="flex flex-col items-center gap-2 px-4"
-      data-testid="shift-board-load-error"
-    >
-      <DashboardErrorState
-        :error="scheduleError"
-        :kind="scheduleErrorKind"
-        @retry="initialize"
-      />
-    </div>
+            <!-- 自動割当は割当権限のある人専用（BE が per-scope 認可で 403 を返す）。
+                 フラグ FEATURE_SHIFT_AUTO_ASSIGN_ENABLED が OFF のときは
+                 DOM から消さず disabled ＋ 理由ツールチップで「停止中」と示す
+                 （docs/features/F03.5_shift/06_manual_authoring.md §11.1.2-4）。 -->
+            <span
+              v-if="canAssign"
+              v-tooltip.bottom="autoAssignEnabled ? '' : t('shift.autoAssign.disabledReason')"
+              :title="autoAssignEnabled ? '' : t('shift.autoAssign.disabledReason')"
+              :data-testid="autoAssignEnabled ? undefined : 'auto-assign-disabled-reason'"
+              class="flex flex-wrap items-center gap-2"
+            >
+              <Tag
+                v-if="!autoAssignEnabled"
+                :value="t('shift.autoAssign.disabledBadge')"
+                severity="secondary"
+                class="text-xs"
+                data-testid="auto-assign-disabled-badge"
+              />
+              <Button
+                :label="$t('shift.autoAssign.history')"
+                icon="pi pi-history"
+                severity="secondary"
+                outlined
+                size="small"
+                :disabled="!autoAssignEnabled"
+                data-testid="auto-assign-history-button"
+                @click="historyVisible = true"
+              />
+              <Button
+                :label="$t('shift.autoAssign.button')"
+                icon="pi pi-bolt"
+                size="small"
+                :disabled="!autoAssignEnabled"
+                data-testid="auto-assign-button"
+                @click="autoAssignVisible = true"
+              />
+            </span>
+          </div>
+        </div>
 
-    <!-- メインコンテンツ -->
-    <div v-else class="flex min-h-0 flex-1 overflow-hidden">
-      <!-- シフトボード -->
-      <div class="min-w-0 flex-1 overflow-hidden">
-        <ShiftBoardMatrix
-          :slots="slots"
-          :positions="positions"
-          :local-assignments="localAssignments"
+        <!-- MANAGE_SHIFTS 無しの副管理者には、割当などを操作できない理由を示す（他のシフト画面と同じ案内）。
+             シフト表の取得中・取得失敗のときは操作対象が無いので出さない -->
+        <ShiftManageNotice v-if="isDeputyWithoutManage && !scheduleLoading && scheduleError === undefined" variant="deputy" class="mx-4 mt-2 flex-shrink-0" />
+
+        <!-- 労基法34条の休憩不足（CMP-260909-2155）。警告のみで、保存・公開は止めない。
+             判定は BE。管理者の形で閲覧できる人だけに出す（BE も同じ範囲に限る） -->
+        <ShiftBreakWarningPanel
+          v-if="breakWarningsEnabled && !scheduleLoading && scheduleError === undefined"
+          :warnings="breakWarnings"
           :member-map="memberMap"
-          :pending-run="pendingRun"
-          :schedule-version="scheduleVersion"
-          :can-assign="canAssign"
-          :busy-slot-ids="busySlotIds"
-          :break-warnings="breakWarnings"
-          @drop-user="onDropUser"
-          @remove-user="onRemoveUser"
-          @add-user="onOpenAddDialog"
-          @confirm-auto-assign="onConfirmAutoAssignWithNote"
-          @revoke-auto-assign="onRevokeAutoAssign"
+          :error="breakWarningsError"
+          class="mx-4 mt-2 flex-shrink-0"
+          @retry="reloadBreakWarnings"
+        />
+
+        <!-- シフト表の取得中 -->
+        <PageLoading v-if="scheduleLoading" />
+
+        <!-- シフト表の取得失敗。403/404 は所属外へ実在を示唆しないよう同じ表示に畳む -->
+        <div
+          v-else-if="scheduleError !== undefined"
+          class="flex flex-col items-center gap-2 px-4"
+          data-testid="shift-board-load-error"
+        >
+          <DashboardErrorState
+            :error="scheduleError"
+            :kind="scheduleErrorKind"
+            @retry="initialize"
+          />
+        </div>
+
+        <!-- メインコンテンツ -->
+        <div v-else class="flex min-h-0 flex-1 overflow-hidden">
+          <!-- シフトボード -->
+          <div class="min-w-0 flex-1 overflow-hidden">
+            <ShiftBoardMatrix
+              :slots="slots"
+              :positions="positions"
+              :local-assignments="localAssignments"
+              :member-map="memberMap"
+              :pending-run="pendingRun"
+              :schedule-version="scheduleVersion"
+              :can-assign="canAssign"
+              :busy-slot-ids="busySlotIds"
+              :break-warnings="breakWarnings"
+              @drop-user="onDropUser"
+              @remove-user="onRemoveUser"
+              @add-user="onOpenAddDialog"
+              @confirm-auto-assign="onConfirmAutoAssignWithNote"
+              @revoke-auto-assign="onRevokeAutoAssign"
+            />
+          </div>
+
+          <!-- 未割当メンバープール（md 以上のみ常時表示。割当権限が無ければ出さない） -->
+          <div v-if="canAssign" class="hidden w-60 flex-shrink-0 md:block" data-testid="member-pool-aside">
+            <ShiftMemberPool
+              :members="unassignedMembers"
+              :loading="membersLoading"
+              :error="membersError"
+              @retry="loadMembers"
+              @drag-start="draggingUserId = $event"
+            />
+          </div>
+        </div>
+
+        <!-- モーダル群 -->
+        <ShiftAutoAssignModal
+          v-model:visible="autoAssignVisible"
+          :is-running="isRunning"
+          @run="onRunAutoAssign"
+        />
+
+        <ShiftAutoAssignRunHistory
+          v-if="historyVisible"
+          :runs="runs"
+        />
+
+        <!-- md 未満の未割当メンバー一覧（引き出し）。DnD はできないので一覧のみ -->
+        <Dialog
+          v-if="canAssign"
+          v-model:visible="memberDrawerVisible"
+          :header="$t('shift.board.memberPool')"
+          modal
+          :style="{ width: 'min(90vw, 360px)' }"
+          data-testid="member-pool-drawer"
+        >
+          <div class="h-[60vh]">
+            <ShiftMemberPool
+              :members="unassignedMembers"
+              :loading="membersLoading"
+              :error="membersError"
+              :draggable="false"
+              @retry="loadMembers"
+            />
+          </div>
+        </Dialog>
+
+        <!-- メンバー追加ダイアログ（枠ごとの追加） -->
+        <ShiftAddMemberDialog
+          v-if="canAssign"
+          v-model:visible="addDialogVisible"
+          :target-slot="addTargetSlot"
+          :slots="slots"
+          :members="allMembers"
+          :assignments="localAssignments"
+          :busy="addTargetSlot !== null && busySlotIds.includes(addTargetSlot.id)"
+          @select="onAddUserFromDialog"
         />
       </div>
-
-      <!-- 未割当メンバープール（md 以上のみ常時表示。割当権限が無ければ出さない） -->
-      <div v-if="canAssign" class="hidden w-60 flex-shrink-0 md:block" data-testid="member-pool-aside">
-        <ShiftMemberPool
-          :members="unassignedMembers"
-          :loading="membersLoading"
-          :error="membersError"
-          @retry="loadMembers"
-          @drag-start="draggingUserId = $event"
-        />
-      </div>
-    </div>
-
-    <!-- モーダル群 -->
-    <ShiftAutoAssignModal
-      v-model:visible="autoAssignVisible"
-      :is-running="isRunning"
-      @run="onRunAutoAssign"
-    />
-
-    <ShiftAutoAssignRunHistory
-      v-if="historyVisible"
-      :runs="runs"
-    />
-
-    <!-- md 未満の未割当メンバー一覧（引き出し）。DnD はできないので一覧のみ -->
-    <Dialog
-      v-if="canAssign"
-      v-model:visible="memberDrawerVisible"
-      :header="$t('shift.board.memberPool')"
-      modal
-      :style="{ width: 'min(90vw, 360px)' }"
-      data-testid="member-pool-drawer"
-    >
-      <div class="h-[60vh]">
-        <ShiftMemberPool
-          :members="unassignedMembers"
-          :loading="membersLoading"
-          :error="membersError"
-          :draggable="false"
-          @retry="loadMembers"
-        />
-      </div>
-    </Dialog>
-
-    <!-- メンバー追加ダイアログ（枠ごとの追加） -->
-    <ShiftAddMemberDialog
-      v-if="canAssign"
-      v-model:visible="addDialogVisible"
-      :target-slot="addTargetSlot"
-      :slots="slots"
-      :members="allMembers"
-      :assignments="localAssignments"
-      :busy="addTargetSlot !== null && busySlotIds.includes(addTargetSlot.id)"
-      @select="onAddUserFromDialog"
-    />
+    </template>
   </div>
 </template>
 
@@ -213,6 +222,7 @@ import { isPdfReleasableToNonPrivileged } from '~/utils/shiftStatus'
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const scheduleId = computed(() => Number(route.params.scheduleId))
 
 // F00.5 Phase 5: チームレベルの SUPPORTER 判定を useRoleAccess（useShiftPermission 経由）に切替
@@ -324,7 +334,7 @@ const unassignedMembers = computed(() =>
 )
 
 // 初期データ取得
-onMounted(initialize)
+onGateOk(initialize)
 
 async function initialize(): Promise<void> {
   // ⑤ ポジション取得は BE の @RequestParam teamId が必須で、schedule.teamId（数値）が
