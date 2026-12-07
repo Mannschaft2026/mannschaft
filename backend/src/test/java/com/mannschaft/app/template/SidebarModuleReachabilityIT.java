@@ -1,17 +1,12 @@
 package com.mannschaft.app.template;
 
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.template.repository.*;
 import com.mannschaft.app.template.service.ModuleService;
 import org.junit.jupiter.api.*;
-import org.testcontainers.containers.MySQLContainer;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import javax.sql.DataSource;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
@@ -21,25 +16,9 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.*;
 
 /** サイドバーの各条件が通常のスコープ利用者に対して成立可能かを実シードで検証する。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
-        "spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none"
-})
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SidebarModuleReachabilityIT {
-    private static final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("sidebar_guard").withUsername("test").withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1");
-    static { mysql.start(); }
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysql::getJdbcUrl);
-        registry.add("spring.datasource.username", mysql::getUsername);
-        registry.add("spring.datasource.password", mysql::getPassword);
-    }
-    @MockitoBean org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
+class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
+    @Autowired DataSource dataSource;
     @Autowired ModuleService service;
     @Autowired TeamEnabledModuleRepository teamEnabledModules;
     @Autowired OrganizationEnabledModuleRepository organizationEnabledModules;
@@ -54,7 +33,7 @@ class SidebarModuleReachabilityIT {
     @BeforeAll
     void migrate() throws Exception {
         definitions = new HashMap<>();
-        try (Connection c = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
+        try (Connection c = dataSource.getConnection();
              Statement s = c.createStatement();
              ResultSet rs = s.executeQuery("SELECT slug, module_type, is_active FROM module_definitions WHERE deleted_at IS NULL")) {
             while (rs.next()) {
@@ -65,7 +44,7 @@ class SidebarModuleReachabilityIT {
 
             }
         }
-        try (Connection c = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
+        try (Connection c = dataSource.getConnection();
              Statement s = c.createStatement();
              ResultSet rs = s.executeQuery("SELECT d.slug, a.level, a.is_available FROM module_level_availability a JOIN module_definitions d ON d.id = a.module_id WHERE d.deleted_at IS NULL")) {
             while (rs.next()) definitions.get(rs.getString(1)).availability().put(rs.getString(2), rs.getBoolean(3));
