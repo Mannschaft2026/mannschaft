@@ -371,30 +371,104 @@ class GlobalSearchTeamContentMembersOnlyCapIT extends AbstractGlobalSearchIT {
         }
 
         @Test
-        @DisplayName("AC-0159-90: 母集団解決の問い合わせ本数は非公開チームの数（1 と 5）で変わらない")
+        @DisplayName("AC-0159-90: 母集団解決で上限判定が足す問い合わせは非公開チーム 1 件でも 100 件でも 1 本以内で、teams の PRIMARY を引く")
         void 母集団解決の問い合わせ本数は定数() {
+            // 基準: 上限判定の材料が要らない閲覧者（全チームで MEMBER 以上 → 非公開チームの判定を撃たない）
+            Long baseline = viewer("sql-base");
+            teamMember(baseline, team("QB-" + UUID.randomUUID().toString().substring(0, 8),
+                    TeamEntity.Visibility.SUPPORTERS_AND_ABOVE));
             Long one = viewer("sql-one");
-            teamSupporter(one, privateTeam("Q1-" + UUID.randomUUID().toString().substring(0, 8)));
-            teamSupporter(one, team("QP-" + UUID.randomUUID().toString().substring(0, 8),
+            List<Long> oneTeams = new ArrayList<>();
+            oneTeams.add(privateTeam("Q1-" + UUID.randomUUID().toString().substring(0, 8)));
+            oneTeams.add(team("QP-" + UUID.randomUUID().toString().substring(0, 8),
                     TeamEntity.Visibility.SUPPORTERS_AND_ABOVE));
+            oneTeams.forEach(teamId -> teamSupporter(one, teamId));
             Long many = viewer("sql-many");
-            for (int i = 0; i < 5; i++) {
-                teamSupporter(many, privateTeam("Q5-" + i + "-" + UUID.randomUUID().toString().substring(0, 8)));
+            List<Long> manyTeams = new ArrayList<>();
+            for (int i = 0; i < 100; i++) {
+                manyTeams.add(privateTeam("Q100-" + i + "-" + UUID.randomUUID().toString().substring(0, 8)));
             }
-            teamSupporter(many, team("QP-" + UUID.randomUUID().toString().substring(0, 8),
+            manyTeams.add(team("QP-" + UUID.randomUUID().toString().substring(0, 8),
                     TeamEntity.Visibility.SUPPORTERS_AND_ABOVE));
+            manyTeams.forEach(teamId -> teamSupporter(many, teamId));
 
-            int oneCount = countResolveSql(one);
-            int manyCount = countResolveSql(many);
-            assertThat(manyCount).as("非公開チーム 5 件でも 1 件のときと同じ本数").isEqualTo(oneCount);
-            assertThat(viewerResolver.resolve(many).teamIds()).as("公開チームだけが母集団に残る").hasSize(1);
+            List<String> baseSql = captureResolveSql(baseline);
+            List<String> oneSql = captureResolveSql(one);
+            List<String> manySql = captureResolveSql(many);
+
+            // (1) 計測が効いている: SQL を捕捉し、非公開チームの判定（teams の主キー IN）を捕捉できている
+            assertThat(baseSql).as("基準の計測が SQL を捕捉していること").isNotEmpty();
+            assertThat(membersOnlyQueries(baseSql)).as("全チームで MEMBER 以上なら非公開チームの判定を撃たない").isEmpty();
+            assertThat(membersOnlyQueries(oneSql)).as("非公開チーム 1 件: 判定の問い合わせは 1 本").hasSize(1);
+            assertThat(membersOnlyQueries(manySql)).as("非公開チーム 100 件: 判定の問い合わせは 1 本").hasSize(1);
+
+            // (2) 上限判定による追加は 1 本以内で、非公開チームの数に比例しない
+            assertThat(oneSql.size() - baseSql.size()).as("1 件での追加本数").isBetween(0, 1);
+            assertThat(manySql.size() - baseSql.size()).as("100 件での追加本数").isBetween(0, 1);
+            assertThat(manySql).as("1 件と 100 件で本数が同じ").hasSameSizeAs(oneSql);
+
+            // (3) 捕捉した判定の問い合わせそのものを EXPLAIN し、teams の PRIMARY を引くこと。
+            //     試験 DB の teams は数百行しかなく、IN の 100 件がほぼ全行になると最適化器が全走査を選ぶ
+            //     （本番の数十万チームとは選択率が違う）。本番に近い選択率にするため無関係なチームを足して
+            //     統計を取り直してから EXPLAIN し、足した行は後で消す。
+            List<Long> filler = fillerTeams(3_000);
+            try {
+                jdbc.execute("ANALYZE TABLE teams");
+                assertUsesTeamsPrimary(membersOnlyQueries(oneSql).get(0), oneTeams);
+                assertUsesTeamsPrimary(membersOnlyQueries(manySql).get(0), manyTeams);
+            } finally {
+                inTx(() -> em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", filler).executeUpdate());
+            }
+
+            assertThat(viewerResolver.resolve(many).teamIds()).as("公開チームだけが母集団に残る")
+                    .containsExactly(manyTeams.get(manyTeams.size() - 1));
         }
 
-        private int countResolveSql(Long userId) {
+        /** 統計の選択率を本番に近づけるための無関係なチーム（検索にも母集団にも関わらない）。 */
+        private List<Long> fillerTeams(int count) {
+            return inTx(() -> {
+                List<TeamEntity> entities = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    entities.add(TeamEntity.builder().slug("gsf-" + UUID.randomUUID().toString().substring(0, 12))
+                            .name("filler-" + i).visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(false).build());
+                }
+                return teams.saveAll(entities).stream().map(TeamEntity::getId).toList();
+            });
+        }
+
+        private List<String> captureResolveSql(Long userId) {
             try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
                 viewerResolver.resolve(userId);
-                return capture.totalCount();
+                return capture.capturedSqls();
             }
+        }
+
+        private List<String> membersOnlyQueries(List<String> sqls) {
+            return sqls.stream()
+                    .filter(s -> s.toLowerCase(java.util.Locale.ROOT).contains("from teams"))
+                    .filter(s -> s.contains("MEMBERS_AND_ABOVE"))
+                    .toList();
+        }
+
+        /** 捕捉した SQL のプレースホルダへ実際の ID を入れて EXPLAIN し、teams を PRIMARY で引くことを確かめる。 */
+        private void assertUsesTeamsPrimary(String capturedSql, List<Long> teamIds) {
+            StringBuilder sql = new StringBuilder();
+            int bound = 0;
+            for (char c : capturedSql.toCharArray()) {
+                if (c == '?') {
+                    sql.append(teamIds.get(Math.min(bound, teamIds.size() - 1)));
+                    bound++;
+                } else {
+                    sql.append(c);
+                }
+            }
+            assertThat(bound).as("IN 句に ID が束縛されていること（%s）", capturedSql).isPositive();
+            List<Map<String, Object>> plan = jdbc.queryForList("EXPLAIN " + sql);
+            assertThat(plan).as("EXPLAIN（%s）", sql).anySatisfy(row -> {
+                assertThat(String.valueOf(row.get("table"))).isEqualTo("teams");
+                assertThat(String.valueOf(row.get("key"))).isEqualTo("PRIMARY");
+            });
         }
     }
 
