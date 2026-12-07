@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -96,6 +97,27 @@ class SurveyResultAccessGuardTest {
 
         verify(contentVisibilityChecker, times(1))
                 .canView(ReferenceType.SURVEY, SURVEY_ID, OTHER_USER_ID);
+    }
+
+    /** 作成者の高速パスにも親チーム上限を AND する（F00 §20.4）。 */
+    @Test
+    @DisplayName("AC-16: 作成者でも親チーム上限を越えれば false（可視性基盤は呼ばない）")
+    void ac16_creatorBeyondCapIsDenied() {
+        given(scopeContentAccessGate.isBeyondTeamContentCap(CREATOR_ID, 1L, "TEAM")).willReturn(true);
+
+        assertThat(policy.canViewResults(survey(), CREATOR_ID)).isFalse();
+
+        verifyNoInteractions(contentVisibilityChecker);
+    }
+
+    /** SYSTEM_ADMIN の既存挙動を維持する（F00 §20.2 規則 6）: 作成者以外は上限を先に判定せず、可視性基盤の結果に従う。 */
+    @Test
+    @DisplayName("AC-07: 作成者でない利用者（SYSTEM_ADMIN を含む）は上限で先に拒否せず、可視性基盤の許可に従う")
+    void ac07_nonCreatorFollowsCheckerEvenIfBeyondCap() {
+        lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(OTHER_USER_ID, 1L, "TEAM")).thenReturn(true);
+        given(contentVisibilityChecker.canView(ReferenceType.SURVEY, SURVEY_ID, OTHER_USER_ID)).willReturn(true);
+
+        assertThat(policy.canViewResults(survey(), OTHER_USER_ID)).isTrue();
     }
 
     private SurveyEntity survey() {

@@ -111,7 +111,7 @@ class TodoHandoffServiceTest {
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.canAccessScopeContent(toUser, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.filterAccessibleUserIdsInTeam(org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any())).willReturn(java.util.Set.of(toUser));
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         // 操作前 assignees: 操作者本人のみ
         TodoAssigneeEntity oldAssignee = TodoAssigneeEntity.builder()
@@ -190,7 +190,7 @@ class TodoHandoffServiceTest {
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.canAccessScopeContent(invalidUser, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.filterAccessibleUserIdsInTeam(org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any())).willReturn(java.util.Set.of());
 
         assertThatThrownBy(() -> handoffService.handoff(
                 TodoScopeType.TEAM, TEAM_ID, TODO_ID, req, ACTOR_ID))
@@ -234,7 +234,7 @@ class TodoHandoffServiceTest {
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.canAccessScopeContent(toUser, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.filterAccessibleUserIdsInTeam(org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any())).willReturn(java.util.Set.of(toUser));
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         // labelService 側に validateLabelForScope の例外を投げさせる
         org.mockito.BDDMockito.willThrow(new BusinessException(TodoErrorCode.LABEL_SCOPE_MISMATCH))

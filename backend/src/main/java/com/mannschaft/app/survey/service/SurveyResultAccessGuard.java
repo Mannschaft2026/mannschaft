@@ -59,12 +59,11 @@ public class SurveyResultAccessGuard {
         if (survey == null || survey.getId() == null || userId == null) {
             return false;
         }
-        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者の高速パスにも上限を AND する（非公開チームの MEMBER 未満は不可）。
-        if (isBeyondTeamContentCap(survey, userId)) {
-            return false;
-        }
+        // 作成者の高速パスにも親チーム上限（F00 §20.4・AC-0159-16）を AND する（非公開チームの MEMBER 未満は不可）。
+        // 作成者以外は Resolver へ委譲する。Resolver は上限を内蔵し、SYSTEM_ADMIN は上限の対象外（§20.2 規則 6・既存挙動維持）
+        // なので、ここで先に拒否しない。
         if (survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId)) {
-            return true;
+            return !isBeyondTeamContentCap(survey, userId);
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);
     }

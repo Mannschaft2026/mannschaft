@@ -72,7 +72,8 @@ public class ScopeContentAccessGate {
     public void checkScopeContentAccessOrDescendant(Long userId, Long scopeId, String scopeType,
                                                     boolean includeSupporters) {
         accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, includeSupporters);
-        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）
+        if (!accessControlService.isSystemAdmin(userId) && isBeyondTeamContentCap(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
@@ -125,6 +126,41 @@ public class ScopeContentAccessGate {
         Set<Long> capped = membersOnlyTeamQuery.findMembersOnlyTeamIds(nonRegular);
         return active.stream().filter(id -> !capped.contains(id))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContent} の
+     * ユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
+     *
+     * <p>在籍資格は {@link AccessControlService#getTeamMembershipStates}（2 照会）で求め、在籍はあるが正式メンバー以上でない
+     * ユーザーがいるときだけ、チームの公開範囲の照会を 1 本追加する（ユーザー数に依存しない）。</p>
+     */
+    public Set<Long> filterAccessibleUserIdsInTeam(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        Map<AccessControlService.TeamUserKey, AccessControlService.TeamMembershipState> states =
+                accessControlService.getTeamMembershipStates(
+                        ids.stream().map(id -> new AccessControlService.TeamUserKey(teamId, id)).toList());
+        List<Long> active = new ArrayList<>();
+        boolean anyNonRegular = false;
+        for (Long id : ids) {
+            AccessControlService.TeamMembershipState state = states.get(new AccessControlService.TeamUserKey(teamId, id));
+            if (state == null || !state.active()) {
+                continue;
+            }
+            active.add(id);
+            anyNonRegular |= !state.regularMemberOrAbove();
+        }
+        if (!anyNonRegular || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId)) {
+            return new LinkedHashSet<>(active);
+        }
+        return active.stream().filter(id -> states.get(new AccessControlService.TeamUserKey(teamId, id))
+                .regularMemberOrAbove()).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /**
