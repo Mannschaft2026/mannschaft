@@ -305,11 +305,56 @@ jobs:
                   if (implementationFiles.length !== implementationPr.changed_files) {
                     throw new Error(`Implementation PR #${prNumber} file list is incomplete (${implementationFiles.length}/${implementationPr.changed_files}); scope cannot be inferred.`);
                   }
+                  // main 側の故障に巻き込まれた失敗の許容（CMP-261207-0917）。証拠JSONが implementation.baseFailureWaivers を
+                  // 宣言したときだけ、失敗 run・比較 run（ジョブとステップを含む）・修正PRを API から取り直し、trusted validator で照合する。
+                  // 取得の失敗（404・権限不足・APIエラー）は例外のままゲートを失敗させ、許容しない。
+                  let waivedFailures = [];
+                  const declaredWaivers = item.implementation?.baseFailureWaivers;
+                  if (declaredWaivers !== undefined && implementationPr.merged_at) {
+                    if (typeof trustedValidator.verifyBaseFailureWaivers !== 'function') {
+                      throw new Error('The trusted validator does not support implementation.baseFailureWaivers yet.');
+                    }
+                    const waiverRuns = {};
+                    const waiverPulls = {};
+                    for (const waiver of declaredWaivers) {
+                      for (const runId of [waiver.failedRunId, ...waiver.baseEvidenceRunIds]) {
+                        if (waiverRuns[runId]) continue;
+                        const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId });
+                        const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, filter: 'latest', per_page: 100 });
+                        waiverRuns[runId] = {
+                          id: run.id,
+                          repository: run.repository?.full_name,
+                          workflowId: run.workflow_id,
+                          headSha: run.head_sha,
+                          headBranch: run.head_branch,
+                          event: run.event,
+                          status: run.status,
+                          conclusion: run.conclusion,
+                          startedAt: run.run_started_at,
+                          checkSuiteId: run.check_suite_id,
+                          pullRequests: (run.pull_requests || []).map(pr => pr.number),
+                          jobs: jobs.map(job => ({ name: job.name, conclusion: job.conclusion, steps: (job.steps || []).map(step => ({ name: step.name, conclusion: step.conclusion })) })),
+                        };
+                      }
+                      if (!waiverPulls[waiver.fixPr]) {
+                        const { data: fixPull } = await github.rest.pulls.get({ owner, repo, pull_number: waiver.fixPr });
+                        waiverPulls[waiver.fixPr] = { number: fixPull.number, repository: fixPull.base.repo?.full_name, merged: Boolean(fixPull.merged_at), mergedAt: fixPull.merged_at };
+                      }
+                    }
+                    waivedFailures = trustedValidator.verifyBaseFailureWaivers({
+                      waivers: declaredWaivers,
+                      repository: `${owner}/${repo}`,
+                      implementation: { pr: prNumber, sha: implementationPr.head.sha, headBranch: implementationPr.head.ref, mergedAt: implementationPr.merged_at },
+                      runs: waiverRuns,
+                      pulls: waiverPulls,
+                    });
+                    core.info(`Implementation PR #${prNumber}: base failure waiver verified for ${waivedFailures.map(waiver => `${waiver.check} (run ${waiver.failedRunId})`).join(', ')}.`);
+                  }
                   implementations[prNumber] = {
                     repository: implementationPr.base.repo?.full_name,
                     merged: Boolean(implementationPr.merged_at),
                     sha: implementationPr.head.sha,
-                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at }) : [],
+                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures }) : [],
                     files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
                   };
                 }

@@ -340,14 +340,13 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
                   class="px-1 py-1 text-center"
                   :data-testid="`shift-requests-cell-${userId}-${column.key}`"
                 >
-                  <component
-                    :is="canEditRequests ? 'button' : 'div'"
-                    :type="canEditRequests ? 'button' : undefined"
-                    class="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded"
-                    :class="canEditRequests ? 'cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800' : ''"
-                    :aria-label="canEditRequests
-                      ? t('shift.requests.cellLabel', { member: memberName(userId), column: columnLabel(column) })
-                      : undefined"
+                  <!-- 文字列 :is の <component> は 'button' がグローバル登録の PrimeVue Button に解決されるため、
+                       ネイティブ要素は v-if / v-else で書き分ける（CMP-261204-2259 実機 D2） -->
+                  <button
+                    v-if="canEditRequests"
+                    type="button"
+                    class="flex min-h-11 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded hover:bg-surface-100 dark:hover:bg-surface-800"
+                    :aria-label="t('shift.requests.cellLabel', { member: memberName(userId), column: columnLabel(column) })"
                     @click="openEdit(userId, column)"
                   >
                     <ShiftPreferenceIcon
@@ -363,7 +362,25 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
                     >
                       {{ t('shift.requests.adminInputBadge') }}
                     </span>
-                  </component>
+                  </button>
+                  <div
+                    v-else
+                    class="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded"
+                  >
+                    <ShiftPreferenceIcon
+                      v-if="cellRequest(userId, column)"
+                      :preference="cellRequest(userId, column)!.preference"
+                      size="sm"
+                    />
+                    <span v-else class="text-xs text-surface-300 dark:text-surface-600">—</span>
+                    <span
+                      v-if="isAdminInputRequest(cellRequest(userId, column))"
+                      class="whitespace-nowrap rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                      :data-testid="`shift-requests-admin-badge-${userId}-${column.key}`"
+                    >
+                      {{ t('shift.requests.adminInputBadge') }}
+                    </span>
+                  </div>
                 </td>
               </tr>
             </tbody>
