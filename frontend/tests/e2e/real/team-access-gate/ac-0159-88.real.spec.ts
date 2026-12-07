@@ -93,7 +93,7 @@ async function expectNotFound(page: Page, slug: string, file: string) {
   page.on('pageerror', e => errors.push(String(e)))
   page.on('request', (r) => {
     const u = new URL(r.url())
-    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(r.method(), u, slug)) bodyCalls.push(`${r.method()} ${u.pathname}`)
+    if (u.pathname.startsWith('/api/v1/') && !isLayoutApi(r.method(), u, slug)) bodyCalls.push(`${r.method()} ${u.pathname}${u.search}`)
   })
   const tail = pathOf(file)
   await page.goto(`/teams/${slug}${tail ? `/${tail}` : ''}`, { waitUntil: 'domcontentloaded' })

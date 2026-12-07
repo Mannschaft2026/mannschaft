@@ -30,7 +30,7 @@ const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
  */
 interface BodyExpectation { api?: string[], ui?: string[], navigate?: boolean, noScheduleId?: boolean }
 const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
-  "activity-templates.vue": { api: ["/me/teams","/teams/a/me/permissions"], ui: ["activity.template.fetch_error"] },
+  "activity-templates.vue": { api: ["/teams/a/me/permissions","/activity-templates"], ui: ["activity-template-form-stub","scopeid=\"42\""] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
   "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
@@ -55,7 +55,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "announcements.vue": { api: ["/teams/a/me/permissions"], ui: ["announcement-detail-modal-stub","data-announcement-list"] },
   "annual-plan.vue": { api: ["/teams/a/schedules/annual"] },
   "audit-logs.vue": { api: ["/teams/a/me/permissions","/teams/a/audit-logs"] },
-  "billing/fee-statements.vue": { api: ["/teams/a/me/permissions","/me/teams"] },
+  "billing/fee-statements.vue": { api: ["/teams/a/me/permissions","/teams/42/fee-statements"] },
   "budget.vue": { api: ["/teams/a/budget/fiscal-years"], ui: ["budget-guide-modal-stub"] },
   "charts.vue": { api: ["/teams/a/me/permissions","/teams/a/charts"], ui: ["chart-list-stub"] },
   "coin-toss.vue": { ui: ["section-card-stub","コイントス履歴"] },
@@ -86,9 +86,9 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "league-transfers.vue": { api: ["/teams/a/league-transfers"] },
   "loyalty.vue": { api: ["/teams/a/me/permissions","/teams/42/loyalty/operation-catalog"] },
   "market/index.vue": { ui: ["scope-market-hub-stub"] },
-  "matches/[matchId]/live.vue": { api: ["/me/teams"] },
-  "matches/index.vue": { api: ["/me/teams"], ui: ["match-org-select-stub"] },
-  "matches/new.vue": { api: ["/me/teams"], ui: ["match-org-select-stub"] },
+  "matches/[matchId]/live.vue": { api: ["/teams/42/matches/1"] },
+  "matches/index.vue": { ui: ["match-org-select-stub"] },
+  "matches/new.vue": { ui: ["match-org-select-stub"] },
   "matching.vue": { ui: ["match-request-list-stub"] },
   "member-cards.vue": { ui: ["member-card-management-stub"] },
   "member-fields.vue": { ui: ["member-fields-manager-stub"] },
@@ -221,6 +221,10 @@ beforeEach(() => {
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
       return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+    }
+    // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。
+    if (typeof url === 'string' && url.split('?')[0] === '/api/v1/me/teams') {
+      return { data: [{ id: 42, slug: 'a', name: 'テストチーム', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'GENERAL', memberCount: 1 }] }
     }
     throw new Error('本文 API の応答は本試験の対象外')
   })
