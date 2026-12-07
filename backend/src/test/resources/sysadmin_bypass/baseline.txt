@@ -41,7 +41,6 @@ com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ 
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1
-com/mannschaft/app/cms/service/BlogPostPreviewService.java	isSystemAdmin( @ metadata	1
 com/mannschaft/app/cms/service/BlogPostSearchContributor.java	"SYSTEM_ADMIN" @ visibilitiesFor	1
 com/mannschaft/app/cms/service/BlogPostService.java	isSystemAdmin( @ applyPaywallMask	1
 com/mannschaft/app/cms/service/BlogPostService.java	isSystemAdmin( @ scanVisiblePage	1
@@ -289,10 +288,12 @@ com/mannschaft/app/tournament/service/TournamentContactAccessService.java	isOrga
 com/mannschaft/app/tournament/service/TournamentContactAccessService.java	isOrganizerAdminOrSystemAdmin( @ isOrganizerAdminOrSystemAdmin	1
 com/mannschaft/app/tournament/service/TournamentContactAccessService.java	isSystemAdmin( @ checkVisibilityManage	1
 com/mannschaft/app/tournament/service/TournamentContactAccessService.java	isSystemAdmin( @ isOrganizerAdminOrSystemAdmin	1
+com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizationAdminOrSystemAdmin( @ canView	1
+com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizationAdminOrSystemAdmin( @ isOrganizationAdminOrSystemAdmin	1
+com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizationAdminOrSystemAdmin( @ isOrganizerAdminOrSystemAdmin	1
 com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizerAdminOrSystemAdmin( @ canPost	1
 com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizerAdminOrSystemAdmin( @ isOrganizerAdminOrSystemAdmin	1
-com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isOrganizerAdminOrSystemAdmin( @ requireView	1
-com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isSystemAdmin( @ isOrganizerAdminOrSystemAdmin	1
+com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isSystemAdmin( @ isOrganizationAdminOrSystemAdmin	1
 com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isSystemAdmin( @ loadParticipation	1
 com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	isSystemAdmin( @ requireVisibilityManage	1
 com/mannschaft/app/tournament/service/TournamentContactSpaceAccessGate.java	organizerAdminOrSystemAdmin( @ resolveLevelsForSpaces	1

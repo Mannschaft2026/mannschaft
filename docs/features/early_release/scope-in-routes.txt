@@ -160,6 +160,8 @@
 /social/*                                                        # api: 機械判定
 /surveys/*                                                       # api: 機械判定
 /system-admin                                                    # rule: システム管理のトップ（admin）。範囲外の KPI は A4-2 で外す
+/system-admin/batch-jobs                                         # rule: 旧バッチ画面 URL の互換転送（CMP-261202-1953）。API は呼ばず、範囲内の /system-admin/batches へ replace 転送するだけ。配信済みの BATCH_FAILED 通知の旧 actionUrl 救済
+/system-admin/batch-jobs/*                                       # rule: 旧バッチ画面 URL の互換転送（CMP-261202-1953）。API は呼ばず、範囲内の /system-admin/batches へ replace 転送するだけ。配信済みの BATCH_FAILED 通知の旧 actionUrl 救済
 /system-admin/batches                                            # api: 機械判定
 /system-admin/beta-restriction                                   # rule: β 制限（admin）
 /system-admin/email-outbox                                       # rule: メール送信箱（admin。mail は keep-running）

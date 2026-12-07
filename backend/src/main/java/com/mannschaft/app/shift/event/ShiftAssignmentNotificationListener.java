@@ -57,14 +57,6 @@ public class ShiftAssignmentNotificationListener {
     static final String TYPE_UNASSIGNED = "SHIFT_UNASSIGNED";
     static final String SOURCE_TYPE = "SHIFT_SCHEDULE";
 
-    /**
-     * 通知の遷移先（自分のシフト）。
-     *
-     * <p>TODO(CMP-261203-1210): PR #5329 で新設中の {@code ShiftNotificationLinks#myShift()} がマージされたら、
-     * 本定数を廃止してそちらを使う（遷移先の定義を 1 箇所に寄せる）。</p>
-     */
-    private static final String MY_SHIFT_LINK = "/my/shift";
-
     private final NotificationDeliveryRunner notificationDeliveryRunner;
     private final UserLocaleCache userLocaleCache;
     private final MessageSource messageSource;
@@ -151,7 +143,7 @@ public class ShiftAssignmentNotificationListener {
                         recipientUserId, type, NotificationPriority.NORMAL,
                         messageSource.getMessage(messageKeyPrefix + ".title", null, messageKeyPrefix + ".title", locale),
                         messageSource.getMessage(messageKeyPrefix + ".body", args, messageKeyPrefix + ".body", locale),
-                        SOURCE_TYPE, scheduleId, NotificationScopeType.TEAM, teamId, MY_SHIFT_LINK, actorUserId);
+                        SOURCE_TYPE, scheduleId, NotificationScopeType.TEAM, teamId, ShiftNotificationLinks.myShift(), actorUserId);
                 if (notificationDeliveryRunner.sendOne(request) == NotificationDeliveryResult.VISIBILITY_DENIED) {
                     denied++;
                     log.warn("シフト割当通知が visibility deny によりスキップされました: recipientUserId={}, type={}, "
