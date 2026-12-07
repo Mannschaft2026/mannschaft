@@ -4,6 +4,7 @@ import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -21,9 +22,15 @@ import java.time.Instant;
  * <p>{@code team_id} と {@code organization_id} のちょうど一方を持つ（DB の CHECK で XOR を保証）。
  * 行が無いスコープは既定値（{@code publication_auto_approve = FALSE}）として扱い、スコープ管理者が初めて
  * 保存したときに行を作る（遅延作成）。</p>
+ *
+ * <p>一意キーは migration（V288）と同じ名前でエンティティにも宣言する。テストのスキーマはエンティティから作る
+ * （{@code ddl-auto: create}）ため、宣言しないと初回保存の同時実行で2行できる（並行 IT で検出）。</p>
  */
 @Entity
-@Table(name = "blog_scope_settings")
+@Table(name = "blog_scope_settings", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_bss_team", columnNames = "team_id"),
+        @UniqueConstraint(name = "uq_bss_org", columnNames = "organization_id")
+})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
