@@ -116,8 +116,10 @@ class CirculationServiceTest {
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString());
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembershipOrDescendant(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyBoolean());
-        org.mockito.Mockito.lenient().doNothing().when(contentVisibilityChecker).assertCanView(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+        // CMP-261206-0222: 閲覧判定（CirculationReadAccess#canRead）は可視性基盤の canView を使う。既定は閲覧可。
+        org.mockito.Mockito.lenient().when(contentVisibilityChecker.canView(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
     }

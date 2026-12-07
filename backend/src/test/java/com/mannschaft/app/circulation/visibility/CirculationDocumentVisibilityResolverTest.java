@@ -254,18 +254,19 @@ class CirculationDocumentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("CANCELLED は SystemAdmin のみ閲覧可（ARCHIVED 扱い）")
-        void cancelled_visible_only_to_system_admin() {
+        @DisplayName("CANCELLED は公開済みと同じ受信者 ACL（作成者は可、非あて先は不可）— CMP-261206-0222")
+        void cancelled_uses_recipient_acl() {
             CirculationDocumentVisibilityProjection p = projection(1L, "TEAM", 100L, 99L,
                     CirculationStatus.CANCELLED);
             when(documentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
+            when(recipientRepository.existsByDocumentIdAndUserId(1L, 5L)).thenReturn(false);
 
-            // 作成者本人ですら CANCELLED は閲覧不可
-            assertThat(resolver.canView(1L, 99L)).isFalse();
-            verify(recipientRepository, never()).existsByDocumentIdAndUserId(any(), any());
+            // 一覧に出る作成者は詳細も読める（従来の ARCHIVED 扱いでは作成者ですら読めず、一覧と食い違っていた）
+            assertThat(resolver.canView(1L, 99L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
 
         @Test

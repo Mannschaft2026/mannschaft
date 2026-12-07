@@ -141,6 +141,9 @@ class AuthzTxFacadeRegistryArchTest {
         // W1: シフト希望・ポジション（listMyRequests は @SelfScopedEndpoint で tx 本体の直呼びを許すので対象外）
         add(list, "W1", SHIFT + "controller.ShiftRequestController", SHIFT + "service.ShiftRequestFacade",
                 "listRequests", "submitRequest", "updateRequest", "deleteRequest", "getRequestSummary");
+        // CMP-261204-2259: シフト管理者による希望の管理者入力（同じ Facade で ShiftManageAccessGate の管理者判定を通す）
+        add(list, "2259", SHIFT + "controller.ShiftRequestController", SHIFT + "service.ShiftRequestFacade",
+                "submitAdminInput");
         add(list, "W1", SHIFT + "controller.ShiftPositionController", SHIFT + "service.ShiftPositionFacade",
                 "listPositions", "createPosition", "updatePosition", "deletePosition");
         // W2: 交代・変更依頼・自動割当
@@ -232,7 +235,9 @@ class AuthzTxFacadeRegistryArchTest {
 
     private static Map<String, List<TxBody>> txBodies() {
         Map<String, List<TxBody>> map = new LinkedHashMap<>();
-        map.put(SHIFT + "service.ShiftRequestFacade", List.of(cls(SHIFT + "service.ShiftRequestService")));
+        // ShiftRequestAdminInputService は管理者入力（CMP-261204-2259）の tx 本体。認可・監査ログは Facade 側
+        map.put(SHIFT + "service.ShiftRequestFacade", List.of(cls(SHIFT + "service.ShiftRequestService"),
+                cls(SHIFT + "service.ShiftRequestAdminInputService")));
         map.put(SHIFT + "service.ShiftPositionFacade", List.of(cls(SHIFT + "service.ShiftPositionService")));
         map.put(SHIFT + "service.ShiftSwapFacade", List.of(cls(SHIFT + "service.ShiftSwapService")));
         map.put(SHIFT + "service.ShiftChangeRequestFacade", List.of(cls(SHIFT + "service.ShiftChangeRequestService")));
@@ -338,6 +343,7 @@ class AuthzTxFacadeRegistryArchTest {
                 .collect(Collectors.groupingBy(Entry::wave, TreeMap::new, Collectors.counting()));
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
                 Map.entry("2114", 5L),
+                Map.entry("2259", 1L),
                 Map.entry("2155", 1L),
                 Map.entry("CMP2152", 6L),
                 Map.entry("C09", 4L),
@@ -350,9 +356,9 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W5周辺", 1L),
                 Map.entry("W6a", 17L),
                 Map.entry("W7", 4L),
-                Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2155: CMP-260909-2155 休憩不足の警告 / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(104); // main の 98 に CMP2152 α の +6
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(104);
+                Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
+        assertThat(ENTRIES).hasSize(105); // main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(105);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
