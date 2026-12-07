@@ -767,4 +767,12 @@ public class MatchService {
     public boolean canReadTeamMatchContent(Long userId, Long teamId) {
         return matchAccessService.canListTeamMatches(userId, teamId);
     }
+
+    /**
+     * 記録主体チームのうち、閲覧者が親チーム上限を越えるチームの ID（共通の門の一括版。CMP-261124-0159）。
+     * 試合統計の集計で、詳細（{@code MatchVisibilityResolver}）が拒否する試合を集計・ページングの前に除くために使う。
+     */
+    public java.util.Set<Long> findOwningTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        return matchAccessService.findTeamIdsBeyondContentCap(userId, teamIds);
+    }
 }

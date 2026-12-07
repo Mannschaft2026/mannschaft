@@ -92,6 +92,15 @@ public class MatchAccessService {
                 && scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM);
     }
 
+    /**
+     * 指定チームのうち、閲覧者が親チーム上限を越えるチーム（非公開チームで正式メンバー以上でない）の ID（共通の門の一括版。
+     * CMP-261124-0159）。試合の統計・タイムラインで、記録主体チームが上限を越える試合を集計の前に除くために使う
+     * （{@link com.mannschaft.app.match.visibility.MatchVisibilityResolver} の詳細の判定と一致させる）。
+     */
+    public java.util.Set<Long> findTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        return scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+    }
+
     /** チーム試合一覧の閲覧不可（非メンバー）なら 403 でスローする。 */
     public void assertCanListTeamMatches(Long userId, Long teamId) {
         if (!canListTeamMatches(userId, teamId)) {

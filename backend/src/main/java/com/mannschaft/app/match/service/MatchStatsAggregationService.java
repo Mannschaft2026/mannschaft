@@ -95,8 +95,8 @@ public class MatchStatsAggregationService {
     public UserMatchStatsResponse aggregateUserStats(Long organizationId, Long userId, Long teamId,
                                                      LocalDateTime from, LocalDateTime to,
                                                      MatchKind kind, Sport sport) {
-        List<MatchEntity> matches = matchRepository.findForUserStats(
-                organizationId, userId, teamId, from, to, kind, sport);
+        List<MatchEntity> matches = withinOwningTeamContentCap(matchRepository.findForUserStats(
+                organizationId, userId, teamId, from, to, kind, sport));
         if (matches.isEmpty()) {
             return emptyUserStats(userId);
         }
@@ -283,8 +283,8 @@ public class MatchStatsAggregationService {
     public TimelinePage aggregateUserTimeline(Long organizationId, Long userId, Long teamId,
                                               LocalDateTime from, LocalDateTime to,
                                               MatchKind kind, Sport sport, int page, int size) {
-        List<MatchEntity> matches = matchRepository.findForUserStats(
-                organizationId, userId, teamId, from, to, kind, sport);
+        List<MatchEntity> matches = withinOwningTeamContentCap(matchRepository.findForUserStats(
+                organizationId, userId, teamId, from, to, kind, sport));
         if (matches.isEmpty()) {
             return new TimelinePage(List.of(), 0);
         }
@@ -351,8 +351,8 @@ public class MatchStatsAggregationService {
                                                      LocalDateTime from, LocalDateTime to,
                                                      MatchKind kind, Sport sport,
                                                      boolean includeRankings, int rankingLimit) {
-        List<MatchEntity> matches = matchRepository.findForTeamStats(
-                organizationId, teamId, from, to, kind, sport);
+        List<MatchEntity> matches = withinOwningTeamContentCap(matchRepository.findForTeamStats(
+                organizationId, teamId, from, to, kind, sport));
 
         int wins = 0;
         int draws = 0;
@@ -661,5 +661,31 @@ public class MatchStatsAggregationService {
      */
     public boolean canViewTeamMatchContent(Long viewerUserId, Long teamId) {
         return matchService.canReadTeamMatchContent(viewerUserId, teamId);
+    }
+
+    /**
+     * 記録主体チームが非公開チームで、閲覧者が親チーム上限を越える試合を除く（CMP-261124-0159）。
+     *
+     * <p>統計・タイムラインの母集団（{@code findForTeamStats} / {@code findForUserStats}）は、対象チームが対戦相手である
+     * 試合も含む。詳細（{@code MatchVisibilityResolver}）は記録主体チームの上限を関係スコープ判定全体に AND して拒否するため、
+     * 集計・件数・ページングの前に同じ規則で除き、詳細と統計・タイムラインの判定を一致させる。判定は記録主体チームを
+     * まとめて共通の門で 1 回だけ行う（試合数・チーム数に比例しない）。閲覧者は認証主体（未ログインは上限を越える側）。</p>
+     */
+    private List<MatchEntity> withinOwningTeamContentCap(List<MatchEntity> matches) {
+        if (matches.isEmpty()) {
+            return matches;
+        }
+        Set<Long> owningTeamIds = new java.util.HashSet<>();
+        for (MatchEntity m : matches) {
+            if (m.getTeamId() != null) {
+                owningTeamIds.add(m.getTeamId());
+            }
+        }
+        Set<Long> beyond = matchService.findOwningTeamIdsBeyondContentCap(
+                com.mannschaft.app.common.SecurityUtils.getCurrentUserIdOrNull(), owningTeamIds);
+        if (beyond == null || beyond.isEmpty()) {
+            return matches;
+        }
+        return matches.stream().filter(m -> m.getTeamId() == null || !beyond.contains(m.getTeamId())).toList();
     }
 }

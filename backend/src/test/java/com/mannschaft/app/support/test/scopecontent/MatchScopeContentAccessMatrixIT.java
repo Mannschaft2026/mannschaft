@@ -37,6 +37,7 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
 
     @Autowired private MatchRepository matchRepository;
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private com.mannschaft.app.match.repository.PlayerAppearanceRepository appearanceRepository;
 
     /** 組織配下のパス（/organizations/{orgId}/teams/{teamId}/...）用の試合（主催組織あり）。 */
     private UUID matchId;
@@ -83,9 +84,13 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
         if (fixture == null) {
             return;
         }
-        new TransactionTemplate(tm).executeWithoutResult(t ->
-                em.createNativeQuery("DELETE FROM matches WHERE team_id = :id")
-                        .setParameter("id", fixture.teamId).executeUpdate());
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM player_appearances WHERE match_id IN "
+                            + "(SELECT id FROM matches WHERE team_id = :id)")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM matches WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+        });
     }
 
     @TestFactory
@@ -127,5 +132,67 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                     .isTrue();
             org.assertj.core.api.Assertions.assertThat(parentOrgAdmin.body()).doesNotContain("上限試練の対戦相手");
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159: 対戦相手チームだけの所属者には、非公開チームが記録主体の試合を詳細・チーム統計・個人統計・タイムライン（件数・total を含む）のどれにも出さない")
+    void 対戦相手チームだけの所属者には非公開チーム記録の試合を出さない() throws Exception {
+        Long opponent = fixture.user(Actor.OTHER_TEAM_MEMBER);
+        UUID opponentMatch = new TransactionTemplate(tm).execute(t -> {
+            com.mannschaft.app.support.test.TeamOrgFixtureHelper.insertTeamOrgMembership(em, fixture.otherTeamId,
+                    fixture.parentOrgId, "ACTIVE", LocalDateTime.now());
+            UUID id = matchRepository.save(MatchEntity.builder()
+                    .organizationId(fixture.parentOrgId).teamId(fixture.teamId).opponentTeamId(fixture.otherTeamId)
+                    .sport(Sport.SOCCER).stateModel(StateModel.CONTINUOUS_TIME).kind(MatchKind.FRIENDLY)
+                    .homeAway(HomeAway.HOME).opponentName("上限試練の相手側").kickoffAt(LocalDateTime.now().minusDays(3))
+                    .durationMinutes(90).status(MatchStatus.IN_PROGRESS).homeScore(2).awayScore(1)
+                    .hasScorekeeper(false).createdBy(fixture.user(Actor.ADMIN)).build()).getId();
+            appearanceRepository.save(com.mannschaft.app.match.entity.PlayerAppearanceEntity.builder()
+                    .matchId(id).playerUserId(opponent).teamSide(com.mannschaft.app.match.domain.TeamSide.AWAY)
+                    .starter(true).owningTeamId(fixture.otherTeamId)
+                    .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+            return id;
+        });
+        String org = String.valueOf(fixture.parentOrgId);
+        String other = String.valueOf(fixture.otherTeamId);
+        ScopeContentMatrixTable.Route teamStats = adhoc("/api/v1/organizations/" + org + "/teams/" + other
+                + "/match-stats");
+        ScopeContentMatrixTable.Route userStats = adhoc("/api/v1/organizations/" + org + "/users/" + opponent
+                + "/teams/" + other + "/match-stats");
+        ScopeContentMatrixTable.Route timeline = adhoc("/api/v1/organizations/" + org + "/users/" + opponent
+                + "/teams/" + other + "/match-stats/timeline");
+
+        // 対照: 記録主体チームが公開なら、対戦相手側の統計・タイムラインに含まれる
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        org.assertj.core.api.Assertions.assertThat(json(perform(teamStats, Actor.OTHER_TEAM_MEMBER)).at("/data/totalMatches")
+                .asInt()).as("公開中はチーム統計に含まれる（対照）").isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(json(perform(userStats, Actor.OTHER_TEAM_MEMBER)).at("/data/totalMatches")
+                .asInt()).as("公開中は個人統計に含まれる（対照）").isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(json(perform(timeline, Actor.OTHER_TEAM_MEMBER)).at("/meta/total")
+                .asLong()).as("公開中はタイムラインの total に含まれる（対照）").isEqualTo(1);
+
+        setTeamVisibility("MEMBERS_AND_ABOVE");
+        ScopeContentMatrixTable.Route detail = adhoc("/api/v1/organizations/" + org + "/teams/{teamId}/matches/"
+                + opponentMatch);
+        org.assertj.core.api.Assertions.assertThat(sameAsOutsider(perform(detail, Actor.OTHER_TEAM_MEMBER),
+                perform(detail, Actor.OUTSIDER))).as("詳細は部外者と同一応答").isTrue();
+        Response capped = perform(teamStats, Actor.OTHER_TEAM_MEMBER);
+        org.assertj.core.api.Assertions.assertThat(json(capped).at("/data/totalMatches").asInt())
+                .as("非公開チーム記録の試合は対戦相手側のチーム統計（勝敗・得失点）に含めない").isZero();
+        org.assertj.core.api.Assertions.assertThat(json(perform(userStats, Actor.OTHER_TEAM_MEMBER)).at("/data/totalMatches")
+                .asInt()).as("個人統計にも含めない").isZero();
+        Response cappedTimeline = perform(timeline, Actor.OTHER_TEAM_MEMBER);
+        org.assertj.core.api.Assertions.assertThat(json(cappedTimeline).at("/meta/total").asLong())
+                .as("タイムラインの total にも含めない（ページングの前に除く）").isZero();
+        org.assertj.core.api.Assertions.assertThat(cappedTimeline.body()).doesNotContain(opponentMatch.toString());
+    }
+
+    private static ScopeContentMatrixTable.Route adhoc(String path) {
+        return new ScopeContentMatrixTable.Route("adhoc", "GET", path, java.util.Map.of(), java.util.Map.of());
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode json(Response response) throws Exception {
+        org.assertj.core.api.Assertions.assertThat(response.status()).as("200: %s", response).isEqualTo(200);
+        return objectMapper.readTree(response.body());
     }
 }
