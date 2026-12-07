@@ -511,13 +511,13 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	Survey
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		4
-GET	/api/v1/teams/search	in	team	TeamController		59
-GET	/api/v1/teams/slug-available	in	team	TeamController		61
+GET	/api/v1/teams/search	in	team	TeamController		68
+GET	/api/v1/teams/slug-available	in	team	TeamController		70
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		20
-GET	/api/v1/teams/{slug}	in	team	TeamController		55
+GET	/api/v1/teams/{slug}	in	team	TeamController		64
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		21
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/blocks	in	team	TeamController		54
+POST	/api/v1/teams/{slug}/blocks	in	team	TeamController		63
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 PUT	/api/v1/teams/{slug}/custom-fields/reorder	in	team	TeamExtendedProfileController		1
 DELETE	/api/v1/teams/{slug}/custom-fields/{fieldId}	in	team	TeamExtendedProfileController		1
@@ -526,11 +526,11 @@ DELETE	/api/v1/teams/{slug}/follow	in	team	TeamController		1
 POST	/api/v1/teams/{slug}/follow	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/follow/status	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		60
+POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		69
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
 GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		68
-GET	/api/v1/teams/{slug}/members	in	team	TeamController		70
+GET	/api/v1/teams/{slug}/members	in	team	TeamController		79
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		4
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		6
 PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	in	team	TeamController		2
@@ -540,17 +540,17 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
-POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		58
-PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		58
+POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		67
+PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		67
 PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
-GET	/api/v1/teams/{slug}/supporter-applications	in	team	TeamController		54
+GET	/api/v1/teams/{slug}/supporter-applications	in	team	TeamController		63
 POST	/api/v1/teams/{slug}/supporter-applications/bulk-approve	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/supporter-applications/{applicationId}/approve	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/supporter-applications/{applicationId}/reject	in	team	TeamController		2
 PUT	/api/v1/teams/{slug}/supporter-settings	in	team	TeamController		2
-GET	/api/v1/teams/{slug}/supporters	in	team	TeamController		54
+GET	/api/v1/teams/{slug}/supporters	in	team	TeamController		63
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
@@ -759,10 +759,26 @@ POST	/api/v1/teams/{teamId}/recruitment-subcategories/{subcategoryId}/archive	ou
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
+POST	/api/v1/attendance/requirements/evaluations/{evaluationId}/resolve	out	school	AttendanceRequirementEvaluationController	A4	1
+GET	/api/v1/me/attendance/requirements/disclosed	out	school	AttendanceDisclosureController	A4	1
 GET	/api/v1/me/attendance/statistics/term	out	school	AttendanceStatisticsController	A4	1
+GET	/api/v1/students/{studentId}/attendance/requirements/evaluations	out	school	AttendanceRequirementEvaluationController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/daily	out	school	DailyAttendanceController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/daily/roll-call	out	school	DailyAttendanceController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/daily/start-candidates	out	school	DailyAttendanceController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/export	out	school	AttendanceStatisticsController	A4	1
-GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
+GET	/api/v1/teams/{teamId}/attendance/notices	out	school	FamilyAttendanceNoticeController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/notices/{noticeId}/acknowledge	out	school	FamilyAttendanceNoticeController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/notices/{noticeId}/apply	out	school	FamilyAttendanceNoticeController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/periods/{periodNumber}	out	school	PeriodAttendanceController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates	out	school	PeriodAttendanceController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates	out	school	PeriodAttendanceController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	5
+POST	/api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/disclose	out	school	AttendanceDisclosureController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/withhold	out	school	AttendanceDisclosureController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/statistics/monthly	out	school	AttendanceStatisticsController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/transition-alerts	out	school	TransitionAlertController	A4	1
+POST	/api/v1/teams/{teamId}/attendance/transition-alerts/{alertId}/resolve	out	school	TransitionAlertController	A4	1
 POST	/api/v1/users/{userId}/seals	out	seal	SealController	A4	3
 POST	/api/v1/users/{userId}/seals/regenerate	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
