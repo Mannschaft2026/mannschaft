@@ -417,7 +417,7 @@ public class DashboardService {
                                 com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE);
         List<Map<String, Object>> todoItems = todos.stream()
                 .map(this::toTodoMap)
-                .filter(todo -> !excluded.todoIds().contains((Long) todo.get("id")))
+                .filter(todo -> excluded.todoIds().isEmpty() || !excluded.todoIds().contains((Long) todo.get("id")))
                 .limit(DASHBOARD_ITEM_LIMIT)
                 .toList();
         return Map.of("items", todoItems,
