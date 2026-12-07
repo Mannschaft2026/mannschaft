@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1558",
+  "scope": "app",
+  "implementation": {
+    "pr": 5266,
+    "sha": "6029724b294ded1ae891cf151d22013d6f9955ba"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "確定済み消化レコードを管理者が一覧・解除でき、確定額0円の割当が「確定済みだから消せない」と拒否される矛盾が解消されること",
+      "tests": [
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetConfirmedConsumptionServiceTest.java"
+        },
+        {
+          "name": "ConfirmedConsumptionsDialog.spec.ts",
+          "evidence": "frontend/app/components/shift-budget/ConfirmedConsumptionsDialog.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47506915868
+    },
+    {
+      "runId": 47506915931
+    },
+    {
+      "runId": 47506915950
+    },
+    {
+      "runId": 47506915941
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5266"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

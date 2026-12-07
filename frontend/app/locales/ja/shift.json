@@ -159,6 +159,7 @@
         "save": "保存",
         "delete": "削除",
         "cancel": "キャンセル",
+        "deleteBack": "戻る",
         "deleteConfirmTitle": "希望の削除",
         "deleteConfirmMessage": "{member}さんの「{column}」の希望を削除します。本人に通知されます。よろしいですか？",
         "lastAdminInput": "最後に管理者が入力: {at}",

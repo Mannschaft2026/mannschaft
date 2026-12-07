@@ -3,6 +3,9 @@ package com.mannschaft.app.support.test;
 import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.role.entity.PermissionGroupEntity;
+import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
+import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import jakarta.persistence.EntityManager;
 
 /**
@@ -182,6 +185,35 @@ public final class MembershipTestHelper {
         em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) "
                         + "VALUES (:uid, :gid, NOW())")
                 .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+    }
+
+    /**
+     * 組織の DEPUTY_ADMIN に、権限グループ経由で指定の Permission を付与する
+     * （{@link #grantTeamDeputyPermission} の組織版）。
+     *
+     * <p>エンティティを {@code em.persist} して作る（手書き INSERT で列定義を複製しない）。
+     * 対象 Permission は {@code permissions} に登録済みであること（無ければ {@link IllegalStateException}）。
+     * 対象組織の DEPUTY_ADMIN 向け権限グループを新規に作って付与する（既存のグループには触れない）。
+     * 事前に {@link #insertUserRole} で当該組織の DEPUTY_ADMIN にしておくこと。</p>
+     */
+    public static void grantOrganizationDeputyPermission(EntityManager em, Long userId, Long organizationId,
+                                                         String permissionName) {
+        java.util.List<Long> permissionIds = em.createQuery(
+                        "SELECT p.id FROM PermissionEntity p WHERE p.name = :name", Long.class)
+                .setParameter("name", permissionName).getResultList();
+        if (permissionIds.isEmpty()) {
+            throw new IllegalStateException("permissions に未登録の Permission です: " + permissionName);
+        }
+        PermissionGroupEntity group = PermissionGroupEntity.builder()
+                .organizationId(organizationId)
+                .targetRole(PermissionGroupEntity.TargetRole.DEPUTY_ADMIN)
+                .name("test-pg-" + java.util.UUID.randomUUID())
+                .build();
+        em.persist(group);
+        em.persist(PermissionGroupPermissionEntity.builder()
+                .groupId(group.getId()).permissionId(permissionIds.get(0)).build());
+        em.persist(UserPermissionGroupEntity.builder().userId(userId).groupId(group.getId()).build());
+        em.flush();
     }
 
     /**

@@ -284,6 +284,7 @@
         "save": "Guardar",
         "delete": "Eliminar",
         "cancel": "Cancelar",
+        "deleteBack": "Volver",
         "deleteConfirmTitle": "Eliminar preferencia",
         "deleteConfirmMessage": "¿Eliminar la preferencia de {member} para \"{column}\"? Se notificará al miembro.",
         "lastAdminInput": "Último registro de un responsable: {at}",

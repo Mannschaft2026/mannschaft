@@ -298,6 +298,7 @@
         "save": "Save",
         "delete": "Delete",
         "cancel": "Cancel",
+        "deleteBack": "Back",
         "deleteConfirmTitle": "Delete preference",
         "deleteConfirmMessage": "Delete the preference of {member} for \"{column}\"? The member will be notified.",
         "lastAdminInput": "Last entered by a manager: {at}",
