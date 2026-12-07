@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.social.FollowListVisibility;
+import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.repository.FollowRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,5 +60,49 @@ class UserFollowListReaderTest {
         reader.getUserFollowing(10L, 99L, 20);
 
         verify(followService).getUserFollowing(10L, 99L, 20);
+    }
+
+    @Test
+    @DisplayName("閉鎖中: FRIENDS_ONLY は相互フォローなら見える")
+    void 閉鎖中の友達限定は相互フォローなら見える() {
+        given(extendedScopeGate.isOpen()).willReturn(false);
+        given(followService.getFollowListVisibility(10L)).willReturn(FollowListVisibility.FRIENDS_ONLY);
+        given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.USER, 99L, FollowerType.USER, 10L)).willReturn(true);
+        given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.USER, 10L, FollowerType.USER, 99L)).willReturn(true);
+        given(followService.getFollowing(10L, 20, true)).willReturn(List.of());
+
+        reader.getUserFollowing(10L, 99L, 20);
+
+        verify(followService).getFollowing(10L, 20, true);
+    }
+
+    @Test
+    @DisplayName("閉鎖中: FRIENDS_ONLY は片方向のフォローだけなら拒否")
+    void 閉鎖中の友達限定は片方向なら拒否() {
+        given(extendedScopeGate.isOpen()).willReturn(false);
+        given(followService.getFollowListVisibility(10L)).willReturn(FollowListVisibility.FRIENDS_ONLY);
+        given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.USER, 99L, FollowerType.USER, 10L)).willReturn(true);
+        given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.USER, 10L, FollowerType.USER, 99L)).willReturn(false);
+
+        assertThatThrownBy(() -> reader.getUserFollowers(10L, 99L, 20)).isInstanceOf(BusinessException.class);
+        verify(followService, never()).getFollowers(10L, 20, true);
+    }
+
+    @Test
+    @DisplayName("閉鎖中: FRIENDS_ONLY はフォローしていなければ拒否。本人は常に可")
+    void 閉鎖中の友達限定はフォローなしなら拒否_本人は可() {
+        given(extendedScopeGate.isOpen()).willReturn(false);
+        given(followService.getFollowListVisibility(10L)).willReturn(FollowListVisibility.FRIENDS_ONLY);
+        given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                FollowerType.USER, 99L, FollowerType.USER, 10L)).willReturn(false);
+        assertThatThrownBy(() -> reader.getUserFollowing(10L, 99L, 20)).isInstanceOf(BusinessException.class);
+
+        given(followService.getFollowers(10L, 20, true)).willReturn(List.of());
+        reader.getUserFollowers(10L, 10L, 20);
+        verify(followService).getFollowers(10L, 20, true);
     }
 }

@@ -1,5 +1,6 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
@@ -26,7 +27,7 @@ public class OrganizationDetailFacade {
 
     private final OrganizationService organizationService;
     private final MembershipService membershipService;
-    private final com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** 組織詳細を slug で取得する（認可は呼び出し側の Controller が先に行う）。 */
     public ApiResponse<OrganizationResponse> getOrganization(String slug) {

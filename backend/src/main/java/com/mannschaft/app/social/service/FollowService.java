@@ -249,8 +249,8 @@ public class FollowService {
     }
 
     /**
-     * ユーザーがフォローしている対象を取得する。{@code usersOnly}（呼び出し側が閉鎖中に true を渡す。陣 A3-4 追補）なら個人→チーム/組織のフォローが
-     * 範囲外なので、対象種別が USER のものだけを DB 側で絞って取る（取得後に除くと 1 ページの件数が size に満たなくなる）。
+     * 自分または対象ユーザーがフォローしている関係を取得する。{@code usersOnly} が true（呼び出し側が閉鎖中に渡す）なら
+     * フォロー対象の種別が USER のものだけを DB 側で絞る。取得後に除くと 1 ページの件数が size に満たなくなるため。
      */
     private List<FollowEntity> findFollowing(Long followerUserId, boolean usersOnly, Pageable pageable) {
         if (usersOnly) {
@@ -262,8 +262,9 @@ public class FollowService {
     }
 
     /**
-     * 対象（ユーザーまたはチーム）をフォローしている関係を取得する。{@code sameTypeOnly}（閉鎖中に true）なら発信種別を DB 側で絞る
-     * （ユーザー宛て: USER 発のみ。チーム宛て: チーム間フレンドの TEAM 発のみ）。
+     * 対象をフォローしている関係を取得する。{@code sameTypeOnly} が true（呼び出し側が閉鎖中に渡す）なら
+     * 発信側の種別を対象と同じ種別だけに DB 側で絞る（ユーザーのフォロワーなら USER 発、チームのフォロワーなら
+     * チーム間フレンドの TEAM 発）。
      */
     private List<FollowEntity> findFollowers(FollowerType followedType, Long followedId, boolean sameTypeOnly,
                                              Pageable pageable) {

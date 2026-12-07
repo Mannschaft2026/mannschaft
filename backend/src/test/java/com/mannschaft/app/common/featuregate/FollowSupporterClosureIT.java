@@ -11,9 +11,6 @@ import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,7 +52,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @DisplayName("個人→チーム/組織のフォロー・サポーターの閉鎖（陣 A3-4）実 HTTP 統合試験")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
 
     private static final String GATE_CODE = "FEATURE_GATE_001";
@@ -349,8 +345,7 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @Order(1)
-    @DisplayName("(AC8) 開放中: チーム・組織の詳細のサポーター数は実数（キャッシュを温める）")
+    @DisplayName("(AC8) 開放中: チーム・組織の詳細のサポーター数は実数")
     void 開放中のサポーター数は実数() throws Exception {
         seedSupporters();
         mockMvc.perform(build(Endpoint.TEAM_DETAIL).with(as(Persona.SCOPE_ADMIN)))
@@ -362,10 +357,12 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.social.supporterCount").value(1));
     }
 
+    // 注: 試験環境は spring.cache.type=none なので、team-detail キャッシュの前後関係（開放中に温まった値を閉鎖中に返さない
+    // こと）はここでは検証できない。その性質は「キャッシュの後ろで適用する」設計（TeamClosurePolicy）の単体試験
+    // （TeamClosurePolicyTest。キャッシュ済みを想定した入力に対して 0 を返す）で固めている。
     @Test
-    @Order(2)
     @ExtendedScopeClosed
-    @DisplayName("(AC8) 閉鎖中: チーム・組織の詳細のサポーター数は 0（開放中に温めたキャッシュの値を返さない）")
+    @DisplayName("(AC8) 閉鎖中: チーム・組織の詳細のサポーター数は 0")
     void 閉鎖中のサポーター数は0() throws Exception {
         seedSupporters();
         mockMvc.perform(build(Endpoint.TEAM_DETAIL).with(as(Persona.SCOPE_ADMIN)))

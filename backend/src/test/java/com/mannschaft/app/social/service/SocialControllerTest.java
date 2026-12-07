@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.social.controller.FollowController;
 import com.mannschaft.app.social.controller.SocialProfileController;
@@ -39,7 +40,7 @@ class SocialControllerTest {
 
     // FollowController
     @Mock private FollowService followService;
-    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+    @Mock private ExtendedScopeGate extendedScopeGate;
     @InjectMocks private FollowController followController;
 
     // SocialProfileController

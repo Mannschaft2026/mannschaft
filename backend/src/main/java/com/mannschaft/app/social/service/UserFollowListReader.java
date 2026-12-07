@@ -19,11 +19,10 @@ import java.util.List;
  * （{@link FollowService#getFollowing}・{@link FollowService#getFollowers} の {@code usersOnly}）。開放中は従来の
  * {@link FollowService#getUserFollowing}・{@link FollowService#getUserFollowers} をそのまま使う。</p>
  *
- * <p>FollowService の公開メソッドの署名・コンストラクタは D-3 / D-5 の凍結の鍵に含まれるため変えず、閉鎖の判定
- * （{@link ExtendedScopeGate}）はこの別部品がコンストラクタ注入で持つ。閉鎖中の公開設定の判定は
- * {@code FollowService#checkFollowListAccess} と同じ規則（本人は常に可・PUBLIC は可・FRIENDS_ONLY は相互フォローのみ・
- * PRIVATE は本人のみ）を、{@link FollowService#getFollowListVisibility} と同一ドメインの Repository で行う。
- * 他ドメインの Repository には依存しない。</p>
+ * <p>公開設定の判定は閉鎖中もこの部品が行う（本人は常に可・PUBLIC は可・FRIENDS_ONLY は相互フォローのみ・PRIVATE は
+ * 本人のみ。開放中の {@code FollowService} 側と同じ規則）。{@code FollowService#getUserFollowing}・{@code getUserFollowers}
+ * は署名が D-3T の凍結の鍵に含まれ、引数を足せないため、閉鎖中の経路だけをこの部品に分けている。閉鎖の判定
+ * （{@link ExtendedScopeGate}）はこの部品がコンストラクタ注入で持ち、他ドメインの Repository には依存しない。</p>
  */
 @Component
 @RequiredArgsConstructor

@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -25,7 +26,7 @@ public class SocialProfileService {
 
     private final UserSocialProfileRepository profileRepository;
     private final FollowRepository followRepository;
-    private final com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 複数ユーザーの有効なソーシャルプロフィールのハンドルを 1 SQL で解決する。

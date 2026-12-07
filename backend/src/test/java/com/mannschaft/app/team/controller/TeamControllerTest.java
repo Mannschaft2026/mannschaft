@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.controller;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -76,7 +77,7 @@ class TeamControllerTest {
     // 閉鎖の適用部品。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
     @org.mockito.Spy private com.mannschaft.app.team.service.TeamClosurePolicy teamClosurePolicy =
             new com.mannschaft.app.team.service.TeamClosurePolicy(
-                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class));
+                    org.mockito.Mockito.mock(ExtendedScopeGate.class));
 
     @InjectMocks
     private TeamController controller;

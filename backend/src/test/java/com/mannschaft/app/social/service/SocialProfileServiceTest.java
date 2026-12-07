@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -40,7 +41,7 @@ class SocialProfileServiceTest {
     private FollowRepository followRepository;
 
     @Mock
-    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+    private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private SocialProfileService socialProfileService;
