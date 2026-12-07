@@ -86,9 +86,9 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "league-transfers.vue": { api: ["/teams/a/league-transfers"] },
   "loyalty.vue": { api: ["/teams/a/me/permissions","/teams/42/loyalty/operation-catalog"] },
   "market/index.vue": { ui: ["scope-market-hub-stub"] },
-  "matches/[matchId]/live.vue": { api: ["/teams/42/matches/1"] },
-  "matches/index.vue": { ui: ["match-org-select-stub"] },
-  "matches/new.vue": { ui: ["match-org-select-stub"] },
+  "matches/[matchId]/live.vue": { api: ["/organizations/7/teams/42/matches/1"] },
+  "matches/index.vue": { api: ["/organizations/7/teams/42/matches"], ui: ["match-org-select-stub","orgid=\"7\""] },
+  "matches/new.vue": { ui: ["match-org-select-stub","orgid=\"7\""] },
   "matching.vue": { ui: ["match-request-list-stub"] },
   "member-cards.vue": { ui: ["member-card-management-stub"] },
   "member-fields.vue": { ui: ["member-fields-manager-stub"] },
@@ -224,7 +224,7 @@ beforeEach(() => {
     }
     // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。
     if (typeof url === 'string' && url.split('?')[0] === '/api/v1/me/teams') {
-      return { data: [{ id: 42, slug: 'a', name: 'テストチーム', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'GENERAL', memberCount: 1 }] }
+      return { data: [{ id: 42, slug: 'a', name: 'テストチーム', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'GENERAL', memberCount: 1, organizationId: 7, organizations: [{ id: 7, slug: 'org-a', name: '親組織' }] }] }
     }
     throw new Error('本文 API の応答は本試験の対象外')
   })
