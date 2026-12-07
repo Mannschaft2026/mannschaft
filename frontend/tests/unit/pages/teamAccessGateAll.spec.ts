@@ -30,6 +30,29 @@ const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
  */
 interface BodyExpectation { api?: string[], ui?: string[], notApi?: string[], notUi?: string[], navigate?: boolean, noScheduleId?: boolean }
 const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
+  "payment-requests/index.vue": { api: ["/teams/42/payment-requests"] },
+  "payment-requests/[id].vue": { api: ["/teams/42/payment-requests/1"] },
+  "payments/advances.vue": { api: ["/teams/42/payment-advances"] },
+  "payments/index.vue": { ui: ["payment-admin-panel-stub","scopeid=\"a\""] },
+  "performance.vue": { api: ["/teams/a/performance/stats"] },
+  "presence.vue": { api: ["/teams/a/presence/status"] },
+  "queue.vue": { ui: ["queue-ticket-form-stub","teamid=\"a\""] },
+  "recruitment-listings/index.vue": { api: ["/teams/a/recruitment-listings"] },
+  "recruitment-listings/new.vue": { api: ["/recruitment-categories"], ui: ["market-listing-form-extension-stub"] },
+  "repair-plan.vue": { api: ["/teams/42/repair-plan/timeline"] },
+  "residents.vue": { api: ["/teams/a/dwelling-units"] },
+  "safety.vue": { api: ["/safety-checks"] },
+  "schedule-attendance/[scheduleId].vue": { ui: ["attendance-result-detail-stub","scheduleid=\"1\"","scopeid=\"a\""] },
+  "schedule-attendance/index.vue": { ui: ["attendance-results-list-stub","scopeid=\"a\""] },
+  "schedule-keeps.vue": { api: ["/teams/a/schedule-keeps"] },
+  "school-attendance/daily-roll-call.vue": { api: ["/teams/a/attendance/daily/start-candidates"] },
+  "school-attendance/disclosed.vue": { api: ["/me/attendance/requirements/disclosed"], ui: ["disclosed-requirement-inbox-stub"] },
+  "school-attendance/notices.vue": { api: ["/teams/a/attendance/notices"], ui: ["teacher-inbox-notice-list-stub"] },
+  "school-attendance/period-attendance.vue": { api: ["/teams/a/attendance/periods/1/start-candidates"] },
+  "school-attendance/requirements.vue": { api: ["/teams/a/attendance/requirements/at-risk"], ui: ["at-risk-student-list-stub"] },
+  "school-attendance/statistics.vue": { api: ["/teams/a/attendance/statistics/monthly"] },
+  "school-attendance/transition-alerts.vue": { api: ["/teams/a/attendance/transition-alerts"] },
+  "service-records.vue": { api: ["/teams/a/service-records"] },
   "activity-templates.vue": { api: ["/teams/a/me/permissions","/activity-templates"], ui: ["activity-template-form-stub","scopeid=\"42\""] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
@@ -225,6 +248,9 @@ beforeEach(() => {
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
       return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+    }
+    if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/permissions')) {
+      return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }
     }
     // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。
     if (typeof url === 'string' && url.split('?')[0] === '/api/v1/me/teams') {

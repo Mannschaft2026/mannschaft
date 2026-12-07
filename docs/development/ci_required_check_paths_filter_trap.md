@@ -157,12 +157,36 @@ CI の遅さの主因は、実行数秒のジョブが GitHub ランナーの順
 | `secret-scan.yml` の PR 差分スキャン | `[gitleaks]` step 群 | 全 PR |
 
 - 旧3 workflow は PR 以外の trigger が無かったため削除した。`secret-scan.yml` は main push 差分と週次全履歴のために残している（PR 起動のみ外した）。
-- 起動範囲は step の `if`（`github.base_ref == 'main'`・lockfile 変更判定 step の出力）で従来と同じに保つ。対象外は step を skip しジョブは成功する。
+- 起動範囲は step の `if`（ジョブの `env.TARGETS_MAIN`・lockfile 変更判定 step の出力）で従来と同じに保つ。対象外は step を skip しジョブは成功する。`TARGETS_MAIN` は pull_request なら `github.base_ref == 'main'`、merge_group なら `merge_group.base_ref == 'refs/heads/main'` で真になる（merge_group で `github.base_ref` を見ると空になり、main 限定の検査が skip のまま緑に化けるため直接参照しない）。
 - 各 step は `!cancelled()` 付きで、1つ失敗しても残りを走らせ、最後にジョブが赤になる。lockfile の変更判定 step が失敗した場合も、判定 step 自身が赤のままジョブを失敗させる。
 - concurrency は `cancel-in-progress: false` のまま。秘密情報スキャンは、後続の push（force push を含む）で範囲から外れうるコミットも走査し切るため、従来から走りかけを捨てない方針で、統合ジョブはこれに合わせた。旧 Harness / Worktree guard / lockfile 検証は `cancel-in-progress: true` だったので、連続 push 時は古い run も最後まで走る点が変わる（1 run は数分）。
 - 旧4 workflow のチェック名（`Harness CI` 等）は main の必須チェックではなかった。新ジョブ名は `PR 軽量検査`。
 - 新しい軽量検査は、ここへ step として足す（別 workflow・別ジョブを増やさない）。重い検査（backend-ci・frontend-ci 等）は従来どおり別 workflow。
 - `scripts/test-secret-scan.py` は、PR 差分は `pr-light-checks.yml`、main push 差分と全履歴は `secret-scan.yml` を読んで3経路を検証する。
+
+### PR 軽量検査の merge queue 対応（CMP-261207-0917）
+
+`on: pull_request` だけだったため、「PR 単独ではそれぞれ緑だが、合わさった main で赤」の組み合わせを捕まえられなかった。実例: FE ページ棚卸し #5407 の後に #5176 がページを追加し、両方とも緑のまま main に入って、合わさった main で `docs/features/early_release/scripts/test_page_inventory.py` が赤になった（#5440 で修正）。その間に出ていた PR（#5392 など）は main 由来の失敗に巻き込まれ、完了証拠ゲートで永久に拒否された（救済は `docs/development/completion-evidence.md` の「main 側の故障に巻き込まれた失敗の許容」）。
+
+そこで `merge_group: { types: [checks_requested] }` を足し、合成コミット（`merge_group.head_sha`）でも同じ検査を走らせる。上の表の注意点 1〜3 に従い、次の形にした。
+
+| 項目 | pull_request | merge_group |
+|---|---|---|
+| check 名 | `PR 軽量検査`（ジョブ名。job-level `if` 無し） | 同じ |
+| concurrency | `pr-light-checks-<PR番号>` | `pr-light-checks-<github.ref>`（エントリごとに一意） |
+| main 向け判定（`env.TARGETS_MAIN`） | `github.base_ref == 'main'` | `merge_group.base_ref == 'refs/heads/main'` |
+| gitleaks の走査範囲 | `pull_request.base.sha..head.sha` | `merge_group.base_sha..head_sha`（このエントリ自身の差分）。どちらも40桁 SHA でなければ赤 |
+| lockfile 変更判定の基点 | `git merge-base origin/<base_ref> HEAD` | `merge_group.base_sha`（存在しなければ赤） |
+| base の lockfile の取り出し元 | `origin/<base_ref>` | `merge_group.base_sha` |
+| `ALLOW_LOCKFILE_SHRINK` を引く PR 番号 | `pull_request.number` | `merge_group.head_ref`（`refs/heads/gh-readonly-queue/main/pr-<番号>-<sha>`）から取り出す。取り出せなければ赤 |
+
+回帰は `scripts/pr-light-checks-merge-group.test.mjs`（静的検査に加え、走査範囲・lockfile 判定・PR 番号の取り出しの `run:` 本体を一時 git リポジトリで実行して出力値を検証）が `[Harness]` で検出する。
+
+**必須チェックへの登録はコードでは変えられない（管理者の作業）。** 2026-12-07 時点で main の Ruleset `protect-main` の required status checks は `Compile & Test` / `OpenAPI Drift Check` / `Task-List PR Gate` / `ER Diagram Drift Check` の4本で、`PR 軽量検査` は含まれていない（merge queue は有効、ブランチ保護（classic）は未設定）。`merge_group` で走らせるだけではキューの合否に効かないため、管理者が次を行う。
+
+1. この変更が main に入り、`merge_group` で `PR 軽量検査` が報告されることを1回確認する（`on: merge_group` が無い状態で required にするとキューが永久 pending で止まる）。
+2. GitHub の Settings → Rules → Rulesets → `protect-main` → 「Require status checks to pass」→ Add checks で `PR 軽量検査` を追加する（GitHub Actions のアプリ、integration_id 15368 を選ぶ）。
+3. 確認: `gh api repos/Mannschaft2026/mannschaft/rulesets/16642016 --jq '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks'` に `PR 軽量検査` が出ること。
 
 ---
 
