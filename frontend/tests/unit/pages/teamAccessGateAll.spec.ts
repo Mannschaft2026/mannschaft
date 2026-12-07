@@ -28,7 +28,7 @@ const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
  *  - noScheduleId: ルートに scheduleId を持たない一覧側を描かせる（既定のモック route は動的セグメントに '1' を返す）。
  * 台帳の gate 行に表が無い画面は 1 件でも赤（下の網羅テスト）。
  */
-interface BodyExpectation { api?: string[], ui?: string[], navigate?: boolean, noScheduleId?: boolean }
+interface BodyExpectation { api?: string[], ui?: string[], notApi?: string[], notUi?: string[], navigate?: boolean, noScheduleId?: boolean }
 const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "activity-templates.vue": { api: ["/teams/a/me/permissions","/activity-templates"], ui: ["activity-template-form-stub","scopeid=\"42\""] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
@@ -136,6 +136,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   rawFetch: vi.fn(),
   noScheduleId: false,
+  parentOrg: true,
   route: {
     path: '/teams/a/x',
     query: {},
@@ -215,6 +216,7 @@ function bodyCalls(): number {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.parentOrg = true
   setActivePinia(createPinia())
   // 権限 API（useRoleAccess）は成功させ、権限を得た後に走る本文固有の初回取得・本文フォームの描画まで進ませる。
   // それ以外の本文 API は応答させず（対象外）、呼び出しだけを観測する。
@@ -224,7 +226,7 @@ beforeEach(() => {
     }
     // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。
     if (typeof url === 'string' && url.split('?')[0] === '/api/v1/me/teams') {
-      return { data: [{ id: 42, slug: 'a', name: 'テストチーム', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'GENERAL', memberCount: 1, organizationId: 7, organizations: [{ id: 7, slug: 'org-a', name: '親組織' }] }] }
+      return { data: [{ id: 42, slug: 'a', name: 'テストチーム', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'GENERAL', memberCount: 1, ...(mocks.parentOrg ? { organizationId: 7, organizations: [{ id: 7, slug: 'org-a', name: '親組織' }] } : { organizationId: null, organizations: [] }) }] }
     }
     throw new Error('本文 API の応答は本試験の対象外')
   })
@@ -251,6 +253,45 @@ describe('台帳の系統 2 を取りこぼさない', () => {
     expect(GATE_FILES.length).toBeGreaterThan(0)
   })
 })
+
+/** 200（ゲート通過）後の本文を、表の期待値で検証する。 */
+async function check200(file: string, expectation: BodyExpectation) {
+  mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 42 } })
+  const wrapper = await mountPage(file)
+  await flushPromises()
+  expect(errors).toEqual([])
+  expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+  expect(mocks.getTeam).toHaveBeenCalledWith('a')
+  const html = wrapper.html()
+  if (expectation.navigate) {
+    expect(mocks.navigate, 'ゲート通過後に遷移していない（onGateOk の登録漏れ）').toHaveBeenCalled()
+  }
+  const calls = [...mocks.api.mock.calls, ...mocks.rawFetch.mock.calls].map(c => normalizeCall(c[0]))
+  for (const api of expectation.api ?? []) {
+    // パスの完全一致（/duties と /duties/today のように前方が同じ別 API を取り違えない）
+    expect(calls, `本文の初回取得 ${api} が呼ばれていない（onGateOk の登録漏れ・数値 ID の未解決）`).toContain(api)
+  }
+  for (const ui of expectation.ui ?? []) {
+    expect(html, `本文の部品 ${ui} が描かれていない`).toContain(ui)
+  }
+  for (const api of expectation.notApi ?? []) {
+    expect(calls, `呼ばれてはならない取得 ${api} が呼ばれている`).not.toContain(api)
+  }
+  for (const ui of expectation.notUi ?? []) {
+    expect(html, `描かれてはならない部品 ${ui} が描かれている`).not.toContain(ui)
+  }
+}
+
+/**
+ * 親組織を持たない（単独の）チームで開く画面。試合系は親組織の有無で本文取得の経路が変わる
+ * （親組織あり: /organizations/{orgId}/teams/{teamId}/matches、なし: /teams/{teamId}/matches）ため、両ケースを表に持つ。
+ * 親組織あり側は BODY_EXPECTATIONS（既定のフィクスチャ）。
+ */
+const NO_PARENT_ORG_EXPECTATIONS: Record<string, BodyExpectation> = {
+  'matches/[matchId]/live.vue': { api: ['/teams/42/matches/1'], notApi: ['/organizations/7/teams/42/matches/1'] },
+  'matches/index.vue': { ui: ['match-org-select-stub', 'organizations=""'], notApi: ['/organizations/7/teams/42/matches'], notUi: ['orgid='] },
+  'matches/new.vue': { ui: ['match-org-select-stub', 'organizations=""', 'match.create.submit'], notUi: ['orgid='] },
+}
 
 describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
   it('403: 「見つかりません」を出し、本文 API を呼ばない（404 と同一表示）', async () => {
@@ -290,24 +331,13 @@ describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
   })
 
   it('200: 本文へ進む（判定中・通信失敗の枠に留まらず、onGateOk 経由で初回取得が走る／子の本文を描く）', async () => {
-    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 42 } })
-    const wrapper = await mountPage(file)
-    await flushPromises()
-    expect(errors).toEqual([])
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
-    expect(mocks.getTeam).toHaveBeenCalledWith('a')
-    const html = wrapper.html()
-    const expectation = BODY_EXPECTATIONS[file]!
-    if (expectation.navigate) {
-      expect(mocks.navigate, 'ゲート通過後に遷移していない（onGateOk の登録漏れ）').toHaveBeenCalled()
-    }
-    const calls = [...mocks.api.mock.calls, ...mocks.rawFetch.mock.calls].map(c => normalizeCall(c[0]))
-    for (const api of expectation.api ?? []) {
-      // パスの完全一致（/duties と /duties/today のように前方が同じ別 API を取り違えない）
-      expect(calls, `本文の初回取得 ${api} が呼ばれていない（onGateOk の登録漏れ・数値 ID の未解決）`).toContain(api)
-    }
-    for (const ui of expectation.ui ?? []) {
-      expect(html, `本文の部品 ${ui} が描かれていない`).toContain(ui)
-    }
+    await check200(file, BODY_EXPECTATIONS[file]!)
+  })
+})
+
+describe.each(Object.keys(NO_PARENT_ORG_EXPECTATIONS))('%s（AC-0159-88・親組織なしの単独チーム）', (file) => {
+  it('200: 親組織が無いときの本文取得（または orgId を渡さない）を検証する', async () => {
+    mocks.parentOrg = false
+    await check200(file, NO_PARENT_ORG_EXPECTATIONS[file]!)
   })
 })
