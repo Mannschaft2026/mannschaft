@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
 import com.mannschaft.app.filesharing.FileVisibilityRole;
@@ -48,6 +49,8 @@ class SharedFolderAccessGuardZc1DirectBypassRemovalTest {
 
     @Mock private AccessControlService accessControlService;
     @Mock private FolderScopeAccessGuard folderScopeAccessGuard;
+    /** main #4980（親チーム上限）でガードに加わった前段のスコープ閲覧判定。基本認可と同じく「通った」前提で固定する。 */
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private SharedFolderAccessGuard guard;
 
     /** 所属の無い運営アカウント。 */
@@ -69,6 +72,9 @@ class SharedFolderAccessGuardZc1DirectBypassRemovalTest {
         // 運営アカウント・一般利用者はどのスコープにもロールが無い（hasRoleOrAbove は SCOPE_ADMIN だけ true）。
         given(accessControlService.hasRoleOrAbove(any(), anyLong(), anyString(), anyString()))
                 .willAnswer(inv -> SCOPE_ADMIN.equals(inv.getArgument(0)));
+        // 前段のスコープ閲覧判定（ファイル経路の concealUnlessScopeContentAccess）は全員「通った」とし、
+        // 本テストはガード自身の短絡だけを比較する（基本認可をモックで通しているのと同じ扱い）。
+        given(scopeContentAccessGate.canAccessScopeContent(any(), anyLong(), anyString())).willReturn(true);
     }
 
     private static SharedFolderEntity teamFolder(FileVisibilityRole minRole, boolean dlDisabled) {
