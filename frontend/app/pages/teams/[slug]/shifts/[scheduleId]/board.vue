@@ -385,7 +385,7 @@ async function initialize(): Promise<void> {
 }
 
 async function assertScheduleBelongsToUrlTeam(): Promise<void> {
-  // ゲート（親 shifts.vue の判定結果を再利用）が取得済みのチーム詳細の numericId を使い、getTeam を再取得しない。
+  // このページ自身のゲート（useTeamAccessGate。親の過去の ok は使い回さない）が取得済みのチーム詳細の numericId を使い、ページ内で getTeam を再取得しない。
   const urlTeamId = gateTeam.value?.numericId
   if (urlTeamId === undefined) throw new Error('team_numeric_id_missing')
   if (schedule.value?.teamId !== urlTeamId) {

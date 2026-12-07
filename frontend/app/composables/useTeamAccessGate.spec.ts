@@ -124,75 +124,57 @@ describe('useTeamAccessGate の onOk（CMP-261124-0159 PR-F2a）', () => {
   })
 })
 
-describe('親子ページでの判定結果の共有（CMP-261124-0159 PR-F2d: シフトの親子ページで同じチーム詳細を再取得しない）', () => {
-  function mountParentChild(childSlug = () => 'a') {
+describe('親子ページでも判定は毎回行う（CMP-261124-0159 PR-F2d: 親の過去の ok を使い回さない）', () => {
+  /** shifts.vue（親）→ shifts/[scheduleId]/*（子）。子は親の NuxtPage として、親が ok の間にだけ描かれる。 */
+  function mountParentChild() {
+    const showChild = ref(false)
+    const body = vi.fn()
     let parentGate!: ReturnType<typeof useTeamAccessGate>
     let childGate!: ReturnType<typeof useTeamAccessGate>
     const Child = defineComponent({
       setup() {
-        childGate = useTeamAccessGate(childSlug)
-        return () => h('span')
+        childGate = useTeamAccessGate(ref('a'))
+        childGate.onOk(body)
+        return () => (childGate.state.value === 'notFound' ? h('i', { 'data-testid': 'not-found' }) : h('span', { 'data-testid': 'child-body' }))
       },
     })
-    const Parent = defineComponent({
+    const wrapper = mount(defineComponent({
       setup() {
         parentGate = useTeamAccessGate(ref('a'))
-        // 親が ok になって初めて子を描く（shifts.vue の <template v-else> 内の NuxtPage と同じ）
-        return () => (parentGate.state.value === 'ok' ? h(Child) : h('div'))
-      },
-    })
-    const wrapper = mount(Parent)
-    return { wrapper, parent: () => parentGate, child: () => childGate }
-  }
-
-  it('親が ok なら子は親の判定結果（numericId）を再利用し、getTeam は 1 回だけ', async () => {
-    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
-    const { child } = mountParentChild()
-    await flushPromises()
-    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
-    expect(child().state.value).toBe('ok')
-    expect(child().team.value?.numericId).toBe(7)
-  })
-
-  it('子の onOk は再利用した ok で即時に走る（本文の初回取得が遅れない）', async () => {
-    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
-    const body = vi.fn()
-    const Child = defineComponent({
-      setup() {
-        useTeamAccessGate(ref('a')).onOk(body)
-        return () => h('span')
-      },
-    })
-    let parentGate!: ReturnType<typeof useTeamAccessGate>
-    mount(defineComponent({
-      setup() {
-        parentGate = useTeamAccessGate(ref('a'))
-        return () => (parentGate.state.value === 'ok' ? h(Child) : h('div'))
+        return () => (parentGate.state.value === 'ok' && showChild.value ? h(Child) : h('div'))
       },
     }))
+    return { wrapper, showChild, body, parent: () => parentGate, child: () => childGate }
+  }
+
+  it('親 ok → 閲覧権限を失う → 同じタブで子へ遷移: 子が再判定し、notFound で本文 API（onOk）は 0 回', async () => {
+    mocks.getTeam.mockResolvedValueOnce({ data: { id: 'a', numericId: 7 } }) // 親の判定（権限あり）
+    const { wrapper, showChild, body, child } = mountParentChild()
     await flushPromises()
-    expect(body).toHaveBeenCalledTimes(1)
     expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+
+    // 親を開いたまま閲覧権限を失い、子へ遷移する
+    mocks.getTeam.mockRejectedValueOnce({ response: { status: 403 } })
+    showChild.value = true
+    await flushPromises()
+
+    expect(mocks.getTeam).toHaveBeenCalledTimes(2) // 子は自分で再判定した
+    expect(child().state.value).toBe('notFound')
+    expect(child().team.value).toBeNull()
+    expect(body).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="child-body"]').exists()).toBe(false)
   })
 
-  it('子の slug が親と違えば再利用せず、その slug で取得する', async () => {
+  it('親 ok → 権限は維持 → 子へ遷移: 子も自分で判定し（計 2 回）、ok のときだけ本文（onOk）が走る', async () => {
     mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
-    mountParentChild(() => 'b')
+    const { showChild, body, child } = mountParentChild()
+    await flushPromises()
+    showChild.value = true
     await flushPromises()
     expect(mocks.getTeam).toHaveBeenCalledTimes(2)
-    expect(mocks.getTeam).toHaveBeenLastCalledWith('b')
-  })
-
-  it('親が ok でない（単独で開かれた）ときは従来どおり自分で取得する', async () => {
-    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
-    const { child } = mountGateAlone()
-    await flushPromises()
-    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
-    expect(child.state.value).toBe('ok')
+    expect(child().state.value).toBe('ok')
+    expect(child().team.value?.numericId).toBe(7)
+    expect(body).toHaveBeenCalledTimes(1)
   })
 })
-
-function mountGateAlone() {
-  const { gate } = mountGate()
-  return { child: gate }
-}

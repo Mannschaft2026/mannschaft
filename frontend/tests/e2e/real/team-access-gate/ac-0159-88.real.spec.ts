@@ -80,24 +80,38 @@ const pathOf = (file: string) =>
 /**
  * 閲覧者ごとにログイン済みの storageState を 1 回だけ作り、各ケースはそれを使う独立コンテキストで実行する。
  * （全ケースで毎回ログインすると AuthService の「同一メール・IP で 1 分 10 回」の上限に当たり、画面へ遷移する前に失敗する。）
+ * アクセストークンの期限を持たせ、期限前（余裕 2 分）に作り直す。
  */
-const sessionStates = new Map<string, Promise<Awaited<ReturnType<BrowserContext['storageState']>>>>()
-function stateOf(browser: Browser, v: Viewer) {
-  let p = sessionStates.get(v.email)
-  if (!p) {
-    p = (async () => {
-      const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
-      try {
-        await loginViaApi(await ctx.newPage(), v, { apiBaseUrl: API })
-        return await ctx.storageState()
-      }
-      finally {
-        await ctx.close()
-      }
-    })()
-    sessionStates.set(v.email, p)
+type SessionState = Awaited<ReturnType<BrowserContext['storageState']>>
+interface CachedSession { state: SessionState, expiresAtMs: number }
+const sessionStates = new Map<string, Promise<CachedSession>>()
+/** アクセストークン期限の何ミリ秒前になったらログイン状態を作り直すか（期限間際の失敗と、refresh トークンのローテーションで古い状態を使い回すことを避ける）。 */
+const SESSION_REFRESH_MARGIN_MS = 120_000
+
+async function createSession(browser: Browser, v: Viewer): Promise<CachedSession> {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    await loginViaApi(await ctx.newPage(), v, { apiBaseUrl: API })
+    const state = await ctx.storageState()
+    const token = state.cookies.find(c => c.name === 'access_token')
+    if (!token || token.expires <= 0) throw new Error(`${v.email}: access_token Cookie に有効期限がありません`)
+    return { state, expiresAtMs: token.expires * 1000 }
   }
-  return p
+  finally {
+    await ctx.close()
+  }
+}
+
+/** 閲覧者ごとのログイン状態。期限（余裕を見て）が近ければ作り直す。 */
+async function stateOf(browser: Browser, v: Viewer): Promise<SessionState> {
+  let p = sessionStates.get(v.email)
+  let cached = p ? await p : null
+  if (!p || !cached || Date.now() > cached.expiresAtMs - SESSION_REFRESH_MARGIN_MS) {
+    p = createSession(browser, v)
+    sessionStates.set(v.email, p)
+    cached = await p
+  }
+  return cached.state
 }
 async function asViewer(browser: Browser, v: Viewer, fn: (page: Page) => Promise<void>) {
   const ctx = await browser.newContext({ storageState: await stateOf(browser, v) })

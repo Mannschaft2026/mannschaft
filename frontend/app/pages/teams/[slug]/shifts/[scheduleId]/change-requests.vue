@@ -79,7 +79,7 @@ async function load(): Promise<void> {
     }
     // URL の slug のチームとシフト表のチームが食い違う画面は存在しないものとして扱う
     // （他チームのシフト表 ID を slug 違いで開かせない。存在オラクルを作らないため 404 相当）。
-    // ゲート（親 shifts.vue の判定結果を再利用）が取得済みのチーム詳細の numericId を使い、getTeam を再取得しない。
+    // このページ自身のゲート（useTeamAccessGate。親の過去の ok は使い回さない）が取得済みのチーム詳細の numericId を使い、ページ内で getTeam を再取得しない。
     const urlTeamId = gateTeam.value?.numericId
     if (urlTeamId === undefined) {
       initialError.value = new Error('team_numeric_id_missing')

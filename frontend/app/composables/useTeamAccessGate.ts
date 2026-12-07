@@ -1,15 +1,7 @@
-import { getCurrentInstance, inject, provide, type InjectionKey, type MaybeRefOrGetter, type Ref } from 'vue'
+import type { MaybeRefOrGetter } from 'vue'
 import type { TeamResponse } from '~/types/team'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
-
-/** 親ページのゲート結果（親子ページで同じチーム詳細を再取得しないための共有）。 */
-interface TeamAccessGateShared {
-  slug: () => string
-  team: Ref<TeamResponse | null>
-  state: Ref<TeamAccessGateState>
-}
-const TEAM_ACCESS_GATE_KEY: InjectionKey<TeamAccessGateShared> = Symbol('teamAccessGate')
 
 /** ゲートの状態。ok 以外のとき、呼び出し側は本文の API を呼んではならない。 */
 export type TeamAccessGateState = 'loading' | 'ok' | 'notFound' | 'error'
@@ -40,16 +32,6 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
   const error = shallowRef<unknown>(null)
   let seq = 0
 
-  // 親ページが同じ slug で ok と判定済みなら再利用する（再取得は load() で明示したときだけ）。
-  const instance = getCurrentInstance()
-  const parent = instance ? inject(TEAM_ACCESS_GATE_KEY, null) : null
-  let reused = false
-  if (parent && parent.state.value === 'ok' && parent.team.value && parent.slug() === toValue(slug)) {
-    team.value = parent.team.value
-    state.value = 'ok'
-    reused = true
-  }
-  if (instance) provide(TEAM_ACCESS_GATE_KEY, { slug: () => toValue(slug), team, state })
 
   async function load(): Promise<void> {
     const mySeq = ++seq
@@ -95,7 +77,7 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
 
   watch(() => toValue(slug), () => { void load() })
   onBeforeUnmount(() => { ++seq })
-  if (!reused) void load()
+  void load()
 
   return { team, state, error, load, onOk }
 }
