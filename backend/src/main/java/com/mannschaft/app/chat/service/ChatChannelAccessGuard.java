@@ -262,6 +262,11 @@ public class ChatChannelAccessGuard {
             checkChannelViewAccess(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
             return;
         }
+        // CMP-261124-0159: メンバー行で判定しない横断スペース（チームイベントのチャット等）でも、非公開チームに帰属する
+        // チャンネルの詳細（名前・出所）は親チーム上限を越える閲覧者（部外者・在籍サポーター等）に不在と同一応答で返す
+        if (isBeyondTeamContentCap(channel, userId)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         if (!channel.getChannelType().isMembershipGated()) {
             return;
         }
