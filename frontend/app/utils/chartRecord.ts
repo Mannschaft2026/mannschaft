@@ -15,7 +15,7 @@ export function isChartSectionEnabled(
   return sectionsEnabled?.[section] !== false
 }
 
-/** BE の ChartAccessAuthorizer が見る権限名（V286 で登録。ADMIN にだけ既定付与）。 */
+/** BE の ChartAccessAuthorizer が見る権限名（V287 で登録。ADMIN にだけ既定付与）。 */
 export const MANAGE_CHARTS_PERMISSION = 'MANAGE_CHARTS'
 
 export interface ChartManageInput {
