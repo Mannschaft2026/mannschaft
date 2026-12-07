@@ -235,8 +235,8 @@ class SurveyPublishNotificationListenerTest {
     }
 
     @Test
-    @DisplayName("公開_slugが引けないスコープ_内部IDで指定する（URLは無効にならない）")
-    void 公開_slug不明_IDで指定() {
+    @DisplayName("公開_slugが引けないスコープ_内部IDを入れずスコープ無しの遷移先にする（FEはslugしか受け付けない）")
+    void 公開_slug不明_内部IDを入れない() {
         given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
         SurveyPublishedEvent event = new SurveyPublishedEvent(
                 SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
@@ -247,7 +247,7 @@ class SurveyPublishNotificationListenerTest {
         ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
         verify(notificationHelper).notifyAllPreAuthorizedLocalized(
                 any(), anyString(), anyString(), any(), any(), any(), url.capture(), any(), any());
-        assertThat(url.getValue()).isEqualTo("/surveys/100?scope=TEAM&scopeSlug=1");
+        assertThat(url.getValue()).isEqualTo("/surveys/100");
     }
 
     @Test
