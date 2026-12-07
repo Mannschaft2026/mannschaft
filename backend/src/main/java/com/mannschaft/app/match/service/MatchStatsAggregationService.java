@@ -653,4 +653,13 @@ public class MatchStatsAggregationService {
     private int nz(Integer v) {
         return v == null ? 0 : v;
     }
+
+    /**
+     * 閲覧者がチームの試合記録の中身を読めるか（共通の門。CMP-261124-0159。{@link MatchService#canReadTeamMatchContent} へ委譲）。
+     * 試合統計の Controller はコンストラクタ署名が凍結ストア（D-5）の照合キーに含まれ門を注入できないため、
+     * 注入済みの本サービスを経由する（判定は門そのもの。二つ目の判定器を作らない）。
+     */
+    public boolean canViewTeamMatchContent(Long viewerUserId, Long teamId) {
+        return matchService.canReadTeamMatchContent(viewerUserId, teamId);
+    }
 }

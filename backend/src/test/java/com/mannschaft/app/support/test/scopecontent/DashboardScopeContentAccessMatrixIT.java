@@ -55,6 +55,11 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
     @Autowired private ChatChannelMemberRepository memberRepository;
     @Autowired private BulletinThreadRepository threadRepository;
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private com.mannschaft.app.todo.repository.TodoRepository todoRepository;
+    @Autowired private com.mannschaft.app.todo.repository.TodoAssigneeRepository todoAssigneeRepository;
+
+    private static final String TODO_TITLE = "上限試練のチームTODO";
+    private Long todoId;
 
     private final List<Long> channelIds = new ArrayList<>();
     private final List<Long> extraTeamIds = new ArrayList<>();
@@ -72,6 +77,14 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
                         + "(scope_type, scope_id, widget_key, min_role, updated_by, created_at, updated_at) "
                         + "VALUES ('TEAM', :scopeId, 'TEAM_TODO', 'PUBLIC', :admin, NOW(), NOW())")
                 .setParameter("scopeId", fx.teamId).setParameter("admin", fx.user(Actor.ADMIN)).executeUpdate();
+        // チームの TODO（MEMBER と、担当行を残したまま外されたサポーターに割り当て。期限超過）
+        todoId = todoRepository.save(com.mannschaft.app.todo.entity.TodoEntity.builder()
+                .scopeType(com.mannschaft.app.todo.TodoScopeType.TEAM).scopeId(fx.teamId).title(TODO_TITLE)
+                .dueDate(java.time.LocalDate.now().minusDays(3)).createdBy(fx.user(Actor.ADMIN)).build()).getId();
+        for (Actor actor : List.of(Actor.MEMBER, Actor.SUPPORTER)) {
+            todoAssigneeRepository.save(com.mannschaft.app.todo.entity.TodoAssigneeEntity.builder()
+                    .todoId(todoId).userId(fx.user(actor)).assignedBy(fx.user(Actor.ADMIN)).build());
+        }
     }
 
     /** チームに未読のスレッド 1 件とチャンネル（指定利用者のメンバー行・未読 3 件）を置く。 */
@@ -106,6 +119,11 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
             }
             em.createNativeQuery("DELETE FROM bulletin_threads WHERE scope_type = 'TEAM' AND scope_id IN (:ids)")
                     .setParameter("ids", teams).executeUpdate();
+            if (todoId != null) {
+                em.createNativeQuery("DELETE FROM todo_assignees WHERE todo_id = :id").setParameter("id", todoId)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM todos WHERE id = :id").setParameter("id", todoId).executeUpdate();
+            }
             em.createNativeQuery("DELETE FROM dashboard_widget_role_visibility WHERE scope_type = 'TEAM' "
                     + "AND scope_id = :id").setParameter("id", fixture.teamId).executeUpdate();
             if (!extraTeamIds.isEmpty()) {
@@ -210,6 +228,30 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         JsonNode body = data(perform(unread, Actor.SUPPORTER));
         assertThat(body.path("total_unread_chat").asLong()).as("6 チームとも非公開なのでサポーターの件数は 0").isZero();
         assertThat(body.path("total_unread_bulletin").asLong()).isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-23: 個人ダッシュボードの自分の TODO（一覧・未完了・期限超過の件数）に、非公開チームの TODO を権限なしには含めない")
+    void 自分のTODOに非公開チームのTODOを含めない() throws Exception {
+        for (String path : List.of("/api/v1/dashboard/todos", "/api/v1/dashboard?priority=ALL")) {
+            JsonNode member = data(perform(route(path), Actor.MEMBER));
+            JsonNode memberTodo = path.contains("todos") ? member : member.findValue("personal_todo") != null
+                    ? member.findValue("personal_todo") : member.findValue("personalTodo");
+            org.assertj.core.api.Assertions.assertThat(memberTodo.path("total_incomplete").asLong())
+                    .as("%s 権限あり MEMBER には数える", path).isEqualTo(1);
+            org.assertj.core.api.Assertions.assertThat(memberTodo.path("overdue_count").asLong()).isEqualTo(1);
+            org.assertj.core.api.Assertions.assertThat(memberTodo.toString()).contains(TODO_TITLE);
+
+            Response supporterResponse = perform(route(path), Actor.SUPPORTER);
+            JsonNode supporter = data(supporterResponse);
+            JsonNode supporterTodo = path.contains("todos") ? supporter : supporter.findValue("personal_todo") != null
+                    ? supporter.findValue("personal_todo") : supporter.findValue("personalTodo");
+            org.assertj.core.api.Assertions.assertThat(supporterTodo.path("total_incomplete").asLong())
+                    .as("%s 担当行を残したサポーターの件数に含めない", path).isZero();
+            org.assertj.core.api.Assertions.assertThat(supporterTodo.path("overdue_count").asLong()).isZero();
+            org.assertj.core.api.Assertions.assertThat(supporterResponse.body()).as("%s タイトルを返さない", path)
+                    .doesNotContain(TODO_TITLE);
+        }
     }
 
     private int countStatements(ScopeContentMatrixTable.Route route) throws Exception {

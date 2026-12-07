@@ -123,6 +123,30 @@ class MatchVisibilityResolverTest {
     }
 
     @Test
+    @DisplayName("CMP-261124-0159: 記録主体チームが非公開で上限を越えるなら、主催組織だけに所属する閲覧者（親組織の管理者等）も閲覧不可")
+    void orgOnlyMemberDeniedWhenOwningTeamBeyondCap() {
+        UUID id = UUID.randomUUID();
+        when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
+        when(accessControlService.isSystemAdmin(ORG_MEMBER)).thenReturn(false);
+        when(membershipScopeQueryService.findCurrentMembershipOrganizationIds(ORG_MEMBER)).thenReturn(List.of(ORG));
+        when(scopeContentAccessGate.findTeamIdsBeyondContentCap(org.mockito.ArgumentMatchers.eq(ORG_MEMBER),
+                org.mockito.ArgumentMatchers.anyCollection())).thenReturn(java.util.Set.of(TEAM_HOME));
+        assertThat(resolver.canViewUuid(id, ORG_MEMBER)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 記録主体チームが非公開で上限を越えるなら、相手チームの在籍者も閲覧不可（主体チームの上限を全体に AND）")
+    void awayMemberDeniedWhenOwningTeamBeyondCap() {
+        UUID id = UUID.randomUUID();
+        when(matchRepository.findById(id)).thenReturn(Optional.of(buildMatch(id)));
+        when(accessControlService.isSystemAdmin(AWAY_MEMBER)).thenReturn(false);
+        when(membershipScopeQueryService.findCurrentMembershipTeamIds(AWAY_MEMBER)).thenReturn(List.of(TEAM_AWAY));
+        when(scopeContentAccessGate.findTeamIdsBeyondContentCap(org.mockito.ArgumentMatchers.eq(AWAY_MEMBER),
+                org.mockito.ArgumentMatchers.anyCollection())).thenReturn(java.util.Set.of(TEAM_HOME));
+        assertThat(resolver.canViewUuid(id, AWAY_MEMBER)).isFalse();
+    }
+
+    @Test
     @DisplayName("CMP-261124-0159: 試合が何件あっても在籍・上限の照会は各 1 回（試合ごとに所属を引かない）")
     void batchQueriesDoNotScaleWithMatches() {
         List<UUID> ids = java.util.stream.IntStream.range(0, 20).mapToObj(i -> UUID.randomUUID()).toList();

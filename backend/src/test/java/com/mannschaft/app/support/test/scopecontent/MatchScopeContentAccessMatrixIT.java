@@ -93,4 +93,39 @@ class MatchScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
         return publicTeamSupporterKeepsAccess();
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159: 非所属の SYSTEM_ADMIN は非公開チームの試合一覧・チーム統計を取れない（部外者と同一応答。SYSTEM_ADMIN を特別扱いしない）")
+    void 非所属のシステム管理者は取れない() throws Exception {
+        for (String path : java.util.List.of("/api/v1/organizations/{orgId}/teams/{teamId}/match-stats",
+                "/api/v1/organizations/{orgId}/teams/{teamId}/matches", "/api/v1/teams/{teamId}/matches")) {
+            ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET", path,
+                    java.util.Map.of(), java.util.Map.of());
+            Response outsider = perform(route, Actor.OUTSIDER);
+            Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+            org.assertj.core.api.Assertions.assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider)
+                    .isTrue();
+            org.assertj.core.api.Assertions.assertThat(sameAsOutsider(sysAdmin, outsider))
+                    .as("%s 非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", path, sysAdmin, outsider)
+                    .isTrue();
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159: 主催組織だけに所属する閲覧者（親組織の管理者）は、非公開チームが記録主体の試合を読めない（不在と同一応答）")
+    void 主催組織だけの所属者は非公開チームの試合を読めない() throws Exception {
+        for (String path : java.util.List.of("/api/v1/organizations/{orgId}/teams/{teamId}/matches/" + matchId,
+                "/api/v1/teams/{teamId}/matches/" + matchId + "/events")) {
+            ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET", path,
+                    java.util.Map.of(), java.util.Map.of());
+            Response outsider = perform(route, Actor.OUTSIDER);
+            Response parentOrgAdmin = perform(route, Actor.PARENT_ORG_ADMIN);
+            org.assertj.core.api.Assertions.assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider)
+                    .isTrue();
+            org.assertj.core.api.Assertions.assertThat(sameAsOutsider(parentOrgAdmin, outsider))
+                    .as("%s 主催組織だけの所属者は部外者と同一応答: actual=%s outsider=%s", path, parentOrgAdmin, outsider)
+                    .isTrue();
+            org.assertj.core.api.Assertions.assertThat(parentOrgAdmin.body()).doesNotContain("上限試練の対戦相手");
+        }
+    }
 }

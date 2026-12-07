@@ -102,8 +102,9 @@ public class MatchVisibilityResolver implements ContentVisibilityResolver<Enum<?
      * <p>CMP-261124-0159: チーム（主体・相手）は在籍（memberships の離脱していない行。従来の isMember と同じ判定源）から
      * 共通の門の一括版 {@link ScopeContentAccessGate#findTeamIdsBeyondContentCap} で親チーム上限を越えるチームを除いて判定する
      * （非公開チームでは正式メンバー以上だけ。在籍サポーター等は部外者と同じく不可。公開側のチームは従来どおり）。主催組織は
-     * 在籍（組織スコープの門は従来の所属判定と同一）を 1 回で引く。試合数・チーム数に比例して問い合わせない
-     * （従来の試合ごとの所属照会を一括化した）。</p>
+     * 在籍（組織スコープの門は従来の所属判定と同一）を 1 回で引く。記録主体チームが非公開チームで閲覧者が上限を越える試合は、
+     * 相手チーム・主催組織の関係があっても許可しない（主体チームの閲覧上限を関係スコープ判定全体に AND する。F00 §20.2 規則 1・7）。
+     * 試合数・チーム数に比例して問い合わせない（従来の試合ごとの所属照会を一括化した）。</p>
      */
     private Set<UUID> authorizedMatchIds(List<MatchEntity> rows, Long viewerUserId) {
         List<MatchEntity> matches = rows.stream().filter(m -> m != null && m.getId() != null).toList();
@@ -117,24 +118,35 @@ public class MatchVisibilityResolver implements ContentVisibilityResolver<Enum<?
             return accessible;
         }
         Set<Long> teamIds = new HashSet<>();
+        Set<Long> owningTeamIds = new HashSet<>();
         boolean hasOrganization = false;
         for (MatchEntity match : matches) {
             if (match.getTeamId() != null) {
                 teamIds.add(match.getTeamId());
+                owningTeamIds.add(match.getTeamId());
             }
             if (match.getOpponentTeamId() != null) {
                 teamIds.add(match.getOpponentTeamId());
             }
             hasOrganization |= match.getOrganizationId() != null;
         }
-        // チームの在籍（memberships の離脱していない行。従来の isMember と同じ判定源）から、親チーム上限を越えるチームを除く
+        // チームの在籍（memberships の離脱していない行。従来の isMember と同じ判定源）から、親チーム上限を越えるチームを除く。
+        // 上限の判定は、在籍チームと記録主体チームをまとめて 1 回だけ行う（試合数・チーム数に比例しない）。
         Set<Long> readableTeams = new HashSet<>(membershipScopeQueryService.findCurrentMembershipTeamIds(viewerUserId));
         readableTeams.retainAll(teamIds);
-        readableTeams.removeAll(scopeContentAccessGate.findTeamIdsBeyondContentCap(viewerUserId, readableTeams));
+        Set<Long> capCandidates = new HashSet<>(readableTeams);
+        capCandidates.addAll(owningTeamIds);
+        Set<Long> beyondCap = scopeContentAccessGate.findTeamIdsBeyondContentCap(viewerUserId, capCandidates);
+        readableTeams.removeAll(beyondCap);
         Set<Long> memberOrganizations = hasOrganization
                 ? new HashSet<>(membershipScopeQueryService.findCurrentMembershipOrganizationIds(viewerUserId))
                 : Set.of();
         for (MatchEntity match : matches) {
+            // CMP-261124-0159: 記録主体チームが非公開チームで閲覧者が上限を越えるなら、相手チーム・主催組織の関係があっても
+            // 閲覧させない（主体チームの閲覧上限を関係スコープの判定全体に AND する。主催組織の管理者であることで緩めない）
+            if (match.getTeamId() != null && beyondCap.contains(match.getTeamId())) {
+                continue;
+            }
             boolean ownTeam = match.getTeamId() != null && readableTeams.contains(match.getTeamId());
             // 相手チーム（登録済みの場合）のメンバー以上（共同記録で相手チームも閲覧する）
             boolean opponentTeam = match.getOpponentTeamId() != null

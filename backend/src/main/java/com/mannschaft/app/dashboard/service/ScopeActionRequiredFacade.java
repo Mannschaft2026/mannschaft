@@ -69,6 +69,8 @@ public class ScopeActionRequiredFacade {
      * （{@link #checkScopeContentAccess}。{@code SurveyService#draftAccessGate} と同じ型）。
      */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** CMP-261124-0159: 個人ダッシュボードの TODO から親チーム上限で除くものの判定（todo ドメインの照会 Service）。 */
+    private final com.mannschaft.app.todo.service.TodoTeamContentCapQueryService todoTeamContentCapQueryService;
 
     /** 各区分の直近アイテム最大件数（04 §5.1: 直近 3 件）。 */
     private static final int RECENT_ITEM_LIMIT = 3;
@@ -83,6 +85,14 @@ public class ScopeActionRequiredFacade {
      */
     public void checkScopeContentAccess(Long userId, Long scopeId, String scopeType) {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 個人ダッシュボードの「自分の TODO」のうち、所属チームで親チーム上限を越える TODO の ID（CMP-261124-0159・AC-0159-23）。
+     * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
+     */
+    public java.util.Set<Long> findTodoIdsBeyondTeamContentCap(Long userId, java.util.Collection<Long> todoIds) {
+        return todoTeamContentCapQueryService.findTodoIdsBeyondTeamContentCap(userId, todoIds);
     }
 
     /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */

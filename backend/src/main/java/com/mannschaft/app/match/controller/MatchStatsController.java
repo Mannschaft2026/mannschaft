@@ -117,8 +117,6 @@ public class MatchStatsController {
 
     @GetMapping("/users/{userId}/teams/{teamId}/match-stats")
     @Operation(summary = "個人キャリア統計（team スコープ・他者閲覧）")
-    // CMP-261124-0159: 非公開チームでは、他者のチーム内統計を正式メンバー以上にだけ見せる（親チーム上限の前段。本人は除く）
-    @PreAuthorize("@accessGuard.isSelfOrWithinTeamContentCap(authentication, #userId, #teamId.value())")
     public ResponseEntity<ApiResponse<UserMatchStatsResponse>> getUserTeamStats(
             @PathVariable OrgScopeId orgId,
             @PathVariable Long userId,
@@ -135,8 +133,6 @@ public class MatchStatsController {
 
     @GetMapping("/users/{userId}/teams/{teamId}/match-stats/timeline")
     @Operation(summary = "個人タイムライン（team スコープ・他者閲覧・ページング）")
-    // CMP-261124-0159: 非公開チームでは、他者のチーム内統計を正式メンバー以上にだけ見せる（親チーム上限の前段。本人は除く）
-    @PreAuthorize("@accessGuard.isSelfOrWithinTeamContentCap(authentication, #userId, #teamId.value())")
     public ResponseEntity<PagedResponse<UserMatchTimelineEntry>> getUserTeamTimeline(
             @PathVariable OrgScopeId orgId,
             @PathVariable Long userId,
@@ -168,7 +164,11 @@ public class MatchStatsController {
             @RequestParam(required = false) MatchKind kind,
             @RequestParam(required = false) Sport sport) {
         Long viewer = SecurityUtils.getCurrentUserId();
-        // 閲覧可否（所属・親チーム上限）は @PreAuthorize の共通の門で判定済み（CMP-261124-0159 で旧来の所属の再判定を門へ一本化）。
+        // 第一防御（Service 層相当の明示判定）: チームの中身を読めること（CMP-261124-0159: 共通の門。非公開チームでは正式メンバー以上。
+        // SYSTEM_ADMIN を特別扱いしない）。@PreAuthorize も同じ門で判定する。
+        if (!aggregationService.canViewTeamMatchContent(viewer, teamId.value())) {
+            throw new BusinessException(MatchErrorCode.MATCH_010);
+        }
         // playerRankings は MEMBER 以上（SUPPORTER 除外・02 §F.3）。SUPPORTER はランキングを隠す。
         boolean includeRankings = accessControlService.hasRoleOrAbove(viewer, teamId.value(), SCOPE_TEAM, "MEMBER");
         return ResponseEntity.ok(ApiResponse.of(
@@ -208,7 +208,9 @@ public class MatchStatsController {
         boolean publicProfile = userRepository.findById(targetUserId)
                 .map(UserEntity::isPublicProfileEnabled)
                 .orElse(false);
-        if (publicProfile && accessControlService.isMember(viewer, teamId, SCOPE_TEAM)) {
+        // CMP-261124-0159: 閲覧者側はチームの中身を読めること（共通の門。非公開チームでは正式メンバー以上。拒否は従来どおり MATCH_010 で、
+        // 公開範囲によって拒否の応答を変えない）
+        if (publicProfile && aggregationService.canViewTeamMatchContent(viewer, teamId)) {
             return;
         }
         throw new BusinessException(MatchErrorCode.MATCH_010);

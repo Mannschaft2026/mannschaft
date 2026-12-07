@@ -759,4 +759,12 @@ public class MatchService {
         private final LocalDateTime from;
         private final LocalDateTime to;
     }
+
+    /**
+     * チームの試合記録の中身を読めるか（共通の門。CMP-261124-0159）。非公開チームでは正式メンバー以上だけが真。
+     * 試合統計の Controller はコンストラクタ署名が凍結ストアの照合キーに含まれ門を注入できないため、本メソッドを経由する。
+     */
+    public boolean canReadTeamMatchContent(Long userId, Long teamId) {
+        return matchAccessService.canListTeamMatches(userId, teamId);
+    }
 }
