@@ -140,7 +140,7 @@ public class FollowService {
      * @param requesterId  閲覧者のユーザーID
      * @throws BusinessException FOLLOW_LIST_NOT_PUBLIC — 閲覧権限なし
      */
-    private void checkFollowListAccess(Long targetUserId, Long requesterId) {
+    void checkFollowListAccess(Long targetUserId, Long requesterId) {
         if (targetUserId.equals(requesterId)) {
             return; // 本人は常に閲覧可
         }

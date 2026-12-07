@@ -40,6 +40,9 @@ class FollowServiceTest {
     @Mock
     private SocialMapper socialMapper;
 
+    @Mock
+    private com.mannschaft.app.auth.repository.UserRepository userRepository;
+
 
     @InjectMocks
     private FollowService followService;
@@ -254,6 +257,72 @@ class FollowServiceTest {
 
             verify(followRepository).findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), any());
+        }
+    }
+
+    // ========================================
+    // 他ユーザーの一覧の公開設定（判定は checkFollowListAccess の 1 か所）
+    // ========================================
+    @Nested
+    @DisplayName("他ユーザーの一覧: 公開設定の判定（FRIENDS_ONLY の相互判定ほか）")
+    class UserLists {
+
+        private static final Long TARGET_ID = 300L;
+
+        private void targetVisibility(com.mannschaft.app.social.FollowListVisibility visibility) {
+            com.mannschaft.app.auth.entity.UserEntity target =
+                    org.mockito.Mockito.mock(com.mannschaft.app.auth.entity.UserEntity.class);
+            given(target.getFollowListVisibility()).willReturn(visibility);
+            given(userRepository.findById(TARGET_ID)).willReturn(Optional.of(target));
+        }
+
+        private void follows(Long from, Long to, boolean value) {
+            given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                    FollowerType.USER, from, FollowerType.USER, to)).willReturn(value);
+        }
+
+        @Test
+        @DisplayName("FRIENDS_ONLY: 相互フォローなら見える")
+        void 相互フォローなら見える() {
+            targetVisibility(com.mannschaft.app.social.FollowListVisibility.FRIENDS_ONLY);
+            follows(USER_ID, TARGET_ID, true);
+            follows(TARGET_ID, USER_ID, true);
+
+            followService.checkFollowListAccess(TARGET_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("FRIENDS_ONLY: 片方向のフォローだけなら FOLLOW_LIST_NOT_PUBLIC")
+        void 片方向なら拒否() {
+            targetVisibility(com.mannschaft.app.social.FollowListVisibility.FRIENDS_ONLY);
+            follows(USER_ID, TARGET_ID, true);
+            follows(TARGET_ID, USER_ID, false);
+
+            assertThatThrownBy(() -> followService.getUserFollowers(TARGET_ID, USER_ID, 20))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC));
+        }
+
+        @Test
+        @DisplayName("FRIENDS_ONLY: フォローしていなければ拒否")
+        void フォローなしなら拒否() {
+            targetVisibility(com.mannschaft.app.social.FollowListVisibility.FRIENDS_ONLY);
+            follows(USER_ID, TARGET_ID, false);
+
+            assertThatThrownBy(() -> followService.getUserFollowing(TARGET_ID, USER_ID, 20))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC));
+        }
+
+        @Test
+        @DisplayName("PRIVATE: 他人は拒否、本人は常に可")
+        void 非公開は他人に拒否() {
+            targetVisibility(com.mannschaft.app.social.FollowListVisibility.PRIVATE);
+            assertThatThrownBy(() -> followService.checkFollowListAccess(TARGET_ID, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC));
+
+            followService.checkFollowListAccess(TARGET_ID, TARGET_ID);
         }
     }
 }

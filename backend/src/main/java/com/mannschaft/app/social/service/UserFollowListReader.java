@@ -1,12 +1,7 @@
 package com.mannschaft.app.social.service;
 
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
-import com.mannschaft.app.social.FollowListVisibility;
-import com.mannschaft.app.social.FollowerType;
-import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.FollowResponse;
-import com.mannschaft.app.social.repository.FollowRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -19,9 +14,9 @@ import java.util.List;
  * （{@link FollowService#getFollowing}・{@link FollowService#getFollowers} の {@code usersOnly}）。開放中は従来の
  * {@link FollowService#getUserFollowing}・{@link FollowService#getUserFollowers} をそのまま使う。</p>
  *
- * <p>公開設定の判定は閉鎖中もこの部品が行う（本人は常に可・PUBLIC は可・FRIENDS_ONLY は相互フォローのみ・PRIVATE は
- * 本人のみ。開放中の {@code FollowService} 側と同じ規則）。{@code FollowService#getUserFollowing}・{@code getUserFollowers}
- * は署名が D-3T の凍結の鍵に含まれ、引数を足せないため、閉鎖中の経路だけをこの部品に分けている。閉鎖の判定
+ * <p>公開設定の判定は開放中と同じ {@code FollowService#checkFollowListAccess} の 1 か所を呼ぶ（本人は常に可・PUBLIC は可・
+ * FRIENDS_ONLY は相互フォローのみ・PRIVATE は本人のみ）。{@code FollowService#getUserFollowing}・{@code getUserFollowers}
+ * は署名が D-3T の凍結の鍵に含まれ引数を足せないため、閉鎖中の経路だけをこの部品に分けている。閉鎖の判定
  * （{@link ExtendedScopeGate}）はこの部品がコンストラクタ注入で持ち、他ドメインの Repository には依存しない。</p>
  */
 @Component
@@ -29,7 +24,6 @@ import java.util.List;
 public class UserFollowListReader {
 
     private final FollowService followService;
-    private final FollowRepository followRepository;
     private final ExtendedScopeGate extendedScopeGate;
 
     /** 他ユーザーのフォロー中一覧（公開設定チェック付き）。 */
@@ -37,7 +31,7 @@ public class UserFollowListReader {
         if (extendedScopeGate.isOpen()) {
             return followService.getUserFollowing(targetUserId, requesterId, size);
         }
-        requireListAccess(targetUserId, requesterId);
+        followService.checkFollowListAccess(targetUserId, requesterId);
         return followService.getFollowing(targetUserId, size, true);
     }
 
@@ -46,27 +40,7 @@ public class UserFollowListReader {
         if (extendedScopeGate.isOpen()) {
             return followService.getUserFollowers(targetUserId, requesterId, size);
         }
-        requireListAccess(targetUserId, requesterId);
+        followService.checkFollowListAccess(targetUserId, requesterId);
         return followService.getFollowers(targetUserId, size, true);
-    }
-
-    private void requireListAccess(Long targetUserId, Long requesterId) {
-        if (targetUserId.equals(requesterId)) {
-            return;
-        }
-        FollowListVisibility visibility = followService.getFollowListVisibility(targetUserId);
-        if (visibility == FollowListVisibility.PUBLIC) {
-            return;
-        }
-        if (visibility == FollowListVisibility.FRIENDS_ONLY) {
-            boolean mutual = followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                            FollowerType.USER, requesterId, FollowerType.USER, targetUserId)
-                    && followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                            FollowerType.USER, targetUserId, FollowerType.USER, requesterId);
-            if (mutual) {
-                return;
-            }
-        }
-        throw new BusinessException(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC);
     }
 }
