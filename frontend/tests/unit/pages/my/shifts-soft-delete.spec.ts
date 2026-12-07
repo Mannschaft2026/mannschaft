@@ -53,3 +53,17 @@ describe('自分のシフト希望履歴 — 親シフト表の削除', () => {
     expect(wrapper.find('a[href="/shift/91"]').exists()).toBe(true)
   })
 })
+
+describe('自分のシフト希望履歴 — 管理者入力の印（CMP-261204-2259）', () => {
+  it('シフト管理者が入力した希望には「管理者入力」を出す', async () => {
+    const wrapper = await mountPage([request({ inputSource: 'ADMIN', adminInputBy: 3, adminInputAt: '2026-12-02T10:00:00' })])
+
+    expect(wrapper.get('[data-testid="my-shift-admin-input-701"]').text()).toContain('Entered by manager')
+  })
+
+  it('本人が入力した希望には出さない', async () => {
+    const wrapper = await mountPage([request({ inputSource: 'SELF' })])
+
+    expect(wrapper.find('[data-testid="my-shift-admin-input-701"]').exists()).toBe(false)
+  })
+})

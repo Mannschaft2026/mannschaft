@@ -68,8 +68,8 @@
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
-| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 本 PR で実装 |
-| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 未着手 |
+| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
+| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -85,6 +85,8 @@
 ## A4 への申し送り（検分指摘。A2 では FE に触れない）
 
 - STOMP の閉鎖は ERROR フレームの `x-error-code=FEATURE_DISABLED` で返るが、FE の STOMP クライアントは現状これを権限拒否（`DENIED`）として表示する。意味がずれる（機能が無効なだけで、利用者の権限は足りている）。A4 で `FEATURE_DISABLED` を「現在提供していない」表示に分けて扱う。
+  → **A4-4 で解消**（PR #5415）: `FEATURE_DISABLED` を `CLOSED` 状態として `DENIED` と分け、試合観戦・緊急休診・コルクボード・チャットの表示を「現在提供していない」にした。HTTP の 403 + `FEATURE_GATE_001` も共通部品（`loadError`・`resolveApiErrorMessage`・`DashboardErrorState`）で `featureDisabled` 種別に分け、権限拒否・「見つかりません」と区別する（`isScopeNotFound` は閉鎖の 403 で false）。チャットは BE の閉鎖宛先表に `/topic/channels/**` が無く、閉鎖表示は多重防御のみ。
+  → **範囲**: 共通部品のみ。画面ごとの `status === 403` 判定（`VillageEditDialog`・`villages/[id]/members`・`VillageMemberProfileDialog`・`IncidentDetail`・`AllocationFormModal`・`teams/[slug]/shifts`・`shifts/[scheduleId]/board`・`FileShareLinkDialog`・`committees/[id]` など）は範囲外ページ側の判定で、A4-1/A4-2 の導線閉鎖により到達できなくなるため、A4-4 では直さない。
 
 ## 残る懸念（A3 で扱う）
 

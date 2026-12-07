@@ -433,8 +433,19 @@ public class MembershipPayerWithdrawalTxService {
         // 復旧は Stripe を false にして DB を外す。適格喪失側の確定は渡された意図が契約の現在の意図と一致するときだけ
         // 通るため、振り直しで「true のあとに復旧の false が届いたのに、古い世代の確定が DB を予約中にする」窓を塞ぐ。
         // 振り直しの後は次回の再判定が新しい意図で Stripe へ発行し直す。
+        // CMP-261203-2043: 利用者解約の意図も同じ理由で振り直す。解約 API の tx2 は渡された意図が現在の意図と一致する
+        // ときだけ確定するため、「利用者の true のあとに復旧の false が届いたのに、古い世代の tx2 が DB を予約中にする」
+        // 窓を塞げる（tx2 は確定せず 5xx を返し、利用者の再試行が新しい意図＝新しい冪等キーで Stripe へ発行し直す）。
+        boolean rotated = false;
         if (subscription.getEligibilityCancelIntentId() != null) {
             subscription.recordEligibilityCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            rotated = true;
+        }
+        if (subscription.getUserCancelIntentId() != null) {
+            subscription.recordUserCancelIntent(com.mannschaft.app.common.UuidV7.generate());
+            rotated = true;
+        }
+        if (rotated) {
             membershipSubscriptionRepository.saveAndFlush(subscription);
         }
 
