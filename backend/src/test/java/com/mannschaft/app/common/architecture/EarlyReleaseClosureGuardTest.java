@@ -40,7 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>(a) 範囲外（全トップレベルパッケージ − scope-in.txt）の全 {@code @RestController} が、
  *       <b>クラス単位</b>の {@code @RequireFeature} に閉鎖キーを文字列リテラルで含む
  *       （メソッド単位だけでは足りない。新しく足したメソッドが素通りするため）。</li>
- *   <li>(b) 範囲内の Controller（範囲内パッケージ、および Controller 単位の例外）は閉鎖キーを使わない。</li>
+ *   <li>(b) 範囲内の Controller（範囲内パッケージ、および Controller 単位の例外）は閉鎖キーを使わない。
+ *       ただし範囲内 Controller の一部のメソッドだけが範囲外の機能（例: 決済）に当たる場合は、そのメソッドに限り
+ *       <b>メソッド単位</b>の閉鎖キーを許す。許すメソッドは {@code docs/features/early_release/scope-in-method-closures.txt}
+ *       （{@code パス#メソッド名}）に理由つきで載せ、実ファイルの閉鎖メソッドの集合と完全一致させる（陣 A3-2 で追加）。
+ *       クラス単位の閉鎖キーは従来どおり不可。</li>
+ *   <li>(h) メソッド単位の閉鎖の一覧の各要素が、範囲内の実在ファイルで、そのメソッドがメソッド単位の閉鎖キーを持つ。</li>
  *   <li>(c) Controller 単位の例外一覧（scope-in.txt の {@code /} を含む行。例:
  *       {@code matching/controller/MasterDataController.java}）の各要素が実在する
  *       {@code @RestController} で、かつ範囲外パッケージに属する（範囲内パッケージの中に例外を書いても意味が無い）。</li>
@@ -71,6 +76,7 @@ class EarlyReleaseClosureGuardTest {
     static final int MIN_OUT_OF_SCOPE_CONTROLLERS = 500;
 
     private static final Path SCOPE_IN = Paths.get("docs/features/early_release/scope-in.txt");
+    private static final Path METHOD_CLOSURES = Paths.get("docs/features/early_release/scope-in-method-closures.txt");
     private static final Path INVENTORY = Paths.get("docs/features/early_release/inventory.md");
     private static final Path APP_ROOT = Paths.get("backend/src/main/java/com/mannschaft/app");
 
@@ -112,6 +118,24 @@ class EarlyReleaseClosureGuardTest {
 
         assertThat(result.inScopeUsingClosure())
                 .as("範囲内なのに閉鎖キー \"%s\" を使っているファイル", CLOSURE_KEY)
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("(h) メソッド単位の閉鎖の一覧の要素が範囲内の実在ファイルで、そのメソッドがメソッド単位の閉鎖キーを持つ")
+    void h_メソッド単位の閉鎖の一覧が実在する() {
+        ScopeIn scopeIn = readScopeIn();
+        Result result = analyze(readSources(), scopeIn);
+
+        assertThat(scopeIn.methodClosures())
+                .as("scope-in-method-closures.txt（陣 A3-4: チーム・組織のサポーター、フォロー中チーム一覧、サポーター氏名開示の設定）")
+                .contains("team/controller/TeamController.java#followTeam",
+                        "organization/controller/OrganizationController.java#followOrganization",
+                        "social/controller/UserFollowController.java#getFollowedTeams",
+                        "publicview/controller/AdminSupporterNameDisclosureController.java#patchTeamDisclosure")
+                .doesNotContain("social/controller/TeamFriendsController.java#follow");
+        assertThat(result.invalidMethodClosures())
+                .as("実在しない・範囲外・メソッド単位の閉鎖キーを持たない一覧の要素")
                 .isEmpty();
     }
 
@@ -305,6 +329,71 @@ class EarlyReleaseClosureGuardTest {
         }
 
         @Test
+        @DisplayName("(b)(h) 陽性: 一覧に載せたメソッドだけがメソッド単位の閉鎖キーを持つ範囲内 Controller は違反にならない")
+        void 陽性_一覧に載せたメソッド単位の閉鎖は合格() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("team/controller/Credit.java", """
+                    @RestController
+                    public class Credit {
+                      @GetMapping("/balance") public Object balance() { return null; }
+                      @AuthorizedByPathConfig("anyRequest().authenticated()")
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                      @GetMapping("/packages")
+                      public ResponseEntity<List<String>> listPackages() { return null; }
+                      @PostMapping("/checkout") @RequireFeature({"FEATURE_EXTENDED_SCOPE_ENABLED"})
+                      public ResponseEntity<Object> createCheckout(@PathVariable Long orgId, @Valid @RequestBody Object r) {
+                        return null;
+                      }
+                    }
+                    """);
+
+            Result result = analyze(sources, new ScopeIn(Set.of("team"), Set.of(),
+                    Set.of("team/controller/Credit.java#listPackages", "team/controller/Credit.java#createCheckout")));
+
+            assertThat(result.inScopeUsingClosure()).isEmpty();
+            assertThat(result.invalidMethodClosures()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("(b)(h) 陰性: 一覧に無いメソッド単位の閉鎖・クラス単位の閉鎖・閉鎖キーを持たない一覧の要素・範囲外の要素は違反")
+        void 陰性_メソッド単位の閉鎖の一覧と実ファイルの不一致() {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("team/controller/Unlisted.java", """
+                    @RestController public class Unlisted {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void listed() {}
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void unlisted() {}
+                    }
+                    """);
+            sources.put("team/controller/ClassLevel.java", """
+                    @RestController @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") public class ClassLevel {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void m() {}
+                    }
+                    """);
+            sources.put("team/controller/NotAnnotated.java", """
+                    @RestController public class NotAnnotated { @GetMapping public void m() {} }
+                    """);
+            sources.put("event/controller/OutOfScope.java", """
+                    @RestController @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") public class OutOfScope {
+                      @GetMapping public void m() {}
+                    }
+                    """);
+
+            Result result = analyze(sources, new ScopeIn(Set.of("team"), Set.of(), Set.of(
+                    "team/controller/Unlisted.java#listed",
+                    "team/controller/ClassLevel.java#m",
+                    "team/controller/NotAnnotated.java#m",
+                    "team/controller/Missing.java#m",
+                    "event/controller/OutOfScope.java#m")));
+
+            assertThat(result.inScopeUsingClosure()).containsExactlyInAnyOrder(
+                    "team/controller/Unlisted.java", "team/controller/ClassLevel.java");
+            assertThat(result.invalidMethodClosures()).containsExactlyInAnyOrder(
+                    "team/controller/NotAnnotated.java#m",
+                    "team/controller/Missing.java#m",
+                    "event/controller/OutOfScope.java#m");
+        }
+
+        @Test
         @DisplayName("陰性(c): 実在しない・@RestController でない・範囲内パッケージの例外は違反")
         void 陰性_例外一覧の不正() {
             ScopeIn badScope = new ScopeIn(
@@ -399,7 +488,14 @@ class EarlyReleaseClosureGuardTest {
     // 判定ロジック（実ファイル・合成入力で共通）
     // =====================================================================
 
-    record ScopeIn(Set<String> packages, Set<String> controllerExceptions) {
+    /**
+     * @param methodClosures メソッド単位の閉鎖を許す範囲内のメソッド（{@code パス#メソッド名}。
+     *                       {@code scope-in-method-closures.txt}）
+     */
+    record ScopeIn(Set<String> packages, Set<String> controllerExceptions, Set<String> methodClosures) {
+        ScopeIn(Set<String> packages, Set<String> controllerExceptions) {
+            this(packages, controllerExceptions, Set.of());
+        }
     }
 
     record Result(Set<String> outOfScopeControllers,
@@ -407,7 +503,8 @@ class EarlyReleaseClosureGuardTest {
                   Set<String> inScopeControllers,
                   List<String> missingClosure,
                   List<String> inScopeUsingClosure,
-                  List<String> invalidExceptions) {
+                  List<String> invalidExceptions,
+                  List<String> invalidMethodClosures) {
     }
 
     /**
@@ -433,7 +530,9 @@ class EarlyReleaseClosureGuardTest {
                 if (controller) {
                     inScope.add(rel);
                 }
-                if (anyRequireFeatureContains(masked, CLOSURE_KEY)) {
+                if (anyRequireFeatureContains(masked, CLOSURE_KEY)
+                        && (anyRequireFeatureContains(header, CLOSURE_KEY)
+                            || !closedMethods(masked, header.length()).equals(declaredClosedMethods(scope, rel)))) {
                     inScopeUsing.add(rel);
                 }
                 continue;
@@ -463,7 +562,74 @@ class EarlyReleaseClosureGuardTest {
                 invalidExceptions.add(exception);
             }
         }
-        return new Result(outOfScope, outOfScopeMvc, inScope, missing, inScopeUsing, invalidExceptions);
+        List<String> invalidMethodClosures = new ArrayList<>();
+        for (String entry : new TreeSet<>(scope.methodClosures())) {
+            int hash = entry.indexOf('#');
+            String file = hash < 0 ? entry : entry.substring(0, hash);
+            String method = hash < 0 ? "" : entry.substring(hash + 1);
+            String source = sources.get(file);
+            boolean inScopeFile = scope.packages().contains(topLevelPackage(file))
+                    || scope.controllerExceptions().contains(file);
+            boolean valid = source != null && inScopeFile && !method.isEmpty();
+            if (valid) {
+                String masked = maskCommentsOnly(source);
+                valid = closedMethods(masked, classHeader(masked).length()).contains(method);
+            }
+            if (!valid) {
+                invalidMethodClosures.add(entry);
+            }
+        }
+        return new Result(outOfScope, outOfScopeMvc, inScope, missing, inScopeUsing, invalidExceptions,
+                invalidMethodClosures);
+    }
+
+    /** 注釈（括弧の入れ子 1 段まで）。メソッド名を探す前に取り除く。 */
+    private static final Pattern ANNOTATION_USE =
+            Pattern.compile("@[\\w.]+(?:\\s*\\((?:[^()]|\\([^()]*\\))*\\))?");
+    private static final Pattern METHOD_NAME = Pattern.compile("([A-Za-z_$][\\w$]*)\\s*\\(");
+
+    /**
+     * クラス本体（{@code bodyStart} 以降）で、閉鎖キーを含むメソッド単位の {@code @RequireFeature} が付いたメソッド名の集合。
+     * 注釈の直後から最初の <code>{</code>・<code>;</code> までを宣言とみなし、注釈を除いて最初の {@code 名前(} を
+     * メソッド名とする。
+     */
+    static Set<String> closedMethods(String masked, int bodyStart) {
+        Set<String> names = new TreeSet<>();
+        Matcher m = REQUIRE_FEATURE.matcher(masked);
+        m.region(bodyStart, masked.length());
+        while (m.find()) {
+            Matcher lit = STRING_LITERAL.matcher(m.group(1));
+            boolean closure = false;
+            while (lit.find()) {
+                closure |= CLOSURE_KEY.equals(lit.group(1));
+            }
+            if (!closure) {
+                continue;
+            }
+            String rest = ANNOTATION_USE.matcher(masked.substring(m.end())).replaceAll(" ");
+            int end = rest.length();
+            for (char c : new char[]{'{', ';'}) {
+                int i = rest.indexOf(c);
+                if (i >= 0) {
+                    end = Math.min(end, i);
+                }
+            }
+            Matcher name = METHOD_NAME.matcher(rest.substring(0, end));
+            if (name.find()) {
+                names.add(name.group(1));
+            }
+        }
+        return names;
+    }
+
+    private static Set<String> declaredClosedMethods(ScopeIn scope, String rel) {
+        Set<String> names = new TreeSet<>();
+        for (String entry : scope.methodClosures()) {
+            if (entry.startsWith(rel + "#")) {
+                names.add(entry.substring(rel.length() + 1));
+            }
+        }
+        return names;
     }
 
     /**
@@ -512,6 +678,20 @@ class EarlyReleaseClosureGuardTest {
         return new ScopeIn(packages, exceptions);
     }
 
+    /** {@code scope-in-method-closures.txt} を読む（1 行 1 要素 {@code パス#メソッド名}。# で始まる行はコメント）。 */
+    static Set<String> parseMethodClosures(String text) {
+        Set<String> entries = new LinkedHashSet<>();
+        for (String raw : text.split("\\R")) {
+            String line = raw.strip();
+            if (line.startsWith("#") || line.isEmpty()) {
+                continue;
+            }
+            int space = line.indexOf(' ');
+            entries.add(space < 0 ? line : line.substring(0, space));
+        }
+        return entries;
+    }
+
     // =====================================================================
     // 実ファイルの読み込み
     // =====================================================================
@@ -519,8 +699,12 @@ class EarlyReleaseClosureGuardTest {
     private static ScopeIn readScopeIn() {
         Path path = resolve(SCOPE_IN);
         assertThat(path).as("範囲内パッケージ一覧の正本 %s が存在する", SCOPE_IN).exists();
+        Path methodClosures = resolve(METHOD_CLOSURES);
+        assertThat(methodClosures).as("メソッド単位の閉鎖の一覧 %s が存在する", METHOD_CLOSURES).exists();
         try {
-            return parseScopeIn(Files.readString(path, StandardCharsets.UTF_8));
+            ScopeIn scopeIn = parseScopeIn(Files.readString(path, StandardCharsets.UTF_8));
+            return new ScopeIn(scopeIn.packages(), scopeIn.controllerExceptions(),
+                    parseMethodClosures(Files.readString(methodClosures, StandardCharsets.UTF_8)));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

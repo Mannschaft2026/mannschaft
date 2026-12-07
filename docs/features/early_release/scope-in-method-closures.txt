@@ -1,0 +1,38 @@
+# 範囲内 Controller のメソッド単位の閉鎖（戦役 CMP-261201-2347。陣 A3-2 で新設、陣 A3-4 で follow・supporter を追加）
+#
+# 範囲内パッケージの Controller でも、一部のメソッドだけが範囲外の機能（例: 決済、サポーター）に当たる場合は、そのメソッドに限り
+# メソッド単位の @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") で閉じてよい。ここに載せたメソッドの集合と
+# 実ファイルの閉鎖メソッドの集合を番人 EarlyReleaseClosureGuardTest (b)(h) が完全一致で照合する
+# （載せずに閉じる・載せたのに閉じない・クラス単位で閉じる、はいずれも赤）。
+# 抽出スクリプト extract_screen_api_deps.py もこの一覧を読み、該当 API を閉鎖側（scope=out）として扱う。
+#
+# 書式: 1 行 1 要素「backend/src/main/java/com/mannschaft/app/ からの相対パス#メソッド名」。空白以降は理由（任意）。
+# # で始まる行はコメント、空行は無視。
+
+# --- 陣 A3-4: 個人→チーム/組織のフォロー・サポーター（マスター裁可 2026-12-06 論点2: 閉じる）---
+# チーム間フレンド（/teams/{id}/friends/**、GET /teams/{slug}/followers）は範囲内（マスター裁可）なので閉じない。
+team/controller/TeamController.java#followTeam チームのサポーター登録（個人→チームのフォロー）
+team/controller/TeamController.java#unfollowTeam チームのサポーター解除・申請取消
+team/controller/TeamController.java#getFollowStatus チームのサポーター申請状態
+team/controller/TeamController.java#getSupporters チームの承認済みサポーター一覧
+team/controller/TeamController.java#getSupporterApplications チームのサポーター申請一覧
+team/controller/TeamController.java#approveSupporterApplication チームのサポーター申請の承認
+team/controller/TeamController.java#rejectSupporterApplication チームのサポーター申請の却下
+team/controller/TeamController.java#bulkApproveSupporterApplications チームのサポーター申請の一括承認
+team/controller/TeamController.java#getSupporterSettings チームのサポーター設定の取得
+team/controller/TeamController.java#updateSupporterSettings チームのサポーター設定の更新
+organization/controller/OrganizationController.java#followOrganization 組織のサポーター登録（個人→組織のフォロー）
+organization/controller/OrganizationController.java#unfollowOrganization 組織のサポーター解除・申請取消
+organization/controller/OrganizationController.java#getFollowStatus 組織のサポーター申請状態
+organization/controller/OrganizationController.java#getSupporters 組織の承認済みサポーター一覧
+organization/controller/OrganizationController.java#getSupporterApplications 組織のサポーター申請一覧
+organization/controller/OrganizationController.java#approveSupporterApplication 組織のサポーター申請の承認
+organization/controller/OrganizationController.java#rejectSupporterApplication 組織のサポーター申請の却下
+organization/controller/OrganizationController.java#bulkApproveSupporterApplications 組織のサポーター申請の一括承認
+organization/controller/OrganizationController.java#getSupporterSettings 組織のサポーター設定の取得
+organization/controller/OrganizationController.java#updateSupporterSettings 組織のサポーター設定の更新
+social/controller/UserFollowController.java#getFollowedTeams 自分がフォローしているチーム一覧
+publicview/controller/AdminSupporterNameDisclosureController.java#patchTeamDisclosure チームのサポーター氏名開示モード切替（支援者名の開示設定）
+publicview/controller/AdminSupporterNameDisclosureController.java#patchOrganizationDisclosure 組織のサポーター氏名開示モード切替
+publicview/controller/AdminSupporterNameDisclosureController.java#getTeamDisclosureHistory チームのサポーター氏名開示モード変更履歴
+publicview/controller/AdminSupporterNameDisclosureController.java#getOrganizationDisclosureHistory 組織のサポーター氏名開示モード変更履歴
