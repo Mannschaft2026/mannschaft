@@ -1,5 +1,6 @@
 package com.mannschaft.app.onboarding.event;
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
@@ -10,6 +11,9 @@ import com.mannschaft.app.notification.service.NotificationDeliveryResult;
 import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
 import com.mannschaft.app.onboarding.entity.OnboardingProgressEntity;
 import com.mannschaft.app.onboarding.repository.OnboardingProgressRepository;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -20,9 +24,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * オンボーディングリマインダーの通知配送リスナー（Issue #2834 / CMP-056 第1群ロットA・第2群ロット2）。
@@ -49,6 +56,15 @@ import java.util.Map;
  * <p>{@link OnboardingReminderNotificationEvent.Kind#DEADLINE_APPROACHING} の本文には期限日を埋める。
  * 日時は業務データでありイベントに載せないため、進捗を<b>読み直して</b>取得する。読み直し自体が
  * 失敗した場合は握りつぶさず ERROR ログを残して配送を中止する。</p>
+ *
+ * <h2>期限超過通知はスコープ管理者にも届ける（陣 A2b・マスター裁可 2026-12-05）</h2>
+ * <p>仕様 F02.4 は期限超過通知の宛先を ADMIN としていたが、実装は本人だけに送っていた。裁可により
+ * <b>本人とスコープ（チーム／組織）の管理者の両方</b>へ送る形に仕様・実装をそろえた。管理者は
+ * role ドメインの照会 Service（{@link RoleService#getAdminUserIdsByTeamId} /
+ * {@link RoleService#getAdminUserIdsByOrganizationId}）で解決し、Repository を越境注入しない（D-5）。
+ * 管理者向けは管理者用の文言（{@code notification.onboarding.overdueAdmin.*}）にし、本人が管理者を
+ * 兼ねる場合は本人向けの1通だけにする（同じ人へ二重に届けない）。管理者の解決に失敗しても本人への
+ * 配送は止めず、ERROR ログを残して失敗として集計する。</p>
  */
 @Slf4j
 @Component
@@ -59,6 +75,10 @@ public class OnboardingReminderNotificationListener {
     private final OnboardingProgressRepository progressRepository;
     private final UserLocaleCache userLocaleCache;
     private final MessageSource messageSource;
+    private final RoleService roleService;
+    private final NameResolverService nameResolverService;
+    private final TeamService teamService;
+    private final OrganizationService organizationService;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "オンボーディングは棚卸し台帳に独立した gate_key を持たない常時提供の導入導線であり、リマインド通知だけを止める停止条件が存在しないため常時実行する")
@@ -69,16 +89,52 @@ public class OnboardingReminderNotificationListener {
             return;
         }
 
+        // 期限超過通知だけ、スコープ管理者を宛先に加える（全体で1回解決）。
+        List<Long> adminUserIds = List.of();
+        boolean adminResolutionFailed = false;
+        if (event.kind() == OnboardingReminderNotificationEvent.Kind.OVERDUE) {
+            try {
+                adminUserIds = resolveScopeAdminUserIds(event.scopeType(), event.scopeId());
+            } catch (Exception e) {
+                adminResolutionFailed = true;
+                log.error("オンボーディング期限超過通知の管理者解決に失敗しました（本人への配送は継続）: "
+                                + "scopeType={}, scopeId={}", event.scopeType(), event.scopeId(), e);
+            }
+        }
+
         // 受信者リスト共通の前処理は全体で1回。失敗しても既定 locale で継続できるため配送は止めない。
         Map<Long, String> locales;
         try {
-            locales = userLocaleCache.getLocales(
+            List<Long> localeTargets = new ArrayList<>(
                     event.recipients().stream().map(OnboardingReminderNotificationEvent.Recipient::userId).toList());
+            localeTargets.addAll(adminUserIds);
+            locales = userLocaleCache.getLocales(localeTargets);
         } catch (Exception e) {
             log.warn("オンボーディングリマインドの locale 一括解決に失敗（既定 locale で継続）: "
                             + "kind={}, scopeType={}, scopeId={}, error={}",
                     event.kind(), event.scopeType(), event.scopeId(), e.getMessage());
             locales = Map.of();
+        }
+
+        // 管理者向け本文のメンバー表示名と、管理者向けの遷移先（スコープの slug）。管理者へ送る場合だけ解決する。
+        // 解決に失敗しても本人向けは止めない（表示名は代替語、遷移先は無しで継続）。
+        Map<Long, String> memberNames = Map.of();
+        String scopeSlug = null;
+        if (!adminUserIds.isEmpty()) {
+            try {
+                memberNames = nameResolverService.resolveUserFullNames(
+                        event.recipients().stream().map(OnboardingReminderNotificationEvent.Recipient::userId)
+                                .distinct().toList());
+            } catch (Exception e) {
+                log.warn("オンボーディング期限超過通知のメンバー表示名の解決に失敗（代替語で継続）: scopeType={}, scopeId={}, error={}",
+                        event.scopeType(), event.scopeId(), e.getMessage());
+            }
+            try {
+                scopeSlug = resolveScopeSlug(event.scopeType(), event.scopeId());
+            } catch (Exception e) {
+                log.warn("オンボーディング期限超過通知のスコープ slug の解決に失敗（遷移先なしで継続）: scopeType={}, scopeId={}, error={}",
+                        event.scopeType(), event.scopeId(), e.getMessage());
+            }
         }
 
         // 期限日は業務データのためイベントに載せず読み直す。読み直しの失敗は配送中止（握りつぶさない）。
@@ -105,10 +161,22 @@ public class OnboardingReminderNotificationListener {
         NotificationScopeType notifScope = "TEAM".equals(event.scopeType())
                 ? NotificationScopeType.TEAM : NotificationScopeType.ORGANIZATION;
 
-        int denied = 0;
-        int failed = 0;
-        Long firstFailedProgressId = null;
+        // 配送単位（宛先ユーザー × 進捗 × 管理者向けか）。本人が管理者を兼ねる場合は本人向けだけにする。
+        List<Delivery> deliveries = new ArrayList<>();
         for (OnboardingReminderNotificationEvent.Recipient recipient : event.recipients()) {
+            deliveries.add(new Delivery(recipient, recipient.userId(), false));
+            for (Long adminUserId : adminUserIds) {
+                if (!adminUserId.equals(recipient.userId())) {
+                    deliveries.add(new Delivery(recipient, adminUserId, true));
+                }
+            }
+        }
+
+        int denied = 0;
+        int failed = adminResolutionFailed ? 1 : 0;
+        Long firstFailedProgressId = null;
+        for (Delivery delivery : deliveries) {
+            OnboardingReminderNotificationEvent.Recipient recipient = delivery.recipient();
             try {
                 // 組み立ても受信者単位で内側 try に入れる（1人ぶんの組み立て失敗が他を巻き添えにしない）。
                 if (event.kind() == OnboardingReminderNotificationEvent.Kind.DEADLINE_APPROACHING
@@ -123,9 +191,10 @@ public class OnboardingReminderNotificationListener {
                     continue;
                 }
                 NotificationDeliveryRequest request = buildRequest(
-                        event.kind(), recipient, notifScope, event.scopeId(),
+                        event.kind(), delivery, notifScope, event.scopeId(),
                         deadlines.get(recipient.progressId()),
-                        Locale.forLanguageTag(locales.getOrDefault(recipient.userId(), "ja")));
+                        Locale.forLanguageTag(locales.getOrDefault(delivery.recipientUserId(), "ja")),
+                        memberNames.get(recipient.userId()), scopeSlug);
                 NotificationDeliveryResult result = notificationDeliveryRunner.sendOne(request);
                 if (result == NotificationDeliveryResult.VISIBILITY_DENIED) {
                     // visibility deny（例外ではない）。NotificationService 側で既に WARN 済み。
@@ -142,7 +211,7 @@ public class OnboardingReminderNotificationListener {
                 }
                 log.error("オンボーディングリマインド通知の配送に失敗しました: "
                                 + "kind={}, recipientUserId={}, progressId={}, scopeType={}, scopeId={}",
-                        event.kind(), recipient.userId(), recipient.progressId(),
+                        event.kind(), delivery.recipientUserId(), recipient.progressId(),
                         event.scopeType(), event.scopeId(), e);
             }
         }
@@ -156,27 +225,68 @@ public class OnboardingReminderNotificationListener {
             String summary = "オンボーディングリマインド一括配送の結果: kind={}, scopeType={}, scopeId={}, "
                     + "total={}, failed={}, denied={}, firstFailedProgressId={}";
             if (failed > 0) {
-                log.error(summary, event.kind(), event.scopeType(), event.scopeId(), event.recipients().size(),
+                log.error(summary, event.kind(), event.scopeType(), event.scopeId(), deliveries.size(),
                         failed, denied, firstFailedProgressId);
             } else {
-                log.warn(summary, event.kind(), event.scopeType(), event.scopeId(), event.recipients().size(),
+                log.warn(summary, event.kind(), event.scopeType(), event.scopeId(), deliveries.size(),
                         failed, denied, firstFailedProgressId);
             }
         }
     }
 
+    /**
+     * 配送単位。
+     *
+     * @param recipient       対象の進捗と本人
+     * @param recipientUserId 実際の宛先（本人、または管理者）
+     * @param forAdmin        管理者向け（管理者用の文言）か
+     */
+    private record Delivery(OnboardingReminderNotificationEvent.Recipient recipient,
+                            Long recipientUserId, boolean forAdmin) {
+    }
+
+    /** スコープ（TEAM / ORGANIZATION）の管理者ユーザーID一覧を返す。 */
+    private List<Long> resolveScopeAdminUserIds(String scopeType, Long scopeId) {
+        List<Long> ids = "TEAM".equals(scopeType)
+                ? roleService.getAdminUserIdsByTeamId(scopeId)
+                : roleService.getAdminUserIdsByOrganizationId(scopeId);
+        return ids == null ? List.of() : ids.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
+    /** スコープ（TEAM / ORGANIZATION）の slug を返す（解決できなければ null）。 */
+    private String resolveScopeSlug(String scopeType, Long scopeId) {
+        Map<Long, String> slugs = "TEAM".equals(scopeType)
+                ? teamService.getSlugsByIds(List.of(scopeId))
+                : organizationService.getSlugsByIds(List.of(scopeId));
+        return slugs == null ? null : slugs.get(scopeId);
+    }
+
     /** 通知配送要求を組み立てる（業務TX外・AFTER_COMMIT 後に実行される）。 */
     private NotificationDeliveryRequest buildRequest(
             OnboardingReminderNotificationEvent.Kind kind,
-            OnboardingReminderNotificationEvent.Recipient recipient,
+            Delivery delivery,
             NotificationScopeType notifScope,
             Long scopeId,
             LocalDateTime deadlineAt,
-            Locale locale) {
+            Locale locale,
+            String memberName,
+            String scopeSlug) {
         String notificationType;
         String title;
         String body;
-        if (kind == OnboardingReminderNotificationEvent.Kind.OVERDUE) {
+        OnboardingReminderNotificationEvent.Recipient recipient = delivery.recipient();
+        if (kind == OnboardingReminderNotificationEvent.Kind.OVERDUE && delivery.forAdmin()) {
+            notificationType = "ONBOARDING_OVERDUE";
+            title = messageSource.getMessage(
+                    "notification.onboarding.overdueAdmin.title", null,
+                    "メンバーのオンボーディング期限超過", locale);
+            String displayName = memberName != null ? memberName
+                    : messageSource.getMessage("notification.onboarding.overdueAdmin.unknownMember", null,
+                            "メンバー", locale);
+            body = messageSource.getMessage(
+                    "notification.onboarding.overdueAdmin.body", new Object[]{displayName},
+                    displayName + " さんのオンボーディングが期限を過ぎています。進捗を確認してください。", locale);
+        } else if (kind == OnboardingReminderNotificationEvent.Kind.OVERDUE) {
             notificationType = "ONBOARDING_OVERDUE";
             title = messageSource.getMessage(
                     "notification.onboarding.overdue.title", null, "オンボーディング期限超過", locale);
@@ -204,7 +314,7 @@ public class OnboardingReminderNotificationListener {
             }
         }
         return new NotificationDeliveryRequest(
-                recipient.userId(),
+                delivery.recipientUserId(),
                 notificationType,
                 NotificationPriority.NORMAL,
                 title,
@@ -213,7 +323,22 @@ public class OnboardingReminderNotificationListener {
                 recipient.progressId(),
                 notifScope,
                 scopeId,
-                "/onboarding/progress/" + recipient.progressId(),
+                actionUrl(delivery, notifScope, scopeSlug),
                 null);
+    }
+
+    /**
+     * 遷移先。本人向けは自分の進捗画面 {@code /my/onboarding}、管理者向けはスコープのオンボーディング管理画面
+     * （{@code /teams/{slug}/onboarding} / {@code /organizations/{slug}/onboarding}）。slug が解決できなければ null。
+     */
+    private static String actionUrl(Delivery delivery, NotificationScopeType notifScope, String scopeSlug) {
+        if (!delivery.forAdmin()) {
+            return "/my/onboarding";
+        }
+        if (scopeSlug == null) {
+            return null;
+        }
+        return (notifScope == NotificationScopeType.TEAM ? "/teams/" : "/organizations/")
+                + scopeSlug + "/onboarding";
     }
 }

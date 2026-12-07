@@ -330,7 +330,8 @@
         "status": {
           "draft": "下書き",
           "published": "公開",
-          "scheduled": "予約"
+          "scheduled": "予約",
+          "unpublished": "非公開"
         }
       },
       "myCalendar": {

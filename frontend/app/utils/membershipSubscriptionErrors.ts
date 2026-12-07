@@ -19,6 +19,16 @@ export const ENDING_AT_PERIOD_END_CODES: readonly string[] = [
   'SUBSCRIPTION_ENDING_AT_PERIOD_END',
 ]
 
+/**
+ * 利用者の期末解約を処理中（BE で解約の意図が残っている）のため、今月スキップ・再開できない（409）。
+ * CMP-261203-2043: 解約 API が DB の確定で失敗（5xx）しても Stripe は解約を受け付けている場合があり、
+ * その間のスキップ・再開を BE が拒否する。
+ */
+export const CANCEL_IN_PROGRESS_CODES: readonly string[] = [
+  'MEMBERSHIP_BILLING_027',
+  'SUBSCRIPTION_CANCEL_IN_PROGRESS',
+]
+
 /** 項目が存在しない・受益者が非適格（404・両者は同一応答）。 */
 export const PAYMENT_ITEM_UNAVAILABLE_CODE = 'PAYMENT_001'
 
@@ -50,4 +60,19 @@ export function isEndingAtPeriodEndError(err: unknown): boolean {
 export function isSubscriptionNotActiveError(err: unknown): boolean {
   const code = subscriptionErrorCode(err)
   return !!code && SUBSCRIPTION_NOT_ACTIVE_CODES.includes(code)
+}
+
+/** 利用者の期末解約を処理中であることによる 409 か。 */
+export function isCancelInProgressError(err: unknown): boolean {
+  const code = subscriptionErrorCode(err)
+  return !!code && CANCEL_IN_PROGRESS_CODES.includes(code)
+}
+
+/**
+ * 5xx か（useApi の共通ハンドラが「サーバーエラー」のトーストを既に 1 枚出している・CMP-261125-1951）。
+ * 画面側で重ねてトーストを出さない判定に使う。
+ */
+export function isSubscriptionServerError(err: unknown): boolean {
+  const status = subscriptionErrorStatus(err)
+  return status !== undefined && status >= 500
 }

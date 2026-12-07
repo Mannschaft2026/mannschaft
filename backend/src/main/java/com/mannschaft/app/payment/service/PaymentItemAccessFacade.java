@@ -135,11 +135,13 @@ public class PaymentItemAccessFacade {
      * <p>再開は、受益者が今もスコープの適格者で、契約が ACTIVE かつ期末解約の予約がないときだけ行える。
      * 判定順（後段が前段の拒否を追い越さない）:</p>
      * <ol>
-     *   <li>契約の存在（404 {@code SUBSCRIPTION_NOT_FOUND}）</li>
-     *   <li>所有権＝払い手本人／後見保護者（403 {@code SUBSCRIPTION_NOT_AUTHORIZED}）</li>
+     *   <li>契約の存在と所有権＝払い手本人／受益者の後見保護者（払い手でない受益者本人は不可）。不在・無権原は
+     *       どちらも 404 {@code SUBSCRIPTION_NOT_FOUND}（status・code・message が完全一致・CMP-261203-2305）</li>
      *   <li>項目の存在＋受益者適格（404 {@code PAYMENT_001}。不在・非適格は status・code・message が完全一致）</li>
      *   <li>ACTIVE 以外（409 {@code SUBSCRIPTION_NOT_ACTIVE}）</li>
      *   <li>期末解約の予約中（409 {@code SUBSCRIPTION_ENDING_AT_PERIOD_END}・スキップ中でも全件拒否）</li>
+     *   <li>利用者の期末解約を処理中（意図が残存・409 {@code SUBSCRIPTION_CANCEL_IN_PROGRESS}。委譲先の
+     *       {@link MembershipSubscriptionService#resume} が判定する・CMP-261203-2043）</li>
      * </ol>
      * <p>解約（DELETE）と日次バッチ・退会処理の経路には適格判定を入れない（子の退会後も保護者が解約できる必要がある）。
      * 委譲先の {@link MembershipSubscriptionService#resume} も ACTIVE・予約中を再検査して二重に守る。</p>

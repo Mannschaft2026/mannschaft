@@ -36,10 +36,13 @@ import java.util.List;
  *
  * <h2>登録順（{@code WebSocketConfig}）</h2>
  * <ul>
- *   <li>inbound は<b>認証の直後・各業務の購読認可より前</b>。閉じた機能は誰が叩いても同じ {@code FEATURE_DISABLED}
+ *   <li>inbound は<b>宛先ポリシー（{@code StompDestinationPolicyInterceptor}）の直後・各業務の購読認可より前</b>
+ *       （「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」）。閉じた機能は誰が叩いても同じ {@code FEATURE_DISABLED}
  *       にし、業務側の {@code FORBIDDEN}／{@code UNAUTHENTICATED} で権限の有無や対象の存在を漏らさない
  *       （HTTP の {@code FeatureGateAspect} がメソッドセキュリティより先に効くのと同じ考え方）。
- *       認証より後にするのは、CONNECT の認証（session userId 確定）を閉鎖と無関係に従来どおり行うため。</li>
+ *       認証より後にするのは、CONNECT の認証（session userId 確定）を閉鎖と無関係に従来どおり行うため。
+ *       宛先ポリシーより後にするのは、宛先の形（正規形・具体的な 1 宛先）を先に確定させ、ワイルドカード等で
+ *       宛先表の照合を迂回させないため。</li>
  *   <li>outbound は<b>先頭</b>。閉鎖中の配信を、サイネージ配信の加工など後段の処理より前に捨てる。</li>
  * </ul>
  *

@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -97,6 +98,9 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
         MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        // 回覧の閲覧はスコープのメンバーであることが前提（CMP-261206-0222）。あて先もチームメンバーとして登録する
+        MembershipTestHelper.insertMembership(em, recipientId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, otherRecipientId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         MembershipTestHelper.insertUserRole(em, orgAdminAId, "ADMIN", null, orgAId);
         MembershipTestHelper.insertMembership(em, orgAdminAId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
@@ -184,6 +188,86 @@ class CirculationStampRecipientAclScopeContractIT extends AbstractMySqlIntegrati
             mockMvc.perform(post("/api/v1/circulations/{documentId}/stamp/skip", docId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.status").value("SKIPPED"));
+        }
+
+        @Test
+        @DisplayName("管理者の強制スキップ応答だけに監査項目が含まれる")
+        void 管理者の強制スキップ応答だけに監査項目が含まれる() throws Exception {
+            Long docId = insertDocument("TEAM", teamAId, authorId, "ACTIVE");
+            insertRecipient(docId, recipientId, "PENDING");
+            insertRecipient(docId, otherRecipientId, "PENDING");
+
+            setAuthentication(authorId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients/{userId}/skip", docId, recipientId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"不在\"}"))
+                    .andExpect(status().isForbidden());
+
+            setAuthentication(teamAdminId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients/{userId}/skip", docId, recipientId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"不在\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.skipReason").value("不在"))
+                    .andExpect(jsonPath("$.data.skippedBy").value(teamAdminId));
+
+            setAuthentication(recipientId);
+            mockMvc.perform(get("/api/v1/circulations/{documentId}/recipients", docId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[0].skippedBy").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[1].skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data[1].skippedBy").doesNotHaveJsonPath());
+
+            setAuthentication(otherRecipientId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/stamp/skip", docId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.skipReason").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data.skippedBy").doesNotHaveJsonPath());
+        }
+
+        @Test
+        @DisplayName("本人スキップの後に最後の受信者が押印すると完了する")
+        void 本人スキップの後に最後の受信者が押印すると完了する() throws Exception {
+            スキップの後に最後の受信者が押印する(false);
+        }
+
+        @Test
+        @DisplayName("管理者スキップの後に最後の受信者が押印すると完了する")
+        void 管理者スキップの後に最後の受信者が押印すると完了する() throws Exception {
+            スキップの後に最後の受信者が押印する(true);
+        }
+
+        private void スキップの後に最後の受信者が押印する(boolean adminSkip) throws Exception {
+            Long docId = insertDocument("TEAM", teamAId, authorId, "ACTIVE");
+            em.createNativeQuery("UPDATE circulation_documents SET total_recipient_count = 2 WHERE id = :id")
+                    .setParameter("id", docId).executeUpdate();
+            insertRecipient(docId, recipientId, "PENDING");
+            insertRecipient(docId, otherRecipientId, "PENDING");
+
+            if (adminSkip) {
+                setAuthentication(teamAdminId);
+                mockMvc.perform(post("/api/v1/circulations/{documentId}/recipients/{userId}/skip", docId, recipientId)
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"不在\"}"))
+                        .andExpect(status().isOk());
+            } else {
+                setAuthentication(recipientId);
+                mockMvc.perform(post("/api/v1/circulations/{documentId}/stamp/skip", docId))
+                        .andExpect(status().isOk());
+            }
+            em.flush();
+            assertThat(documentStatus(docId)).isEqualTo("ACTIVE");
+
+            setAuthentication(otherRecipientId);
+            mockMvc.perform(post("/api/v1/circulations/{documentId}/stamp", docId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(stampBody())))
+                    .andExpect(status().isOk());
+            em.flush();
+            assertThat(documentStatus(docId)).isEqualTo("COMPLETED");
+        }
+
+        private String documentStatus(Long docId) {
+            return (String) em.createNativeQuery("SELECT status FROM circulation_documents WHERE id = :id")
+                    .setParameter("id", docId).getSingleResult();
         }
 
         @Test

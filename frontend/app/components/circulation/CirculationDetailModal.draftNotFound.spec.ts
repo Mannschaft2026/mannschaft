@@ -29,6 +29,7 @@ mockNuxtImport('useCirculationApi', () => () => ({
   getAttachments: vi.fn().mockResolvedValue({ data: [] }),
   stampDocument: vi.fn(),
 }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getMembers: vi.fn() }))
 mockNuxtImport('useSealApi', () => () => ({ getSeals: vi.fn().mockResolvedValue({ data: [] }) }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '' }))
@@ -49,7 +50,7 @@ const ButtonStub = defineComponent({
 
 function mountModal() {
   return mount(CirculationDetailModal, {
-    props: { documentId: 55, teamId: '5', teamSlug: 'team-a', visible: true },
+    props: { documentId: 55, scopeType: 'team', scopeId: '5', scopeSlug: 'team-a', visible: true },
     global: {
       plugins: [
         createI18n({
@@ -81,14 +82,16 @@ describe('回覧詳細モーダル: 他人の下書き・他テナントの回�
     expect(mocks.showError).not.toHaveBeenCalled()
   })
 
-  it('403（非あて先）は従来どおり閲覧権限なしの案内を表示する（回帰）', async () => {
+  it('閲覧不可を 403 で返す分岐は持たない: 403 は想定外の失敗として取得失敗トーストを出す（CMP-261206-0222）', async () => {
+    // BE は読めない回覧（非あて先を含む）を不在と同一の 404 で返すため、403 専用の案内は廃止した。
     mocks.getScopedCirculation.mockRejectedValue({ statusCode: 403, response: { status: 403 } })
 
     const wrapper = mountModal()
     await flushPromises()
 
     expect(wrapper.find('[data-testid="circulation-detail-not-found"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('閲覧権限がありません')
+    expect(wrapper.text()).not.toContain('閲覧権限がありません')
+    expect(mocks.showError).toHaveBeenCalled()
   })
 
   it('それ以外の失敗（500）は取得失敗のトーストを出す（握りつぶさない）', async () => {

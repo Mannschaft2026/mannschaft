@@ -15,13 +15,13 @@ import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
 import com.mannschaft.app.budget.repository.BudgetCategoryRepository;
 import com.mannschaft.app.budget.repository.BudgetFiscalYearRepository;
 import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
+import com.mannschaft.app.budget.service.ShiftBudgetMonthlyJournalService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
-import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -299,6 +299,31 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
     }
 
     @Test
+    @DisplayName("AC-4 × CMP-260909-2152 締め済み期間（CLOSED の締めイベントあり）は、月次仕訳が 0 円でも解除不可として一覧し、解除は 409 で何も変えない")
+    void 締め済み期間は0円仕訳でも解除しない() throws Exception {
+        Long allocationId = allocation(TOTAL, BigDecimal.ZERO);
+        confirmed(allocationId, HALF);
+        confirmed(allocationId, HALF);
+        Long journalId = journal(allocationId, BigDecimal.ZERO);
+        closedEvent(allocationId, journalId);
+        em.flush();
+
+        JsonNode data = data(confirmedList(allocationId, org), admin);
+        assertThat(data.path("posted_amount").decimalValue()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(data.path("releasable").asBoolean())
+                .as("締め済み期間は不変。0 円仕訳でも CLOSED のイベントがあれば解除できない")
+                .isFalse();
+
+        http(release(allocationId, org, "{\"reason\":\"締め済み期間の解除\"}"), admin)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_034"));
+
+        em.clear();
+        assertThat(statuses(allocationId)).containsOnly(ShiftBudgetConsumptionStatus.CONFIRMED);
+        assertThat(releaseAudits()).as("拒否された解除は監査ログを残さない").isEmpty();
+    }
+
+    @Test
     @DisplayName("AC-4 解除理由が空なら 400 で、何も変えない")
     void 理由が空なら400() throws Exception {
         Long allocationId = seedBrokenAllocation(BigDecimal.ZERO);
@@ -423,13 +448,14 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
                 .amount(amount)
                 .currency("JPY")
                 .status(ShiftBudgetConsumptionStatus.CONFIRMED)
+                .workDate(LocalDate.of(2026, 6, 1))
                 .recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0))
                 .confirmedAt(LocalDateTime.of(2026, 7, 1, 2, 0))
                 .build());
     }
 
-    private void journal(Long allocationId, BigDecimal amount) {
-        transactions.saveAndFlush(BudgetTransactionEntity.builder()
+    private Long journal(Long allocationId, BigDecimal amount) {
+        return transactions.saveAndFlush(BudgetTransactionEntity.builder()
                 .fiscalYearId(year)
                 .categoryId(category)
                 .scopeType("ORGANIZATION")
@@ -439,10 +465,30 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
                 .transactionDate(LocalDate.of(2026, 6, 30))
                 .title("2026年6月 シフト人件費（自動集計）")
                 .isAutoRecorded(true)
-                .sourceType(MonthlyShiftBudgetCloseService.SOURCE_TYPE_SHIFT_BUDGET_MONTHLY)
+                .sourceType(ShiftBudgetMonthlyJournalService.SOURCE_TYPE_SHIFT_BUDGET_MONTHLY)
                 .sourceId(allocationId)
                 .recordedBy(admin)
-                .build());
+                .build()).getId();
+    }
+
+    /** 割当の 2026-06 期間を CLOSED にする（旧締めの取り込み LEGACY_IMPORT と同じ形。CMP-260909-2152）。 */
+    private void closedEvent(Long allocationId, Long journalId) {
+        em.createNativeQuery("INSERT INTO shift_budget_close_periods "
+                        + "(id, organization_id, period_key, period_start, period_end, closing_day, created_at) "
+                        + "SELECT UUID_TO_BIN(UUID(), 1), :org, '2026-06', '2026-06-01', '2026-06-30', 0, UTC_TIMESTAMP(6) FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM shift_budget_close_periods p "
+                        + "WHERE p.organization_id = :org AND p.period_key = '2026-06')")
+                .setParameter("org", org).executeUpdate();
+        em.createNativeQuery("INSERT INTO shift_budget_monthly_close_events "
+                        + "(id, allocation_id, target_month, close_period_id, journal_date, state, origin, line_count, "
+                        + "planned_total, actor_kind, actor_user_id, prepared_at, closed_at, journal_transaction_id) "
+                        + "SELECT UUID_TO_BIN(UUID(), 1), :allocationId, '2026-06', p.id, '2026-06-30', 'CLOSED', "
+                        + "'LEGACY_IMPORT', 0, 0, 'UNKNOWN', NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), :journalId "
+                        + "FROM shift_budget_close_periods p WHERE p.organization_id = :org AND p.period_key = '2026-06'")
+                .setParameter("allocationId", allocationId)
+                .setParameter("journalId", journalId)
+                .setParameter("org", org)
+                .executeUpdate();
     }
 
     private List<Long> consumptionIds(Long allocationId) {

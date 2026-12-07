@@ -87,6 +87,24 @@ public class ChatChannelAccessGuard {
         checkChannelPostAccess(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
     }
 
+    /**
+     * チャンネルを閲覧できるかを例外なしで返す（STOMP の購読認可・入力中通知の所属検査用。CMP-261205-1531）。
+     *
+     * <p>述語は REST の閲覧認可 {@link #checkChannelViewAccess} と同一の {@link #canViewChannel(ChatChannelEntity, Long)}
+     * を使う（REST と WS で閲覧可否がずれないようにする。設計書 websocket_external_broker_valkey.md §2.7）。
+     * チャンネル不在・論理削除済みは {@code false}（存在を漏らさない）。</p>
+     *
+     * @param channelId 対象チャンネル ID
+     * @param userId    閲覧ユーザー ID（未ログインは null）
+     * @return 閲覧できれば {@code true}
+     */
+    public boolean canViewChannel(long channelId, Long userId) {
+        return channelRepository.findById(channelId)
+                .filter(channel -> channel.getDeletedAt() == null)
+                .map(channel -> canViewChannel(channel, userId))
+                .orElse(false);
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 閲覧・投稿（種別ごとの正準判定へ委譲）
     // ═════════════════════════════════════════════════════════════════════
@@ -97,7 +115,7 @@ public class ChatChannelAccessGuard {
      * <p>種別ごとの意味論（{@link ChannelType#isMembershipGated()} を単一の出所とする）:</p>
      * <ul>
      *   <li><b>{@code TOURNAMENT_CHAT} / {@code TOURNAMENT_DIVISION_CHAT}</b> —
-     *       {@link TournamentContactSpaceAccessGate#requireView} に委譲（F08.7.1 §4.1）。</li>
+     *       {@link TournamentContactSpaceAccessGate#canView}（requireView と同一の述語）に委譲（F08.7.1 §4.1）。</li>
      *   <li><b>メンバーシップ管理種別</b> — {@code chat_channel_members} にメンバー行が存在することを要求する
      *       （{@code TEAM_PUBLIC} も対象。「公開」は自分で参加できる、の意で、未参加のまま本文を読めることは意味しない）。</li>
      *   <li><b>{@code VILLAGE_LOBBY} / {@code EVENT_CHAT}</b> — village / event ドメイン側のアクセスモデルで認可する。</li>
@@ -113,14 +131,53 @@ public class ChatChannelAccessGuard {
      *                     メッセージ ID 指定なら MESSAGE_NOT_FOUND）。存在を知り得ない利用者への拒否はこれと同一にする
      */
     void checkChannelViewAccess(ChatChannelEntity channel, Long userId, ErrorCode notFoundCode) {
-        ContactSpaceScopeType scope = tournamentScopeOf(channel);
-        if (scope != null) {
-            // 閲覧権なし・スペース不在・大会不在はすべて当該 EP の不在コード（存在秘匿）。
-            tournamentContactSpaceAccessGate.requireView(
-                    scope, channel.getSourceId(), ContactSpaceKind.CHAT, userId, notFoundCode);
+        if (canViewChannel(channel, userId)) {
             return;
         }
-        requireViewableByChannelType(channel, userId, notFoundCode);
+        throw viewDenied(channel, userId, notFoundCode);
+    }
+
+    /**
+     * 閲覧認可の述語本体（REST の {@link #checkChannelViewAccess} と STOMP の {@link #canViewChannel(long, Long)} が共有する）。
+     *
+     * <ul>
+     *   <li>大会連絡チャット — {@link TournamentContactSpaceAccessGate#canView}（requireView と同一の述語）。</li>
+     *   <li>メンバーシップ管理種別 — {@code chat_channel_members} 行あり。</li>
+     *   <li>{@code VILLAGE_LOBBY} — 村の現役メンバー（{@link PostingIdentityService#isUserVillageMember}）。</li>
+     *   <li>{@code EVENT_CHAT} — イベントスコープのメンバー（{@link EventScopeAccessGuard#isEventScopeMember}）。</li>
+     *   <li>未知種別 — fail-closed で {@code false}。</li>
+     * </ul>
+     */
+    boolean canViewChannel(ChatChannelEntity channel, Long userId) {
+        ContactSpaceScopeType scope = tournamentScopeOf(channel);
+        if (scope != null) {
+            return tournamentContactSpaceAccessGate.canView(
+                    scope, channel.getSourceId(), ContactSpaceKind.CHAT, userId);
+        }
+        ChannelType type = channel.getChannelType();
+        if (type.isMembershipGated()) {
+            return userId != null && memberRepository.existsByChannelIdAndUserId(channel.getId(), userId);
+        }
+        return switch (type) {
+            case VILLAGE_LOBBY -> channel.getVillageId() != null
+                    && userId != null
+                    && postingIdentityService.isUserVillageMember(channel.getVillageId(), userId);
+            case EVENT_CHAT -> eventScopeAccessGuard.isEventScopeMember(userId, channel.getSourceId());
+            // TOURNAMENT_* は前段で委譲済みのため未到達。未知種別は fail-closed で拒否する。
+            default -> false;
+        };
+    }
+
+    /**
+     * 閲覧拒否が確定した後の例外を作る（拒否経路でのみ呼ぶ）。メンバーシップ管理種別だけは、存在を知り得る利用者に
+     * 403 {@link ChatErrorCode#CHANNEL_ACCESS_DENIED} を返す。大会・村ロビー・イベントの非該当者はチャンネルの存在を
+     * 知り得ないため、すべて当該 EP の不在コード（存在秘匿）。
+     */
+    private BusinessException viewDenied(ChatChannelEntity channel, Long userId, ErrorCode notFoundCode) {
+        if (tournamentScopeOf(channel) == null && channel.getChannelType().isMembershipGated()) {
+            return concealOrForbid(channel, userId, notFoundCode, ChatErrorCode.CHANNEL_ACCESS_DENIED);
+        }
+        return new BusinessException(notFoundCode);
     }
 
     /**
@@ -143,7 +200,8 @@ public class ChatChannelAccessGuard {
                     scope, channel.getSourceId(), ContactSpaceKind.CHAT, userId, notFoundCode);
             return;
         }
-        requireViewableByChannelType(channel, userId, notFoundCode);
+        // 大会以外は閲覧できれば投稿もできる（種別ごとの投稿権の区別は大会連絡チャットのみ）。
+        checkChannelViewAccess(channel, userId, notFoundCode);
     }
 
     /**
@@ -152,30 +210,6 @@ public class ChatChannelAccessGuard {
     ChatChannelEntity channelOfMessage(ChatMessageEntity message) {
         return channelRepository.findById(message.getChannelId())
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
-    }
-
-    /**
-     * 大会以外の種別の閲覧・投稿認可。非該当はすべて存在を知り得ない者として {@code notFoundCode} にする
-     * （メンバーシップ管理種別だけは、存在を知り得る利用者に 403 を返す）。未知種別は fail-closed。
-     */
-    private void requireViewableByChannelType(ChatChannelEntity channel, Long userId, ErrorCode notFoundCode) {
-        ChannelType type = channel.getChannelType();
-        if (type.isMembershipGated()) {
-            requireMembershipRowOrConceal(channel, userId, notFoundCode);
-            return;
-        }
-        boolean allowed = switch (type) {
-            case VILLAGE_LOBBY -> channel.getVillageId() != null
-                    && userId != null
-                    && postingIdentityService.isUserVillageMember(channel.getVillageId(), userId);
-            case EVENT_CHAT -> eventScopeAccessGuard.isEventScopeMember(userId, channel.getSourceId());
-            // TOURNAMENT_* は前段で委譲済みのため未到達。未知種別は fail-closed で拒否する。
-            default -> false;
-        };
-        if (!allowed) {
-            // 村ロビー・イベントチャットの非該当者はチャンネルの存在を知り得ない。不在と同一応答にする。
-            throw new BusinessException(notFoundCode);
-        }
     }
 
     /** チャンネルが大会連絡チャットなら対応する連絡スペーススコープを返す。そうでなければ null。 */

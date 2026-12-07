@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Conexión perdida. Intentando reconectar…",
+      "closed": "Las actualizaciones en tiempo real se han detenido porque esta función no está disponible actualmente",
       "denied": "No tienes permiso para ver este canal",
       "unauthenticated": "Tu sesión ha caducado y las actualizaciones en tiempo real se han detenido. Vuelve a iniciar sesión"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Por favor, inicie sesión",
     "section_load_failed": "No se pudo cargar esta sección. Recarga la página.",
     "unknown": "Se produjo un error",
+    "featureDisabled": "Esta función no está disponible actualmente",
     "notFound": "No se ha encontrado",
     "TEAM_001": "No se ha encontrado el equipo.",
     "TEAM_006": "Este equipo no se puede restaurar porque no se ha eliminado.",
@@ -917,7 +919,6 @@
       "createNew": "Nuevo artículo",
       "editPost": "Editar",
       "deletePost": "Eliminar",
-      "togglePublish": "Publicar/Despublicar",
       "myPosts": "Mis publicaciones",
       "allPosts": "Todas las publicaciones",
       "latestCount": "Últimas {count} / {total} en total",
@@ -953,7 +954,20 @@
       "deleteFailed": "No se pudo eliminar",
       "publishButton": "Publicar",
       "unpublishButton": "Retirar",
-      "updatedAt": "Actualizado el"
+      "updatedAt": "Actualizado el",
+      "unpublished": "No publicado",
+      "republishButton": "Volver a publicar",
+      "republishSuccess": "Entrada publicada de nuevo",
+      "status": {
+        "draft": "Borrador",
+        "published": "Publicado",
+        "scheduled": "Programado",
+        "pendingSelfReview": "Pendiente de autorrevisión",
+        "pendingReview": "Pendiente de revisión",
+        "rejected": "Rechazado",
+        "archived": "Archivado",
+        "unpublished": "No publicado"
+      }
     },
     "autoSave": {
       "label": "Guardado automático",
@@ -1716,6 +1730,7 @@
     "ws": {
       "disconnected": "Conexión perdida",
       "reconnecting": "Reconectando…",
+      "closed": "Las actualizaciones en tiempo real se han detenido porque esta función no está disponible actualmente",
       "denied": "Las actualizaciones en tiempo real se han detenido porque no tienes permiso para ver este tablero",
       "unauthenticated": "Tu sesión ha caducado y las actualizaciones en tiempo real se han detenido. Vuelve a iniciar sesión"
     },
@@ -1835,7 +1850,9 @@
         "title": "Capas",
         "count": "{count} capas",
         "color": "Cambiar color",
-        "colorAuto": "Restablecer a automático"
+        "colorAuto": "Restablecer a automático",
+        "hiddenCount": "Hay {count} capa(s) oculta(s). Sus eventos no se muestran en esta lista",
+        "showAll": "Mostrar todas"
       },
       "more": "+{count} más",
       "today": "Hoy",
@@ -2964,7 +2981,8 @@
       "loadMore": "Cargar más",
       "loadMoreError": "No se pudieron cargar más",
       "approveSuccess": "Se aprobó la solicitud de ingreso",
-      "rejectSuccess": "Se rechazó la solicitud de ingreso"
+      "rejectSuccess": "Se rechazó la solicitud de ingreso",
+      "staleConflict": "Esta solicitud ya fue retirada o procesada. La lista se ha actualizado."
     }
   },
   "myPage": {
@@ -3125,6 +3143,10 @@
       "forbidden": {
         "title": "Esta página no está disponible para esta cuenta",
         "message": "Si necesita acceder, consulte con una persona administradora."
+      },
+      "featureDisabled": {
+        "title": "Esta función no está disponible actualmente",
+        "message": "Esta función no está disponible actualmente. Espere hasta que se ofrezca."
       },
       "notFoundOrForbidden": {
         "title": "No pudimos mostrar la información que busca",
