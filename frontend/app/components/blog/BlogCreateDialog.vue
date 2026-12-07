@@ -10,13 +10,19 @@ const notification = useNotification()
 const creating = ref(false)
 const form = ref({ title: '', scopeType: 'PERSONAL', scopeId: null as string | null })
 
+/**
+ * チーム・組織の記事を直接作れるのはスコープ管理者だけ（BE は MEMBER を 403。掲載申請モデル CMP-261207-0832）。
+ * 選択肢は自分が ADMIN / DEPUTY_ADMIN のスコープに限る（DEPUTY_ADMIN の MANAGE_CONTENT の有無は BE が判定する）。
+ */
+const DIRECT_WRITE_ROLES = new Set(['ADMIN', 'DEPUTY_ADMIN'])
+
 const scopeOptions = computed(() => {
   const opts: Array<{ label: string; scopeType: string; scopeId: string | null }> = [
     { label: '個人', scopeType: 'PERSONAL', scopeId: null },
   ]
-  for (const t of teamStore.myTeams)
+  for (const t of teamStore.myTeams.filter(team => DIRECT_WRITE_ROLES.has(team.role)))
     opts.push({ label: `チーム: ${t.nickname1 || t.name}`, scopeType: 'TEAM', scopeId: String(t.id) })
-  for (const o of orgStore.myOrganizations)
+  for (const o of orgStore.myOrganizations.filter(org => DIRECT_WRITE_ROLES.has(org.role)))
     opts.push({ label: `組織: ${o.nickname1 || o.name}`, scopeType: 'ORGANIZATION', scopeId: String(o.id) })
   return opts
 })

@@ -103,6 +103,21 @@ class BlogPostServiceAdditionalTest {
     @InjectMocks
     private BlogPostService service;
 
+
+    /**
+     * CMP-261207-0832: チーム・組織の記事を直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT の DEPUTY_ADMIN）だけ
+     * （作者本人であることでは通さない）。既定では作者 {@code USER_ID} をそのスコープの管理者として扱う。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void 作者はスコープ管理者() {
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.hasScopeAdminOrPermission(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+    }
+
     private static final Long TEAM_ID = 1L;
     private static final String TEAM_ID_STR = TEAM_ID.toString();
     private static final Long ORG_ID = 2L;
@@ -461,32 +476,32 @@ class BlogPostServiceAdditionalTest {
     class ChangeStatusAdditional {
 
         @Test
-        @DisplayName("正常系: 却下理由あり_記事が却下される")
-        void ステータス変更_却下_理由あり_正常() {
+        @DisplayName("異常系（CMP-261207-0832）: チーム記事を REJECTED へは遷移表に無く 409 CMS_008。記事は変えない")
+        void ステータス変更_却下_チーム記事は遷移表に無い() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             PublishRequest request = new PublishRequest("REJECTED", null, "内容不備のため");
-            given(postRepository.save(entity)).willReturn(entity);
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
-            BlogPostResponse result = service.changeStatus(POST_ID, USER_ID, request);
-
-            assertThat(result).isNotNull();
-            assertThat(entity.getStatus()).isEqualTo(PostStatus.REJECTED);
+            assertThatThrownBy(() -> service.changeStatus(POST_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_008"));
+            assertThat(entity.getStatus()).isEqualTo(PostStatus.DRAFT);
+            assertThat(entity.getRejectionReason()).isNull();
         }
 
         @Test
-        @DisplayName("正常系: ARCHIVED → DRAFT への変更")
-        void ステータス変更_DRAFT_正常() {
+        @DisplayName("異常系（CMP-261207-0832）: チーム記事の ARCHIVED → DRAFT は遷移表に無く 409 CMS_008。記事は変えない")
+        void ステータス変更_ARCHIVEDからDRAFTは遷移表に無い() {
             BlogPostEntity entity = createPostEntity(PostStatus.ARCHIVED);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             PublishRequest request = new PublishRequest("DRAFT", null, null);
-            given(postRepository.save(entity)).willReturn(entity);
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
-            BlogPostResponse result = service.changeStatus(POST_ID, USER_ID, request);
-
-            assertThat(result).isNotNull();
+            assertThatThrownBy(() -> service.changeStatus(POST_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("CMS_008"));
+            assertThat(entity.getStatus()).isEqualTo(PostStatus.ARCHIVED);
         }
 
         /**

@@ -9,24 +9,60 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
 
 /** 既存公開処理と本人保護付き公開処理で同じ業務規則を使用する。 */
 final class BlogRanchNativeMutationRules {
     private BlogRanchNativeMutationRules() { }
 
     /**
+     * チーム・組織の記事（直接記事）の状態遷移表（F06.1「PATCH /publish」の全体の遷移表。CMP-261206-2032 で確定、
+     * CMP-261207-0832 で実装）。前の状態 → 許す後の状態。表に無い遷移（同じ状態への遷移、{@code PENDING_REVIEW}・
+     * {@code REJECTED}・{@code PENDING_SELF_REVIEW} への遷移を含む）は 409 CMS_008。旧ワークフローの残り
+     * （{@code PENDING_REVIEW}・{@code REJECTED}）から出られるのは {@code DRAFT} だけ。役割の判定（403）は書込の門が
+     * 先に行う。
+     */
+    private static final Map<PostStatus, Set<PostStatus>> SCOPE_POST_TRANSITIONS = buildScopePostTransitions();
+
+    private static Map<PostStatus, Set<PostStatus>> buildScopePostTransitions() {
+        Map<PostStatus, Set<PostStatus>> table = new EnumMap<>(PostStatus.class);
+        for (PostStatus status : PostStatus.values()) {
+            table.put(status, EnumSet.noneOf(PostStatus.class));
+        }
+        table.put(PostStatus.DRAFT, EnumSet.of(PostStatus.PUBLISHED));
+        table.put(PostStatus.PUBLISHED, EnumSet.of(PostStatus.ARCHIVED, PostStatus.DRAFT, PostStatus.UNPUBLISHED));
+        table.put(PostStatus.ARCHIVED, EnumSet.of(PostStatus.PUBLISHED));
+        table.put(PostStatus.UNPUBLISHED, EnumSet.of(PostStatus.PUBLISHED, PostStatus.DRAFT));
+        table.put(PostStatus.PENDING_REVIEW, EnumSet.of(PostStatus.DRAFT));
+        table.put(PostStatus.REJECTED, EnumSet.of(PostStatus.DRAFT));
+        return Collections.unmodifiableMap(table);
+    }
+
+    /**
      * 公開ステータスを変える。
      *
-     * <p>非公開（{@link PostStatus#UNPUBLISHED}）が関わる遷移だけを検証する（CMP-261202-1047。他の遷移は従来どおり
-     * 検証しない）。入るのは PUBLISHED からだけ、出るのは PUBLISHED（再公開）と DRAFT（下書きへ戻す）だけで、
-     * それ以外は {@link CmsErrorCode#INVALID_STATUS_TRANSITION}（409 CMS_008）。再公開は即時で、
-     * {@code publishedAt} の指定（予約再公開）は {@link CommonErrorCode#COMMON_001}（400）。拒否したとき
-     * 記事は変えない。</p>
+     * <p>チーム・組織の記事は {@link #SCOPE_POST_TRANSITIONS} の遷移表で全体を検証し、表に無い遷移は
+     * {@link CmsErrorCode#INVALID_STATUS_TRANSITION}（409 CMS_008）にする（CMP-261207-0832）。</p>
+     *
+     * <p>個人ブログの記事は従来どおり、非公開（{@link PostStatus#UNPUBLISHED}）が関わる遷移だけを検証する
+     * （CMP-261202-1047）。入るのは PUBLISHED からだけ、出るのは PUBLISHED（再公開）と DRAFT（下書きへ戻す）だけで、
+     * それ以外は 409 CMS_008。</p>
+     *
+     * <p>再公開（UNPUBLISHED → PUBLISHED）は即時で、{@code publishedAt} の指定（予約再公開）は
+     * {@link CommonErrorCode#COMMON_001}（400）。拒否したとき記事は変えない。</p>
      */
     static PostStatus changeStatus(BlogPostEntity entity, PublishRequest request, LocalDateTime baseTime) {
         PostStatus status = EnumInputParser.parse(PostStatus.class, request.getStatus(), "status");
         PostStatus current = entity.getStatus();
-        assertUnpublishedTransition(current, status);
+        if (isScopePost(entity)) {
+            assertScopePostTransition(current, status);
+        } else {
+            assertUnpublishedTransition(current, status);
+        }
         if (current == PostStatus.UNPUBLISHED && status == PostStatus.PUBLISHED) {
             if (request.getPublishedAt() != null) {
                 throw new BusinessException(CommonErrorCode.COMMON_001);
@@ -45,6 +81,18 @@ final class BlogRanchNativeMutationRules {
             default -> entity.changeStatus(status, baseTime);
         }
         return status;
+    }
+
+    /** チーム・組織の記事（直接記事）か。 */
+    private static boolean isScopePost(BlogPostEntity entity) {
+        return entity.getTeamId() != null || entity.getOrganizationId() != null;
+    }
+
+    /** 直接記事の遷移表に無い遷移は 409 CMS_008。 */
+    private static void assertScopePostTransition(PostStatus current, PostStatus next) {
+        if (!SCOPE_POST_TRANSITIONS.get(current).contains(next)) {
+            throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
+        }
     }
 
     /** 非公開へ入るのは PUBLISHED からだけ、非公開から出るのは PUBLISHED・DRAFT へだけ。 */

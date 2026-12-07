@@ -29,6 +29,7 @@ import com.mannschaft.app.cms.repository.BlogPostTagRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -379,11 +380,14 @@ public class BlogPostService {
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
                 : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
 
-        // メンバーシップチェック: チームまたは組織への帰属確認（非メンバーは403）
+        // チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
+        // （掲載申請モデル。CMP-261207-0832。MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN・SUPPORTER・非所属・
+        // SYSTEM_ADMIN 単独は 403。部員は個人ブログに書いて掲載申請する）。判定は書込の門と同じ。
+        // 照会は越境読み取り専用の認可境界 ScopeContentAccessGate を経由する（番人 D-3T）。
         if (resolvedTeamId != null) {
-            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedTeamId, "TEAM");
+            requireScopeManager(userId, resolvedTeamId, "TEAM");
         } else if (resolvedOrgId != null) {
-            scopeContentAccessGate.checkMembershipForWrite(userId, resolvedOrgId, "ORGANIZATION");
+            requireScopeManager(userId, resolvedOrgId, "ORGANIZATION");
         }
 
         // slug 決定: 明示指定は重複なら 409（CMS_005）、自動生成は同一スコープで一意になるまで連番を付与する
@@ -437,6 +441,14 @@ public class BlogPostService {
 
         log.info("記事作成: postId={}, slug={}", saved.getId(), saved.getSlug());
         return cmsMapper.toBlogPostResponse(saved);
+    }
+
+    /** チーム・組織のスコープ管理者でなければ 403（COMMON_002）。判定は書込の門（{@link BlogPostViewAccessGuard}）と同じ。 */
+    private void requireScopeManager(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.hasScopeAdminOrPermission(
+                userId, scopeId, scopeType, BlogPostViewAccessGuard.MANAGE_CONTENT)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     /**

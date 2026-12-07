@@ -993,18 +993,23 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-15c: 作者本人の PUT=200・DELETE=204 は維持")
-        void ac15c_作者本人の更新削除は維持() throws Exception {
+        @DisplayName("AC-15c（CMP-261207-0832 で改訂）: 作者本人でも MEMBER はチーム記事の PUT・DELETE が 403 COMMON_002（公開記事は閲覧できる）。記事は変わらない")
+        void ac15c_作者本人でもMEMBERは更新削除できない() throws Exception {
             BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
             em.flush();
 
             mockMvc.perform(put(LIST + "/{id}", target.getId()).with(user(authorId.toString()))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("title", "作者の改題", "body", "作者の本文", "version", target.getVersion()))))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.content.title").value("作者の改題"));
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(delete(LIST + "/{id}", target.getId()).with(user(authorId.toString())))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            em.clear();
+            BlogPostEntity reloaded = em.find(BlogPostEntity.class, target.getId());
+            assertThat(reloaded.getTitle()).isEqualTo(target.getTitle());
+            assertThat(reloaded.getDeletedAt()).isNull();
         }
     }
 

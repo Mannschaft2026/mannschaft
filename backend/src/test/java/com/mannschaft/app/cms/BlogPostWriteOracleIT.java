@@ -263,11 +263,11 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0} {1}")
         @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
-        @DisplayName("AC-9: 作者本人は E が成功")
-        void ac9_作者本人は成功(Scope scope, Op op) throws Exception {
+        @DisplayName("AC-9（CMP-261207-0832 で改訂）: 作者本人でも MEMBER は E が 403 COMMON_002（自分の下書きは閲覧できる）")
+        void ac9_作者本人でもMEMBERは403(Scope scope, Op op) throws Exception {
             BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-            assertThat(outcome(perform(op, draft.getId(), revisionOf(draft), authorId)).status())
-                    .as(scope + " " + op).isEqualTo(op.success);
+            assertThat(outcome(perform(op, draft.getId(), revisionOf(draft), authorId)))
+                    .as(scope + " " + op).isEqualTo(new Outcome(403, "COMMON_002"));
         }
 
         @ParameterizedTest(name = "{0}")
@@ -383,8 +383,9 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             assertSameAsMissing(missing, outcome(perform(Op.RESTORE, draft.getId(), otherRevision, memberId)),
                     "restore 他記事の revisionId");
 
+            // CMP-261207-0832: 作者でも MEMBER は書込不可。自分の下書きは閲覧できるので revisionId に関わらず 403
             assertThat(outcome(perform(Op.RESTORE, draft.getId(), otherRevision, authorId)))
-                    .isEqualTo(new Outcome(404, "CMS_004"));
+                    .isEqualTo(new Outcome(403, "COMMON_002"));
             assertThat(outcome(perform(Op.RESTORE, draft.getId(), otherRevision, teamAdminId)))
                     .isEqualTo(new Outcome(404, "CMS_004"));
         }

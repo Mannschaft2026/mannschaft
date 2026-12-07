@@ -345,7 +345,8 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime past = LocalDateTime.now().minusDays(3);
-        Long postId = seedPost(teamId, authorId, PostStatus.PUBLISHED, past).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.PUBLISHED, past).getId();
 
         postService.changeStatus(postId, authorId, new PublishRequest("DRAFT", null, null));
 
@@ -372,7 +373,8 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime past = LocalDateTime.now().minusDays(2).withNano(0);
-        BlogPostEntity post = seedPost(teamId, authorId, PostStatus.PUBLISHED, past);
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        BlogPostEntity post = seedPersonalPost(authorId, PostStatus.PUBLISHED, past);
         Long postId = post.getId();
 
         // 復元元のリビジョンを作る
@@ -404,9 +406,10 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
-        Long postId = seedPost(teamId, authorId, PostStatus.DRAFT, future).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.DRAFT, future).getId();
 
-        // DRAFT のまま再度 DRAFT へ変更しても予約設定は失われない
+        // DRAFT のまま再度 DRAFT へ変更しても予約設定は失われない（チーム記事では同じ状態への遷移は 409）
         postService.changeStatus(postId, authorId, new PublishRequest("DRAFT", null, null));
 
         BlogPostEntity reloaded = reload(postId);
@@ -426,7 +429,8 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
-        Long postId = seedPost(teamId, authorId, PostStatus.DRAFT, future).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.DRAFT, future).getId();
         Long revisionId = revisionRepository.saveAndFlush(
                 com.mannschaft.app.cms.entity.BlogPostRevisionEntity.builder()
                         .blogPostId(postId).revisionNumber(1).title("復元版の題").body("復元版の本文")
