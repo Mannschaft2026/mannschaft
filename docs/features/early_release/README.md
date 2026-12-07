@@ -124,7 +124,7 @@
   - すべて `@Transactional` の外側（Controller・Facade・Interceptor）から呼ぶ読み取り専用ゲート。ArchUnit D-3T（`CrossDomainTransactionalTransitiveArchTest`）の `AUTHORIZATION_BOUNDARIES`（#5430 と同一）に載せてある。
 - **集約系は拒否ではなく除外**（閉鎖中。村の所属・可視性の照会も行わない。開放中は従来どおり）: `GET /api/v1/timeline/my`、`GET /api/v1/users/{userId}/posts`（`TimelinePostRepository#findByUserIdVisibleToCaller` の `excludeVillage`）、ブックマーク一覧（`findByUserIdExcludingVillagePosts`）、チャンネル一覧（`ChatChannelService#listMyChannels` が範囲外種別を除く）。
 - **棚卸し（scopeType を受ける範囲内 EP）**: 掲示板（`/{scopeType}/{scopeId}/bulletin/**` と `/bulletin/**`）、アンケート、アクティビティ・テンプレート・統計、タイムライン（フィード・投稿作成）、安否確認、ダイジェスト、管理（ダッシュボード・権限・フィードバック）、検索、プロキシ投票、マイカレンダーレイヤ、スコープフォルダ、通知（フォルダ絞込・設定）。値で渡る経路は共通の入口 2 つで塞がる。**該当なし**: 全文検索の横断（`SearchContributor` は TEAM / ORGANIZATION のみ）、ダッシュボード（`dashboard.ScopeType` は PERSONAL / TEAM / ORGANIZATION のみ。範囲外ウィジェットは A3-3）。
-- **ID 指定経路の全数調査（掲示板・タイムライン・チャット以外）**: スケジュール・ファイル・コメント・リアクション対象・翻訳 contentType・受信箱・通知一覧は、資源 ID から範囲外スコープの資源を引ける可能性があるが、本 PR では未対応（範囲外資源に紐づく通知・コメントの扱いは A3-1 / A3-6 の判断事項。未閉鎖の経路として台帳 CMP-261207-0505 に起票）。
+- **残りの ID 指定経路**（スケジュール・ファイル・コメント・リアクション対象・翻訳 contentType・受信箱・通知一覧）は、同じ戦役の A3-5b（後続 PR）で閉じる。本 PR は掲示板・タイムライン・チャットまで。
 - **A3-1 の領分**: 通知一覧に混ざる委員会由来の通知・告知の committee 依存は本陣では扱わない（`scopeType=COMMITTEE` の入力口だけを塞ぐ）。
 - 試験: `ExtendedScopeTypeGuardTest`（判定・列挙の取りこぼし検知。`AnnouncementScopeType`・`ContactSpaceScopeType`・`FavoriteEntityType`・`ChannelType` を含む）、`ExtendedScopeTypeBackdoorIT`（値で渡る経路の 403 を権限あり・なし・他テナントで、範囲内 TEAM は従来どおり、開放中の回帰）、`ExtendedScopeTypeIdRouteIT`（ID 指定経路・集約を権限者・所属者・非所属者・他テナント × 閉鎖／開放で）、`TimelinePostScopeGateTest`・`BulletinThreadScopeGateTest`・`TimelinePostServiceTest`・`TimelineBookmarkServiceTest`（除外・L1 順序）。
 
