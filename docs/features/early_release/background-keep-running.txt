@@ -46,15 +46,12 @@ com.mannschaft.app.skill.service.SkillExpiryStatusUpdateBatchService#runExpiry K
 com.mannschaft.app.succession.batch.AutoResealBatchService#autoReseal K1
 com.mannschaft.app.village.batch.VillageChronicleBatchService#runMonthlyBatch K1
 
-# ─── K2: 実質理由で止めない（12 件）───
+# ─── K2: 実質理由で止めない（9 件）───
 com.mannschaft.app.advertising.campaign.service.AdFrequencyCapFlushBatch#execute K2 # Valkey カウンタは週次 TTL で失効し、止めると配信回数の実績が復元不能に欠損する
 com.mannschaft.app.health.HealthStatusListener#pollHealthStatus K2 # 運用基盤のヘルスポーリング（health は範囲外パッケージだが基盤。scope-in 編入は陣 A3）
 com.mannschaft.app.payment.service.MembershipEligibilityReconcileBatchService#reconcile K2 # 止めると所属を失った会員への継続課金が続き、Stripe との予約状態のずれが残る
 com.mannschaft.app.ranch.reward.RanchRewardDeliveryScheduler#poll K2 # 源 outbox の lease 回収・停止期間を跨ぐ fact の再配達を維持する（範囲内の書込み元は陣 A3）
 com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService#runReconcile K2 # 止めると予算割当が恒久的に削除不能なまま残る（整合回復）
-com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#expireOverdue K2 # 退会リスナーの取りこぼしで残った退会手続中の本人の許可を取り消す照合を兼ねる。止めると退会者への代理閲覧許可が残る（F10.9）
-com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#purgeExpiredRecords K2 # 保存期間を過ぎた閲覧記録の物理削除。止めると個人に紐づく記録が保存期間を超えて残る（F10.9）
-com.mannschaft.app.supportaccess.batch.SupportAccessBatchService#relayPendingAudits K2 # 代理閲覧の監査 outbox の再反映。止めると運営の代理閲覧の監査が audit_logs に現れない（F10.9）
 com.mannschaft.app.corkboard.service.CorkboardBatchService#purgeSoftDeletedCards K2 # 消去系: 論理削除から 90 日を過ぎたカードの物理削除。止めると保持期限を超えて残る。通知を伴わず閉鎖中も動かして害がない
 com.mannschaft.app.knowledgebase.service.KbImageCleanupBatchService#runCleanup K2 # 消去系: 72 時間を過ぎた孤立画像の R2 削除。止めると孤立画像が残り続ける。通知を伴わず閉鎖中も動かして害がない
 com.mannschaft.app.residencestatus.batch.ResidentActivityRotationBatch#rotateOldSnapshots K2 # 保持期限系: 30 日以前の snapshot の論理削除。集計（ResidentActivityAggregatorBatch、K1）と対で動かし、古い snapshot が溜まるのを避ける

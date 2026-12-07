@@ -214,7 +214,6 @@
 /system-admin/provisioning                                       # api: 機械判定
 /system-admin/ranch                                              # rule: 牧場（ranch）は範囲外
 /system-admin/recruitment-waivers                                # rule: 募集（recruitment）の免除操作は範囲外
-/system-admin/support-access                                     # rule: 運営側のサポート閲覧（依頼・閲覧開始）は範囲外。本人側 /settings/support-access だけ範囲内（戦役 Z-B・マスター裁可 2026-12-06）。共用 composable が本人側 API も含むため人手で確定
 /system-admin/village-categories                                 # api: 機械判定
 /system-admin/waiver-audit/*                                     # api: 機械判定
 /teams/*/admin/matching                                          # api: 機械判定

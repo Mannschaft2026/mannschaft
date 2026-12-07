@@ -175,9 +175,53 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
 
     @Test
     @com.mannschaft.app.support.test.ExtendedScopeClosed
-    @DisplayName("S14 先行リリースの閉鎖中も本人側 /me/support-access は開き（範囲内の例外）、運営側は 403 FEATURE_GATE_001 のまま")
-    void S14_閉鎖中も本人側は開き運営側は閉じる() throws Exception {
+    @DisplayName("S14 先行リリースの閉鎖中も本人側・運営側ともに開く（機能全体が範囲内。マスター裁可 2026-12-06/07）。運営側の認可（SYSTEM_ADMIN のみ）は閉鎖中も変わらない")
+    void S14_閉鎖中も本人側と運営側が開く() throws Exception {
         UUID grantId = approvedStartedGrant(operatorId, targetId);
+
+        // 運営側: 依頼（新規）・一覧・詳細・閲覧終了・閲覧開始・閲覧記録が閉鎖中もそのまま使える（403 FEATURE_GATE_001 にならない）
+        Long newTargetId = saveUser("閉鎖中の依頼先", UserEntity.UserStatus.ACTIVE).getId();
+        MvcResult created = mvc.perform(post("/api/v1/system-admin/support-access/grants").with(operator())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetUserId\":" + newTargetId + ",\"reason\":\"閉鎖中の問い合わせの表示崩れを確認するため\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.targetUserId").value(newTargetId))
+                .andReturn();
+        String createdId = objectMapper.readTree(created.getResponse().getContentAsString()).at("/data/id").asText();
+        assertThat(createdId).isNotBlank();
+        assertThat(grants.findById(UUID.fromString(createdId)).orElseThrow().getOperatorUserId())
+                .as("依頼が保存されている").isEqualTo(operatorId);
+
+        String listJson = mvc.perform(get("/api/v1/system-admin/support-access/grants").with(operator()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(listJson).contains(grantId.toString()).contains(createdId);
+        mvc.perform(get("/api/v1/system-admin/support-access/grants/" + grantId).with(operator()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(grantId.toString()))
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.targetUserId").value(targetId));
+        mvc.perform(post("/api/v1/system-admin/support-access/grants/" + grantId + "/sessions/end").with(operator()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/system-admin/support-access/grants/" + grantId + "/sessions").with(operator()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.grantId").value(grantId.toString()))
+                .andExpect(jsonPath("$.data.targetUserId").value(targetId));
+        String operatorLogs = mvc.perform(get("/api/v1/system-admin/support-access/grants/" + grantId + "/logs").with(operator()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(operatorLogs).contains("SESSION_START");
+
+        // 運営側の認可は閉鎖中も変わらない: SYSTEM_ADMIN でない利用者は 403 COMMON_002 で依頼を作れない（DB 不変）
+        long before = grants.count();
+        mvc.perform(post("/api/v1/system-admin/support-access/grants").with(target())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetUserId\":" + operatorId + ",\"reason\":\"一般利用者からの依頼は通らないことを確かめる\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        mvc.perform(get("/api/v1/system-admin/support-access/grants").with(target()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        assertThat(grants.count()).as("一般利用者の依頼は保存されない").isEqualTo(before);
 
         // 本人側: 一覧・閲覧記録・取消がそのまま使える（閉鎖キーより前で落ちない）
         MvcResult list = mvc.perform(get("/api/v1/me/support-access/grants").with(target()))
@@ -187,14 +231,6 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
         mvc.perform(post("/api/v1/me/support-access/grants/" + grantId + "/revoke").with(target()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("REVOKED"));
-
-        // 運営側: 閉鎖キーで閉じたまま（業務の認可より先に 403 FEATURE_GATE_001）
-        for (String path : new String[]{"/api/v1/system-admin/support-access/grants",
-                "/api/v1/system-admin/support-access/grants/" + grantId}) {
-            mvc.perform(get(path).with(operator()))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
-        }
     }
 
     @Test

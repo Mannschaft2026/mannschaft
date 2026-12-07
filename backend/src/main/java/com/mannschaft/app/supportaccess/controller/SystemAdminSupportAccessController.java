@@ -8,7 +8,6 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
-import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.supportaccess.SupportAccessStatus;
@@ -45,10 +44,13 @@ import java.util.UUID;
  * パス規則で ROLE_SYSTEM_ADMIN に限定済み。さらに Service が「自分の依頼だけ」を扱い、他の運営者の依頼は
  * 存在を明かさず 404（SUPPORT_ACCESS_001）にする。代理閲覧中（ヘッダー付き）は本 API 全体を
  * {@link SupportAccessDenied} で拒否する（自己許可の抜け道を塞ぐ）。</p>
+ *
+ * <p><b>先行リリースの範囲</b>: マスター裁可（2026-12-07）で運営側も範囲内とし、閉鎖キー
+ * {@code FEATURE_EXTENDED_SCOPE_ENABLED} を付けない（閉鎖中も依頼・閲覧開始ができる）。
+ * 認可は従来どおり SYSTEM_ADMIN だけ（上記のパス規則と Service の自分の依頼の照合）。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
 @SupportAccessDenied
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/support-access")
 @Tag(name = "システム管理 - サポート閲覧", description = "F10.9 本人承認制のサポート閲覧（代理ログイン）の運営側 API")
