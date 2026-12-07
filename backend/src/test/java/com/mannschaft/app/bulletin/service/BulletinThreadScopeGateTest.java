@@ -60,15 +60,14 @@ class BulletinThreadScopeGateTest {
     }
 
     @Test
-    @DisplayName("L1: 村のスレッドが見えない人には、閉鎖コードではなく既存の閲覧判定の例外が出る")
-    void 見えない人は従来の例外() {
+    @DisplayName("L1: 村のスレッドが見えない人には閉鎖コードを返さず素通し（従来の応答に任せる）")
+    void 見えない人は素通し() {
         given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
         Mockito.doThrow(new BusinessException(VillageErrorCode.VILLAGE_NOT_FOUND))
                 .when(villageAccess).checkVillageBulletinViewAccess(VILLAGE_ID, USER_ID);
 
-        assertThatThrownBy(() -> gate().requireOpenForViewer(thread(ScopeType.VILLAGE), USER_ID))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(VillageErrorCode.VILLAGE_NOT_FOUND));
+        assertThatCode(() -> gate().requireOpenForViewer(thread(ScopeType.VILLAGE), USER_ID))
+                .doesNotThrowAnyException();
         Mockito.verify(scopeTypeGuard, Mockito.never()).requireInScope(Mockito.any());
     }
 
@@ -105,5 +104,18 @@ class BulletinThreadScopeGateTest {
         assertThatThrownBy(() -> gate().requireOpenForViewer(1L, USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(BulletinErrorCode.THREAD_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("H-new1: 書き込み経路の本人は村の閲覧判定を通さずに FEATURE_GATE_001（村を抜けた元の所属者でも）")
+    void 本人は閲覧判定を通さず閉鎖の403() {
+        given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+        Mockito.doThrow(new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001))
+                .when(scopeTypeGuard).requireInScope(ScopeType.VILLAGE);
+
+        assertThatThrownBy(() -> gate().requireOpenForViewer(thread(ScopeType.VILLAGE), USER_ID, USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001));
+        Mockito.verifyNoInteractions(villageAccess);
     }
 }

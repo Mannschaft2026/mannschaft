@@ -84,4 +84,36 @@ class TimelinePostScopeGateTest {
 
         Mockito.verifyNoInteractions(postRepository);
     }
+
+    @Test
+    @DisplayName("H-new1: 書き込み経路では、村を抜けて見えなくなった投稿の本人にも FEATURE_GATE_001")
+    void 書き込みは見えない本人にも閉鎖の403() {
+        TimelinePostEntity post = TimelinePostEntity.builder().id(POST_ID).userId(USER_ID)
+                .scopeType(PostScopeType.VILLAGE).build();
+        given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        Mockito.doThrow(new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001))
+                .when(scopeTypeGuard).requireInScope(PostScopeType.VILLAGE);
+
+        assertThatThrownBy(() -> gate().requireOpenForWriter(POST_ID, USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001));
+    }
+
+    @Test
+    @DisplayName("H-new1: 読み取り経路では見えない本人は素通し（従来の応答）、書き込みでも本人以外で見えない人は素通し")
+    void 見えない本人の読み取りと見えない他人の書き込みは素通し() {
+        TimelinePostEntity post = TimelinePostEntity.builder().id(POST_ID).userId(USER_ID)
+                .scopeType(PostScopeType.VILLAGE).build();
+        given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postVisibilityGuard.isVisible(post, USER_ID)).willReturn(false);
+        given(postVisibilityGuard.isVisible(post, 999L)).willReturn(false);
+
+        assertThatCode(() -> {
+            gate().requireOpenForViewer(POST_ID, USER_ID);
+            gate().requireOpenForWriter(POST_ID, 999L);
+        }).doesNotThrowAnyException();
+        Mockito.verify(scopeTypeGuard, Mockito.never()).requireInScope(Mockito.any());
+    }
 }

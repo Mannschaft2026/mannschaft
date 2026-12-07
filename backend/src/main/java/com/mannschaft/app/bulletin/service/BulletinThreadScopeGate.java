@@ -43,13 +43,27 @@ public class BulletinThreadScopeGate {
      * 範囲内のスレッド・開放中は何もしない。
      */
     public void requireOpenForViewer(BulletinThreadEntity thread, Long userId) {
+        requireOpenForViewer(thread, userId, null);
+    }
+
+    /**
+     * 書き込み経路版。{@code ownerId}（スレッド・返信・添付の作成者）と呼出者が同じなら、村の閲覧判定を通さずに
+     * 403 {@code FEATURE_GATE_001} を投げる。村を抜けて見えなくなった元の所属者でも、自分の書いたものを書き換えられる
+     * 経路が閉鎖中に素通しにならないよう、本人も塞ぐ。
+     */
+    public void requireOpenForViewer(BulletinThreadEntity thread, Long userId, Long ownerId) {
         if (thread == null || !ExtendedScopeTypeGuard.isOutOfScopeType(thread.getScopeType())
                 || !scopeTypeGuard.shouldExcludeOutOfScope()) {
             return;
         }
-        if (thread.getScopeType() == ScopeType.VILLAGE) {
-            // 見えない人は既存の閲覧判定の例外（不在 404・閲覧不可 403）をそのまま受ける
-            villageBulletinAccessService.checkVillageBulletinViewAccess(thread.getScopeVillageId(), userId);
+        boolean owner = ownerId != null && ownerId.equals(userId);
+        if (thread.getScopeType() == ScopeType.VILLAGE && !owner) {
+            // 見えない人（閲覧判定が例外）には閉鎖コードを返さず素通しにし、呼び出し側の従来の応答（不在 404・権限なし 403）に任せる
+            try {
+                villageBulletinAccessService.checkVillageBulletinViewAccess(thread.getScopeVillageId(), userId);
+            } catch (com.mannschaft.app.common.BusinessException e) {
+                return;
+            }
         }
         scopeTypeGuard.requireInScope(thread.getScopeType());
     }

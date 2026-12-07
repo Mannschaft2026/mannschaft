@@ -31,6 +31,19 @@ public class TimelinePostScopeGate {
      * 不在・範囲内の投稿・見えない人・開放中は何もしない。
      */
     public void requireOpenForViewer(Long postId, Long userId) {
+        requireOpen(postId, userId, false);
+    }
+
+    /**
+     * 書き込み経路版。見える人に加えて、<b>投稿の本人</b>（村を抜けて見えなくなった元の所属者を含む）にも 403
+     * {@code FEATURE_GATE_001} を投げる。本人は見えなくても自分の投稿を書き換えられるため、閉鎖中に素通しにしない。
+     * 本人以外で見えない人は従来の応答に任せる。
+     */
+    public void requireOpenForWriter(Long postId, Long userId) {
+        requireOpen(postId, userId, true);
+    }
+
+    private void requireOpen(Long postId, Long userId, boolean write) {
         if (postId == null || userId == null || !scopeTypeGuard.shouldExcludeOutOfScope()) {
             return;
         }
@@ -38,7 +51,8 @@ public class TimelinePostScopeGate {
         if (post == null || post.getScopeType() != PostScopeType.VILLAGE) {
             return;
         }
-        if (!postVisibilityGuard.isVisible(post, userId)) {
+        boolean owner = write && userId.equals(post.getUserId());
+        if (!owner && !postVisibilityGuard.isVisible(post, userId)) {
             return;
         }
         scopeTypeGuard.requireInScope(post.getScopeType());

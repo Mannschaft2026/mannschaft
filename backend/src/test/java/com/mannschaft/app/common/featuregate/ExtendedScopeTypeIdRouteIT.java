@@ -4,6 +4,14 @@ import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.chat.ChannelType;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
+import com.mannschaft.app.chat.entity.ChatMessageBookmarkEntity;
+import com.mannschaft.app.chat.entity.ChatMessageEntity;
+import com.mannschaft.app.chat.repository.ChatMessageBookmarkRepository;
+import com.mannschaft.app.chat.repository.ChatMessageRepository;
+import com.mannschaft.app.admin.entity.FeatureFlagEntity;
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
@@ -81,6 +89,8 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
     private static final long VILLAGER_ID = 926_120_702L;
     private static final long OUTSIDER_ID = 926_120_703L;
     private static final long OTHER_VILLAGE_HEADMAN_ID = 926_120_704L;
+    /** 村を抜けた元の所属者（自分が書いた投稿・スレッド・メッセージだけが村に残っている）。 */
+    private static final long FORMER_ID = 926_120_705L;
 
     private static Fixture fixture;
 
@@ -104,6 +114,14 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
     private ChatChannelRepository chatChannelRepository;
     @Autowired
     private ChatChannelMemberRepository chatChannelMemberRepository;
+    @Autowired
+    private ChatMessageRepository chatMessageRepository;
+    @Autowired
+    private ChatMessageBookmarkRepository chatMessageBookmarkRepository;
+    @Autowired
+    private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private CacheManager cacheManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -118,6 +136,9 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
     static void cleanup(@Autowired JdbcTemplate jdbc) {
         String ids = Arrays.stream(Persona.values()).map(p -> Long.toString(p.userId))
                 .reduce((a, b) -> a + "," + b).orElseThrow();
+        jdbc.update("DELETE FROM chat_message_bookmarks WHERE user_id IN (" + ids + ")");
+        jdbc.update("DELETE FROM chat_messages WHERE channel_id IN "
+                + "(SELECT c.id FROM (SELECT id FROM chat_channels WHERE name LIKE '" + MARK + "%') c)");
         jdbc.update("DELETE FROM chat_channel_members WHERE user_id IN (" + ids + ")");
         jdbc.update("DELETE FROM chat_channels WHERE name LIKE '" + MARK + "%'");
         jdbc.update("DELETE FROM timeline_bookmarks WHERE user_id IN (" + ids + ")");
@@ -140,11 +161,42 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
     void 閉鎖中のID指定経路(Route route, Persona persona) throws Exception {
         MvcResult result = mockMvc.perform(build(route).with(as(persona))).andReturn();
         String body = result.getResponse().getContentAsString();
-        if (persona.canSeeVillage) {
+        if (route.gatedFor(persona)) {
             assertThat(result.getResponse().getStatus()).as("%s × %s: %s", route, persona, body).isEqualTo(403);
             assertThat(body).as("%s × %s", route, persona).contains(GATE_CODE);
         } else {
             assertThat(body).as("%s × %s は存在を漏らす閉鎖コードを返さない", route, persona).doesNotContain(GATE_CODE);
+            // L1: 見えない人の応答（ステータスとエラーコード）は、開放中の従来の応答とまったく同じ
+            int closedStatus = result.getResponse().getStatus();
+            String closedCode = errorCodeOf(body);
+            setClosure(false);
+            try {
+                MvcResult open = mockMvc.perform(build(route).with(as(persona))).andReturn();
+                assertThat(closedStatus).as("%s × %s 開放中と同じステータス", route, persona)
+                        .isEqualTo(open.getResponse().getStatus());
+                assertThat(closedCode).as("%s × %s 開放中と同じエラーコード", route, persona)
+                        .isEqualTo(errorCodeOf(open.getResponse().getContentAsString()));
+            } finally {
+                setClosure(true);
+            }
+        }
+    }
+
+    private static String errorCodeOf(String body) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"error\":\\{\"code\":\"([A-Za-z0-9_]+)\"").matcher(body);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** テスト内で閉鎖キーを切り替える（リスナーと同じ upsert とキャッシュ破棄）。true で閉鎖（OFF）。 */
+    private void setClosure(boolean closed) {
+        FeatureFlagEntity entity = featureFlagRepository.findByFlagKey(ExtendedScopeClosed.CLOSURE_KEY)
+                .orElseGet(() -> FeatureFlagEntity.builder().flagKey(ExtendedScopeClosed.CLOSURE_KEY)
+                        .description("テスト用: 範囲外 API の閉鎖キー").build());
+        entity.updateFlag(!closed, null);
+        featureFlagRepository.save(entity);
+        Cache flags = cacheManager.getCache("featureFlags");
+        if (flags != null) {
+            flags.evict(ExtendedScopeClosed.CLOSURE_KEY);
         }
     }
 
@@ -193,6 +245,11 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         if (bookmarks.contains("\"timelinePostId\":" + fixture.villagePostId())) {
             hits.add("bookmarks");
         }
+        String chatBookmarks = mockMvc.perform(request(HttpMethod.GET, "/api/v1/chat/bookmarks").with(as(viewer)))
+                .andReturn().getResponse().getContentAsString();
+        if (chatBookmarks.contains("\"messageId\":" + fixture.lobbyMessageId())) {
+            hits.add("chat/bookmarks");
+        }
         String channels = mockMvc.perform(request(HttpMethod.GET, "/api/v1/chat/channels").with(as(viewer)))
                 .andReturn().getResponse().getContentAsString();
         if (channels.contains(MARK + "-lobby")) {
@@ -232,16 +289,36 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         POST_REPLY_INHERIT(HttpMethod.POST, "/api/v1/timeline/posts",
                 "{\"content\":\"" + MARK + "-reply\",\"scopeType\":\"PUBLIC\",\"parentId\":{pid}}"),
         POST_REPOST(HttpMethod.POST, "/api/v1/timeline/posts",
-                "{\"content\":\"" + MARK + "-repost\",\"scopeType\":\"PUBLIC\",\"repostOfId\":{pid}}");
+                "{\"content\":\"" + MARK + "-repost\",\"scopeType\":\"PUBLIC\",\"repostOfId\":{pid}}"),
+        // 元の所属者（村を抜けた本人）が自分の書いたものを書き換える経路。本人でも閉鎖中は 403 FEATURE_GATE_001
+        POST_PATCH_OWNER(HttpMethod.PATCH, "/api/v1/timeline/posts/{opid}", "{\"content\":\"x\"}", true),
+        POST_DELETE_OWNER(HttpMethod.DELETE, "/api/v1/timeline/posts/{opid}", null, true),
+        POST_PIN_OWNER(HttpMethod.POST, "/api/v1/timeline/posts/{opid}/pin", null, true),
+        THREAD_UPDATE_OWNER(HttpMethod.PUT, "/api/v1/bulletin/threads/{otid}", "{\"title\":\"t\",\"body\":\"b\"}", true),
+        THREAD_DELETE_OWNER(HttpMethod.DELETE, "/api/v1/bulletin/threads/{otid}", null, true),
+        CHAT_MSG_EDIT_OWNER(HttpMethod.PATCH, "/api/v1/chat/messages/{omid}", "{\"body\":\"x\"}", true),
+        CHAT_MSG_DELETE_OWNER(HttpMethod.DELETE, "/api/v1/chat/messages/{omid}", null, true);
 
         final HttpMethod method;
         final String path;
         final String body;
+        /** 村を抜けた元の所属者が書き手（本人）の資源を指す経路か。 */
+        final boolean ownedByFormer;
 
         Route(HttpMethod method, String path, String body) {
+            this(method, path, body, false);
+        }
+
+        Route(HttpMethod method, String path, String body, boolean ownedByFormer) {
             this.method = method;
             this.path = path;
             this.body = body;
+            this.ownedByFormer = ownedByFormer;
+        }
+
+        /** 閉鎖中に 403 FEATURE_GATE_001 を返すべき人か（見える人、または自分の書いた資源の本人）。 */
+        boolean gatedFor(Persona persona) {
+            return persona.canSeeVillage || (ownedByFormer && persona == Persona.FORMER_MEMBER);
         }
     }
 
@@ -253,7 +330,9 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         /** どの村にも所属しない。 */
         OUTSIDER(OUTSIDER_ID, false),
         /** 他の村（他テナント）の権限者。 */
-        OTHER_VILLAGE_HEADMAN(OTHER_VILLAGE_HEADMAN_ID, false);
+        OTHER_VILLAGE_HEADMAN(OTHER_VILLAGE_HEADMAN_ID, false),
+        /** 村を抜けた元の所属者。自分が書いたもの以外は見えない。 */
+        FORMER_MEMBER(FORMER_ID, false);
 
         final long userId;
         final boolean canSeeVillage;
@@ -264,7 +343,8 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private record Fixture(UUID villageId, Long threadId, Long villagePostId, Long channelId) {
+    private record Fixture(UUID villageId, Long threadId, Long villagePostId, Long channelId,
+                           Long ownerPostId, Long ownerThreadId, Long ownerMessageId, Long lobbyMessageId) {
     }
 
     private Fixture createFixture() {
@@ -276,6 +356,15 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         saveMember(village, HEADMAN_ID, VillageRole.HEADMAN);
         saveMember(village, VILLAGER_ID, VillageRole.VILLAGER);
         saveMember(other, OTHER_VILLAGE_HEADMAN_ID, VillageRole.HEADMAN);
+        // 元の所属者: 村を抜けている（left_at あり）。自分の書いたものだけが村に残る
+        villageMembershipRepository.save(VillageMembershipEntity.builder()
+                .villageId(village.getId())
+                .subjectType(VillageSubjectType.USER)
+                .subjectId(FORMER_ID)
+                .role(VillageRole.VILLAGER)
+                .joinedAt(LocalDateTime.now().minusDays(10))
+                .leftAt(LocalDateTime.now().minusDays(1))
+                .build());
 
         BulletinThreadEntity thread = threadRepository.save(BulletinThreadEntity.builder()
                 .scopeType(ScopeType.VILLAGE)
@@ -307,7 +396,30 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
             chatChannelMemberRepository.save(ChatChannelMemberEntity.builder()
                     .channelId(channel.getId()).userId(uid).build());
         }
-        return new Fixture(village.getId(), thread.getId(), post.getId(), channel.getId());
+        BulletinThreadEntity ownerThread = threadRepository.save(BulletinThreadEntity.builder()
+                .scopeType(ScopeType.VILLAGE)
+                .scopeId(0L)
+                .scopeVillageId(village.getId())
+                .authorId(FORMER_ID)
+                .title(MARK + "-owner-thread")
+                .body("b")
+                .build());
+        TimelinePostEntity ownerPost = postRepository.save(TimelinePostEntity.builder()
+                .scopeType(PostScopeType.VILLAGE)
+                .scopeId(0L)
+                .scopeVillageId(village.getId())
+                .userId(FORMER_ID)
+                .content(MARK + "-owner-post")
+                .status(PostStatus.PUBLISHED)
+                .build());
+        ChatMessageEntity ownerMessage = chatMessageRepository.save(ChatMessageEntity.builder()
+                .channelId(channel.getId()).senderId(FORMER_ID).body(MARK + "-owner-message").build());
+        ChatMessageEntity lobbyMessage = chatMessageRepository.save(ChatMessageEntity.builder()
+                .channelId(channel.getId()).senderId(HEADMAN_ID).body(MARK + "-lobby-message").build());
+        chatMessageBookmarkRepository.save(ChatMessageBookmarkEntity.builder()
+                .messageId(lobbyMessage.getId()).userId(VILLAGER_ID).createdAt(LocalDateTime.now()).build());
+        return new Fixture(village.getId(), thread.getId(), post.getId(), channel.getId(),
+                ownerPost.getId(), ownerThread.getId(), ownerMessage.getId(), lobbyMessage.getId());
     }
 
     private VillageEntity saveVillage(String tag) {
@@ -338,7 +450,10 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
     private static MockHttpServletRequestBuilder build(Route route) {
         String path = route.path.replace("{tid}", String.valueOf(fixture.threadId()))
                 .replace("{pid}", String.valueOf(fixture.villagePostId()))
-                .replace("{cid}", String.valueOf(fixture.channelId()));
+                .replace("{cid}", String.valueOf(fixture.channelId()))
+                .replace("{opid}", String.valueOf(fixture.ownerPostId()))
+                .replace("{otid}", String.valueOf(fixture.ownerThreadId()))
+                .replace("{omid}", String.valueOf(fixture.ownerMessageId()));
         MockHttpServletRequestBuilder b = request(route.method, path);
         if (route.body != null) {
             b = b.contentType(MediaType.APPLICATION_JSON)

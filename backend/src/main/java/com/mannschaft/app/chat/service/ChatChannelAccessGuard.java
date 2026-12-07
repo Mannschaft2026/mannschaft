@@ -112,6 +112,39 @@ public class ChatChannelAccessGuard {
     // ═════════════════════════════════════════════════════════════════════
 
     /**
+     * 閉鎖中、範囲外種別のチャンネルが閲覧できる人にだけ、STOMP 購読を拒否すべきか（陣 A3-5）。
+     * 閲覧できない人・不在は {@code false}（従来の購読拒否に任せ、実在を漏らさない）。
+     *
+     * @param channelId 対象チャンネル ID
+     * @param userId    購読者
+     * @return 閲覧できるが閉鎖中で拒否すべきなら {@code true}
+     */
+    public boolean isClosedForViewer(long channelId, Long userId) {
+        return channelRepository.findById(channelId)
+                .filter(channel -> channel.getDeletedAt() == null)
+                .filter(channel -> com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.isOutOfScopeType(channel.getChannelType())
+                        && scopeTypeGuard.shouldExcludeOutOfScope())
+                .map(channel -> canViewChannel(channel, userId))
+                .orElse(false);
+    }
+
+    /**
+     * メッセージ ID 指定の書き込み（編集・削除）で、閉鎖中の範囲外チャンネルなら 403 を投げる（陣 A3-5）。
+     * 見える人に加えて<b>送信者本人</b>も対象にする（チャンネルを抜けて見えなくなっても、自分のメッセージは書き換えられるため）。
+     * 本人でも見える人でもない場合は従来の応答に任せる。
+     */
+    void requireScopeOpenForMessageActor(ChatChannelEntity channel, ChatMessageEntity message, Long userId) {
+        if (!com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.isOutOfScopeType(channel.getChannelType())
+                || !scopeTypeGuard.shouldExcludeOutOfScope()) {
+            return;
+        }
+        boolean sender = userId != null && userId.equals(message.getSenderId());
+        if (sender || canViewChannel(channel, userId)) {
+            scopeTypeGuard.requireInScope(channel.getChannelType());
+        }
+    }
+
+    /**
      * 取得済みチャンネルに対する閲覧認可（存在秘匿つき）。
      *
      * <p>種別ごとの意味論（{@link ChannelType#isMembershipGated()} を単一の出所とする）:</p>

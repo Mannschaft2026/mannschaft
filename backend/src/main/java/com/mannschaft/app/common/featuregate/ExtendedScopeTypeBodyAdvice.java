@@ -25,7 +25,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
 
-    /** WebMvc スライス試験など、判定の Bean が無い文脈では何もしない。 */
+    /**
+     * 判定は使うときに取得する。Bean が無ければ例外（500）になり、黙って素通しにはしない（閉鎖側に倒れる）。
+     * 遅延取得にするのは、{@code @WebMvcTest} のスライスが {@code @ControllerAdvice} を自動で拾うため、
+     * 構築時に要求すると scopeType を持つ本文を送らない大半のスライス試験まで組めなくなるから。
+     */
     private final ObjectProvider<ExtendedScopeTypeGuard> guardProvider;
 
     @Override
@@ -41,10 +45,7 @@ public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
                 && !(body instanceof String) && !(body instanceof byte[])) {
             BeanWrapper wrapper = PropertyAccessorFactory.forBeanPropertyAccess(body);
             if (wrapper.isReadableProperty("scopeType")) {
-                ExtendedScopeTypeGuard guard = guardProvider.getIfAvailable();
-                if (guard != null) {
-                    guard.requireInScope(wrapper.getPropertyValue("scopeType"));
-                }
+                guardProvider.getObject().requireInScope(wrapper.getPropertyValue("scopeType"));
             }
         }
         return body;

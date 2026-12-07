@@ -4,8 +4,6 @@ import com.mannschaft.app.common.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -18,27 +16,32 @@ import java.util.Map;
  * <p>対象は {@code /api/v1/timeline/posts/**}（詳細・返信一覧・更新・削除・固定・リアクション・投票）と
  * {@code /api/v1/timeline/bookmarks/**}。Controller ごとの個別判定は置かない。</p>
  */
-@Component
 @RequiredArgsConstructor
 public class TimelinePostScopeInterceptor implements HandlerInterceptor {
 
-    /** WebMvc スライス試験など、ゲートの Bean が無い文脈では何もしない。 */
-    private final ObjectProvider<TimelinePostScopeGate> gateProvider;
+    /** Bean ではなく {@link com.mannschaft.app.timeline.config.TimelinePostScopeWebConfig} が生成する（ゲートが無ければ起動に失敗する＝閉鎖側に倒れる）。 */
+    private final TimelinePostScopeGate gate;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        TimelinePostScopeGate gate = gateProvider.getIfAvailable();
-        if (gate == null) {
-            return true;
-        }
         Object vars = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (vars instanceof Map<?, ?> map) {
             Long postId = parse(map.get("postId") != null ? map.get("postId") : map.get("id"));
             if (postId != null) {
-                gate.requireOpenForViewer(postId, SecurityUtils.getCurrentUserIdOrNull());
+                Long userId = SecurityUtils.getCurrentUserIdOrNull();
+                if (isRead(request.getMethod())) {
+                    gate.requireOpenForViewer(postId, userId);
+                } else {
+                    // 書き込みは、見える人に加えて投稿の本人（村を抜けた元の所属者）も塞ぐ
+                    gate.requireOpenForWriter(postId, userId);
+                }
             }
         }
         return true;
+    }
+
+    private static boolean isRead(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method) || "OPTIONS".equalsIgnoreCase(method);
     }
 
     private static Long parse(Object value) {

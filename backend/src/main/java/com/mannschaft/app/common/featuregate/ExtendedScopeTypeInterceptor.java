@@ -3,8 +3,6 @@ package com.mannschaft.app.common.featuregate;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -16,21 +14,16 @@ import java.util.Map;
  *
  * <p>ハンドラ解決後の {@code preHandle} で評価するため、パス変数が取れる。認証フィルタの後なので未認証は従来どおり 401。</p>
  */
-@Component
 @RequiredArgsConstructor
 public class ExtendedScopeTypeInterceptor implements HandlerInterceptor {
 
     private static final String[] PARAM_NAMES = {"scopeType", "scope_type"};
 
-    /** WebMvc スライス試験など、判定の Bean が無い文脈では何もしない。 */
-    private final ObjectProvider<ExtendedScopeTypeGuard> guardProvider;
+    /** Bean ではなく {@link ExtendedScopeTypeWebConfig} が生成する（判定が無ければ起動に失敗する＝閉鎖側に倒れる）。 */
+    private final ExtendedScopeTypeGuard guard;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        ExtendedScopeTypeGuard guard = guardProvider.getIfAvailable();
-        if (guard == null) {
-            return true;
-        }
         Object vars = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (vars instanceof Map<?, ?> map) {
             guard.requireInScope(map.get("scopeType"));
