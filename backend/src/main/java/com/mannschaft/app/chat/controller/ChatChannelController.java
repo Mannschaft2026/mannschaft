@@ -62,6 +62,8 @@ public class ChatChannelController {
     private final ChatMessageFacade messageFacade;
     private final ChatAttachmentService attachmentService;
     private final ChatGroupDmDerivedNameResolver derivedNameResolver;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外のチャンネル種別を一覧から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
 
 
     /**
@@ -75,8 +77,15 @@ public class ChatChannelController {
     public ResponseEntity<ApiResponse<List<ChannelResponse>>> listChannels() {
         Long userId = SecurityUtils.getCurrentUserId();
         // 名前なし GROUP_DM の導出名は、参加者（auth）の表示名が要るため tx の外で付ける（CMP-261113-0110）
-        List<ChannelResponse> channels =
-                derivedNameResolver.withDerivedNames(channelService.listMyChannels(userId), userId);
+        List<ChannelResponse> mine = channelService.listMyChannels(userId);
+        if (scopeTypeGuard.shouldExcludeOutOfScope()) {
+            // 閉鎖中は範囲外のチャンネル種別（村ロビー・イベント・大会）を集約から除く（拒否ではなく除外）
+            mine = mine.stream()
+                    .filter(c -> !com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard
+                            .isOutOfScopeType(c.getIdentity().channelType()))
+                    .toList();
+        }
+        List<ChannelResponse> channels = derivedNameResolver.withDerivedNames(mine, userId);
         return ResponseEntity.ok(ApiResponse.of(channels));
     }
 

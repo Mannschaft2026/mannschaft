@@ -75,13 +75,18 @@ class ExtendedScopeTypeGuardTest {
         for (Class<? extends Enum<?>> type : List.of(
                 com.mannschaft.app.bulletin.ScopeType.class, PostScopeType.class, StorageAclScopeType.class,
                 FileScopeType.class, ActivityScopeType.class, NotificationScopeType.class,
-                com.mannschaft.app.membership.ScopeType.class)) {
+                com.mannschaft.app.membership.ScopeType.class,
+                com.mannschaft.app.social.announcement.AnnouncementScopeType.class,
+                com.mannschaft.app.tournament.ContactSpaceScopeType.class,
+                com.mannschaft.app.favorite.FavoriteEntityType.class,
+                com.mannschaft.app.chat.ChannelType.class)) {
             all.addAll(List.of(type.getEnumConstants()));
         }
         assertThat(all).isNotEmpty();
         for (Enum<?> constant : all) {
             boolean expectedOut = constant.name().contains("VILLAGE") || constant.name().contains("TOURNAMENT")
-                    || constant.name().contains("COMMITTEE");
+                    || constant.name().contains("COMMITTEE") || constant.name().equals("ADVERTISER_AD")
+                    || constant.name().equals("EVENT_CHAT");
             assertThat(ExtendedScopeTypeGuard.isOutOfScopeType(constant))
                     .as("%s.%s", constant.getDeclaringClass().getSimpleName(), constant.name())
                     .isEqualTo(expectedOut);

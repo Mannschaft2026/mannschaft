@@ -68,6 +68,8 @@ public class ChatChannelAccessGuard {
     private final EventScopeAccessGuard eventScopeAccessGuard;
     /** 裏目付A: {@code VILLAGE_LOBBY} の閲覧・投稿認可を village ドメインの正準判定へ委譲する。 */
     private final PostingIdentityService postingIdentityService;
+    /** 先行リリース（A3-5）: 範囲外のチャンネル種別（村ロビー・イベント・大会）を閉鎖中に塞ぐ。閲覧判定の後に呼ぶ。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
 
     // ═════════════════════════════════════════════════════════════════════
     // パッケージ外（Controller）向け: ID を受け取る判定
@@ -132,6 +134,8 @@ public class ChatChannelAccessGuard {
      */
     void checkChannelViewAccess(ChatChannelEntity channel, Long userId, ErrorCode notFoundCode) {
         if (canViewChannel(channel, userId)) {
+            // 閲覧できる人にだけ閉鎖の 403 を返す（範囲外チャンネルの実在を、見えない人に漏らさない）
+            scopeTypeGuard.requireInScope(channel.getChannelType());
             return;
         }
         throw viewDenied(channel, userId, notFoundCode);
@@ -198,6 +202,7 @@ public class ChatChannelAccessGuard {
             // 投稿者なら許可。拒否時は閲覧可なら 403 TOUR_031、閲覧不可・不在なら当該 EP の不在コード。
             tournamentContactSpaceAccessGate.requirePost(
                     scope, channel.getSourceId(), ContactSpaceKind.CHAT, userId, notFoundCode);
+            scopeTypeGuard.requireInScope(channel.getChannelType());
             return;
         }
         // 大会以外は閲覧できれば投稿もできる（種別ごとの投稿権の区別は大会連絡チャットのみ）。
@@ -245,9 +250,14 @@ public class ChatChannelAccessGuard {
             return;
         }
         if (!channel.getChannelType().isMembershipGated()) {
+            // 村ロビー・イベントチャットなど: 閲覧できる人にだけ閉鎖の 403（陣 A3-5）。見えない人は従来どおり素通し
+            if (canViewChannel(channel, userId)) {
+                scopeTypeGuard.requireInScope(channel.getChannelType());
+            }
             return;
         }
         requireMembershipRowOrConceal(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
+        scopeTypeGuard.requireInScope(channel.getChannelType());
     }
 
     /**

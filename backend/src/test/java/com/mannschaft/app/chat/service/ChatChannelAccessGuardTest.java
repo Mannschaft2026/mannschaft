@@ -75,6 +75,11 @@ class ChatChannelAccessGuardTest {
     @Mock
     private PostingIdentityService postingIdentityService;
 
+    @Mock
+
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
+
+
     @InjectMocks
     private ChatChannelAccessGuard guard;
 

@@ -407,7 +407,7 @@ class TimelinePostServiceTest {
         given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of());
         given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
         given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
-        given(postRepository.findByUserIdVisibleToCaller(any(), any(), anyList(), anyList(), anyList(), anyList(), anyList(), any(PageRequest.class)))
+        given(postRepository.findByUserIdVisibleToCaller(any(), any(), anyList(), anyList(), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class)))
                 .willReturn(List.of());
         given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
 
@@ -2220,7 +2220,7 @@ class TimelinePostServiceTest {
             givenCallerHasNoMemberships(USER_ID);
 
             given(postRepository.findByUserIdVisibleToCaller(
-                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), any(PageRequest.class)))
+                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class)))
                     .willReturn(posts);
             given(timelineMapper.toPostResponseList(posts)).willReturn(expected);
 
@@ -2237,7 +2237,7 @@ class TimelinePostServiceTest {
             // given
             givenCallerHasNoMemberships(USER_ID);
             given(postRepository.findByUserIdVisibleToCaller(
-                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), any(PageRequest.class)))
+                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class)))
                     .willReturn(List.of());
             given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
 
@@ -2246,7 +2246,7 @@ class TimelinePostServiceTest {
 
             // then
             verify(postRepository).findByUserIdVisibleToCaller(
-                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), eq(PageRequest.of(0, 20)));
+                    eq(USER_ID), eq(USER_ID), eq(List.of(-1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), eq(PageRequest.of(0, 20)));
         }
 
         @Test
@@ -2259,7 +2259,7 @@ class TimelinePostServiceTest {
             given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
             given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
             given(postRepository.findByUserIdVisibleToCaller(
-                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(teamId)), eq(List.of(-1L)), anyList(), anyList(), anyList(), any(PageRequest.class)))
+                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(teamId)), eq(List.of(-1L)), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class)))
                     .willReturn(List.of());
             given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
 
@@ -2268,7 +2268,26 @@ class TimelinePostServiceTest {
 
             // then: 呼び出し元の所属 teamId でリポジトリに絞り込みが渡ること（PERSONAL・非所属scopeはリポジトリ側で除外）
             verify(postRepository).findByUserIdVisibleToCaller(
-                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(teamId)), eq(List.of(-1L)), anyList(), anyList(), anyList(), any(PageRequest.class));
+                    eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(teamId)), eq(List.of(-1L)), anyList(), anyList(), anyList(), org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class));
+        }
+
+        @Test
+        @DisplayName("A3-5(H3): 閉鎖中は村の所属を照会せず、村の投稿を除く指定（excludeVillage=true）をリポジトリへ渡す")
+        void 閉鎖中は村の投稿を除く() {
+            given(extendedScopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+            given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of());
+            given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+            given(postRepository.findByUserIdVisibleToCaller(
+                    eq(OTHER_USER_ID), eq(USER_ID), anyList(), anyList(), anyList(), anyList(), anyList(),
+                    eq(true), any(PageRequest.class))).willReturn(List.of());
+            given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+            timelinePostService.getUserPosts(OTHER_USER_ID, 10, USER_ID);
+
+            verify(postingIdentityService, org.mockito.Mockito.never()).getActiveVillageIdsByUser(any());
+            verify(postRepository).findByUserIdVisibleToCaller(
+                    eq(OTHER_USER_ID), eq(USER_ID), anyList(), anyList(), anyList(), anyList(), anyList(),
+                    eq(true), any(PageRequest.class));
         }
     }
 
@@ -3282,14 +3301,14 @@ class TimelinePostServiceTest {
             given(postingIdentityService.getActiveVillageIdsByUser(USER_ID)).willReturn(List.of());
             given(postRepository.findByUserIdVisibleToCaller(
                     eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(), anyList(),
-                    any(PageRequest.class))).willReturn(List.of());
+                    org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class))).willReturn(List.of());
             given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
 
             timelinePostService.getUserPosts(OTHER_USER_ID, 10, USER_ID);
 
             verify(postRepository).findByUserIdVisibleToCaller(
                     eq(OTHER_USER_ID), eq(USER_ID), eq(List.of(50L)), eq(List.of(-1L)), anyList(), anyList(), anyList(),
-                    any(PageRequest.class));
+                    org.mockito.ArgumentMatchers.anyBoolean(), any(PageRequest.class));
         }
 
         @Test

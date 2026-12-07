@@ -38,7 +38,11 @@ public class ExtendedScopeTypeGuard {
             "VILLAGE", "VILLAGES",
             "TOURNAMENT", "TOURNAMENTS",
             "TOURNAMENT_DIVISION", "TOURNAMENT_DIVISIONS",
-            "COMMITTEE", "COMMITTEES");
+            "COMMITTEE", "COMMITTEES",
+            // 告知の配信元（AnnouncementScopeType）。広告は範囲外パッケージ
+            "ADVERTISER_AD",
+            // チャットのチャンネル種別（ChannelType）のうち範囲外パッケージ（村・イベント・大会）に属するもの
+            "VILLAGE_LOBBY", "EVENT_CHAT", "TOURNAMENT_CHAT", "TOURNAMENT_DIVISION_CHAT");
 
     private final ExtendedScopeGate extendedScopeGate;
 

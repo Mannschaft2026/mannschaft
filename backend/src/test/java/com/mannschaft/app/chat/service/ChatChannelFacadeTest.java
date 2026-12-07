@@ -86,7 +86,8 @@ class ChatChannelFacadeTest {
     @BeforeEach
     void setUp() {
         ChatChannelAccessGuard guard = new ChatChannelAccessGuard(channelRepository, memberRepository,
-                accessControlService, tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService);
+                accessControlService, tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
         // CMP-261113-0110: 導出名の解決は本テストの関心外のため、受け取った応答をそのまま返す（事前取得は空）
         ChatGroupDmDerivedNameResolver derivedNameResolver = org.mockito.Mockito.mock(ChatGroupDmDerivedNameResolver.class);
         given(derivedNameResolver.withDerivedName(any(), any())).willAnswer(inv -> inv.getArgument(0));

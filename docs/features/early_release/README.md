@@ -115,14 +115,18 @@
 範囲内の汎用 API（掲示板・タイムライン・アンケート・アクティビティ・通知設定など）は `scopeType` をパラメータに取る。値に範囲外のスコープ種別を渡すと、範囲外の Controller を通らずに範囲外の中身を読み書きできてしまうため、閉鎖中は塞ぐ。
 
 - **範囲外のスコープ種別**: `VILLAGE`（村。`bulletin.ScopeType`・`PostScopeType`・`StorageAclScopeType`）、`TOURNAMENT`・`TOURNAMENT_DIVISION`（大会・ディビジョン。`bulletin.ScopeType`・`FileScopeType`・`StorageAclScopeType`）、`COMMITTEE`（委員会。`ActivityScopeType`・`NotificationScopeType`・`membership.ScopeType`）。複数形・小文字・ハイフン区切り（パス用）も同じ扱い。範囲内（TEAM / ORGANIZATION / PERSONAL / PUBLIC / FRIEND_* 等）は閉鎖中も従来どおり。
-- **判定は 1 箇所**: `common/featuregate/ExtendedScopeTypeGuard`（正本は同クラスの `OUT_OF_SCOPE`）。閉鎖中に範囲外が渡されたら 403 `FEATURE_GATE_001`（業務の認可より先。権限の有無・テナントによらず同じ応答）。開放中は何もしない。入口は 3 つに集約し、EP ごとの個別判定は書かない。
-  - `ExtendedScopeTypeInterceptor`（`/api/**`）: パス変数 `scopeType`、クエリ `scopeType` / `scope_type`
-  - `ExtendedScopeTypeBodyAdvice`: リクエストボディの `scopeType`（掲示板のグローバル作成・既読一括、タイムライン投稿作成など）
-  - スレッド ID だけで引く掲示板の経路（グローバル詳細・返信・既読・リアクション・添付）は `BulletinSurveyDraftGate#requireVisible` が唯一の入口のため、そこでスレッドのスコープを判定する
-- **集約系は拒否ではなく除外**: `GET /api/v1/timeline/my`（`PERSONAL_MY_TIMELINE`）は閉鎖中、所属する村を集約から外す（村の所属・可視性の照会も行わない）。開放中は従来どおり。
-- **棚卸し（scopeType を受ける範囲内 EP）**: 掲示板（`/{scopeType}/{scopeId}/bulletin/**` と `/bulletin/**`）、アンケート、アクティビティ・テンプレート・統計、タイムライン（フィード・投稿作成）、安否確認、ダイジェスト、管理（ダッシュボード・権限・フィードバック）、検索、プロキシ投票、マイカレンダーレイヤ、スコープフォルダ、通知（フォルダ絞込・設定）。いずれも入口 3 つのどれかで塞がる。**該当なし**: 全文検索の横断（`SearchContributor` は TEAM / ORGANIZATION のみ）、ダッシュボード（`dashboard.ScopeType` は PERSONAL / TEAM / ORGANIZATION のみ。範囲外ウィジェットは A3-3）。
+- **判定の正本は 1 箇所**: `common/featuregate/ExtendedScopeTypeGuard`（正本は同クラスの `OUT_OF_SCOPE`。村・大会・ディビジョン・委員会・広告主広告・村ロビー・イベント／大会／ディビジョンのチャット種別）。閉鎖中に範囲外が渡されたら 403 `FEATURE_GATE_001`、開放中は何もしない。入口は次の 3 系統に分かれる（「3 入口ですべて塞がる」ではない。ID 指定の経路は個別のゲートが要る）。
+  - **値で渡る経路**（共通の入口 2 つ）: `ExtendedScopeTypeInterceptor`（`/api/**` のパス変数 `scopeType`、クエリ `scopeType` / `scope_type`）、`ExtendedScopeTypeBodyAdvice`（リクエストボディの `scopeType`）。業務の認可より先に判定する。
+  - **ID 指定の経路**（資源の実スコープを引いて判定する個別ゲート。**L1: 先に既存の存在・可視性の判定を通し、見えない人は従来どおりの 404 / 403。見える人にだけ 403 `FEATURE_GATE_001`**）:
+    - 掲示板スレッド（グローバル詳細・返信・既読・リアクション・添付・大会スレッド）: `bulletin/service/BulletinThreadScopeGate`（独立コンポーネント。`BulletinTournamentScopeAccessGuard`・`BulletinReadFacade` から呼ぶ。村は `VillageBulletinAccessService` の閲覧判定の後）。
+    - タイムライン投稿（`/timeline/posts/{id}/**`・`/timeline/bookmarks/**`: 詳細・返信・リアクション・投票・ブックマーク・PATCH / DELETE）: `TimelinePostScopeInterceptor` → `TimelinePostScopeGate`（`TimelinePostVisibilityAccessGuard#isVisible` が真の人にだけ判定）。投稿作成の `parentId`・リポスト・引用の元が村投稿なら `TimelinePostService` が拒否。
+    - チャット（チャンネル ID 指定の全経路）: `ChatChannelAccessGuard`（閲覧可の後に `ChannelType` を判定）。
+  - すべて `@Transactional` の外側（Controller・Facade・Interceptor）から呼ぶ読み取り専用ゲート。ArchUnit D-3T（`CrossDomainTransactionalTransitiveArchTest`）の `AUTHORIZATION_BOUNDARIES`（#5430 と同一）に載せてある。
+- **集約系は拒否ではなく除外**（閉鎖中。村の所属・可視性の照会も行わない。開放中は従来どおり）: `GET /api/v1/timeline/my`、`GET /api/v1/users/{userId}/posts`（`TimelinePostRepository#findByUserIdVisibleToCaller` の `excludeVillage`）、ブックマーク一覧（`findByUserIdExcludingVillagePosts`）、チャンネル一覧（`ChatChannelService#listMyChannels` が範囲外種別を除く）。
+- **棚卸し（scopeType を受ける範囲内 EP）**: 掲示板（`/{scopeType}/{scopeId}/bulletin/**` と `/bulletin/**`）、アンケート、アクティビティ・テンプレート・統計、タイムライン（フィード・投稿作成）、安否確認、ダイジェスト、管理（ダッシュボード・権限・フィードバック）、検索、プロキシ投票、マイカレンダーレイヤ、スコープフォルダ、通知（フォルダ絞込・設定）。値で渡る経路は共通の入口 2 つで塞がる。**該当なし**: 全文検索の横断（`SearchContributor` は TEAM / ORGANIZATION のみ）、ダッシュボード（`dashboard.ScopeType` は PERSONAL / TEAM / ORGANIZATION のみ。範囲外ウィジェットは A3-3）。
+- **ID 指定経路の全数調査（掲示板・タイムライン・チャット以外）**: スケジュール・ファイル・コメント・リアクション対象・翻訳 contentType・受信箱・通知一覧は、資源 ID から範囲外スコープの資源を引ける可能性があるが、本 PR では未対応（範囲外資源に紐づく通知・コメントの扱いは A3-1 / A3-6 の判断事項。未閉鎖の経路として台帳へ記録する）。
 - **A3-1 の領分**: 通知一覧に混ざる委員会由来の通知・告知の committee 依存は本陣では扱わない（`scopeType=COMMITTEE` の入力口だけを塞ぐ）。
-- 試験: `ExtendedScopeTypeGuardTest`（判定・列挙の取りこぼし検知）、`ExtendedScopeTypeBackdoorIT`（閉鎖中の 403 を権限あり・なし・他テナントで、範囲内 TEAM は従来どおり、開放中の回帰）、`TimelinePostServiceTest`（`/timeline/my` の村除外）。
+- 試験: `ExtendedScopeTypeGuardTest`（判定・列挙の取りこぼし検知。`AnnouncementScopeType`・`ContactSpaceScopeType`・`FavoriteEntityType`・`ChannelType` を含む）、`ExtendedScopeTypeBackdoorIT`（値で渡る経路の 403 を権限あり・なし・他テナントで、範囲内 TEAM は従来どおり、開放中の回帰）、`ExtendedScopeTypeIdRouteIT`（ID 指定経路・集約を権限者・所属者・非所属者・他テナント × 閉鎖／開放で）、`TimelinePostScopeGateTest`・`BulletinThreadScopeGateTest`・`TimelinePostServiceTest`・`TimelineBookmarkServiceTest`（除外・L1 順序）。
 
 ## 機械抽出について
 

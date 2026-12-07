@@ -274,7 +274,8 @@ class SubscriptionInterceptorErrorCodeTest {
             // 判定は REST と同じ ChatChannelAccessGuard へ委譲する（他ドメインの正準判定はここでは引かれない）。
             ChatChannelAccessGuard guard = new ChatChannelAccessGuard(chatChannelRepository, chatChannelMemberRepository,
                     mock(AccessControlService.class), mock(TournamentContactSpaceAccessGate.class),
-                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class));
+                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class),
+                    mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
             return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(guard));
         }
     }

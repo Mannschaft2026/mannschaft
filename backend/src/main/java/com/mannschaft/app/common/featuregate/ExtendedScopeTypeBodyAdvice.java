@@ -2,6 +2,7 @@ package com.mannschaft.app.common.featuregate;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanWrapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.PropertyAccessorFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpInputMessage;
@@ -24,7 +25,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
 
-    private final ExtendedScopeTypeGuard guard;
+    /** WebMvc スライス試験など、判定の Bean が無い文脈では何もしない。 */
+    private final ObjectProvider<ExtendedScopeTypeGuard> guardProvider;
 
     @Override
     public boolean supports(MethodParameter methodParameter, Type targetType,
@@ -39,7 +41,10 @@ public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
                 && !(body instanceof String) && !(body instanceof byte[])) {
             BeanWrapper wrapper = PropertyAccessorFactory.forBeanPropertyAccess(body);
             if (wrapper.isReadableProperty("scopeType")) {
-                guard.requireInScope(wrapper.getPropertyValue("scopeType"));
+                ExtendedScopeTypeGuard guard = guardProvider.getIfAvailable();
+                if (guard != null) {
+                    guard.requireInScope(wrapper.getPropertyValue("scopeType"));
+                }
             }
         }
         return body;
