@@ -102,6 +102,8 @@ class TimelinePostServiceTest {
 
     @Mock
     private VillageAccessGate villageAccessGate;
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     @Mock
     private AccessControlService accessControlService;
@@ -340,6 +342,24 @@ class TimelinePostServiceTest {
                 eq(List.of(1L)), eq(List.of(-1L)), anyList(), anyList(), anyList(), anyList(),
                 isNull(), eq(PageRequest.of(0, 3)));
         verify(postRepository).findMyVillageFeed(eq(List.of(villageId)), isNull(), eq(PageRequest.of(0, 3)));
+    }
+
+    @Test
+    @DisplayName("A3-5: 閉鎖中は所属する村を集約に含めない（村の所属・可視性を照会せず、村フィードのクエリも発行しない）")
+    void myFeed_closedExcludesVillageScope() {
+        given(extendedScopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+        given(membershipService.getActiveTeamIdsByUser(USER_ID)).willReturn(List.of(1L));
+        given(scopeContentAccessGate.filterAccessibleTeamIds(USER_ID, List.of(1L))).willReturn(Set.of(1L));
+        given(membershipService.getActiveOrgIdsByUser(USER_ID)).willReturn(List.of());
+        given(postRepository.findMyFeed(anyList(), anyList(), anyList(), anyList(), anyList(), anyList(), isNull(), any(PageRequest.class)))
+                .willReturn(List.of());
+        given(timelineMapper.toPostResponseList(any())).willReturn(List.of());
+
+        timelinePostService.getMyFeed(USER_ID, null, 2);
+
+        org.mockito.Mockito.verifyNoInteractions(villageAccessGate);
+        verify(postingIdentityService, org.mockito.Mockito.never()).getActiveVillageIdsByUser(any());
+        verify(postRepository, org.mockito.Mockito.never()).findMyVillageFeed(anyList(), any(), any(PageRequest.class));
     }
 
     @Test

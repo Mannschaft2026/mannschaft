@@ -49,6 +49,8 @@ public class BulletinSurveyDraftGate {
 
     private final BulletinThreadRepository threadRepository;
     private final ScopeContentAccessGate accessGate;
+    /** 先行リリース（A3-5）: スレッド ID 逆引きの裏口（範囲外スコープのスレッド）を閉鎖中に塞ぐ。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
 
     /** Repository の {@code :viewerId} に渡す値。未認証は実在しない ID にして fail-closed にする。 */
     public static Long viewerParam(Long userId) {
@@ -113,6 +115,17 @@ public class BulletinSurveyDraftGate {
         return ids;
     }
 
+    /**
+     * スレッド ID だけで引く経路（グローバル詳細・返信・既読・リアクション・添付）は、すべて本クラスの
+     * {@code requireVisible} を通る。ここを「スレッド逆引きの唯一の入口」として、閉鎖中は範囲外スコープ
+     * （村・大会・委員会）のスレッドを 403 {@code FEATURE_GATE_001} で拒否する（陣 A3-5）。
+     */
+    private void requireThreadScopeOpen(BulletinThreadEntity thread) {
+        if (thread != null) {
+            scopeTypeGuard.requireInScope(thread.getScopeType());
+        }
+    }
+
     /** 現在の認証ユーザーから見て、親が下書きで隠れるスレッドか。 */
     public boolean isHidden(BulletinThreadEntity thread) {
         return isHidden(thread, SecurityUtils.getCurrentUserIdOrNull());
@@ -128,6 +141,7 @@ public class BulletinSurveyDraftGate {
 
     /** 現在の認証ユーザーから隠れるなら、各入口の不在応答（{@code notFound}）を投げる。 */
     public void requireVisible(BulletinThreadEntity thread, ErrorCode notFound) {
+        requireThreadScopeOpen(thread);
         if (isHidden(thread)) {
             throw new BusinessException(notFound);
         }
@@ -135,6 +149,7 @@ public class BulletinSurveyDraftGate {
 
     /** 指定の閲覧者から隠れるなら、各入口の不在応答（{@code notFound}）を投げる。 */
     public void requireVisible(BulletinThreadEntity thread, Long viewerUserId, ErrorCode notFound) {
+        requireThreadScopeOpen(thread);
         if (isHidden(thread, viewerUserId)) {
             throw new BusinessException(notFound);
         }

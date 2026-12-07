@@ -113,6 +113,8 @@ public class TimelinePostService {
     /** F17.1 Phase 3: scope=VILLAGE 投稿の主体検証。 */
     private final PostingIdentityService postingIdentityService;
     private final VillageAccessGate villageAccessGate;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）を集約から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
     /** TEAM/ORGANIZATION スコープへの投稿時のメンバーシップ検証。 */
     private final AccessControlService accessControlService;
     /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
@@ -1072,9 +1074,12 @@ public class TimelinePostService {
         List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
         List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
-        List<UUID> activeVillageIds = postingIdentityService.getActiveVillageIdsByUser(userId);
-        List<VillageAccessGate.VisibleVillage> activeVisibleVillages =
-                villageAccessGate.findActiveVisibleVillages(activeVillageIds, userId);
+        // 先行リリース（A3-5）: 範囲外の村スコープは、閉鎖中は集約に含めない（村の所属・可視性の照会もしない）。
+        boolean excludeVillage = extendedScopeTypeGuard.shouldExcludeOutOfScope();
+        List<UUID> activeVillageIds = excludeVillage
+                ? List.of() : postingIdentityService.getActiveVillageIdsByUser(userId);
+        List<VillageAccessGate.VisibleVillage> activeVisibleVillages = excludeVillage
+                ? List.of() : villageAccessGate.findActiveVisibleVillages(activeVillageIds, userId);
         List<UUID> villageIds = activeVisibleVillages.stream().map(VillageAccessGate.VisibleVillage::id).toList();
 
         // 空ガード: 所属がゼロなら DB を叩かず空（JPQL IN () エラー回避）。
