@@ -31,8 +31,9 @@ public class ReservationWaitlistCleanupBatchService {
      */
     @BatchEndpoint(name = "reservation-waitlist-cleanup",
             description = "枠開始時刻を過ぎたキャンセル待ち(WAITING)を日次で物理削除する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。期限切れキャンセル待ちの整理であり、再開後に同じ条件で拾い直せる。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は枠開始を過ぎたキャンセル待ちの物理削除が止まる。削除条件は「枠開始が過ぎた WAITING」で毎回現在時刻から判定するため、再開後の初回実行で追いつく。空き通知側は枠開始が未来の枠だけを対象にする下限（陣 A2b-1）が入っており、残った古い WAITING に通知が飛ぶことはない")
     @Scheduled(cron = "0 45 0 * * *")
     @SchedulerLock(name = "reservationWaitlistCleanupBatch", lockAtLeastFor = "30s", lockAtMostFor = "10m")
     public void cleanupExpiredWaiting() {

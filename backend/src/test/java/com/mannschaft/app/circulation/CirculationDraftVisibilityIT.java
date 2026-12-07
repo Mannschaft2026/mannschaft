@@ -209,8 +209,9 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
             for (int i = 0; i < 4; i++) {
                 insertDoc("TEAM", teamAId, "CIRCDRAFT 追加下書き" + i, CirculationStatus.DRAFT, authorId);
             }
-            insertDoc("TEAM", teamAId, "CIRCDRAFT 追加公開1", CirculationStatus.ACTIVE, authorId);
-            insertDoc("TEAM", teamAId, "CIRCDRAFT 追加公開2", CirculationStatus.ACTIVE, authorId);
+            // CMP-261206-0222: 一般メンバーの一覧に出るのはあて先の文書だけなので、追加の公開済みにもあて先として登録する
+            insertRecipient(insertDoc("TEAM", teamAId, "CIRCDRAFT 追加公開1", CirculationStatus.ACTIVE, authorId), memberId);
+            insertRecipient(insertDoc("TEAM", teamAId, "CIRCDRAFT 追加公開2", CirculationStatus.ACTIVE, authorId), memberId);
             em.flush();
             em.clear();
 
@@ -227,6 +228,11 @@ class CirculationDraftVisibilityIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-10: 組織スコープの一覧も同様（一般メンバー・子チーム所属者には出ず、組織 ADMIN・作成者には出る）")
         void ac10_orgScopeList() throws Exception {
+            // CMP-261206-0222: 一般メンバー・子チーム所属者の一覧に出るのはあて先の文書だけなので、公開済みのあて先にする
+            insertRecipient(activeOrg, orgMemberId);
+            insertRecipient(activeOrg, memberId);
+            em.flush();
+            em.clear();
             for (Long u : List.of(orgMemberId, memberId)) {
                 assertThat(listIds(u, "/api/v1/organizations/" + orgOId + "/circulations"))
                         .contains(activeOrg).doesNotContain(draftOrg);
