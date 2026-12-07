@@ -74,7 +74,9 @@ for (const width of [390, 360]) {
       expect(box?.width ?? 0, `${item.title}: 題名 h3 の幅`).toBeGreaterThan(120)
       // line-clamp で隠れた行も Range には残るため、表示高さ（text-sm=20px 行 x 2）で 2 行までを見る
       expect(box?.height ?? 0, `${item.title}: 題名は 2 行まで`).toBeLessThanOrEqual(41)
-      const badge = row.getByText(statusLabel[item.status], { exact: true }).first()
+      const label = statusLabel[item.status]
+      if (!label) throw new Error(`状態ラベルが未定義です: ${item.status}`)
+      const badge = row.getByText(label, { exact: true }).first()
       expect(await lineCount(badge), `${item.title}: 状態バッジは 1 行`).toBe(1)
       for (const span of await row.locator('[data-testid="circulation-meta"] > span').all()) {
         // 期限はアイコン付きで Range の top が揺れるため、高さ（text-xs 1 行分）で見る
