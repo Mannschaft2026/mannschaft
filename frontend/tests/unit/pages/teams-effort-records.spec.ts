@@ -1,6 +1,6 @@
 /**
  * F06.4.1 PR-4: チームの頑張りの共有履歴 `/teams/{slug}/effort-records`。
- * E24 slug 解決（取得失敗はエラー+再試行、該当なしだけ 404）/ E12 一覧・0件・絞り込み / E25 詳細 404 の画面内表示 /
+ * E24 チームの可否は useTeamAccessGate（存在しない slug・非所属・他テナントは共通の「見つかりません」、通信失敗はエラー+再試行）/ E12 一覧・0件・絞り込み / E25 詳細 404 の画面内表示 /
  * 管理者非表示（ADMIN・DEPUTY_ADMIN だけ）/ 権限なし（403）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +13,8 @@ vi.setConfig({ testTimeout: 120000, hookTimeout: 120000 })
 const m = await vi.hoisted(async () => {
   const { ref } = await import('vue')
   return {
-  resolveTeamId: vi.fn(),
+  getTeam: vi.fn(),
+  resolveSlug: vi.fn(),
   listTeamRecords: vi.fn(),
   getTeamRecord: vi.fn(),
   moderate: vi.fn(),
@@ -25,7 +26,9 @@ const m = await vi.hoisted(async () => {
   markIfDenied: vi.fn(),
   }
 })
-mockNuxtImport('useActivityScopeId', () => () => ({ resolveScopeId: (type: string, slug: string) => m.resolveTeamId(slug, type) }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: m.getTeam }))
+mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: m.resolveSlug }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useEffortShareApi', () => () => ({
   listTeamRecords: m.listTeamRecords,
   getTeamRecord: m.getTeamRecord,
@@ -58,14 +61,15 @@ describe('/teams/{slug}/effort-records', () => {
     Object.values(m).forEach((fn) => { if (typeof fn === 'function' && 'mockReset' in fn) fn.mockReset() })
     m.isAdminOrDeputy.value = false
     m.canManageScope.value = false
-    m.resolveTeamId.mockResolvedValue(7)
+    m.getTeam.mockResolvedValue({ data: { id: 'tigers', slug: 'tigers', numericId: 7 } })
+    m.resolveSlug.mockResolvedValue(null)
     m.listTeamDefinitions.mockResolvedValue({ data: [{ definitionUuid: 'd1', templateName: '週次報告', isRetired: false }] })
     m.listTeamRecords.mockResolvedValue(page([share('s1')]))
   })
 
   it('所属者には共有カードを表示し、反応・コメントなどの操作列は出さない', async () => {
     const w = await mountPage()
-    expect(m.resolveTeamId).toHaveBeenCalledWith('tigers', 'TEAM')
+    expect(m.getTeam).toHaveBeenCalledWith('tigers')
     expect(m.listTeamRecords).toHaveBeenCalledWith(7, expect.objectContaining({ limit: 20 }))
     const card = w.find('[data-testid="effort-team-card-s1"]')
     expect(card.text()).toContain('山田')
@@ -74,23 +78,35 @@ describe('/teams/{slug}/effort-records', () => {
     expect(card.find('[data-testid="team-timeline-reply-btn"]').exists()).toBe(false)
   })
 
-  it('チームの解決が失敗（通信障害）したら 404 にせずエラーと再試行を出し、再試行で復帰する', async () => {
-    m.resolveTeamId.mockRejectedValueOnce(httpError(500)).mockResolvedValueOnce(7)
+  it('チーム詳細の取得が失敗（通信障害）したら見つかりませんにせずエラーと再試行を出し、再試行で復帰する', async () => {
+    m.getTeam.mockRejectedValueOnce(httpError(500)).mockResolvedValueOnce({ data: { id: 'tigers', slug: 'tigers', numericId: 7 } })
     const w = await mountPage()
-    expect(m.showError).not.toHaveBeenCalled()
     expect(w.find('[data-testid="effort-team-resolve-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(m.listTeamRecords).not.toHaveBeenCalled()
     await w.find('[data-testid="effort-team-resolve-error"] button').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="effort-team-card-s1"]').exists()).toBe(true)
   })
 
-  it('取得は成功したが該当チームが無い（非所属・別テナント・所属0件・存在しない slug）ときだけ 404 を出し、API は呼ばない', async () => {
-    m.resolveTeamId.mockResolvedValue(null)
-    await mountPage()
-    expect(m.showError).toHaveBeenCalledTimes(1)
-    expect(m.showError.mock.calls[0]![0]).toMatchObject({ statusCode: 404 })
+  it.each([
+    ['存在しない slug（404・移転先なし）', 404],
+    ['非公開チームの非所属・他テナント（403）', 403],
+  ])('%s はゲートの共通表示（見つかりません）にし、本文の API は呼ばない', async (_name, status) => {
+    m.getTeam.mockRejectedValue(httpError(status))
+    const w = await mountPage()
+    expect(w.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(w.find('[data-testid="effort-team-filters"]').exists()).toBe(false)
     expect(m.listTeamRecords).not.toHaveBeenCalled()
+    expect(m.listTeamDefinitions).not.toHaveBeenCalled()
+    expect(m.showError).not.toHaveBeenCalled()
+  })
+
+  it('チーム詳細は見えるが共有履歴が 403（公開チームの非所属）なら、主取得の拒否として共通の「見つかりません」に寄せる', async () => {
+    m.listTeamRecords.mockRejectedValue(httpError(403))
+    m.markIfDenied.mockReturnValue(true)
+    await mountPage()
+    expect(m.markIfDenied).toHaveBeenCalledTimes(1)
   })
 
   it('共有が0件のときは空状態を出す（絞り込み中は別の文言）', async () => {

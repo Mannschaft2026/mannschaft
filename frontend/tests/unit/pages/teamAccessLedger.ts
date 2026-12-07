@@ -1,7 +1,7 @@
 /**
  * チーム配下画面の「403/404 統一表示（見つかりません）」台帳（CMP-261124-0159 PR-F1 / AC-0159-108）。
  *
- * - 正本は設計書 F00 §20.5.6（`pages/teams/[slug]/` 配下 90 セグメント）。補助 ID は `F-<segment>-<n>`（n は同一セグメント内の通し番号）。
+ * - 正本は設計書 F00 §20.5.6（`pages/teams/[slug]/` 配下 91 セグメント。F06.4.1 PR-4 で `effort-records` を追加）。補助 ID は `F-<segment>-<n>`（n は同一セグメント内の通し番号）。
  * - system: 1=親シェル（`SHELL_SEGMENTS`）で一括対応、2=各ページで `useTeamAccessGate` を通す。
  * - handling: 'shell'=親シェル対応 / 'gate'=ページが useTeamAccessGate 適用済み / 'pending:<PR>'=担当 PR で適用予定。
  *   担当 PR は適用時に自分の行を 'gate' へ変える（ラチェット。'gate' なのに未適用・'pending' なのに適用済みはどちらも赤）。
@@ -56,6 +56,7 @@ export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-coin-toss-1', file: 'coin-toss.vue', system: 2, handling: 'gate' },
   { id: 'F-direct-mail-1', file: 'direct-mail.vue', system: 2, handling: 'gate' },
   { id: 'F-duties-1', file: 'duties.vue', system: 2, handling: 'gate' },
+  { id: 'F-effort-records-1', file: 'effort-records.vue', system: 2, handling: 'gate' },
   { id: 'F-equipment-1', file: 'equipment.vue', system: 2, handling: 'gate' },
   { id: 'F-events-1', file: 'events/[eventId]/index.vue', system: 2, handling: 'gate' },
   { id: 'F-events-2', file: 'events/[eventId]/roll-call.vue', system: 2, handling: 'gate' },

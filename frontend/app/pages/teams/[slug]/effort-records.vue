@@ -1,7 +1,10 @@
 <script setup lang="ts">
 /**
  * F06.4.1 チームの頑張りの共有履歴（PR-4）。`/teams/{slug}/effort-records`。
- * BE は数値 teamId しか受け取らないので、slug から所属一覧で解決する（親設計 §2.3。取得失敗は 404 にせずエラー表示）。
+ * チーム配下の個別ページ（系統 2）として、最初に useTeamAccessGate でチーム詳細の可否を判定する（F00 §20.5.6）。
+ * 存在しない slug・非公開チームの非所属・他テナントはゲートの共通表示（見つかりません）、通信失敗は再試行つきのエラー。
+ * BE は数値 teamId しか受け取らないので、ゲートが返したチーム詳細の numericId を使う（親設計 §2.3 / E24）。
+ * チーム詳細は見えるが共有履歴の権限が無い（公開チームの非所属）ときは、主取得の 403 を共通の「見つかりません」に寄せる。
  */
 import type { EffortSharedRecordResponse, EffortTeamDefinitionCandidate } from '~/composables/useEffortShareApi'
 import { toYmd } from '~/utils/activityFields'
@@ -14,8 +17,7 @@ const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const { t } = useI18n()
 const shareApi = useEffortShareApi()
-const { resolveScopeId } = useActivityScopeId()
-const resolveTeamId = (slug: string) => resolveScopeId('TEAM', slug)
+const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
 const confirm = useConfirm()
@@ -23,9 +25,8 @@ const { markIfDenied } = useScopeNotFound()
 // 管理者非表示の出し分けは対象チームの ADMIN/DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 兼任の一般メンバーには出さない。BE の scopeAdminOrDeputy と同じ）。
 const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 
-const teamId = ref<number | null>(null)
-const resolving = ref(true)
-const resolveError = ref<unknown>(null)
+/** ゲートを通ったチームの数値 ID（BE の teamId）。判定中・拒否中は null。 */
+const teamId = computed<number | null>(() => (gateState.value === 'ok' ? (team.value?.numericId ?? null) : null))
 
 const records = ref<EffortSharedRecordResponse[]>([])
 const loading = ref(false)
@@ -54,28 +55,12 @@ const definitionOptions = computed(() => [
   })),
 ])
 
-async function resolve() {
-  resolving.value = true
-  resolveError.value = null
-  try {
-    const id = await resolveTeamId(teamSlug.value)
-    if (id === null) {
-      // 取得に成功し、所属一覧に該当チームが無いときだけ 404（存在を漏らさない）。
-      showError404()
-      return
-    }
-    teamId.value = id
-    await Promise.all([loadRecords(true), loadDefinitions()])
-  } catch (e) {
-    resolveError.value = e
-  } finally {
-    resolving.value = false
-  }
-}
-
-function showError404() {
-  showError(createError({ statusCode: 404, fatal: true }))
-}
+// 本文の取得はゲートが ok になったとき（再判定で ok に戻ったときも）だけ行う。
+onGateOk(async () => {
+  void loadPermissions()
+  if (teamId.value === null) return
+  await Promise.all([loadRecords(true), loadDefinitions()])
+})
 
 async function loadDefinitions() {
   if (teamId.value === null) return
@@ -213,20 +198,19 @@ async function moderate(r: EffortSharedRecordResponse) {
   }
 }
 
-onMounted(async () => {
-  void loadPermissions()
-  await resolve()
-})
 </script>
 
 <template>
   <div class="mx-auto max-w-3xl">
-    <PageHeader :title="t('effort.teamHistory.title')" :subtitle="t('effort.teamHistory.subtitle')" :back-to="`/teams/${teamSlug}/activities`" />
+    <PageHeader v-if="gateState !== 'notFound'" :title="t('effort.teamHistory.title')" :subtitle="t('effort.teamHistory.subtitle')" :back-to="`/teams/${teamSlug}/activities`" />
 
-    <PageLoading v-if="resolving" size="40px" />
-    <DashboardErrorState v-else-if="resolveError" :error="resolveError" :message="t('effort.teamHistory.error')" testid="effort-team-resolve-error" @retry="resolve" />
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <PageLoading v-else-if="gateState === 'loading'" size="40px" />
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" :message="t('effort.teamHistory.error')" testid="effort-team-resolve-error" @retry="reloadGate" />
+    <!-- ゲートは通ったがチーム詳細に数値 ID が無い（API 契約違反）。空白にせず再試行を出す。 -->
+    <DashboardErrorState v-else-if="teamId === null" :message="t('effort.teamHistory.error')" testid="effort-team-resolve-error" @retry="reloadGate" />
 
-    <template v-else-if="teamId !== null">
+    <template v-else>
       <SectionCard class="mb-4">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="effort-team-filters">
           <div>
