@@ -198,7 +198,7 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", com.mannschaft.app.team.TeamErrorCode.TEAM_073);
 
@@ -216,8 +216,8 @@ class MembershipServiceTest {
             given(membershipRepository.findHistoryByUserAndScope(any(), any(), any())).willReturn(List.of());
             given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> inv.getArgument(0));
 
-            service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null));
-            service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null));
+            judged(general(99L), () -> service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null)));
+            judged(general(99L), () -> service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null)));
 
             verifyNoInteractions(membersOnlyTeamEntryGuard);
         }

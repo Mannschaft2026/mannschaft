@@ -431,7 +431,7 @@ class SupporterServiceTest {
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(true)));
 
-            service.follow(10L, "TEAM", 20L);
+            judged(general(10L), () -> service.follow(10L, "TEAM", 20L));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
             order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
