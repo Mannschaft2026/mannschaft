@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
-import org.mockito.Spy;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -48,10 +47,6 @@ class BlogPostRevisionServiceTest {
     private AccessControlService accessControlService;
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
-
-    /** 本番の {@code ClockConfig#utcClock} と同じ UTC 固定 Clock を実インスタンスで注入する。 */
-    @Spy
-    private java.time.Clock clock = java.time.Clock.systemUTC();
 
     @InjectMocks
     private BlogPostRevisionService service;
@@ -128,9 +123,15 @@ class BlogPostRevisionServiceTest {
         }
 
         @Test
-        @DisplayName("正常系: リビジョンから記事が復元されDRAFTに戻る")
-        void 復元_正常_DRAFT化() {
-            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+        @DisplayName("正常系: リビジョンから題名・本文が復元され、PUBLISHED のまま（CMP-261206-2116）")
+        void 復元_正常_公開のまま() {
+            java.time.LocalDateTime publishedAt = java.time.LocalDateTime.of(2026, 11, 1, 9, 30);
+            java.time.Instant firstPublishedAt = java.time.Instant.parse("2026-11-01T00:30:00Z");
+            BlogPostEntity entity = BlogPostEntity.builder()
+                    .teamId(TEAM_ID).authorId(USER_ID).title("テスト記事").slug("test-article").body("テスト本文")
+                    .postType(PostType.BLOG).visibility(Visibility.MEMBERS_ONLY).priority(PostPriority.NORMAL)
+                    .status(PostStatus.PUBLISHED).publishedAt(publishedAt).firstPublishedAt(firstPublishedAt)
+                    .readingTimeMinutes((short) 1).build();
             given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
                     .blogPostId(POST_ID).revisionNumber(2).title("旧タイトル").body("旧本文").editorId(USER_ID).build();
@@ -142,7 +143,15 @@ class BlogPostRevisionServiceTest {
             BlogPostResponse result = service.restoreRevision(POST_ID, 5L, USER_ID);
 
             assertThat(result).isNotNull();
-            assertThat(entity.getStatus()).isEqualTo(PostStatus.DRAFT);
+            assertThat(entity.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+            assertThat(entity.getTitle()).isEqualTo("旧タイトル");
+            assertThat(entity.getBody()).isEqualTo("旧本文");
+            assertThat(entity.getPublishedAt()).isEqualTo(publishedAt);
+            assertThat(entity.getFirstPublishedAt()).isEqualTo(firstPublishedAt);
+            // flush して応答の audit.version を加算後の値にする（保存の後に flush）
+            org.mockito.InOrder flushOrder = org.mockito.Mockito.inOrder(postRepository);
+            flushOrder.verify(postRepository).save(entity);
+            flushOrder.verify(postRepository).flush();
             // 復元前に現状をリビジョン保存する
             verify(revisionRepository).saveAndFlush(any(BlogPostRevisionEntity.class));
             // 記事行は FOR UPDATE（findForPublicationUpdate）で最初に読み、採番より前にロックする。非ロック読みは使わない

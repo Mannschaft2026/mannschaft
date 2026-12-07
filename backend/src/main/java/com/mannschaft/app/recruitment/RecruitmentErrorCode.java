@@ -154,7 +154,10 @@ public enum RecruitmentErrorCode implements ErrorCode {
     WAIVER_INVALID_SELECTION("RECRUITMENT_316", "免除対象の選択が無効です", Severity.WARN),
     WAIVER_INVALID_REASON("RECRUITMENT_317", "免除理由は150文字以上4,096文字以内で入力してください", Severity.WARN),
     WAIVER_PREVIEW_STALE("RECRUITMENT_318", "対象または処分の状況が変わりました。再試算してください", Severity.WARN),
-    WAIVER_LIFT_RATE_LIMIT("RECRUITMENT_319", "同じ対象への処分解除は前回の解除から24時間後に実行できます", Severity.WARN);
+    WAIVER_LIFT_RATE_LIMIT("RECRUITMENT_319", "同じ対象への処分解除は前回の解除から24時間後に実行できます", Severity.WARN),
+
+    /** 参照中のポリシーは条件・料金の証跡を維持するため変更できない。 */
+    CANCELLATION_POLICY_IN_USE("RECRUITMENT_320", "キャンセルポリシーが使用中のため編集やアーカイブはできません", Severity.WARN);
 
     private final String code;
     private final String message;

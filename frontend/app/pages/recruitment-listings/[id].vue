@@ -1,21 +1,77 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type {
+  RecruitmentDistributionTargetType,
   RecruitmentListingResponse,
   RecruitmentParticipantResponse,
 } from '~/types/recruitment'
+import { isScopeNotFound } from '~/utils/loadError'
+import { canPublishToRecruitmentTargets, canSaveRecruitmentTargets, getRecruitmentVisibilityKey } from '~/utils/recruitmentDistribution'
+
+definePageMeta({ key: route => route.path })
 
 const route = useRoute()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
 const authStore = useAuthStore()
+const { handleApiError } = useErrorHandler()
 
 const listingId = computed(() => Number(route.params.id))
 const listing = ref<RecruitmentListingResponse | null>(null)
 const loading = ref(false)
 const myParticipation = ref<RecruitmentParticipantResponse | null>(null)
 const cancelling = ref(false)
+
+const scopedDraft = computed(() => listing.value?.status === 'DRAFT'
+  && (listing.value.scopeType === 'TEAM' || listing.value.scopeType === 'ORGANIZATION'))
+const canManageTargets = ref(false)
+const targetsError = shallowRef<unknown>(null)
+const targetsLoading = ref(false)
+const targetsSaving = ref(false)
+const savedTargets = ref<RecruitmentDistributionTargetType[]>([])
+const targets = ref<RecruitmentDistributionTargetType[]>([])
+const hasTargetChanges = computed(() => targets.value.length !== savedTargets.value.length
+  || targets.value.some(target => !savedTargets.value.includes(target)))
+const canSaveTargets = computed(() => !!listing.value && hasTargetChanges.value
+  && canSaveRecruitmentTargets(listing.value.visibility, targets.value))
+const savedTargetsReady = computed(() => !!listing.value
+  && canPublishToRecruitmentTargets(listing.value.visibility, savedTargets.value))
+const draftCanPublish = computed(() => listing.value?.status === 'DRAFT'
+  && (!scopedDraft.value || canManageTargets.value))
+
+async function loadTargets() {
+  if (!scopedDraft.value || targetsLoading.value) return
+  targetsLoading.value = true
+  targetsError.value = null
+  canManageTargets.value = false
+  try {
+    const result = await api.getDistributionTargets(listingId.value)
+    savedTargets.value = result.data.map(target => target.targetType)
+    targets.value = [...savedTargets.value]
+    canManageTargets.value = true
+  } catch (e) {
+    if (!isScopeNotFound(e)) targetsError.value = e
+  } finally {
+    targetsLoading.value = false
+  }
+}
+
+async function saveTargets() {
+  if (!canManageTargets.value || !canSaveTargets.value || targetsSaving.value) return
+  targetsSaving.value = true
+  try {
+    const result = await api.setDistributionTargets(listingId.value, { targetTypes: targets.value })
+    savedTargets.value = result.data.map(target => target.targetType)
+    targets.value = [...savedTargets.value]
+    success(t('recruitment.management.targetsSaved'))
+  } catch (e) {
+    handleApiError(e)
+    if (isScopeNotFound(e)) canManageTargets.value = false
+  } finally {
+    targetsSaving.value = false
+  }
+}
 
 /**
  * 自分が札主（募集主）か。USER scope の作成者本人を判定する。
@@ -32,6 +88,7 @@ async function load() {
   try {
     const result = await api.getListing(listingId.value)
     listing.value = result.data
+    void loadTargets()
     // 自分の参加状態を確認
     try {
       const myList = await api.listMyActiveParticipations()
@@ -51,7 +108,8 @@ async function load() {
 }
 
 async function onPublish() {
-  if (!listing.value) return
+  if (!draftCanPublish.value || loading.value || targetsSaving.value
+    || (scopedDraft.value && (!savedTargetsReady.value || hasTargetChanges.value))) return
   loading.value = true
   try {
     const result = await api.publishListing(listingId.value)
@@ -148,9 +206,27 @@ onMounted(() => load())
       </div>
     </div>
 
-    <div class="flex gap-2">
+    <p v-if="scopedDraft && canManageTargets" class="mb-2">
+      {{ t('recruitment.field.visibility') }} · {{ t(getRecruitmentVisibilityKey(listing.visibility)) }}
+    </p>
+    <SectionCard v-if="scopedDraft && (targetsError || (canManageTargets && listing.visibility !== 'FRIEND_TEAMS_ONLY'))" class="mb-4">
+      <DashboardErrorState v-if="targetsError" :error="targetsError" @retry="loadTargets" />
+      <template v-else-if="listing.visibility !== 'FRIEND_TEAMS_ONLY'">
+        <RecruitmentDistributionTargetSelector v-model="targets" :visibility="listing.visibility" :disabled="targetsSaving || loading" />
+        <Button
+          class="mt-3"
+          :label="t('recruitment.management.saveTargets')"
+          :loading="targetsSaving"
+          :disabled="!canSaveTargets || loading"
+          @click="saveTargets"
+        />
+      </template>
+    </SectionCard>
+
+    <div class="flex flex-wrap gap-2">
       <Button
-        v-if="listing.status === 'DRAFT'"
+        v-if="draftCanPublish"
+        :disabled="loading || targetsSaving || (scopedDraft && (!savedTargetsReady || hasTargetChanges))"
         :label="t('recruitment.action.publish')"
         icon="pi pi-send"
         @click="onPublish"
