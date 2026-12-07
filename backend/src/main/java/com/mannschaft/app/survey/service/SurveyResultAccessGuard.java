@@ -65,7 +65,7 @@ public class SurveyResultAccessGuard {
         }
         // 作成者以外: Resolver は user_roles の直接ロールだけで通すため、在籍を失い ADMIN ロールだけ残った利用者は
         // 在籍を含む上限判定で拒否する。例外は SYSTEM_ADMIN（§20.2 規則 6・既存挙動維持）だけ。
-        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, survey.getScopeId(), survey.getScopeType())) {
+        if (isBeyondTeamContentCap(survey, userId)) {
             return false;
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);
@@ -77,6 +77,8 @@ public class SurveyResultAccessGuard {
      * 結果取得・CSV・回答者一覧の各入口がこの 1 箇所を通る。
      */
     public boolean isBeyondTeamContentCap(SurveyEntity survey, Long userId) {
-        return scopeContentAccessGate.isBeyondTeamContentCap(userId, survey.getScopeId(), survey.getScopeType());
+        // 追加した上限判定には一律に SYSTEM_ADMIN 例外（F00 §20.2 規則 6・既存挙動維持）。既存の作成者・管理権限の条件は変えない。
+        return scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(
+                userId, survey.getScopeId(), survey.getScopeType());
     }
 }

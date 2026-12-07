@@ -102,7 +102,7 @@ class SurveyResultAccessGuardTest {
     @Test
     @DisplayName("AC-16: 作成者でも親チーム上限を越えれば false（可視性基盤は呼ばない）")
     void ac16_creatorBeyondCapIsDenied() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(CREATOR_ID, 1L, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_ID, 1L, "TEAM")).willReturn(true);
 
         assertThat(policy.canViewResults(survey(), CREATOR_ID)).isFalse();
 

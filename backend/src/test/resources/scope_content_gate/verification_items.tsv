@@ -29,6 +29,7 @@ V-0159-11-5	AC-0159-11	公開チームの在籍サポーターにはダウンロ
 V-0159-11-6	AC-0159-11	越境（所属なし・親チーム上限超過）の拒否はファイル不在と同一応答（ファイル詳細・版一覧・コメント一覧・DL URL。存在秘匿）	PR-D1	FilesharingFileScopeContentAccessMatrixIT#越境の拒否は不在ファイルと同一応答	実装済み
 V-0159-11-7	AC-0159-11	同一スコープ内の権限不足（実効最低可視ロール不足）は従来の 403 COMMON_002 のまま	PR-D1	FilesharingFileScopeContentAccessMatrixIT#同一スコープ内の権限不足は403のまま	実装済み
 V-0159-16-1	AC-0159-16	アンケート（一覧・詳細・集計・回答者一覧・CSV）の閲覧上限: 非公開チームで権限なしは部外者と同一応答	PR-D3	SurveyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-16-2	AC-0159-16	アンケート結果・チーム別内訳（スコープ無しパス）の閲覧上限: 在籍サポーター（作成者）・GUEST・他チーム・他組織は部外者と同一応答	PR-D3	SurveyResultsScopeContentAccessMatrixIT#結果取得は権限なしが部外者と同一応答	実装済み
 V-0159-17-1	AC-0159-17	回覧（一覧・詳細・集計）の閲覧上限: 受信者に指定されていても権限なしは部外者と同一応答	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-19-1	AC-0159-19	ナレッジベース（ページ一覧・詳細・版・検索・お気に入り・テンプレート）の閲覧上限	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-20-1	AC-0159-20	TODO・プロジェクト（一覧・詳細・コメント・メモ・引き継ぎ履歴・ゲート）の閲覧上限	PR-D3	TodoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み

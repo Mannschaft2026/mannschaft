@@ -455,7 +455,7 @@ class SurveyResultServiceTest {
             setEntityId(survey, SURVEY_ID);
             survey.publish();
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -474,7 +474,7 @@ class SurveyResultServiceTest {
             setEntityId(survey, SURVEY_ID);
             survey.publish();
             given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, "TEAM", 1L)).willReturn(Optional.of(survey));
-            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -494,7 +494,7 @@ class SurveyResultServiceTest {
             survey.publish();
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
             given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> surveyResultService.getResults(SURVEY_ID, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -512,7 +512,7 @@ class SurveyResultServiceTest {
                     .build();
             setEntityId(survey, SURVEY_ID);
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, CREATOR_USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -531,7 +531,7 @@ class SurveyResultServiceTest {
             setEntityId(survey, SURVEY_ID);
             survey.publish();
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, CREATOR_USER_ID))
                     .isInstanceOf(BusinessException.class)

@@ -59,6 +59,14 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
                 .projectId(projectId).title("PRD3 TODO").description("PR-D3 本文（権限なしに見せてはならない）")
                 .status(TodoStatus.OPEN).priority(TodoPriority.MEDIUM).sortOrder(0)
                 .createdBy(fx.user(ScopeContentFixture.Actor.ADMIN)).createdAt(now).updatedAt(now).build()).getId();
+        // R-todo-8（本人の個人メモ）の許可側・公開チーム回帰が 404 TODO_060 にならないよう、閲覧者ごとに本人のメモを置く
+        for (ScopeContentFixture.Actor actor : new ScopeContentFixture.Actor[]{ScopeContentFixture.Actor.ADMIN,
+                ScopeContentFixture.Actor.DEPUTY_ADMIN, ScopeContentFixture.Actor.MEMBER, ScopeContentFixture.Actor.SUPPORTER}) {
+            em.createNativeQuery("INSERT INTO todo_personal_memos (todo_id, user_id, memo, created_at, updated_at)"
+                            + " VALUES (:todo, :user, :memo, :now, :now)")
+                    .setParameter("todo", todoId).setParameter("user", fx.user(actor))
+                    .setParameter("memo", "PRD3 本人メモ（権限なしに見せてはならない）").setParameter("now", now).executeUpdate();
+        }
     }
 
     @Override
@@ -76,6 +84,7 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
             return;
         }
         new TransactionTemplate(d3TransactionManager).executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM todo_personal_memos WHERE todo_id = :id").setParameter("id", todoId).executeUpdate();
             em.createNativeQuery("DELETE FROM todo_assignees WHERE todo_id = :id").setParameter("id", todoId).executeUpdate();
             em.createNativeQuery("DELETE FROM todos WHERE scope_type = 'TEAM' AND scope_id = :id").setParameter("id", fixture.teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM projects WHERE scope_type = 'TEAM' AND scope_id = :id").setParameter("id", fixture.teamId).executeUpdate();
