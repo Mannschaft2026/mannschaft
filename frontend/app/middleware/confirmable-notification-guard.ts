@@ -7,7 +7,7 @@ import { isScopeNotFound } from '~/utils/loadError'
  * トースト・リダイレクト・全画面エラーを出さず `setRouteDenied` でルートを拒否する（CMP-261124-0159 PR-F2d）。
  * チーム／組織シェルがそのパスで子ページを描画せず、共通の ScopeNotFound を出す。
  *  - 権限情報の 403/404（非所属の非公開スコープ・不存在 slug）→ 拒否
- *  - 権限なし（ADMIN でも SEND_NOTIFICATION 保有者でもない）→ 拒否
+ *  - 権限なし（canManageConfirmable でない＝ADMIN でも SEND_NOTIFICATION 保有者でもない）→ 拒否
  *  - 取得失敗（5xx・通信断）→ 従来どおり 503 のフルページエラー（権限なしに誤倒さない）
  *  - 許可 → 同じパスの以前の拒否を解除
  */
@@ -30,5 +30,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
     throw createError({ statusCode: 503, statusMessage: 'Service Unavailable', fatal: true })
   }
 
-  setRouteDenied(to.path, !(access.isAdmin.value || access.can('SEND_NOTIFICATION')))
+  // main（#5455）で ADMIN / SEND_NOTIFICATION の判定は useRoleAccess.canManageConfirmable に集約された。拒否は setRouteDenied で親シェルへ伝える。
+  setRouteDenied(to.path, !access.canManageConfirmable.value)
 })

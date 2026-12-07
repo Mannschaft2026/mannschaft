@@ -10143,7 +10143,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -15464,6 +15464,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/requests/admin-input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフト希望の管理者入力 */
+        post: operations["submitAdminInput"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/positions": {
         parameters: {
             query?: never;
@@ -19261,7 +19278,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -24429,7 +24446,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ポリシー論理削除 */
+        /**
+         * 未使用のポリシーをアーカイブ
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         post: operations["archive_10"];
         delete?: never;
         options?: never;
@@ -32153,7 +32173,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** ポリシー編集 (is_template_policy=true のみ) */
+        /**
+         * 未使用のテンプレート用ポリシーを編集
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         patch: operations["update_70"];
         trace?: never;
     };
@@ -62727,7 +62750,10 @@ export interface components {
             defaultApplicationDeadlineHours: number;
             /** Format: int32 */
             defaultAutoCancelHours: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。未設定は省略
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity: number;
@@ -62850,7 +62876,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity: number;
@@ -64733,6 +64762,8 @@ export interface components {
             freeUntilHoursBefore?: number;
             /** Format: int64 */
             id?: number;
+            /** @description 有効なテンプレート、保存済みの募集、または確定済み料金の段階から参照されている */
+            isInUse: boolean;
             isTemplatePolicy?: boolean;
             policyName?: string;
             /** Format: int64 */
@@ -67299,8 +67330,13 @@ export interface components {
             data?: components["schemas"]["ShiftRequestResponse"];
         };
         ShiftRequestResponse: {
+            /** Format: date-time */
+            adminInputAt?: string;
+            /** Format: int64 */
+            adminInputBy?: number;
             /** Format: int64 */
             id?: number;
+            inputSource?: string;
             note?: string;
             preference?: string;
             scheduleDeleted?: boolean;
@@ -67314,6 +67350,18 @@ export interface components {
             submittedAt?: string;
             /** Format: int64 */
             userId?: number;
+        };
+        AdminShiftRequestInputRequest: {
+            note?: string;
+            preference: string;
+            /** Format: int64 */
+            scheduleId: number;
+            /** Format: date */
+            slotDate: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** Format: int64 */
+            userId: number;
         };
         CreatePositionRequest: {
             /** Format: int32 */
@@ -74926,11 +74974,16 @@ export interface components {
         RecruitmentTemplateUpdateRequest: {
             /** Format: int64 */
             categoryId?: number;
+            /** @description true で既存参照を解除。defaultCancellationPolicyId と同時指定は不可 */
+            clearDefaultCancellationPolicy?: boolean;
             /** Format: int32 */
             defaultApplicationDeadlineHours?: number;
             /** Format: int32 */
             defaultAutoCancelHours?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。省略と null は既存参照を保持
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity?: number;
@@ -74961,7 +75014,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity?: number;
@@ -82227,6 +82283,8 @@ export interface components {
         ShiftRequestSummaryResponse: {
             /** Format: int64 */
             absoluteRestCount?: number;
+            /** Format: int64 */
+            adminInputCount?: number;
             /** Format: int64 */
             availableCount?: number;
             /** Format: int64 */
@@ -124345,6 +124403,30 @@ export interface operations {
         };
         responses: {
             /** @description 提出成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftRequestResponse"];
+                };
+            };
+        };
+    };
+    submitAdminInput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminShiftRequestInputRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力成功 */
             201: {
                 headers: {
                     [name: string]: unknown;

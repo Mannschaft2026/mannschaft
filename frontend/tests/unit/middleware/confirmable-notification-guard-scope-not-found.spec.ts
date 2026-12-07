@@ -22,8 +22,8 @@ let perms: Ref<string[]>
 let loadResult: LoadResult
 mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: async () => loadResult,
-  isAdmin: computed(() => role.value === 'ADMIN'),
-  can: (p: string) => perms.value.includes(p),
+  // main（#5455）で判定は useRoleAccess.canManageConfirmable（ADMIN または SEND_NOTIFICATION）に集約された。
+  canManageConfirmable: computed(() => role.value === 'ADMIN' || perms.value.includes('SEND_NOTIFICATION')),
 }))
 
 const path = '/teams/secret/settings/confirmable-notifications'

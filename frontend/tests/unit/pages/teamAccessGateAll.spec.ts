@@ -56,6 +56,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "annual-plan.vue": { api: ["/teams/a/schedules/annual"] },
   "audit-logs.vue": { api: ["/teams/a/me/permissions","/teams/a/audit-logs"] },
   "billing/fee-statements.vue": { api: ["/teams/a/me/permissions","/teams/42/fee-statements"] },
+  "cancellation-policies.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"policies\""] },
   "budget.vue": { api: ["/teams/a/budget/fiscal-years"], ui: ["budget-guide-modal-stub"] },
   "charts.vue": { api: ["/teams/a/me/permissions","/teams/a/charts"], ui: ["chart-list-stub"] },
   "coin-toss.vue": { ui: ["section-card-stub","コイントス履歴"] },
@@ -94,6 +95,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "member-fields.vue": { ui: ["member-fields-manager-stub"] },
   "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
   "parking.vue": { ui: ["parking-scope-page-stub"] },
+  "recruitment-templates.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"templates\""] },
   "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
@@ -289,8 +291,8 @@ async function check200(file: string, expectation: BodyExpectation) {
  */
 const NO_PARENT_ORG_EXPECTATIONS: Record<string, BodyExpectation> = {
   'matches/[matchId]/live.vue': { api: ['/teams/42/matches/1'], notApi: ['/organizations/7/teams/42/matches/1'] },
-  'matches/index.vue': { ui: ['match-org-select-stub', 'organizations=""'], notApi: ['/organizations/7/teams/42/matches'], notUi: ['orgid='] },
-  'matches/new.vue': { ui: ['match-org-select-stub', 'organizations=""', 'match.create.submit'], notUi: ['orgid='] },
+  'matches/index.vue': { ui: ['match-org-select-stub', 'organizations=""', 'invalid="false"'], notApi: ['/organizations/7/teams/42/matches', '/teams/42/matches'], notUi: ['orgid='] },
+  'matches/new.vue': { ui: ['match-org-select-stub', 'organizations=""', 'invalid="false"', 'match.create.submit'], notUi: ['orgid='] },
 }
 
 describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
