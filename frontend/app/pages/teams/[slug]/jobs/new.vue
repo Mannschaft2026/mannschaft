@@ -25,6 +25,7 @@ const api = useJobPostingApi()
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 
 // デフォルト値（未来の日時を入れて Future バリデータを通しやすくする）
 function createDefaultForm(): JobPostingFormState {
@@ -122,6 +123,13 @@ function cancel() {
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="container mx-auto max-w-3xl p-4">
     <PageHeader :title="t('jobmatching.create.title')" :back-to="`/teams/${teamSlug}/jobs`" />
     <p class="mb-4 text-sm text-surface-500">
@@ -150,5 +158,7 @@ function cancel() {
         />
       </template>
     </JobPostingForm>
+  </div>
+    </template>
   </div>
 </template>

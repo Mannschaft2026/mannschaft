@@ -71,8 +71,24 @@ tracked_paths:
   - /admin/member-permissions
   - /teams/[slug]/settings/confirmable-notifications
   - /organizations/[slug]/settings/confirmable-notifications
+  - /teams/[slug]/recruitment-templates
+  - /teams/[slug]/cancellation-policies
+  - /organizations/[slug]/recruitment-templates
 
 pages:
+  - path: /teams/[slug]/recruitment-templates
+    classification: reachable
+    reason: "CMP-261005-2102。対象チーム管理者・副管理者がチーム募集一覧から到達する"
+    link_detection_note: "チーム募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+  - path: /teams/[slug]/cancellation-policies
+    classification: reachable
+    reason: "CMP-261005-2102。対象チーム管理者・副管理者がチーム募集一覧から到達する"
+    link_detection_note: "チーム募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+  - path: /organizations/[slug]/recruitment-templates
+    classification: reachable
+    reason: "CMP-261005-2102。対象組織管理者・副管理者が組織募集一覧から到達する"
+    link_detection_note: "組織募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+
   # --- Phase 1（完了・PR #3232）: 金銭に関わり本人が到達できないと実害が出る3枚 ---
   - path: /me/payments/receipts
     classification: reachable

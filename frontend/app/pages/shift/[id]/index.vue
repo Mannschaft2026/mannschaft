@@ -39,6 +39,8 @@ const slots = ref<ShiftSlotResponse[]>([])
 const loading = ref(false)
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
+/** 値なしの throw（undefined 等）でも失敗表示を出すため、loadError の真偽とは別に持つ */
+const hasLoadError = ref(false)
 
 // CMP-261125-2114: 管理操作はチーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（BE: ShiftManageAccessGate）。
 // 判定は useShiftPermission に集約。権限はシフト表のチーム（myTeams から slug を引く）で取得する。SYSTEM_ADMIN は特別扱いしない。
@@ -50,6 +52,7 @@ const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = us
 async function load() {
   loading.value = true
   loadError.value = null
+  hasLoadError.value = false
   try {
     const [s, sl] = await Promise.all([getSchedule(scheduleId.value), listSlots(scheduleId.value)])
     schedule.value = s
@@ -61,6 +64,7 @@ async function load() {
     schedule.value = null
     slots.value = []
     loadError.value = error
+    hasLoadError.value = true
   } finally {
     loading.value = false
   }
@@ -278,7 +282,7 @@ const currentStep = computed(() =>
 <template>
   <div class="mx-auto max-w-7xl px-4 py-6">
     <DashboardErrorState
-      v-if="loadError"
+      v-if="hasLoadError"
       :error="loadError"
       testid="shift-load-error"
       @retry="load"
