@@ -251,7 +251,6 @@ com.mannschaft.app.recruitment.service.RecruitmentAutoCancelBatch#processSingleL
 com.mannschaft.app.recruitment.service.RecruitmentCancellationRecordQueryService#list×2
 com.mannschaft.app.recruitment.service.RecruitmentListingService#cancelActiveParticipants×1
 com.mannschaft.app.recruitment.service.RecruitmentListingService#getMyFeed×1
-com.mannschaft.app.recruitment.service.RecruitmentListingService#resolvePublishedRecipients×1
 com.mannschaft.app.recruitment.service.RecruitmentNoShowDetectBatch#detectNoShows×1
 com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverService#(不明メソッド)×1
 com.mannschaft.app.recruitment.service.RecruitmentPaymentRetryBatch#run×1
