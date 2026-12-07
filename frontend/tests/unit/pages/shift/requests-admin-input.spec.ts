@@ -134,6 +134,26 @@ describe('希望マトリクス（枠ごとの列）', () => {
   })
 })
 
+describe('希望マトリクスのセル要素（D2）', () => {
+  it('編集できるときはネイティブ button で、PrimeVue Button（p-button）ではない', async () => {
+    const w = await mount()
+    const cell = w.find('[data-testid="shift-requests-cell-8-slot:301"]')
+    const el = cell.find('button')
+    expect(el.exists()).toBe(true)
+    expect(el.element.tagName).toBe('BUTTON')
+    expect(el.classes()).not.toContain('p-button')
+    expect(cell.find('.p-button').exists()).toBe(false)
+  })
+
+  it('編集できないときは div で button を含まない', async () => {
+    canManage = false
+    const w = await mount()
+    const cell = w.find('[data-testid="shift-requests-cell-8-slot:301"]')
+    expect(cell.find('button').exists()).toBe(false)
+    expect(cell.find('div').exists()).toBe(true)
+  })
+})
+
 describe('管理者入力の導線', () => {
   it('未入力セルを押すとダイアログが開き、保存で admin-input に枠 ID 付きで POST する', async () => {
     const w = await mount()
@@ -165,10 +185,29 @@ describe('管理者入力の導線', () => {
     await w.find('[data-testid="shift-requests-cell-7-slot:302"] button').trigger('click')
     await flushPromises()
     ;(document.querySelector('[data-testid="shift-admin-request-delete"]') as HTMLButtonElement).click()
-    expect(confirmRequire).toHaveBeenCalledTimes(1)
-    await confirmRequire.mock.calls[0]![0].accept()
+    await flushPromises()
+    // モーダル on モーダルにせず、ダイアログ内のインライン確認に切り替える
+    expect(confirmRequire).not.toHaveBeenCalled()
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(1)
+    expect(document.querySelector('[data-testid="shift-admin-request-delete-confirm"]')).not.toBeNull()
+    expect(deleteRequest).not.toHaveBeenCalled()
+    ;(document.querySelector('[data-testid="shift-admin-request-delete-accept"]') as HTMLButtonElement).click()
     await flushPromises()
     expect(deleteRequest).toHaveBeenCalledWith(2)
+    w.unmount()
+  })
+
+  it('削除確認で戻るを押すと削除せず通常の入力に戻る', async () => {
+    const w = await mount()
+    await w.find('[data-testid="shift-requests-cell-7-slot:302"] button').trigger('click')
+    await flushPromises()
+    ;(document.querySelector('[data-testid="shift-admin-request-delete"]') as HTMLButtonElement).click()
+    await flushPromises()
+    ;(document.querySelector('[data-testid="shift-admin-request-delete-back"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(deleteRequest).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-testid="shift-admin-request-delete-confirm"]')).toBeNull()
+    expect(document.querySelector('[data-testid="shift-admin-request-save"]')).not.toBeNull()
     w.unmount()
   })
 
