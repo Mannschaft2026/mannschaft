@@ -135,6 +135,12 @@ public class SurveyResultService {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
 
+        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者・結果閲覧者・管理者の成功経路にも上限を AND する。
+        // 非公開チームの MEMBER 未満には、権限なしと同一の RESPONDENTS_ACCESS_DENIED（存在・本文を出さない）。
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, userId)) {
+            throw new BusinessException(SurveyErrorCode.RESPONDENTS_ACCESS_DENIED);
+        }
+
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId);
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）
         boolean isAdmin = accessControlService.hasAdminOrPermissionInScope(
@@ -211,6 +217,11 @@ public class SurveyResultService {
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
         requireNotHiddenDraft(survey, currentUserId);
+
+        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者・結果閲覧者・管理者の成功経路にも上限を AND する。
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, currentUserId)) {
+            throw new BusinessException(SurveyErrorCode.RESULT_ACCESS_DENIED);
+        }
 
         // 認可（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(currentUserId);

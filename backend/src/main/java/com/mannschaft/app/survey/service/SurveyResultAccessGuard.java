@@ -1,6 +1,7 @@
 package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ import org.springframework.stereotype.Component;
 public class SurveyResultAccessGuard {
 
     private final ContentVisibilityChecker contentVisibilityChecker;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 結果を閲覧できるかを判定する。
@@ -57,9 +59,22 @@ public class SurveyResultAccessGuard {
         if (survey == null || survey.getId() == null || userId == null) {
             return false;
         }
+        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者の高速パスにも上限を AND する（非公開チームの MEMBER 未満は不可）。
+        if (isBeyondTeamContentCap(survey, userId)) {
+            return false;
+        }
         if (survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId)) {
             return true;
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);
+    }
+
+    /**
+     * 親チーム上限を越えるか（非公開チームで正式メンバー以上でない）。作成者・結果閲覧者・管理者の
+     * 高速パスにも上限を AND するための照会（F00 §20.4・AC-0159-16。判定は{@link ScopeContentAccessGate#isBeyondTeamContentCap}）。
+     * 結果取得・CSV・回答者一覧の各入口がこの 1 箇所を通る。
+     */
+    public boolean isBeyondTeamContentCap(SurveyEntity survey, Long userId) {
+        return scopeContentAccessGate.isBeyondTeamContentCap(userId, survey.getScopeId(), survey.getScopeType());
     }
 }

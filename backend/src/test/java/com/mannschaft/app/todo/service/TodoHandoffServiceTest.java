@@ -61,6 +61,8 @@ class TodoHandoffServiceTest {
     @Mock private TodoStatusLabelService labelService;
     @Mock private TodoService todoService;
     @Mock private AccessControlService accessControlService;
+
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private NameResolverService nameResolverService;
     @Mock private AuditLogService auditLogService;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -108,8 +110,8 @@ class TodoHandoffServiceTest {
         TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, "確認お願いします");
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(accessControlService.isMember(toUser, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(toUser, TEAM_ID, "TEAM")).willReturn(true);
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         // 操作前 assignees: 操作者本人のみ
         TodoAssigneeEntity oldAssignee = TodoAssigneeEntity.builder()
@@ -187,8 +189,8 @@ class TodoHandoffServiceTest {
         TodoHandoffRequest req = new TodoHandoffRequest(List.of(invalidUser), 10L, null);
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(accessControlService.isMember(invalidUser, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(invalidUser, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatThrownBy(() -> handoffService.handoff(
                 TodoScopeType.TEAM, TEAM_ID, TODO_ID, req, ACTOR_ID))
@@ -205,7 +207,7 @@ class TodoHandoffServiceTest {
         TodoHandoffRequest req = new TodoHandoffRequest(List.of(ACTOR_ID), 10L, "状況メモ");
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         given(assigneeRepository.findByTodoId(TODO_ID)).willReturn(List.of());
         given(todoRepository.save(any(TodoEntity.class))).willAnswer(inv -> inv.getArgument(0));
@@ -231,8 +233,8 @@ class TodoHandoffServiceTest {
         TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null);
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(accessControlService.isMember(toUser, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(toUser, TEAM_ID, "TEAM")).willReturn(true);
         given(labelService.findActiveById(10L)).willReturn(inProgressLabel);
         // labelService 側に validateLabelForScope の例外を投げさせる
         org.mockito.BDDMockito.willThrow(new BusinessException(TodoErrorCode.LABEL_SCOPE_MISMATCH))
@@ -253,7 +255,7 @@ class TodoHandoffServiceTest {
         TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null);
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatThrownBy(() -> handoffService.handoff(
                 TodoScopeType.TEAM, TEAM_ID, TODO_ID, req, ACTOR_ID))
@@ -278,7 +280,7 @@ class TodoHandoffServiceTest {
     @DisplayName("listHistory: スコープ整合 + メンバーシップ確認 OK で履歴を新しい順に返す")
     void listHistory_success() {
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
-        given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         TodoHandoffEntity h1 = TodoHandoffEntity.builder()
                 .id(1L).todoId(TODO_ID).fromUserId(ACTOR_ID)

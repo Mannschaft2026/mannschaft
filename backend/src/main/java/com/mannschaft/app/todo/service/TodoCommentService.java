@@ -2,6 +2,7 @@ package com.mannschaft.app.todo.service;
 
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -38,6 +39,7 @@ public class TodoCommentService {
     private final TodoCommentRepository commentRepository;
     private final TodoRepository todoRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
 
     /**
@@ -193,7 +195,7 @@ public class TodoCommentService {
             // IDOR 秘匿: 他 scope の TODO id を推測して叩くケースを 404 にまとめる。
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
     }
 
     /**

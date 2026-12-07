@@ -5,7 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -67,7 +67,7 @@ public class TodoHandoffService {
     private final TodoHandoffRepository handoffRepository;
     private final TodoStatusLabelService labelService;
     private final TodoService todoService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
@@ -102,14 +102,14 @@ public class TodoHandoffService {
 
         // (3) 操作者がスコープのメンバーか
         String scopeKey = mapScopeTypeKey(scopeType);
-        if (!accessControlService.isMember(actorId, scopeId, scopeKey)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(actorId, scopeId, scopeKey)) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
 
         // (4) 全宛先ユーザーがスコープのメンバーか（自己 handoff も許可）
         List<Long> toUserIds = new ArrayList<>(new java.util.LinkedHashSet<>(request.getToUserIds()));
         for (Long uid : toUserIds) {
-            if (!accessControlService.isMember(uid, scopeId, scopeKey)) {
+            if (!scopeContentAccessGate.canAccessScopeContent(uid, scopeId, scopeKey)) {
                 throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
             }
         }
@@ -213,7 +213,7 @@ public class TodoHandoffService {
 
         // メンバーシップ確認
         String scopeKey = mapScopeTypeKey(scopeType);
-        if (!accessControlService.isMember(actorId, scopeId, scopeKey)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(actorId, scopeId, scopeKey)) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
 

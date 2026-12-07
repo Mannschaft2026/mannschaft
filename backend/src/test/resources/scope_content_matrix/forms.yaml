@@ -1,0 +1,65 @@
+# CMP-261124-0159 PR-D3: フォーム（F05.7） の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: forms
+routes:
+  - id: R-forms-1
+    method: GET
+    path: /api/v1/teams/{teamId}/form-templates/{templateId}/submissions/export
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-forms-2
+    method: GET
+    path: /api/v1/teams/{teamId}/form-submissions/{submissionId}/pdf/download-url
+    params: { submissionId: "@submission" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-forms-3
+    method: GET
+    path: /api/v1/teams/{teamId}/form-presets
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-forms-4
+    method: GET
+    path: /api/v1/teams/{teamId}/form-templates/{templateId}/submissions
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-forms-5
+    method: GET
+    path: /api/v1/teams/{teamId}/form-submissions/{submissionId}
+    params: { submissionId: "@submission" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-forms-6
+    method: GET
+    path: /api/v1/teams/{teamId}/form-submissions/my
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-forms-7
+    method: GET
+    path: /api/v1/teams/{teamId}/form-templates/{templateId}
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-forms-8
+    method: GET
+    path: /api/v1/teams/{teamId}/form-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

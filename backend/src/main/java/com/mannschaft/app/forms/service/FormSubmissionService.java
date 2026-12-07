@@ -1,6 +1,7 @@
 package com.mannschaft.app.forms.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageService;
@@ -57,6 +58,7 @@ public class FormSubmissionService {
     private final StorageService storageService;
     private final StorageAclService storageAclService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** Pre-signed upload URL の有効期間（10 分）。設計書 §4 添付アップロード API 準拠。 */
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(10);
@@ -128,7 +130,7 @@ public class FormSubmissionService {
      */
     public Page<FormSubmissionResponse> listMySubmissions(
             Long userId, String scopeType, Long scopeId, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, FormScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormSubmissionEntity> page = submissionRepository
                 .findBySubmittedByAndScopeTypeAndScopeIdOrderByCreatedAtDesc(
                         userId, scopeType, scopeId, pageable);
@@ -153,7 +155,7 @@ public class FormSubmissionService {
      */
     public FormSubmissionResponse getSubmission(String scopeType, Long scopeId, Long userId, Long submissionId) {
         FormSubmissionEntity entity = findSubmissionInScopeOrThrow(scopeType, scopeId, null, submissionId);
-        accessControlService.checkMembership(userId, scopeId, FormScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
         return formMapper.toSubmissionResponseWithValues(entity, values);
     }
@@ -170,7 +172,7 @@ public class FormSubmissionService {
     @Transactional
     public FormSubmissionResponse createSubmission(
             String scopeType, Long scopeId, Long userId, CreateFormSubmissionRequest request) {
-        accessControlService.checkMembership(userId, scopeId, FormScopes.canonical(scopeType));
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, FormScopes.canonical(scopeType));
         FormTemplateEntity template = templateService.getTemplateEntity(request.getTemplateId());
 
         if (template.getStatus() != FormStatus.PUBLISHED) {

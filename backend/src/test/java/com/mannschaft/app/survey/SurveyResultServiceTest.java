@@ -70,6 +70,8 @@ class SurveyResultServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private UserRoleRepository userRoleRepository;
 
@@ -110,7 +112,7 @@ class SurveyResultServiceTest {
     void injectRealResultAccessPolicy() {
         org.springframework.test.util.ReflectionTestUtils.setField(
                 surveyResultService, "resultAccessGuard",
-                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker));
+                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker, scopeContentAccessGate));
     }
 
     private static final Long SURVEY_ID = 100L;

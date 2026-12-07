@@ -42,6 +42,8 @@ class SurveyResultAccessGuardTest {
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private SurveyResultAccessGuard policy;
 

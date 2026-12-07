@@ -63,6 +63,20 @@ public class ScopeContentAccessGate {
         }
     }
 
+    /**
+     * 組織配下ツリー（応答母集団）まで含めた読み取りの要求（アンケートの一覧・詳細・集計など、組織発コンテンツの入口用）。
+     * 在籍の判定は {@link AccessControlService#checkMembershipOrDescendant(Long, Long, String, boolean)} と同一で、
+     * TEAM の非公開チームでは正式メンバー以上であることを AND する（親チーム上限。ORGANIZATION は上限の対象外）。
+     * 違反時は 403（COMMON_002。非所属拒否と同一）。
+     */
+    public void checkScopeContentAccessOrDescendant(Long userId, Long scopeId, String scopeType,
+                                                    boolean includeSupporters) {
+        accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, includeSupporters);
+        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
     /** {@link #checkScopeContentAccess} の真偽版（例外を投げない）。 */
     public boolean canAccessScopeContent(Long userId, Long scopeId, String scopeType) {
         if (userId == null || scopeId == null) {
