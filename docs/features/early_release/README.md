@@ -67,7 +67,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・支援者名の開示（実装済み: 下記「A3-4」） / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 本 PR で実装 |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 未着手 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
@@ -109,6 +109,23 @@
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
 - 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-4（個人→チーム/組織のフォロー・サポーター・支援者名の開示）
+
+マスター裁可（2026-12-06 論点2）: 個人→チーム/組織のフォロー・サポーター（応援者）と、公開ページでの支援者名の開示は**範囲外（閉じる）**。チーム間フレンドは**範囲内（残す）**。
+
+| 区分 | 対象 | 閉鎖中の挙動 |
+|---|---|---|
+| 閉じる（メソッド単位 `@RequireFeature`。[`scope-in-method-closures.txt`](scope-in-method-closures.txt)） | `TeamController`・`OrganizationController` の `POST/DELETE /{slug}/follow`、`GET /{slug}/follow/status`、`GET /{slug}/supporters`、`GET /{slug}/supporter-applications`、`POST …/supporter-applications/{id}/approve｜reject`、`POST …/bulk-approve`、`GET/PUT /{slug}/supporter-settings`（各 10 本） | 403 `FEATURE_GATE_001`（権限の有無・他テナントに関わらず業務判定より先） |
+| 閉じる | `GET /api/v1/users/me/followed-teams`（自分がフォローしているチーム一覧） | 同上 |
+| 閉じる | `AdminSupporterNameDisclosureController` の 4 本（サポーター氏名開示モードの切替 PATCH ×2・変更履歴 GET ×2） | 同上 |
+| 閉じる（種別で分岐） | `POST/DELETE /api/v1/social/follows` のうち `followedType` が `TEAM`・`ORGANIZATION` のもの（`FollowController`。`ExtendedScopeGate`） | 403 `FEATURE_GATE_001`。`USER` 宛て（ソーシャルプロフィール）は範囲内なので従来どおり |
+| 支援者名の開示を止める | 公開ページの投稿者表示（F19.1 §4.6.1）。開示の決定点 `IdentityVisibilityResolver` が、閉鎖中は SUPPORTER の閲覧者に「サポーター」行を適用しない（`ExtendedScopeGate`） | 支援者にも表示名・本名を返さず、汎用ラベル「投稿者」（`DisplayIdentity.anonymized=true`）。スコープ設定は DISPLAY_NAME・REAL_NAME のどちらでも同じ。MEMBER・本人・未ログイン・SYSTEM_ADMIN・MINOR 上書きは不変 |
+| 残す（範囲内） | チーム間フレンド: `/teams/{id}/friends`（フォロー・フォロー操作ID・解除・一覧・公開設定）、`/teams/{teamId}/friends/pending`・`/incoming`、`GET /teams/{slug}/followers`、`/friend-feed`・`/friend-folders`・`/friend-forward-exports` | 閉鎖の影響を受けない。巻き込まないことを `FollowSupporterClosureIT` で固定 |
+
+- 公開イベント（`GET /api/v1/public/{teams|organizations}/*/events`）は支援者名を返さない（`PublicEventResponse` に氏名項目なし）ので、本陣では閉じていない。範囲外 `event` パッケージの Repository を読む件は別論点として要判断に残した。
+- 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 で行う。
+- 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。
 
 ## 機械抽出について
 

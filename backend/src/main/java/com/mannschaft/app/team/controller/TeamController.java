@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.team.service.TeamOrgSummaryService;
 import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
@@ -328,6 +329,7 @@ public class TeamController {
     // フォロー（SUPPORTER）
     // ========================================
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/follow")
     @Operation(summary = "チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "申請/承認成功")
@@ -347,6 +349,7 @@ public class TeamController {
                 .body(supporterService.follow(userId, SCOPE_TYPE, id));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#unfollow は SecurityUtils.getCurrentUserId() 自身の"
             + "フォロー関係のみを解除し、他人のフォロー関係を指定する余地が無い")
     @DeleteMapping("/{slug}/follow")
@@ -358,6 +361,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#getFollowStatus は SecurityUtils.getCurrentUserId() と"
             + "対象チームの間の自分自身のフォロー関係のみを返し、他人のフォロー状態を"
             + "指定する余地が無い")
@@ -379,6 +383,7 @@ public class TeamController {
     // （非会員/一般メンバーの無防備アクセスを根治。SupporterService 側は既に
     // applicationId ↔ scope の不一致を SUPPORTER_003 として存在秘匿する実装済み・BOLA対策は温存）。
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporters")
     @Operation(summary = "承認済みサポーター一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -389,6 +394,7 @@ public class TeamController {
         return ResponseEntity.ok(supporterService.getSupporters(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporter-applications")
     @Operation(summary = "サポーター申請一覧（全ステータス）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -399,6 +405,7 @@ public class TeamController {
         return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/approve")
     @Operation(summary = "サポーター申請を個別承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "承認成功")
@@ -410,6 +417,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/reject")
     @Operation(summary = "サポーター申請を個別却下")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "却下成功")
@@ -421,6 +429,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/bulk-approve")
     @Operation(summary = "サポーター申請を一括承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "一括承認成功")
@@ -432,6 +441,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定取得（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -441,6 +451,7 @@ public class TeamController {
         return ResponseEntity.ok(ApiResponse.of(supporterService.getSettings(SCOPE_TYPE, id)));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PutMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定更新（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")

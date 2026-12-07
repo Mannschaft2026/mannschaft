@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
@@ -79,6 +80,7 @@ public class UserFollowController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @SelfScopedEndpoint("FollowService#getFollowedTeams の検索条件が (FollowerType.USER, "
             + "SecurityUtils.getCurrentUserId(), FollowerType.TEAM) のみに束縛される")
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 個人→チームのフォローは範囲外
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowedTeams(
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();

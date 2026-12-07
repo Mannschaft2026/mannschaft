@@ -49,9 +49,28 @@ CAMP_RULES = [
     ({"payment", "billing", "receipt"}, None, None, "A3-2", "決済無効＝無料扱い"),
     (None, None, "WIDGET_ONLY", "A3-3", "ダッシュボードの範囲外ウィジェット非表示（ウィジェット経由でだけ叩く）"),
     ({"event"}, r"^/api/v1/public/", None, "A3-4", "公開ページの events 閉鎖"),
-    (None, r"/(follow|follows|followers|supporters?)(/|$)", None, "A3-4", "follow/supporter 閉鎖"),
+    # follow/supporter は陣 A3-4 で BE を閉鎖済み（scope-in-method-closures.txt）。閉鎖後に画面が叩き続ける分は A4（既定）が外す。
 ]
 DEFAULT_CAMP = ("A4", "画面側の導線・要素の非表示")
+
+# 範囲内 Controller のメソッド単位の閉鎖（陣 A3-2 で新設）。正本は scope-in-method-closures.txt（番人
+# EarlyReleaseClosureGuardTest (b)(h) が実ファイルと完全一致で照合する）。載っているメソッドの API は閉鎖側（scope=out）。
+METHOD_CLOSURES_FILE = os.path.join(ROOT, "docs/features/early_release/scope-in-method-closures.txt")
+
+
+def read_method_closures(path=METHOD_CLOSURES_FILE):
+    """scope-in-method-closures.txt を読む（1 行 1 要素「パス#メソッド名」。空白以降は理由、# 行はコメント）。"""
+    out = set()
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            out.add(line.split()[0])
+    return out
+
+
+METHOD_CLOSURES = read_method_closures()
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
@@ -382,6 +401,7 @@ def be_endpoints():
         body = text[m.start():]
         for mm in inv.MAP_RE.finditer(body):
             kind = mm.group(1)
+            closed_method = f"{rel}#{mapped_method_name(body, mm.end())}" in METHOD_CLOSURES
             args = mm.group(3) or ""
             if kind == "Request":
                 mt = re.findall(r"RequestMethod\.(\w+)", args)
@@ -395,8 +415,22 @@ def be_endpoints():
                     for meth in methods:
                         eps.append(dict(method=meth, path=full, segs=tuple(x for x in full.split("/") if x), pkg=pkg,
                                         rel=rel, cls=os.path.basename(rel)[:-5],
-                                        in_scope=(rel in SCOPE_CONTROLLER_EXCEPTIONS or pkg in SCOPE_IN)))
+                                        in_scope=(not closed_method
+                                                  and (rel in SCOPE_CONTROLLER_EXCEPTIONS or pkg in SCOPE_IN)),
+                                        closed_method=closed_method))
     return eps
+
+
+ANNOT_RE = re.compile(r"@[\w.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?")
+METHOD_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+
+
+def mapped_method_name(body, start):
+    """*Mapping 注釈の直後から、注釈を除いて最初の「名前(」をメソッド名とする（宣言の { か ; まで）。"""
+    rest = ANNOT_RE.sub(" ", body[start:start + 4000])
+    cut = min([i for i in (rest.find("{"), rest.find(";")) if i >= 0] or [len(rest)])
+    m = METHOD_NAME_RE.search(rest[:cut])
+    return m.group(1) if m else ""
 
 
 def is_path(s):
@@ -775,6 +809,8 @@ def emit_section(d):
              f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 {n_out_dir}、"
              f"ルートの語が範囲外の機能を指す画面 {n_out_route}（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、"
              f"範囲外 API だけを叩く画面 {n_out_api}。精密な画面棚卸しは A4-0。")
+    o.append("- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）"
+             "に載るメソッドの API は閉鎖側（範囲外）として数える。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"
