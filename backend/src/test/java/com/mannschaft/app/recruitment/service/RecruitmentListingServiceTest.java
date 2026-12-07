@@ -69,7 +69,7 @@ class RecruitmentListingServiceTest {
     private RecruitmentTemplateRepository templateRepository;
 
     @Mock
-    private RecruitmentTemplateService templateService;
+    private RecruitmentCancellationPolicyService policyService;
 
     @Mock
     private RecruitmentListingAudienceScopeRepository audienceScopeRepository;
@@ -176,7 +176,7 @@ class RecruitmentListingServiceTest {
                     .defaultLocation(location)
                     .createdBy(USER_ID)
                     .build();
-            given(templateRepository.findActiveById(templateId)).willReturn(Optional.of(template));
+            given(templateRepository.findActiveByScopeForUpdate(templateId, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(Optional.of(template));
             CreateFromTemplateRequest request = new CreateFromTemplateRequest(
                     templateId,
                     BASE_TIME.plusDays(2),
@@ -195,7 +195,7 @@ class RecruitmentListingServiceTest {
             assertThat(error.getFieldErrors())
                     .extracting(ErrorResponse.FieldError::getField)
                     .containsExactly("location");
-            verifyNoInteractions(templateService, listingRepository);
+            verifyNoInteractions(policyService, listingRepository);
         }
     }
 
