@@ -1,7 +1,6 @@
 package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.survey.entity.SurveyEntity;
@@ -45,7 +44,6 @@ public class SurveyResultAccessGuard {
 
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final ScopeContentAccessGate scopeContentAccessGate;
-    private final AccessControlService accessControlService;
 
     /**
      * 結果を閲覧できるかを判定する。
@@ -67,7 +65,7 @@ public class SurveyResultAccessGuard {
         }
         // 作成者以外: Resolver は user_roles の直接ロールだけで通すため、在籍を失い ADMIN ロールだけ残った利用者は
         // 在籍を含む上限判定で拒否する。例外は SYSTEM_ADMIN（§20.2 規則 6・既存挙動維持）だけ。
-        if (isBeyondTeamContentCap(survey, userId) && !accessControlService.isSystemAdmin(userId)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, survey.getScopeId(), survey.getScopeType())) {
             return false;
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);

@@ -103,9 +103,9 @@ class ScopeContentAccessGateBatchUsersIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("問い合わせ本数は宛先数（2 人と全区分）に依存しない")
     void 問い合わせ本数は宛先数に依存しない() {
-        // 宛先の通常ケース（正規メンバー）: 1 人と 3 人で本数が同じ
-        List<Long> two = List.of(fixture.user(Actor.MEMBER));
-        List<Long> all = List.of(fixture.user(Actor.MEMBER), fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN));
+        // 混在ケース（正規・サポーター・ロールのみ・非在籍）: 2 人と全 10 区分で本数が同じ（非公開チームの全経路を通る）
+        List<Long> two = List.of(fixture.user(Actor.SUPPORTER), fixture.user(Actor.OUTSIDER));
+        List<Long> all = Arrays.stream(Actor.values()).map(fixture::user).toList();
 
         long countTwo = count(() -> gate.filterAccessibleUserIdsInTeam(fixture.teamId, two));
         long countAll = count(() -> gate.filterAccessibleUserIdsInTeam(fixture.teamId, all));

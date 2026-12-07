@@ -23,12 +23,6 @@ public interface AccessControlService {
     /** 候補のTEAM在籍資格を2照会で返す。本人の公開状態は呼び出し側で確認する。 */
     Map<TeamUserKey, TeamMembershipState> getTeamMembershipStates(java.util.Collection<TeamUserKey> keys);
 
-    /**
-     * 1 チームの指定ユーザーのうち、正規メンバー（アーカイブされていない在籍中の MEMBER 行を持つ）ユーザー ID を 1 照会で返す。
-     * この集合に入るユーザーは {@link #isMember} と {@link #isRegularMemberOrAbove} の両方が真である（逆は成り立たない）。
-     */
-    java.util.Set<Long> findActiveMemberRoleUserIds(Long teamId, java.util.Collection<Long> userIds);
-
     /** 非メンバーを403で拒否する。 */
     void checkMembership(Long userId, Long scopeId, String scopeType);
 

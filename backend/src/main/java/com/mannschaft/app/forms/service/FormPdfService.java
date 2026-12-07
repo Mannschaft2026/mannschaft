@@ -248,8 +248,7 @@ public class FormPdfService {
         }
         // 親チーム上限（F00 §20.4・AC-0159-22）: 提出者本人・テンプレート作成者の成功経路にも上限を AND する。
         // 非公開チームの MEMBER 未満には、権限なし（提出者でも作成者でも管理者でもない者）と同一の応答を返す。
-        if (!accessControlService.isSystemAdmin(userId)
-                && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, FormScopes.canonical(scopeType))) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, FormScopes.canonical(scopeType))) {
             throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
         }
         boolean isSubmitter = userId.equals(submission.getSubmittedBy());

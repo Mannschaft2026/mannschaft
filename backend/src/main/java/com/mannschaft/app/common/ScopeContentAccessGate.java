@@ -1,6 +1,5 @@
 package com.mannschaft.app.common;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -45,13 +44,26 @@ import java.util.stream.Collectors;
  * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
  */
 @Component
-@RequiredArgsConstructor
 public class ScopeContentAccessGate {
 
     private static final String TEAM = "TEAM";
 
     private final AccessControlService accessControlService;
     private final MembersOnlyTeamQuery membersOnlyTeamQuery;
+    private final TeamRecipientAccessQuery teamRecipientAccessQuery;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery) {
+        this.accessControlService = accessControlService;
+        this.membersOnlyTeamQuery = membersOnlyTeamQuery;
+        this.teamRecipientAccessQuery = teamRecipientAccessQuery;
+    }
+
+    /** 宛先の一括判定（{@link #filterAccessibleUserIdsInTeam}）を使わない構成（単体テスト等）用。 */
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery) {
+        this(accessControlService, membersOnlyTeamQuery, null);
+    }
 
     /**
      * 中身の読み取りを要求する。違反時は {@link AccessControlService#checkMembership} の非所属拒否と同一の
@@ -132,8 +144,8 @@ public class ScopeContentAccessGate {
      * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContent} の
      * ユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
      *
-     * <p>結果は常に {@link #canAccessScopeContent} と一致する。正規メンバーは 1 照会でまとめて確定し、それ以外のユーザーだけ
-     * 単体判定で確定する（宛先の通常ケース＝正規メンバーでは問い合わせ本数が人数に依存しない）。</p>
+     * <p>結果は常に {@link #canAccessScopeContent} と一致する（在籍・正規メンバー行・ACTIVE な管理者ロールの条件を同じにし、
+     * 照会は人数・区分の混在に依存せず最大 3 本）。</p>
      */
     public Set<Long> filterAccessibleUserIdsInTeam(Long teamId, Collection<Long> userIds) {
         if (teamId == null || userIds == null || userIds.isEmpty()) {
@@ -143,17 +155,33 @@ public class ScopeContentAccessGate {
         if (ids.isEmpty()) {
             return Set.of();
         }
-        // 正規メンバー行を持つユーザーは、公開範囲に関わらず単体判定が必ず真（在籍かつ正式メンバー以上）。1 照会で確定する。
-        Set<Long> confirmed = accessControlService.findActiveMemberRoleUserIds(teamId, ids);
+        // 在籍（left_at IS NULL。単体の isMember と同じ）と、正規メンバー行の有無を 1 照会で取る
+        Map<Long, Boolean> members = teamRecipientAccessQuery.findCurrentMembers(teamId, ids);
+        if (members.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> nonRegular = members.entrySet().stream().filter(en -> !en.getValue()).map(Map.Entry::getKey).toList();
+        boolean capped = !nonRegular.isEmpty()
+                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId);
+        // 非公開チームでは、正規メンバー行を持たない在籍者は ACTIVE な ADMIN / DEPUTY_ADMIN ロールを持つときだけ通す
+        // （単体の isRegularMemberOrAbove と同じ条件）。ロールと利用者状態は 1 照会でまとめて取る。
+        Set<Long> admins = capped ? teamRecipientAccessQuery.findActiveExplicitAdmins(teamId, nonRegular) : Set.of();
         Set<Long> result = new LinkedHashSet<>();
         for (Long id : ids) {
-            // それ以外（サポーター・管理者ロールだけ・アーカイブ済み在籍・非在籍など）は、凍結ユーザーの扱いやアーカイブ在籍の扱いが
-            // 単体判定と食い違わないよう、単体判定そのもので確定する（宛先に正規メンバー以外が混じる稀な場合だけ追加照会）。
-            if (confirmed.contains(id) || canAccessScopeContent(id, teamId, TEAM)) {
+            Boolean regular = members.get(id);
+            if (regular != null && (!capped || regular || admins.contains(id))) {
                 result.add(id);
             }
         }
         return result;
+    }
+
+    /**
+     * 親チーム上限を越えるか。ただし SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）として false。
+     * 作成者・結果閲覧者・管理者ロールの成功経路に上限を AND する入口（アンケート結果など）用。
+     */
+    public boolean isBeyondTeamContentCapUnlessSystemAdmin(Long userId, Long scopeId, String scopeType) {
+        return isBeyondTeamContentCap(userId, scopeId, scopeType) && !accessControlService.isSystemAdmin(userId);
     }
 
     /**

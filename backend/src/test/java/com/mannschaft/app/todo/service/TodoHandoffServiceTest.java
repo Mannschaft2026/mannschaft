@@ -183,6 +183,24 @@ class TodoHandoffServiceTest {
     }
 
     @Test
+    @DisplayName("宛先に null が含まれていても 500 にならず HANDOFF_RECIPIENT_NOT_MEMBER")
+    void handoff_null_recipient() {
+        java.util.List<Long> nullOnly = new java.util.ArrayList<>();
+        nullOnly.add(null);
+        TodoHandoffRequest req = new TodoHandoffRequest(nullOnly, 10L, null);
+
+        given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+        assertThatThrownBy(() -> handoffService.handoff(
+                TodoScopeType.TEAM, TEAM_ID, TODO_ID, req, ACTOR_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
+
+        verify(handoffRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("宛先がスコープ非メンバーなら HANDOFF_RECIPIENT_NOT_MEMBER")
     void handoff_invalid_recipient() {
         Long invalidUser = 999L;
