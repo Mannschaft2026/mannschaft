@@ -27,6 +27,9 @@ public interface AnnouncementPushEnqueuer {
      * 宛先を絞った告知の push の内容。
      *
      * @param organizationId    宛先の組織 ID
+     * @param organizationSlug  宛先の組織の slug（push の遷移先 {@code /surveys/{id}?scope=ORGANIZATION&scopeSlug=} に使う）。
+     *                          告知のトランザクションの外で解決して運ぶ（D-3T）。解決できなければ {@code null}
+     *                          （内部 ID で代用しない。遷移先はスコープ無しになる。CMP-261206-0224）
      * @param teamIds           宛先チーム ID（0 件なら組織の直属メンバーだけに届く）
      * @param feedId            お知らせフィード ID（冪等キーと宛先集合のキーの元）
      * @param contentId         告知したコンテンツ（アンケート）の ID
@@ -36,6 +39,7 @@ public interface AnnouncementPushEnqueuer {
      */
     record NarrowedAnnouncementPush(
             Long organizationId,
+            String organizationSlug,
             Collection<Long> teamIds,
             Long feedId,
             Long contentId,
