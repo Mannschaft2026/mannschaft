@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -618,8 +619,11 @@ class ParkingSubleaseServiceTest {
     @DisplayName("getPayments")
     class GetPayments {
 
+        private static final Long BORROWER_ID = 300L;
+        private static final Long THIRD_ID = 400L;
+
         @Test
-        @DisplayName("正常系: 決済一覧が取得できる")
+        @DisplayName("正常系: 提供者は決済一覧が取得できる")
         void getPayments_正常_決済一覧取得() {
             // Given
             List<Long> spaceIds = List.of(SPACE_ID);
@@ -630,10 +634,77 @@ class ParkingSubleaseServiceTest {
                     .willReturn(Page.empty(pageable));
 
             // When
-            Page<SubleasePaymentResponse> result = parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, pageable);
+            Page<SubleasePaymentResponse> result =
+                    parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, USER_ID, false, pageable);
 
             // Then
             assertThat(result).isEmpty();
+        }
+
+        @Test
+        @DisplayName("正常系: 借り手（成立した申込の申込者）は決済一覧が取得できる")
+        void getPayments_借り手_取得できる() {
+            List<Long> spaceIds = List.of(SPACE_ID);
+            Pageable pageable = PageRequest.of(0, 10);
+            given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds))
+                    .willReturn(Optional.of(createMatchedSublease()));
+            given(subleaseApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(
+                    ParkingSubleaseApplicationEntity.builder().subleaseId(SUBLEASE_ID).userId(BORROWER_ID)
+                            .vehicleId(VEHICLE_ID).status(SubleaseApplicationStatus.APPROVED).build()));
+            given(subleasePaymentRepository.findBySubleaseId(SUBLEASE_ID, pageable))
+                    .willReturn(Page.empty(pageable));
+
+            assertThat(parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, BORROWER_ID, false, pageable))
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("正常系: スコープ ADMIN は当事者でなくても取得できる")
+        void getPayments_ADMIN_取得できる() {
+            List<Long> spaceIds = List.of(SPACE_ID);
+            Pageable pageable = PageRequest.of(0, 10);
+            given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds))
+                    .willReturn(Optional.of(createOpenSublease()));
+            given(subleasePaymentRepository.findBySubleaseId(SUBLEASE_ID, pageable))
+                    .willReturn(Page.empty(pageable));
+
+            assertThat(parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, THIRD_ID, true, pageable))
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("異常系: 第三者は COMMON_002 で拒否し、決済明細・件数を引かない")
+        void getPayments_第三者_COMMON002() {
+            List<Long> spaceIds = List.of(SPACE_ID);
+            Pageable pageable = PageRequest.of(0, 10);
+            given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds))
+                    .willReturn(Optional.of(createMatchedSublease()));
+            given(subleaseApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(
+                    ParkingSubleaseApplicationEntity.builder().subleaseId(SUBLEASE_ID).userId(BORROWER_ID)
+                            .vehicleId(VEHICLE_ID).status(SubleaseApplicationStatus.APPROVED).build()));
+
+            assertThatThrownBy(() -> parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, THIRD_ID, false, pageable))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(subleasePaymentRepository, never()).findBySubleaseId(any(), any());
+        }
+
+        @Test
+        @DisplayName("異常系: 成立申込が別サブリースのものなら借り手扱いしない（COMMON_002）")
+        void getPayments_別サブリースの申込_COMMON002() {
+            List<Long> spaceIds = List.of(SPACE_ID);
+            Pageable pageable = PageRequest.of(0, 10);
+            given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds))
+                    .willReturn(Optional.of(createMatchedSublease()));
+            given(subleaseApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(
+                    ParkingSubleaseApplicationEntity.builder().subleaseId(SUBLEASE_ID + 1).userId(BORROWER_ID)
+                            .vehicleId(VEHICLE_ID).status(SubleaseApplicationStatus.APPROVED).build()));
+
+            assertThatThrownBy(() -> parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, BORROWER_ID, false, pageable))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
         }
 
         @Test
@@ -645,7 +716,7 @@ class ParkingSubleaseServiceTest {
             given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, pageable))
+            assertThatThrownBy(() -> parkingSubleaseService.getPayments(spaceIds, SUBLEASE_ID, USER_ID, true, pageable))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_025"));
