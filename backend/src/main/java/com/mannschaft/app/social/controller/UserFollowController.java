@@ -9,6 +9,7 @@ import com.mannschaft.app.social.dto.FollowListVisibilityResponse;
 import com.mannschaft.app.social.dto.FollowResponse;
 import com.mannschaft.app.social.dto.UpdateFollowListVisibilityRequest;
 import com.mannschaft.app.social.service.FollowService;
+import com.mannschaft.app.social.service.UserFollowListReader;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ import java.util.List;
 public class UserFollowController {
 
     private final FollowService followService;
+    private final UserFollowListReader userFollowListReader;
 
     /**
      * 他ユーザーのフォロー中一覧を取得する。
@@ -51,7 +53,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> following = followService.getUserFollowing(userId, requesterId, size);
+        List<FollowResponse> following = userFollowListReader.getUserFollowing(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -68,7 +70,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> followers = followService.getUserFollowers(userId, requesterId, size);
+        List<FollowResponse> followers = userFollowListReader.getUserFollowers(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 

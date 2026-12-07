@@ -3,7 +3,6 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.social.FollowListVisibility;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -34,12 +33,6 @@ public class FollowService {
     private final FollowRepository followRepository;
     private final SocialMapper socialMapper;
     private final UserRepository userRepository;
-    /**
-     * 先行リリースの閉鎖判定（陣 A3-4 追補）。このクラスのコンストラクタは D-3 / D-5 の凍結違反の鍵に含まれるため、
-     * 引数を増やさずフィールド注入にしている（凍結行を足さない）。
-     */
-    @org.springframework.beans.factory.annotation.Autowired
-    private ExtendedScopeGate extendedScopeGate;
 
     /**
      * フォローする。
@@ -103,9 +96,9 @@ public class FollowService {
      * @param size   取得件数
      * @return フォロー一覧
      */
-    public List<FollowResponse> getFollowing(Long userId, int size) {
+    public List<FollowResponse> getFollowing(Long userId, int size, boolean usersOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowing(userId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowing(userId, usersOnly, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -115,9 +108,9 @@ public class FollowService {
      * @param size   取得件数
      * @return フォロワー一覧
      */
-    public List<FollowResponse> getFollowers(Long userId, int size) {
+    public List<FollowResponse> getFollowers(Long userId, int size, boolean usersOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, userId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, userId, usersOnly, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -184,7 +177,7 @@ public class FollowService {
     public List<FollowResponse> getUserFollowing(Long targetUserId, Long requesterId, int size) {
         checkFollowListAccess(targetUserId, requesterId);
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowing(targetUserId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowing(targetUserId, false, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -198,7 +191,7 @@ public class FollowService {
     public List<FollowResponse> getUserFollowers(Long targetUserId, Long requesterId, int size) {
         checkFollowListAccess(targetUserId, requesterId);
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, targetUserId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, targetUserId, false, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -222,9 +215,9 @@ public class FollowService {
      * @param size   取得件数
      * @return チームのフォロワー一覧
      */
-    public List<FollowResponse> getTeamFollowers(Long teamId, int size) {
+    public List<FollowResponse> getTeamFollowers(Long teamId, int size, boolean teamsOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowers(FollowerType.TEAM, teamId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.TEAM, teamId, teamsOnly, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -256,11 +249,11 @@ public class FollowService {
     }
 
     /**
-     * ユーザーがフォローしている対象を取得する。閉鎖中（先行リリース。陣 A3-4 追補）は個人→チーム/組織のフォローが
+     * ユーザーがフォローしている対象を取得する。{@code usersOnly}（呼び出し側が閉鎖中に true を渡す。陣 A3-4 追補）なら個人→チーム/組織のフォローが
      * 範囲外なので、対象種別が USER のものだけを DB 側で絞って取る（取得後に除くと 1 ページの件数が size に満たなくなる）。
      */
-    private List<FollowEntity> findFollowing(Long followerUserId, Pageable pageable) {
-        if (extendedScopeGate.isClosed()) {
+    private List<FollowEntity> findFollowing(Long followerUserId, boolean usersOnly, Pageable pageable) {
+        if (usersOnly) {
             return followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
                     FollowerType.USER, followerUserId, FollowerType.USER, pageable);
         }
@@ -269,11 +262,12 @@ public class FollowService {
     }
 
     /**
-     * 対象（ユーザーまたはチーム）をフォローしている関係を取得する。閉鎖中は発信種別を DB 側で絞る
+     * 対象（ユーザーまたはチーム）をフォローしている関係を取得する。{@code sameTypeOnly}（閉鎖中に true）なら発信種別を DB 側で絞る
      * （ユーザー宛て: USER 発のみ。チーム宛て: チーム間フレンドの TEAM 発のみ）。
      */
-    private List<FollowEntity> findFollowers(FollowerType followedType, Long followedId, Pageable pageable) {
-        if (extendedScopeGate.isClosed()) {
+    private List<FollowEntity> findFollowers(FollowerType followedType, Long followedId, boolean sameTypeOnly,
+                                             Pageable pageable) {
+        if (sameTypeOnly) {
             return followRepository.findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
                     followedType, followedId, followedType, pageable);
         }

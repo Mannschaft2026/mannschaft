@@ -39,6 +39,7 @@ class SocialControllerTest {
 
     // FollowController
     @Mock private FollowService followService;
+    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
     @InjectMocks private FollowController followController;
 
     // SocialProfileController
@@ -83,7 +84,7 @@ class SocialControllerTest {
     @Test
     @DisplayName("getFollowing: 200 OK")
     void getFollowing_200() {
-        given(followService.getFollowing(USER_ID, 20)).willReturn(List.of());
+        given(followService.getFollowing(USER_ID, 20, false)).willReturn(List.of());
 
         ResponseEntity<ApiResponse<List<FollowResponse>>> resp = followController.getFollowing(20);
 
@@ -93,7 +94,7 @@ class SocialControllerTest {
     @Test
     @DisplayName("getFollowers: 200 OK")
     void getFollowers_200() {
-        given(followService.getFollowers(USER_ID, 20)).willReturn(List.of());
+        given(followService.getFollowers(USER_ID, 20, false)).willReturn(List.of());
 
         ResponseEntity<ApiResponse<List<FollowResponse>>> resp = followController.getFollowers(20);
 

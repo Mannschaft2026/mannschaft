@@ -83,7 +83,7 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:98-103）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowing(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size);
+        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size, extendedScopeGate.isClosed());
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -97,7 +97,7 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:112-117）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowers(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size);
+        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size, extendedScopeGate.isClosed());
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 

@@ -1,7 +1,6 @@
 package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.SocialMapper;
@@ -41,17 +40,10 @@ class FollowServiceTest {
     @Mock
     private SocialMapper socialMapper;
 
-    @Mock
-    private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private FollowService followService;
 
-    @org.junit.jupiter.api.BeforeEach
-    void injectExtendedScopeGate() {
-        // 本体はフィールド注入（コンストラクタを変えない）。@InjectMocks は構築後にフィールドへ入れないので手で入れる。
-        org.springframework.test.util.ReflectionTestUtils.setField(followService, "extendedScopeGate", extendedScopeGate);
-    }
 
     private static final Long USER_ID = 100L;
     private static final Long FOLLOWED_ID = 200L;
@@ -174,7 +166,7 @@ class FollowServiceTest {
             given(socialMapper.toFollowResponseList(follows)).willReturn(expected);
 
             // when
-            List<FollowResponse> result = followService.getFollowing(USER_ID, 10);
+            List<FollowResponse> result = followService.getFollowing(USER_ID, 10, false);
 
             // then
             assertThat(result).hasSize(1);
@@ -211,14 +203,13 @@ class FollowServiceTest {
     class WhileClosed {
 
         @Test
-        @DisplayName("getFollowing: 閉鎖中は followedType=USER で取得する（取得後の除外はしない）")
+        @DisplayName("getFollowing: usersOnly=true なら followedType=USER で取得する（取得後の除外はしない）")
         void getFollowing_閉鎖中はユーザー宛てだけ取得() {
-            given(extendedScopeGate.isClosed()).willReturn(true);
             given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any())).willReturn(List.of());
             given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
 
-            followService.getFollowing(USER_ID, 20);
+            followService.getFollowing(USER_ID, 20, true);
 
             verify(followRepository).findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any());
@@ -227,28 +218,26 @@ class FollowServiceTest {
         }
 
         @Test
-        @DisplayName("getFollowers: 閉鎖中は followerType=USER で取得する")
+        @DisplayName("getFollowers: usersOnly=true なら followerType=USER で取得する")
         void getFollowers_閉鎖中はユーザー発だけ取得() {
-            given(extendedScopeGate.isClosed()).willReturn(true);
             given(followRepository.findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any())).willReturn(List.of());
             given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
 
-            followService.getFollowers(USER_ID, 20);
+            followService.getFollowers(USER_ID, 20, true);
 
             verify(followRepository).findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any());
         }
 
         @Test
-        @DisplayName("getTeamFollowers: 閉鎖中は followerType=TEAM（チーム間フレンド）だけ取得する")
+        @DisplayName("getTeamFollowers: teamsOnly=true なら followerType=TEAM（チーム間フレンド）だけ取得する")
         void getTeamFollowers_閉鎖中はチーム発だけ取得() {
-            given(extendedScopeGate.isClosed()).willReturn(true);
             given(followRepository.findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
                     eq(FollowerType.TEAM), eq(7L), eq(FollowerType.TEAM), any())).willReturn(List.of());
             given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
 
-            followService.getTeamFollowers(7L, 20);
+            followService.getTeamFollowers(7L, 20, true);
 
             verify(followRepository).findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
                     eq(FollowerType.TEAM), eq(7L), eq(FollowerType.TEAM), any());
@@ -257,12 +246,11 @@ class FollowServiceTest {
         @Test
         @DisplayName("開放中は従来の種別を絞らないクエリのまま（回帰）")
         void 開放中は従来どおり() {
-            given(extendedScopeGate.isClosed()).willReturn(false);
             given(followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), any())).willReturn(List.of());
             given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
 
-            followService.getFollowing(USER_ID, 20);
+            followService.getFollowing(USER_ID, 20, false);
 
             verify(followRepository).findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
                     eq(FollowerType.USER), eq(USER_ID), any());

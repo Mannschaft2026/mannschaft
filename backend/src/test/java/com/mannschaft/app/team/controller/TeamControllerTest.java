@@ -73,6 +73,10 @@ class TeamControllerTest {
     @Mock private SupporterService supporterService;
     @Mock private FollowService followService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    // 閉鎖の適用部品。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
+    @org.mockito.Spy private com.mannschaft.app.team.service.TeamClosurePolicy teamClosurePolicy =
+            new com.mannschaft.app.team.service.TeamClosurePolicy(
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class));
 
     @InjectMocks
     private TeamController controller;
@@ -462,7 +466,7 @@ class TeamControllerTest {
     @DisplayName("getTeamFollowers: 200 OK（メンバー一覧と同じ可視性ラダーで判定する）")
     void getTeamFollowers_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(followService.getTeamFollowers(TEAM_ID, 20)).willReturn(List.of());
+        given(followService.getTeamFollowers(TEAM_ID, 20, false)).willReturn(List.of());
         assertThat(controller.getTeamFollowers(TEAM_SLUG, 20).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(contentVisibilityChecker).assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
     }
@@ -476,7 +480,7 @@ class TeamControllerTest {
                 .assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
         assertThatThrownBy(() -> controller.getTeamFollowers(TEAM_SLUG, 20))
                 .isInstanceOf(BusinessException.class);
-        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20);
+        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20, false);
     }
 
     // ========================================

@@ -122,12 +122,6 @@ public class TeamService {
     private final ScopeMemberCalendarSettingService scopeMemberCalendarSettingService;
     private final MembershipService membershipService;
     private final MembershipRepository membershipRepository;
-    /**
-     * 先行リリースの閉鎖判定（陣 A3-4 追補）。このクラスのコンストラクタは D-3 / D-5 の凍結違反の鍵に含まれるため、
-     * 引数を増やさずフィールド注入にしている（凍結行を足さない）。
-     */
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
     /** 画像 URL 根治 Phase 1: 生 R2 キー → 署名付き表示 URL の解決を担う共通部品。 */
     private final MediaUrlResolver mediaUrlResolver;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
@@ -454,9 +448,7 @@ public class TeamService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    // 閉鎖中（先行リリース。陣 A3-4 追補）はサポーター数を 0 で返す。開放中に温めた値（サポーター数入り）を閉鎖中に
-    // 返さないよう、閉鎖中はキャッシュを読まず書かない（condition）。開放に戻るとキャッシュは従来どおり使う。
-    @Cacheable(value = "team-detail", key = "#slug", condition = "@extendedScopeGate.isOpen()")
+    @Cacheable(value = "team-detail", key = "#slug")
     public ApiResponse<TeamResponse> getTeam(String slug) {
         TeamEntity team = findTeamBySlugOrThrow(slug);
         Long teamId = team.getId();
@@ -996,8 +988,7 @@ public class TeamService {
                 .map(team -> {
                     int memberCount = memberCounts.getOrDefault(team.getId(), 0L).intValue();
                     long teamFriendCount = friendCounts.getOrDefault(team.getId(), 0L);
-                    long supporterCount = extendedScopeGate.isClosed()
-                            ? 0L : supporterCounts.getOrDefault(team.getId(), 0L);
+                    long supporterCount = supporterCounts.getOrDefault(team.getId(), 0L);
                     return new TeamSummaryResponse(
                             team.getSlug(), team.getSlug(), team.getName(), team.getTemplate(),
                             team.getVisibility().name(), memberCount,
@@ -1401,9 +1392,7 @@ public class TeamService {
                         mediaUrlResolver.resolve(team.getIconUrl()),
                         mediaUrlResolver.resolve(team.getBannerUrl()),
                         team.getMapEmbedUrl()))
-                // 閉鎖中（先行リリース）はサポーター（範囲外機能）の人数を出さない。
-                .social(new TeamResponse.TeamSocialDto(teamFriendCount,
-                        extendedScopeGate.isClosed() ? 0L : supporterCount))
+                .social(new TeamResponse.TeamSocialDto(teamFriendCount, supporterCount))
                 .timestamps(new TeamResponse.TeamTimestampsDto(
                         team.getArchivedAt(), team.getCreatedAt()))
                 .build();
