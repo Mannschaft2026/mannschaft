@@ -25,10 +25,6 @@ function feedItem(id: number, scopeType: 'TEAM' | 'ORGANIZATION', scopeId: numbe
 }
 const feed = ref([feedItem(1, 'TEAM', 10), feedItem(2, 'TEAM', 99), feedItem(3, 'ORGANIZATION', 10)])
 
-mockNuxtImport('useTeamAccessGate', async () => {
-  const { ref } = await import('vue')
-  return () => ({ team: ref(null), state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => unknown) => { void fn() } })
-})
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'alpha' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => false), loadPermissions: vi.fn() }))
