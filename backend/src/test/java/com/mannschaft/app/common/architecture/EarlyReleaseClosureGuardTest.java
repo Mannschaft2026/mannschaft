@@ -128,11 +128,14 @@ class EarlyReleaseClosureGuardTest {
         Result result = analyze(readSources(), scopeIn);
 
         assertThat(scopeIn.methodClosures())
-                .as("scope-in-method-closures.txt（陣 A3-4: チーム・組織のサポーター、フォロー中チーム一覧、サポーター氏名開示の設定）")
-                .contains("team/controller/TeamController.java#followTeam",
+                .as("scope-in-method-closures.txt（陣 A3-2: 通知クレジットの購入 2 メソッド、陣 A3-4: チーム・組織のサポーター、フォロー中チーム一覧、サポーター氏名開示の設定、公開イベント）")
+                .contains("notification/credit/controller/NotificationCreditController.java#listPackages",
+                        "notification/credit/controller/NotificationCreditController.java#createCheckout",
+                        "team/controller/TeamController.java#followTeam",
                         "organization/controller/OrganizationController.java#followOrganization",
                         "social/controller/UserFollowController.java#getFollowedTeams",
-                        "publicview/controller/AdminSupporterNameDisclosureController.java#patchTeamDisclosure")
+                        "publicview/controller/AdminSupporterNameDisclosureController.java#patchTeamDisclosure",
+                        "publicview/controller/PublicEventController.java#listTeamEvents")
                 .doesNotContain("social/controller/TeamFriendsController.java#follow");
         assertThat(result.invalidMethodClosures())
                 .as("実在しない・範囲外・メソッド単位の閉鎖キーを持たない一覧の要素")

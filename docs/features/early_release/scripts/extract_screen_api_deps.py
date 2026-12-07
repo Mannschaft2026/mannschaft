@@ -72,6 +72,26 @@ def read_method_closures(path=METHOD_CLOSURES_FILE):
 
 METHOD_CLOSURES = read_method_closures()
 
+# 範囲内ディレクトリにあるが、画面の機能そのものが範囲外のもの（陣 A3-2 で新設）。ディレクトリ写像・ルート語の
+# 規則で拾えないものだけを、理由つきで個別に載せる（A4 で閉じる側。本節・巡回の対象外）。
+OUT_SCREENS = {
+    "pages/me/recruitment-payments.vue":
+        "募集（recruitment）の謝礼決済の受取・返金管理（F22.1）。FE の GATE_ROUTE_MAP でも FEATURE_RECRUITMENT_ENABLED に束縛済み",
+}
+
+# 範囲内画面が「閉鎖キーが開いているときだけ」呼ぶ API（陣 A3-2 で新設）。静的抽出は条件分岐を見ないため、
+# (画面, メソッド, BE のパス) を理由つきで載せ、範囲内画面→範囲外 API の集計から外す。載せる画面は閉鎖判定の
+# composable（useExtendedScope）を使っていなければならない（使っていなければ抽出を止める）。閉鎖中に呼ばないことは
+# 画面の vitest が固める。
+CLOSURE_GUARDED_CALLS = {
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "GET", "/api/v1/notification-credits/packages"):
+        "閉鎖中は購入カードを出さずパッケージ一覧を呼ばない（notification-credits.spec.ts）",
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
+     "/api/v1/organizations/{orgId}/notification-credits/checkout"):
+        "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+}
+CLOSURE_GUARD_MARK = "useExtendedScope("
+
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
 
@@ -713,7 +733,9 @@ def analyze():
         mapped = inv.FE_MAP.get(d, (None, None))[1] if d else None
         static = [x[:-4] if x.endswith(".vue") else x for x in rel.split("/")[1 if d else 0:]]
         static = [norm_word(x) for x in static if x and not x.startswith("[") and x != "index.vue" and x != "index"]
-        if d and mapped not in SCOPE_IN and mapped is not None:
+        if "pages/" + rel in OUT_SCREENS:
+            cls = "out-named"  # 範囲内ディレクトリにあるが機能が範囲外（OUT_SCREENS に理由つきで個別に載せる）
+        elif d and mapped not in SCOPE_IN and mapped is not None:
             cls = "out-dir"  # ディレクトリ単位で範囲外（(e) 節）
         elif any(w in route_words for w in static):
             cls = "out-route"  # ルートの語が範囲外の機能（例: teams/[slug]/shift/）
@@ -727,19 +749,34 @@ def analyze():
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         results.append((os.path.relpath(sp, FE).replace(os.sep, "/"), "in", calls, direct))
 
+    for rel in OUT_SCREENS:
+        if not os.path.isfile(os.path.join(FE, "pages", rel[len("pages/"):])):
+            raise SystemExit(f"OUT_SCREENS の画面が実在しない: {rel}")
+    for (screen, _, _) in CLOSURE_GUARDED_CALLS:
+        sp = os.path.join(FE, screen)
+        if not os.path.isfile(sp) or CLOSURE_GUARD_MARK not in rd(sp):
+            raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
+
     # 範囲内画面 → API の集計
     api = {}  # (method, path) -> dict
+    guarded_hits = set()
     for screen, cls, calls, direct in results:
         if cls != "in":
             continue
         for src_path, (owner, segs, method, hits) in calls:
             for ep in hits:
                 key = (ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+                if (screen,) + key in CLOSURE_GUARDED_CALLS:
+                    guarded_hits.add((screen,) + key)
+                    continue
                 a = api.setdefault(key, dict(ep=ep, screens=set(), sources=set(), direct_screens=set()))
                 a["screens"].add(screen)
                 a["sources"].add(files[src_path].rel)
                 if (ep["method"], ep["path"]) in direct:
                     a["direct_screens"].add(screen)
+    stale = set(CLOSURE_GUARDED_CALLS) - guarded_hits
+    if stale:
+        raise SystemExit(f"CLOSURE_GUARDED_CALLS に、画面から呼ばれなくなった行がある（消すこと）: {sorted(stale)}")
     return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files))
 
 
@@ -796,6 +833,7 @@ def emit_section(d):
     n_out_dir = sum(1 for _, c, _, _ in results if c == "out-dir")
     n_out_api = sum(1 for _, c, _, _ in results if c == "out-api")
     n_out_route = sum(1 for _, c, _, _ in results if c == "out-route")
+    n_out_named = sum(1 for _, c, _, _ in results if c == "out-named")
     camps = {}
     for r in rows:
         camps[r["camp"]] = camps.get(r["camp"], 0) + 1
@@ -808,9 +846,12 @@ def emit_section(d):
     o.append("- 範囲内画面: pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面と、共通シェル。"
              f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 {n_out_dir}、"
              f"ルートの語が範囲外の機能を指す画面 {n_out_route}（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、"
-             f"範囲外 API だけを叩く画面 {n_out_api}。精密な画面棚卸しは A4-0。")
+             f"範囲外 API だけを叩く画面 {n_out_api}、範囲内ディレクトリにあるが機能が範囲外の画面 {n_out_named}"
+             "（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。")
     o.append("- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）"
-             "に載るメソッドの API は閉鎖側（範囲外）として数える。")
+             "に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API"
+             "（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: "
+             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"

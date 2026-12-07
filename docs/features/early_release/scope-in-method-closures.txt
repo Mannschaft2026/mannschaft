@@ -1,4 +1,4 @@
-# 範囲内 Controller のメソッド単位の閉鎖（戦役 CMP-261201-2347。陣 A3-2 で新設、陣 A3-4 で follow・supporter を追加）
+# 範囲内 Controller のメソッド単位の閉鎖（戦役 CMP-261201-2347。陣 A3-2 で新設、陣 A3-4 で follow・supporter・公開イベントを追加）
 #
 # 範囲内パッケージの Controller でも、一部のメソッドだけが範囲外の機能（例: 決済、サポーター）に当たる場合は、そのメソッドに限り
 # メソッド単位の @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") で閉じてよい。ここに載せたメソッドの集合と
@@ -8,6 +8,10 @@
 #
 # 書式: 1 行 1 要素「backend/src/main/java/com/mannschaft/app/ からの相対パス#メソッド名」。空白以降は理由（任意）。
 # # で始まる行はコメント、空行は無視。
+
+# 通知クレジットの購入（決済）。閉鎖中は無料枠（組織ごと月 10,000 通）で止める運用（マスター裁可 3）。残高・購入履歴は閉じない。
+notification/credit/controller/NotificationCreditController.java#listPackages 購入画面のパッケージ一覧
+notification/credit/controller/NotificationCreditController.java#createCheckout 購入の Stripe Checkout
 
 # --- 陣 A3-4: 個人→チーム/組織のフォロー・サポーター（マスター裁可 2026-12-06 論点2: 閉じる）---
 # チーム間フレンド（/teams/{id}/friends/**、GET /teams/{slug}/followers）は範囲内（マスター裁可）なので閉じない。
