@@ -192,6 +192,119 @@ class FollowSupporterClosureIT extends AbstractMySqlIntegrationTest {
     }
 
     // =====================================================================
+    // AC6: /social/follows の check・一覧は、閉鎖中は TEAM/ORGANIZATION 宛ての関係を返さない
+    // =====================================================================
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"TEAM", "ORGANIZATION"})
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中は /social/follows/check で TEAM・ORGANIZATION を問うと403 FEATURE_GATE_001")
+    void 閉鎖中はチェックが閉じる(String type) throws Exception {
+        long targetId = "TEAM".equals(type) ? fixture.teamId() : fixture.orgId();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/check?followedType=" + type
+                        + "&followedId=" + targetId).with(as(Persona.OUTSIDER)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value(GATE_CODE));
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中も USER 宛ての check は従来どおり200")
+    void 閉鎖中もユーザー宛てのチェックは開いている() throws Exception {
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/check?followedType=USER&followedId="
+                        + SCOPE_ADMIN_ID).with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中の following 一覧は USER 宛てだけを返し、TEAM・ORGANIZATION 宛てを除く")
+    void 閉鎖中のフォロー中一覧はユーザー宛てだけ() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/following").with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followedType").value("USER"));
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC6) 閉鎖中の followers 一覧は TEAM・ORGANIZATION を除き USER だけを返す")
+    void 閉鎖中のフォロワー一覧はユーザーだけ() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/followers").with(as(Persona.SCOPE_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].followerType").value("USER"));
+    }
+
+    @Test
+    @DisplayName("(AC6) 開放中の following 一覧は USER・TEAM・ORGANIZATION 宛てをすべて返す（回帰）")
+    void 開放中のフォロー中一覧は全部返す() throws Exception {
+        seedFollows();
+        mockMvc.perform(request(HttpMethod.GET, "/api/v1/social/follows/following").with(as(Persona.OUTSIDER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(3));
+    }
+
+    /** OUTSIDER が ADMIN(USER)・チーム・組織をフォロー、チームが ADMIN をフォローする関係を直接入れる。 */
+    private void seedFollows() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            em.createNativeQuery("DELETE FROM follows WHERE follower_id IN (:u) OR followed_id IN (:u)")
+                    .setParameter("u", java.util.List.of(OUTSIDER_ID, SCOPE_ADMIN_ID)).executeUpdate();
+            insertFollow("USER", OUTSIDER_ID, "USER", SCOPE_ADMIN_ID);
+            insertFollow("USER", OUTSIDER_ID, "TEAM", fixture.teamId());
+            insertFollow("USER", OUTSIDER_ID, "ORGANIZATION", fixture.orgId());
+            insertFollow("TEAM", fixture.teamId(), "USER", SCOPE_ADMIN_ID);
+        });
+    }
+
+    private void insertFollow(String followerType, long followerId, String followedType, long followedId) {
+        em.createNativeQuery("INSERT INTO follows (follower_type, follower_id, followed_type, followed_id, created_at) "
+                        + "VALUES (:ft, :fid, :tt, :tid, NOW())")
+                .setParameter("ft", followerType).setParameter("fid", followerId)
+                .setParameter("tt", followedType).setParameter("tid", followedId).executeUpdate();
+    }
+
+    // =====================================================================
+    // AC7: 公開イベント（範囲外の event を読む経路）は閉鎖中 403 FEATURE_GATE_001
+    // =====================================================================
+
+    @ParameterizedTest(name = "{0} × {1}")
+    @MethodSource("publicEventCases")
+    @ExtendedScopeClosed
+    @DisplayName("(AC7) 閉鎖中の公開イベント一覧は未ログイン・非所属・所属者のいずれでも403 FEATURE_GATE_001")
+    void 閉鎖中の公開イベントは閉じる(String scope, String viewer) throws Exception {
+        mockMvc.perform(publicEvents(scope, viewer)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value(GATE_CODE));
+    }
+
+    @ParameterizedTest(name = "{0} × {1}")
+    @MethodSource("publicEventCases")
+    @DisplayName("(AC7) 開放中の公開イベント一覧は閉鎖の門に拒否されない（従来の応答。公開設定が無ければ404）")
+    void 開放中の公開イベントは従来どおり(String scope, String viewer) throws Exception {
+        var res = mockMvc.perform(publicEvents(scope, viewer)).andReturn().getResponse();
+        assertThat(res.getContentAsString()).doesNotContain(GATE_CODE);
+        assertThat(res.getStatus()).isIn(200, 404);
+    }
+
+    static Stream<Arguments> publicEventCases() {
+        return Stream.of("TEAM", "ORG").flatMap(sc -> Stream.of("ANON", "OUTSIDER", "MEMBER")
+                .map(v -> Arguments.of(sc, v)));
+    }
+
+    private MockHttpServletRequestBuilder publicEvents(String scope, String viewer) {
+        String path = "TEAM".equals(scope) ? "/api/v1/public/teams/" + fixture.teamId() + "/events"
+                : "/api/v1/public/organizations/" + fixture.orgSlug() + "/events";
+        MockHttpServletRequestBuilder b = request(HttpMethod.GET, path);
+        return switch (viewer) {
+            case "OUTSIDER" -> b.with(as(Persona.OUTSIDER));
+            case "MEMBER" -> b.with(as(Persona.SCOPE_MEMBER));
+            default -> b;
+        };
+    }
+
+    // =====================================================================
     // AC4: 開放中（フラグ ON。テスト既定）は従来どおり
     // =====================================================================
 

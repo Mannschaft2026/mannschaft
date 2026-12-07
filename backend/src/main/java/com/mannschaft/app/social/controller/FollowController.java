@@ -83,7 +83,9 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:98-103）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowing(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size);
+        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size).stream()
+                .filter(f -> !isClosedType(f.getFollowedType()))
+                .toList();
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -97,7 +99,9 @@ public class FollowController {
             + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:112-117）")
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowers(
             @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size);
+        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size).stream()
+                .filter(f -> !isClosedType(f.getFollowerType()))
+                .toList();
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 
@@ -113,21 +117,28 @@ public class FollowController {
     public ResponseEntity<ApiResponse<Boolean>> isFollowing(
             @RequestParam String followedType,
             @RequestParam Long followedId) {
+        assertTeamOrOrgFollowOpen(followedType);
         boolean following = followService.isFollowing(followedType, followedId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
     /**
-     * 個人→チーム・組織のフォローは先行リリースの範囲外（陣 A3-4。マスター裁可 2026-12-06 論点2）。
+     * 個人→チーム・組織のフォロー関係は先行リリースの範囲外（陣 A3-4。マスター裁可 2026-12-06 論点2・殿の追加裁可）。
      *
-     * <p>閉鎖中は対象種別が TEAM・ORGANIZATION のフォロー・解除を {@code FEATURE_GATE_001}（403）で拒否する。
+     * <p>種別による判定はここ一箇所に集約する。閉鎖中は対象種別が TEAM・ORGANIZATION の
+     * フォロー・解除・状態確認を {@code FEATURE_GATE_001}（403）で拒否し、一覧
+     * （following / followers）からは TEAM・ORGANIZATION の関係を除く。
      * 個人→ユーザーのフォロー（ソーシャルプロフィール）は範囲内なので閉じない。チーム間フレンドの相互フォローは
      * {@code TeamFriendsController} 経由で別経路のため巻き込まない。</p>
      */
-    private void assertTeamOrOrgFollowOpen(String followedType) {
-        boolean teamOrOrg = FollowerType.TEAM.name().equals(followedType)
-                || FollowerType.ORGANIZATION.name().equals(followedType);
-        if (teamOrOrg && extendedScopeGate.isClosed()) {
+    private boolean isClosedType(String type) {
+        boolean teamOrOrg = FollowerType.TEAM.name().equals(type)
+                || FollowerType.ORGANIZATION.name().equals(type);
+        return teamOrOrg && extendedScopeGate.isClosed();
+    }
+
+    private void assertTeamOrOrgFollowOpen(String type) {
+        if (isClosedType(type)) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
     }

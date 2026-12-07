@@ -372,13 +372,11 @@ DELETE	/api/v1/public/blog-posts/{postId}/comments/{commentId}	in	publicview	Pub
 GET	/api/v1/public/organizations/search	in	publicview	PublicDiscoverController		2
 GET	/api/v1/public/organizations/slug-resolve	in	publicview	PublicSlugResolveController		4
 GET	/api/v1/public/organizations/{slug}	in	publicview	PublicOrganizationController		1
-GET	/api/v1/public/organizations/{slug}/events	in	publicview	PublicEventController		1
 GET	/api/v1/public/organizations/{slug}/posts	in	publicview	PublicOrganizationPostController		1
 GET	/api/v1/public/organizations/{slug}/posts/{postId}	in	publicview	PublicOrganizationPostController		1
 GET	/api/v1/public/organizations/{slug}/timeline-posts	in	publicview	PublicTimelinePostController		1
 GET	/api/v1/public/teams/search	in	publicview	PublicDiscoverController		3
 GET	/api/v1/public/teams/slug-resolve	in	publicview	PublicSlugResolveController		4
-GET	/api/v1/public/teams/{teamId}/events	in	publicview	PublicEventController		1
 GET	/api/v1/public/teams/{teamId}/posts	in	publicview	PublicTeamPostController		1
 GET	/api/v1/public/teams/{teamId}/posts/{postId}	in	publicview	PublicTeamPostController		1
 GET	/api/v1/public/teams/{teamId}/timeline-posts	in	publicview	PublicTimelinePostController		1
@@ -703,6 +701,8 @@ GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	8
 GET	/api/v1/organizations/{orgId}/proxy-input-consents	out	proxy	ProxyInputConsentController	A3-6	1
 GET	/api/v1/proxy-input-consents/active	out	proxy	ProxyInputConsentController	A3-6	1
+GET	/api/v1/public/organizations/{slug}/events	out	publicview	PublicEventController	A4	1
+GET	/api/v1/public/teams/{teamId}/events	out	publicview	PublicEventController	A4	1
 PATCH	/api/v1/cancellation-policies/{id}	out	recruitment	CancellationPolicyController	A3-3	2
 POST	/api/v1/cancellation-policies/{id}/archive	out	recruitment	CancellationPolicyController	A3-3	2
 POST	/api/v1/me/market/listings	out	recruitment	PersonalMarketListingController	A3-3	2

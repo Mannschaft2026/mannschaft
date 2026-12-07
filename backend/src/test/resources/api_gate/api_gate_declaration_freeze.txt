@@ -462,7 +462,7 @@ HTTP|com.mannschaft.app.proxyvote.controller.ProxyVoteSessionController|14|14
 HTTP|com.mannschaft.app.publicview.controller.AdminPublicSettingsController|2|4
 HTTP|com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController|0|4
 HTTP|com.mannschaft.app.publicview.controller.PublicDiscoverController|2|2
-HTTP|com.mannschaft.app.publicview.controller.PublicEventController|2|2
+HTTP|com.mannschaft.app.publicview.controller.PublicEventController|0|2
 HTTP|com.mannschaft.app.publicview.controller.PublicOrganizationController|1|1
 HTTP|com.mannschaft.app.publicview.controller.PublicOrganizationPostController|2|2
 HTTP|com.mannschaft.app.publicview.controller.PublicPostCommentController|3|3

@@ -36,6 +36,8 @@ GET	/api/v1/advertiser/overview	FEATURE_GATE_001	A4	範囲内画面に残る範�
 GET	/api/v1/advertiser/rate-cards	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/advertiser/rate-simulator	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/advertiser/report-schedules	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
+GET	/api/v1/public/organizations/{slug}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（publicview）
+GET	/api/v1/public/teams/{teamId}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（publicview）
 GET	/api/v1/spotlight/content	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/system-admin/ad-credit-limit-requests	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/system-admin/advertiser-accounts	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）

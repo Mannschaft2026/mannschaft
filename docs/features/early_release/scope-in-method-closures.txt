@@ -36,3 +36,7 @@ publicview/controller/AdminSupporterNameDisclosureController.java#patchTeamDiscl
 publicview/controller/AdminSupporterNameDisclosureController.java#patchOrganizationDisclosure 組織のサポーター氏名開示モード切替
 publicview/controller/AdminSupporterNameDisclosureController.java#getTeamDisclosureHistory チームのサポーター氏名開示モード変更履歴
 publicview/controller/AdminSupporterNameDisclosureController.java#getOrganizationDisclosureHistory 組織のサポーター氏名開示モード変更履歴
+
+# --- 陣 A3-4 追補: 範囲外の event を読む公開経路（殿裁可 2026-12-07: 閉鎖中は 403）---
+publicview/controller/PublicEventController.java#listTeamEvents チームの公開イベント一覧（event は範囲外）
+publicview/controller/PublicEventController.java#listOrganizationEvents 組織の公開イベント一覧（event は範囲外）

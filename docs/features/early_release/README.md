@@ -119,11 +119,12 @@
 | 閉じる（メソッド単位 `@RequireFeature`。[`scope-in-method-closures.txt`](scope-in-method-closures.txt)） | `TeamController`・`OrganizationController` の `POST/DELETE /{slug}/follow`、`GET /{slug}/follow/status`、`GET /{slug}/supporters`、`GET /{slug}/supporter-applications`、`POST …/supporter-applications/{id}/approve｜reject`、`POST …/bulk-approve`、`GET/PUT /{slug}/supporter-settings`（各 10 本） | 403 `FEATURE_GATE_001`（権限の有無・他テナントに関わらず業務判定より先） |
 | 閉じる | `GET /api/v1/users/me/followed-teams`（自分がフォローしているチーム一覧） | 同上 |
 | 閉じる | `AdminSupporterNameDisclosureController` の 4 本（サポーター氏名開示モードの切替 PATCH ×2・変更履歴 GET ×2） | 同上 |
-| 閉じる（種別で分岐） | `POST/DELETE /api/v1/social/follows` のうち `followedType` が `TEAM`・`ORGANIZATION` のもの（`FollowController`。`ExtendedScopeGate`） | 403 `FEATURE_GATE_001`。`USER` 宛て（ソーシャルプロフィール）は範囲内なので従来どおり |
+| 閉じる（種別で分岐。判定は `FollowController` の 1 箇所） | `/api/v1/social/follows` のうち対象種別が `TEAM`・`ORGANIZATION` のもの: `POST`・`DELETE`・`GET /check` は 403 `FEATURE_GATE_001`。`GET /following`・`/followers` は TEAM・ORGANIZATION 宛て／発の関係を結果から除く（`ExtendedScopeGate`） | `USER` 宛て（ソーシャルプロフィール）は範囲内なので従来どおり。一覧は USER の関係だけを返す |
+| 閉じる | `GET /api/v1/public/teams/{teamId}/events`・`GET /api/v1/public/organizations/{slug}/events`（公開イベント。event は範囲外。殿裁可 2026-12-07） | 未ログイン・ログイン済み非所属・所属者のいずれも 403 `FEATURE_GATE_001` |
 | 支援者名の開示を止める | 公開ページの投稿者表示（F19.1 §4.6.1）。開示の決定点 `IdentityVisibilityResolver` が、閉鎖中は SUPPORTER の閲覧者に「サポーター」行を適用しない（`ExtendedScopeGate`） | 支援者にも表示名・本名を返さず、汎用ラベル「投稿者」（`DisplayIdentity.anonymized=true`）。スコープ設定は DISPLAY_NAME・REAL_NAME のどちらでも同じ。MEMBER・本人・未ログイン・SYSTEM_ADMIN・MINOR 上書きは不変 |
 | 残す（範囲内） | チーム間フレンド: `/teams/{id}/friends`（フォロー・フォロー操作ID・解除・一覧・公開設定）、`/teams/{teamId}/friends/pending`・`/incoming`、`GET /teams/{slug}/followers`、`/friend-feed`・`/friend-folders`・`/friend-forward-exports` | 閉鎖の影響を受けない。巻き込まないことを `FollowSupporterClosureIT` で固定 |
 
-- 公開イベント（`GET /api/v1/public/{teams|organizations}/*/events`）は支援者名を返さない（`PublicEventResponse` に氏名項目なし）ので、本陣では閉じていない。範囲外 `event` パッケージの Repository を読む件は別論点として要判断に残した。
+- 公開ページ（チーム・組織の公開トップ等）のレスポンスにはイベント一覧の要素が無い（`publicEventsEnabled` の真偽値のみ）ので、閉鎖中に空にする対象は無い。範囲内の公開ページは閉鎖中も 200 のまま（`FollowSupporterClosureIT` ほか）。
 - 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 で行う。
 - 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。
 
