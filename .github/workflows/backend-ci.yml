@@ -96,6 +96,7 @@ jobs:
     outputs:
       backend_changed: ${{ steps.changes.outputs.backend_changed }}
       migrations_changed: ${{ steps.changes.outputs.migrations_changed }}
+      sidebar_changed: ${{ steps.changes.outputs.sidebar_changed }}
       # 同居した検査の outcome（backend 無変更なら step は skip され 'skipped'）。gate が検査する。
       d5_lint: ${{ steps.d5_lint.outcome }}
       regen_test: ${{ steps.regen_test.outcome }}
@@ -107,6 +108,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # FE-only でも変更判定と必須ゲートの回帰検査を実行する。
+      - name: CI 判定の回帰検査
+        working-directory: ./backend
+        run: python3 -m unittest scripts/test_sidebar_ci_paths.py
 
       # backend/** ・本 workflow・判定スクリプト/パターンファイルに変更があるかを判定。
       # 変更があれば backend_changed=true を出力し、shard ジョブを実行する。
@@ -134,8 +140,16 @@ jobs:
               echo "::warning title=変更判定不能::detect-changed-files.sh exit=${DETECT_STATUS}（${EVENT_NAME}）→ 判定不能につき backend_changed=true・migrations_changed=true（フル実行へ倒す）"
             fi
             echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+            echo "sidebar_changed=true" >> "$GITHUB_OUTPUT"
             echo "migrations_changed=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # 番人の定義・表示契約に直接関わる入力に限る。FE 側入力は Gradle の
+          # テストキャッシュに含まれないため別ジョブで必ず再実行する。
+          if printf '%s\n' "${CHANGED}" | grep -Eq '^frontend/app/(components/(TeamSidebar|OrganizationSidebar|BaseSidebar)\.vue|types/sidebar\.ts|constants/featureDisplay\.ts|stores/featureFlags\.ts|composables/(useRoleAccess|useModuleApi|useOrganizationModuleApi|useScopeFeatureVisibility|useLoyaltyStaffAccess|useShiftPermission)\.ts)$'; then
+            echo "sidebar_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sidebar_changed=false" >> "$GITHUB_OUTPUT"
           fi
           # 判定スクリプト・migration 判定器（パターンファイル・detect-migration-changes.sh）自体の変更も
           # フル実行の対象に含める（AC-8b）。いずれも migration-sensitive-paths.regex にも載っているため
@@ -199,6 +213,12 @@ jobs:
               ;;
           esac
 
+
+      # backend 変更時は後続 regen_test が同じ判定を含む全回帰を実行する。
+      - name: FE-only 必須ゲート判定の回帰検査
+        if: steps.changes.outputs.backend_changed == 'false'
+        working-directory: ./backend
+        run: python3 -m unittest scripts.test_regen_shard_weights.GateJudgementExecutionTest
 
       # ---------------------------------------------------------------------------
       # 同居した検査（CMP-261120-1301 PR-B）。旧 lint ジョブ（D-5 @Builder guard）と
@@ -661,6 +681,37 @@ jobs:
           path: backend/build/reports/jacoco/
           retention-days: 7
 
+  # FE 関連差分だけでも実 DB の番人を走らせる。通常 shard は起動しない。
+  sidebar-reachability:
+    name: Sidebar module reachability
+    needs: detect
+    if: needs.detect.outputs.sidebar_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          cache-cleanup: never
+      - name: 番人を実行
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon --no-build-cache --rerun-tasks \
+            -x archUnitTest -x archUnitFreezeStoreIntegrityTest \
+            --tests com.mannschaft.app.template.SidebarModuleReachabilityIT
+          python3 scripts/verify_sidebar_reachability.py
+
   # ---------------------------------------------------------------------------
   # gate: 必須チェック「Compile & Test」本体（集約ゲート）
   #
@@ -701,7 +752,7 @@ jobs:
     name: Compile & Test
     # lint / shard-coverage-guard は detect の step へ同居した（CMP-261120-1301 PR-B）ため needs に無い。
     # 同居検査の結果は needs.detect.outputs.<id> の outcome で受け取る。
-    needs: [detect, shard, non-jst-timezone, arch-test]
+    needs: [detect, shard, non-jst-timezone, arch-test, sidebar-reachability]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -713,6 +764,8 @@ jobs:
         env:
           DETECT_RESULT: ${{ needs.detect.result }}
           CHANGED: ${{ needs.detect.outputs.backend_changed }}
+          SIDEBAR_CHANGED: ${{ needs.detect.outputs.sidebar_changed }}
+          SIDEBAR_RESULT: ${{ needs.sidebar-reachability.result }}
           SHARD_RESULT: ${{ needs.shard.result }}
           NON_JST_RESULT: ${{ needs.non-jst-timezone.result }}
           ARCH_TEST_RESULT: ${{ needs.arch-test.result }}
@@ -747,6 +800,16 @@ jobs:
           # (0b) detect success なのに backend_changed が true/false のどちらでもない（出力欠落）→ 判定不能につき fail。
           if [ "${CHANGED}" != "true" ] && [ "${CHANGED}" != "false" ]; then
             echo "[NG] detect.backend_changed が true/false ではない（値: '${CHANGED}'）。判定不能につき失敗とする。"
+            exit 1
+          fi
+
+          # 必要な番人の失敗・未実行と、判定出力の欠落を早期成功より先に検査する。
+          if [ "${SIDEBAR_CHANGED}" != "true" ] && [ "${SIDEBAR_CHANGED}" != "false" ]; then
+            echo "[NG] sidebar_changed が不正: ${SIDEBAR_CHANGED}"
+            exit 1
+          fi
+          if [ "${SIDEBAR_CHANGED}" = "true" ] && [ "${SIDEBAR_RESULT}" != "success" ]; then
+            echo "[NG] sidebar reachability が未成功: ${SIDEBAR_RESULT}"
             exit 1
           fi
 
