@@ -809,7 +809,7 @@ class Auth2faServiceTest {
             lenient().when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
             lenient().when(authService.completeMfaLogin(any(), any(), any(), any(), any(), any()))
                     .thenReturn(new TokenResponse("delegated-at", "delegated-rt", 99L, 900L));
-            // 委譲前の現行実装（自前 issueTokenPair）でも NPE で落ちず、委譲の有無を assertion で判定できるようにする
+            // 委譲せず Refresh Token を自前で保存する実装に戻っても NPE で落ちず、委譲の有無を assertion で判定できるようにする
             lenient().when(refreshTokenRepository.save(any(RefreshTokenEntity.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
         }
