@@ -38,7 +38,9 @@ const { fetchPublicOrgActivities } = useActivityPublicApi()
 const rawId = Array.isArray(route.params.slug) ? route.params.slug[0] : route.params.slug
 const orgSlug = String(rawId)
 
-if (!orgSlug) {
+// 予約語（search 等）は同じパス位置の公開 API（/api/v1/public/organizations/search 等）に当たり
+// 別の応答を組織として描画してしまうため、取得せず存在しない組織と同じ 404 にする（CMP-261010-1813）。
+if (!orgSlug || isReservedSlug(orgSlug)) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),
