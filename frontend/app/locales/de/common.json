@@ -3052,7 +3052,25 @@
       "datetime": "Datum und Uhrzeit",
       "user": "Benutzer",
       "category": "Kategorie",
-      "event": "Ereignis"
+      "event": "Ereignis",
+      "ipAddress": "IP-Adresse",
+      "target": "Ziel"
+    },
+    "filter": {
+      "category": "Kategorie",
+      "from": "Von",
+      "to": "Bis",
+      "apply": "Filter anwenden",
+      "invalidRange": "Das Startdatum muss am oder vor dem Enddatum liegen",
+      "invalidInput": "Bitte überprüfe die Filterbedingungen"
+    },
+    "categoryOption": {
+      "all": "Alle",
+      "AUTH": "Authentifizierung",
+      "MEMBER": "Mitglieder",
+      "CONTENT": "Inhalte",
+      "ADMIN": "Verwaltung",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {
