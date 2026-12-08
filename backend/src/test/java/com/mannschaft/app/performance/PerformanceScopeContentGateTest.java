@@ -3,7 +3,10 @@ package com.mannschaft.app.performance;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.performance.dto.SelfRecordRequest;
+import com.mannschaft.app.performance.service.PerformanceRecordService;
 import com.mannschaft.app.performance.repository.PerformanceRecordRepository;
 import com.mannschaft.app.performance.service.PerformanceExportService;
 import com.mannschaft.app.performance.service.PerformanceMetricService;
@@ -43,6 +46,8 @@ class PerformanceScopeContentGateTest {
 
     @InjectMocks private PerformanceStatsService statsService;
     @InjectMocks private PerformanceExportService exportService;
+    @InjectMocks private PerformanceRecordService recordService;
+    @Mock private MembershipScopeQueryService membershipScopeQueryService;
 
     @BeforeEach
     void gateDenies() {
@@ -88,6 +93,25 @@ class PerformanceScopeContentGateTest {
         assertThatThrownBy(() -> statsService.getMyPerformance(USER_ID, TEAM_ID, null, null))
                 .satisfies(PerformanceScopeContentGateTest::assertDenied);
         verifyNoInteractions(recordRepository);
+    }
+
+    @Test
+    @DisplayName("自分の成績（teamId 指定なしの横断）: 上限を越えるチームは集計の前に除かれる")
+    void crossTeamAggregationExcludesBeyondCapTeams() {
+        when(membershipScopeQueryService.findActiveTeamIds(USER_ID)).thenReturn(java.util.List.of(TEAM_ID));
+        when(scopeContentAccessGate.isSystemAdmin(USER_ID)).thenReturn(false);
+        when(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, java.util.List.of(TEAM_ID)))
+                .thenReturn(java.util.Set.of(TEAM_ID));
+        assertThat(statsService.getMyPerformance(USER_ID, null, null, null)).isEmpty();
+        verifyNoInteractions(recordRepository, metricService);
+    }
+
+    @Test
+    @DisplayName("自己記録の作成: 応答に指標を含むため、門が拒否したら指標を取得しない")
+    void selfRecordIsGated() {
+        assertThatThrownBy(() -> recordService.createSelfRecord(TEAM_ID, USER_ID, org.mockito.Mockito.mock(SelfRecordRequest.class)))
+                .satisfies(PerformanceScopeContentGateTest::assertDenied);
+        verifyNoInteractions(metricService);
     }
 
     @Test

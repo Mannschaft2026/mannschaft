@@ -241,7 +241,8 @@ public class PerformanceRecordService {
     public RecordResponse createSelfRecord(Long teamId, Long currentUserId, SelfRecordRequest request) {
         // 自己記録: 自分自身のスコープ所属のみ要求（checkMembership）。他ユーザーの代理記録は不可
         // （userId は下で currentUserId 固定のため、対象を他人に差し替えることはできない）。
-        scopeContentAccessGate.checkMembershipForWrite(currentUserId, teamId, SCOPE_TEAM);
+        // 応答にチームの指標名・単位を含むため「中身を返す書き込み」として、読み取り用の門（親チーム上限を含む）を通す。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
 
         PerformanceMetricEntity metric = metricService.getMetricEntity(teamId, request.getMetricId());
 

@@ -111,6 +111,8 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
         doReturn(true).when(accessGuard)
                 .isScopeMember(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
+        // 読み取りの共通の門（ScopeContentAccessGate）は isMember で在籍を判定する（ランキング等）
+        doReturn(true).when(accessControlService).isMember(anyLong(), anyLong(), any());
         doNothing().when(repairPlanModuleGuard).requireEnabled(any(), anyLong());
     }
 

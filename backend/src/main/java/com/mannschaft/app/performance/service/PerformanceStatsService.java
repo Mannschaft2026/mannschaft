@@ -241,7 +241,15 @@ public class PerformanceStatsService {
             teamIds = List.of(teamId);
         } else {
             // CMP-027: user_roles ∪ memberships の在籍チーム ID（素メンバー/応援者を取りこぼさない）
-            teamIds = membershipScopeQueryService.findActiveTeamIds(currentUserId);
+            List<Long> candidates = membershipScopeQueryService.findActiveTeamIds(currentUserId);
+            // 集計の前に、親チーム上限を越える非公開チーム（在籍サポーター・ロールだけ残ったチーム等）を一括で除く
+            // （1 本の問い合わせで、チーム数に比例しない）。SYSTEM_ADMIN は従来どおり除かない。
+            if (scopeContentAccessGate.isSystemAdmin(currentUserId)) {
+                teamIds = candidates;
+            } else {
+                java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(currentUserId, candidates);
+                teamIds = candidates.stream().filter(id -> !beyond.contains(id)).toList();
+            }
         }
 
         // チーム名を一括解決
