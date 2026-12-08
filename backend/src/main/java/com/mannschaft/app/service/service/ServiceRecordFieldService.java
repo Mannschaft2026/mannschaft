@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
@@ -82,7 +83,7 @@ public class ServiceRecordFieldService {
     @Transactional
     public FieldResponse createField(Long teamId, Long actorUserId, CreateFieldRequest request) {
         // 認可: 作成先スコープ（path の teamId）の管理者のみフィールドを定義可。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         long activeCount = fieldRepository.countByTeamIdAndIsActiveTrue(teamId);
         if (activeCount >= MAX_ACTIVE_FIELDS) {
@@ -115,7 +116,7 @@ public class ServiceRecordFieldService {
         ServiceRecordFieldEntity entity = fieldRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.FIELD_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         // 再有効化時の上限チェック
         if (Boolean.TRUE.equals(request.getIsActive()) && !Boolean.TRUE.equals(entity.getIsActive())) {
@@ -150,7 +151,7 @@ public class ServiceRecordFieldService {
         ServiceRecordFieldEntity entity = fieldRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.FIELD_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.deactivate();
         fieldRepository.save(entity);
         log.info("カスタムフィールド無効化: fieldId={}", id);
@@ -162,7 +163,7 @@ public class ServiceRecordFieldService {
     @Transactional
     public SortOrderResponse updateSortOrder(Long teamId, Long actorUserId, FieldSortOrderRequest request) {
         // 認可: 対象スコープ（path の teamId）の管理者のみ並び替え可。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         // BOLA厳禁: 並び替え対象は teamId 束縛で取得した集合に限定する。
         // 他チームの fieldId を混ぜても fieldMap に不在となり FIELD_NOT_FOUND（404 秘匿）になる。
@@ -204,7 +205,7 @@ public class ServiceRecordFieldService {
     @Transactional
     public SettingsResponse updateSettings(Long teamId, Long actorUserId, UpdateSettingsRequest request) {
         // 認可: 対象スコープ（path の teamId）の管理者のみ機能設定を変更可。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
                 .orElseGet(() -> createDefaultSettings(teamId));
@@ -235,6 +236,18 @@ public class ServiceRecordFieldService {
             return objectMapper.writeValueAsString(options);
         } catch (JsonProcessingException e) {
             throw new BusinessException(ServiceRecordErrorCode.VALIDATION_ERROR);
+        }
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 }

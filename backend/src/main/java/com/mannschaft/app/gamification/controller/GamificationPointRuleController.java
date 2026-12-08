@@ -51,12 +51,7 @@ public class GamificationPointRuleController {
     @GetMapping
     public ApiResponse<List<PointRuleResponse>> list(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        // 管理者ロールだけで通る経路にも親チーム上限を AND する（在籍を失ってロールだけ残った人は非公開チームでは通さない。
-        // 公開側のチームでは従来どおり）。拒否は管理者権限なしと同一の 403 COMMON_002。
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
+        requireAdminWithinCap(userId, teamId, "TEAM");
         List<PointRuleResponse> responses = gamificationPointRuleService
                 .getRules("TEAM", teamId)
                 .getData()
@@ -79,7 +74,7 @@ public class GamificationPointRuleController {
             @PathVariable Long teamId,
             @Valid @RequestBody CreatePointRuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         return ApiResponse.of(
                 gamificationMapper.toPointRuleResponse(
                         gamificationPointRuleService.createRule(
@@ -107,7 +102,7 @@ public class GamificationPointRuleController {
             @PathVariable Long id,
             @Valid @RequestBody UpdatePointRuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         int points = request.points() != null ? request.points() : 0;
         int dailyLimit = request.dailyLimit() != null ? request.dailyLimit() : 0;
         boolean isActive = request.isActive() != null ? request.isActive() : true;
@@ -133,7 +128,19 @@ public class GamificationPointRuleController {
             @PathVariable Long teamId,
             @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         gamificationPointRuleService.deleteRule(id, "TEAM", teamId);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

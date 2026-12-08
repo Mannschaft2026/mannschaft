@@ -123,7 +123,7 @@ public class ChartPhotoService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(photo.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         photoRepository.delete(photo);
         log.info("写真削除: photoId={}", photoId);
@@ -146,5 +146,17 @@ public class ChartPhotoService {
             return "bin";
         }
         return filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

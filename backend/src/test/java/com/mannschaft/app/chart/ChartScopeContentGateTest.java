@@ -52,6 +52,7 @@ class ChartScopeContentGateTest {
     @Mock private ChartSectionSettingRepository sectionSettingRepository;
     @Mock private ChartRecordTemplateRepository recordTemplateRepository;
 
+    @InjectMocks private com.mannschaft.app.chart.service.ChartRecordService recordService;
     @InjectMocks private ChartFormulaService formulaService;
     @InjectMocks private ChartIntakeFormService intakeFormService;
     @InjectMocks private ChartSettingsService settingsService;
@@ -111,5 +112,17 @@ class ChartScopeContentGateTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(t -> assertThat(((BusinessException) t).getErrorCode())
                         .isEqualTo(ChartErrorCode.CHART_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("管理者専用の書き込み（応答に中身を返す）: 管理者ロールだけ残って上限を越える人は拒否し、何も書かない")
+    void roleOnlyAdminWriteIsDenied() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        assertThatThrownBy(() -> recordService.createChart(TEAM_ID, USER_ID, null))
+                .satisfies(ChartScopeContentGateTest::assertDenied);
+        assertThatThrownBy(() -> settingsService.createCustomField(TEAM_ID, USER_ID, null))
+                .satisfies(ChartScopeContentGateTest::assertDenied);
+        verifyNoInteractions(recordRepository, customFieldRepository);
     }
 }

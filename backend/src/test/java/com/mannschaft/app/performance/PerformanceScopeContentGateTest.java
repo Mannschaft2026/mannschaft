@@ -44,6 +44,7 @@ class PerformanceScopeContentGateTest {
     @Mock private PerformanceRecordRepository recordRepository;
     @Mock private PerformanceMetricService metricService;
 
+    @InjectMocks private com.mannschaft.app.performance.controller.PerformanceMetricController metricController;
     @InjectMocks private PerformanceStatsService statsService;
     @InjectMocks private PerformanceExportService exportService;
     @InjectMocks private PerformanceRecordService recordService;
@@ -122,5 +123,24 @@ class PerformanceScopeContentGateTest {
         when(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
         assertThatThrownBy(() -> statsService.getMyPerformance(USER_ID, TEAM_ID, null, null))
                 .satisfies(PerformanceScopeContentGateTest::assertDenied);
+    }
+
+    @Test
+    @DisplayName("管理者専用の書き込み（応答に中身を返す）: 管理者ロールだけ残って上限を越える人は拒否し、何も書かない")
+    void roleOnlyAdminWriteIsDenied() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        assertThatThrownBy(() -> recordService.createRecord(TEAM_ID, USER_ID, null))
+                .satisfies(PerformanceScopeContentGateTest::assertDenied);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        String.valueOf(USER_ID), "n/a", java.util.List.of()));
+        try {
+            assertThatThrownBy(() -> metricController.createMetric(TEAM_ID, null))
+                    .satisfies(PerformanceScopeContentGateTest::assertDenied);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(recordRepository, metricService);
     }
 }

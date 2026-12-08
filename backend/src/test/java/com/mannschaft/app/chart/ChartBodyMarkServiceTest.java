@@ -34,6 +34,7 @@ class ChartBodyMarkServiceTest {
     @Mock private ChartRecordRepository recordRepository;
     @Mock private ChartMapper chartMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ChartBodyMarkService service;

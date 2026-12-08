@@ -11,6 +11,7 @@ import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartFormulaRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
@@ -63,7 +64,7 @@ public class ChartFormulaService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         long currentCount = formulaRepository.countByChartRecordId(chartId);
         if (currentCount >= MAX_FORMULAS_PER_CHART) {
@@ -104,7 +105,7 @@ public class ChartFormulaService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         if (request.getPatchTestResult() != null) {
             EnumInputParser.parse(PatchTestResult.class, request.getPatchTestResult(), "patchTestResult");
@@ -137,9 +138,21 @@ public class ChartFormulaService {
         ChartRecordEntity record = recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         formulaRepository.delete(entity);
         log.info("薬剤レシピ削除: formulaId={}", formulaId);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

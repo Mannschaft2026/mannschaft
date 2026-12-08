@@ -131,4 +131,16 @@ class GamificationScopeContentGateTest {
         verifyNoInteractions(badgeService);
         verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("管理者専用の書き込み（応答に中身を返す）: 管理者ロールだけ残って上限を越える人は拒否し、何も書かない")
+    void roleOnlyAdminWriteIsDenied() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        assertThatThrownBy(() -> ruleController.create(TEAM_ID, null))
+                .satisfies(GamificationScopeContentGateTest::assertDenied);
+        assertThatThrownBy(() -> configController.update(TEAM_ID, null))
+                .satisfies(GamificationScopeContentGateTest::assertDenied);
+        verifyNoInteractions(ruleService, configService);
+    }
 }

@@ -133,7 +133,7 @@ public class ChartRecordService {
     @Transactional
     public ChartRecordResponse createChart(Long teamId, Long actorUserId, CreateChartRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         // テンプレート適用
         String chiefComplaint = request.getChiefComplaint();
@@ -187,7 +187,7 @@ public class ChartRecordService {
     public ChartRecordResponse updateChart(Long teamId, Long chartId, Long actorUserId, UpdateChartRecordRequest request) {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getChiefComplaint(),
@@ -224,7 +224,7 @@ public class ChartRecordService {
     public void deleteChart(Long teamId, Long chartId, Long actorUserId) {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.softDelete();
         recordRepository.save(entity);
         log.info("カルテ削除: chartId={}", chartId);
@@ -237,7 +237,7 @@ public class ChartRecordService {
     public ShareResponse updateShareStatus(Long teamId, Long chartId, Long actorUserId, boolean isSharedToCustomer) {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.updateShareStatus(isSharedToCustomer);
         ChartRecordEntity saved = recordRepository.save(entity);
         log.info("カルテ共有設定変更: chartId={}, isShared={}", chartId, isSharedToCustomer);
@@ -251,7 +251,7 @@ public class ChartRecordService {
     public PinResponse updatePinStatus(Long teamId, Long chartId, Long actorUserId, boolean isPinned) {
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         if (isPinned) {
             long pinnedCount = recordRepository.countByTeamIdAndCustomerUserIdAndIsPinnedTrue(
@@ -274,7 +274,7 @@ public class ChartRecordService {
     public ChartRecordResponse copyChart(Long teamId, Long chartId, Long actorUserId, CopyChartRequest request) {
         ChartRecordEntity source = findChartOrThrow(teamId, chartId);
         // BOLA厳禁: entity 由来 teamId で認可する（コピーは新規作成に相当するため checkAdminOrAbove）。
-        accessControlService.checkAdminOrAbove(actorUserId, source.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, source.getTeamId(), SCOPE_TEAM);
 
         LocalDate visitDate = request.getVisitDate() != null ? request.getVisitDate() : LocalDate.now(TimezoneContextHolder.get());
 
@@ -431,4 +431,16 @@ public class ChartRecordService {
         }
     }
 
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
 }

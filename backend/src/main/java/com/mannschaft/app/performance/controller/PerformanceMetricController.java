@@ -1,6 +1,8 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.CreateMetricRequest;
@@ -71,6 +73,7 @@ public class PerformanceMetricController {
     public ResponseEntity<ApiResponse<MetricResponse>> createMetric(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateMetricRequest request) {
+        rejectBeyondCap(teamId);
         MetricResponse response = metricService.createMetric(teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -85,6 +88,7 @@ public class PerformanceMetricController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateMetricRequest request) {
+        rejectBeyondCap(teamId);
         MetricResponse response = metricService.updateMetric(teamId, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -98,6 +102,7 @@ public class PerformanceMetricController {
     public ResponseEntity<Void> deactivateMetric(
             @PathVariable Long teamId,
             @PathVariable Long id) {
+        rejectBeyondCap(teamId);
         metricService.deactivateMetric(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
@@ -111,6 +116,7 @@ public class PerformanceMetricController {
     public ResponseEntity<ApiResponse<FromTemplateResponse>> createFromTemplate(
             @PathVariable Long teamId,
             @Valid @RequestBody FromTemplateRequest request) {
+        rejectBeyondCap(teamId);
         FromTemplateResponse response = metricService.createFromTemplate(teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -124,6 +130,7 @@ public class PerformanceMetricController {
     public ResponseEntity<ApiResponse<SortOrderResponse>> updateSortOrder(
             @PathVariable Long teamId,
             @Valid @RequestBody SortOrderRequest request) {
+        rejectBeyondCap(teamId);
         SortOrderResponse response = metricService.updateSortOrder(teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -140,5 +147,17 @@ public class PerformanceMetricController {
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM);
         List<LinkableFieldResponse> fields = metricService.listLinkableFields(teamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(fields));
+    }
+
+    /**
+     * 管理者専用の書き込み（応答に指標の中身を返す）にも親チーム上限を AND する。管理者ロールの確認は各サービスが行い、
+     * 在籍を失ってロールだけ残った人が非公開チームで通らないよう、ここで上限を先に確かめる
+     * （PerformanceMetricService はコンストラクタ署名が凍結ストアの照合キーのため門を注入できない）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。
+     */
+    private void rejectBeyondCap(Long teamId) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

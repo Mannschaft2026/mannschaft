@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.service.ServiceRecordErrorCode;
@@ -111,7 +112,7 @@ public class ServiceRecordTemplateService {
     @Transactional
     public TemplateResponse createTeamTemplate(Long teamId, Long userId, CreateTemplateRequest request) {
         // 認可: 作成先スコープ（path の teamId）の管理者のみテンプレートを作成可。
-        accessControlService.checkAdminOrAbove(userId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(userId, teamId, SCOPE_TEAM);
 
         long count = templateRepository.countByTeamId(teamId);
         if (count >= DEFAULT_TEMPLATE_LIMIT) {
@@ -146,7 +147,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getName(),
@@ -174,7 +175,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.softDelete();
         templateRepository.save(entity);
         log.info("チームテンプレート削除: templateId={}", id);
@@ -200,7 +201,7 @@ public class ServiceRecordTemplateService {
     @Transactional
     public TemplateResponse createOrgTemplate(Long orgId, Long userId, CreateTemplateRequest request) {
         // 認可: 作成先スコープ（path の orgId）の管理者のみテンプレートを作成可。
-        accessControlService.checkAdminOrAbove(userId, orgId, SCOPE_ORGANIZATION);
+        requireAdminWithinCap(userId, orgId, SCOPE_ORGANIZATION);
 
         long count = templateRepository.countByOrganizationId(orgId);
         if (count >= DEFAULT_TEMPLATE_LIMIT) {
@@ -235,7 +236,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 organizationId で認可する（path orgId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
+        requireAdminWithinCap(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
 
         entity.update(
                 request.getName(),
@@ -263,7 +264,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 organizationId で認可する（path orgId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
+        requireAdminWithinCap(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
         entity.softDelete();
         templateRepository.save(entity);
         log.info("組織テンプレート削除: templateId={}", id);
@@ -316,5 +317,17 @@ public class ServiceRecordTemplateService {
                     .build();
             templateValueRepository.save(value);
         });
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

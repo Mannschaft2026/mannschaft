@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -178,7 +179,7 @@ public class ServiceRecordService {
     public ServiceRecordResponse createRecord(Long teamId, Long currentUserId,
                                                CreateServiceRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
 
         ServiceRecordStatus recordStatus = request.getStatus() != null
                 ? EnumInputParser.parse(ServiceRecordStatus.class, request.getStatus(), "status")
@@ -213,7 +214,7 @@ public class ServiceRecordService {
                                                UpdateServiceRecordRequest request) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getMemberUserId(),
@@ -241,7 +242,7 @@ public class ServiceRecordService {
     public ConfirmResponse confirmRecord(Long teamId, Long id, Long actorUserId) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         if (entity.getStatus() == ServiceRecordStatus.CONFIRMED) {
             throw new BusinessException(ServiceRecordErrorCode.ALREADY_CONFIRMED);
@@ -268,7 +269,7 @@ public class ServiceRecordService {
     public void deleteRecord(Long teamId, Long id, Long actorUserId) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         attachmentRepository.findByServiceRecordIdOrderBySortOrder(id).forEach(this::releaseAttachment);
         entity.softDelete();
         recordRepository.save(entity);
@@ -283,7 +284,7 @@ public class ServiceRecordService {
                                                   DuplicateServiceRecordRequest request) {
         ServiceRecordEntity original = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する（複製は新規作成に相当するため checkAdminOrAbove）。
-        accessControlService.checkAdminOrAbove(currentUserId, original.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, original.getTeamId(), SCOPE_TEAM);
 
         LocalDate serviceDate = request != null && request.getServiceDate() != null
                 ? request.getServiceDate() : LocalDate.now();
@@ -326,7 +327,7 @@ public class ServiceRecordService {
                                           BulkCreateServiceRecordRequest request) {
         // bulkCreateBestEffort は例外を個別レコードのFAILED扱いに丸めてしまうため、
         // 認可はここで先に検証し top-level 403 として即座に拒否する。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
 
         if (request.getRecords().size() > MAX_BULK_RECORDS) {
             throw new BusinessException(ServiceRecordErrorCode.BULK_LIMIT_EXCEEDED);
@@ -590,7 +591,7 @@ public class ServiceRecordService {
                                                 UploadUrlRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         // ブロックリスト優先（危険な MIME タイプを明示排除）
         if (FileTypeValidator.isBlocked(request.getContentType())) {
@@ -631,7 +632,7 @@ public class ServiceRecordService {
                                                   RegisterAttachmentRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         long currentCount = attachmentRepository.countByServiceRecordId(recordId);
         if (currentCount >= MAX_ATTACHMENTS) {
@@ -662,7 +663,7 @@ public class ServiceRecordService {
     public void deleteAttachment(Long teamId, Long recordId, Long attachmentId, Long actorUserId) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
         ServiceRecordAttachmentEntity attachment = attachmentRepository
                 .findByIdAndServiceRecordId(attachmentId, recordId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.ATTACHMENT_NOT_FOUND));
@@ -911,5 +912,17 @@ public class ServiceRecordService {
                 .failedCount(failed)
                 .results(results)
                 .build();
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

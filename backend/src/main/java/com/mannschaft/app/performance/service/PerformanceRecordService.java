@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorResponse;
@@ -61,7 +62,7 @@ public class PerformanceRecordService {
     @Transactional
     public RecordResponse createRecord(Long teamId, Long currentUserId, CreateRecordRequest request) {
         // 変更系（作成）: 作成先スコープ（path の teamId）で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
 
         PerformanceMetricEntity metric = metricService.getMetricEntity(teamId, request.getMetricId());
         validateValue(metric, request.getValue());
@@ -100,7 +101,7 @@ public class PerformanceRecordService {
         // metricService.getMetricEntity(teamId, ...) で検証する（他チームの記録IDは404で秘匿）。
         PerformanceMetricEntity metric = metricService.getMetricEntity(teamId, entity.getMetricId());
         // 変更系（更新）: 上記で teamId 整合が確認済みのスコープで checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
         validateValue(metric, request.getValue());
 
         LocalDate oldDate = entity.getRecordedDate();
@@ -131,7 +132,7 @@ public class PerformanceRecordService {
         // BOLA厳禁: 指標がこのチームに所属しているか確認（他チームの記録IDは404で秘匿）。
         metricService.getMetricEntity(teamId, entity.getMetricId());
         // 変更系（削除）: 上記で teamId 整合が確認済みのスコープで checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         recordRepository.delete(entity);
         summaryService.recalculateSummary(entity.getMetricId(), entity.getUserId(), entity.getRecordedDate());
@@ -148,7 +149,7 @@ public class PerformanceRecordService {
     @Transactional
     public BulkRecordResponse createBulkRecords(Long teamId, Long currentUserId, BulkRecordRequest request) {
         // 変更系（一括入力）: バリデーションループが個別エラーを丸めてしまう前に top-level 403 として拒否する。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
 
         List<ErrorResponse.FieldError> fieldErrors = new ArrayList<>();
 
@@ -199,7 +200,7 @@ public class PerformanceRecordService {
     public BulkRecordResponse createScheduleBulkRecords(Long teamId, Long scheduleId, Long currentUserId,
                                                          ScheduleBulkRecordRequest request) {
         // 変更系（スケジュール一括入力）: 作成先スコープ（path の teamId）で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
         // BOLA厳禁: scheduleId が path teamId 配下のスケジュールかを検証する（越境窓口 = ScheduleService）。
         // 他チームの scheduleId を渡して記録を紐付けられてしまう欠陥（scope 未検証）を根治する。
         if (!scheduleService.existsByIdAndTeamId(scheduleId, teamId)) {
@@ -284,6 +285,18 @@ public class PerformanceRecordService {
         }
         if (metric.getMaxValue() != null && value.compareTo(metric.getMaxValue()) > 0) {
             throw new BusinessException(PerformanceErrorCode.VALUE_OUT_OF_RANGE);
+        }
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 }

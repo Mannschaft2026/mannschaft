@@ -1,6 +1,8 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
@@ -100,7 +102,7 @@ public class GamificationPointController {
             @PathVariable Long teamId,
             @Valid @RequestBody AdminAdjustPointRequest request) {
         Long adminId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(adminId, teamId, "TEAM");
+        requireAdminWithinCap(adminId, teamId, "TEAM");
         gamificationPointService.adminAdjustPoint(
                 request.userId(), "TEAM", teamId, request.points(), adminId);
     }
@@ -114,7 +116,19 @@ public class GamificationPointController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void adminReset(@PathVariable Long teamId) {
         Long adminId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(adminId, teamId, "TEAM");
+        requireAdminWithinCap(adminId, teamId, "TEAM");
         gamificationPointService.adminResetPoints("TEAM", teamId, adminId);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }
