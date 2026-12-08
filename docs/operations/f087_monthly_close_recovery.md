@@ -7,12 +7,13 @@ F08.7 シフト予算の月次締めバッチ（`MonthlyShiftBudgetCloseBatchJob
 
 Phase 9-δ までは 1 組織失敗で全体停止していたが、Phase 10-β 以降は **closeAll 経路** で
 1 組織失敗を他組織から隔離して続行 + `shift_budget_failed_events` テーブルに失敗イベントを永続化する。
+組織別の機能フラグの取得（DB 読み取り）も組織単位の隔離の内側にあり、取得の失敗もその組織の失敗イベント（`MONTHLY_CLOSE`・`operation`=`CLOSE_FAILED`）になって後続の組織は続く（CMP-260909-2152 r13）。
 
 ---
 
 ## 2. 対象システム
 
-- バックエンド: `MonthlyShiftBudgetCloseService`、`MonthlyShiftBudgetCloseBatchJob`、`ShiftBudgetFailedEventService`
+- バックエンド: `MonthlyShiftBudgetCloseCoordinator`（段取り役。CMP-260909-2152 で旧 `MonthlyShiftBudgetCloseService` を置換）、`MonthlyShiftBudgetCloseBatchJob`、`ShiftBudgetFailedEventService`
 - DB テーブル: `shift_budget_failed_events`、`shift_budget_allocations`、`shift_budget_consumptions`、`budget_transactions`
 - フィーチャーフラグ: `feature.shift-budget.enabled` / `monthly-close-cron-enabled` / `retry-batch-enabled`
 
@@ -81,16 +82,22 @@ Authorization: Bearer <BUDGET_ADMIN token>
 
 {
   "organization_id": 42,
-  "year_month": "2026-04"
+  "year_month": "2026-04",
+  "expected_period_start": "2026-04-01",
+  "expected_period_end": "2026-04-30"
 }
 ```
+
+`expected_period_start`／`expected_period_end` は**必須**（CMP-260909-2152 r18）。締める期間の現在の境界を `GET /api/v1/shift-budget/close-periods?from=YYYY-MM&to=YYYY-MM`
+（`X-Organization-Id`）で確認し、その `period_start`／`period_end` をそのまま送る。境界が食い違う（確認後に締め日が変わった）と HTTP 409 `SHIFT_BUDGET_040` で
+何も書き込まずに拒否されるので、期間を取り直して送り直す。手動締めは指定期間より前の未締め期間も古い順に先に締める。
 
 **期待レスポンス**:
 - 成功: `{ "closed_allocations": >0, "processed_organization_ids": [42] }`
 - 既に締め済: HTTP 409 `MONTHLY_ALREADY_CLOSED`（このエラーが出る場合は復旧完了 — 別経路で締めが走った可能性）
 - 再失敗: `failed_organization_ids: [42]` + ログを確認して原因切り分け
 
-> **注意（当月の再実行は拒否される）**: 締められるのは対象月が終了した月だけ（JST 壁時計で `対象月 < 当月`）。当月・未来月を指定すると HTTP 409 `SHIFT_BUDGET_032` で拒否される。月が替わる（JST の翌月 1 日 0 時を過ぎる）まで待ってから再実行すること。
+> **注意（当月の再実行は拒否される）**: 締められるのは期間の終了日当日以降だけ。未終了の期間を指定すると HTTP 409 `SHIFT_BUDGET_032` で拒否される。終了日当日以降になってから再実行すること。
 
 ### 4.2 失敗イベントの個別再実行（リトライバッチ自動分以外）
 
@@ -220,7 +227,8 @@ Authorization: Bearer <BUDGET_ADMIN token>
 
 - 解除できるのは**会計未計上**（`posted_amount = 0`。生存する月次仕訳が無いか 0 円）の割当だけ。
   計上済みは 409 `SHIFT_BUDGET_034` で拒否し何も変えない（月次仕訳と消化の帳簿が食い違うため）。
-  月次締めは期間が 1 か月に収まる割当だけを締めるので、1 つの割当の月次仕訳は高々 1 件であり「一部の月だけ計上済み」は生じない
+  締め期間（CMP-260909-2152）の締めイベント（PREPARED／CLOSED。旧締めの取り込み LEGACY_IMPORT を含む）が残る割当も、月次仕訳が 0 円でも同じ 409 `SHIFT_BUDGET_034` で拒否する（締め済み期間は不変。締めイベントの残る割当はそもそも削除も 409 `SHIFT_BUDGET_013`）。
+  複数の期間に跨る割当（締め期間の導入後は月次仕訳が複数ありうる）は、生存する月次仕訳の合計で判定する（どれか 1 件でも金額が立っていれば拒否）
 - 解除すると、対象の消化は `CANCELLED`（`cancel_reason = MANUAL_REVERSE`）になり、`consumed_amount` から差し引かれ、
   `confirmed_amount` は生存 CONFIRMED 消化の合計（0）で上書きされる。物理削除はしない。0 円の月次仕訳はそのまま残る（金額 0 で会計に影響しない）
 - 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`released_amount`・`consumption_ids`・`reason`）が残る
@@ -353,9 +361,89 @@ SELECT e.id,
 
 - 設計書: `docs/features/F08.7_shift_budget_integration.md` v1.3 (Phase 10-β 追補)
 - バックエンドコード:
-  - `app/shiftbudget/service/MonthlyShiftBudgetCloseService.java`
+  - `app/shiftbudget/service/MonthlyShiftBudgetCloseCoordinator.java`（3段締めの段取り役）
+  - `app/shiftbudget/service/ShiftBudgetCloseStageService.java`（Prepare／Commit／Abort）
+  - `app/budget/service/ShiftBudgetMonthlyJournalService.java`（段2 Post）
   - `app/shiftbudget/service/ShiftBudgetFailedEventService.java`
   - `app/shiftbudget/batch/MonthlyShiftBudgetCloseBatchJob.java`
   - `app/shiftbudget/batch/ShiftBudgetRetryBatchJob.java`
   - `app/shiftbudget/controller/ShiftBudgetFailedEventController.java`
 - 監査ログイベント: `FAILED_EVENT_RETRIED` / `FAILED_EVENT_RESOLVED` / `SHIFT_BUDGET_MONTHLY_CLOSED`
+
+---
+
+## 9. 期間締め（CMP-260909-2152 PR-α）の運用
+
+締めの単位は暦月から**組織の締め期間**（締め日 `closing_day`、0＝末日）になった。`year_month` は「期間キー（締め日が属する月）」で、
+API #11 の応答に `period_start`／`period_end`／`closing_day` が付く。日次バッチは毎日 02:00 JST（既定 OFF）。
+割当ごとの締めは**先頭の期間から途切れない**: ある期間の締めが失敗（例外・ABORTED・仕訳衝突・割当消滅）したら、同じ割当の後続期間へは進まない（日次バッチも手動の追いつきも同じ）。失敗した期間が締まれば翌日の日次バッチ（または手動締めの追いつき）が古い順に再開する。
+日次バッチは組織あたり新規36キー＋再試行12件まで締める。締めの失敗イベント（`MONTHLY_CLOSE`）が記録された割当×期間は再試行の別枠で数えるので、
+失敗し続ける古い期間（閉鎖・削除済みの年度など）があっても、後続の別割当は翌日以降の実行で締まる（r20）。再試行枠は最後の失敗が古い順に配り、試すたびに後ろへ回るので、
+失敗し続ける特定の期間が枠を独占せず、失敗の原因を除いた期間にも数日のうちに順番が回って収束する（r21）。
+
+### 9.1 3段締めの途中停止からの復旧
+
+締めは割当×期間ごとに Prepare → Post → Commit（または Abort）の3段で、各段は独立 TX。途中で止まっても**同じ API／バッチを再実行すれば**
+次回が PREPARED イベントを見つけて段2 Post から再開し、1回だけ収束する（冪等。仕訳・確定額は増えない）。
+
+```sql
+-- 途中停止（PREPARED のまま）の締めイベントと、印の付いた PLANNED の件数
+SELECT e.allocation_id, e.target_month, e.state, e.line_count, e.planned_total, e.prepared_at,
+       (SELECT COUNT(*) FROM shift_budget_consumptions c WHERE c.close_event_id = e.id) AS marked
+  FROM shift_budget_monthly_close_events e
+ WHERE e.state = 'PREPARED' ORDER BY e.prepared_at;
+```
+
+- **Commit の件数・合計不一致（失敗イベント `COMMIT_MISMATCH`）**: Commit TX はロールバック済みでイベントは PREPARED・投稿判定は POSTED のまま残る（自動再試行の対象外）。
+  印付き PLANNED の金額・件数を手作業で Prepare 時（`line_count`／`planned_total`）へ戻してから、手動締めを再実行して Commit をやり直す。
+- **年度 CLOSED（`POST_FY_CLOSED`）**: 判定 ABORTED・イベント ABORTED・印外れ。年度を reopen したあとの再締めが新しい試行として CLOSED に収束する（ABORTED は履歴に残る）。
+- **年度が論理削除済み（`POST_FY_DELETED`）**: 割当が残ったまま会計年度が削除された（取引履歴が無い年度は削除できる）。判定 ABORTED（`FY_DELETED`）・イベント ABORTED・印外れで、
+  締め途中（PREPARED）のまま止まらない（r20。年度の削除と Post は年度行の FOR UPDATE で直列化し、Post が先なら仕訳が残るので削除は取引履歴ありで拒否される。
+  削除側の取引履歴の確認はロック読みで最新の確定値を見る。r21）。
+  割当の計上先の年度が無いので、割当を正しい年度へ付け替える（または割当を削除する）まで締めは毎回中止になる。日次バッチは再試行の別枠で数えるので、他の割当の締めは止まらない。
+- **仕訳衝突（`JOURNAL_CONFLICT`）**: 同じ割当・同じ仕訳日の生存仕訳が既にある。日次バッチはこの割当×期間の新しい締めを自動では始めない。
+  既存仕訳を確認・解消してから**手動で**再締めする。管理画面の締めダイアログは初期表示が直近12か月の期間なので、それより前の期間は「前の期間を表示」で遡って
+  その期間を選ぶ（より新しい期間を選ぶと、それまでの未締め期間もまとめて確定してしまう。r20）。手動の再締めが Commit 前に止まって PREPARED が残った場合は、衝突の履歴があっても日次バッチ（または同じ手動締めの再実行）が再開して収束させる。
+- **締め後の取消（`CANCEL_AFTER_CLOSE`）**: 締め済みの CONFIRMED は取消さない。訂正（β）の CANCEL で対応する。
+- **勤務枠の移動（`SLOT_MOVED_OUT_OF_ALLOCATION`／取消理由 `SLOT_MOVED_TO_CLOSED_PERIOD`）**: 移動先が割当範囲外・締め済み期間の PLANNED は取消される。
+  締め済み期間への移動は未計上候補（`GET /allocations/{id}/monthly-closes/{期間キー}/uncounted-shifts`）に出る。
+  割当範囲外への移動の失敗イベント `SLOT_MOVED_OUT_OF_ALLOCATION` は取消と同じ Prepare TX で保存する。Prepare がロールバックした場合は取消も失敗イベントも残らず、
+  失敗イベントがある勤務は実際に取り消されている（再試行で通知が重複しない）。
+- **旧締めの取り込みで生じた期間の抜け**: 旧締め（LEGACY_IMPORT）が割当の後ろの期間だけを CLOSED にしていた場合（例: 4〜5月の割当で5月だけ旧締め）、
+  前の期間の PLANNED は日次バッチが候補に含めて古い順に回収する（取り込み済みの最終期間だけで割当を完了扱いにしない）。
+
+### 9.2 遅延記録（`shift_budget_record_deferrals`）の回収
+
+締めの PREPARED を理由に記録・取消ができなかったシフトは、遅延行（シフト×イベントごとに PENDING 1件）に入り、Commit／Abort 直後に段取り役が再実行する。
+取りこぼし（再実行前の停止・リース切れ）は15分ごとの遅延記録回収バッチ（`ShiftBudgetDeferralRecoveryBatchJob`。日次締め cron・失敗イベント再試行バッチの有効化とは独立に動く。先行リリースの閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` が無効な間は止まり、PENDING は残って閉鎖の解除後に回収される）と、日次バッチ（有効時）が回収する。
+
+```sql
+SELECT shift_id, state, attempt_count, last_error, next_attempt_at, claimed_by, lease_until, created_at
+  FROM shift_budget_record_deferrals WHERE state = 'PENDING' ORDER BY COALESCE(next_attempt_at, created_at);
+```
+
+`last_error` が残る PENDING は再実行が失敗している（失敗イベント `DEFERRAL_REPLAY_FAILED`）。失敗した行は `next_attempt_at`
+（失敗時刻 ＋ 2^min(attempt_count,10) 分。2分〜1024分）まで回収バッチの対象から外れ（確保の UPDATE も同じ条件で検査する）、失敗し続ける行だけで1回の回収枠（200件）が埋まらない（CMP-260909-2152 r13）。
+原因を除去すれば `next_attempt_at` の後の回収で REPLAYED になる。待たずに回収させたいときは、原因を除去したうえで対象行の `next_attempt_at` を NULL に戻す
+（`UPDATE shift_budget_record_deferrals SET next_attempt_at = NULL WHERE id = UUID_TO_BIN('<id>') AND state = 'PENDING'`）。
+
+- 孤児消化の整合バッチ（`shift-budget-consumption-reconcile`）は、締めが PREPARED のまま止まって遅延行（PENDING）が既にある印付きの孤児を候補に選び直さない（r18）。
+  そうした孤児は締めの再開（Commit／Abort）後の再実行か、この回収で処理される。公開中のシフトでは整合バッチは削除された勤務枠の消化だけを取り消す。
+- 公開中のシフトの回収は、整合取消を**機能有効組織の行に限る**（機能 OFF 組織の旧世代 PLANNED と消化額は残る）。
+- 回収で実際に取り消した消化は、通常の取消と同じ監査 `SHIFT_BUDGET_CONSUMPTION_CANCELLED`（`source`=`DEFERRAL_REPLAY`）を組織ごとに残す。監査の投入失敗は組織ごとに隔離して ERROR ログのみとし、他の組織の監査と閾値の再判定は続ける。回収結果（取消は確定済み）は変えない。
+
+### 9.3 migration の事前検査と開発DBの作り直し
+
+α の migration（V276 系の複数ファイル。説明に `shift_budget_close_periods` を含む作成ファイルの major）の適用前に、起動時の事前検査（repair より前）が読み取りだけで検査し、
+**異常があれば異常行 ID を示して起動を止める**（スキーマ・データ・Flyway 履歴は変わらない）。
+
+| 異常 | 対応 |
+|---|---|
+| 勤務枠が無く `work_date` を復元できない消化行（`shift_budget_consumptions.id`） | 推測値は入れない。開発DBは該当行を削除するか DB を作り直す |
+| 月末日以外・同割当同月2件以上・割当なしの生存旧月次仕訳（`budget_transactions.id`） | 該当仕訳を確認・是正（V209 が論理削除した行は対象外） |
+| 旧 #4560 の V261 で作られた表（`shift_budget_monthly_close_events` など）が残っている | 旧版の開発DBは作り直す（β は別 major の migration） |
+
+- 適用は**保守停止中**（全インスタンス停止・cron OFF）に行う。途中障害は失敗ファイルが未適用のまま残り、原因を除去して再起動すれば（自動 repair → 再適用）同じ最終状態に収束する。
+- CLI／Gradle で Flyway を直接実行する場合は事前検査が走らないため、上の異常を同じ SELECT で事前に確認する。migration 内の一時表＋CHECK が防御として残り、異常なら失敗する。
+- 事前検査の対象は未適用のファイルに加えて **Flyway の FAILED のファイル**（CLI で取り込みが失敗して履歴に `success = 0` が残った状態）。データを直さずにアプリを起動しても、
+  事前検査が異常行 ID を示して起動を止め、repair は走らない（FAILED の履歴は残る）。異常を是正して再起動すれば、自動 repair → 再適用で収束する（CMP-260909-2152 r13）。
