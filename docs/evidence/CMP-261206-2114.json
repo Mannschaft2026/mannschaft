@@ -14,8 +14,8 @@
           47922705887,
           47946241079
         ],
-        "fixPr": 5503,
-        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で一斉に落ちた（同じ時間帯の別ブランチ feature/cmp-261124-0159-pr-a1b・pr-f2d の run も同じステップで失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR で修正"
+        "fixPr": 5508,
+        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で一斉に落ちた（同じ時間帯の別ブランチ feature/cmp-261124-0159-pr-a1b・pr-f2d の run も同じステップで失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR #5508（2026-12-08T08:39:50Z に main へマージ。重複の #5503 は未マージで閉じた）で修正"
       }
     ]
   },
