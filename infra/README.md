@@ -26,6 +26,18 @@ infra/terraform/
 > ECS を Graviton(ARM64) 化（約2割減）、Container Insights 無効化＋CloudWatch Logs 保持 90→30 日（数ドル/月減）。
 > 詳細は各 module のコメントおよび `docs/operations/PRODUCTION_SETUP.md` を参照。
 
+## プロバイダのバージョン
+
+| プロバイダ | 制約 | lock の解決版（2026-12-06） | 使う層 |
+|---|---|---|---|
+| `hashicorp/aws` | `~> 6.0` | 6.75.0 | bootstrap / envs/prod（network・data・app） |
+| `cloudflare/cloudflare` | `~> 5.0` | 5.30.0 | envs/prod（edge） |
+| `hashicorp/random` | `~> 3.0` | 3.9.1 | envs/prod（edge の Tunnel シークレット） |
+
+- Terraform 本体は 1.10 以上（CI は 1.15.6）。`.terraform.lock.hcl` は linux_amd64 / windows_amd64 / darwin_amd64 / darwin_arm64 のハッシュを持つ（更新時は `terraform providers lock -platform=...` で4つとも入れる）
+- 2026-12 に aws 5.x → 6.x、cloudflare 4.x → 5.x へメジャー更新した。cloudflare v5 で edge module の書き方が変わっている（`cloudflare_record` → `cloudflare_dns_record`、Tunnel の `secret` → `tunnel_secret`、`cname`・`tunnel_token` 属性の廃止〔CNAME は ID から組み立て、run トークンは data source `cloudflare_zero_trust_tunnel_cloudflared_token` で取得〕、ブロック記法 → `= { ... }` の属性記法）。aws v6 では `data.aws_region` の `name` → `region`
+- 公式アップグレードガイド: aws v6（https://registry.terraform.io/providers/hashicorp/aws/latest/docs/guides/version-6-upgrade）、cloudflare v5（https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/guides/version-5-upgrade）
+
 ## 進軍順序（導入ロードマップ）
 
 | # | 作戦 | 内容 | 状態 |

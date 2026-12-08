@@ -68,8 +68,8 @@ public enum ShiftErrorCode implements ErrorCode {
     /** 自動割当実行ログが見つからない */
     ASSIGNMENT_RUN_NOT_FOUND("SHIFT_024", "自動割当実行ログが見つかりません", Severity.WARN),
 
-    /** 目視確認が完了していない（公開ゲート） */
-    VISUAL_REVIEW_REQUIRED("SHIFT_025", "目視確認が完了していない割当提案があります。確認後に公開してください", Severity.WARN),
+    /** 目視確認・割当反映の前提が未完了 */
+    VISUAL_REVIEW_REQUIRED("SHIFT_025", "目視確認または割当反映が完了していない提案があります。", Severity.WARN),
 
     /** 自動割当実行ログのステータスが不正 */
     INVALID_ASSIGNMENT_RUN_STATUS("SHIFT_026", "この操作は現在の実行ステータスでは実行できません", Severity.WARN),
@@ -161,7 +161,15 @@ public enum ShiftErrorCode implements ErrorCode {
      *
      * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない。</p>
      */
-    ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN);
+    ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN),
+
+    /**
+     * 管理者が希望を入力する対象が、シフト表のチームの現役メンバーではない（CMP-261204-2259・400）。
+     *
+     * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない
+     * （{@link #ASSIGNEE_NOT_TEAM_MEMBER} と同じ扱い）。</p>
+     */
+    REQUEST_TARGET_NOT_TEAM_MEMBER("SHIFT_050", "希望を入力できないメンバーです", Severity.WARN);
 
     private final String code;
     private final String message;

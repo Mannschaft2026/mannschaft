@@ -552,8 +552,8 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-19: PUBLISHED からの復元は従来どおり DRAFT（到来済み published_at は NULL）")
-    void ac19_公開記事の復元は従来どおり下書き() throws Exception {
+    @DisplayName("AC-19（CMP-261206-2116 で改訂）: PUBLISHED からの復元は PUBLISHED のまま（published_at も保持）。状態ごとの網羅は BlogPostRevisionRestoreKeepStatusIT")
+    void ac19_公開記事の復元は公開のまま() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, PostStatus.PUBLISHED);
         BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
                 .blogPostId(post.getId()).revisionNumber(1).title("旧題").body("旧本文").editorId(authorId).build();
@@ -565,8 +565,9 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
         Map<String, Object> row = row(post.getId());
-        assertThat(row.get("status")).isEqualTo("DRAFT");
-        assertThat(row.get("published_at")).isNull();
+        assertThat(row.get("status")).isEqualTo("PUBLISHED");
+        assertThat(row.get("published_at")).isEqualTo(ORIGINAL_PUBLISHED_AT);
+        assertThat(row.get("title")).isEqualTo("旧題");
     }
 
     // ═════════════════════════════════════════════════════════════════════

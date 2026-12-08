@@ -18,6 +18,9 @@ vi.mock('~/composables/jobs/useJobPostingApi', () => ({
 const notificationMock = { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => notificationMock }))
 
+// チーム配下の可視性ゲート（useTeamAccessGate）が先にチーム詳細を引くため、200 を返して本文の読み込みへ進ませる（F2a と同じ手当て）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: '1', numericId: 1 } }) }))
+
 mockNuxtImport('useRoute', () => () => ({ params: { slug: '1', jobId: '10' } }))
 
 const markIfDenied = vi.hoisted(() => vi.fn((e: unknown) => {

@@ -346,61 +346,16 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 ### 自動割当結果の目視確認フロー【v2.1 新規 / 最重要】
 
-> ⚠️ **自動割当は提案に過ぎず、公開前に管理者が必ず目視で確認すること。** §1 冒頭の注意喚起ブロックで列挙したようにシステム外の文脈（人間関係・スキル・繁忙期・教育ペアリング等）は自動割当が拾えないため、最終判断は人間の管理者が担う。
+公開前に、管理者は自動割当の提案をボードで目視確認する。希望の背景、人間関係や配置への配慮、繁忙期・臨時イベントへの対応、有資格者の配置、新人教育の組み合わせを確認する。
 
-```
-1. 自動割当実行（POST /shifts/schedules/{id}/auto-assign）
-   a. 結果は shift_assignment_runs に run レコード + shift_assignments に PROPOSED レコードで記録
-   b. run.visual_review_confirmed_at は NULL（未確認状態）
-   c. UI: 結果プレビュー画面の先頭に「⚠️ 自動割当結果です。目視で必ず確認してください」
-      の赤系ハイライトバナーを表示（固定表示、閉じれない）
-   d. 具体的にチェックすべき観点を UI でチェックリスト化（§1 と同じ 5 項目）:
-      - □ 希望の背景事情（note 欄）と矛盾していないか
-      - □ 人間関係・配置配慮に問題ないか
-      - □ 繁忙期・臨時イベントに対応できているか
-      - □ 有資格者が各時間帯に最低1名いるか
-      - □ 新人教育のペアリング意図に沿っているか
-   e. 管理者は D&D UI / /confirm / /auto-assign DELETE で微調整
+1. `POST /api/v1/shifts/schedules/{id}/auto-assign` で新しい実行を作る。成功した実行は `SUCCEEDED`、新しい提案は `PROPOSED` になる。新しい結果の保存と同じトランザクションで旧実行の未反映提案を取り消す。0件の提案で成功した場合も同様。
+2. ボードは履歴一覧の要約から対象実行を選び、`GET /api/v1/shifts/assignment-runs/{runId}` で割当明細を取得する。管理者は対象実行に紐付いた担当者と枠を目視で確認する。
+3. `POST /api/v1/shifts/assignment-runs/{runId}/confirm-visual-review` で確認を記録する。任意の `note` は最大500文字。成功時は HTTP 200 でボディは空。確認者・確認日時・メモが保存され、実行が `CONFIRMED` になる。
+4. 目視確認の成功後、`POST /api/v1/shifts/schedules/{id}/auto-assign/confirm` に `runId`、確定する `PROPOSED` の `assignmentIds`、シフト表詳細の `version` を `scheduleVersion` として送る。成功時は HTTP 200 でボディは空。確定対象が0件なら確定要求を省略する。確定対象が既存割当または他の確定対象と時間帯で重なる場合は `409 SHIFT_042` を返し、割当を保持する。確定済みの提案を再送しても、手動で外した担当は復活しない。
+5. 確定に失敗した場合や通信中断・再読込の後は、対象実行の詳細を取得し直す。目視確認済みなら残っている `PROPOSED` の確定から再開する。確認・確定中に対象を切り替えた場合も、確認内容は元の実行に紐付く。
+6. `POST /api/v1/shifts/schedules/{id}/transition?status=PUBLISHED` で公開する。`SUCCEEDED`・`CONFIRMED`・`REVOKED` のうち開始日時が最新の実行を判定し、同時刻は ID の大きい実行を採る。最新が未目視の `SUCCEEDED`、または未反映の `PROPOSED` が残る `CONFIRMED` の間は `409 SHIFT_025` を返し、枠・公開状態・公開イベントに変更は生じない。未反映が解消されたか、最新の実行を明示的に破棄した場合に公開へ進める。
 
-2. 確定（POST /shifts/schedules/{id}/auto-assign/confirm）
-   a. PROPOSED → CONFIRMED, shift_slots.assigned_user_ids へ反映
-   a2. 【CMP-261125-2115】反映の前に、今回確定する PROPOSED を同じシフト表の既存の割当・提案どうしと時間の重なりで判定し、重なれば 409 SHIFT_042（conflicts 付き）で何も変えない。再確定（既に CONFIRMED）は冪等。自動割当の実行（Greedy）も、既存の割当と自分の提案を突き合わせて重なる枠へは提案せず、warnings に ASSIGNMENT_OVERLAP を出す
-   b. この段階でも visual_review_confirmed_at は NULL のまま（確定 ≠ 目視確認）
-
-3. 目視確認の記録（POST /shifts/assignment-runs/{runId}/confirm-visual-review）
-   a. 管理者が確認チェックリストを全てチェックしたら「目視確認を承認」ボタンが活性化
-   b. 確認時のメモ（visual_review_note）を任意で残せる
-      例: 「17時台のホールに有資格者が不在だったため高橋を手動差替」
-   c. shift_assignment_runs.visual_review_confirmed_by = 管理者ID
-      shift_assignment_runs.visual_review_confirmed_at = NOW()
-      shift_assignment_runs.visual_review_note = メモ
-   d. ApplicationEvent: ShiftAssignmentVisualReviewConfirmedEvent
-   e. 監査ログ: SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED
-
-4. 公開（PATCH /shifts/schedules/{id}/publish）
-   a. visual_review_acknowledged = true を必須（UI の確認ダイアログ「すべての割当を目視で
-      確認しましたか？」に同意した証跡）
-   b. **ゲート**: 自動割当履歴あり（shift_assignment_runs が 1 件以上）の場合、
-      最新成功 run の visual_review_confirmed_at IS NOT NULL を必須チェック
-      - 違反時: 409 Conflict, error.code = "VISUAL_REVIEW_REQUIRED"
-      - クライアント側で目視確認 API に誘導（モーダル表示）
-   c. 自動割当を 1 度も実行していないスケジュール（完全手動組み）はゲートをスキップ
-      ただし UI の確認ダイアログは常に表示し、visual_review_acknowledged の送信は必須
-   d. 公開時の warnings に VISUAL_REVIEW_NOTE（管理者メモ）を含めて運用ログに残す
-
-5. 自動割当の再実行時
-   a. POST /auto-assign を再度叩くと新 run が作成される → 新 run は目視未確認状態
-   b. 既存 run の visual_review_confirmed_at は保持されるが、最新 run が未確認なら
-      PUBLISHED 遷移は再度ブロック（確認のやり直しが必要）
-   c. この挙動により「自動割当を再実行したが目視確認せず公開」の事故を構造的に防ぐ
-
-[構造的な抜け道の塞ぎ]
-- PATCH /slots/{id}/assignments（D&D）で大幅に構成を書き換えても、目視確認フラグはリセットしない
-  → 代わりに UI 上で「自動割当後に X 件の手動変更があります」警告表示し、必要なら再度
-    目視確認ボタンを押せるようにする（確認は冪等操作）
-- 監査証跡: SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED は run_id 単位で記録されるため、
-  「どの run を確認したか」が明確に追跡可能
-```
+実行中の `RUNNING` と失敗した `FAILED` は有効な提案セットを置換しない。最新実行を `REVOKED` にしても古い提案は復活せず、既存の確定済み割当と手動担当は維持する。この公開ガードは有効な実行履歴のないシフト表にも従来どおり公開を許す。
 
 ---
 
@@ -462,6 +417,20 @@ ADHD 傾向のあるメンバーも入力摩擦なく提出できるよう、以
    - 履歴・通知リンクの ID は、本人の提出対象チーム・受付中のシフト表一覧と照合してから開く。受付状態は開くたび・送信の直前に今の時刻で確かめ直す（締切ちょうどから送信しない）
    - 未送信の希望・メモ・入力済み扱いの枠は、利用者・チーム・シフト表ごとの下書きとしてページを開いている間だけメモリーに持つ（再読み込み後・別タブ・別端末では復元しない）。同じシフト表に戻ると復元し、未送信の変更があることを入力・確認の段階では注意書き、一覧では「未送信」の印で示す。未送信の変更が残っている間のページ離脱・再読み込みは `useUnsavedChangesGuard` で警告する
    - 複数枠の送信は全結果を待ってから判断する。一部が失敗したら入力を残し、提出済みと照合して未完了分だけを再送できる状態にする。送信中に別の対象へ移っても結果は送信した下書きにだけ反映する。送信が全件成功したら下書きを捨て、履歴で戻ったときは提出済みの内容を読み直して表示する
+
+### 管理者によるメンバーの希望の入力・変更・削除【CMP-261204-2259】
+
+電話や口頭で受けた希望、提出を忘れたメンバーの希望を、シフト管理者が代わりに入れるための機能。
+
+- **誰が**: シフト管理権限を持つ者（チーム ADMIN、MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。権限の判定は Facade（`ShiftManageAccessGate`）が行い、同じチームで権限が無い者は 403、他チーム・非所属は 404（存在を明かさない）
+- **誰の**: そのチームで希望を出せるメンバー（MEMBER 以上で有効な利用者）。SUPPORTER・GUEST・非所属は 400 `SHIFT_050`
+- **いつ**: `COLLECTING`（受付中）・`ADJUSTING`（調整中）。期限切れでも入力できる（期限は本人向けの締切）。`DRAFT` / `PUBLISHED` / `ARCHIVED` は 409 `SHIFT_012`。状態は親シフト表の行ロックの下で読み直して判定する
+- **何を**: 新規入力は `POST /shifts/requests/admin-input`。変更・削除は既存の `PATCH` / `DELETE /shifts/requests/{id}` を持ち主でない管理者が呼ぶと管理者入力として扱う（本人が呼ぶ経路は従来どおり）
+- **印**: `input_source='ADMIN'`・`admin_input_by`・`admin_input_at` を記録する。本人が更新し直すと `SELF` に戻る。管理者の削除は `delete_reason='ADMIN_DELETED'`
+- **記録**: 監査ログ `SHIFT_REQUEST_ADMIN_CREATED` / `UPDATED` / `DELETED`（操作者・対象者・チーム、metadata に変更前後の希望度）。tx 本体の確定後に Facade から同期で記録する
+- **通知**: 確定後（AFTER_COMMIT・非同期）に対象メンバーへ `SHIFT_REQUEST_ADMIN_INPUT`（6言語、遷移先 `/my/shifts`）。操作者が本人なら送らない。シフト機能が OFF の間は送らない
+- **自動割当**: 管理者入力を本人の希望と区別せず同じ重みで使う
+- **画面**: 希望一覧（`/shift/{id}/requests`）のマトリクスは **枠ごとの列**（同じ日に枠が複数あっても潰さない。枠に紐付かない日単位の希望がある日だけ「終日」列）。行は希望を出した人＋未提出のメンバー（SUPPORTER/GUEST を除く）。管理権限があり受付中・調整中のときだけ、セルを押すとダイアログで入力・変更・削除できる。セルはネイティブの button 要素で描く（権限なし・受付外は div）。削除の確認はダイアログの上に別ダイアログを重ねず、同じダイアログ内のインライン確認（戻る／削除）に切り替える。「管理者入力」の印は希望一覧・`/my/shifts`・希望提出画面に出る
 
 ### 連勤・過剰勤務の警告
 
