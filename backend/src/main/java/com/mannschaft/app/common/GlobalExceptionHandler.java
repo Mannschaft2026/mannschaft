@@ -438,6 +438,8 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_105", HttpStatus.FORBIDDEN),         // FRIEND_INSUFFICIENT_PERMISSION
             Map.entry("SOCIAL_106", HttpStatus.NOT_FOUND),         // FRIEND_RELATION_NOT_FOUND
             Map.entry("SOCIAL_107", HttpStatus.NOT_FOUND),         // FRIEND_VISIBILITY_ADMIN_ONLY（越境の存在秘匿で 404。SOCIAL_106 と同値）
+            Map.entry("SOCIAL_108", HttpStatus.CONFLICT),          // FRIEND_NOWAIT_TIMEOUT
+            Map.entry("SOCIAL_114", HttpStatus.CONFLICT),          // FRIEND_FOLLOW_OPERATION_INVALID
             Map.entry("SOCIAL_109", HttpStatus.FORBIDDEN),         // FRIEND_FEATURE_DISABLED
             // F01.5 フレンドフォルダ
             Map.entry("SOCIAL_110", HttpStatus.NOT_FOUND),         // FRIEND_FOLDER_NOT_FOUND
@@ -673,6 +675,9 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_045", HttpStatus.FORBIDDEN),                   // SELF_REVIEW_FORBIDDEN
             Map.entry("SHIFT_046", HttpStatus.CONFLICT),                    // MOVE_SOURCE_NOT_ASSIGNED
             Map.entry("SHIFT_048", HttpStatus.CONFLICT),                    // REQUEST_DATE_MOVE_CONFIRMATION_REQUIRED
+            // CMP-261203-1211 PR-2: アーカイブ解除の期限切れ・未公開は、シフト表の状態による競合 → 409
+            Map.entry("SHIFT_051", HttpStatus.CONFLICT),                    // UNARCHIVE_PERIOD_EXPIRED
+            Map.entry("SHIFT_052", HttpStatus.CONFLICT),                    // NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE
             // F08.7 シフト予算 (Phase 9-α: 逆算 API)
             Map.entry("SHIFT_BUDGET_001", HttpStatus.SERVICE_UNAVAILABLE),  // FEATURE_DISABLED
             Map.entry("SHIFT_BUDGET_002", HttpStatus.BAD_REQUEST),          // EMPTY_POSITION_LIST
@@ -709,10 +714,15 @@ public class GlobalExceptionHandler {
             // F08.7 シフト予算 (Phase 10-β: 通知失敗リトライ + 失敗イベント管理)
             Map.entry("SHIFT_BUDGET_030", HttpStatus.NOT_FOUND),            // FAILED_EVENT_NOT_FOUND (IDOR 対策で 404)
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
-            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // MONTH_NOT_ENDED（当月・未来月の月次締め）
+            // CMP-261021-0657 → CMP-260909-2152: 締め期間が未終了（036 は欠番）
+            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
             Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
             Map.entry("SHIFT_BUDGET_034", HttpStatus.CONFLICT),             // CONFIRMED_CONSUMPTIONS_POSTED (CMP-260910-1558)
             Map.entry("SHIFT_BUDGET_035", HttpStatus.CONFLICT),             // NO_CONFIRMED_CONSUMPTIONS (CMP-260910-1558)
+            // CMP-260909-2152: 組織の締め日と締め期間（036・039 は欠番）
+            Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
+            Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT
+            Map.entry("SHIFT_BUDGET_040", HttpStatus.CONFLICT),             // CLOSE_PERIOD_BOUNDARY_CHANGED (CMP-260909-2152 r18。main の 034 と衝突したため 040 へ繰り上げ)
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -1222,10 +1232,11 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_013", HttpStatus.CONFLICT),        // 立替が既に精算済み（重複確認防止・02_api §10 ADVANCE_ALREADY_SETTLED）
             Map.entry("MEMBERSHIP_BILLING_014", HttpStatus.CONFLICT),        // 協会請求の配信で受信者ゼロ（チーム ADMIN 不在・02_api §7 PAYMENT_REQUEST_NO_RECIPIENTS / INVALID_STATUS と分離）
             // F08.9 P5 継続課金（02_api §4）
-            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / IDOR 秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
+            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / 無権原（受益者本人を含む）も不在と完全一致で秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
             Map.entry("MEMBERSHIP_BILLING_016", HttpStatus.CONFLICT),        // 継続課金が ACTIVE でない（スキップ/再開不可・02_api §4.3 SUBSCRIPTION_NOT_ACTIVE）
             Map.entry("MEMBERSHIP_BILLING_017", HttpStatus.CONFLICT),        // 継続課金が既に今月スキップ済み（二重スキップ防止・02_api §4.3 SUBSCRIPTION_ALREADY_SKIPPED）
-            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 継続課金の操作者がサブスク所有者でない（IDOR・03_security §1 SUBSCRIPTION_NOT_AUTHORIZED）
+            // MEMBERSHIP_BILLING_018 は非推奨・未使用（CMP-261203-2305）。継続課金の無権原は不在と完全一致の 015（404）へ統一した。
+            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 非推奨・未使用（互換のため残置・旧 SUBSCRIPTION_NOT_AUTHORIZED）
             Map.entry("MEMBERSHIP_BILLING_019", HttpStatus.CONFLICT),        // 加入対象が継続課金項目でない（02_api §4.1 SUBSCRIPTION_ITEM_NOT_RECURRING）
             Map.entry("MEMBERSHIP_BILLING_020", HttpStatus.CONFLICT),        // 継続課金加入に支払い方法が未保存（SetupIntent 導線へ・02_api §4.1 SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED）
             Map.entry("MEMBERSHIP_BILLING_021", HttpStatus.CONFLICT),        // 同一受益者・項目に有効な継続課金が既存（二重加入防止・02_api §4.1 SUBSCRIPTION_ALREADY_EXISTS）
@@ -1234,6 +1245,7 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_024", HttpStatus.CONFLICT),        // Idempotency-Key の別要求への再利用
             Map.entry("MEMBERSHIP_BILLING_025", HttpStatus.NOT_FOUND),       // checkout 状態なし/参照権限なし（IDOR 秘匿）
             Map.entry("MEMBERSHIP_BILLING_026", HttpStatus.CONFLICT),        // 期末解約の予約中のため加入し直し・再開できない（CMP-261203-1520 SUBSCRIPTION_ENDING_AT_PERIOD_END）
+            Map.entry("MEMBERSHIP_BILLING_027", HttpStatus.CONFLICT),        // 利用者の期末解約を処理中（意図が残存）のためスキップ・再開できない（CMP-261203-2043 SUBSCRIPTION_CANCEL_IN_PROGRESS）
             // セキュリティインシデント（GDPR Article 33）
             Map.entry("SEC_INCIDENT_001", HttpStatus.NOT_FOUND),             // SECURITY_INCIDENT_NOT_FOUND（IDOR 対策で 404）
             // F08.10 試合記録・分析（03 §C.4/C.6: 不在/越境/親子不一致は 404、権限不足は 403、検証系は 400）
@@ -1744,6 +1756,7 @@ public class GlobalExceptionHandler {
             Map.entry("BUDGET_009", HttpStatus.NOT_FOUND),               // 取引不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_010", HttpStatus.NOT_FOUND),               // 報告書不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_021", HttpStatus.NOT_FOUND),               // 添付ファイル不在／越境（IDOR 秘匿 → 404）
+            Map.entry("BUDGET_024", HttpStatus.CONFLICT),                // CMP-260909-2152: 期間が未締め
             // 認可根治戦役 Wave3-B9: membership 会員証停止/再開・CheckinLocation は entity 由来 scope 認可。
             Map.entry("MEMBERSHIP_001", HttpStatus.NOT_FOUND),           // 会員証不在（IDOR 秘匿 → 404）
             Map.entry("MEMBERSHIP_019", HttpStatus.NOT_FOUND),           // 拠点不在／越境（IDOR 秘匿 → 404）
@@ -1811,6 +1824,8 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_027", HttpStatus.CONFLICT),
             // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
             Map.entry("CMS_028", HttpStatus.SERVICE_UNAVAILABLE),
+            // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_030", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
             // Severity.WARN 既定の 400 のままだと存在有無が漏れる（他ドメイン同様の慣例に合わせて上書き）。
             // CMP-260923-0954 W3b: 他スコープの通知 ID は不在 ID と同一の NOT_FOUND に畳むため、
@@ -1844,6 +1859,8 @@ public class GlobalExceptionHandler {
             Map.entry("TICKET_020", HttpStatus.CONFLICT),
             Map.entry("TICKET_021", HttpStatus.CONFLICT),
             Map.entry("TICKET_022", HttpStatus.CONFLICT),
+            // 陣 A2b: 期限後の消化（ACTIVE のまま期限を過ぎた冊）も状態競合として 409。
+            Map.entry("TICKET_029", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave7: service（F07.1 カスタムフィールド定義・設定、テンプレート）は
             // teamId/organizationId 束縛で fetch した entity 由来スコープで認可する。他スコープの
             // ID を自スコープの scopeId で叩いた場合（BOLA）も同一コードで返す存在秘匿の要のため 404
@@ -1976,6 +1993,7 @@ public class GlobalExceptionHandler {
             Map.entry("RECRUITMENT_308", HttpStatus.CONFLICT),           // CANCELLATION_FEE_MISMATCH → 409
             // F03.11.1 §10.1: 徴収済み（PAID）への免除は「免除」ではなく「返金」の話であり、状態遷移違反 → 409。
             Map.entry("RECRUITMENT_315", HttpStatus.CONFLICT),           // CANCELLATION_FEE_ALREADY_PAID → 409
+            Map.entry("RECRUITMENT_320", HttpStatus.CONFLICT),           // CANCELLATION_POLICY_IN_USE → 409
             // F03.11 市（募集）ErrorCodeHttpStatusDeclarationGuardTest 是正（ロットA）:
             // 募集本体・テンプレート・NO_SHOW記録・ペナルティの不在（IDOR 秘匿含む）→ 404。
             // 全 throw 元（RecruitmentListingService/RecruitmentParticipantService/

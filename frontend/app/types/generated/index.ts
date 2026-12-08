@@ -10143,7 +10143,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -13582,9 +13582,29 @@ export interface paths {
         put?: never;
         /**
          * 他チームをフォロー
-         * @description 相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。NOWAIT 競合時は 202 Accepted + retryAfterSeconds を返す。
+         * @description 相手が既に自チームをフォロー済みの場合は自動的にフレンド関係が成立する。発行済みの操作IDは競合時に202で同じIDの再送を案内する。取消済み・不明な操作ID、取消後のキーなし要求、通常の重複は409。
          */
         post: operations["follow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/friends/follow-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * フレンド操作IDを発行
+         * @description 現在の申請元と相手チームを検証し、15分間有効な操作IDと対象IDを発行する。
+         */
+        post: operations["prepareFollow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15305,6 +15325,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフトスケジュールのアーカイブ解除 */
+        post: operations["unarchiveSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/transition": {
         parameters: {
             query?: never;
@@ -15444,6 +15481,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/requests/admin-input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフト希望の管理者入力 */
+        post: operations["submitAdminInput"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/positions": {
         parameters: {
             query?: never;
@@ -15524,7 +15578,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 月次締めバッチを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成) */
+        /** 期間締めを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成) */
         post: operations["close_1"];
         delete?: never;
         options?: never;
@@ -15560,6 +15614,23 @@ export interface paths {
         put?: never;
         /** 失敗イベントを手動補正済としてマーク (BUDGET_ADMIN 必須、終端ステータス遷移) */
         post: operations["resolve_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/closing-settings/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す） */
+        post: operations["changeClosingDay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19241,7 +19312,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -24409,7 +24480,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ポリシー論理削除 */
+        /**
+         * 未使用のポリシーをアーカイブ
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         post: operations["archive_10"];
         delete?: never;
         options?: never;
@@ -32133,7 +32207,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** ポリシー編集 (is_template_policy=true のみ) */
+        /**
+         * 未使用のテンプレート用ポリシーを編集
+         * @description 使用中のポリシーは 409 RECRUITMENT_320
+         */
         patch: operations["update_70"];
         trace?: never;
     };
@@ -39102,6 +39179,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/batch/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** バッチ実行履歴取得 */
+        get: operations["getSystemAdminBatchHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/batch-logs": {
         parameters: {
             query?: never;
@@ -39859,6 +39953,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/status-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフトスケジュールのアーカイブ／解除の影響件数 */
+        get: operations["getStatusImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/pdf": {
         parameters: {
             query?: never;
@@ -40036,6 +40147,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/closing-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 締め日設定を取得（設定なしは末日・revision 0） */
+        get: operations["getClosingSetting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/close-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織の締め期間一覧（期間キー from〜to。from>to または36か月超は 400） */
+        get: operations["listClosePeriodsByOrganization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{id}/monthly-closes/{period}/uncounted-shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 締め済み期間の未計上勤務（未締めの期間キーは 409） */
+        get: operations["uncountedShifts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/allocations/{id}/consumption-summary": {
         parameters: {
             query?: never;
@@ -40062,6 +40224,23 @@ export interface paths {
         };
         /** 割当の確定済み消化の一覧と解除可否を取得（BUDGET_ADMIN） */
         get: operations["listConfirmedConsumptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{id}/close-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割当と重なる締め期間の一覧 */
+        get: operations["listByAllocation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49539,7 +49718,7 @@ export interface paths {
         post?: never;
         /**
          * フォロー解除（フレンド関係も連動解除）
-         * @description 相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。
+         * @description 相互フォロー解除時、過去転送投稿の扱い（KEEP / SOFT_DELETE / ARCHIVE）を指定可能。operationIdを指定するとその操作に限って取消する。
          */
         delete: operations["unfollow_1"];
         options?: never;
@@ -56102,6 +56281,10 @@ export interface components {
         AllocationUpdateRequest: {
             allocated_amount: number;
             note?: string;
+            /** Format: date */
+            period_end?: string;
+            /** Format: date */
+            period_start?: string;
             /** Format: int64 */
             version: number;
         };
@@ -62690,7 +62873,10 @@ export interface components {
             defaultApplicationDeadlineHours: number;
             /** Format: int32 */
             defaultAutoCancelHours: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。未設定は省略
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity: number;
@@ -62813,7 +62999,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity: number;
@@ -64696,6 +64885,8 @@ export interface components {
             freeUntilHoursBefore?: number;
             /** Format: int64 */
             id?: number;
+            /** @description 有効なテンプレート、保存済みの募集、または確定済み料金の段階から参照されている */
+            isInUse: boolean;
             isTemplatePolicy?: boolean;
             policyName?: string;
             /** Format: int64 */
@@ -65646,30 +65837,62 @@ export interface components {
         };
         FollowTeamRequest: {
             comment?: string;
+            /** Format: uuid */
+            operationId?: string;
             /** Format: int64 */
             targetTeamId?: number;
             targetTeamSlug?: string;
         };
-        ApiResponseFollowTeamResponse: {
+        FollowTeamConfirmedApiResponse: {
             data?: components["schemas"]["FollowTeamResponse"];
         };
         FollowTeamResponse: {
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
             /** Format: date-time */
             establishedAt?: string;
             /** Format: int64 */
-            followId?: number;
+            followId: number;
             /** Format: int64 */
             followedTeamId?: number;
             /** Format: int64 */
             followerTeamId?: number;
             isPublic?: boolean;
             mutual?: boolean;
-            /** Format: int32 */
-            retryAfterSeconds?: number;
             /** Format: int64 */
             teamFriendId?: number;
+        };
+        FollowTeamWaitingApiResponse: {
+            data?: components["schemas"]["FollowTeamWaitingResponse"];
+        };
+        FollowTeamWaitingResponse: {
+            /** Format: date-time */
+            createdAt: string | null;
+            /** Format: date-time */
+            establishedAt?: string | null;
+            /** Format: int64 */
+            followId: number | null;
+            /** Format: int64 */
+            followedTeamId?: number;
+            /** Format: int64 */
+            followerTeamId?: number;
+            isPublic?: boolean | null;
+            mutual?: boolean;
+            /** Format: int32 */
+            retryAfterSeconds: number;
+            /** Format: int64 */
+            teamFriendId?: number | null;
+        };
+        ApiResponseFollowOperationResponse: {
+            data?: components["schemas"]["FollowOperationResponse"];
+        };
+        FollowOperationResponse: {
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: int64 */
+            targetTeamId: number;
         };
         FriendNotificationSendRequest: {
             body?: string;
@@ -67084,6 +67307,8 @@ export interface components {
             status?: components["schemas"]["ShiftStatusDto"];
             /** Format: int64 */
             teamId?: number;
+            /** Format: int64 */
+            version?: number;
         };
         ShiftStatusDto: {
             /** Format: date-time */
@@ -67230,8 +67455,13 @@ export interface components {
             data?: components["schemas"]["ShiftRequestResponse"];
         };
         ShiftRequestResponse: {
+            /** Format: date-time */
+            adminInputAt?: string;
+            /** Format: int64 */
+            adminInputBy?: number;
             /** Format: int64 */
             id?: number;
+            inputSource?: string;
             note?: string;
             preference?: string;
             scheduleDeleted?: boolean;
@@ -67245,6 +67475,18 @@ export interface components {
             submittedAt?: string;
             /** Format: int64 */
             userId?: number;
+        };
+        AdminShiftRequestInputRequest: {
+            note?: string;
+            preference: string;
+            /** Format: int64 */
+            scheduleId: number;
+            /** Format: date */
+            slotDate: string;
+            /** Format: int64 */
+            slotId?: number;
+            /** Format: int64 */
+            userId: number;
         };
         CreatePositionRequest: {
             /** Format: int32 */
@@ -67341,6 +67583,10 @@ export interface components {
             note?: string;
         };
         MonthlyCloseRequest: {
+            /** Format: date */
+            expected_period_end: string;
+            /** Format: date */
+            expected_period_start: string;
             /** Format: int64 */
             organization_id: number;
             year_month: string;
@@ -67356,9 +67602,17 @@ export interface components {
             closed_allocations?: number;
             /** Format: int32 */
             closed_consumptions?: number;
+            /** Format: int32 */
+            closing_day?: number;
+            /** Format: int32 */
+            failed_allocations?: number;
             failed_organization_ids?: number[];
             /** Format: int64 */
             organization_id?: number;
+            /** Format: date */
+            period_end?: string;
+            /** Format: date */
+            period_start?: string;
             processed_organization_ids?: number[];
             year_month?: string;
         };
@@ -67383,6 +67637,38 @@ export interface components {
             status?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        ClosingDayChangeRequest: {
+            closing_day?: components["schemas"]["JsonNode"];
+            effective_period_key: string;
+            /** Format: int64 */
+            expected_revision: number;
+            reason?: string;
+        };
+        ApiResponseClosingSettingResponse: {
+            data?: components["schemas"]["ClosingSettingResponse"];
+        };
+        Change: {
+            /** Format: int64 */
+            actor_user_id?: number;
+            /** Format: int32 */
+            closing_day?: number;
+            /** Format: date-time */
+            created_at?: string;
+            effective_period_key?: string;
+            /** Format: int32 */
+            previous_closing_day?: number;
+            reason?: string;
+            /** Format: int32 */
+            revision?: number;
+        };
+        ClosingSettingResponse: {
+            changes?: components["schemas"]["Change"][];
+            /** Format: int32 */
+            closing_day?: number;
+            min_effective_period_key?: string;
+            /** Format: int32 */
+            revision?: number;
         };
         PositionRequiredCount: {
             /** Format: int64 */
@@ -74857,11 +75143,16 @@ export interface components {
         RecruitmentTemplateUpdateRequest: {
             /** Format: int64 */
             categoryId?: number;
+            /** @description true で既存参照を解除。defaultCancellationPolicyId と同時指定は不可 */
+            clearDefaultCancellationPolicy?: boolean;
             /** Format: int32 */
             defaultApplicationDeadlineHours?: number;
             /** Format: int32 */
             defaultAutoCancelHours?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なテンプレート用ポリシーID。省略と null は既存参照を保持
+             */
             defaultCancellationPolicyId?: number;
             /** Format: int32 */
             defaultCapacity?: number;
@@ -74892,7 +75183,10 @@ export interface components {
             audienceScopes?: components["schemas"]["AudienceScopeRequest"][];
             /** Format: date-time */
             autoCancelAt?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否
+             */
             cancellationPolicyId?: number;
             /** Format: int32 */
             capacity?: number;
@@ -80218,6 +80512,7 @@ export interface components {
             bulletinThread: components["schemas"]["BulletinThreadResponse"] | null;
             /** Format: int64 */
             feedId: number;
+            paywall: components["schemas"]["GateCheckResponse"] | null;
             /** Format: int64 */
             scopeId: number;
             /** @enum {string} */
@@ -80228,6 +80523,19 @@ export interface components {
         };
         ApiResponseAnnouncementPreviewResponse: {
             data?: components["schemas"]["AnnouncementPreviewResponse"];
+        };
+        GateCheckResponse: {
+            accessible?: boolean;
+            requiredItems?: components["schemas"]["RequiredItem"][];
+            titleHidden?: boolean;
+        };
+        RequiredItem: {
+            faceAmount?: number;
+            name?: string;
+            payable?: boolean;
+            /** Format: int64 */
+            paymentItemId?: number;
+            satisfied?: boolean;
         };
         ApiResponsePaymentSummaryResponse: {
             data?: components["schemas"]["PaymentSummaryResponse"];
@@ -81418,6 +81726,10 @@ export interface components {
             lastJobLog?: components["schemas"]["BatchJobLogResponse"];
             name?: string;
         };
+        PagedResponseBatchJobLogResponse: {
+            data?: components["schemas"]["BatchJobLogResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
@@ -82111,6 +82423,27 @@ export interface components {
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
         };
+        ApiResponseShiftStatusImpactResponse: {
+            data?: components["schemas"]["ShiftStatusImpactResponse"];
+        };
+        /** @description シフト表のアーカイブ／アーカイブ解除の影響件数（実行時と同じ述語で数えた見込み値） */
+        ShiftStatusImpactResponse: {
+            /**
+             * @description 照会した操作
+             * @enum {string}
+             */
+            action?: "ARCHIVE" | "UNARCHIVE";
+            /**
+             * Format: int32
+             * @description アーカイブで取り消される ToDo の件数
+             */
+            todoCancelCount?: number;
+            /**
+             * Format: int32
+             * @description アーカイブ解除で OPEN に戻る ToDo の件数
+             */
+            todoReopenCount?: number;
+        };
         ApiResponseListShiftBreakWarningResponse: {
             data?: components["schemas"]["ShiftBreakWarningResponse"][];
         };
@@ -82140,6 +82473,8 @@ export interface components {
         ShiftRequestSummaryResponse: {
             /** Format: int64 */
             absoluteRestCount?: number;
+            /** Format: int64 */
+            adminInputCount?: number;
             /** Format: int64 */
             availableCount?: number;
             /** Format: int64 */
@@ -82191,6 +82526,22 @@ export interface components {
         ApiResponseListFailedEventResponse: {
             data?: components["schemas"]["FailedEventResponse"][];
         };
+        ApiResponseClosePeriodListResponse: {
+            data?: components["schemas"]["ClosePeriodListResponse"];
+        };
+        ClosePeriodItem: {
+            /** Format: int32 */
+            closing_day?: number;
+            ended?: boolean;
+            /** Format: date */
+            period_end?: string;
+            period_key?: string;
+            /** Format: date */
+            period_start?: string;
+        };
+        ClosePeriodListResponse: {
+            items?: components["schemas"]["ClosePeriodItem"][];
+        };
         AllocationListResponse: {
             items?: components["schemas"]["AllocationResponse"][];
             /** Format: int32 */
@@ -82202,6 +82553,22 @@ export interface components {
         };
         ApiResponseAllocationListResponse: {
             data?: components["schemas"]["AllocationListResponse"];
+        };
+        ApiResponseUncountedShiftListResponse: {
+            data?: components["schemas"]["UncountedShiftListResponse"];
+        };
+        UncountedShiftItem: {
+            /** Format: int64 */
+            shift_schedule_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: date */
+            work_date?: string;
+        };
+        UncountedShiftListResponse: {
+            items?: components["schemas"]["UncountedShiftItem"][];
         };
         FilterProvider: Record<string, never>;
         MappingJacksonValue: {
@@ -87135,19 +87502,6 @@ export interface components {
         ApiResponseGateCheckResponse: {
             data?: components["schemas"]["GateCheckResponse"];
         };
-        GateCheckResponse: {
-            accessible?: boolean;
-            requiredItems?: components["schemas"]["RequiredItem"][];
-            titleHidden?: boolean;
-        };
-        RequiredItem: {
-            faceAmount?: number;
-            name?: string;
-            payable?: boolean;
-            /** Format: int64 */
-            paymentItemId?: number;
-            satisfied?: boolean;
-        };
         ApiResponseListContactResponse: {
             data?: components["schemas"]["ContactResponse"][];
         };
@@ -88289,6 +88643,8 @@ export interface components {
         UnfollowRequest: {
             /** @enum {string} */
             effectiveMode?: "KEEP" | "SOFT_DELETE" | "ARCHIVE";
+            /** Format: uuid */
+            operationId?: string;
             /** @enum {string} */
             pastForwardHandling?: "KEEP" | "SOFT_DELETE" | "ARCHIVE";
         };
@@ -120789,13 +121145,66 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description フォロー確定 */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowTeamResponse"];
+                    "application/json": components["schemas"]["FollowTeamConfirmedApiResponse"];
+                };
+            };
+            /** @description 再送待機 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowTeamWaitingApiResponse"];
+                };
+            };
+            /** @description 操作失効・競合・重複 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    prepareFollow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作ID発行 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowOperationResponse"];
+                };
+            };
+            /** @description ペア初期化の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -123946,6 +124355,46 @@ export interface operations {
             };
         };
     };
+    unarchiveSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 解除成功（PUBLISHED に戻る） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+            /** @description 予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftHourlyRateMissingErrorResponse"];
+                };
+            };
+            /** @description ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+        };
+    };
     transitionStatus: {
         parameters: {
             query: {
@@ -124226,6 +124675,30 @@ export interface operations {
             };
         };
     };
+    submitAdminInput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminShiftRequestInputRequest"];
+            };
+        };
+        responses: {
+            /** @description 入力成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftRequestResponse"];
+                };
+            };
+        };
+    };
     listPositions: {
         parameters: {
             query: {
@@ -124462,6 +124935,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseFailedEventResponse"];
+                };
+            };
+        };
+    };
+    changeClosingDay: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosingDayChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseClosingSettingResponse"];
                 };
             };
         };
@@ -166469,6 +166968,47 @@ export interface operations {
             };
         };
     };
+    getSystemAdminBatchHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功（履歴が無ければ空配列） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseBatchJobLogResponse"];
+                };
+            };
+            /** @description page / size が範囲外 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登録のバッチ（本文なし） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLogs: {
         parameters: {
             query?: {
@@ -167523,6 +168063,39 @@ export interface operations {
             };
         };
     };
+    getStatusImpact: {
+        parameters: {
+            query: {
+                action: string;
+            };
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
+                };
+            };
+            /** @description シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
+                };
+            };
+        };
+    };
     exportPdf_1: {
         parameters: {
             query?: {
@@ -167784,6 +168357,78 @@ export interface operations {
             };
         };
     };
+    getClosingSetting: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseClosingSettingResponse"];
+                };
+            };
+        };
+    };
+    listClosePeriodsByOrganization: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
+                };
+            };
+        };
+    };
+    uncountedShifts: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUncountedShiftListResponse"];
+                };
+            };
+        };
+    };
     getConsumptionSummary: {
         parameters: {
             query?: never;
@@ -167828,6 +168473,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseConfirmedConsumptionListResponse"];
+                };
+            };
+        };
+    };
+    listByAllocation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
                 };
             };
         };
@@ -180980,12 +181649,30 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description 取消確定 */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 従来の取消対象が不在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 操作失効または競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

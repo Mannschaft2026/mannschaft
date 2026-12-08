@@ -6,6 +6,8 @@ export type BlogPostStatus =
   | 'PENDING_SELF_REVIEW'
   | 'REJECTED'
   | 'ARCHIVED'
+  /** 公開後に作者・管理者が公開面から下げた非公開（下書きとは別。CMP-261202-1047） */
+  | 'UNPUBLISHED'
 export type BlogPostScope = 'TEAM' | 'ORGANIZATION' | 'PUBLIC' | 'PERSONAL'
 
 export interface BlogPostContent {

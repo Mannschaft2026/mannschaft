@@ -11,6 +11,8 @@ const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
+// 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 // 楽観ロック（CMP-261202-1739）: PUT・自動保存は version 必須。409 は競合として通知し、自動保存を止める
 const editVersion = useBlogEditVersion({
@@ -53,6 +55,28 @@ const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
 const AUTO_SAVE_INTERVAL_MS = 30_000
 const autoSaveEnabled = ref(true)
 const lastAutoSavedAt = ref<Date | null>(null)
+/** BE が自動保存を 409 CMS_030（公開中の記事）で拒否した。読み込み直すまで自動保存を止める（CMP-261206-0729）。 */
+const autoSaveRejected = ref(false)
+/**
+ * 公開中（PUBLISHED・ARCHIVED）の記事では自動保存を送らない（CMP-261206-0729）。自動保存は公開中の内容をその場で
+ * 書き換えてしまうため。画面の中で状態が変わったとき（公開した直後など）も status から計算し直す。
+ * 公開中の記事の更新は「保存」（PUT）だけで行い、BE は編集前の公開版をリビジョンに残す。
+ */
+const autoSaveSuspended = computed(() => isBlogAutoSaveSuspendedStatus(status.value) || autoSaveRejected.value)
+/**
+ * 自動保存を止めている理由の案内。PUBLISHED の保存（PUT）は編集前の版を残すが、ARCHIVED の保存は版を作らないので
+ * 「履歴に残る」とは書かない。画面上の状態が公開中でないのに BE が CMS_030 を返したとき（古いタブ等）は、
+ * 状態が変わっている可能性があるので読み込み直すよう案内する。
+ */
+const autoSaveSuspendedMessageKey = computed(() => {
+  if (status.value === 'ARCHIVED') return 'blog.autoSave.suspendedWhileArchived'
+  if (isBlogAutoSaveSuspendedStatus(status.value)) return 'blog.autoSave.suspendedWhilePublished'
+  return 'blog.autoSave.suspendedNotice'
+})
+// 画面上の状態が公開中でなくなったら（下書きに戻した等）、CMS_030 による停止を解く
+watch(status, (next) => {
+  if (!isBlogAutoSaveSuspendedStatus(next)) autoSaveRejected.value = false
+})
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
 
@@ -72,13 +96,17 @@ function onAutoSaveToggle() {
 }
 
 async function runAutoSave() {
-  if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
+  if (loadError.value || !autoSaveEnabled.value || autoSaveSuspended.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
     const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
     if (result === 'ok') {
       lastAutoSavedAt.value = new Date()
       info($t('blog.autoSave.saved'))
+    } else if (result === 'suspended') {
+      // 競合ではない（他者の更新は無い）。自動保存だけを止め、保存・公開はそのまま使える
+      if (!autoSaveRejected.value) info($t('blog.autoSave.suspendedNotice'))
+      autoSaveRejected.value = true
     } else if (result === 'error') {
       console.warn('[blog] 自動保存に失敗しました')
     }
@@ -135,6 +163,7 @@ async function load() {
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
+    autoSaveRejected.value = false
   } catch (err) {
     console.error('[blog] 記事読み込みに失敗しました:', err)
     loadError.value = true
@@ -205,6 +234,25 @@ async function publish() {
     await navigateTo(publishRedirectPath())
   } catch {
     showError('公開に失敗しました')
+  } finally {
+    publishing.value = false
+  }
+}
+
+// 再公開（CMP-261202-1047）: 非公開（UNPUBLISHED）の記事を、保存してから即時に公開へ戻す。
+// 公開日時は BE が元の値を保つ（予約再公開は不可なので publishedAt は送らない）。お知らせは再登録しない
+// （元の登録が公開状態に連動して再び出る）。
+async function republish() {
+  if (blockedByConflict()) return
+  if (!(await save())) return
+  publishing.value = true
+  try {
+    await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
+    status.value = 'PUBLISHED'
+    success($t('blog.post.republishSuccess'))
+    await navigateTo(publishRedirectPath())
+  } catch {
+    showError($t('blog.post.publishStatusFailed'))
   } finally {
     publishing.value = false
   }
@@ -310,13 +358,14 @@ function onKeydown(e: KeyboardEvent) {
 // ステータス表示用
 const statusLabel = computed(() => {
   switch (status.value) {
-    case 'PUBLISHED': return '公開中'
-    case 'SCHEDULED': return '予約'
-    case 'PENDING_SELF_REVIEW': return 'セルフレビュー待ち'
-    case 'PENDING_REVIEW': return 'レビュー待ち'
-    case 'REJECTED': return '却下'
-    case 'ARCHIVED': return 'アーカイブ'
-    default: return '下書き'
+    case 'PUBLISHED': return $t('blog.post.status.published')
+    case 'SCHEDULED': return $t('blog.post.status.scheduled')
+    case 'PENDING_SELF_REVIEW': return $t('blog.post.status.pendingSelfReview')
+    case 'PENDING_REVIEW': return $t('blog.post.status.pendingReview')
+    case 'REJECTED': return $t('blog.post.status.rejected')
+    case 'ARCHIVED': return $t('blog.post.status.archived')
+    case 'UNPUBLISHED': return $t('blog.post.status.unpublished')
+    default: return $t('blog.post.status.draft')
   }
 })
 
@@ -328,6 +377,7 @@ const statusSeverity = computed(() => {
     case 'PENDING_REVIEW': return 'warn'
     case 'REJECTED': return 'danger'
     case 'ARCHIVED': return 'secondary'
+    case 'UNPUBLISHED': return 'warn'
     default: return 'secondary'
   }
 })
@@ -367,6 +417,16 @@ onUnmounted(() => {
       <div v-if="!loading && !loadError" class="flex items-center gap-2">
         <span class="hidden text-xs text-surface-400 lg:block">Ctrl+S で保存</span>
         <Button
+          :label="$t('blog.duplicate.button')"
+          icon="pi pi-copy"
+          outlined
+          severity="secondary"
+          size="small"
+          :loading="duplicatingId === postId"
+          data-testid="blog-duplicate-button"
+          @click="duplicate(postId)"
+        />
+        <Button
           label="保存"
           icon="pi pi-save"
           outlined
@@ -381,7 +441,18 @@ onUnmounted(() => {
           icon="pi pi-send"
           size="small"
           :loading="publishing"
+          data-testid="blog-publish-now-button"
           @click="publish"
+        />
+        <!-- 再公開ボタン: 非公開（UNPUBLISHED）時に表示（CMP-261202-1047） -->
+        <Button
+          v-if="status === 'UNPUBLISHED'"
+          :label="$t('blog.post.republishButton')"
+          icon="pi pi-replay"
+          size="small"
+          :loading="publishing"
+          data-testid="blog-republish-button"
+          @click="republish"
         />
       </div>
     </div>
@@ -533,15 +604,32 @@ onUnmounted(() => {
           id="autosave-toggle"
           v-model="autoSaveEnabled"
           type="checkbox"
-          class="h-4 w-4 cursor-pointer rounded"
+          class="h-4 w-4 cursor-pointer rounded disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="autoSaveSuspended"
+          :aria-describedby="autoSaveSuspended ? 'autosave-suspended' : undefined"
           @change="onAutoSaveToggle"
         >
         <label for="autosave-toggle" class="cursor-pointer select-none">
           {{ $t('blog.autoSave.label') }}
         </label>
-        <span v-if="lastAutoSavedAt" class="text-xs text-gray-400">
+        <span v-if="lastAutoSavedAt && !autoSaveSuspended" class="text-xs text-gray-400">
           {{ $t('blog.autoSave.lastSaved', { time: formatTime(lastAutoSavedAt) }) }}
         </span>
+        <span
+          v-if="autoSaveSuspended"
+          id="autosave-suspended"
+          data-testid="blog-autosave-suspended"
+          class="text-xs text-gray-500"
+        >{{ $t(autoSaveSuspendedMessageKey) }}</span>
+        <Button
+          v-if="autoSaveRejected && !isBlogAutoSaveSuspendedStatus(status)"
+          data-testid="blog-autosave-reload"
+          :label="$t('blog.post.versionConflictReload')"
+          icon="pi pi-refresh"
+          size="small"
+          text
+          @click="reloadLatest"
+        />
       </div>
 
       <!-- メディアアップロード（画像・動画挿入） -->

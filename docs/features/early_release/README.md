@@ -4,6 +4,7 @@
 - 依存: `CMP-260826-2129`（本番構築）。**本番構築は保留のまま**であり、本戦役では本番へ触れない。
 - 完了条件: 下表の陣がすべて完了すること。
 - 範囲の正本: [`scope-in.txt`](scope-in.txt)（範囲内パッケージと Controller 単位の例外。抽出スクリプト・閉鎖キーの一括付与スクリプト・番人テストが共通に読む）
+- 画面（FE ページ）の範囲の正本: [`scope-in-routes.txt`](scope-in-routes.txt)（範囲内ルートパターン）と [`scope-out-routes.txt`](scope-out-routes.txt)（範囲外ルートパターン。陣 A4-1 の閉鎖プレフィクス）。陣 A4-0 で全ページを棚卸しして生成した（[`inventory.md`](inventory.md) の (g)）
 - 範囲の機械抽出結果: [`inventory.md`](inventory.md)（再生成: `python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md`）
 
 ## 目的
@@ -52,10 +53,11 @@
     9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
 12. **A2 の裁可（マスター 2026-12-04）**:
     1. 範囲外 `@Scheduled` 100 件のうち、`SKIP_WHEN_DISABLED` の 41 件は gateKeys の末尾に閉鎖キーを足して閉鎖中は止める（AND 評価。手動実行 `POST /system-admin/batch/{name}/trigger` も 409 `FEATURE_DISABLED`）。一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)。
-    2. `ALWAYS` の 59 件は止めない。区分 K1（`FORBIDDEN_TO_STOP` 29 件）と K2（実質理由 5 件）は**閉鎖中も動かし続ける**。区分 F（gate_key が無いだけの 25 件）も A2 では動かし、一覧 [`background-keep-running.txt`](background-keep-running.txt) で管理する。
+    2. `ALWAYS` の 59 件は止めない。区分 K1（`FORBIDDEN_TO_STOP` 29 件）と K2（実質理由 5 件）は**閉鎖中も動かし続ける**。区分 F（gate_key が無いだけの 25 件）も A2 の時点では動かし（A2b で整理済み。下記 3・4）、一覧 [`background-keep-running.txt`](background-keep-running.txt) で管理する。
     3. **A2b**（F 区分 25 件を 1 件ずつ監査し、安全か下限を直したものから SKIP＋閉鎖キーへ切り替える）は**先行リリース前に別 PR で終える**。
-    4. STOMP は範囲内の `config/websocket/ExtendedScopeStompClosureInterceptor` で閉じる。閉鎖中、範囲外宛先（corkboard・試合ライブ・臨時休業の確認状況・サイネージ・村）の SUBSCRIBE／SEND は ERROR フレーム `x-error-code=FEATURE_DISABLED`、既存購読への配信は破棄。範囲内の宛先では閉鎖キーを評価しない。
-    5. 範囲外の EventListener（範囲内→範囲外の消去・匿名化・整合が大半）は A2 では触らない。
+    4. **A2b の結果（マスター裁可 2026-12-05）**: F 25 件のうち 21 件（S 13 ＋ D 8）を `SKIP_WHEN_DISABLED`＋閉鎖キー単独へ切り替えた。D 8 件は A2b-1 で再開時の下限（鮮度下限・1 回限り・枠開始が未来のみ等）を入れてから切り替えている。#6 PointCardRematch の `@ConditionalOnProperty` は残す。消去・保持期限系 4 件（コルクボードの物理削除・KB 孤立画像削除・居住者アクティビティの回転・村のご縁集計）は K2 として動かし続ける。これで区分 F の行は 0 になった（`background-keep-running.txt` は K1 29 件＋K2 9 件の計 38 件）。閉鎖キーは画面導線を持たない背景処理の切替のため、実機 E2E・アリシゼーションの対象外（検証は `ExtendedScopeBackgroundClosureIT` の 21 件全件）。
+    5. STOMP は範囲内の `config/websocket/ExtendedScopeStompClosureInterceptor` で閉じる。閉鎖中、範囲外宛先（corkboard・試合ライブ・臨時休業の確認状況・サイネージ・村）の SUBSCRIBE／SEND は ERROR フレーム `x-error-code=FEATURE_DISABLED`、既存購読への配信は破棄。範囲内の宛先では閉鎖キーを評価しない。
+    6. 範囲外の EventListener（範囲内→範囲外の消去・匿名化・整合が大半）は A2 では触らない。
 
 ## 陣の一覧
 
@@ -63,10 +65,11 @@
 |---|---|---|
 | A0 | 起票と索敵: 台帳起票、範囲の正本化（本 README と `inventory.md`、抽出スクリプト） | 本 PR で完了 |
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
-| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理）と WebSocket 配信の停止 | 実装中（PR #5320） |
-| A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。先行リリース前に終える | 未着手 |
+| A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
+| A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む） | 未着手 |
-| A4 | FE 閉鎖: 範囲外ページ（`inventory.md` の (e)）の閉鎖と導線の確認 | 未着手 |
+| A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
+| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -82,6 +85,8 @@
 ## A4 への申し送り（検分指摘。A2 では FE に触れない）
 
 - STOMP の閉鎖は ERROR フレームの `x-error-code=FEATURE_DISABLED` で返るが、FE の STOMP クライアントは現状これを権限拒否（`DENIED`）として表示する。意味がずれる（機能が無効なだけで、利用者の権限は足りている）。A4 で `FEATURE_DISABLED` を「現在提供していない」表示に分けて扱う。
+  → **A4-4 で解消**（PR #5415）: `FEATURE_DISABLED` を `CLOSED` 状態として `DENIED` と分け、試合観戦・緊急休診・コルクボード・チャットの表示を「現在提供していない」にした。HTTP の 403 + `FEATURE_GATE_001` も共通部品（`loadError`・`resolveApiErrorMessage`・`DashboardErrorState`）で `featureDisabled` 種別に分け、権限拒否・「見つかりません」と区別する（`isScopeNotFound` は閉鎖の 403 で false）。チャットは BE の閉鎖宛先表に `/topic/channels/**` が無く、閉鎖表示は多重防御のみ。
+  → **範囲**: 共通部品のみ。画面ごとの `status === 403` 判定（`VillageEditDialog`・`villages/[id]/members`・`VillageMemberProfileDialog`・`IncidentDetail`・`AllocationFormModal`・`teams/[slug]/shifts`・`shifts/[scheduleId]/board`・`FileShareLinkDialog`・`committees/[id]` など）は範囲外ページ側の判定で、A4-1/A4-2 の導線閉鎖により到達できなくなるため、A4-4 では直さない。
 
 ## 残る懸念（A3 で扱う）
 
@@ -102,4 +107,5 @@
 - 抽出スクリプトは [`scripts/extract_inventory.py`](scripts/extract_inventory.py)（標準ライブラリのみ）。範囲を変えるときは [`scope-in.txt`](scope-in.txt) を直して再生成する。
 - 範囲外 Controller への閉鎖キーの一括付与は [`scripts/apply_closure_annotation.py`](scripts/apply_closure_annotation.py)（冪等。`--check` で付与漏れの列挙だけ）。付与漏れは番人 `EarlyReleaseClosureGuardTest` が CI で検出する。
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。
+- FE 全ページの棚卸しは [`scripts/page_inventory.py`](scripts/page_inventory.py)（`--write` で正本 2 ファイルを再生成、`--check` で一致検査、`--report` でページ単位の根拠）。機械判定はページが呼ぶ API の BE パッケージ、人手判定（裁可・用途）は [`scripts/page_route_rules.py`](scripts/page_route_rules.py) に理由つきで置く。ページを足した・消したら再生成する。全ページがちょうど一方に属すること・範囲外パターンが範囲内パターンの前置きにならないことは `scripts/test_page_inventory.py`（PR 軽量検査）が検出する。
 - 範囲外の `SKIP_WHEN_DISABLED` への閉鎖キーの一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)（冪等。`--check` で追記漏れの列挙だけ）。範囲外 `@Scheduled` の閉鎖・keep-running 一覧・STOMP 宛先表の整合は番人 `EarlyReleaseBackgroundClosureGuardTest` が CI で検出する。

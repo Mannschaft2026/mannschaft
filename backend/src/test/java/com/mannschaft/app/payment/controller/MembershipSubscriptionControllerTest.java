@@ -62,6 +62,10 @@ class MembershipSubscriptionControllerTest {
     @Mock
     private com.mannschaft.app.payment.service.PaymentItemAccessFacade facade;
 
+    /** CMP-261203-2043: 期末解約は意図先行のオーケストレータへ移した。 */
+    @Mock
+    private com.mannschaft.app.payment.service.MembershipUserCancelService cancelService;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockedStatic<SecurityUtils> securityUtilsMock;
@@ -72,7 +76,7 @@ class MembershipSubscriptionControllerTest {
         // 本番同様 ISO-8601 文字列で日付を出力（タイムスタンプ配列にしない）。
         objectMapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MessageSource ms = new StaticMessageSource();
-        MembershipSubscriptionController controller = new MembershipSubscriptionController(service, facade);
+        MembershipSubscriptionController controller = new MembershipSubscriptionController(service, cancelService, facade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -191,7 +195,8 @@ class MembershipSubscriptionControllerTest {
                 .currentPeriodEnd(java.time.LocalDate.of(2026, 9, 30))
                 .build();
         cancelled.setId(SUB_ID);
-        given(service.cancel(eq(SUB_ID), eq(PAYER))).willReturn(cancelled);
+        given(cancelService.cancel(eq(SUB_ID), eq(PAYER)))
+                .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(cancelled));
 
         mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
                 .andExpect(status().isOk())
@@ -200,25 +205,36 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("cancel 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void cancel_notAuthorized_403() throws Exception {
-        given(service.cancel(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
-
-        mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
-    }
-
-    @Test
-    @DisplayName("cancel 不在 → 404（MEMBERSHIP_BILLING_015）")
-    void cancel_notFound_404() throws Exception {
-        given(service.cancel(eq(SUB_ID), eq(PAYER)))
+    @DisplayName("cancel 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void cancel_notAuthorized_404() throws Exception {
+        given(cancelService.cancel(eq(SUB_ID), eq(PAYER)))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
+    }
+
+    @Test
+    @DisplayName("cancel 不在 → 404（MEMBERSHIP_BILLING_015）")
+    void cancel_notFound_404() throws Exception {
+        given(cancelService.cancel(eq(SUB_ID), eq(PAYER)))
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+
+        mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
+    }
+
+    @Test
+    @DisplayName("CMP-261203-2043: cancel で Stripe 成功後に DB 確定が失敗（意図の振り直し）→ 500 COMMON_999（応答 DTO は変えない）")
+    void cancel_tx2失敗_500() throws Exception {
+        given(cancelService.cancel(eq(SUB_ID), eq(PAYER)))
+                .willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_999));
+
+        mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", SUB_ID))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error.code").value("COMMON_999"));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -253,14 +269,14 @@ class MembershipSubscriptionControllerTest {
     }
 
     @Test
-    @DisplayName("skip 無権原 → 403（MEMBERSHIP_BILLING_018）")
-    void skip_notAuthorized_403() throws Exception {
+    @DisplayName("skip 無権原 → 不在と同じ 404（MEMBERSHIP_BILLING_015・存在秘匿）")
+    void skip_notAuthorized_404() throws Exception {
         given(service.skip(eq(SUB_ID), eq(PAYER)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_AUTHORIZED));
+                .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", SUB_ID))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_018"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_015"));
     }
 
     @Test

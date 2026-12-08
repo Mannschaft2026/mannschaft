@@ -330,7 +330,8 @@
         "status": {
           "draft": "草稿",
           "published": "已发布",
-          "scheduled": "已预约"
+          "scheduled": "已预约",
+          "unpublished": "未公开"
         }
       },
       "myCalendar": {

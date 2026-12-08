@@ -2,7 +2,9 @@ package com.mannschaft.app.budget.repository;
 
 import com.mannschaft.app.budget.BudgetFiscalYearStatus;
 import com.mannschaft.app.budget.entity.BudgetFiscalYearEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -55,4 +57,20 @@ public interface BudgetFiscalYearRepository extends JpaRepository<BudgetFiscalYe
             @Param("scopeType") String scopeType,
             @Param("scopeId") Long scopeId,
             @Param("today") LocalDate today);
+
+    /**
+     * CMP-260909-2152: 年度行を {@code FOR UPDATE} で取る（締めの段2 Post。年度クローズとの直列化のため、判定行より先に取る）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT fy FROM BudgetFiscalYearEntity fy WHERE fy.id = :id")
+    Optional<BudgetFiscalYearEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * CMP-260909-2152 r20 P1: 論理削除済みも含めて年度行を {@code FOR UPDATE} で取り、{@code status, deleted_at} を返す
+     * （締めの段2 Post 用。Entity の {@code @SQLRestriction} はネイティブ SQL に効かないので削除済みの行も読める）。
+     * 年度の削除（{@code BudgetFiscalYearService#delete}）も同じ年度行を {@code FOR UPDATE} で取るため、削除と Post は直列化する。
+     * 行が物理的に無ければ空。
+     */
+    @Query(value = "SELECT status, deleted_at FROM budget_fiscal_years WHERE id = :id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockStateIncludingDeleted(@Param("id") Long id);
 }

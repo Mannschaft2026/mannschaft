@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Verbindung unterbrochen. Verbindungsversuch läuft…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Du hast keine Berechtigung, diesen Kanal anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Bitte melden Sie sich an",
     "section_load_failed": "Dieser Abschnitt konnte nicht geladen werden. Bitte neu laden.",
     "unknown": "Ein Fehler ist aufgetreten",
+    "featureDisabled": "Diese Funktion ist derzeit nicht verfügbar",
     "notFound": "Nicht gefunden",
     "TEAM_001": "Das Team wurde nicht gefunden.",
     "TEAM_006": "Dieses Team kann nicht wiederhergestellt werden, da es nicht gelöscht wurde.",
@@ -917,7 +919,6 @@
       "createNew": "Neuer Beitrag",
       "editPost": "Bearbeiten",
       "deletePost": "Löschen",
-      "togglePublish": "Veröffentlichen/Zurückziehen",
       "myPosts": "Meine Beiträge",
       "allPosts": "Alle Beiträge",
       "latestCount": "Neueste {count} / {total} insgesamt",
@@ -953,14 +954,30 @@
       "deleteFailed": "Löschen fehlgeschlagen",
       "publishButton": "Veröffentlichen",
       "unpublishButton": "Zurückziehen",
-      "updatedAt": "Aktualisiert am"
+      "updatedAt": "Aktualisiert am",
+      "unpublished": "Nicht veröffentlicht",
+      "republishButton": "Erneut veröffentlichen",
+      "republishSuccess": "Beitrag erneut veröffentlicht",
+      "status": {
+        "draft": "Entwurf",
+        "published": "Veröffentlicht",
+        "scheduled": "Geplant",
+        "pendingSelfReview": "Wartet auf Selbstprüfung",
+        "pendingReview": "Wartet auf Prüfung",
+        "rejected": "Abgelehnt",
+        "archived": "Archiviert",
+        "unpublished": "Nicht veröffentlicht"
+      }
     },
     "autoSave": {
       "label": "Automatisch speichern",
       "saved": "Automatisch gespeichert",
       "lastSaved": "Automatisch gespeichert um {time}",
       "enabled": "Automatisches Speichern aktiviert",
-      "disabled": "Automatisches Speichern deaktiviert"
+      "disabled": "Automatisches Speichern deaktiviert",
+      "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
+      "suspendedWhileArchived": "Archivierte Artikel werden nicht automatisch gespeichert. Übernehmen Sie Änderungen mit „Speichern“",
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“"
     },
     "tag": {
       "heading": "Tags",
@@ -975,7 +992,13 @@
       "deleteSuccess": "Tag gelöscht",
       "deleteFailed": "Löschen fehlgeschlagen"
     },
-    "pageTitle": "Blog & Ankündigungen"
+    "pageTitle": "Blog & Ankündigungen",
+    "duplicate": {
+      "button": "Duplizieren",
+      "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
+      "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
+      "failed": "Der Beitrag konnte nicht dupliziert werden"
+    }
   },
   "todo": {
     "backToList": "Zurück zur Aufgabenliste",
@@ -1716,6 +1739,7 @@
     "ws": {
       "disconnected": "Verbindung verloren",
       "reconnecting": "Verbindung wird wiederhergestellt…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Die Echtzeit-Updates wurden gestoppt, weil du keine Berechtigung hast, diese Pinnwand anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -1835,7 +1859,9 @@
         "title": "Ebenen",
         "count": "{count} Ebenen",
         "color": "Farbe ändern",
-        "colorAuto": "Auf automatisch zurücksetzen"
+        "colorAuto": "Auf automatisch zurücksetzen",
+        "hiddenCount": "{count} Ebene(n) ausgeblendet. Termine ausgeblendeter Ebenen werden in dieser Liste nicht angezeigt",
+        "showAll": "Alle anzeigen"
       },
       "more": "+{count} weitere",
       "today": "Heute",
@@ -2964,7 +2990,8 @@
       "loadMore": "Mehr laden",
       "loadMoreError": "Weitere Einträge konnten nicht geladen werden",
       "approveSuccess": "Beitrittsanfrage genehmigt",
-      "rejectSuccess": "Beitrittsanfrage abgelehnt"
+      "rejectSuccess": "Beitrittsanfrage abgelehnt",
+      "staleConflict": "Diese Anfrage wurde bereits zurückgezogen oder bearbeitet. Die Liste wurde aktualisiert."
     }
   },
   "myPage": {
@@ -3125,6 +3152,10 @@
       "forbidden": {
         "title": "Diese Seite ist für dieses Konto nicht verfügbar",
         "message": "Wenn Sie Zugriff benötigen, wenden Sie sich bitte an die Administration."
+      },
+      "featureDisabled": {
+        "title": "Diese Funktion ist derzeit nicht verfügbar",
+        "message": "Diese Funktion ist derzeit nicht verfügbar. Bitte warten Sie, bis sie angeboten wird."
       },
       "notFoundOrForbidden": {
         "title": "Die gesuchten Informationen konnten nicht angezeigt werden",

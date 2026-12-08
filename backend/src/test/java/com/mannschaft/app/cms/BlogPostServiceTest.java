@@ -108,6 +108,9 @@ class BlogPostServiceTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
+    /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
+    @Mock
+    private org.springframework.context.MessageSource messageSource;
 
     @InjectMocks
     private BlogPostService service;
@@ -121,6 +124,13 @@ class BlogPostServiceTest {
     void stubPaywallAccessibleByDefault() {
         lenient().when(paymentGateService.checkAccess(any(), any(), any(), any(ContentGateTarget.class)))
                 .thenReturn(new GateCheckResponse(true, false, List.of()));
+    }
+
+    /** 複製タイトルの接尾辞（CMP-261206-2114）。複製の経路を通るテストの既定は ja の形「{0}（コピー）」。 */
+    @BeforeEach
+    void stubDuplicateTitleByDefault() {
+        lenient().when(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                .thenAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
     }
 
     // 検分第2巡 残存経路チェック（BlogPostService#assertScopeNotProvisioned）: Mockito の
@@ -228,7 +238,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> security = Mockito.mockStatic(SecurityUtils.class)) {
                 security.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 security.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1));
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1), false);
 
                 assertThat(result.getContent()).singleElement()
                         .extracting(BlogPostResponse::getAccessState)
@@ -259,7 +269,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
@@ -291,7 +301,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
@@ -330,7 +340,7 @@ class BlogPostServiceTest {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
                 // When
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then: 可視の1件のみ・件数も可視件数のみ（下書きは列挙しない）
                 assertThat(result.getContent()).hasSize(1);
@@ -359,7 +369,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
             }
         }
@@ -377,7 +387,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
                 verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any(Map.class));
             }
@@ -969,16 +979,25 @@ class BlogPostServiceTest {
         void 複製_正常_新記事作成() {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(original, "socialProfileId", 77L);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
             given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
+            // 接尾辞の訳（CMP-261206-2114）: 「{0}（コピー）」の形で元のタイトルを差し込む
+            given(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                    .willAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
 
             // When
             BlogPostResponse result = service.duplicatePost(POST_ID, USER_ID);
 
             // Then
             assertThat(result).isNotNull();
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor = org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getTitle()).isEqualTo("テスト記事（コピー）");
+            assertThat(captor.getValue().getSocialProfileId()).as("名義を引き継ぐ").isEqualTo(77L);
+            assertThat(captor.getValue().getStatus()).isEqualTo(PostStatus.DRAFT);
         }
     }
 
@@ -1422,7 +1441,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                result = service.listByTeam(TEAM_ID_STR, pageable);
+                result = service.listByTeam(TEAM_ID_STR, pageable, false);
             }
 
             assertThat(result.getContent()).hasSize(1);

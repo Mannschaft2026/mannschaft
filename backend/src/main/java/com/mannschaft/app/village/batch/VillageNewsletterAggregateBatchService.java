@@ -61,8 +61,9 @@ public class VillageNewsletterAggregateBatchService {
      */
     @BatchEndpoint(name = "village-newsletter-aggregate-daily",
             description = "当日が集計日の村ニュースレターを集計・凍結する（毎日 03:00 UTC）")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の便りの日次集計。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村の便りの日次集計が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 集計期間は period_start = max(前号の period_end, period_end − 1 周期) で最長 1 周期に限り、止まっていた期間をまとめて集計しない")
     @Scheduled(cron = "0 0 3 * * *", zone = "UTC")
     @SchedulerLock(
             name = "villageNewsletterAggregateBatch",
@@ -153,15 +154,22 @@ public class VillageNewsletterAggregateBatchService {
      *
      * <p>直近同村×頻度号の {@code period_end}（今回の集計基準時刻より前に終わった号）から始め、
      * 期間を連続させる。無ければ頻度に応じて 1 期間遡る（WEEKLY=1週・MONTHLY=1ヶ月）。</p>
+     *
+     * <p><b>再開時の下限（陣 A2b）</b>: 期間は最長 1 周期に抑える
+     * （{@code periodStart = max(直前号 periodEnd, periodEnd − 1周期)}）。停止・閉鎖が明けた直後の号が、
+     * 止まっていた数週間・数か月ぶんを 1 号にまとめて集計しないため。止まっていた期間の号は作らない
+     * （マスター裁可 2026-12-05「初号は通常の1周期分」）。</p>
      */
     private LocalDateTime resolvePeriodStart(VillageNewsletterEntity nl, LocalDateTime periodEnd) {
+        LocalDateTime onePeriodBefore = nl.getFrequency() == VillageNewsletterFrequency.WEEKLY
+                ? periodEnd.minusWeeks(1)
+                : periodEnd.minusMonths(1);
         return issueRepository
                 .findFirstByVillageIdAndFrequencyAndPeriodEndLessThanAndDeletedAtIsNullOrderByPeriodEndDesc(
                         nl.getVillageId(), nl.getFrequency(), periodEnd)
                 .map(VillageNewsletterIssueEntity::getPeriodEnd)
-                .orElseGet(() -> nl.getFrequency() == VillageNewsletterFrequency.WEEKLY
-                        ? periodEnd.minusWeeks(1)
-                        : periodEnd.minusMonths(1));
+                .filter(previousEnd -> previousEnd.isAfter(onePeriodBefore))
+                .orElse(onePeriodBefore);
     }
 
     /**

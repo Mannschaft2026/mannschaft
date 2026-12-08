@@ -29,6 +29,7 @@ import { Client as StompClient } from '@stomp/stompjs'
 import {
   buildStompConnectHeaders,
   handleStompErrorFrame,
+  isFeatureDisabledRejection,
   useStompAuthRecovery,
   type StompAuthRecovery,
 } from '~/composables/stomp/stompAuth'
@@ -52,9 +53,10 @@ let _stompClient: Client | null = null
  * 共有接続の状態。
  * - OK:              通常（接続中・再接続中を含む）
  * - DENIED:          購読拒否（FORBIDDEN / INVALID_DESTINATION）。再接続を止めた
+ * - CLOSED:          機能の閉鎖（FEATURE_DISABLED）。権限なしとは表示を分け、再接続を止めた
  * - UNAUTHENTICATED: 未認証でトークン更新でも回復しなかった。再接続を止めた
  */
-export type CorkboardConnectionState = 'OK' | 'DENIED' | 'UNAUTHENTICATED'
+export type CorkboardConnectionState = 'OK' | 'DENIED' | 'CLOSED' | 'UNAUTHENTICATED'
 const _connectionState = ref<CorkboardConnectionState>('OK')
 /** UNAUTHENTICATED の回復手順（最初の composable 呼び出し＝setup コンテキストで取得）。 */
 let _authRecovery: StompAuthRecovery | null = null
@@ -148,8 +150,8 @@ function ensureClientActive(): void {
         return
       }
       const recovery = handleStompErrorFrame(frame, _authRecovery, {
-        onDenied: () => {
-          _connectionState.value = 'DENIED'
+        onDenied: (code) => {
+          _connectionState.value = isFeatureDisabledRejection(code) ? 'CLOSED' : 'DENIED'
           void _stompClient?.deactivate()
         },
         onUnauthenticated: () => {
