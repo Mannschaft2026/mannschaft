@@ -24,18 +24,16 @@ public class QueueSettingsService {
     private final QueueMapper queueMapper;
 
     /**
-     * 設定を取得する。存在しない場合はデフォルト値で作成する。
+     * 設定を取得する。未設定の場合は既定値を返すだけで、行は作成しない（F03.7「未設定時に既定値を返す」契約。
+     * 読み取り専用のため同時 GET が重なっても INSERT・一意制約違反は起きない）。行の作成は更新（upsert）で行う。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
-     * @return 設定
+     * @return 設定（未設定なら既定値。id は null）
      */
-    // 設定が無い場合に既定値で作成（INSERT）するため、クラス既定の読み取り専用トランザクションではなく書き込み可にする
-    // （読み取り専用のままだと初回取得で INSERT が拒否され 500 になる）。
-    @Transactional
     public SettingsResponse getSettings(QueueScopeType scopeType, Long scopeId) {
         QueueSettingsEntity entity = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElseGet(() -> createDefaultSettings(scopeType, scopeId));
+                .orElseGet(() -> QueueSettingsEntity.builder().scopeType(scopeType).scopeId(scopeId).build());
         return queueMapper.toSettingsResponse(entity);
     }
 
@@ -50,8 +48,10 @@ public class QueueSettingsService {
     @Transactional
     public SettingsResponse updateSettings(QueueScopeType scopeType, Long scopeId,
                                            QueueSettingsRequest request) {
+        // 既定値の行を upsert（同時作成が重なっても一意制約違反にせず既存行を使う）してから更新する
+        settingsRepository.insertDefaultIfAbsent(scopeType.name(), scopeId);
         QueueSettingsEntity entity = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElseGet(() -> createDefaultSettings(scopeType, scopeId));
+                .orElseThrow(() -> new IllegalStateException("順番待ち設定の upsert 後に行が見つかりません"));
 
         entity.update(
                 request.getNoShowTimeoutMinutes() != null
@@ -79,14 +79,5 @@ public class QueueSettingsService {
         QueueSettingsEntity saved = settingsRepository.save(entity);
         log.info("順番待ち設定更新: scope={}:{}", scopeType, scopeId);
         return queueMapper.toSettingsResponse(saved);
-    }
-
-    @Transactional
-    private QueueSettingsEntity createDefaultSettings(QueueScopeType scopeType, Long scopeId) {
-        QueueSettingsEntity entity = QueueSettingsEntity.builder()
-                .scopeType(scopeType)
-                .scopeId(scopeId)
-                .build();
-        return settingsRepository.save(entity);
     }
 }
