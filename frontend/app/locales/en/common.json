@@ -3051,7 +3051,9 @@
       "category": "Category",
       "from": "From",
       "to": "To",
-      "apply": "Apply filter"
+      "apply": "Apply filter",
+      "invalidRange": "The start date must be on or before the end date",
+      "invalidInput": "Please check the filter conditions"
     },
     "categoryOption": {
       "all": "All",

@@ -3051,7 +3051,9 @@
       "category": "카테고리",
       "from": "시작일",
       "to": "종료일",
-      "apply": "필터 적용"
+      "apply": "필터 적용",
+      "invalidRange": "시작일은 종료일과 같거나 이전이어야 합니다",
+      "invalidInput": "필터 조건을 확인해 주세요"
     },
     "categoryOption": {
       "all": "전체",

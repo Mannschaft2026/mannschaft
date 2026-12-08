@@ -3051,7 +3051,9 @@
       "category": "カテゴリ",
       "from": "開始日",
       "to": "終了日",
-      "apply": "フィルタ適用"
+      "apply": "フィルタ適用",
+      "invalidRange": "開始日は終了日以前の日付にしてください",
+      "invalidInput": "絞り込み条件を確認してください"
     },
     "categoryOption": {
       "all": "すべて",

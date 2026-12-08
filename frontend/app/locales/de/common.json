@@ -3051,7 +3051,9 @@
       "category": "Kategorie",
       "from": "Von",
       "to": "Bis",
-      "apply": "Filter anwenden"
+      "apply": "Filter anwenden",
+      "invalidRange": "Das Startdatum muss am oder vor dem Enddatum liegen",
+      "invalidInput": "Bitte überprüfe die Filterbedingungen"
     },
     "categoryOption": {
       "all": "Alle",

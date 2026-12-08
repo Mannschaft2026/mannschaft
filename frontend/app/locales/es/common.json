@@ -3051,7 +3051,9 @@
       "category": "Categoría",
       "from": "Desde",
       "to": "Hasta",
-      "apply": "Aplicar filtro"
+      "apply": "Aplicar filtro",
+      "invalidRange": "La fecha de inicio debe ser igual o anterior a la fecha de fin",
+      "invalidInput": "Revisa las condiciones del filtro"
     },
     "categoryOption": {
       "all": "Todas",
