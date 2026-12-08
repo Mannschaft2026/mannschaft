@@ -37,7 +37,7 @@ class ShiftBudgetPublicationAuditIT extends AbstractMySqlIntegrationTest {
     }
 
     private boolean write(long generation, String type, Long org) {
-        return api.recordOnce(SCHEDULE, generation, type, 918340112L, 918340113L, org, "{\"fixture\":true}");
+        return api.recordOnce(SCHEDULE, generation, java.util.UUID.fromString("01800000-0000-7000-8000-000000000003"), type, 918340112L, 918340113L, org, "{\"fixture\":true}");
     }
     private long audits() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE team_id = ? AND event_type IN (?, ?)", Long.class, 918340113L, RECORDED, CANCELLED);
@@ -66,6 +66,22 @@ class ShiftBudgetPublicationAuditIT extends AbstractMySqlIntegrationTest {
         assertThat(((Number) own.get("user_id")).longValue()).isEqualTo(918340112L);
         assertThat(((Number) own.get("team_id")).longValue()).isEqualTo(918340113L);
         assertThat(own.get("metadata").toString()).contains("fixture");
+    }
+    @Test void sameGenerationDistinctExecutionsAreRecordedAndEachRetryIsDeduplicated() {
+        var first = java.util.UUID.fromString("01800000-0000-7000-8000-000000000001");
+        var second = java.util.UUID.fromString("01800000-0000-7000-8000-000000000002");
+        assertThat(api.recordOnce(SCHEDULE, 7, first, RECORDED, 918340112L, 918340113L, 16L, "{}")).isTrue();
+        assertThat(api.recordOnce(SCHEDULE, 7, first, RECORDED, 918340112L, 918340113L, 16L, "{}")).isFalse();
+        assertThat(api.recordOnce(SCHEDULE, 7, second, RECORDED, 918340112L, 918340113L, 16L, "{}")).isTrue();
+        assertThat(api.recordOnce(SCHEDULE, 7, second, RECORDED, 918340112L, 918340113L, 16L, "{}")).isFalse();
+        assertThat(audits()).isEqualTo(2);
+        assertThat(receipts()).isEqualTo(2);
+    }
+    @Test void nullExecutionIsRejected() {
+        assertThatThrownBy(() -> api.recordOnce(SCHEDULE, 8, null, RECORDED, 918340112L, 918340113L, 16L, "{}"))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(audits()).isZero();
+        assertThat(receipts()).isZero();
     }
     @Test void independentTransactionSurvivesCallerRollback() {
         new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {

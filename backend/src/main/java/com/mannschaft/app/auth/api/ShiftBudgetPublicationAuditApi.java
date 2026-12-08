@@ -12,9 +12,15 @@ public class ShiftBudgetPublicationAuditApi {
         this.service = service;
     }
 
-    /** 新規記録なら true、既に記録済みなら false。失敗は呼び出し元へ伝播する。 */
-    public boolean recordOnce(Long scheduleId, long generation, String eventType, Long actorUserId,
-                              Long teamId, Long organizationId, String metadata) {
-        return service.recordOnce(scheduleId, generation, eventType, actorUserId, teamId, organizationId, metadata);
+    /**
+     * 実行結果の監査を記録する。同じ確定結果を再配信するときは同じ executionId を渡し、
+     * 同一世代の新たな処理結果には別の executionId を渡す。
+     *
+     * @return 新規記録なら true、既に記録済みなら false
+     * @throws NullPointerException executionId が null の場合
+     */
+    public boolean recordOnce(Long scheduleId, long generation, java.util.UUID executionId, String eventType,
+                              Long actorUserId, Long teamId, Long organizationId, String metadata) {
+        return service.recordOnce(scheduleId, generation, executionId, eventType, actorUserId, teamId, organizationId, metadata);
     }
 }
