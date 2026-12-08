@@ -57,6 +57,11 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
     @Autowired private PlatformTransactionManager tm;
     @Autowired private com.mannschaft.app.todo.repository.TodoRepository todoRepository;
     @Autowired private com.mannschaft.app.todo.repository.TodoAssigneeRepository todoAssigneeRepository;
+    @Autowired private com.mannschaft.app.timeline.repository.TimelinePostRepository timelinePostRepository;
+
+    private static final String TEAM_POST_TEXT = "上限試練の非公開チームへの自分の投稿";
+    private static final String PERSONAL_POST_TEXT = "上限試練の個人投稿";
+    private final List<Long> postIds = new ArrayList<>();
 
     private static final String TODO_TITLE = "上限試練のチームTODO";
     private Long todoId;
@@ -111,6 +116,10 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         List<Long> teams = new ArrayList<>(extraTeamIds);
         teams.add(fixture.teamId);
         new TransactionTemplate(tm).executeWithoutResult(t -> {
+            if (!postIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM timeline_posts WHERE id IN (:ids)")
+                        .setParameter("ids", postIds).executeUpdate();
+            }
             if (!channelIds.isEmpty()) {
                 em.createNativeQuery("DELETE FROM chat_channel_members WHERE channel_id IN (:ids)")
                         .setParameter("ids", channelIds).executeUpdate();
@@ -135,6 +144,7 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         });
         channelIds.clear();
         extraTeamIds.clear();
+        postIds.clear();
     }
 
     @TestFactory
@@ -252,6 +262,92 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
             org.assertj.core.api.Assertions.assertThat(supporterResponse.body()).as("%s タイトルを返さない", path)
                     .doesNotContain(TODO_TITLE);
         }
+    }
+
+    /**
+     * 投稿を 1 件置き、作成日時を「現在から minutesAgo 分前」に固定する（並び順を決定的にする）。
+     */
+    private void insertPost(Long userId, com.mannschaft.app.timeline.PostScopeType scopeType, Long scopeId,
+            String content, int minutesAgo) {
+        Long id = timelinePostRepository.save(com.mannschaft.app.timeline.entity.TimelinePostEntity.builder()
+                .scopeType(scopeType).scopeId(scopeId).userId(userId).content(content)
+                .status(com.mannschaft.app.timeline.PostStatus.PUBLISHED).build()).getId();
+        postIds.add(id);
+        em.createNativeQuery("UPDATE timeline_posts SET created_at = :at WHERE id = :id")
+                .setParameter("at", java.time.LocalDateTime.now().minusMinutes(minutesAgo))
+                .setParameter("id", id).executeUpdate();
+    }
+
+    /** 個人投稿 5 件（古い）と、非公開チームへの投稿 1 件（最新）を置く。 */
+    private void seedOwnPosts(Long userId, Long teamId) {
+        for (int i = 1; i <= 5; i++) {
+            insertPost(userId, com.mannschaft.app.timeline.PostScopeType.PERSONAL, userId, PERSONAL_POST_TEXT + i, 10 + i);
+        }
+        insertPost(userId, com.mannschaft.app.timeline.PostScopeType.TEAM, teamId, TEAM_POST_TEXT, 1);
+    }
+
+    private static JsonNode myPostItems(String path, JsonNode data) {
+        if (path.contains("my-posts")) {
+            return data.path("items");
+        }
+        JsonNode posts = data.findValue("my_posts");
+        return posts != null ? posts : data.findValue("myPosts");
+    }
+
+    @Test
+    @DisplayName("AC-0159-23: 個人ダッシュボードの自分の投稿に、閲覧できなくなった非公開チームの投稿を含めない（除外後も 5 件を埋める）")
+    void 自分の投稿に閲覧できなくなったチームの投稿を含めない() throws Exception {
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            for (Actor actor : List.of(Actor.MEMBER, Actor.SUPPORTER, Actor.OTHER_TEAM_MEMBER)) {
+                seedOwnPosts(fixture.user(actor), fixture.teamId);
+            }
+        });
+        for (String path : List.of("/api/v1/dashboard/my-posts?limit=5", "/api/v1/dashboard?priority=ALL")) {
+            Response memberResponse = perform(route(path), Actor.MEMBER);
+            JsonNode memberItems = myPostItems(path, data(memberResponse));
+            assertThat(memberItems.size()).as("%s 権限あり MEMBER は 5 件", path).isEqualTo(5);
+            assertThat(memberResponse.body()).as("%s 権限あり MEMBER には非公開チームへの自分の投稿が出る（対照）", path)
+                    .contains(TEAM_POST_TEXT);
+
+            // SUPPORTER: 非公開チームに在籍するが上限を越える / OTHER_TEAM_MEMBER: 非公開チームから外された投稿者
+            for (Actor actor : List.of(Actor.SUPPORTER, Actor.OTHER_TEAM_MEMBER)) {
+                Response response = perform(route(path), actor);
+                JsonNode items = myPostItems(path, data(response));
+                assertThat(response.body()).as("%s %s に閲覧できないチームの投稿を返さない", path, actor)
+                        .doesNotContain(TEAM_POST_TEXT);
+                assertThat(items.size()).as("%s %s は除外後も個人投稿で 5 件を埋める", path, actor).isEqualTo(5);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("AC-0159-23: 自分の投稿の除外は投稿したチーム数に比例して問い合わせを増やさない（N+1 番人）")
+    void 自分の投稿の除外は投稿したチーム数に比例しない() throws Exception {
+        Long supporter = fixture.user(Actor.SUPPORTER);
+        ScopeContentMatrixTable.Route myPosts = route("/api/v1/dashboard/my-posts?limit=5");
+        new TransactionTemplate(tm).executeWithoutResult(t -> seedOwnPosts(supporter, fixture.teamId));
+        perform(myPosts, Actor.SUPPORTER);
+        int oneTeam = countStatements(myPosts);
+
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            for (int i = 0; i < 5; i++) {
+                String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+                Long teamId = TeamOrgFixtureHelper.insertTeam(em, "上限試練投稿N1チーム" + suffix, "c59p-" + suffix);
+                ScopeContentFixture.setTeamVisibility(em, teamId, "MEMBERS_AND_ABOVE");
+                MembershipTestHelper.insertMembership(em, supporter,
+                        com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+                extraTeamIds.add(teamId);
+                insertPost(supporter, com.mannschaft.app.timeline.PostScopeType.TEAM, teamId, TEAM_POST_TEXT, 2 + i);
+            }
+        });
+        perform(myPosts, Actor.SUPPORTER);
+        int sixTeams = countStatements(myPosts);
+
+        assertThat(sixTeams).as("投稿したチーム 1 → 6 でも問い合わせ本数は同じ（1 チーム=%d, 6 チーム=%d）", oneTeam, sixTeams)
+                .isEqualTo(oneTeam);
+        Response response = perform(myPosts, Actor.SUPPORTER);
+        assertThat(response.body()).doesNotContain(TEAM_POST_TEXT);
+        assertThat(data(response).path("items").size()).isEqualTo(5);
     }
 
     private int countStatements(ScopeContentMatrixTable.Route route) throws Exception {
