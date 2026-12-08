@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-2330",
+  "scope": "app",
+  "implementation": { "pr": 5355, "sha": "6c7eb93d6a487233e51e70e241b031933983d8e9" },
+  "acceptanceCriteria": [
+    { "id": "AC-1", "description": "standing 行が無い2大会に参加していても、大会数2・試合0・bestRank null になる", "tests": [{ "name": "ac1_noStandings_stillCountsTournaments", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-2", "description": "standing 有無混在でも大会数は両方を数え、成績は standing のある分だけ", "tests": [{ "name": "ac2_mixed_countsBothButOnlyStandingRecords", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-3", "description": "不可視の大会は大会数・成績から除外される", "tests": [{ "name": "ac3_hiddenTournament_excludedFromCountAndRecord", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }, { "name": "StandingsQueryServiceVisibilityTest", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceVisibilityTest.java" }] },
+    { "id": "AC-4", "description": "同一大会の2ディビジョン参加は1と数える", "tests": [{ "name": "ac4_sameTournamentTwoDivisions_countsOnce", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-5", "description": "参加0件は全て0で、一括取得を呼ばない", "tests": [{ "name": "ac5_noParticipants_zeroAndNoBulkCalls", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-6", "description": "division・tournament・standing・可視性の一括取得が各1回で、findById・canView を使わない", "tests": [{ "name": "ac6_bulkFetchOncePerKind", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }, { "name": "ac6_historyBulkFetchOncePerKind", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-7", "description": "統計の大会数が参加大会履歴の distinct tournamentId 数と一致する", "tests": [{ "name": "ac7_statsCountEqualsHistoryDistinctTournaments", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/StandingsQueryServiceTeamStatsParityTest.java" }] },
+    { "id": "AC-8", "description": "TournamentVisibilityResolver の PARTICIPANTS_ONLY 判定を集合版クエリ1回に一括化する", "tests": [{ "name": "TournamentVisibilityResolverTest", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/visibility/TournamentVisibilityResolverTest.java" }, { "name": "participantsOnly_set_query_matrix_on_real_mysql", "evidence": "backend/src/test/java/com/mannschaft/app/tournament/visibility/TournamentVisibilityResolverIntegrationTest.java" }] },
+    { "id": "AC-9", "description": "基底クラスの prefetch フック（行評価で DB を引かない）と委譲ロールの null・空・空白の拒否", "tests": [{ "name": "AdditionalAxisPrefetch", "evidence": "backend/src/test/java/com/mannschaft/app/common/visibility/AbstractContentVisibilityResolverTest.java" }] }
+  ],
+  "ci": [{ "runId": 47600781882 }, { "runId": 47600781824 }, { "runId": 47600781825 }, { "runId": 47600781886 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5355" },
+    "real": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5355" },
+    "exploratory": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5406" }
+  },
+  "regressions": []
+}
