@@ -40,6 +40,8 @@
 | エラー状態表示（取得失敗） | `<DashboardErrorState>` | 空状態コンポーネントへのフォールバック・エラーの握りつぶし |
 | 削除・操作確認 | `<ConfirmDialog>`（PrimeVue）または `useConfirm()` | ネイティブ `confirm()` の使用禁止 |
 
+> **group 無しの `<ConfirmDialog>` は `app.vue` の1つだけ【必須】**: `app.vue` が default（group 無し）の `<ConfirmDialog />` を常設している。ページ・コンポーネントは `useConfirm().require()` を呼ぶだけでよく、group 無しの `<ConfirmDialog />` を重ねて置くと確認ダイアログが二重表示される（CMP-261016-2102）。個別に置く必要があるときは固有の `group` を付け、`confirm.require({ group })` で呼ぶこと。番人: `frontend/tests/unit/guards/confirm-dialog-default-single-mount-guard.spec.ts`。
+
 > **取得失敗を空状態へフォールバックさせてはならない【必須】**: 一覧・詳細の取得が失敗した場合、`catch` でデータを空にリセットするだけで済ませると、権限エラー・通信断が「未登録」「該当なし」として誤読される（CMP-260922-2045）。取得状態（`loading`/`error`/`empty`/`loaded` 等）を持ち、`catch` では空状態ではなく `<DashboardErrorState>`（再試行ボタン付き）を描画すること。手本: `frontend/app/pages/my/shift-availability.vue`。
 >
 > **`<DashboardErrorState>` の再試行は、初回表示と同じ取得処理を呼ぶこと【必須】**: 初回表示（`onMounted`）が「A取得→成功なら依存するB取得」のように複数の取得を連鎖させている場合、`@retry` が A だけを呼ぶ実装にすると、A失敗→再試行で復旧してもBが未取得のまま欠落する（CMP-260922-2045 検分差し戻し・`teams/[slug]/jobs/[jobId]/index.vue` で発生）。初回と再試行は同じ1つの関数（例: `loadPage`）を通すこと。
@@ -423,6 +425,7 @@ API 通信結果のフィードバックやエラー通知に使用する共通�
 - トーストに**アクションボタン**（「再試行」「詳細を見る」等）を含める場合は、クリック後にトーストを自動で閉じること。
 - **5xx のエラートーストは `useApi` が一元的に表示する**（業務コードの文言を含む。500ms 集約）。`handleApiError` は 5xx では表示せずエラーレポートのみ行い、4xx・業務コード・ネットワーク断を担当する（CMP-261125-1951。文言の解決規則は `utils/resolveApiErrorMessage.ts` を共有する）。
 - 障害が続く間も 5xx トーストは1枚に置き換え、累計件数を出す（表示中に次の集約が確定したら前のトーストを `$toast.remove` で消す。life 経過後は累計をリセットする）。
+- **ルートミドルウェア・初期化処理からのトーストは `useNuxtApp().$toast.add` をそのまま呼ぶ**。URL 直打ち（ハードロード）では初回ガードが `app.vue` の `<Toast>` の購読開始より先に走るが、`$toast`（`plugins/toast-provider.client.ts`）が `app:suspense:resolve` まで通知を保留して配信する。呼び出し側で `onNuxtReady`・`setTimeout`・`requestIdleCallback` による遅延を足さない（遅延の仕組みが分散すると、遅延を忘れた箇所だけ通知が消える。CMP-261013-0823。番人 `tests/unit/middleware/deny-toast-hard-load.spec.ts`）。
 
 ### スコープ子ページの 403/404 は「見つかりません」に寄せる **【必須】**（CMP-261125-1108）
 チーム／組織の子ページ（`pages/teams/[slug]/**`・`pages/organizations/[slug]/**`）で、非所属・権限なし・不存在により**ページを成立させる主 API** が 403/404 を返したときは、トーストを出さず本文を共通の `ScopeNotFound` に置き換える。権限・所属・存在の有無を示唆しないためである。

@@ -292,6 +292,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 **お知らせ一覧への適用（CMP-261206-1822）**: お知らせ一覧 API（`GET /api/v1/teams/{teamId}/announcements`・`GET /api/v1/organizations/{orgId}/announcements`）は、在籍で弾かず可視性で絞る設計（F02.6 §6.2.1）のため、従来は不在・準備中・論理削除・アーカイブ・公開範囲外のスコープでも 200（`PUBLIC` だけ、または 0 件）を返し、不在 slug の 404 との差がスコープの存在オラクルだった。入口の Controller で `AnnouncementScopeAccessGate#assertVisible`（social ドメイン・`@Transactional` なし）を「門 → `RoleResolver#resolveViewerRoleForPreview` → Service」の順に呼び、`BlogScopeAccessGuard#resolveVisible` の数値 ID 経路と同じ順で判定する: チームは `TeamService#assertActiveTeamExists` → `ContentVisibilityChecker#canView(TEAM)`、組織は `OrganizationService#assertActiveOrganizationExists` → `canView(ORGANIZATION)`。拒否・判定中の例外・扱わないスコープ種別・ID 欠落はすべて、不在 slug・不在 ID と同一の 404 `COMMON_005`（status・`error.code`・`error.message` が完全一致）に畳む（fail-closed）。準備中・論理削除は SYSTEM_ADMIN でも 404（実在確認が先）。`cursor`・`limit` は Controller が文字列で受けて門の後に解釈し（数値でなければ従来の型変換エラーと同じ 400 `COMMON_001`）、組織一覧の継続トークンの検査（400 `COMMON_001`）も門より後に置く。型変換を門より前に走らせると、実在するが見えない slug に非数値の `cursor` を付けたときだけ 400（不在 slug は 404）となり実在オラクルが残るため、見えない・不在のスコープには数値 ID・slug のどちらで非数値を付けても 404 のままにする。門は Service（クラス単位 readOnly tx）の中で呼ばない（D-3T）。契約は `AnnouncementScopeAccessGateTest`・`AnnouncementFeedScopeGateIT`（数値 ID と slug の両方・U1〜U4 のロール横断）・`AnnouncementFeedUnauthenticatedIT`（U0。実フィルタでトークン無しは一律 401）が固定する。範囲外（後続）: 書き込み系 EP（お知らせ化・解除・ピン留め・既読）への門、本文プレビュー、組織お知らせの宛先限定と委任資格者の扱い。
 
+**お知らせ化の元投稿 ID への適用（CMP-261202-1137）**: お知らせ作成 API（`POST /api/v1/teams/{teamId}/announcements`・`POST /api/v1/organizations/{orgId}/announcements`）の body の `sourceId` は、別ドメインの子リソース（ブログ記事・掲示板スレッド・タイムライン投稿・回覧・アンケート・委員会配信ログ）を指す個別 ID であり、拒否応答の差がそのまま実在・所属のオラクルになる。そこで、元の不在・非公開・他スコープ（スコープ種別の取り違えを含む）・個人ブログ／ソーシャルプロフィール投稿・作成資格なし（著者本人でも ADMIN 以上でもない）を区別せず、すべて**不在 ID と同一（status・`error.code`・`error.message`）の 404 `ANNOUNCE_006`** にする（旧 400 `ANNOUNCE_005`・400 `ANNOUNCE_007` は欠番、旧 403 `ANNOUNCE_002` は作成では返さない）。判定順は公開状態（入口 Guard）→ 実在・スコープ・個人ブログ（`AnnouncementSourceResolver`）→ 作成資格 → 重複で、重複の 409 `ANNOUNCE_003` は作成資格がある者だけに返す。拒否理由の種別は debug ログにだけ残し、DB 障害等の非業務例外は不在へ畳まずに伝播させる。トランザクション内の照会先（Repository・他ドメイン Service）は増やしていない（D-3T）。契約 IT は `AnnouncementCreateSourceConcealmentIT`（記事状態×操作者区分×TEAM/ORG で不在 ID 応答と比較）。**作成 API の入口でのスコープの門**（不在・準備中・アーカイブ・公開範囲外のスコープの秘匿）と、**作成者のスコープ在籍要件**はこの適用の範囲外で、別台帳で扱う。
+
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
 
@@ -421,6 +423,7 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-07 | §3.3.2 に「お知らせ化の元投稿 ID への適用」を追記（CMP-261202-1137）。お知らせ作成 API の `sourceId` の拒否（不在・非公開・他スコープ・個人ブログ・作成資格なし）を不在 ID と同一の 404 `ANNOUNCE_006` にそろえ、`ANNOUNCE_005`・`ANNOUNCE_007` を欠番にした。作成資格の判定を重複判定の前へ移した。作成 API 入口の門・在籍要件は別台帳 |
 | 2026-12-06 | §3.3.2 に公開ページの記事一覧の titleHidden 除外を追記（CMP-261125-2120 ALIC-1）。一覧・詳細・コメントで見える範囲を一致させ、件数からも存在が分からないようにする |
 | 2026-12-05 | §3.3.2 にブログ記事の読取の ID 経路（みたよ！・公開コメント）の適用を追記（CMP-261125-2120）。slug 詳細・公開ページ詳細と同じ判定（スコープ・記事の F00・titleHidden の有料ゲート）を `BlogPostIdReadGate` に置き、拒否を不存在と完全一致させる |
 | 2026-12-06 | §3.3.2 に「お知らせ一覧への適用」を追記（CMP-261206-1822）。お知らせ一覧 API の入口にスコープの門（`AnnouncementScopeAccessGate`）を置き、不在・準備中・論理削除・アーカイブ・公開範囲外のチーム／組織を不在 slug と同一の 404 `COMMON_005` にする |
