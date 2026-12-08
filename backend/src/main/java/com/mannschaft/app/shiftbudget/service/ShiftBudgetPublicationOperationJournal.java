@@ -5,7 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -25,7 +28,7 @@ public class ShiftBudgetPublicationOperationJournal {
     private static final String SELECT_ATTEMPT = """
             SELECT BIN_TO_UUID(id) AS attempt_id, BIN_TO_UUID(execution_id) AS execution_id,
                    schedule_id, publication_generation, operation_kind, slot_id, user_id,
-                   state, result, released_at
+                   state, result, released_at, touched_at
               FROM shift_budget_publication_operations
             """;
     private static final String BY_CURRENT_KEY = """
@@ -70,7 +73,8 @@ public class ShiftBudgetPublicationOperationJournal {
         }
     }
 
-    public record Attempt(OperationKey key, UUID id, State state, JsonNode result, LocalDateTime releasedAt) {}
+    public record Attempt(
+            OperationKey key, UUID id, State state, JsonNode result, LocalDateTime releasedAt, Instant touchedAt) {}
 
     /**
      * 同じ試行IDの再読では中止済みの試行もそのまま返す。異なる試行IDでは、業務キーを占有する
@@ -86,8 +90,8 @@ public class ShiftBudgetPublicationOperationJournal {
         }
         jdbc.update("""
                 INSERT INTO shift_budget_publication_operations
-                    (id, execution_id, schedule_id, publication_generation, operation_kind, slot_id, user_id, state)
-                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, 'PENDING')
+                    (id, execution_id, schedule_id, publication_generation, operation_kind, slot_id, user_id, state, touched_at)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, 'PENDING', UTC_TIMESTAMP(6))
                 ON DUPLICATE KEY UPDATE id = id
                 """, attemptId.toString(), key.executionId().toString(), key.scheduleId(), key.generation(),
                 key.kind().name(), key.slotId(), key.userId());
@@ -115,7 +119,8 @@ public class ShiftBudgetPublicationOperationJournal {
         Attempt attempt = lockAttempt(attemptId);
         if (attempt.state() == State.PENDING) {
             jdbc.update("""
-                    UPDATE shift_budget_publication_operations SET state = 'GRANTED' WHERE id = UUID_TO_BIN(?)
+                    UPDATE shift_budget_publication_operations
+                       SET state = 'GRANTED', touched_at = UTC_TIMESTAMP(6) WHERE id = UUID_TO_BIN(?)
                     """, attemptId.toString());
             return lockAttempt(attemptId);
         }
@@ -125,14 +130,28 @@ public class ShiftBudgetPublicationOperationJournal {
     /** 実行者の確定と競合した場合は、先に永続化された終端状態を採用する。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Attempt abort(UUID attemptId) {
+        return abortLocked(lockAttempt(attemptId));
+    }
+
+    /**
+     * 候補走査後に予約取得や予算確定が進んでいても、行ロックで最新状態を読み直す。
+     * 終端状態を返した場合に限り、呼び出し元は予算TXの外でシフト側の予約を閉じられる。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Attempt abortIfStale(UUID attemptId, Instant cutoff) {
+        Objects.requireNonNull(cutoff);
         Attempt attempt = lockAttempt(attemptId);
-        if (!attempt.state().isTerminal()) {
-            jdbc.update("""
-                    UPDATE shift_budget_publication_operations SET state = 'ABORTED' WHERE id = UUID_TO_BIN(?)
-                    """, attemptId.toString());
-            return lockAttempt(attemptId);
+        return attempt.touchedAt().isAfter(cutoff) ? attempt : abortLocked(attempt);
+    }
+
+    private Attempt abortLocked(Attempt attempt) {
+        if (attempt.state().isTerminal()) {
+            return attempt;
         }
-        return attempt;
+        jdbc.update("""
+                UPDATE shift_budget_publication_operations SET state = 'ABORTED' WHERE id = UUID_TO_BIN(?)
+                """, attempt.id().toString());
+        return lockAttempt(attempt.id());
     }
 
     /**
@@ -189,6 +208,17 @@ public class ShiftBudgetPublicationOperationJournal {
                 """, this::read, requirePositive(limit));
     }
 
+    /** 未完了試行を古い順に探すだけで、予約の解放権限は得られない。 */
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public List<Attempt> findStaleOpen(Instant cutoff, int limit) {
+        var cutoffUtc = LocalDateTime.ofInstant(Objects.requireNonNull(cutoff).truncatedTo(ChronoUnit.MICROS),
+                ZoneOffset.UTC);
+        return jdbc.query(SELECT_ATTEMPT + """
+                 WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
+                 ORDER BY touched_at, id LIMIT ?
+                """, this::read, cutoffUtc, requirePositive(limit));
+    }
+
     private static int requirePositive(int limit) {
         if (limit < 1) {
             throw new IllegalArgumentException("公開予算操作の取得件数は正数が必要です");
@@ -217,7 +247,8 @@ public class ShiftBudgetPublicationOperationJournal {
                 rs.getLong("slot_id"), rs.getLong("user_id"));
         String json = rs.getString("result");
         return new Attempt(key, UUID.fromString(rs.getString("attempt_id")), State.valueOf(rs.getString("state")),
-                json == null ? null : deserialize(json), rs.getObject("released_at", LocalDateTime.class));
+                json == null ? null : deserialize(json), rs.getObject("released_at", LocalDateTime.class),
+                rs.getObject("touched_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
     }
 
     private String serialize(JsonNode result) {

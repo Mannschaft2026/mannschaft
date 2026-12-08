@@ -12,6 +12,9 @@ import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -145,11 +148,75 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     }
 
     @Test
-    void abortReReadsTheCommittedOutcomeWhileTheBudgetMutationHoldsTheAttempt() throws Exception {
+    void findsOldestOpenAttemptsUpToCutoffAndRecordsAnAbortBeforeRelease() {
+        Instant cutoff = recoveryCutoff();
+        var oldGrantedKey = OperationKey.cleanup(UuidV7.generate(), 106, 1);
+        var duePendingKey = OperationKey.cleanup(UuidV7.generate(), 107, 1);
+        var freshPendingKey = OperationKey.cleanup(UuidV7.generate(), 108, 1);
+        UUID oldGranted = UuidV7.generate();
+        UUID duePending = UuidV7.generate();
+        UUID freshPending = UuidV7.generate();
+        journal.begin(oldGrantedKey, oldGranted);
+        journal.markGranted(oldGranted);
+        setTouchedAt(oldGranted, cutoff.minusSeconds(1));
+        journal.begin(duePendingKey, duePending);
+        setTouchedAt(duePending, cutoff);
+        journal.begin(freshPendingKey, freshPending);
+
+        assertThat(journal.findStaleOpen(cutoff, 1))
+                .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id).containsExactly(oldGranted);
+        assertThat(journal.findStaleOpen(cutoff, 10))
+                .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id).containsExactly(oldGranted, duePending);
+        assertThat(journal.abortIfStale(freshPending, cutoff).state()).isEqualTo(PENDING);
+        var aborted = journal.abortIfStale(duePending, cutoff);
+        assertThat(aborted.state()).isEqualTo(ABORTED);
+        assertThat(aborted.releasedAt()).isNull();
+        assertThat(journal.find(duePending)).contains(aborted);
+        assertThat(journal.findUnreleased(100)).contains(aborted);
+        assertThat(journal.findStaleOpen(cutoff, 10)).doesNotContain(aborted);
+        assertThat(journal.abortIfStale(oldGranted, cutoff).state()).isEqualTo(ABORTED);
+    }
+
+    @Test
+    void abortIfStaleDoesNotAbortAfterTheCandidateAcquiresItsGrant() {
+        Instant cutoff = recoveryCutoff();
+        var key = OperationKey.cleanup(UuidV7.generate(), 109, 1);
+        UUID attempt = UuidV7.generate();
+        journal.begin(key, attempt);
+        setTouchedAt(attempt, cutoff);
+        assertThat(journal.findStaleOpen(cutoff, 100)).anyMatch(row -> row.id().equals(attempt));
+
+        journal.markGranted(attempt);
+
+        assertThat(journal.abortIfStale(attempt, cutoff).state()).isEqualTo(GRANTED);
+        assertThat(journal.findStaleOpen(cutoff, 100)).noneMatch(row -> row.id().equals(attempt));
+    }
+
+    @Test
+    void duplicateBeginAndGrantDoNotKeepAnAbandonedAttemptAlive() {
+        Instant cutoff = recoveryCutoff();
+        var key = OperationKey.cleanup(UuidV7.generate(), 110, 1);
+        UUID attempt = UuidV7.generate();
+        journal.begin(key, attempt);
+        setTouchedAt(attempt, cutoff);
+        journal.begin(key, UuidV7.generate());
+        assertThat(journal.findStaleOpen(cutoff, 100)).anyMatch(row -> row.id().equals(attempt));
+
+        journal.markGranted(attempt);
+        setTouchedAt(attempt, cutoff);
+        journal.markGranted(attempt);
+        assertThat(journal.findStaleOpen(cutoff, 100)).anyMatch(row -> row.id().equals(attempt));
+        assertThat(journal.abortIfStale(attempt, cutoff).state()).isEqualTo(ABORTED);
+    }
+
+    @Test
+    void abortIfStaleReReadsTheCommittedOutcomeWhileTheBudgetMutationHoldsTheAttempt() throws Exception {
+        Instant cutoff = recoveryCutoff();
         var key = OperationKey.cleanup(UuidV7.generate(), 105, 1);
         UUID attempt = UuidV7.generate();
         journal.begin(key, attempt);
         journal.markGranted(attempt);
+        setTouchedAt(attempt, cutoff);
         var writeAcquired = new CountDownLatch(1);
         var releaseWrite = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -162,7 +229,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
                     })));
             try {
                 await(writeAcquired);
-                var abort = executor.submit(() -> journal.abort(attempt));
+                var abort = executor.submit(() -> journal.abortIfStale(attempt, cutoff));
                 // 予算側がロックを保持する間、別トランザクションから確定を観測できない。
                 assertThat(journal.find(attempt).orElseThrow().state()).isEqualTo(GRANTED);
                 releaseWrite.countDown();
@@ -188,6 +255,16 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         var tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return tx;
+    }
+
+    private Instant recoveryCutoff() {
+        return jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) - INTERVAL 1 DAY", LocalDateTime.class)
+                .toInstant(ZoneOffset.UTC);
+    }
+
+    private void setTouchedAt(UUID id, Instant touchedAt) {
+        jdbc.update("UPDATE shift_budget_publication_operations SET touched_at = ? WHERE id = UUID_TO_BIN(?)",
+                LocalDateTime.ofInstant(touchedAt, ZoneOffset.UTC), id.toString());
     }
 
     private void write(UUID id, long amount) {
