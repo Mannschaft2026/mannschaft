@@ -151,7 +151,7 @@ async function openMembers(page: Page, scope: 'organizations' | 'teams', slug: s
   await waitForHydration(page)
   await waitForSpinnerGone(page)
   await dismissPermissionSetupDialogIfShown(page)
-  const memberLink = page.getByRole('link', { name: 'メンバー', exact: true }).first()
+  const memberLink = page.getByRole('tablist').getByRole('link', { name: /メンバー$/ }).first()
   await expect(memberLink).toBeVisible({ timeout: 30_000 })
   await memberLink.click({ timeout: 15_000 })
   await expect(page.getByTestId('scope-member-subnav-members')).toHaveAttribute('aria-current', 'page')
