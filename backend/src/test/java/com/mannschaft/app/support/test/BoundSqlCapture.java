@@ -16,7 +16,8 @@ import java.util.function.Supplier;
  * MySQL ドライバ（Connector/J）が実際にサーバへ送った文を、束縛値が埋まった形で捕捉する試験用の問い合わせ割り込み
  * （CMP-261124-0159 PR-S・F00 AC-0159-90 の EXPLAIN を、実際に束縛された値のまま行うため）。
  *
- * <p><b>登録</b>: {@link AbstractMySqlIntegrationTest} の接続 URL に {@code queryInterceptors} として付ける。
+ * <p><b>登録</b>: {@link AbstractMySqlIntegrationTest} の {@code @DynamicPropertySource} で、ドライバのプロパティ
+ * （{@code spring.datasource.hikari.data-source-properties.queryInterceptors}）として渡す（接続 URL は変えない）。
  * 全ての MySQL 結合試験のコンテキストで等価に登録されるため、Spring テストコンテキストの構成キーを増やさない
  * （{@code ContextOverrideCensusGuardTest}）。Hibernate 層の {@code SqlIntentCounter}（StatementInspector）は
  * プレースホルダ入りの SQL しか見られないため、束縛値はドライバ層で捕捉する。</p>
