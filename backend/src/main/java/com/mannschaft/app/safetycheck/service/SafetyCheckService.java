@@ -2,8 +2,6 @@ package com.mannschaft.app.safetycheck.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.safetycheck.SafetyCheckErrorCode;
@@ -25,7 +23,6 @@ import com.mannschaft.app.safetycheck.SafetyResponseStatus;
 import com.mannschaft.app.safetycheck.event.SafetyCheckReminderNotificationEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -59,16 +56,6 @@ public class SafetyCheckService {
      * 業務メソッドはイベントを publish するだけに留める（backend/.claudecode.md 原則5）。
      */
     private final ApplicationEventPublisher eventPublisher;
-
-    /**
-     * 在籍確認の入口（非公開チームの上限を含む共通の門。CMP-261124-0159・F00 §20）。
-     *
-     * <p>コンストラクタ引数に足さないのは、本クラスのコンストラクタ署名が ArchUnit 凍結ストア（D-3）の照合キーに
-     * 載っているため（署名を変えると既存の凍結違反が新規違反に化ける）。門は {@code @Component} で
-     * トランザクションを開かない。単体テストは {@code ReflectionTestUtils} で差し込む。</p>
-     */
-    @Autowired
-    private ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 安否確認を発信する。
@@ -175,8 +162,8 @@ public class SafetyCheckService {
         // entity 由来スコープのメンバーでなければ存在秘匿（404）。番人テストの 2 ホップ制約のため
         // accessControlService は本メソッドから直接呼ぶこと。
         if (entity.getScopeType() == SafetyCheckScopeType.GROUP
-                || !scopeContentAccessGate.canAccessScopeContent(
-                        userId, entity.getScopeId(), entity.getScopeType().name())) {
+                || userId == null
+                || !accessControlService.isMember(userId, entity.getScopeId(), entity.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
         }
         return mapper.toSafetyCheckResponse(entity);
@@ -214,7 +201,6 @@ public class SafetyCheckService {
         SafetyCheckEntity check = findSafetyCheckOrThrow(safetyCheckId);
         // 束3 AC-1-4: 回答状況（誰が安全/要支援か）はスコープ管理者のみ閲覧可
         accessControlService.checkAdminOrAbove(userId, check.getScopeId(), check.getScopeType().name());
-        requireWithinTeamContentCap(userId, check);
 
         List<SafetyResponseEntity> responses = safetyResponseRepository
                 .findBySafetyCheckIdOrderByRespondedAtAsc(safetyCheckId);
@@ -246,7 +232,6 @@ public class SafetyCheckService {
         SafetyCheckEntity safetyCheck = findSafetyCheckOrThrow(safetyCheckId);
         // 束3 AC-1-4: 未回答者（安否不明者）の氏名一覧はスコープ管理者のみ閲覧可
         accessControlService.checkAdminOrAbove(actorUserId, safetyCheck.getScopeId(), safetyCheck.getScopeType().name());
-        requireWithinTeamContentCap(actorUserId, safetyCheck);
 
         // 回答済みユーザーIDを取得
         Set<Long> respondedUserIds = new HashSet<>(
@@ -355,19 +340,9 @@ public class SafetyCheckService {
      * 委譲を辿らないため、{@code accessControlService} は本メソッドから<b>直接</b>呼ぶこと。</p>
      */
     private void requireScopeMember(Long userId, SafetyCheckScopeType scope, Long scopeId) {
-        if (scope == SafetyCheckScopeType.GROUP
-                || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scope.name())) {
+        if (scope == SafetyCheckScopeType.GROUP || userId == null
+                || !accessControlService.isMember(userId, scopeId, scope.name())) {
             throw new BusinessException(SafetyCheckErrorCode.ACCESS_DENIED);
-        }
-    }
-
-    /**
-     * 管理権限だけで通る読み取り経路にも親チーム上限を掛ける（在籍を失って user_roles に ADMIN だけ残った人は、
-     * 非公開チームの回答状況・未回答者を読めない）。拒否は {@code checkAdminOrAbove} と同じ 403（COMMON_002）。
-     */
-    private void requireWithinTeamContentCap(Long userId, SafetyCheckEntity check) {
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, check.getScopeId(), check.getScopeType().name())) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 

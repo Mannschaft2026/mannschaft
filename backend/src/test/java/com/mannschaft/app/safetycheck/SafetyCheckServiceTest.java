@@ -75,18 +75,6 @@ class SafetyCheckServiceTest {
     @InjectMocks
     private SafetyCheckService safetyCheckService;
 
-    /** 共通の門（CMP-261124-0159）。在籍判定は従来どおり accessControlService.isMember のモックへ委譲し、上限は越えない前提にする。 */
-    @Mock
-    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
-
-    @org.junit.jupiter.api.BeforeEach
-    void delegateScopeContentGate() {
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
-                .thenAnswer(inv -> accessControlService.isMember(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
-        org.springframework.test.util.ReflectionTestUtils.setField(safetyCheckService, "scopeContentAccessGate", scopeContentAccessGate);
-    }
-
     // ========================================
     // テスト用定数・ヘルパー
     // ========================================

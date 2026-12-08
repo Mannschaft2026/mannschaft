@@ -4,9 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamQuery;
-import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.safetycheck.dto.FollowupUpdateRequest;
 import com.mannschaft.app.safetycheck.dto.RespondRequest;
 import com.mannschaft.app.safetycheck.dto.UpdateTemplateRequest;
@@ -18,15 +16,13 @@ import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseFollowupRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
-import com.mannschaft.app.safetycheck.service.SafetyCheckService;
+import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyFollowupService;
 import com.mannschaft.app.safetycheck.service.SafetyResponseService;
 import com.mannschaft.app.safetycheck.service.SafetyTemplateService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 import java.util.Set;
@@ -61,7 +57,7 @@ class SafetyCheckScopeContentCapTest {
     private SafetyResponseRepository responseRepository;
     private SafetyResponseFollowupRepository followupRepository;
     private SafetyCheckTemplateRepository templateRepository;
-    private SafetyCheckService checkService;
+    private SafetyCheckReadGate readGate;
     private SafetyResponseService responseService;
     private SafetyFollowupService followupService;
     private SafetyTemplateService templateService;
@@ -78,10 +74,7 @@ class SafetyCheckScopeContentCapTest {
         templateRepository = mock(SafetyCheckTemplateRepository.class);
         SafetyCheckMapper mapper = mock(SafetyCheckMapper.class);
 
-        checkService = new SafetyCheckService(checkRepository, responseRepository, templateRepository, mapper,
-                mock(UserRoleRepository.class), mock(NameResolverService.class), access,
-                mock(ApplicationEventPublisher.class));
-        ReflectionTestUtils.setField(checkService, "scopeContentAccessGate", gate);
+        readGate = new SafetyCheckReadGate(checkRepository, gate);
         responseService = new SafetyResponseService(checkRepository, responseRepository, followupRepository, mapper,
                 access, gate);
         followupService = new SafetyFollowupService(followupRepository, responseRepository, checkRepository, mapper,
@@ -111,35 +104,32 @@ class SafetyCheckScopeContentCapTest {
     @DisplayName("詳細: 上限を越える在籍者・部外者は 404（存在秘匿）、正式メンバーは通る")
     void 詳細は上限を越える閲覧者に404() {
         for (Long viewer : new Long[]{CAPPED_MEMBER, FORMER_ADMIN, OUTSIDER}) {
-            assertThatThrownBy(() -> checkService.getSafetyCheck(CHECK_ID, viewer))
+            assertThatThrownBy(() -> readGate.requireCheckReadable(viewer, CHECK_ID))
                     .satisfies(t -> assertCode(t, SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
         }
-        checkService.getSafetyCheck(CHECK_ID, REGULAR_MEMBER);
+        readGate.requireCheckReadable(REGULAR_MEMBER, CHECK_ID);
     }
 
     @Test
     @DisplayName("一覧・履歴: 上限を越える在籍者は部外者と同じ ACCESS_DENIED で、問い合わせに進まない")
     void 一覧と履歴は上限を越える閲覧者を拒否する() {
         for (Long viewer : new Long[]{CAPPED_MEMBER, FORMER_ADMIN, OUTSIDER}) {
-            assertThatThrownBy(() -> checkService.listSafetyChecks("TEAM", TEAM_ID, null, 0, 20, viewer))
+            assertThatThrownBy(() -> readGate.requireScopeReadable(viewer, "TEAM", TEAM_ID))
                     .satisfies(t -> assertCode(t, SafetyCheckErrorCode.ACCESS_DENIED));
-            assertThatThrownBy(() -> checkService.getHistory("TEAM", TEAM_ID, 0, 20, viewer))
+            assertThatThrownBy(() -> readGate.requireScopeReadable(viewer, "TEAM", TEAM_ID))
                     .satisfies(t -> assertCode(t, SafetyCheckErrorCode.ACCESS_DENIED));
         }
-        verify(checkRepository, never()).findByScopeTypeAndScopeIdOrderByCreatedAtDesc(any(), any(), any());
-        verify(checkRepository, never()).findClosedByScopeOrderByClosedAtDesc(any(), any(), any());
     }
 
     @Test
     @DisplayName("結果集計・未回答者: 在籍を失って ADMIN ロールだけ残る人は、非公開チームでは 403（COMMON_002）")
     void 在籍なしロール残存の管理者は結果を読めない() {
-        assertThatThrownBy(() -> checkService.getResults(CHECK_ID, FORMER_ADMIN))
+        assertThatThrownBy(() -> readGate.requireWithinContentCap(FORMER_ADMIN, CHECK_ID))
                 .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
-        assertThatThrownBy(() -> checkService.getUnrespondedUsers(CHECK_ID, FORMER_ADMIN))
+        assertThatThrownBy(() -> readGate.requireWithinContentCap(FORMER_ADMIN, CHECK_ID))
                 .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
-        verify(responseRepository, never()).findBySafetyCheckIdOrderByRespondedAtAsc(any());
         // 正式メンバーの ADMIN は従来どおり
-        checkService.getResults(CHECK_ID, REGULAR_ADMIN);
+        readGate.requireWithinContentCap(REGULAR_ADMIN, CHECK_ID);
     }
 
     @Test
