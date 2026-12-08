@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-2114",
+  "scope": "app",
+  "implementation": {
+    "pr": 5418,
+    "sha": "1f0480009160bf39de7368f18f0d4a2ba371a903",
+    "note": "sha は実装 PR #5418 の head。main 上の squash commit は c207444fc1a45d5c08aa7f31aa0b00166942ade2",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 47917635345,
+        "baseEvidenceRunIds": [
+          47922705887,
+          47946241079
+        ],
+        "fixPr": 5503,
+        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で一斉に落ちた（同じ時間帯の別ブランチ feature/cmp-261124-0159-pr-a1b・pr-f2d の run も同じステップで失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR で修正"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "編集画面のヘッダ右に「複製」を出し、確認 → POST /duplicate → 新しい下書きの編集画面へ移る。状態による出し分けはしない",
+      "tests": [
+        {
+          "name": "状態 %s でも「複製」ボタンを出す（状態による出し分けはしない）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "押すと確認し、POST /duplicate のあと新しい下書きの編集画面へ移り、成功を通知する",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "確認で取り消すと API を呼ばず、遷移もしない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "実機（画面）U1: 編集画面の「複製」→ 確認 → 新しい記事の編集画面・題名（コピー）・成功通知",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "マイブログ（/blog）の自分の投稿カードの操作列に複製（pi-copy、44px）を出し、同じ流れで複製できる",
+      "tests": [
+        {
+          "name": "状態 %s の自分の投稿にも pi-copy の複製ボタンを出す",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "押すと確認し、POST /duplicate のあと新しい下書きの編集画面へ移る",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "確認で取り消すと API を呼ばない",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "実機（画面）U2: マイブログのカードの複製（44×44px・取消・承認で遷移）",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チーム/組織のブログ一覧の行には、編集できる人（作者・スコープの管理者）にだけ複製を出す",
+      "tests": [
+        {
+          "name": "自分の記事には複製を出す（状態を問わない）",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "編集権の無い人（一般メンバー）には他人の記事の複製を出さない",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "チームの管理者（canManage）には、チームの他人の記事にも複製を出す",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "組織の管理者でも、配下チームの記事（canEditPost が偽）には複製を出さない",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "実機（画面）U3: チーム一覧で ADMIN・他のメンバー・部外者ごとの複製ボタンの有無と、行からの複製",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "複製は名義（social_profile_id）を引き継ぐ。実名の記事は NULL のまま",
+      "tests": [
+        {
+          "name": "匿名名義（ソーシャルプロフィール）の個人記事を複製すると、複製も同じ social_profile_id を持つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実名名義の記事の複製は social_profile_id が NULL のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実機（API）J1・J2: 実名の記事は NULL、匿名名義の記事は同じ名義",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "名義を引き継げない（複製者が持ち主でない・プロフィールが複製者のものでない・無効化済み）ときは実名へ倒さず 403 COMMON_002、複製は作られない。閲覧できない記事は従来どおり 404",
+      "tests": [
+        {
+          "name": "無効化したプロフィール名義の記事の複製は 403 COMMON_002（実名へ倒さない）。複製は作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "他人のプロフィール名義になっている個人記事（DB 直作成）を作者が複製すると 403 COMMON_002。複製は作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "匿名名義の個人記事は、作者以外には 404（名義の持ち主が漏れない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実機（API）J3・J4 と画面 U4: 名義の無効化・他人の名義で 403、記事は増えず、画面は元のまま業務文言を通知",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "題名の接尾辞は利用者の言語（ログイン済みは users.locale が優先）で 6 言語。未対応言語は ja に倒れる",
+      "tests": [
+        {
+          "name": "複製タイトルの接尾辞は利用者の言語（ログイン済みは users.locale が Accept-Language より優先）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "非対応言語（users.locale=fr）は ja の接尾辞に倒れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "ja 以外の 5 言語の接尾辞は仮名を含まず、互いに異なる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実機（API）J6 と画面 U6: en・ko・zh・fr の題名、Accept-Language より users.locale が優先、en の画面の文言",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "接尾辞を付けて 200 字を超えるときは元の題名を codePoint 単位で切り詰め、サロゲートペアを割らない",
+      "tests": [
+        {
+          "name": "200 字のタイトル × de: 接尾辞の分だけ元のタイトルを切り詰め、200 字に収める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "サロゲートペアを含むタイトル: codePoint 単位で切り詰め、ペアを割らずに 200 文字に収める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実機（API）J7: 絵文字を含む題名・en 200 字の切り詰め",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "権限: 作者・スコープの ADMIN・DEPUTY_ADMIN は 201、一般メンバーは他人の公開記事 403・下書き 404、部外者・他テナント・存在しない ID は 404、未ログインは 401",
+      "tests": [
+        {
+          "name": "作者・スコープの ADMIN・DEPUTY_ADMIN は他人の記事でも 201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "同スコープの一般メンバー: 他人の公開記事は 403 COMMON_002、他人の下書きは 404 CMS_001（既存どおり）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "実機（API）J5・J8: ロール別・他テナント・存在しない ID・未ログイン・数値でない ID",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "失敗は useErrorHandler で通知する。業務コードの無い失敗は blog.duplicate.failed、ある失敗は BE の文言",
+      "tests": [
+        {
+          "name": "EH-010: 業務コードの無い失敗は fallbackMessage を出し、省略時は従来どおり error.unknown（CMP-261206-2114）",
+          "evidence": "frontend/tests/unit/composables/useErrorHandler.spec.ts"
+        },
+        {
+          "name": "EH-011: 業務コードのある失敗は fallbackMessage より BE の文言を優先する（CMP-261206-2114）",
+          "evidence": "frontend/tests/unit/composables/useErrorHandler.spec.ts"
+        },
+        {
+          "name": "業務コードの無い失敗（通信断）は useErrorHandler 経由で複製失敗の i18n キーを通知し、遷移しない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "業務コードのある失敗（403 COMMON_002・名義を引き継げない等）は BE の文言で通知し、遷移しない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "実機（画面）U4: 403 と通信断の通知",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "新しい文言 blog.duplicate.* が 6 言語に揃い、ja 以外に仮名が残らない",
+      "tests": [
+        {
+          "name": "%s に button/confirm/success/failed が空でない文字列で揃う",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "%s の訳に日本語（仮名）が残らない",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "実機で 3 か所の入口から複製できることを確かめ、F06.1 の複製の節を改訂する",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション記録",
+          "evidence": "docs/evidence/CMP-261206-2114-real.md"
+        },
+        {
+          "name": "仕様: F06.1「記事の複製」（名義・接尾辞の言語と切り詰め・画面の入口・403）",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47917635548,
+      "note": "実装PR head 1f04800 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47917635655,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 47917635673,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47917635670,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47917635595,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 47917635789,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 47917635702,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5418"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-2114-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-2114-real.md"
+    }
+  },
+  "regressions": []
+}
