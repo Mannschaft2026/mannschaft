@@ -42,7 +42,7 @@ class SafetycheckScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
 
     @Override
     protected Path matrixFile() {
-        return Paths.get("src", "test", "resources", "scope_content_matrix", "safetycheck.yaml");
+        return Paths.get("src", "test", "resources", "scope_content_matrix_off_ledger", "safetycheck.yaml");
     }
 
     @Override

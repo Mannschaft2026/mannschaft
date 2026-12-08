@@ -32,7 +32,7 @@ class IncidentScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
 
     @Override
     protected Path matrixFile() {
-        return Paths.get("src", "test", "resources", "scope_content_matrix", "incident.yaml");
+        return Paths.get("src", "test", "resources", "scope_content_matrix_off_ledger", "incident.yaml");
     }
 
     @Override
