@@ -43,14 +43,14 @@ class ShiftBudgetPublicationAuditIT extends AbstractMySqlIntegrationTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE team_id = ? AND event_type IN (?, ?)", Long.class, 918340113L, RECORDED, CANCELLED);
     }
     private long receipts() {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_publication_audit_receipts WHERE schedule_id = ?", Long.class, SCHEDULE);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", Long.class, SCHEDULE);
     }
     @AfterEach void cleanup() throws Exception {
         try (var c = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword()); var st = c.createStatement()) {
             st.execute("DROP TRIGGER IF EXISTS audit01_fail");
         }
         jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type IN (?, ?)", 918340113L, RECORDED, CANCELLED);
-        jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE schedule_id = ?", SCHEDULE);
+        jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", SCHEDULE);
     }
     @Test void sameKeyIsWrittenOnceAndOtherKeysRemainIndependent() {
         assertThat(write(1, RECORDED, 11L)).isTrue();

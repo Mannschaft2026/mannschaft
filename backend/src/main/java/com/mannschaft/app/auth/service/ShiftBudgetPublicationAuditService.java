@@ -38,13 +38,13 @@ public class ShiftBudgetPublicationAuditService {
         // affected rowsは接続のuseAffectedRows設定で変わるため、保存されたIDと比較する。
         jdbc.update("""
                 INSERT INTO shift_budget_publication_audit_receipts
-                    (id, schedule_id, publication_generation, execution_id, event_type, organization_key)
+                    (id, shift_schedule_id, publication_generation, execution_id, event_type, organization_key)
                 VALUES (UUID_TO_BIN(?), ?, ?, UUID_TO_BIN(?), ?, ?)
                 ON DUPLICATE KEY UPDATE id = id
                 """, token, scheduleId, generation, executionId.toString(), eventType, organizationKey);
         Boolean inserted = jdbc.queryForObject("""
                 SELECT id = UUID_TO_BIN(?) FROM shift_budget_publication_audit_receipts
-                WHERE schedule_id = ? AND publication_generation = ? AND execution_id = UUID_TO_BIN(?) AND event_type = ? AND organization_key = ?
+                WHERE shift_schedule_id = ? AND publication_generation = ? AND execution_id = UUID_TO_BIN(?) AND event_type = ? AND organization_key = ?
                 """, Boolean.class, token, scheduleId, generation, executionId.toString(), eventType, organizationKey);
         if (!Boolean.TRUE.equals(inserted)) {
             return false;
