@@ -1,0 +1,215 @@
+package com.mannschaft.app.shiftbudget;
+
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftScheduleService;
+import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static com.mannschaft.app.shiftbudget.ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE;
+import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.COMMITTED;
+import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.UNAVAILABLE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** 異なる所有TXを組み合わせ、公開変更と実際の清掃をMySQLで順序づける。 */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
+    private static final long GENERATION = 3;
+    private static final long ACTOR = 94733L;
+    private static final BigDecimal AMOUNT = new BigDecimal("800.00");
+
+    @Autowired private TransactionTemplate tx;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
+    @Autowired private ShiftScheduleRepository schedules;
+    @Autowired private ShiftSlotRepository slots;
+    @Autowired private ShiftBudgetAllocationRepository allocations;
+    @Autowired private ShiftBudgetConsumptionRepository consumptions;
+    @Autowired private ShiftScheduleService shift;
+    @Autowired private ShiftBudgetConsumptionService budget;
+    @Autowired private ShiftBudgetPublicationCoordinator coordinator;
+    @PersistenceContext private EntityManager em;
+
+    private long scheduleId;
+    private long teamId;
+    private long organizationId;
+    private long allocationId;
+    private long consumptionId;
+    private boolean ownJournalSchema;
+
+    @BeforeEach
+    void fixture() {
+        // 共通MySQL基底はFlyway無効。制約と生成列がある製品DDLで置き換える。
+        int reservationConstraint = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.table_constraints
+                WHERE constraint_schema = DATABASE() AND table_name = 'shift_publication_reservations'
+                    AND constraint_name = 'uq_shift_publication_reservations_active_schedule_id'
+                """, Integer.class);
+        if (reservationConstraint == 0) {
+            if (tableExists("shift_publication_reservations")) {
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_publication_reservations", Long.class))
+                        .isZero();
+                jdbc.execute("DROP TABLE shift_publication_reservations");
+            }
+            apply("db/migration/V288.20261208044200__create_shift_publication_reservations.sql");
+        }
+        ownJournalSchema = !tableExists("shift_budget_publication_operations");
+        if (ownJournalSchema) {
+            apply("db/migration/V288.20261208044533__create_shift_budget_publication_operations.sql");
+        }
+        String nonce = UUID.randomUUID().toString().substring(0, 15);
+        tx.executeWithoutResult(status -> {
+            organizationId = TeamOrgFixtureHelper.insertOrganization(em, "公開照合組織", "protocol-" + nonce);
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "公開照合チーム", "protocol-" + nonce);
+            var schedule = ShiftBudgetPublicationGenerationTestFixture.schedule(teamId, ACTOR);
+            schedule.publish(ACTOR);
+            schedule.setPublicationGeneration(GENERATION);
+            scheduleId = schedules.save(schedule).getId();
+            long slot = slots.save(ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ACTOR)).getId();
+            allocationId = allocations.save(ShiftBudgetPublicationGenerationTestFixture.allocation(
+                    organizationId, teamId, ACTOR).toBuilder().consumedAmount(AMOUNT).build()).getId();
+            consumptionId = consumptions.save(ShiftBudgetConsumptionEntity.builder()
+                    .allocationId(allocationId).shiftId(scheduleId).slotId(slot).userId(ACTOR)
+                    .publicationGeneration(GENERATION - 1).workDate(SLOT_DATE)
+                    .hourlyRateSnapshot(new BigDecimal("100.00")).hours(new BigDecimal("8.00"))
+                    .currency("JPY").amount(AMOUNT).status(ShiftBudgetConsumptionStatus.PLANNED)
+                    .recordedAt(SLOT_DATE.atTime(10, 0)).build()).getId();
+        });
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (scheduleId > 0) {
+            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_publication_reservations WHERE schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_budget_consumptions WHERE shift_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocationId);
+            jdbc.update("DELETE FROM shift_slots WHERE schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_schedules WHERE id = ?", scheduleId);
+            jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+            jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
+        }
+        if (ownJournalSchema) {
+            apply("db/rollback/V288.20261208044533_rollback.sql");
+        }
+    }
+
+    @Test
+    void oldGenerationAndArchivedParentNeverReachTheBudgetWriter() {
+        var old = OperationKey.cleanup(UUID.randomUUID(), scheduleId, GENERATION - 1);
+        assertThat(coordinator.execute(old, () -> {
+            throw new AssertionError("旧世代の予算清掃に達した");
+        }).status()).isEqualTo(UNAVAILABLE);
+        assertUnchanged();
+
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        assertThat(coordinator.execute(key(), () -> {
+            throw new AssertionError("公開終了後の予算清掃に達した");
+        }).status()).isEqualTo(UNAVAILABLE);
+        // 通常のアーカイブ後取消は独立した既存購読であり、公開清掃の効果には数えない。
+    }
+
+    @Test
+    void archiveFirstConflictsThenSucceedsAfterTheBudgetCommitAndReservationClose() throws Exception {
+        var enteredWriter = new CountDownLatch(1);
+        var finishWriter = new CountDownLatch(1);
+        OperationKey key = key();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var write = executor.submit(() -> coordinator.execute(key, () -> {
+                var result = budget.cancelReservedOldPlannedInCurrentTransaction(
+                        scheduleId, GENERATION, Set.of(organizationId));
+                enteredWriter.countDown();
+                await(finishWriter);
+                return JsonNodeFactory.instance.numberNode(result.cancelled());
+            }));
+            try {
+                await(enteredWriter);
+                var change = executor.submit(() -> {
+                    assertThatThrownBy(() -> shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR))
+                            .hasMessageContaining("公開変更と予算操作が競合");
+                });
+                change.get(5, TimeUnit.SECONDS);
+                assertThat(jdbc.queryForObject("SELECT status FROM shift_schedules WHERE id = ?",
+                        String.class, scheduleId)).isEqualTo("PUBLISHED");
+                assertUnchanged();
+            } finally {
+                finishWriter.countDown();
+            }
+            var committed = write.get(10, TimeUnit.SECONDS);
+            assertThat(committed.status()).isEqualTo(COMMITTED);
+            assertThat(committed.result().asInt()).isOne();
+        }
+
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_schedules WHERE id = ?",
+                String.class, scheduleId)).isEqualTo("ARCHIVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
+                String.class, consumptionId)).isEqualTo("CANCELLED");
+        assertThat(amount()).isZero();
+        assertThat(coordinator.execute(key, () -> {
+            throw new AssertionError("確定済み清掃を繰り返した");
+        }).result().asInt()).isOne();
+        assertThat(amount()).isZero();
+    }
+
+    private void assertUnchanged() {
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
+                String.class, consumptionId)).isEqualTo("PLANNED");
+        assertThat(amount()).isEqualByComparingTo(AMOUNT);
+    }
+
+    private BigDecimal amount() {
+        return jdbc.queryForObject("SELECT consumed_amount FROM shift_budget_allocations WHERE id = ?",
+                BigDecimal.class, allocationId);
+    }
+
+    private OperationKey key() {
+        return OperationKey.cleanup(UUID.randomUUID(), scheduleId, GENERATION);
+    }
+
+    private boolean tableExists(String table) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?
+                """, Long.class, table) != 0;
+    }
+
+    private void apply(String script) {
+        new ResourceDatabasePopulator(new ClassPathResource(script)).execute(dataSource);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(15, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+}
