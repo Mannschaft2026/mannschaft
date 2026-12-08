@@ -106,8 +106,7 @@ public class ScopeActionRequiredFacade {
      * 件数の制限より前に除く（CMP-261124-0159・AC-0159-23。timeline ドメインの照会 Service への委譲）。
      * 個人ダッシュボードの一括取得と {@code GET /dashboard/my-posts} が共有する。
      */
-    public List<com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService.OwnPostSummary>
-            findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
+    public List<java.util.Map<String, Object>> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
         return timelineOwnPostContentCapQueryService.findOwnRecentPostsWithinTeamContentCap(userId, limit);
     }
 

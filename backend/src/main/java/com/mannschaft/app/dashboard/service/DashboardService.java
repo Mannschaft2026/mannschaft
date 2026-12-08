@@ -252,10 +252,11 @@ public class DashboardService {
         // 自分の投稿は、件数の制限より前に除く（timeline ドメインの照会 Service。除外分で表示枠を欠けさせない）。
         return scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, DASHBOARD_ITEM_LIMIT).stream()
                 .map(post -> {
+                    // 一括取得の自分の投稿は従来どおり id / content / created_at だけを返す
                     Map<String, Object> map = new HashMap<>();
-                    map.put("id", post.id());
-                    map.put("content", post.content());
-                    map.put("created_at", post.createdAt());
+                    map.put("id", post.get("id"));
+                    map.put("content", post.get("content"));
+                    map.put("created_at", post.get("created_at"));
                     return map;
                 })
                 .toList();

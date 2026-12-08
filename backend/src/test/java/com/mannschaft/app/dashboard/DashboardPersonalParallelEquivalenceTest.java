@@ -124,10 +124,11 @@ class DashboardPersonalParallelEquivalenceTest {
         return UserRoleEntity.builder().userId(USER_ID).teamId(teamId).build();
     }
 
-    private com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService.OwnPostSummary ownPost(
-            long id, String content) {
-        return new com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService.OwnPostSummary(
-                id, content, null, 0, 0);
+    private Map<String, Object> ownPost(long id, String content) {
+        Map<String, Object> post = new java.util.HashMap<>();
+        post.put("id", id);
+        post.put("content", content);
+        return post;
     }
 
     @Test

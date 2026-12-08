@@ -8,8 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -30,18 +31,16 @@ public class TimelineOwnPostContentCapQueryService {
     private final TimelinePostRepository timelinePostRepository;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
-    /**
-     * 自分の投稿の表示用の要約（Entity をドメイン外へ出さない。D-1 の API 境界）。
-     *
-     * @param id            投稿 ID
-     * @param content       本文
-     * @param createdAt     投稿日時
-     * @param reactionCount リアクション数
-     * @param replyCount    返信数
-     */
-    public record OwnPostSummary(Long id, String content, LocalDateTime createdAt, Integer reactionCount,
-            Integer replyCount) {
-    }
+    /** 自分の投稿の表示用の要約のキー（Entity をドメイン外へ出さない。D-1 の API 境界）。 */
+    public static final String KEY_ID = "id";
+    /** 本文。 */
+    public static final String KEY_CONTENT = "content";
+    /** 投稿日時（従来の自分の投稿の応答と同じ値）。 */
+    public static final String KEY_CREATED_AT = "created_at";
+    /** リアクション数。 */
+    public static final String KEY_REACTION_COUNT = "reaction_count";
+    /** 返信数。 */
+    public static final String KEY_REPLY_COUNT = "reply_count";
 
     /**
      * 閲覧者自身の最新投稿（公開済み・返信以外）を新しい順に最大 {@code limit} 件返す。閲覧できなくなったチーム
@@ -52,9 +51,9 @@ public class TimelineOwnPostContentCapQueryService {
      *
      * @param userId 閲覧者（投稿者）
      * @param limit  最大件数
-     * @return 自分の投稿の要約（新しい順）
+     * @return 自分の投稿の要約（新しい順。キーは {@link #KEY_ID} ほか）
      */
-    public List<OwnPostSummary> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
+    public List<Map<String, Object>> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
         if (userId == null || limit <= 0) {
             return List.of();
         }
@@ -69,8 +68,13 @@ public class TimelineOwnPostContentCapQueryService {
         return posts.stream().map(TimelineOwnPostContentCapQueryService::toSummary).toList();
     }
 
-    private static OwnPostSummary toSummary(TimelinePostEntity post) {
-        return new OwnPostSummary(post.getId(), post.getContent(), post.getCreatedAt(), post.getReactionCount(),
-                post.getReplyCount());
+    private static Map<String, Object> toSummary(TimelinePostEntity post) {
+        Map<String, Object> summary = new HashMap<>();
+        summary.put(KEY_ID, post.getId());
+        summary.put(KEY_CONTENT, post.getContent());
+        summary.put(KEY_CREATED_AT, post.getCreatedAt());
+        summary.put(KEY_REACTION_COUNT, post.getReactionCount());
+        summary.put(KEY_REPLY_COUNT, post.getReplyCount());
+        return summary;
     }
 }

@@ -46,7 +46,7 @@ class TimelineOwnPostContentCapQueryServiceTest {
                 .willReturn(List.of(post));
 
         assertThat(service.findOwnRecentPostsWithinTeamContentCap(USER_ID, 5))
-                .extracting(TimelineOwnPostContentCapQueryService.OwnPostSummary::content).containsExactly("個人");
+                .extracting(summary -> summary.get(TimelineOwnPostContentCapQueryService.KEY_CONTENT)).containsExactly("個人");
         verifyNoInteractions(scopeContentAccessGate);
     }
 
@@ -72,7 +72,7 @@ class TimelineOwnPostContentCapQueryServiceTest {
                 PageRequest.of(0, 5))).willReturn(List.of(post));
 
         assertThat(service.findOwnRecentPostsWithinTeamContentCap(USER_ID, 5))
-                .extracting(TimelineOwnPostContentCapQueryService.OwnPostSummary::content).containsExactly("残る投稿");
+                .extracting(summary -> summary.get(TimelineOwnPostContentCapQueryService.KEY_CONTENT)).containsExactly("残る投稿");
         verify(timelinePostRepository, never()).findByUserIdOrderByCreatedAtDesc(anyLong(), any());
     }
 }

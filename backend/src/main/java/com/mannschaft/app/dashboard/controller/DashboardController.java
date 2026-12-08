@@ -47,7 +47,6 @@ import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
-import com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -256,22 +255,11 @@ public class DashboardController {
         int resolvedLimit = Math.min(limit, 50);
 
         // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチームへの投稿は件数の制限より前に除く（一括取得と同じ経路）
-        List<TimelineOwnPostContentCapQueryService.OwnPostSummary> posts =
+        // 各要素は id / content / created_at / reaction_count / reply_count（従来の応答と同じキー）
+        List<Map<String, Object>> items =
                 scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, resolvedLimit);
 
-        List<Map<String, Object>> items = posts.stream()
-                .map(p -> {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("id", p.id());
-                    map.put("content", p.content());
-                    map.put("created_at", p.createdAt());
-                    map.put("reaction_count", p.reactionCount());
-                    map.put("reply_count", p.replyCount());
-                    return map;
-                })
-                .toList();
-
-        long nextCursor = items.isEmpty() ? 0 : posts.getLast().id();
+        long nextCursor = items.isEmpty() ? 0 : (Long) items.getLast().get("id");
 
         return ResponseEntity.ok(ApiResponse.of(Map.of(
                 "items", items,
