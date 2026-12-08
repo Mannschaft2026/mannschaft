@@ -63,6 +63,16 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
     private static final String PERSONAL_POST_TEXT = "上限試練の個人投稿";
     private final List<Long> postIds = new ArrayList<>();
 
+    @Autowired private com.mannschaft.app.shift.repository.ShiftScheduleRepository shiftScheduleRepository;
+    @Autowired private com.mannschaft.app.shift.repository.ShiftSlotRepository shiftSlotRepository;
+    @Autowired private com.mannschaft.app.reservation.repository.ReservationSlotRepository reservationSlotRepository;
+    @Autowired private com.mannschaft.app.reservation.repository.ReservationRepository reservationRepository;
+
+    private static final String SHIFT_TITLE = "上限試練のチームシフト";
+    private static final String RESERVATION_TITLE = "上限試練の本人予約枠";
+    private final List<Long> shiftScheduleIds = new ArrayList<>();
+    private final List<Long> reservationSlotIds = new ArrayList<>();
+
     private static final String TODO_TITLE = "上限試練のチームTODO";
     private Long todoId;
 
@@ -116,6 +126,18 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         List<Long> teams = new ArrayList<>(extraTeamIds);
         teams.add(fixture.teamId);
         new TransactionTemplate(tm).executeWithoutResult(t -> {
+            if (!shiftScheduleIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM shift_slots WHERE schedule_id IN (:ids)")
+                        .setParameter("ids", shiftScheduleIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM shift_schedules WHERE id IN (:ids)")
+                        .setParameter("ids", shiftScheduleIds).executeUpdate();
+            }
+            if (!reservationSlotIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM reservations WHERE reservation_slot_id IN (:ids)")
+                        .setParameter("ids", reservationSlotIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_slots WHERE id IN (:ids)")
+                        .setParameter("ids", reservationSlotIds).executeUpdate();
+            }
             if (!postIds.isEmpty()) {
                 em.createNativeQuery("DELETE FROM timeline_posts WHERE id IN (:ids)")
                         .setParameter("ids", postIds).executeUpdate();
@@ -145,6 +167,8 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         channelIds.clear();
         extraTeamIds.clear();
         postIds.clear();
+        shiftScheduleIds.clear();
+        reservationSlotIds.clear();
     }
 
     @TestFactory
@@ -348,6 +372,101 @@ class DashboardScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
         Response response = perform(myPosts, Actor.SUPPORTER);
         assertThat(response.body()).doesNotContain(TEAM_POST_TEXT);
         assertThat(data(response).path("items").size()).isEqualTo(5);
+    }
+
+    /** 公開済みのシフト表 1 つと、明日の枠（指定利用者に割り当て）を置く。 */
+    private void insertShift(Long teamId, List<Long> assignees) {
+        java.time.LocalDate tomorrow = java.time.LocalDate.now().plusDays(1);
+        Long scheduleId = shiftScheduleRepository.save(com.mannschaft.app.shift.entity.ShiftScheduleEntity.builder()
+                .teamId(teamId).title(SHIFT_TITLE).startDate(tomorrow).endDate(tomorrow.plusDays(6))
+                .status(com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED)
+                .publishedAt(java.time.LocalDateTime.now()).createdBy(fixture.user(Actor.ADMIN)).build()).getId();
+        shiftScheduleIds.add(scheduleId);
+        shiftSlotRepository.save(com.mannschaft.app.shift.entity.ShiftSlotEntity.builder()
+                .scheduleId(scheduleId).slotDate(tomorrow)
+                .startTime(java.time.LocalTime.of(9, 0)).endTime(java.time.LocalTime.of(17, 0))
+                .assignedUserIds(assignees.toString().replace(" ", "")).build());
+    }
+
+    /** 本人が申し込んだ予約（明日・確定）を置く。 */
+    private void insertReservation(Long teamId, Long userId) {
+        java.time.LocalDate tomorrow = java.time.LocalDate.now().plusDays(1);
+        Long slotId = reservationSlotRepository.save(com.mannschaft.app.reservation.entity.ReservationSlotEntity.builder()
+                .teamId(teamId).title(RESERVATION_TITLE).slotDate(tomorrow).endDate(tomorrow)
+                .startTime(java.time.LocalTime.of(13, 0)).endTime(java.time.LocalTime.of(14, 0))
+                .capacity(5).bookedCount(1).slotStatus(com.mannschaft.app.reservation.SlotStatus.AVAILABLE).build())
+                .getId();
+        reservationSlotIds.add(slotId);
+        reservationRepository.save(com.mannschaft.app.reservation.entity.ReservationEntity.builder()
+                .teamId(teamId).userId(userId).lineId(1L).reservationSlotId(slotId)
+                .status(com.mannschaft.app.reservation.ReservationStatus.CONFIRMED)
+                .bookedAt(java.time.LocalDateTime.now()).isGroupPrimary(true).build());
+    }
+
+    @Test
+    @DisplayName("AC-0159-23: 直近予定のシフト（チームが本人に割り当てた勤務）は権限なしには出さず、本人の予約はどちらでも残す")
+    void 直近予定のシフトは権限なしに出さず予約は残す() throws Exception {
+        Long member = fixture.user(Actor.MEMBER);
+        Long supporter = fixture.user(Actor.SUPPORTER);
+        Long removed = fixture.user(Actor.OTHER_TEAM_MEMBER);
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            insertShift(fixture.teamId, List.of(member, supporter, removed));
+            for (Long userId : List.of(member, supporter, removed)) {
+                insertReservation(fixture.teamId, userId);
+            }
+        });
+        ScopeContentMatrixTable.Route upcoming = route("/api/v1/dashboard/upcoming-events");
+
+        Response memberResponse = perform(upcoming, Actor.MEMBER);
+        assertThat(memberResponse.status()).isEqualTo(200);
+        assertThat(memberResponse.body()).as("権限あり MEMBER にはシフトが残る").contains(SHIFT_TITLE);
+        assertThat(memberResponse.body()).as("権限あり MEMBER の予約も残る").contains(RESERVATION_TITLE);
+
+        // SUPPORTER: 非公開チームに在籍するが上限を越える / OTHER_TEAM_MEMBER: 非公開チームから外された担当者
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.OTHER_TEAM_MEMBER)) {
+            Response response = perform(upcoming, actor);
+            assertThat(response.status()).isEqualTo(200);
+            assertThat(response.body()).as("%s にはシフトを出さない", actor).doesNotContain(SHIFT_TITLE);
+            assertThat(response.body()).as("%s の本人の予約は上限の対象外で残る", actor).contains(RESERVATION_TITLE);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-0159-23: 直近予定のシフト除外はシフトのあるチーム数に比例して問い合わせを増やさない（N+1 番人）")
+    void 直近予定のシフト除外はチーム数に比例しない() throws Exception {
+        Long supporter = fixture.user(Actor.SUPPORTER);
+        ScopeContentMatrixTable.Route upcoming = route("/api/v1/dashboard/upcoming-events");
+        new TransactionTemplate(tm).executeWithoutResult(t -> insertShift(fixture.teamId, List.of(supporter)));
+        perform(upcoming, Actor.SUPPORTER);
+        int oneTeam = countStatements(upcoming);
+
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            for (int i = 0; i < 5; i++) {
+                String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+                Long teamId = TeamOrgFixtureHelper.insertTeam(em, "上限試練シフトN1チーム" + suffix, "c59s-" + suffix);
+                ScopeContentFixture.setTeamVisibility(em, teamId, "MEMBERS_AND_ABOVE");
+                MembershipTestHelper.insertMembership(em, supporter,
+                        com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+                extraTeamIds.add(teamId);
+                insertShift(teamId, List.of(supporter));
+            }
+        });
+        perform(upcoming, Actor.SUPPORTER);
+        int sixTeams = countStatements(upcoming);
+
+        assertThat(sixTeams).as("シフトのあるチーム 1 → 6 でも問い合わせ本数は同じ（1 チーム=%d, 6 チーム=%d）", oneTeam, sixTeams)
+                .isEqualTo(oneTeam);
+        assertThat(perform(upcoming, Actor.SUPPORTER).body()).doesNotContain(SHIFT_TITLE);
+    }
+
+    @Test
+    @DisplayName("自分の投稿一覧の limit は 1 以上（0・負数はページング契約どおり 400 COMMON_001）")
+    void 自分の投稿一覧のlimitは1以上() throws Exception {
+        for (String limit : List.of("0", "-1")) {
+            Response response = perform(route("/api/v1/dashboard/my-posts?limit=" + limit), Actor.MEMBER);
+            assertThat(response.status()).as("limit=%s", limit).isEqualTo(400);
+            assertThat(response.body()).as("limit=%s", limit).contains("COMMON_001");
+        }
     }
 
     private int countStatements(ScopeContentMatrixTable.Route route) throws Exception {

@@ -252,7 +252,8 @@ public class DashboardController {
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "10") Integer limit) {
         Long userId = SecurityUtils.getCurrentUserId();
-        int resolvedLimit = Math.min(limit, 50);
+        // ページング契約: 未指定は 10、1 未満は 400（COMMON_001）、上限 50 へ丸める
+        int resolvedLimit = com.mannschaft.app.common.paging.PageRequests.limit(limit, 10, 50);
 
         // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチームへの投稿は件数の制限より前に除く（一括取得と同じ経路）
         // 各要素は id / content / created_at / reaction_count / reply_count（従来の応答と同じキー）
@@ -364,8 +365,12 @@ public class DashboardController {
         // 未公開シフト表の遮断は shift ドメイン側のクエリ（FULLY_VISIBLE_SQL）が担う。
         // クエリ本数は「シフト枠1 + シフト表1（shift Service 内）+ 予約1 + チーム名1」の固定 4 本で、
         // items 件数に依存しない（AC-B2-5・N+1回避。旧実装比で +1 本）。
-        List<UpcomingAssignedSlotResponse> shiftSlots =
-                shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate);
+        // CMP-261124-0159（AC-0159-23・殿裁定 2026-12-08）: シフトはチームが作成し本人に割り当てたチームの中身なので、
+        // TODO の割り当てと同じく親チーム上限を適用する（外されたチーム・非公開チームで正式メンバー以上でない分を、集計前に
+        // 所属チームでまとめて 1 回だけ判定して除く。問い合わせ本数は件数・チーム数に比例しない）。予約は本人が申し込んだ
+        // 本人の資産なので上限の対象外。
+        List<UpcomingAssignedSlotResponse> shiftSlots = excludeShiftsBeyondTeamContentCap(userId,
+                shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate));
         List<Object[]> reservationRows = reservationRepository.findUpcomingByUserIdBetween(userId, fromDate, untilDate);
 
         Set<Long> teamIds = new HashSet<>();
@@ -389,6 +394,26 @@ public class DashboardController {
         items.sort((a, b) -> ((LocalDateTime) a.get("start_at")).compareTo((LocalDateTime) b.get("start_at")));
 
         return ResponseEntity.ok(ApiResponse.of(items));
+    }
+
+    /** 親チーム上限を越えるチームのシフトを除く（CMP-261124-0159。チーム ID でまとめて 1 回だけ判定する）。 */
+    private List<UpcomingAssignedSlotResponse> excludeShiftsBeyondTeamContentCap(
+            Long userId, List<UpcomingAssignedSlotResponse> shiftSlots) {
+        List<Long> shiftTeamIds = shiftSlots.stream()
+                .map(UpcomingAssignedSlotResponse::getTeamId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (shiftTeamIds.isEmpty()) {
+            return shiftSlots;
+        }
+        Set<Long> beyond = scopeActionRequiredFacade.findTeamIdsBeyondContentCap(userId, shiftTeamIds);
+        if (beyond == null || beyond.isEmpty()) {
+            return shiftSlots;
+        }
+        return shiftSlots.stream()
+                .filter(slot -> slot.getTeamId() == null || !beyond.contains(slot.getTeamId()))
+                .toList();
     }
 
     /**

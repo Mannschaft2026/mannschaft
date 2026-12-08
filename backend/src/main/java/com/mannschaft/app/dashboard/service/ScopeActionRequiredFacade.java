@@ -102,6 +102,15 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
+     * 複数チームのうち、閲覧者が親チーム上限を越えるチーム ID（{@link ScopeContentAccessGate#findTeamIdsBeyondContentCap}
+     * への委譲。判定は門そのもの。CMP-261124-0159・AC-0159-23）。個人ダッシュボードの直近予定のシフト（チームが本人に
+     * 割り当てた勤務）を、集計前にまとめて除くために使う。
+     */
+    public Set<Long> findTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        return scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+    }
+
+    /**
      * 自分の最新投稿（新しい順に最大 {@code limit} 件）。閲覧できなくなったチーム（親チーム上限を越えるチーム）への投稿は
      * 件数の制限より前に除く（CMP-261124-0159・AC-0159-23。timeline ドメインの照会 Service への委譲）。
      * 個人ダッシュボードの一括取得と {@code GET /dashboard/my-posts} が共有する。
