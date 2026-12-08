@@ -42,10 +42,10 @@ SCOPE_IN_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-in-route
 SCOPE_OUT_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-out-routes.txt")
 SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = inv.SCOPE_IN, inv.SCOPE_CONTROLLER_EXCEPTIONS
 
-# マスター裁可（2026-12-06）で範囲内へ編入する予定のもの（A3-6）。判定（範囲内／外）には使わず、印にだけ使う。
-#   1: scopefolder を範囲内へ編入
-#   5: Guardianship の子アカウント切替・代理操作を残す → 依存する family の CareLink と proxy の必要部分を編入
-#   README「残る懸念」: mail / health / i18n
+# マスター裁可（2026-12-06）で範囲内へ編入するもの（A3-6）の印。判定（範囲内／外）には使わない。
+#   1: scopefolder、5: Guardianship が依存する family の CareLink と proxy、README「残る懸念」: mail / health / i18n
+# 陣 A3-6 で scope-in.txt へ反映した（scopefolder・proxy・mail・health はパッケージ、family は CareLink 系 3 Controller）。
+# 以後これらは範囲内として判定されるため、印が付く行は残らない（新たに範囲外の CareLink 系 API が増えたときだけ付く）。
 ANNEX_PACKAGES = {"scopefolder", "proxy", "mail", "health"}
 ANNEX_FAMILY_PATH = re.compile(r"care-?link", re.I)
 
@@ -810,7 +810,7 @@ def emit_section(d):
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"
              "ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、"
-             "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、"
+             "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（陣 A3-6 で `scope-in.txt` へ反映済みのため、本節には出ない）、"
              "それ以外 → A4（画面側の導線・要素の非表示）。")
     o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
              "再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。")

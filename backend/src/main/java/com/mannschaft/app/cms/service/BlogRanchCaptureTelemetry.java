@@ -12,7 +12,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class BlogRanchCaptureTelemetry {
     enum Reason { CAPTURE_FAILED, UNSUPPORTED_CAPTURE, POST_NATIVE_FAILURE, QUEUE_DISABLED,
-        QUEUE_REJECTED, QUEUE_CONFIGURATION_INVALID, TRANSPORT_FAILED, KEY_UNAVAILABLE }
+        QUEUE_REJECTED, QUEUE_CONFIGURATION_INVALID, TRANSPORT_FAILED, KEY_UNAVAILABLE,
+        /** 先行リリースで範囲外（ranch）が閉鎖中のため源 outbox へ書かない（陣 A3-6）。 */
+        EXTENDED_SCOPE_CLOSED,
+        /** 閉鎖判定の読取に失敗した。閉鎖キーの既定（フェイルクローズ）に合わせて書かない（陣 A3-6）。 */
+        EXTENDED_SCOPE_UNKNOWN }
     private static final Logger LOG=LoggerFactory.getLogger(BlogRanchCaptureTelemetry.class);
     private final MeterRegistry registry;
     private final LongAdder losses=new LongAdder();

@@ -22,7 +22,7 @@ public class ProxyConsentExpiryJob {
     private final ProxyConsentLifecycleService lifecycleService;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = {"FEATURE_SUCCESSION_PROXY_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
+            gateKeys = "FEATURE_SUCCESSION_PROXY_ENABLED", // 陣 A3-6: proxy は範囲内へ編入（閉鎖キーを外した）
             reason = "同じキーで代理入力の入口も閉じるため失効漏れの同意書が行使される経路が無く、再開後に有効期限条件で失効し直せる")
     @BatchEndpoint(name = "proxy-consent-expiry-daily", description = "代理入力同意書の有効期限切れを毎日 02:00 に AUTO_BY_TENURE_END で失効する")
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Tokyo")

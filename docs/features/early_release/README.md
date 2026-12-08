@@ -21,13 +21,14 @@
 |---|---|
 | 範囲内（当初 48 + 補正で 3） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal` |
 | 範囲内（Controller 単位） | `matching` のうち `controller/MasterDataController.java`（都道府県マスタ API `/api/v1/master/prefectures` のみ）。`matching` の他の Controller は範囲外。 |
-| 範囲内（要確認） | `i18n`: 直下に存在しない（`common/i18n` が実体）。範囲内として扱い、扱いは A3 で確定する。 |
+| 範囲内（陣 A3-6 で編入） | `scopefolder`（裁可1）、`proxy`（裁可5: Guardianship の代理操作）、`mail`・`health`（基盤）。`family` はパッケージ単位では範囲外のまま、CareLink 系の `controller/CareLinkController.java`・`PublicCareLinkController.java`・`TeamCareOverrideController.java` だけを Controller 単位で範囲内にした（裁可5: Guardianship の子アカウント切替・代理操作が依存する部分）。 |
+| 範囲内（表記の確定） | `i18n`: 直下に存在しない（`common/i18n` が実体）ため `common` で範囲内に含まれる。陣 A3-6 で `scope-in.txt` から実在しない `i18n` 行を外した（実在しない名前は番人 `EarlyReleaseClosureGuardTest` (h) が赤にする）。 |
 
 ### 範囲外パッケージ
 
 上記以外の全パッケージ。境界上の `event`、`corkboard`、`moderation`、`committee`、`incident`、`webhook`、`payment`、`line` なども範囲外とする。
 
-件数: 71 パッケージ。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
+件数: 67 パッケージ（陣 A3-6 の編入後）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
 
 ## 決定事項
 
@@ -67,7 +68,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入。下記「A3-6」節） | 実装中（A3-0 はマージ済み、A3-6 は本 PR） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
@@ -90,16 +91,31 @@
 
 ## 残る懸念（A3 で扱う）
 
-- `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。
-- `ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。
+- ~~`mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。~~
+  → **陣 A3-6 で解消**: `mail`・`health` を `scope-in.txt` へ編入した。その `@Scheduled`（mail 3 件・health 1 件）は範囲内の背景処理になり、keep-running 一覧から外した。
+- ~~`ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。~~
+  → **陣 A3-6 で解消**（止める側を選んだ）: 範囲内の 3 源の受付キュー（`TimelineRanchCaptureQueue`・`ScheduleRanchCaptureQueue`・`BlogRanchCaptureQueue`）が、閉鎖中（`ExtendedScopeGate#isClosed()`）は源 outbox（`*_ranch_witnesses`・`*_ranch_outboxes`）へ書かず、未受付の理由 `EXTENDED_SCOPE_CLOSED` を計測（`ranch.source.capture.lost`）に残す。判定の読取に失敗したら閉鎖キーの既定（フェイルクローズ）に合わせて書かず `EXTENDED_SCOPE_UNKNOWN` を残す。本体の保存は妨げない。「書いても無害」を選ばなかった理由: 閉鎖中に積んだ fact は配達側（K2 で動かし続けている）が閉鎖中の ranch へ配り、範囲外の表へ書き込みが続く。閉鎖中の操作は報酬の対象にせず、再開後もさかのぼって付与しない（A2b で範囲外の背景処理を再開時の下限つきで止めたのと同じ扱い）。配達側は閉鎖前に積まれた分の lease 回収・再配達のため K2 のまま動かす。源の表（`timeline_posts` 等）に付く報酬の資格メタデータ（`ranch_qualified_at` 等）は範囲内の表の列で、範囲外へは書かない。
 - `PlatformReceiptIssueListener` の到達性（閉鎖中に範囲内の起点から呼ばれ得るか）を A3 で確認する。
 - `/topic/corkboard/{id}` には購読認可が無い（既存の穴。閉鎖中は A2 の STOMP 閉鎖で誰も購読できないが、閉鎖キーを開ける前に購読認可を入れる必要がある）。別起票する。
 
 - 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
 - 範囲外に残る公開 GET: `faq`（`/api/v1/public/teams/*/faqs`、`/api/v1/public/organizations/*/faqs`）、`market`（`/api/v1/public/market/*`）、`tournament` の公開 API、`billing` の `/api/v1/public/billing/plans` と `/billing/*` の戻り先、`advertising` の広告クリック・配信。範囲内の公開ページから呼ばれていないかを A3 で確認する。
-- 照合できなかった permitAll パス 6 件（`/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`）。範囲の内外を A3 で確定する。
-- `i18n` は直下に存在しない。範囲定義の表記を A3 で確定する。
+- ~~照合できなかった permitAll パス 6 件（`/swagger-ui/**`、`/swagger-ui.html`、`/v3/api-docs/**`、`/sitemap-*.xml`、`/api/v1/webhooks/stripe/*`、`/ws/**`）。範囲の内外を A3 で確定する。~~
+  → **陣 A3-6 で解消**（[`inventory.md`](inventory.md) の (d) 節）: 照合の不備（`*` を 1 セグメント内の任意文字列として扱っていなかった）を直し、`/sitemap-*.xml` は `publicview`（`/sitemap-{page}.xml`。補正 1 で範囲内）、`/api/v1/webhooks/stripe/*` は `payment` の Connect 受信口と `advertising` の広告請求受信口で**範囲外（閉鎖キーで 403。決定 7・11-8 のとおり）**と機械判定した。決済は陣 A3-2 で「無効＝無料扱い」にしており、閉鎖中は Stripe の決済・Connect を作らないので受信口を閉じても整合する（使い始めるときは閉鎖キーを開ける前に Stripe 側の再送設定を確認する。上の受信口の項と同じ）。Controller を持たない 4 件は手動判定表 `PERMIT_NON_CONTROLLER` に理由つきで載せた: `/ws/**` は範囲内（STOMP 端点。範囲外の宛先は A2 の STOMP 閉鎖で拒否）、`/swagger-ui/**`・`/swagger-ui.html`・`/v3/api-docs/**` は基盤（開発用文書。本番は `application-prod.yml` で無効）で範囲判定の対象外。照合不能が新たに増えると `scripts/test_extract_inventory.py`（PR 軽量検査）が赤にする。
+- ~~`i18n` は直下に存在しない。範囲定義の表記を A3 で確定する。~~
+  → **陣 A3-6 で解消**: `common/i18n` が実体で `common` に含まれるため、`scope-in.txt` から `i18n` 行を外した。
 - `matching` の都道府県マスタ API（補正 1）は、`matching` パッケージ内で他の機能と依存関係があり得る。切り離しの影響を A3 で確認する。
+
+## A3-6（範囲確定・編入）
+
+マスター裁可（2026-12-06）1・5 と上の「残る懸念」に基づき、範囲の正本 [`scope-in.txt`](scope-in.txt) を直した（「編入」＝閉鎖キー OFF でも範囲内画面から使えて壊れないこと）。
+
+- **編入したもの**: パッケージ `scopefolder`・`proxy`・`mail`・`health`、Controller 単位の `family/controller/CareLinkController.java`・`PublicCareLinkController.java`・`TeamCareOverrideController.java`。`family` の他の機能（記念日・当番・買い物リスト・プレゼンス・壁紙等）と見守り通知の背景処理は範囲外のまま閉じる。
+- **入口の宣言**: 閉鎖キーを外した分、API の gate 宣言（番人 `ApiGateDeclarationGuardTest` の凍結台帳）が未宣言へ戻らないよう、A1 より前と同じ振る舞い（クラス単位の機能別キーなし）のまま各メソッドを `@AlwaysReachable(CORE)` で宣言した（CareLink 系 12 本・proxy 9 本・scopefolder 10 本。見守り者一覧 `GET /me/care-links/watchers` だけは A1 より前からのメソッド単位 `FEATURE_FAMILY_CARE_ENABLED` を残す）。機能別キー（family-care・succession-proxy）をクラス単位で新たに課す案は、A1 より前に無かった閉じ方を増やし、行の無い試験環境や既存契約 IT を一斉に 403 にするため採らなかった。巡回 IT は本番 seed と同じく `FEATURE_FAMILY_CARE_ENABLED` を有効にして走らせる（閉鎖キーは OFF のまま）。
+- **背景処理**: `ProxyConsentExpiryJob` の gateKeys から閉鎖キーを外した（`FEATURE_SUCCESSION_PROXY_ENABLED` だけで止まる）。mail 3 件・health 1 件・proxy 3 件（K1）は範囲内になったので keep-running 一覧から外した（38 → 31 件）。番人 `EarlyReleaseBackgroundClosureGuardTest` の走査下限は実測（101 → 93 件）に合わせて 90 件にした。
+- **巡回 IT**: 既知の失敗台帳から A3-6 の 6 行（care-links の invitations・recipients・watchers、care-overrides、proxy-input-consents の一覧・active）を消した。入力 TSV を再生成し、これらは `scope=in` になった。
+- **試験**: 既存の契約 IT（`CareLinkInvitationScopeContractIT` の CareLink 部分、`ProxyInputAdminApiContractIT`、`ProxyMonthlySummaryScopeContractIT`、`ScopeFolderAuthzScopeContractIT`）を `@ExtendedScopeClosed`（閉鎖キー OFF）で走らせ、権限あり／なし／他テナントの契約が閉鎖中も成り立つことを固めた。境界の対照として、閉鎖中に family のプレゼンスは 403 `FEATURE_GATE_001` のままであることも確かめる。
+- **範囲外のまま**: `PresenceController` 等の family の残り。`/me/guardianship/bulk-payment`（決済。A4-0 で範囲外）。
 
 ## A3-0（偵察・閉鎖判定の入口・巡回 IT）
 

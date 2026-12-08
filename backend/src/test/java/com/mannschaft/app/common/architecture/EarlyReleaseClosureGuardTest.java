@@ -159,6 +159,38 @@ class EarlyReleaseClosureGuardTest {
     }
 
     @Test
+    @DisplayName("(h) scope-in.txt の範囲内パッケージ行はすべて実在するトップレベルパッケージ（実在しない名前で範囲を表記しない）")
+    void h_範囲内パッケージ行が実在する() {
+        Path root = resolve(APP_ROOT);
+        List<String> phantom = readScopeIn().packages().stream()
+                .filter(pkg -> !Files.isDirectory(root.resolve(pkg)))
+                .sorted()
+                .toList();
+
+        assertThat(phantom)
+                .as("scope-in.txt に載るが backend/src/main/java/com/mannschaft/app/ 直下に実在しないパッケージ"
+                        + "（例: i18n は common/i18n が実体で common に含まれる）")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("(A3-6) 編入: scopefolder・proxy・mail・health は範囲内パッケージ、family は CareLink 系 3 Controller だけ範囲内")
+    void a36_マスター裁可の編入が正本に載る() {
+        ScopeIn scopeIn = readScopeIn();
+
+        assertThat(scopeIn.packages())
+                .as("マスター裁可（2026-12-06）1・5 と README「残る懸念」で範囲内へ編入するパッケージ")
+                .contains("scopefolder", "proxy", "mail", "health")
+                .as("family はパッケージ単位では範囲外のまま（記念日・買い物リスト等は閉じる）")
+                .doesNotContain("family");
+        assertThat(scopeIn.controllerExceptions())
+                .as("Guardianship の子アカウント切替・代理操作が依存する family の CareLink 部分")
+                .contains("family/controller/CareLinkController.java",
+                        "family/controller/PublicCareLinkController.java",
+                        "family/controller/TeamCareOverrideController.java");
+    }
+
+    @Test
     @DisplayName("(AC10) 実ファイルから閉鎖キーを1つ外した合成入力は (a) で赤になる")
     void 実ファイルから注釈を1つ外すと赤になる() {
         Map<String, String> sources = readSources();

@@ -91,6 +91,7 @@ DELETE	/api/v1/parental-consent/invitations/{linkId}	in	auth	ParentalConsentCont
 GET	/api/v1/parental-consent/parents	in	auth	ParentalConsentController		2
 DELETE	/api/v1/parental-consent/parents/{linkId}	in	auth	ParentalConsentController		1
 POST	/api/v1/parental-consent/reject	in	auth	ParentalConsentController		2
+GET	/api/v1/postal-code/policies	in	auth	PostalCodePolicyController		2
 DELETE	/api/v1/users/me	in	auth	UserController		7
 GET	/api/v1/users/me	in	auth	UserController		6
 PUT	/api/v1/users/me	in	auth	UserController		18
@@ -188,6 +189,7 @@ GET	/api/v1/blog/posts	in	cms	BlogPostController		13
 POST	/api/v1/blog/posts	in	cms	BlogPostController		5
 DELETE	/api/v1/blog/posts/{id}	in	cms	BlogPostController		3
 PATCH	/api/v1/blog/posts/{id}/auto-save	in	cms	BlogPostController		1
+POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		4
 GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/public-visible	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
@@ -233,6 +235,18 @@ GET	/api/v1/dashboard/team/{teamPublicId}	in	dashboard	DashboardController		4
 GET	/api/v1/dashboard/widgets	in	dashboard	DashboardController		4
 PUT	/api/v1/dashboard/widgets	in	dashboard	DashboardController		3
 GET	/api/v1/active-incidents	in	errorreport	ErrorReportController		1
+POST	/api/v1/care-links/invitations/{token}/accept	in	family	PublicCareLinkController		1
+POST	/api/v1/care-links/invitations/{token}/reject	in	family	PublicCareLinkController		1
+GET	/api/v1/me/care-links/invitations	in	family	CareLinkController		1
+POST	/api/v1/me/care-links/invite-recipient	in	family	CareLinkController		2
+POST	/api/v1/me/care-links/invite-watcher	in	family	CareLinkController		2
+GET	/api/v1/me/care-links/recipients	in	family	CareLinkController		3
+GET	/api/v1/me/care-links/watchers	in	family	CareLinkController		2
+DELETE	/api/v1/me/care-links/{linkId}	in	family	CareLinkController		1
+PATCH	/api/v1/me/care-links/{linkId}	in	family	CareLinkController		1
+DELETE	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	in	family	TeamCareOverrideController		1
+GET	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	in	family	TeamCareOverrideController		1
+PUT	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	in	family	TeamCareOverrideController		1
 DELETE	/api/v1/files/multipart/{uploadId}	in	files	MultipartUploadController		1
 POST	/api/v1/files/multipart/{uploadId}/complete	in	files	MultipartUploadController		1
 POST	/api/v1/files/multipart/{uploadId}/part-url	in	files	MultipartUploadController		1
@@ -361,7 +375,10 @@ PUT	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamA
 GET	/api/v1/organizations/{slug}/team-application-form	in	organization	TeamAffiliationSettingsController		2
 GET	/api/v1/organizations/{slug}/team-groups	in	organization	OrgTeamGroupController		2
 GET	/api/v1/organizations/{slug}/teams	in	organization	OrganizationController		5
-GET	/api/v1/postal-code/policies	in	postal	PostalCodePolicyController		2
+GET	/api/v1/organizations/{orgId}/proxy-input-consents	in	proxy	ProxyInputConsentController		3
+GET	/api/v1/proxy-input-consents/active	in	proxy	ProxyInputConsentController		1
+PATCH	/api/v1/proxy-input-consents/{id}/approve	in	proxy	ProxyInputConsentController		2
+PATCH	/api/v1/proxy-input-consents/{id}/revoke	in	proxy	ProxyInputConsentController		2
 POST	/api/v1/proxy-votes	in	proxyvote	ProxyVoteSessionController		2
 POST	/api/v1/proxy-votes/{id}/cast	in	proxyvote	ProxyVoteSessionController		2
 PUT	/api/v1/proxy-votes/{id}/cast	in	proxyvote	ProxyVoteSessionController		2
@@ -603,18 +620,6 @@ POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	E
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1
 GET	/api/v1/events/{eventId}/tickets	out	event	EventTicketController	A4	1
 POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
-POST	/api/v1/care-links/invitations/{token}/accept	out	family	PublicCareLinkController	A3-6	1
-POST	/api/v1/care-links/invitations/{token}/reject	out	family	PublicCareLinkController	A3-6	1
-GET	/api/v1/me/care-links/invitations	out	family	CareLinkController	A3-6	1
-POST	/api/v1/me/care-links/invite-recipient	out	family	CareLinkController	A3-6	2
-POST	/api/v1/me/care-links/invite-watcher	out	family	CareLinkController	A3-6	2
-GET	/api/v1/me/care-links/recipients	out	family	CareLinkController	A3-6	3
-GET	/api/v1/me/care-links/watchers	out	family	CareLinkController	A3-6	2
-DELETE	/api/v1/me/care-links/{linkId}	out	family	CareLinkController	A3-6	1
-PATCH	/api/v1/me/care-links/{linkId}	out	family	CareLinkController	A3-6	1
-DELETE	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	out	family	TeamCareOverrideController	A3-6	1
-GET	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	out	family	TeamCareOverrideController	A3-6	1
-PUT	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	out	family	TeamCareOverrideController	A3-6	1
 GET	/api/v1/public/organizations/{slug}/faqs	out	faq	PublicFaqController	A4	1
 GET	/api/v1/public/teams/{teamId}/faqs	out	faq	PublicFaqController	A4	1
 POST	/api/v1/me/favorites	out	favorite	FavoriteController	A4	3
@@ -655,10 +660,6 @@ POST	/api/v1/{scope}/{scopeId}/vendors	out	property	VendorController	A4	13
 DELETE	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	8
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	8
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	8
-GET	/api/v1/organizations/{orgId}/proxy-input-consents	out	proxy	ProxyInputConsentController	A3-6	3
-GET	/api/v1/proxy-input-consents/active	out	proxy	ProxyInputConsentController	A3-6	1
-PATCH	/api/v1/proxy-input-consents/{id}/approve	out	proxy	ProxyInputConsentController	A3-6	2
-PATCH	/api/v1/proxy-input-consents/{id}/revoke	out	proxy	ProxyInputConsentController	A3-6	2
 PATCH	/api/v1/cancellation-policies/{id}	out	recruitment	CancellationPolicyController	A3-3	2
 POST	/api/v1/cancellation-policies/{id}/archive	out	recruitment	CancellationPolicyController	A3-3	2
 POST	/api/v1/me/market/listings	out	recruitment	PersonalMarketListingController	A3-3	2

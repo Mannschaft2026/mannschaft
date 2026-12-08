@@ -42,6 +42,22 @@ SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = read_scope_in()
 # 判定には使わず、表の注記にだけ使う。
 CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/incoming/*"]
 
+# permitAll のうち @RestController を持たない入口（照合先が無い）の手動判定（陣 A3-6 で確定）。
+# パス → (判定, 理由)。判定は「範囲内」「範囲外」「基盤（範囲判定の対象外）」のいずれか。
+# SecurityConfig に無い行・照合先の Controller が見つかる行を残すと test_extract_inventory.py が赤にする。
+_SPRINGDOC = ("基盤（範囲判定の対象外）",
+              "springdoc の OpenAPI 文書・Swagger UI。機能ではなく開発用の文書。本番は `application-prod.yml` の "
+              "`springdoc.api-docs.enabled=false`・`springdoc.swagger-ui.enabled=false` で無効"
+              "（[`docs/security/01_authorization_baseline.md`](../../security/01_authorization_baseline.md) §8）")
+PERMIT_NON_CONTROLLER = {
+    "/swagger-ui/**": _SPRINGDOC,
+    "/swagger-ui.html": _SPRINGDOC,
+    "/v3/api-docs/**": _SPRINGDOC,
+    "/ws/**": ("範囲内",
+               "`config/WebSocketConfig` の STOMP 端点（`/ws`。範囲内の chat・通知などが使う）。範囲外の宛先の購読・送信・配信は"
+               "陣 A2 の `config/websocket/ExtendedScopeStompClosureInterceptor` が閉鎖中に `FEATURE_DISABLED` で拒否する"),
+}
+
 # frontend/app/pages の名前→パッケージ写像（名前から判定。確信が持てないものは要確認）
 FE_MAP = {
     "account": ("user(推定)", "user"), "action-memo": ("actionmemo", "actionmemo"),
@@ -101,10 +117,21 @@ def segs(p):
 
 
 def seg_eq(a, b):
+    """エンドポイントの 1 セグメント a（`{var}` を含み得る）と permitAll パターンの 1 セグメント b を照合する。
+
+    b の `*` は Spring の AntPathMatcher と同じく 1 セグメント内の任意の文字列（`/` を含まない）。
+    a の `{var}` は任意の値が入る位置なので、b のどの文字列にも当たり得るものとして扱う
+    （陣 A3-6: `/api/v1/webhooks/stripe/*` が `/connect` に、`/sitemap-*.xml` が `/sitemap-{page}.xml` に当たる）。
+    """
     if a == b:
         return True
-    ca = a.startswith("{") and a.endswith("}")
-    return (ca and b == "*") or (b.startswith("{") and b.endswith("}") and a == "*")
+    if b.startswith("{") and b.endswith("}") and a == "*":
+        return True
+    if "*" not in b:
+        return a.startswith("{") and a.endswith("}") and b == "*"
+    pattern = "^" + "[^/]*".join(re.escape(x) for x in b.split("*")) + "$"
+    concrete = re.sub(r"\{[^}]*\}", "x", a)
+    return re.match(pattern, concrete) is not None
 
 
 def seg_match(pat, path):
@@ -117,8 +144,51 @@ def seg_match(pat, path):
     return len(ps) == len(qs) and all(seg_eq(a, b) for a, b in zip(ps, qs))
 
 
+def permit_all_paths(security_config_text=None):
+    """SecurityConfig の requestMatchers(...).permitAll() に書かれた文字列パス（重複込み・出現順）。"""
+    sc = rd(SECURITY_CONFIG) if security_config_text is None else security_config_text
+    permit = []
+    for m in re.finditer(r'requestMatchers\(((?:[^()]|\([^()]*\))*)\)\s*\.permitAll\(\)', sc, re.S):
+        for s in re.findall(r'"([^"]+)"', m.group(1)):
+            permit.append(s)
+    return permit
+
+
+def rest_endpoints():
+    """全 @RestController のエンドポイント [(pkg, rel, path, in_scope)]（extract_screen_api_deps と同じ連結規則）。"""
+    import extract_screen_api_deps as deps  # 循環 import を避けるため遅延
+    return [(e["pkg"], e["rel"], e["path"], e["in_scope"]) for e in deps.be_endpoints()]
+
+
+def classify_permit_all(endpoints, permit=None):
+    """permitAll パスを範囲外・範囲内・手動判定（Controller を持たない入口）・照合不能に分ける。
+
+    endpoints は (pkg, rel, path, in_scope_flag)。1 本でも範囲内の Controller に照合すれば範囲内、全部範囲外なら範囲外。
+    照合先が無いパスは PERMIT_NON_CONTROLLER の手動判定に載っていればそれを使い、載っていなければ照合不能に残す。
+    """
+    permit = permit_all_paths() if permit is None else permit
+    out, inn, manual, unmatched = [], [], [], []
+    seen = set()
+    for p in permit:
+        if p == "/**" or p in seen:
+            continue
+        seen.add(p)
+        hits = [e for e in endpoints if seg_match(e[2], p)]
+        if not hits:
+            if p in PERMIT_NON_CONTROLLER:
+                manual.append((p,) + PERMIT_NON_CONTROLLER[p])
+            else:
+                unmatched.append(p)
+            continue
+        if any(h[3] or h[0] in SCOPE_IN for h in hits):
+            inn.append(p)
+        else:
+            out.append((p, sorted({h[0] for h in hits})))
+    return dict(permit=permit, out=out, manual=manual, unmatched=unmatched, **{"in": inn})
+
+
 def main():
-    existing = {d for d in os.listdir(APP) if os.path.isdir(os.path.join(APP, d))}
+    existing ={d for d in os.listdir(APP) if os.path.isdir(os.path.join(APP, d))}
     out_pkgs = sorted(existing - SCOPE_IN)
     missing_scope = sorted(SCOPE_IN - existing)
     java = scan_java()
@@ -126,7 +196,6 @@ def main():
     per = {p: dict(controllers=0, cls_gated=0, mth_gated=0, closure=0, sched=0, sched_pol=0, sched_closure_skip=0,
                    sched_always=0, listeners=0, gates=set())
            for p in out_pkgs}
-    endpoints = []  # (pkg, rel, pattern, in_scope_flag)
     sched_unpolicied = 0
 
     for fp in java:
@@ -143,21 +212,6 @@ def main():
         is_ctrl = any(is_annot(l, "RestController") for l in lines)
         exempt = rel in SCOPE_CONTROLLER_EXCEPTIONS
         if is_ctrl:
-            head_text = "\n".join(head)
-            bases = []
-            for mm in MAP_RE.finditer(head_text):
-                args = mm.group(3) or ""
-                strs = re.findall(r'"([^"]*)"', args)
-                bases += strs if strs else [""]
-            if not bases:
-                bases = [""]
-            body = text[m.start():] if m else ""
-            for mm in MAP_RE.finditer(body):
-                strs = re.findall(r'"([^"]*)"', mm.group(3) or "")
-                for mp in (strs or [""]):
-                    for b in bases:
-                        full = "/".join(x for x in [b.strip("/"), mp.strip("/")] if x)
-                        endpoints.append((pkg, rel, "/" + full, exempt or pkg not in per))
             if pkg in per and not exempt:
                 st = per[pkg]
                 st["controllers"] += 1
@@ -196,26 +250,10 @@ def main():
             st["listeners"] += sum(1 for l in lines if re.match(r'\s*@(Transactional)?EventListener\b', l))
 
     # permitAll
-    sc = rd(SECURITY_CONFIG)
-    permit = []
-    for m in re.finditer(r'requestMatchers\(((?:[^()]|\([^()]*\))*)\)\s*\.permitAll\(\)', sc, re.S):
-        for s in re.findall(r'"([^"]+)"', m.group(1)):
-            permit.append(s)
-    permit_out, permit_in, permit_unmatched = [], [], []
-    seen = set()
-    for p in permit:
-        if p == "/**" or p in seen:
-            continue
-        seen.add(p)
-        hits = [e for e in endpoints if seg_match(e[2], p)]
-        if not hits:
-            permit_unmatched.append(p)
-            continue
-        # 1 本でも範囲内の Controller に照合すれば範囲内、全部範囲外なら範囲外
-        if any(h[3] or h[0] in SCOPE_IN for h in hits):
-            permit_in.append(p)
-        else:
-            permit_out.append((p, sorted({h[0] for h in hits})))
+    # 照合先は extract_screen_api_deps と同じエンドポイント表（素の @Controller の HTTP 入口も含む。陣 A3-6）
+    pc = classify_permit_all(rest_endpoints())
+    permit, permit_out, permit_in = pc["permit"], pc["out"], pc["in"]
+    permit_manual, permit_unmatched = pc["manual"], pc["unmatched"]
 
     # FE pages
     fe_out, fe_unknown, fe_in = [], [], []
@@ -248,7 +286,7 @@ def main():
     data = dict(out_pkgs=out_pkgs, scope_in_existing=len(existing & SCOPE_IN), missing_scope=missing_scope,
                 per=per, tot=tot, sched_unpolicied=sched_unpolicied,
                 permit_total=len(permit), permit_out=permit_out, permit_in=len(permit_in),
-                permit_unmatched=permit_unmatched, fe_out=fe_out, fe_unknown=fe_unknown, fe_in=len(fe_in), g2f=g2f)
+                permit_manual=permit_manual, permit_unmatched=permit_unmatched, fe_out=fe_out, fe_unknown=fe_unknown, fe_in=len(fe_in), g2f=g2f)
     import page_inventory  # 循環 import を避けるため遅延（page_inventory は本モジュールの補助関数を使う）
     data["pages_md"], data["pages_total_row"] = page_inventory.markdown_section()
     emit(data)
@@ -263,7 +301,10 @@ def emit(d):
              "範囲の定義を変えたら [`scope-in.txt`](scope-in.txt) を直して再生成する。全体の位置づけは [README](README.md) を参照。\n")
     o.append("## 抽出規則\n")
     o.append(f"- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の {d['scope_in_existing']} 実在）。"
-             "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。")
+             "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。"
+             "陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller"
+             "（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。"
+             "`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"
@@ -296,7 +337,13 @@ def emit(d):
     for p, pk in d["permit_out"]:
         o.append(f"| `{p}` | {', '.join('`'+x+'`' for x in pk)} |")
     o.append("")
-    o.append("照合できなかった permitAll パス（手動確認）: " + ", ".join(f"`{x}`" for x in d["permit_unmatched"]) + "\n")
+    o.append("Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定。`PERMIT_NON_CONTROLLER`）:\n")
+    o.append("| 公開パス | 判定 | 理由 |\n|---|---|---|")
+    for p, verdict, reason in d["permit_manual"]:
+        o.append(f"| `{p}` | {verdict} | {reason} |")
+    o.append("")
+    o.append("照合できなかった permitAll パス（手動判定にも無い。`test_extract_inventory.py` が赤にする）: "
+             + (", ".join(f"`{x}`" for x in d["permit_unmatched"]) or "なし") + "\n")
     o.append("範囲外のまま閉じる受信口（補正 2: 決済・LINE・受信口。A1 で他の範囲外と同じくクラス単位の閉鎖キーで 403）: "
              + ", ".join(f"`{x}`" for x in CLOSED_RECEIVER_PATHS) + "\n")
     o.append("## (e) frontend/app/pages 配下の範囲外ページディレクトリ\n")
@@ -317,14 +364,15 @@ def emit(d):
     o.append(f"| (a) 範囲外 `@RestController` ファイル数 | {tot['controllers']} | クラス単位 `@RequireFeature` 済 {tot['cls_gated']}、メソッド単位のみ {tot['mth_gated']}、未付与 {tot['controllers']-tot['cls_gated']-tot['mth_gated']} |")
     o.append(f"| (b) 範囲外 `@Scheduled` メソッド数 | {tot['sched']} | `@BackgroundFeaturePolicy` 済 {tot['sched_pol']}（未付与 {d['sched_unpolicied']}）。(b'') 閉鎖キー入り SKIP {tot['sched_closure_skip']}、keep-running {tot['sched_always']}（ALWAYS。[一覧](background-keep-running.txt)） |")
     o.append(f"| (c) 範囲外 EventListener 数 | {tot['listeners']} | |")
-    o.append(f"| (d) permitAll の範囲外パス | {len(d['permit_out'])} | 重複を除いた数。範囲内と判定したパス {d["permit_in"]} は除く。照合不能 {len(d['permit_unmatched'])} |")
+    o.append(f"| (d) permitAll の範囲外パス | {len(d['permit_out'])} | 重複を除いた数。範囲内と判定したパス {d["permit_in"]} は除く。手動判定 {len(d['permit_manual'])}、照合不能 {len(d['permit_unmatched'])} |")
     o.append(f"| (e) 範囲外ページディレクトリ | {len(d['fe_out'])} | 判定保留 {len(d['fe_unknown'])} は件数に含めない。範囲内ページ {d['fe_in']} |")
     o.append(d["pages_total_row"] + "\n")
     o.append("### 注意事項\n")
     o.append("- (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。")
     o.append(f"- (a') の {tot['cls_gated']} 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの {tot['closure']} 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。")
     o.append("- `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。")
-    o.append("- 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。")
+    o.append("- Controller を持たない permitAll パス（Swagger・OpenAPI 文書・STOMP 端点）は (d) 節の手動判定表で範囲を確定した（陣 A3-6）。"
+             "新しい permitAll パスが照合不能のまま増えると `test_extract_inventory.py` が赤にする。")
     print("\n".join(o))
 
 

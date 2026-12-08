@@ -147,17 +147,18 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
     }
 
     // ===============================================================
-    // 陣 A1（範囲外 API の閉鎖）AC6: メソッド単位注釈を持つ範囲外 Controller 15 件
+    // 陣 A1（範囲外 API の閉鎖）AC6: メソッド単位注釈を持つ範囲外 Controller 14 件（A1 時点の 15 件から、陣 A3-6 で
+    // 範囲内へ編入した FAMILY_CARE の代表 GET /api/v1/me/care-links/watchers を範囲内側へ移した）
     // 機能別キー ON・閉鎖キー OFF で 403、両方 ON で従来の契約。
-    // 範囲内の TRANSLATION_SEARCH（translation パッケージ）は閉鎖キーの影響を受けない（AC8 の一部）。
+    // 範囲内の TRANSLATION_SEARCH（translation パッケージ）と FAMILY_CARE（陣 A3-6 で編入した CareLink）は閉鎖キーの影響を受けない（AC8 の一部）。
     // 閉鎖キーは本クラスの FeatureFlagService スパイで明示的にスタブする
     // （@ExtendedScopeClosed 札のリスナーに依らず、機能別キーと閉鎖キーの組み合わせを直接固定するため）。
     // ===============================================================
 
     @ParameterizedTest(name = "閉鎖OFF・機能ON: {0}")
-    @EnumSource(value = Representative.class, names = "TRANSLATION_SEARCH", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = Representative.class, names = {"TRANSLATION_SEARCH", "FAMILY_CARE"}, mode = EnumSource.Mode.EXCLUDE)
     @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
-    @DisplayName("(A1 AC6) 機能別キーON・閉鎖キーOFFでは範囲外の15件が403 FEATURE_GATE_001でサービスを呼ばない")
+    @DisplayName("(A1 AC6) 機能別キーON・閉鎖キーOFFでは範囲外の14件が403 FEATURE_GATE_001でサービスを呼ばない")
     void 閉鎖キーOFFなら機能別キーONでも範囲外は403(Representative representative) throws Exception {
         stubFlag(representative.flagKey, true);
         stubFlag(CLOSURE_KEY, false);
@@ -190,7 +191,7 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
     }
 
     @ParameterizedTest(name = "閉鎖OFF・範囲内: {0}")
-    @EnumSource(value = Representative.class, names = "TRANSLATION_SEARCH")
+    @EnumSource(value = Representative.class, names = {"TRANSLATION_SEARCH", "FAMILY_CARE"})
     @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
     @DisplayName("(A1 AC8) 範囲内のメソッド単位注釈 Controller は閉鎖キーOFFでも機能別キーONなら従来の200契約")
     void 範囲内は閉鎖キーOFFでも従来の契約(Representative representative) throws Exception {
