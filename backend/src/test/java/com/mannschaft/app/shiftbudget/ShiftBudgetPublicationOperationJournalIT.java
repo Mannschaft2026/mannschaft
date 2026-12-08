@@ -13,15 +13,19 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJou
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -43,6 +47,8 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Autowired ShiftBudgetPublicationOperationJournal journal;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired EntityManager entityManager;
+    @Autowired EntityManagerFactory entityManagerFactory;
 
     @BeforeAll
     static void createJournal(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
@@ -56,6 +62,39 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         jdbc.execute("DROP TABLE it_sb_publication_write");
         new ResourceDatabasePopulator(new ClassPathResource(
                 "db/rollback/V288.20261208044533_rollback.sql")).execute(dataSource);
+    }
+
+    @Test
+    void 月次締めと同じHibernate統計で台帳のロック読取と更新を数える() {
+        var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        var key = OperationKey.cleanup(UuidV7.generate(), 112, 1);
+        UUID id = UuidV7.generate();
+        var result = JsonNodeFactory.instance.objectNode();
+        result.putArray("項目").add("予算").add(7);
+        statistics.setStatisticsEnabled(true);
+        try {
+            // 月次締めの文数試験と同じ統計。共有カウンタは消さず各段階の増分だけを計る。
+            long before = statistics.getPrepareStatementCount();
+            assertThat(journal.begin(key, id).state()).isEqualTo(PENDING);
+            assertThat(statistics.getPrepareStatementCount() - before).as("INSERTと行ロックによる再読").isEqualTo(2);
+
+            before = statistics.getPrepareStatementCount();
+            assertThat(journal.markGranted(id).state()).isEqualTo(GRANTED);
+            assertThat(statistics.getPrepareStatementCount() - before).as("予約取得のロック・更新・再読").isEqualTo(3);
+
+            before = statistics.getPrepareStatementCount();
+            var committed = tx().execute(status -> journal.completeInCurrentTransaction(id, () -> result));
+            assertThat(committed.result()).isEqualTo(result);
+            assertThat(statistics.getPrepareStatementCount() - before).as("確定のロック・JSON保存・再読").isEqualTo(3);
+
+            before = statistics.getPrepareStatementCount();
+            assertThat(journal.markReleased(id).releasedAt()).isNotNull();
+            assertThat(journal.find(id).orElseThrow().result()).isEqualTo(result);
+            assertThat(statistics.getPrepareStatementCount() - before).as("解放の3文と再配信用の1文").isEqualTo(4);
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+        }
     }
 
     @Test
@@ -206,7 +245,8 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
                 String originalZone = jdbc.queryForObject("SELECT @@session.time_zone", String.class);
                 jdbc.update("SET SESSION time_zone = ?", sessionZone);
                 try {
-                    assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo(sessionZone);
+                    assertThat(entityManager.createNativeQuery("SELECT @@session.time_zone").getSingleResult())
+                            .isEqualTo(sessionZone);
                     // 試験用に同一接続を使う。実際のREQUIRES_NEWは別の回復試験で検証する。
                     ShiftBudgetPublicationOperationJournal target = AopTestUtils.getUltimateTargetObject(journal);
                     var page1 = target.findStaleOpenAfter(cutoff, null, 2);
@@ -217,6 +257,14 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
                     assertThat(target.findStaleOpenAfter(cutoff, cursor, 2))
                             .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id)
                             .containsExactly(secondAtCutoff);
+                    assertThat(target.abort(older).state()).isEqualTo(ABORTED);
+                    var released = target.markReleased(older);
+                    Long releaseMicros = jdbc.queryForObject("""
+                            SELECT TIMESTAMPDIFF(MICROSECOND, CAST('1970-01-01 00:00:00' AS DATETIME(6)), released_at)
+                              FROM shift_budget_publication_operations WHERE id = UUID_TO_BIN(?)
+                            """, Long.class, older.toString());
+                    assertThat(released.releasedAt()).isEqualTo(
+                            LocalDateTime.ofInstant(Instant.EPOCH.plus(releaseMicros, ChronoUnit.MICROS), ZoneOffset.UTC));
                 } finally {
                     jdbc.update("SET SESSION time_zone = ?", originalZone);
                 }

@@ -3,18 +3,20 @@ package com.mannschaft.app.shiftbudget.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.hibernate.Session;
+import org.hibernate.query.NativeQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,18 +26,21 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ShiftBudgetPublicationOperationJournal {
 
+    private static final String TABLE = "shift_budget_publication_operations";
     private static final String SELECT_ATTEMPT = """
             SELECT BIN_TO_UUID(id) AS attempt_id, BIN_TO_UUID(execution_id) AS execution_id,
                    shift_schedule_id, publication_generation, operation_kind, slot_id, user_id,
-                   state, result, released_at, touched_at
+                   state, result,
+                   TIMESTAMPDIFF(MICROSECOND, CAST('1970-01-01 00:00:00' AS DATETIME(6)), released_at) AS released_micros,
+                   TIMESTAMPDIFF(MICROSECOND, CAST('1970-01-01 00:00:00' AS DATETIME(6)), touched_at) AS touched_micros
               FROM shift_budget_publication_operations
             """;
     private static final String BY_CURRENT_KEY = """
-             WHERE execution_id = UUID_TO_BIN(?) AND shift_schedule_id = ? AND publication_generation = ?
-               AND operation_kind = ? AND slot_id = ? AND user_id = ? AND current_key = 1
+             WHERE execution_id = UUID_TO_BIN(?1) AND shift_schedule_id = ?2 AND publication_generation = ?3
+               AND operation_kind = ?4 AND slot_id = ?5 AND user_id = ?6 AND current_key = 1
             """;
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
 
     public enum Kind { CLEANUP, RECORD }
@@ -87,10 +92,10 @@ public class ShiftBudgetPublicationOperationJournal {
                 throw new IllegalStateException("公開清掃の確定結果がありません");
             }
         }
-        jdbc.update("""
+        mutate("""
                 INSERT INTO shift_budget_publication_operations
                     (id, execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id, user_id, state, touched_at)
-                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, 'PENDING', UTC_TIMESTAMP(6))
+                VALUES (UUID_TO_BIN(?1), UUID_TO_BIN(?2), ?3, ?4, ?5, ?6, ?7, 'PENDING', UTC_TIMESTAMP(6))
                 ON DUPLICATE KEY UPDATE id = id
                 """, attemptId.toString(), key.executionId().toString(), key.scheduleId(), key.generation(),
                 key.kind().name(), key.slotId(), key.userId());
@@ -117,9 +122,9 @@ public class ShiftBudgetPublicationOperationJournal {
     public Attempt markGranted(UUID attemptId) {
         Attempt attempt = lockAttempt(attemptId);
         if (attempt.state() == State.PENDING) {
-            jdbc.update("""
+            mutate("""
                     UPDATE shift_budget_publication_operations
-                       SET state = 'GRANTED', touched_at = UTC_TIMESTAMP(6) WHERE id = UUID_TO_BIN(?)
+                       SET state = 'GRANTED', touched_at = UTC_TIMESTAMP(6) WHERE id = UUID_TO_BIN(?1)
                     """, attemptId.toString());
             return lockAttempt(attemptId);
         }
@@ -147,8 +152,8 @@ public class ShiftBudgetPublicationOperationJournal {
         if (attempt.state().isTerminal()) {
             return attempt;
         }
-        jdbc.update("""
-                UPDATE shift_budget_publication_operations SET state = 'ABORTED' WHERE id = UUID_TO_BIN(?)
+        mutate("""
+                UPDATE shift_budget_publication_operations SET state = 'ABORTED' WHERE id = UUID_TO_BIN(?1)
                 """, attempt.id().toString());
         return lockAttempt(attempt.id());
     }
@@ -167,9 +172,9 @@ public class ShiftBudgetPublicationOperationJournal {
         if (result.isNull() || result.isMissingNode()) {
             throw new IllegalArgumentException("公開予算操作の確定結果が必要です");
         }
-        jdbc.update("""
-                UPDATE shift_budget_publication_operations SET state = 'COMMITTED', result = ?
-                 WHERE id = UUID_TO_BIN(?)
+        mutate("""
+                UPDATE shift_budget_publication_operations SET state = 'COMMITTED', result = ?1
+                 WHERE id = UUID_TO_BIN(?2)
                 """, serialize(result), attemptId.toString());
         return lockAttempt(attemptId);
     }
@@ -184,9 +189,9 @@ public class ShiftBudgetPublicationOperationJournal {
         if (attempt.releasedAt() != null) {
             return attempt;
         }
-        jdbc.update("""
+        mutate("""
                 UPDATE shift_budget_publication_operations SET released_at = UTC_TIMESTAMP(6)
-                 WHERE id = UUID_TO_BIN(?)
+                 WHERE id = UUID_TO_BIN(?1)
                 """, attemptId.toString());
         return lockAttempt(attemptId);
     }
@@ -198,10 +203,10 @@ public class ShiftBudgetPublicationOperationJournal {
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<Attempt> findOpen(int limit) {
-        return jdbc.query(SELECT_ATTEMPT + """
+        return select(SELECT_ATTEMPT + """
                  WHERE released_at IS NULL AND state IN ('PENDING', 'GRANTED')
-                 ORDER BY id LIMIT ?
-                """, this::read, requirePositive(limit));
+                 ORDER BY id LIMIT ?1
+                """, requirePositive(limit));
     }
 
     /** 候補の後にPRIMARYで同じ試行を読み、解放済み状態も再確認する。 */
@@ -218,15 +223,15 @@ public class ShiftBudgetPublicationOperationJournal {
 
     private List<Attempt> queryUnreleased(UUID afterId, int limit) {
         if (afterId == null) {
-            return jdbc.query(SELECT_ATTEMPT + """
+            return select(SELECT_ATTEMPT + """
                      WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED')
-                     ORDER BY id LIMIT ?
-                    """, this::read, requirePositive(limit));
+                     ORDER BY id LIMIT ?1
+                    """, requirePositive(limit));
         }
-        return jdbc.query(SELECT_ATTEMPT + """
-                 WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED') AND id > UUID_TO_BIN(?)
-                 ORDER BY id LIMIT ?
-                """, this::read, afterId.toString(), requirePositive(limit));
+        return select(SELECT_ATTEMPT + """
+                 WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED') AND id > UUID_TO_BIN(?1)
+                 ORDER BY id LIMIT ?2
+                """, afterId.toString(), requirePositive(limit));
     }
 
     public record StaleCursor(Instant touchedAt, UUID id) {
@@ -245,21 +250,21 @@ public class ShiftBudgetPublicationOperationJournal {
     private List<Attempt> queryStaleOpen(Instant cutoff, StaleCursor after, int limit) {
         var cutoffUtc = utcMicros(cutoff);
         if (after == null) {
-            return jdbc.query(SELECT_ATTEMPT + """
+            return select(SELECT_ATTEMPT + """
                      WHERE state IN ('PENDING', 'GRANTED')
-                   AND touched_at <= TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
-                     ORDER BY touched_at, id LIMIT ?
-                    """, this::read, cutoffUtc, requirePositive(limit));
+                       AND touched_at <= TIMESTAMPADD(MICROSECOND, ?1, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                     ORDER BY touched_at, id LIMIT ?2
+                    """, cutoffUtc, requirePositive(limit));
         }
         var afterUtc = utcMicros(after.touchedAt());
-        return jdbc.query(SELECT_ATTEMPT + """
+        return select(SELECT_ATTEMPT + """
                  WHERE state IN ('PENDING', 'GRANTED')
-                   AND touched_at <= TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
-                   AND (touched_at > TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
-                     OR (touched_at = TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
-                         AND id > UUID_TO_BIN(?)))
-                 ORDER BY touched_at, id LIMIT ?
-                """, this::read, cutoffUtc, afterUtc, afterUtc, after.id().toString(), requirePositive(limit));
+                   AND touched_at <= TIMESTAMPADD(MICROSECOND, ?1, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                   AND (touched_at > TIMESTAMPADD(MICROSECOND, ?2, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                     OR (touched_at = TIMESTAMPADD(MICROSECOND, ?3, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                         AND id > UUID_TO_BIN(?4)))
+                 ORDER BY touched_at, id LIMIT ?5
+                """, cutoffUtc, afterUtc, afterUtc, after.id().toString(), requirePositive(limit));
     }
 
     /** 未完了試行を古い順に探すだけで、予約の解放権限は得られない。 */
@@ -286,24 +291,60 @@ public class ShiftBudgetPublicationOperationJournal {
     }
 
     private Optional<Attempt> findById(UUID attemptId, boolean lock) {
-        return jdbc.query(SELECT_ATTEMPT + " WHERE id = UUID_TO_BIN(?)" + (lock ? " FOR UPDATE" : ""),
-                this::read, attemptId.toString()).stream().findFirst();
+        return select(SELECT_ATTEMPT + " WHERE id = UUID_TO_BIN(?1)" + (lock ? " FOR UPDATE" : ""),
+                attemptId.toString()).stream().findFirst();
     }
 
     private Optional<Attempt> findCurrent(OperationKey key, boolean lock) {
-        return jdbc.query(SELECT_ATTEMPT + BY_CURRENT_KEY + (lock ? " FOR UPDATE" : ""), this::read,
+        return select(SELECT_ATTEMPT + BY_CURRENT_KEY + (lock ? " FOR UPDATE" : ""),
                 key.executionId().toString(), key.scheduleId(), key.generation(), key.kind().name(),
                 key.slotId(), key.userId()).stream().findFirst();
     }
 
-    private Attempt read(ResultSet rs, int row) throws SQLException {
-        var key = new OperationKey(UUID.fromString(rs.getString("execution_id")), rs.getLong("shift_schedule_id"),
-                rs.getLong("publication_generation"), Kind.valueOf(rs.getString("operation_kind")),
-                rs.getLong("slot_id"), rs.getLong("user_id"));
-        String json = rs.getString("result");
-        return new Attempt(key, UUID.fromString(rs.getString("attempt_id")), State.valueOf(rs.getString("state")),
-                json == null ? null : deserialize(json), rs.getObject("released_at", LocalDateTime.class),
-                rs.getObject("touched_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+    private List<Attempt> select(String sql, Object... parameters) {
+        // DATETIME(6) は DB 内で UTC の相対マイクロ秒にする。セッション/JVM/JDBC の日時変換を通さない。
+        NativeQuery<Tuple> query = entityManager.unwrap(Session.class).createNativeQuery(sql, Tuple.class)
+                .addScalar("attempt_id", String.class)
+                .addScalar("execution_id", String.class)
+                .addScalar("shift_schedule_id", Long.class)
+                .addScalar("publication_generation", Long.class)
+                .addScalar("operation_kind", String.class)
+                .addScalar("slot_id", Long.class)
+                .addScalar("user_id", Long.class)
+                .addScalar("state", String.class)
+                .addScalar("result", String.class)
+                .addScalar("released_micros", Long.class)
+                .addScalar("touched_micros", Long.class);
+        prepare(query, parameters);
+        return query.getResultList().stream().map(this::read).toList();
+    }
+
+    private void mutate(String sql, Object... parameters) {
+        NativeQuery<?> query = entityManager.createNativeQuery(sql).unwrap(NativeQuery.class);
+        prepare(query, parameters);
+        query.executeUpdate();
+    }
+
+    private static void prepare(NativeQuery<?> query, Object[] parameters) {
+        // 台帳には管理エンティティがない。関係ない予算エンティティを途中でflushせず、従来同様に所有TXの確定に任せる。
+        query.addSynchronizedQuerySpace(TABLE);
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+    }
+
+    private Attempt read(Tuple row) {
+        var key = new OperationKey(UUID.fromString(row.get("execution_id", String.class)),
+                row.get("shift_schedule_id", Long.class), row.get("publication_generation", Long.class),
+                Kind.valueOf(row.get("operation_kind", String.class)), row.get("slot_id", Long.class),
+                row.get("user_id", Long.class));
+        String json = row.get("result", String.class);
+        Long released = row.get("released_micros", Long.class);
+        var releasedUtc = released == null ? null
+                : LocalDateTime.ofInstant(Instant.EPOCH.plus(released, ChronoUnit.MICROS), ZoneOffset.UTC);
+        return new Attempt(key, UUID.fromString(row.get("attempt_id", String.class)),
+                State.valueOf(row.get("state", String.class)), json == null ? null : deserialize(json),
+                releasedUtc, Instant.EPOCH.plus(row.get("touched_micros", Long.class), ChronoUnit.MICROS));
     }
 
     private String serialize(JsonNode result) {
