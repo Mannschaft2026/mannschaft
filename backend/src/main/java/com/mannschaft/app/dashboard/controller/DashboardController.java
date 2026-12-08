@@ -2,7 +2,6 @@ package com.mannschaft.app.dashboard.controller;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
-import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -424,11 +423,9 @@ public class DashboardController {
                 com.mannschaft.app.bulletin.ScopeType.TEAM, bulletinTeamIds,
                 UNREAD_BULLETIN_SCAN_LIMIT_PER_TEAM, userId);
 
-        // チャット: 未読数合計
-        List<ChatChannelMemberEntity> chatMemberships = chatChannelMemberRepository.findByUserId(userId);
-        long totalUnreadChat = chatMemberships.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // チャット: 未読数合計。CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネルの未読は含めない
+        //（個人ダッシュボードの一括取得と同じ集計。チャンネル数・チーム数に比例しない）。
+        long totalUnreadChat = dashboardService.countUnreadChatExcludingBeyondTeamContentCap(userId);
 
         return ResponseEntity.ok(ApiResponse.of(Map.of(
                 "bulletin_threads", List.of(),

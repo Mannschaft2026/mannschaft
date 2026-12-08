@@ -21,7 +21,10 @@ import java.util.Set;
  *   <li>後戻り: PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけを許す
  *       （2026-12-04 マスター判断）。差し戻しは組みかけの割当・提出済みの希望・提出期限を変えない。
  *       PUBLISHED → COLLECTING のような大きな後戻りも、COLLECTING → DRAFT 等その他の後戻りも不可</li>
- *   <li>ARCHIVED は終端（どこへも移れない）。同じ状態への再遷移も不可</li>
+ *   <li>アーカイブ解除: ARCHIVED → PUBLISHED だけを許す（CMP-261203-1211 PR-2・マスター裁定）。表の上は許可だが、
+ *       実行できるのは専用の解除（{@code ShiftScheduleEntity#unarchive}・{@code POST .../unarchive}）だけで、汎用の遷移 API と
+ *       {@code ShiftScheduleEntity#publish} は ARCHIVED を拒否する（期間終了から {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日以内・
+ *       公開履歴ありの検査を迂回させないため）。ARCHIVED からそれ以外へは移れない。同じ状態への再遷移も不可</li>
  * </ul>
  */
 public enum ShiftScheduleStatus {
@@ -50,7 +53,7 @@ public enum ShiftScheduleStatus {
         map.put(COLLECTING, EnumSet.of(ADJUSTING));
         map.put(ADJUSTING, EnumSet.of(PUBLISHED, COLLECTING));
         map.put(PUBLISHED, EnumSet.of(ADJUSTING, ARCHIVED));
-        map.put(ARCHIVED, EnumSet.noneOf(ShiftScheduleStatus.class));
+        map.put(ARCHIVED, EnumSet.of(PUBLISHED));
         ALLOWED_TRANSITIONS = map;
     }
 
