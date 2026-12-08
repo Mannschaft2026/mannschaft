@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift;
 
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -8,15 +9,21 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome.ABORTED;
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome.COMMITTED;
@@ -88,6 +96,54 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(reservations.reserve(schedule, GENERATION, createAttempt())).isEqualTo(ACTIVE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void reservationAndTerminalTimesAreUtcAndReplaysKeepBothTimes(Outcome outcome) {
+        long schedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        UUID otherAttempt = createAttempt();
+
+        inNonUtcSession(service -> {
+            Instant beforeReserve = utcNow();
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            var reserved = reservationTimes(attempt);
+            assertThat(reserved.createdAt()).isBetween(beforeReserve, utcNow());
+            assertThat(reserved.updatedAt()).isEqualTo(reserved.createdAt());
+
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            assertThat(service.reserve(schedule, GENERATION, otherAttempt)).isEqualTo(BUSY);
+            assertThat(reservationTimes(attempt)).isEqualTo(reserved);
+
+            Instant beforeClose = utcNow();
+            var terminal = ShiftPublicationReservationApi.ReservationState.valueOf(outcome.name());
+            assertThat(service.close(schedule, GENERATION, attempt, outcome)).isEqualTo(terminal);
+            var closed = reservationTimes(attempt);
+            assertThat(closed.createdAt()).isEqualTo(reserved.createdAt());
+            assertThat(closed.updatedAt()).isBetween(beforeClose, utcNow()).isAfter(reserved.updatedAt());
+
+            assertThat(service.close(schedule, GENERATION, attempt, outcome)).isEqualTo(terminal);
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(terminal);
+            assertThat(reservationTimes(attempt)).isEqualTo(closed);
+        });
+    }
+
+    @Test
+    void abortBeforeReservationCreatesUtcTimesAndKeepsThemOnReplay() {
+        UUID attempt = createAttempt();
+        inNonUtcSession(service -> {
+            Instant beforeAbort = utcNow();
+            assertThat(service.close(MISSING_SCHEDULE_ID, GENERATION, attempt, ABORTED))
+                    .isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+            var aborted = reservationTimes(attempt);
+            assertThat(aborted.createdAt()).isBetween(beforeAbort, utcNow());
+            assertThat(aborted.updatedAt()).isEqualTo(aborted.createdAt());
+
+            assertThat(service.close(MISSING_SCHEDULE_ID, GENERATION, attempt, ABORTED))
+                    .isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+            assertThat(reservationTimes(attempt)).isEqualTo(aborted);
+        });
     }
 
     @Test
@@ -205,6 +261,36 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
             assertThat(scheduleRepository.findByIdForUpdate(schedule)).isPresent();
             assertThat(reservationService.hasActiveReservation(schedule)).isFalse();
         });
+    }
+
+    private void inNonUtcSession(Consumer<ShiftPublicationReservationService> exercise) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            String originalZone = jdbc.queryForObject("SELECT @@session.time_zone", String.class);
+            jdbc.execute("SET SESSION time_zone = '-04:00'");
+            try {
+                assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("-04:00");
+                // 試験がTZを変えた接続で製品SQLを実行する。REQUIRES_NEWの境界は既存のAPI試験が別途検証する。
+                exercise.accept(AopTestUtils.getUltimateTargetObject(reservationService));
+            } finally {
+                jdbc.update("SET SESSION time_zone = ?", originalZone);
+            }
+        });
+    }
+
+    private Instant utcNow() {
+        return jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)",
+                (rs, row) -> rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC));
+    }
+
+    private ReservationTimes reservationTimes(UUID attemptId) {
+        return jdbc.queryForObject("""
+                SELECT created_at, updated_at FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
+                """, (rs, row) -> new ReservationTimes(
+                rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getObject("updated_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)), attemptId.toString());
+    }
+
+    private record ReservationTimes(Instant createdAt, Instant updatedAt) {
     }
 
     private void assertUnavailable(long schedule, long generation) {

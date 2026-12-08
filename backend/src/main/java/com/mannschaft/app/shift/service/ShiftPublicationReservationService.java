@@ -77,7 +77,7 @@ public class ShiftPublicationReservationService {
         stored.requireTarget(scheduleId, generation);
         if (stored.state() == ACTIVE) {
             jdbc.update("""
-                    UPDATE shift_publication_reservations SET state = ?
+                    UPDATE shift_publication_reservations SET state = ?, updated_at = UTC_TIMESTAMP(6)
                     WHERE id = UUID_TO_BIN(?)
                     """, end.name(), attemptId.toString());
         } else if (stored.state() != end) {
@@ -101,8 +101,9 @@ public class ShiftPublicationReservationService {
     private void insertIfAbsent(Long scheduleId, long generation, UUID attemptId, ReservationState state) {
         // 既存の試行・別試行の有効予約のいずれに衝突しても、既存行は書き換えない。
         jdbc.update("""
-                INSERT INTO shift_publication_reservations (id, shift_schedule_id, publication_generation, state)
-                VALUES (UUID_TO_BIN(?), ?, ?, ?)
+                INSERT INTO shift_publication_reservations
+                    (id, shift_schedule_id, publication_generation, state, created_at, updated_at)
+                VALUES (UUID_TO_BIN(?), ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
                 ON DUPLICATE KEY UPDATE id = id
                 """, attemptId.toString(), scheduleId, generation, state.name());
     }
