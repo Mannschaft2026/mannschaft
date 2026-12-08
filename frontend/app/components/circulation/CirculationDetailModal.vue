@@ -12,7 +12,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
  * 回覧板 詳細モーダル（③ 詳細モーダル＋押印UI）。
  *
  * <p>一覧（CirculationList）の `@select` でカードが選択されたときに開く。あて先ごとの
- * 押印状況・コメント・添付を表示し、自分があて先（PENDING）なら印鑑を選んで押印できる。
+ * 押印状況・コメント・添付を表示し、回覧が ACTIVE で自分があて先（PENDING）なら印鑑を選んで押印できる。
  * 別ページ遷移はしない（ダイアログ完結）。</p>
  *
  * <p>BE 応答の実形に合わせて実装している:</p>
@@ -132,13 +132,19 @@ function isNotFoundError(err: unknown): boolean {
   return status?.response?.status === 404 || status?.statusCode === 404
 }
 
-/** 現在のユーザーが「PENDING のあて先」かどうか（押印ボタンの表示条件）。 */
+/**
+ * 現在のユーザーが「PENDING のあて先」かつ回覧が ACTIVE かどうか（押印・スキップの表示条件）。
+ * BE は押印・スキップを ACTIVE のみ許可する（INVALID_DOCUMENT_STATUS）ため、取消・完了・下書きでは出さない。
+ */
 const myPendingRecipient = computed<CirculationRecipient | null>(() => {
-  if (currentUserId.value === null) return null
+  if (currentUserId.value === null || document.value?.status !== 'ACTIVE') return null
   return recipients.value.find(
     r => r.userId === currentUserId.value && r.status === 'PENDING',
   ) ?? null
 })
+
+/** コメント入力の表示条件（BE の createComment は DRAFT / ACTIVE のみ許可）。 */
+const canComment = computed(() => document.value?.status === 'DRAFT' || document.value?.status === 'ACTIVE')
 
 const stampedCount = computed(
   () => recipients.value.filter(r => r.status === 'STAMPED').length,
@@ -428,13 +434,12 @@ watch(
         {{ document.body }}
       </div>
 
-      <!-- 押印パネル（自分が PENDING のあて先のときのみ） -->
+      <!-- 押印パネル（回覧が ACTIVE で、自分が PENDING のあて先のときのみ） -->
       <div
         v-if="myPendingRecipient"
         class="rounded-lg border border-primary-200 bg-primary-50 p-3"
       >
         <Button
-          v-if="document.status === 'ACTIVE'"
           data-testid="skip-self"
           :label="t('circulation.detail.skip.button')"
           :disabled="skipping"
@@ -443,6 +448,7 @@ watch(
         />
         <Button
           v-if="!stampPanelOpen"
+          data-testid="stamp-open"
           :label="t('circulation.detail.stamp.open')"
           icon="pi pi-pencil"
           @click="stampPanelOpen = true"
@@ -575,9 +581,11 @@ watch(
             <p class="whitespace-pre-wrap">{{ c.body }}</p>
           </li>
         </ul>
-        <div class="flex flex-col gap-2">
+        <!-- コメント作成は DRAFT / ACTIVE のみ（BE: CirculationCommentService.createComment。取消・完了は 409） -->
+        <div v-if="canComment" class="flex flex-col gap-2">
           <Textarea
             v-model="commentBody"
+            data-testid="comment-input"
             :placeholder="t('circulation.detail.comment.placeholder')"
             rows="2"
             auto-resize

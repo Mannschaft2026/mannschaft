@@ -1,0 +1,106 @@
+# CMP-261124-0159 PR-D4 試合記録・試合統計（F08.10）。権限あり=既存の認可どおり、権限なし=部外者と同一応答。
+# 他者の個人統計（R-match-12/13）は対象者（ADMIN）が公開設定 ON。上限が無ければ同じチームのメンバーなら誰でも見える状態で、
+# 拒否の原因が親チーム上限であることを示す。
+package: match
+routes:
+  - id: R-match-1
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}
+    params: { matchId: "@match" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-2
+    method: GET
+    path: /api/v1/teams/{teamId}/matches/{matchId}
+    params: { matchId: "@teamMatch" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-3
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/matches
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-4
+    method: GET
+    path: /api/v1/teams/{teamId}/matches
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-5
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-fixture/{fixtureId}
+    params: { fixtureId: "987654321" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-6
+    method: GET
+    path: /api/v1/teams/{teamId}/matches/by-fixture/{fixtureId}
+    params: { fixtureId: "987654321" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-7
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}
+    params: { scheduleId: "987654321" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-8
+    method: GET
+    path: /api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}
+    params: { scheduleId: "987654321" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-9
+    method: GET
+    path: /api/v1/teams/{teamId}/matches/{matchId}/appearances
+    params: { matchId: "@teamMatch" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-10
+    method: GET
+    path: /api/v1/teams/{teamId}/matches/{matchId}/events
+    params: { matchId: "@teamMatch" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-11
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/match-stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-12
+    method: GET
+    path: /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats
+    params: { userId: "@target" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-match-13
+    method: GET
+    path: /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats/timeline
+    params: { userId: "@target" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

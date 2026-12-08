@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Conexión perdida. Intentando reconectar…",
+      "closed": "Las actualizaciones en tiempo real se han detenido porque esta función no está disponible actualmente",
       "denied": "No tienes permiso para ver este canal",
       "unauthenticated": "Tu sesión ha caducado y las actualizaciones en tiempo real se han detenido. Vuelve a iniciar sesión"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Por favor, inicie sesión",
     "section_load_failed": "No se pudo cargar esta sección. Recarga la página.",
     "unknown": "Se produjo un error",
+    "featureDisabled": "Esta función no está disponible actualmente",
     "notFound": "No se ha encontrado",
     "TEAM_001": "No se ha encontrado el equipo.",
     "TEAM_006": "Este equipo no se puede restaurar porque no se ha eliminado.",
@@ -972,7 +974,10 @@
       "saved": "Guardado automáticamente",
       "lastSaved": "Guardado automáticamente a las {time}",
       "enabled": "Guardado automático activado",
-      "disabled": "Guardado automático desactivado"
+      "disabled": "Guardado automático desactivado",
+      "suspendedWhilePublished": "Los artículos publicados no se guardan automáticamente. Use Guardar para actualizar el contenido publicado (la versión anterior se conserva en el historial)",
+      "suspendedWhileArchived": "Los artículos archivados no se guardan automáticamente. Use Guardar para aplicar los cambios",
+      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo"
     },
     "tag": {
       "heading": "Etiquetas",
@@ -987,7 +992,13 @@
       "deleteSuccess": "Etiqueta eliminada",
       "deleteFailed": "No se pudo eliminar"
     },
-    "pageTitle": "Blog y anuncios"
+    "pageTitle": "Blog y anuncios",
+    "duplicate": {
+      "button": "Duplicar",
+      "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
+      "success": "Entrada duplicada. Abriendo el nuevo borrador.",
+      "failed": "No se pudo duplicar la entrada"
+    }
   },
   "todo": {
     "backToList": "Volver a la lista de tareas",
@@ -1728,6 +1739,7 @@
     "ws": {
       "disconnected": "Conexión perdida",
       "reconnecting": "Reconectando…",
+      "closed": "Las actualizaciones en tiempo real se han detenido porque esta función no está disponible actualmente",
       "denied": "Las actualizaciones en tiempo real se han detenido porque no tienes permiso para ver este tablero",
       "unauthenticated": "Tu sesión ha caducado y las actualizaciones en tiempo real se han detenido. Vuelve a iniciar sesión"
     },
@@ -3140,6 +3152,10 @@
       "forbidden": {
         "title": "Esta página no está disponible para esta cuenta",
         "message": "Si necesita acceder, consulte con una persona administradora."
+      },
+      "featureDisabled": {
+        "title": "Esta función no está disponible actualmente",
+        "message": "Esta función no está disponible actualmente. Espere hasta que se ofrezca."
       },
       "notFoundOrForbidden": {
         "title": "No pudimos mostrar la información que busca",

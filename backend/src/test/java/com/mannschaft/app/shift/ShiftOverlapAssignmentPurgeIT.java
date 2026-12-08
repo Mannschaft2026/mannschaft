@@ -663,6 +663,8 @@ class ShiftOverlapAssignmentPurgeIT extends AbstractMySqlIntegrationTest {
                              ShiftBudgetConsumptionStatus status) {
         return consumptionRepository.save(ShiftBudgetConsumptionEntity.builder()
                 .allocationId(allocation).shiftId(schedule).slotId(slot).userId(user)
+                // α（CMP-260909-2152）で work_date は NOT NULL。勤務日は枠の slot_date
+                .workDate(slotRepository.findById(slot).orElseThrow().getSlotDate())
                 .hourlyRateSnapshot(new BigDecimal("1250.00")).hours(new BigDecimal("8.00"))
                 .amount(amount).currency("JPY").status(status).recordedAt(LocalDateTime.now()).build()).getId();
     }
