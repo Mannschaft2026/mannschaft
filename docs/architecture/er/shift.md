@@ -126,6 +126,7 @@ erDiagram
 
 | 参照元ドメイン | 参照元テーブル | 列 | 種別 | 参照先テーブル |
 | --- | --- | --- | --- | --- |
+| [_unmapped](_unmapped.md) | `shift_budget_publication_audit_receipts` | `shift_schedule_id` | ID参照 | `shift_schedules` |
 | [todo](todo.md) | `todos` | `linked_shift_slot_id` | ID参照 | `shift_slots` |
 
 ## 推定不能参照
