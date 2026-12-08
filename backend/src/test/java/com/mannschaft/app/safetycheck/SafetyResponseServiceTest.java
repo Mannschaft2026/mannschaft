@@ -66,7 +66,7 @@ class SafetyResponseServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void delegateScopeContentGate() {
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isMemberForWrite(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> accessControlService.isMember(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
     }

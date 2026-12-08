@@ -1,6 +1,5 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -37,9 +36,6 @@ class ReservationViewAccessGuardTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
 
-    @Mock
-    private AccessControlService accessControlService;
-
     @InjectMocks
     private ReservationViewAccessGuard guard;
 
@@ -48,7 +44,7 @@ class ReservationViewAccessGuardTest {
     void 公開ONのSYSTEM_ADMINは従来どおり通る() {
         given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
         given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(true);
 
         assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
     }
@@ -61,7 +57,7 @@ class ReservationViewAccessGuardTest {
 
         assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
                 .isInstanceOf(BusinessException.class);
-        verify(accessControlService, never()).isSystemAdmin(org.mockito.ArgumentMatchers.any());
+        verify(scopeContentAccessGate, never()).isSystemAdmin(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

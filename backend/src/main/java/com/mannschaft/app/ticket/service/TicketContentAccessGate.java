@@ -3,7 +3,6 @@ package com.mannschaft.app.ticket.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
-import com.mannschaft.app.ticket.TicketErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -45,24 +44,6 @@ public class TicketContentAccessGate {
         ticketAccessGuard.requireTeamAdmin(teamId, userId);
         if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-    }
-
-    /**
-     * 閲覧者が親チーム上限を越えるか（非公開チームで正式メンバー以上でない）。自己スコープの一覧・ウィジェットで、
-     * 越える場合に「データを持たない部外者」と同じ空の応答を返すために使う。
-     */
-    public boolean isBeyondContentCap(Long teamId, Long userId) {
-        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM);
-    }
-
-    /**
-     * 自己スコープの単票（詳細・QR・領収書）で、親チーム上限を越える閲覧者を「チケットが存在しない」と同一の
-     * 404（{@code TICKET_002}）で拒否する（他人のチケットを引いたときの {@link TicketAccessGuard#requireBookOwner} と同じ応答）。
-     */
-    public void requireOwnDataReadable(Long teamId, Long userId) {
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
-            throw new BusinessException(TicketErrorCode.BOOK_NOT_FOUND);
         }
     }
 }

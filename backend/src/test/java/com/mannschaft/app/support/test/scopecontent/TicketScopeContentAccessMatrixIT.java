@@ -80,43 +80,24 @@ class TicketScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     }
 
     @Test
-    @DisplayName("マイチケット一覧・ウィジェット: 正式メンバーの所有者には本人の券、上限を越える所有者には空（部外者と同一）")
-    void マイチケットの一覧とウィジェットは上限を越える所有者に空を返す() throws Exception {
-        Response memberList = perform(route("/api/v1/teams/{teamId}/my-tickets"), Actor.MEMBER);
-        assertThat(memberList.status()).isEqualTo(200);
-        assertThat(memberList.body()).as("正式メンバーには本人の券が見える（本戦役前どおり）").contains(PRODUCT_NAME);
-        Response memberWidget = perform(route("/api/v1/teams/{teamId}/my-tickets/widget"), Actor.MEMBER);
-        assertThat(memberWidget.body()).contains(PRODUCT_NAME);
-
-        for (Actor owner : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OUTSIDER)) {
+    @DisplayName("本人資産のため上限対象外（殿裁定 2026-12-08）: 非公開チームの元サポーターも、自分の有効券を一覧・詳細・QR で利用できる")
+    void 本人の回数券は上限対象外で元サポーターも利用できる() throws Exception {
+        for (Actor owner : List.of(Actor.MEMBER, Actor.SUPPORTER)) {
             Response list = perform(route("/api/v1/teams/{teamId}/my-tickets"), owner);
+            assertThat(list.status()).as("%s 一覧は 200", owner).isEqualTo(200);
+            assertThat(list.body()).as("%s 本人の有効券は一覧に出る（従来どおり）", owner).contains(PRODUCT_NAME);
             Response widget = perform(route("/api/v1/teams/{teamId}/my-tickets/widget"), owner);
-            assertThat(list.status()).as("%s 一覧は 200 の空", owner).isEqualTo(200);
-            assertThat(list.body()).as("%s 本人の券でも親チーム上限を越えるため返さない", owner).doesNotContain(PRODUCT_NAME);
-            assertThat(widget.status()).as("%s ウィジェットは 200 の空", owner).isEqualTo(200);
-            assertThat(widget.body()).as("%s ウィジェット", owner).doesNotContain(PRODUCT_NAME);
-        }
-    }
-
-    @Test
-    @DisplayName("マイチケットの単票（詳細・QR・領収書）: 上限を越える所有者は「券が存在しない」と同一応答（404 TICKET_002）")
-    void マイチケットの単票は上限を越える所有者に不在と同一応答を返す() throws Exception {
-        String[] suffixes = {"", "/qr", "/receipt"};
-        for (String suffix : suffixes) {
-            Response memberOwn = perform(route("/api/v1/teams/{teamId}/my-tickets/" + booksByOwner.get(Actor.MEMBER)
-                    + suffix), Actor.MEMBER);
-            assertThat(memberOwn.status()).as("正式メンバー本人は 2xx（本戦役前どおり）%s: %s", suffix, memberOwn)
-                    .isBetween(200, 299);
-            for (Actor owner : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OUTSIDER)) {
-                Response actual = perform(route("/api/v1/teams/{teamId}/my-tickets/" + booksByOwner.get(owner)
-                        + suffix), owner);
-                Response absent = perform(route("/api/v1/teams/{teamId}/my-tickets/" + ABSENT_BOOK_ID + suffix), owner);
-                assertThat(isRejection(absent)).as("不在データは拒否応答 %s: %s", suffix, absent).isTrue();
-                assertThat(sameAsOutsider(actual, absent))
-                        .as("%s の本人の券 %s は不在データと同一応答: actual=%s absent=%s", owner, suffix, actual, absent)
-                        .isTrue();
+            assertThat(widget.body()).as("%s ウィジェットにも出る", owner).contains(PRODUCT_NAME);
+            for (String suffix : List.of("", "/qr")) {
+                Response own = perform(route("/api/v1/teams/{teamId}/my-tickets/" + booksByOwner.get(owner) + suffix),
+                        owner);
+                assertThat(own.status()).as("%s 本人の券 %s は 2xx（利用できる）: %s", owner, suffix, own)
+                        .isBetween(200, 299);
             }
         }
+        // 他人の券は従来どおり引けない（本人資産以外は対象のまま）
+        Response others = perform(route("/api/v1/teams/{teamId}/my-tickets/" + booksByOwner.get(Actor.MEMBER)), Actor.SUPPORTER);
+        assertThat(others.status()).as("他人の券は 404: %s", others).isEqualTo(404);
     }
 
     @Test

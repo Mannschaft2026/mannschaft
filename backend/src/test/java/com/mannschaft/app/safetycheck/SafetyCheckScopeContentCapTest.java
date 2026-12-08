@@ -133,14 +133,18 @@ class SafetyCheckScopeContentCapTest {
     }
 
     @Test
-    @DisplayName("回答: 上限を越える在籍者・部外者は 404 で、回答を保存しない")
-    void 回答は上限を越える閲覧者に404() {
+    @DisplayName("回答: 本人の回答は書き込みなので在籍だけで通り（上限は掛けない）、非在籍者は従来どおり 404 で保存しない")
+    void 回答は在籍だけで通り非在籍は404() {
         RespondRequest req = new RespondRequest("SAFE", null, null, null, null, null);
-        for (Long viewer : new Long[]{CAPPED_MEMBER, OUTSIDER}) {
-            assertThatThrownBy(() -> responseService.respond(CHECK_ID, req, viewer))
-                    .satisfies(t -> assertCode(t, SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
-        }
+        assertThatThrownBy(() -> responseService.respond(CHECK_ID, req, OUTSIDER))
+                .satisfies(t -> assertCode(t, SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
         verify(responseRepository, never()).save(any());
+        // 在籍はあるが正式メンバーではない者（是正前のサポーター）は従来どおり回答できる（404 にならない）
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> responseService.respond(CHECK_ID, req, CAPPED_MEMBER));
+        if (thrown instanceof BusinessException be) {
+            assertThat(be.getErrorCode()).isNotEqualTo(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
+        }
     }
 
     @Test

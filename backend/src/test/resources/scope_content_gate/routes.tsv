@@ -444,6 +444,7 @@ R-team-20	HTTP	GET /api/v1/teams/{slug}/shift-settings	com.mannschaft.app.team.c
 R-template-1	HTTP	GET /api/v1/teams/{slug}/feature-display-policies	com.mannschaft.app.template.controller.TeamFeatureDisplayPolicyController#getSettings	門	PR-W10		未移行
 R-template-2	HTTP	GET /api/v1/teams/{slug}/modules/catalog	com.mannschaft.app.template.controller.TeamModuleController#getTeamModuleCatalog	門	PR-W10		未移行
 R-template-3	HTTP	GET /api/v1/teams/{slug}/modules	com.mannschaft.app.template.controller.TeamModuleController#getTeamModules	門	PR-W10		未移行
+# R-ticket-1〜5（マイチケット）: 本人資産のため上限対象外（殿裁定 2026-12-08。従来の本人判定のまま・F08.5 顧客保護）
 R-ticket-1	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}	com.mannschaft.app.ticket.controller.MyTicketController#getMyTicketDetail	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
 R-ticket-2	HTTP	GET /api/v1/teams/{teamId}/my-tickets	com.mannschaft.app.ticket.controller.MyTicketController#getMyTickets	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
 R-ticket-3	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}/qr	com.mannschaft.app.ticket.controller.MyTicketController#getQrCode	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み

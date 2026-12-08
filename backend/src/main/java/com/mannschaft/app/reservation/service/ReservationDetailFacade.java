@@ -58,9 +58,11 @@ public class ReservationDetailFacade {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM");
         boolean isOwner = currentUserId.equals(ownerUserId);
-        // 本人・管理者の成功経路にも親チーム上限を AND する（AC-0159-94。非公開チームで MEMBER 未満なら通さない）。
-        boolean permitted = (isAdmin || isOwner)
-                && !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM");
+        // 予約者本人は本人の資産なので上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。管理者として閲覧する経路だけ
+        // 親チーム上限を AND する（AC-0159-94。在籍を失ってロールだけ残った管理者を通さない）。SYSTEM_ADMIN の成否は従来どおり。
+        boolean permitted = isOwner
+                || (isAdmin && (scopeContentAccessGate.isSystemAdmin(currentUserId)
+                        || !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM")));
         if (!permitted) {
             throw denyDetailView(currentUserId, teamId);
         }

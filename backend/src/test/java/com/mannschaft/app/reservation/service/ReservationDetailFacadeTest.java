@@ -143,17 +143,27 @@ class ReservationDetailFacadeTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 非公開チームで上限を越える本人（元予約者・在籍サポーター）は許可せず、越境と同じ 404 RESERVATION_003")
-    void 上限を越える本人は404() {
+    @DisplayName("PR-W2（殿裁定 2026-12-08）: 予約者本人は本人の資産なので上限の対象外。非公開チームの元サポーターも従来どおり閲覧できる")
+    void 上限を越える本人も本人資産として許可() {
+        ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.canAccessScopeContent(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isSystemAdmin(OWNER_ID)).willReturn(false);
+        given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
-        assertThatThrownBy(() -> asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
-                .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
-        verify(reservationService, never()).getReservation(TEAM_ID, RESERVATION_ID);
+        assertThat(asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
+        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM");
+    }
+
+    @Test
+    @DisplayName("PR-W2: 管理者権限を持つ SYSTEM_ADMIN の成否は従来どおり（上限の対象外）")
+    void SYSTEM_ADMINの管理者経路は従来どおり許可() {
+        ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
+        given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
+        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(true);
+        given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
+
+        assertThat(asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
     }
 
     @Test
@@ -171,16 +181,16 @@ class ReservationDetailFacadeTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 上限の内側の管理者・本人は従来どおり許可（上限の照会は 1 回ずつ）")
+    @DisplayName("PR-W2: 上限の内側の管理者は従来どおり許可（上限の照会は 1 回）")
     void 上限の内側は従来どおり許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
-        assertThat(asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
-        verify(scopeContentAccessGate).isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM");
+        assertThat(asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
+        verify(scopeContentAccessGate).isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM");
     }
 
     @Test

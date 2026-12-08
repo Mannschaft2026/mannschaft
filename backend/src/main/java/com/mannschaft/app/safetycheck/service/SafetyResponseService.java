@@ -61,9 +61,9 @@ public class SafetyResponseService {
         // 認可根治戦役 Wave6 ロットC: 呼び出し元が対象安否確認のスコープ（チーム/組織）に
         // 所属していることを検証する。未検証だと非所属者が他組織の安否確認へ回答を書き込め、
         // 集計結果（安否確認結果集計・未回答ユーザー一覧）が汚染される。
-        // 回答は自分の安否だけを書き、他人の回答は返さない。ただし存在秘匿の 404 を保つため、拒否の応答が
-        // 変わらない boolean の門（canAccessScopeContent）で在籍と親チーム上限を同時に判定する。
-        if (!scopeContentAccessGate.canAccessScopeContent(userId, check.getScopeId(), check.getScopeType().name())) {
+        // 回答は本人が入力した自分の安否だけを保存・返却する中身を返さない書き込みなので、書き込み用の在籍判定
+        // （isMemberForWrite。親チーム上限は掛けない）を使い、非在籍者には従来どおり 404 を返す（F00 §20.5.1）。
+        if (!scopeContentAccessGate.isMemberForWrite(userId, check.getScopeId(), check.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
         }
         validateActive(check);

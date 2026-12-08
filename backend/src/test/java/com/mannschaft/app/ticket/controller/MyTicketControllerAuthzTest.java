@@ -5,7 +5,6 @@ import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.ticket.repository.TicketBookRepository;
 import com.mannschaft.app.ticket.repository.TicketProductRepository;
 import com.mannschaft.app.ticket.service.TicketBookService;
-import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,12 +14,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,14 +35,12 @@ import static org.mockito.Mockito.when;
 class MyTicketControllerAuthzTest {
 
     private final TicketBookService bookService = mock(TicketBookService.class);
-    private final TicketContentAccessGate contentGate = mock(TicketContentAccessGate.class);
     private final MyTicketController controller = new MyTicketController(
             bookService,
             mock(PdfGeneratorService.class),
             mock(NameResolverService.class),
             mock(TicketProductRepository.class),
-            mock(TicketBookRepository.class),
-            contentGate);
+            mock(TicketBookRepository.class));
 
     @AfterEach
     void clearContext() {
@@ -70,29 +64,5 @@ class MyTicketControllerAuthzTest {
 
         // スタブ時代は常に 1L が渡っていた。除去後は SecurityContext の 42 が渡ること。
         verify(bookService).getMyTickets(eq(42L), eq(42L), isNull());
-    }
-
-    @Test
-    @DisplayName("CMP-261124-0159: 親チーム上限を越える閲覧者のマイチケット一覧は、service を引かず空（部外者と同一応答）")
-    void getMyTickets_beyondContentCap_returnsEmptyWithoutQuery() {
-        loginAs(42L);
-        when(contentGate.isBeyondContentCap(7L, 42L)).thenReturn(true);
-
-        var response = controller.getMyTickets(7L, null);
-
-        assertThat(response.getBody().getData()).isEmpty();
-        verify(bookService, never()).getMyTickets(any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("CMP-261124-0159: 親チーム上限を越える閲覧者のウィジェットは、service を引かず 0 件")
-    void getWidget_beyondContentCap_returnsZeroWithoutQuery() {
-        loginAs(42L);
-        when(contentGate.isBeyondContentCap(7L, 42L)).thenReturn(true);
-
-        var response = controller.getWidget(7L);
-
-        assertThat(response.getBody().getData().getTickets()).isEmpty();
-        verify(bookService, never()).getWidget(any(), any());
     }
 }

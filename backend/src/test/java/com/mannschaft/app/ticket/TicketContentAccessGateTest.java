@@ -79,23 +79,4 @@ class TicketContentAccessGateTest {
         assertThatThrownBy(() -> gate.requireAdminReadable(TEAM_ID, USER_ID)).isInstanceOf(BusinessException.class);
         verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
     }
-
-    @Test
-    @DisplayName("requireOwnDataReadable: 上限を越える閲覧者は「チケットが存在しない」と同一の 404（TICKET_002）")
-    void requireOwnDataReadable_上限越えは不在と同一応答() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-
-        assertThatThrownBy(() -> gate.requireOwnDataReadable(TEAM_ID, USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", TicketErrorCode.BOOK_NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("requireOwnDataReadable / isBeyondContentCap: 上限を越えなければ従来どおり（公開チームの挙動不変）")
-    void 自己スコープ_上限を越えなければ従来どおり() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-
-        assertThatCode(() -> gate.requireOwnDataReadable(TEAM_ID, USER_ID)).doesNotThrowAnyException();
-        assertThat(gate.isBeyondContentCap(TEAM_ID, USER_ID)).isFalse();
-    }
 }

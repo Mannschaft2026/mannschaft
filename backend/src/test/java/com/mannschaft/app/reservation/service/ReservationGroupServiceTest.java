@@ -822,14 +822,25 @@ class ReservationGroupServiceTest {
         }
 
         @Test
-        @DisplayName("PR-W2: 非公開チームで親チーム上限を越える本人（元予約者・在籍サポーター）は 404=040（部外者と同一）")
-        void 上限を越える本人は040() {
+        @DisplayName("PR-W2（殿裁定 2026-12-08）: 予約者本人は本人の資産なので上限の対象外（非公開チームの元サポーターも取得できる）")
+        void 上限を越える本人も取得可() {
             stubGroupRows(ReservationStatus.CONFIRMED);
-            given(viewAccessGuard.isBeyondContentCap(TEAM_ID, USER_ID)).willReturn(true);
 
-            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, USER_ID));
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
 
-            assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
+            assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
+            verify(viewAccessGuard, never()).isBeyondContentCap(TEAM_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("PR-W2: 管理者権限を持つ SYSTEM_ADMIN の成否は従来どおり（上限の対象外）")
+        void SYSTEM_ADMINの管理者経路は従来どおり取得可() {
+            stubGroupRows(ReservationStatus.CONFIRMED);
+            given(viewAccessGuard.isPlatformAdmin(ADMIN_USER_ID)).willReturn(true);
+
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID);
+
+            assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
         }
 
         @Test
