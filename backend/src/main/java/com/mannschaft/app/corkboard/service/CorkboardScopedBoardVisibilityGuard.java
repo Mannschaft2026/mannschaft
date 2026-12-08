@@ -1,6 +1,7 @@
 package com.mannschaft.app.corkboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.corkboard.CorkboardErrorCode;
 import com.mannschaft.app.corkboard.entity.CorkboardEntity;
@@ -30,6 +31,8 @@ public class CorkboardScopedBoardVisibilityGuard {
 
     private final CorkboardRepository corkboardRepository;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: ボードの中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 指定スコープ内のボードを、呼出者が閲覧できることを確かめる。
@@ -52,7 +55,8 @@ public class CorkboardScopedBoardVisibilityGuard {
         // entity 由来の scope で判定する（path 鵜呑み禁止）
         Long boardScopeId = board.getScopeId();
         String boardScopeType = board.getScopeType();
-        if (!accessControlService.isMember(userId, boardScopeId, boardScopeType)
+        // CMP-261124-0159: 非公開チームのボードは正式メンバー以上だけ（共通の門）。上限を越える在籍者は不在と同一の 404
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, boardScopeId, boardScopeType)
                 && !accessControlService.isAdminOrAbove(userId, boardScopeId, boardScopeType)) {
             throw new BusinessException(CorkboardErrorCode.BOARD_NOT_FOUND);
         }
