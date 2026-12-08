@@ -33,11 +33,10 @@ public class ShiftPublicationReservationEntity extends UuidV7Entity {
             """)
     private Long activeScheduleId;
 
-    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
+    @Column(name = "created_at", nullable = false, insertable = false, updatable = false, columnDefinition = "DATETIME(6)")
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false,
-            columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)")
+    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false, columnDefinition = "DATETIME(6)")
     private Instant updatedAt;
 
     protected ShiftPublicationReservationEntity() {
