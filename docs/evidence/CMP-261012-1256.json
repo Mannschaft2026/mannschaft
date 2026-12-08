@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-1256",
+  "scope": "app",
+  "implementation": {
+    "pr": 5221,
+    "sha": "1dcab5bc49d2a6d85074552fac5cebed48c36c5a",
+    "note": "本体の i18n 化は #5188（head 7b169d24c4c2d357359240c80e82fabcf6fd1016）。#5188 の head は Install が failure のため、その原因（番人テストの型エラー）を直した #5221 を実装PRとして記録する。CMP-260908-2118 の完了証拠と同じ組み方。"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "frontend/app/pages/teams/[slug]/shifts.vue と frontend/app/components/shift/ShiftScheduleList.vue に日本語の直書きが無く、i18n キーで表示する",
+      "tests": [
+        { "name": "shift-page-no-hardcoded-japanese.spec.ts（直書き日本語の番人）", "evidence": "frontend/tests/unit/i18n/shift-page-no-hardcoded-japanese.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "6言語のロケールが同じキー集合を持ち、ja 以外にかなが残らない",
+      "tests": [
+        { "name": "shift-page-no-hardcoded-japanese.spec.ts（6言語のキー集合・かな残り）", "evidence": "frontend/tests/unit/i18n/shift-page-no-hardcoded-japanese.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "en 表示で日本語が残らない（実機）",
+      "tests": [
+        { "name": "CMP-260908-2118 の実機確認（en/de/zh で日本語残り無し）", "evidence": "docs/evidence/CMP-260908-2118.json" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47083566327 },
+    { "runId": 47083566361 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5188"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260908-2118.json",
+      "note": "同じ画面・同じ PR（#5188・#5221）の実機確認を共有する。en/de/zh で日本語残り無し、シフト画面の6件をロール別に確認（CMP-260908-2118 の台帳行と完了証拠に記録）。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260908-2118.json",
+      "note": "CMP-260908-2118 のアリシゼーションを共有する。住民サブエージェントを起動できず、検証担当が人格を設定して実施した（手順逸脱、同証拠に記載）。"
+    }
+  },
+  "regressions": []
+}
