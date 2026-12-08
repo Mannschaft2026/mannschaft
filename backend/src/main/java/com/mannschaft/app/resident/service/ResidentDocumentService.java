@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.ResidentErrorCode;
 import com.mannschaft.app.resident.dto.ResidentDocumentResponse;
@@ -39,13 +40,15 @@ public class ResidentDocumentService {
     private final ResidentMapper residentMapper;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * 書類一覧を取得する。
      * 認可: 居住者が実在するスコープ（entity由来）のメンバーのみ閲覧可能。
      */
     public List<ResidentDocumentResponse> listByResident(Long actorUserId, Long residentId) {
         DwellingUnitEntity unit = findUnitForResident(residentId);
-        accessControlService.checkMembership(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
 
         List<ResidentDocumentEntity> entities = documentRepository.findByResidentIdOrderByCreatedAtDesc(residentId);
         return residentMapper.toDocumentResponseList(entities);
