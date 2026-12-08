@@ -1,6 +1,7 @@
 import { expect, request as pwRequest, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration, waitForSpinnerGone } from '../helpers/wait'
+import { dismissPermissionSetupDialogIfShown } from '../helpers/circulation-real'
 
 /** 実 API・実 DB・実ブラウザ。所有組織の fixture のみ作成し、API で回収する。 */
 const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
@@ -149,7 +150,10 @@ async function openMembers(page: Page, scope: 'organizations' | 'teams', slug: s
   await page.goto(`/${scope}/${slug}`, { waitUntil: 'domcontentloaded' })
   await waitForHydration(page)
   await waitForSpinnerGone(page)
-  await page.getByRole('link', { name: 'メンバー', exact: true }).first().click()
+  await dismissPermissionSetupDialogIfShown(page)
+  const memberLink = page.getByRole('link', { name: 'メンバー', exact: true }).first()
+  await expect(memberLink).toBeVisible({ timeout: 30_000 })
+  await memberLink.click({ timeout: 15_000 })
   await expect(page.getByTestId('scope-member-subnav-members')).toHaveAttribute('aria-current', 'page')
 }
 
@@ -196,7 +200,8 @@ test('組織の名簿はIDでメイン紹介へ紐づき、年度は別の詳細
   await openMembers(page, 'organizations', orgSlug)
   await expect(page.getByTestId(`member-profile-open-${ids.noProfile}`)).toHaveCount(0)
   const opener = page.getByTestId(`member-profile-open-${ids.member}`)
-  await opener.click()
+  await expect(opener).toBeVisible({ timeout: 30_000 })
+  await opener.click({ timeout: 15_000 })
   const dialog = page.getByTestId('member-profile-detail')
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText(mainMemberBio)
@@ -205,21 +210,21 @@ test('組織の名簿はIDでメイン紹介へ紐づき、年度は別の詳細
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
   await expect(opener).toBeFocused()
-  await page.getByTestId(`member-profile-open-${ids.admin}`).click()
+  await page.getByTestId(`member-profile-open-${ids.admin}`).click({ timeout: 15_000 })
   await expect(dialog).toContainText(mainAdminBio)
   await page.keyboard.press('Escape')
-  await page.getByTestId('scope-member-subnav-member-profiles').click()
+  await page.getByTestId('scope-member-subnav-member-profiles').click({ timeout: 15_000 })
   await expect(page.getByTestId('scope-member-subnav-member-profiles')).toHaveAttribute('aria-current', 'page')
   const mainPage = page.locator('.p-card').filter({ hasText: `検証 main-${suffix}` })
-  await mainPage.getByRole('button', { name: 'メンバーを見る' }).click()
+  await mainPage.getByRole('button', { name: 'メンバーを見る' }).click({ timeout: 15_000 })
   await expect(page.getByTestId(`member-profile-card-open-${mainMemberId}`)).toBeVisible()
   await expect(page.getByTestId(`member-profile-card-open-${mainAdminId}`)).toBeVisible()
   await expect(page.getByTestId(`member-profile-card-open-${hiddenId}`)).toBeDisabled()
   // 年度ページはUIから選択し、そのカードの詳細がメインと混ざらないことを確認する。
-  await page.getByRole('button', { name: 'ページ一覧に戻る' }).click()
+  await page.getByRole('button', { name: 'ページ一覧に戻る' }).click({ timeout: 15_000 })
   const yearlyPage = page.locator('.p-card').filter({ hasText: `検証 year-${suffix}` })
-  await yearlyPage.getByRole('button', { name: 'メンバーを見る' }).click()
-  await page.getByTestId(`member-profile-card-open-${yearlyMemberId}`).click()
+  await yearlyPage.getByRole('button', { name: 'メンバーを見る' }).click({ timeout: 15_000 })
+  await page.getByTestId(`member-profile-card-open-${yearlyMemberId}`).click({ timeout: 15_000 })
   await expect(dialog).toContainText(yearlyBio)
   await expect(dialog).not.toContainText(mainMemberBio)
   await page.keyboard.press('Escape')
@@ -229,10 +234,10 @@ test('チームの上部メンバーから一覧と紹介へ移動できる', as
   test.setTimeout(240_000)
   const page = await openAs(browser, 'admin')
   await openMembers(page, 'teams', TEAM)
-  await page.getByTestId('scope-member-subnav-member-profiles').click()
+  await page.getByTestId('scope-member-subnav-member-profiles').click({ timeout: 15_000 })
   await expect(page).toHaveURL(new RegExp(`/teams/${TEAM}/member-profiles`))
   await expect(page.getByTestId('scope-member-subnav-member-profiles')).toHaveAttribute('aria-current', 'page')
-  await page.getByTestId('scope-member-subnav-members').click()
+  await page.getByTestId('scope-member-subnav-members').click({ timeout: 15_000 })
   await expect(page.getByTestId('scope-member-subnav-members')).toHaveAttribute('aria-current', 'page')
 })
 
