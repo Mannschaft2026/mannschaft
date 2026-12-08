@@ -13,6 +13,9 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
  * <p>管理権限の判定は管理操作の認可（{@code checkAdminOrAbove}）と同じ
  * {@code AccessControlService#isAdminOrAbove} に揃える。照会は共通の門 {@link ScopeContentAccessGate#isScopeAdminOrAbove}
  * （同一判定への委譲）を経由する（番人 D-3T）。他人の下書きでない場合は権限照会をしない。</p>
+ *
+ * <p>下書きに限らない「読めるか」の定義（管理権限者・作成者・あて先）は {@link CirculationReadAccess}（CMP-261206-0222）。
+ * 本クラスは下書きの存在そのものを隠すか（不在応答にするか）の判定に使う。</p>
  */
 public final class CirculationDraftVisibility {
 
@@ -51,19 +54,6 @@ public final class CirculationDraftVisibility {
                                    ScopeContentAccessGate accessGate) {
         return document.isDraftOfOthers(viewerUserId)
                 && !canManageDrafts(accessGate, viewerUserId,
-                        document.getScopeType(), document.getScopeId());
-    }
-
-    /**
-     * 管理権限者として他人の下書きを読む場合か（読取 ACL（作成者・受信者）の対象外として扱う）。
-     *
-     * <p>可視性 Resolver は DRAFT を作成者と SystemAdmin にしか通さないため、管理権限者が下書きの詳細・
-     * 受信者・コメント等を読むときは、呼び出し側が読取 ACL の代わりにこの判定で許可する。</p>
-     */
-    public static boolean isDraftReadAsManager(CirculationDocumentEntity document, Long viewerUserId,
-                                               ScopeContentAccessGate accessGate) {
-        return document.isDraftOfOthers(viewerUserId)
-                && canManageDrafts(accessGate, viewerUserId,
                         document.getScopeType(), document.getScopeId());
     }
 }

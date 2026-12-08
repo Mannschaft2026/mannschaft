@@ -50,6 +50,7 @@ public abstract class ShiftMapper {
         return ShiftScheduleResponse.builder()
                 .id(entity.getId())
                 .teamId(entity.getTeamId())
+                .version(entity.getVersion())
                 .content(new ShiftScheduleResponse.ShiftContentDto(
                         entity.getTitle(),
                         entity.getPeriodType().name(),

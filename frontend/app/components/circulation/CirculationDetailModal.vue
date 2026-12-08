@@ -12,7 +12,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
  * 回覧板 詳細モーダル（③ 詳細モーダル＋押印UI）。
  *
  * <p>一覧（CirculationList）の `@select` でカードが選択されたときに開く。あて先ごとの
- * 押印状況・コメント・添付を表示し、自分があて先（PENDING）なら印鑑を選んで押印できる。
+ * 押印状況・コメント・添付を表示し、回覧が ACTIVE で自分があて先（PENDING）なら印鑑を選んで押印できる。
  * 別ページ遷移はしない（ダイアログ完結）。</p>
  *
  * <p>BE 応答の実形に合わせて実装している:</p>
@@ -64,10 +64,9 @@ const { getMembers: getOrganizationMembers } = useOrganizationApi()
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
 const loading = ref(false)
-/** 非あて先（非作成者）が開いたときの 403 を友好的に表示するためのフラグ。 */
-const forbidden = ref(false)
 /**
- * 他人の下書き・他テナントの回覧は、BE が不在と同一の 404 を返す（CMP-261126-2258）。
+ * 読めない回覧（あて先でない一般メンバー・他人の下書き・他テナント・退団者など）は、BE が不在と同一の
+ * 404 を返す（CMP-261126-2258 / CMP-261206-0222。閲覧不可を 403 で返すことはない）。
  * 「読み込みに失敗しました」ではなく、見つからない／閲覧できない旨を友好的に表示するためのフラグ。
  */
 const notFound = ref(false)
@@ -127,25 +126,25 @@ async function submitSkip() {
 const commentBody = ref('')
 const postingComment = ref(false)
 
-/** 403（非あて先）かどうかを判定する型ガード。 */
-function isForbiddenError(err: unknown): boolean {
-  const status = (err as { response?: { status?: number }, statusCode?: number })
-  return status?.response?.status === 403 || status?.statusCode === 403
-}
-
-/** 404（不在・他人の下書き・他テナントと同一応答）かどうかを判定する型ガード。 */
+/** 404（不在・読めない回覧と同一応答）かどうかを判定する型ガード。 */
 function isNotFoundError(err: unknown): boolean {
   const status = (err as { response?: { status?: number }, statusCode?: number })
   return status?.response?.status === 404 || status?.statusCode === 404
 }
 
-/** 現在のユーザーが「PENDING のあて先」かどうか（押印ボタンの表示条件）。 */
+/**
+ * 現在のユーザーが「PENDING のあて先」かつ回覧が ACTIVE かどうか（押印・スキップの表示条件）。
+ * BE は押印・スキップを ACTIVE のみ許可する（INVALID_DOCUMENT_STATUS）ため、取消・完了・下書きでは出さない。
+ */
 const myPendingRecipient = computed<CirculationRecipient | null>(() => {
-  if (currentUserId.value === null) return null
+  if (currentUserId.value === null || document.value?.status !== 'ACTIVE') return null
   return recipients.value.find(
     r => r.userId === currentUserId.value && r.status === 'PENDING',
   ) ?? null
 })
+
+/** コメント入力の表示条件（BE の createComment は DRAFT / ACTIVE のみ許可）。 */
+const canComment = computed(() => document.value?.status === 'DRAFT' || document.value?.status === 'ACTIVE')
 
 const stampedCount = computed(
   () => recipients.value.filter(r => r.status === 'STAMPED').length,
@@ -216,7 +215,6 @@ async function loadSeals() {
 async function loadAll() {
   if (props.documentId === null) return
   loading.value = true
-  forbidden.value = false
   notFound.value = false
   document.value = null
   recipients.value = []
@@ -229,15 +227,10 @@ async function loadAll() {
   selectedSealId.value = null
   const docId = props.documentId
   try {
-    // 本体取得。非あて先（非作成者）は F00 可視性層で 403 になり得る。
+    // 本体取得。読めない回覧は不在と同一の 404（一覧に出る回覧と同じ定義）。
     const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
     document.value = detail.data
   } catch (err) {
-    if (isForbiddenError(err)) {
-      forbidden.value = true
-      loading.value = false
-      return
-    }
     if (isNotFoundError(err)) {
       notFound.value = true
       loading.value = false
@@ -390,20 +383,8 @@ watch(
     :draggable="false"
     @update:visible="close"
   >
-    <!-- 403: 非あて先（非作成者）が開いた場合 -->
-    <div v-if="forbidden" class="py-10 text-center">
-      <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-500">{{ t('circulation.detail.forbidden') }}</p>
-      <Button
-        :label="t('circulation.detail.close')"
-        text
-        class="mt-4"
-        @click="close"
-      />
-    </div>
-
-    <!-- 404: 不在・他人の下書き（BE は同一応答）。 -->
-    <div v-else-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
+    <!-- 404: 不在・読めない回覧（BE は同一応答）。 -->
+    <div v-if="notFound" class="py-10 text-center" data-testid="circulation-detail-not-found">
       <i class="pi pi-lock mb-3 text-4xl text-surface-300" />
       <p class="text-surface-500">{{ t('circulation.detail.not_found') }}</p>
       <Button
@@ -453,13 +434,12 @@ watch(
         {{ document.body }}
       </div>
 
-      <!-- 押印パネル（自分が PENDING のあて先のときのみ） -->
+      <!-- 押印パネル（回覧が ACTIVE で、自分が PENDING のあて先のときのみ） -->
       <div
         v-if="myPendingRecipient"
         class="rounded-lg border border-primary-200 bg-primary-50 p-3"
       >
         <Button
-          v-if="document.status === 'ACTIVE'"
           data-testid="skip-self"
           :label="t('circulation.detail.skip.button')"
           :disabled="skipping"
@@ -468,6 +448,7 @@ watch(
         />
         <Button
           v-if="!stampPanelOpen"
+          data-testid="stamp-open"
           :label="t('circulation.detail.stamp.open')"
           icon="pi pi-pencil"
           @click="stampPanelOpen = true"
@@ -600,9 +581,11 @@ watch(
             <p class="whitespace-pre-wrap">{{ c.body }}</p>
           </li>
         </ul>
-        <div class="flex flex-col gap-2">
+        <!-- コメント作成は DRAFT / ACTIVE のみ（BE: CirculationCommentService.createComment。取消・完了は 409） -->
+        <div v-if="canComment" class="flex flex-col gap-2">
           <Textarea
             v-model="commentBody"
+            data-testid="comment-input"
             :placeholder="t('circulation.detail.comment.placeholder')"
             rows="2"
             auto-resize
