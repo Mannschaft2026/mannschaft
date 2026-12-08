@@ -101,7 +101,7 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     private Long saveSlot(Long teamId, Long createdBy) {
         return slotRepository.save(ReservationSlotEntity.builder()
                 .teamId(teamId).lineId(lineId).title("上限試練枠")
-                .slotDate(LocalDate.of(2026, 4, 10)).startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(10, 30))
+                .slotDate(LocalDate.of(2026, 4, 10)).endDate(LocalDate.of(2026, 4, 10)).startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(10, 30))
                 .capacity(5).createdBy(createdBy).build()).getId();
     }
 
