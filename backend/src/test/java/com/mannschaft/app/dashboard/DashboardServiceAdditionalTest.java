@@ -264,7 +264,8 @@ class DashboardServiceAdditionalTest {
             given(notificationRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
                     .willReturn(new PageImpl<>(List.of()));
             given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
-                    .willReturn(List.of(post));
+                    .willReturn(List.of(new com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService
+                            .OwnPostSummary(post.getId(), post.getContent(), post.getCreatedAt(), 0, 0)));
             given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                     .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));

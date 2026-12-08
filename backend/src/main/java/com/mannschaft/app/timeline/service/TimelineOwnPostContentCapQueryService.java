@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -30,6 +31,19 @@ public class TimelineOwnPostContentCapQueryService {
     private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
+     * 自分の投稿の表示用の要約（Entity をドメイン外へ出さない。D-1 の API 境界）。
+     *
+     * @param id            投稿 ID
+     * @param content       本文
+     * @param createdAt     投稿日時
+     * @param reactionCount リアクション数
+     * @param replyCount    返信数
+     */
+    public record OwnPostSummary(Long id, String content, LocalDateTime createdAt, Integer reactionCount,
+            Integer replyCount) {
+    }
+
+    /**
      * 閲覧者自身の最新投稿（公開済み・返信以外）を新しい順に最大 {@code limit} 件返す。閲覧できなくなったチーム
      * （親チーム上限を越えるチーム）への投稿は件数の制限より前に除く（除外分で表示枠を欠けさせない）。
      *
@@ -38,9 +52,9 @@ public class TimelineOwnPostContentCapQueryService {
      *
      * @param userId 閲覧者（投稿者）
      * @param limit  最大件数
-     * @return 自分の投稿（新しい順）
+     * @return 自分の投稿の要約（新しい順）
      */
-    public List<TimelinePostEntity> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
+    public List<OwnPostSummary> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
         if (userId == null || limit <= 0) {
             return List.of();
         }
@@ -48,10 +62,15 @@ public class TimelineOwnPostContentCapQueryService {
         Set<Long> beyond = teamIds.isEmpty()
                 ? Set.of()
                 : scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
-        if (beyond.isEmpty()) {
-            return timelinePostRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit));
-        }
-        return timelinePostRepository.findOwnPostsExcludingScopeIds(
-                userId, PostScopeType.TEAM, beyond, PageRequest.of(0, limit));
+        List<TimelinePostEntity> posts = beyond.isEmpty()
+                ? timelinePostRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit))
+                : timelinePostRepository.findOwnPostsExcludingScopeIds(
+                        userId, PostScopeType.TEAM, beyond, PageRequest.of(0, limit));
+        return posts.stream().map(TimelineOwnPostContentCapQueryService::toSummary).toList();
+    }
+
+    private static OwnPostSummary toSummary(TimelinePostEntity post) {
+        return new OwnPostSummary(post.getId(), post.getContent(), post.getCreatedAt(), post.getReactionCount(),
+                post.getReplyCount());
     }
 }

@@ -18,7 +18,6 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
-import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -125,10 +124,10 @@ class DashboardPersonalParallelEquivalenceTest {
         return UserRoleEntity.builder().userId(USER_ID).teamId(teamId).build();
     }
 
-    private TimelinePostEntity post(long id, String content) {
-        TimelinePostEntity p = TimelinePostEntity.builder().content(content).build();
-        ReflectionTestUtils.setField(p, "id", id);
-        return p;
+    private com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService.OwnPostSummary ownPost(
+            long id, String content) {
+        return new com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService.OwnPostSummary(
+                id, content, null, 0, 0);
     }
 
     @Test
@@ -140,7 +139,7 @@ class DashboardPersonalParallelEquivalenceTest {
 
         // 投稿 2 件。
         given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
-                .willReturn(List.of(post(1L, "投稿1"), post(2L, "投稿2")));
+                .willReturn(List.of(ownPost(1L, "投稿1"), ownPost(2L, "投稿2")));
 
         // 掲示板スレッド 5 件中 2 件既読 → 未読 3。
         given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(eq(com.mannschaft.app.bulletin.ScopeType.TEAM), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
