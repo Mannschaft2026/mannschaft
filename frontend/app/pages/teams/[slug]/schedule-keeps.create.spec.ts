@@ -15,6 +15,10 @@ vi.mock('~/composables/schedule/useScheduleKeep', () => ({
     createScheduleKeep,
   }),
 }))
+mockNuxtImport('useTeamAccessGate', async () => {
+  const { ref } = await import('vue')
+  return () => ({ team: ref(null), state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => unknown) => { void fn() } })
+})
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' } }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isMember: ref(true),

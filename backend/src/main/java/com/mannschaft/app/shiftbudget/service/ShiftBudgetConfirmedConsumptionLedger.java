@@ -32,8 +32,16 @@ import java.util.List;
  * これは CMP-260910-1556 の月次締め部分適用が残した姿（消化は CONFIRMED・月次仕訳は無いか 0 円）そのもので、
  * 確定を取り消しても会計との食い違いは生じない。月次仕訳に金額が立っている割当の確定を取り消すと
  * 仕訳と消化の帳簿が食い違うため {@link ShiftBudgetErrorCode#CONFIRMED_CONSUMPTIONS_POSTED} で拒否する。
- * 月次締めは期間が 1 か月に収まる割当しか対象にしないため、1 つの割当の月次仕訳は高々 1 件であり、
- * 「一部の月だけ計上済み」という状態は生じない。</p>
+ * 締め期間（CMP-260909-2152）の導入後は 1 つの割当が複数の期間に跨り月次仕訳を複数持ちうるが、判定は生存する月次仕訳の
+ * <b>合計</b>で行うので、どれか 1 件でも金額が立っていれば拒否する（「一部の期間だけ計上済み」でも解除しない）。</p>
+ *
+ * <h2>締め済み期間は不変（CMP-260909-2152 との統合）</h2>
+ * <p>割当に締めイベント（PREPARED／CLOSED）が 1 件でもあれば、金額にかかわらず解除しない（同じく
+ * {@link ShiftBudgetErrorCode#CONFIRMED_CONSUMPTIONS_POSTED}）。CLOSED のイベントは 0 円でも必ず月次仕訳を持ち
+ * （旧締めの取り込み LEGACY_IMPORT を含む）、その期間の CONFIRMED は「締め済み期間は不変」の規則で取り消さない
+ * （締め後の取消は訂正で扱う）。PREPARED は締めの途中で、解除と交差させない。締めイベントの残る割当は
+ * 割当の削除も 409 {@code SHIFT_BUDGET_013} で拒否されるため（{@link ShiftBudgetAllocationService}）、解除しても後始末にならない。
+ * 解除できるのは、旧締め（CMP-260910-1556 の部分適用）が消化だけを確定し、月次仕訳も締めイベントも残さなかった割当に限られる。</p>
  *
  * <h2>解除で何が変わるか</h2>
  * <ul>
@@ -69,7 +77,8 @@ public class ShiftBudgetConfirmedConsumptionLedger {
                 .confirmedCount(confirmed.size())
                 .confirmedAmount(confirmedAmount)
                 .postedAmount(postedAmount)
-                .releasable(!confirmed.isEmpty() && postedAmount.signum() == 0)
+                .releasable(!confirmed.isEmpty() && postedAmount.signum() == 0
+                        && allocationRepository.countLiveCloseEvents(allocation.getId()) == 0)
                 .items(confirmed.stream().map(ConfirmedConsumptionItem::from).toList())
                 .build();
     }
@@ -92,6 +101,11 @@ public class ShiftBudgetConfirmedConsumptionLedger {
             throw new BusinessException(ShiftBudgetErrorCode.NO_CONFIRMED_CONSUMPTIONS);
         }
         if (postedAmount(allocation.getId()).signum() != 0) {
+            throw new BusinessException(ShiftBudgetErrorCode.CONFIRMED_CONSUMPTIONS_POSTED);
+        }
+        // 締め済み期間は不変（CMP-260909-2152）。締めイベント（PREPARED／CLOSED）が残る割当は、割当行ロックの下で
+        // ロック付き読取により確かめてから拒否する（0 円の月次仕訳しか無い締め済み期間も解除しない）。
+        if (!allocationRepository.lockLiveCloseEventIds(allocation.getId()).isEmpty()) {
             throw new BusinessException(ShiftBudgetErrorCode.CONFIRMED_CONSUMPTIONS_POSTED);
         }
 

@@ -430,4 +430,15 @@ public class ScopeWidgetSummaryService {
         map.put("created_at", entity.getCreatedAt());
         return map;
     }
+
+    /**
+     * 閲覧者が参加しているチャンネルの未読数の合計（個人ダッシュボードの件数バッジ。CMP-261124-0159・AC-0159-23）。
+     * 親チーム上限を越えるチーム系チャンネルの未読は含めない（chat ドメインの照会 Service で一括判定）。
+     *
+     * @param userId 閲覧者
+     * @return 未読数の合計
+     */
+    public long sumUnreadChatCount(Long userId) {
+        return chatMemberBatchQueryService.sumUnreadCountExcludingBeyondTeamContentCap(userId);
+    }
 }

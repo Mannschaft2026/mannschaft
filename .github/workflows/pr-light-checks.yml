@@ -35,17 +35,34 @@
 # cancel-in-progress: true だったので、連続 push 時は古い run も最後まで走る点が変わる（1 run は数分）。
 # =============================================================================
 
+#
+# merge queue（merge_group）でも走らせる（CMP-261207-0917）:
+#   pull_request だけでは「PR 単独ではそれぞれ緑だが、合わさると赤」の組み合わせを捕まえられない。実例: FE ページ棚卸し #5407 の後に
+#   #5176 がページを追加し、両 PR とも緑のまま main に入り、合わさった main で先行リリースのページ棚卸しの整合が赤になった（#5440 で修正）。
+#   その間に出ていた PR は main 由来の失敗に巻き込まれた。merge_group では合成コミット（merge_group.head_sha）を検査する。
+#   - check 名（ジョブ名「PR 軽量検査」）は PR 時と同一。job-level if は付けない（skipped の同名 check を作らない）。
+#   - merge_group には github.base_ref・PR 番号が無い。main 向け判定は job の env.TARGETS_MAIN（merge_group.base_ref == refs/heads/main）、
+#     差分の基点は merge_group.base_sha（キューで先行するエントリを含む base。base_sha..head_sha は「このエントリ自身の差分」で、
+#     先行エントリは各自の merge group で検査済み）、ALLOW_LOCKFILE_SHRINK のラベルは merge_group.head_ref
+#     （refs/heads/gh-readonly-queue/main/pr-<番号>-<sha>）から取り出した PR 番号で引く。取り出せなければ赤にする。
+#   - キューで必須として評価させるには、Ruleset の required status checks に「PR 軽量検査」を足す必要がある（コードでは変えられない）。
+#     手順は docs/development/ci_required_check_paths_filter_trap.md の「PR 軽量検査」節。
+
 name: PR 軽量検査
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
   issues: read
 
+# merge_group には pull_request.number が無いため github.ref へフォールバックする
+# （merge_group の ref は gh-readonly-queue/main/pr-N-<sha> でエントリごとに一意）。
 concurrency:
-  group: pr-light-checks-${{ github.event.pull_request.number }}
+  group: pr-light-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -57,6 +74,10 @@ jobs:
     name: PR 軽量検査
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # main 向けか（pull_request は base_ref、merge_group は merge_group.base_ref で判定）。'true' / 'false' の文字列になる。
+      # merge_group で github.base_ref を見ると空になり、main 限定の検査が skip のまま緑に化けるため、step の if はこれだけを見る。
+      TARGETS_MAIN: ${{ (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
 
     steps:
       # 全検査が使う唯一の checkout。lockfile の base 比較と gitleaks の範囲指定が全履歴を要するため
@@ -70,13 +91,13 @@ jobs:
       # Harness CI（main 向け PR のみ。Node 24）
       # -----------------------------------------------------------------------
       - name: "[Harness] Node.js 24"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: 24
 
       - name: "[Harness] harness と guard coverage の試験"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 15
         run: >-
           node --test
@@ -98,6 +119,7 @@ jobs:
           scripts/deploy-aws-check.test.mjs
           scripts/ci-merge-group-workflows.test.mjs
           scripts/ci-change-detection-steps.test.mjs
+          scripts/pr-light-checks-merge-group.test.mjs
           scripts/task-list-conflict-autofix.test.mjs
           scripts/task-list-ledger.test.mjs
           scripts/task-list-ledger-cli.test.mjs
@@ -112,46 +134,53 @@ jobs:
       # 先行リリース戦役（陣 A4-0）: FE 全ページの範囲内／範囲外の正本（scope-in-routes.txt / scope-out-routes.txt）が
       # 現在のページ構成と一致し、全ページがちょうど一方に属することを検査する（ページの追加・削除で再生成漏れを赤にする）。
       - name: "[Harness] 先行リリースのページ棚卸しの整合"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 5
         run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_*.py' -v
 
       - name: "[Harness] worktree sparse paths の一覧検査"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node scripts/worktree-sparse-paths.mjs --check --require-configured
 
       # -----------------------------------------------------------------------
       # Worktree cleanup guard（main 向け PR のみ。Node 22）
       # -----------------------------------------------------------------------
       - name: "[Worktree guard] Node.js 22"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: "[Worktree guard] Verify script syntax"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --check scripts/worktree-cleanup.mjs
 
       - name: "[Worktree guard] Run safety fixtures"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --test scripts/worktree-cleanup.test.mjs
 
       - name: "[Worktree guard] Verify verification runner syntax"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --check scripts/verification-run.mjs
 
       - name: "[Worktree guard] Verify Linux copy lifecycle"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --test scripts/verification-run.test.mjs
 
       - name: "[Worktree guard] Verify worktree assets script syntax"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --check scripts/worktree-assets.mjs
 
       - name: "[Worktree guard] Run worktree assets fixtures"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --test scripts/worktree-assets.test.mjs
+
+      # 先行リリース戦役（陣 A3-0）: 閉鎖中の範囲内 API 巡回 IT の入力 scope-in-screen-apis.tsv が、抽出スクリプト
+      # （FE の画面→API→BE の Controller）の現在の出力と一致することを検査する（画面・Controller の変更での再生成漏れを赤にする）。
+      - name: "[Harness] 先行リリースの範囲内画面→API 正本の整合"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        timeout-minutes: 5
+        run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 
       # -----------------------------------------------------------------------
       # 秘密情報スキャン（gitleaks）PR 差分（全 PR が対象）
@@ -172,13 +201,27 @@ jobs:
         timeout-minutes: 5
         run: python3 scripts/test-secret-scan.py ./gitleaks
 
+      # pull_request は PR の base..head（PR のコミット）、merge_group は merge_group.base_sha..head_sha（このエントリ自身の差分）。
       - name: "[gitleaks] 走査範囲を決定（ベース〜HEAD 差分）"
         if: ${{ !cancelled() }}
         id: range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          case "$EVENT_NAME" in
+            pull_request|merge_group) ;;
+            *) echo "::error::想定外のイベント ${EVENT_NAME} では走査範囲を決められない"; exit 1 ;;
+          esac
+          # 空・不正な SHA で範囲を作ると走査が空振りしうるため、40桁の SHA でなければ赤にする。
+          for name in BASE_SHA HEAD_SHA; do
+            if ! [[ "${!name}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::${name} が40桁の SHA ではない（${EVENT_NAME}）"
+              exit 1
+            fi
+          done
           echo "log_opts=${BASE_SHA}..${HEAD_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: "[gitleaks] 実行（差分スキャン・ログに秘密を出力しない）"
@@ -223,13 +266,27 @@ jobs:
       # 従来は別ランナーだったが、同一ジョブでは musl を先に docker run（本番 Dockerfile と同じ固定イメージ）で
       # 実行し、git clean で node_modules 等を消してから glibc を実行する（成果物を混用しない）。
       - name: "[lockfile] lockfile 変更の有無を判定"
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         id: lockfile_detect
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
-          base="$(git merge-base "origin/${BASE_REF}" HEAD)"
+          if [ "$EVENT_NAME" = "merge_group" ]; then
+            # merge queue: このエントリ自身の差分（merge_group.base_sha..合成コミット）で判定し、base の lockfile も base_sha から取る。
+            if ! [[ "$MERGE_GROUP_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::merge_group.base_sha が40桁の SHA ではない"
+              exit 1
+            fi
+            base="$(git rev-parse --verify "${MERGE_GROUP_BASE_SHA}^{commit}")"
+            base_lock_rev="$MERGE_GROUP_BASE_SHA"
+          else
+            base="$(git merge-base "origin/${BASE_REF}" HEAD)"
+            base_lock_rev="origin/${BASE_REF}"
+          fi
+          echo "base_lock_rev=${base_lock_rev}" >> "$GITHUB_OUTPUT"
           # git diff の失敗（不正 revision 等）を「変更なし」に化けさせないため、単独代入で受けて set -e で落とす
           changed_files="$(git diff --name-only "$base" HEAD -- frontend/package-lock.json frontend/package.json)"
           if [ -n "$changed_files" ]; then
@@ -255,31 +312,48 @@ jobs:
       # 意図どおりであることを確認した上で、PR の説明にその旨を書いてから
       # ALLOW_LOCKFILE_SHRINK ラベルを付けて再実行すればよい。
       - name: "[lockfile] Node.js 22.23.2"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: "22.23.2"
 
       - name: "[lockfile] base の lockfile を取り出す"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref }}
+          # pull_request は origin/<base_ref>、merge_group は merge_group.base_sha（lockfile_detect が決める）
+          BASE_LOCK_REV: ${{ steps.lockfile_detect.outputs.base_lock_rev }}
         run: |
           set -euo pipefail
-          git show "origin/${BASE_REF}:frontend/package-lock.json" > "$RUNNER_TEMP/base-lock.json"
+          test -n "$BASE_LOCK_REV"
+          git show "${BASE_LOCK_REV}:frontend/package-lock.json" > "$RUNNER_TEMP/base-lock.json"
           wc -c "$RUNNER_TEMP/base-lock.json"
 
       - name: "[lockfile] プラットフォーム固有依存が base より減っていないか"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         env:
           # ラベルは **実行時に API から取り直す**。
           # github.event.pull_request.labels を使ってはならない: 失敗後にラベルを付けて
           # 「再実行」しても、再実行は元の pull_request イベントペイロードを再利用するため
           # 後から付けたラベルが反映されず、解除手段が実質存在しなくなる。
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          # merge_group には PR 番号が無い。head_ref（refs/heads/gh-readonly-queue/main/pr-<番号>-<sha>）から取り出す。
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "merge_group" ]; then
+            if [[ "$MERGE_GROUP_HEAD_REF" =~ ^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$ ]]; then
+              PR_NUMBER="${BASH_REMATCH[1]}"
+            else
+              echo "::error::merge_group.head_ref から PR 番号を取り出せない: ${MERGE_GROUP_HEAD_REF}"
+              exit 1
+            fi
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::PR 番号を決められない（${EVENT_NAME}）"
+            exit 1
+          fi
           ALLOW_SHRINK=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq 'any(.[]; .name == "ALLOW_LOCKFILE_SHRINK")')
           echo "ALLOW_LOCKFILE_SHRINK=${ALLOW_SHRINK}"
           export ALLOW_SHRINK
@@ -324,7 +398,7 @@ jobs:
 
       # musl（Alpine）。本番コンテナと同じ環境で回す。イメージは frontend/Dockerfile と同じ版に固定する。
       - name: "[lockfile] npm ci（Alpine / musl）"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           docker run --rm \
@@ -337,14 +411,14 @@ jobs:
 
       # musl 側の node_modules / .nuxt を消し、glibc 側と成果物を混用しない。
       - name: "[lockfile] musl の成果物を削除（glibc と混用しない）"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           git clean -ffdx -- frontend
           test ! -e frontend/node_modules
 
       - name: "[lockfile] npm ci（Ubuntu / glibc）"
-        if: ${{ !cancelled() && github.base_ref == 'main' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         working-directory: frontend
         run: |
           node -v

@@ -49,6 +49,8 @@ export type ShiftPeriodType = 'WEEKLY' | 'MONTHLY' | 'CUSTOM'
 export interface ShiftScheduleResponse {
   id: number
   teamId: number
+  /** 版を返さない旧応答は、自動割当確定には利用できない。 */
+  version?: number
   content: {
     title: string
     periodType: ShiftPeriodType | null
@@ -70,6 +72,12 @@ export interface ShiftScheduleResponse {
     updatedAt: string
   }
 }
+
+/** アーカイブ／アーカイブ解除の影響件数の照会対象（生成型）。 */
+export type ShiftStatusImpactAction = NonNullable<components['schemas']['ShiftStatusImpactResponse']['action']>
+
+/** アーカイブ／アーカイブ解除の影響件数（生成型。ToDo の取消・再開件数の見込み値）。 */
+export type ShiftStatusImpactResponse = components['schemas']['ShiftStatusImpactResponse']
 
 /** 手動の未提出者リマインド送信結果。 */
 export interface ManualRemindResponse {

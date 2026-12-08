@@ -99,7 +99,9 @@
       "editDialogTitle": "シフトを編集",
       "accessDeniedRedirect": "このページを表示する権限がありません",
       "tabBoard": "シフトボード",
-      "tabChangeRequests": "変更依頼"
+      "tabChangeRequests": "変更依頼",
+      "unarchive": "アーカイブを解除",
+      "unarchiveSuccess": "アーカイブを解除しました"
     },
     "slot": {
       "createTitle": "スロットを作成",
@@ -159,6 +161,7 @@
         "save": "保存",
         "delete": "削除",
         "cancel": "キャンセル",
+        "deleteBack": "戻る",
         "deleteConfirmTitle": "希望の削除",
         "deleteConfirmMessage": "{member}さんの「{column}」の希望を削除します。本人に通知されます。よろしいですか？",
         "lastAdminInput": "最後に管理者が入力: {at}",
@@ -436,13 +439,22 @@
     },
     "visualReview": {
       "title": "目視確認",
-      "check1": "全スロットに担当者が割り当てられている",
+      "check1": "提案された担当者と枠を確認した",
       "check2": "出勤不可のメンバーが割り当てられていない",
       "check3": "連続勤務日数制約に違反していない",
       "check4": "月次勤務時間上限を超えていない",
       "check5": "メンバーの希望が可能な限り考慮されている",
       "note": "確認メモ（任意）",
-      "submit": "目視確認完了"
+      "submit": "目視確認完了",
+      "resume": "目視確認は完了しています。残っている提案を確定できます。",
+      "empty": "確認する割当提案はありません。",
+      "proposals": "割当提案",
+      "submitConfirm": "目視確認して確定",
+      "confirmRemaining": "残りの提案を確定",
+      "memberId": "メンバー ID {id}",
+      "slotId": "枠 ID {id}",
+      "changed": "割当提案が更新されました。最新の内容を確認してください。",
+      "versionUnavailable": "シフト表の版を取得できませんでした。確定を再試行してください。"
     },
     "constraint": {
       "warning": "勤務制約に注意が必要です",
@@ -581,11 +593,10 @@
     "scheduleList": {
       "fetchContext": "シフト表取得",
       "publishContext": "シフト公開",
-      "publishConfirmMessage": "このシフトを公開しますか？メンバーに通知されます。",
-      "publishConfirmHeader": "シフト公開の確認",
-      "publishAccept": "公開する",
       "archived": "アーカイブしました",
-      "tooltipPublish": "公開"
+      "tooltipPublish": "公開",
+      "tooltipArchive": "アーカイブ",
+      "archiveContext": "シフト表のアーカイブ"
     },
     "runHistory": {
       "strategy": "戦略",
@@ -603,6 +614,35 @@
       "loadFailed": "読み込みに失敗しました。通信状況を確認して再試行してください。",
       "noSlots": "このシフト表には希望を出せる枠がありません",
       "adminInput": "この希望はシフト管理者が入力しました"
+    },
+    "transitionConfirm": {
+      "slotsContext": "シフト枠取得",
+      "impactContext": "影響件数の取得",
+      "publishHeader": "シフトを確定公開しますか？",
+      "publishMessage": "確定公開すると、メンバー全員に通知が送られ、担当者の ToDo が作成されます。送られた通知と作成された ToDo は、公開を取り消しても元には戻りません。",
+      "publishUnderstaffedWarning": "人員が足りていない枠が {count} 件あります。このまま公開してよいか確認してください。",
+      "publishAccept": "公開する",
+      "archiveHeader": "シフト表をアーカイブしますか？",
+      "archiveMessage": "このシフト表をアーカイブします。",
+      "archiveTodoCancel": "まだ先の日付の担当者の ToDo {count} 件が取り消されます。",
+      "archiveTodoNone": "取り消される ToDo はありません。",
+      "archiveUndoNote": "アーカイブは、期間の終了から7日以内であれば解除できます。",
+      "archiveAccept": "アーカイブする",
+      "unarchiveHeader": "アーカイブを解除しますか？",
+      "unarchiveMessage": "このシフト表を公開中の状態に戻します。",
+      "unarchiveTodoReopen": "アーカイブで取り消された担当者の ToDo のうち {count} 件が再開されます。",
+      "unarchiveTodoNone": "再開される ToDo はありません。",
+      "unarchiveBudget": "シフト予算は計上し直されます。",
+      "unarchiveNoNotice": "メンバーへの通知は送られません。",
+      "unarchiveAccept": "解除する",
+      "unarchiveError": {
+        "periodExpired": "期間の終了から7日を過ぎたシフト表は、アーカイブを解除できません",
+        "neverPublished": "一度も公開されていないシフト表は、アーカイブを解除して公開に戻せません"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "期間の終了から7日を過ぎているため、アーカイブを解除できません。",
+        "neverPublished": "一度も公開されていないため、アーカイブを解除できません。"
+      }
     }
   },
   "my_shift_guide": {

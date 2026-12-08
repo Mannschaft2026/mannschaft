@@ -47,7 +47,6 @@ ZONE_LITERAL|com.mannschaft.app.repairplan.batch.TeamMemberTermReminderBatch|1
 ZONE_LITERAL|com.mannschaft.app.reservation.service.ReservationAdminAlertQueryService|1
 ZONE_LITERAL|com.mannschaft.app.reservation.service.ReservationAdminQueryService|1
 ZONE_LITERAL|com.mannschaft.app.resume.service.ResumeExportService|1
-ZONE_LITERAL|com.mannschaft.app.shift.service.ShiftAutoArchiveBatchService|1
 ZONE_LITERAL|com.mannschaft.app.shift.service.ShiftCleanupBatchService|2
 ZONE_LITERAL|com.mannschaft.app.shift.service.ShiftPreferenceReminderBatchService|1
 ZONE_LITERAL|com.mannschaft.app.todo.batch.TodoDueReminderBatch|1
