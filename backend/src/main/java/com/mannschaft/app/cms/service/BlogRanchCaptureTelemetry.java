@@ -24,7 +24,12 @@ class BlogRanchCaptureTelemetry {
         losses.increment();
         try { registry.counter("ranch.source.capture.lost", "source", "BLOG_FIRST_PUBLISH",
                 "classification", reason.name()).increment(); } catch (RuntimeException ignored) { }
-        try { LOG.warn("ブログ報酬捕捉未受付 classification={}",reason.name()); }
+        // 先行リリースの閉鎖中（EXTENDED_SCOPE_CLOSED）は期間中ずっと続く予定どおりの状態なので DEBUG（計測 counter は上で数える）。
+        // 判定の読取失敗（EXTENDED_SCOPE_UNKNOWN）を含む他の理由は WARN のまま。
+        try {
+            if(reason==Reason.EXTENDED_SCOPE_CLOSED) LOG.debug("ブログ報酬捕捉未受付 classification={}",reason.name());
+            else LOG.warn("ブログ報酬捕捉未受付 classification={}",reason.name());
+        }
         catch (RuntimeException ignored) {
             try { System.err.println("BLOG_RANCH_CAPTURE_LOGGING_FAILED"); } catch (RuntimeException ignoredAgain) { }
         }

@@ -24,7 +24,12 @@ class TimelineRanchCaptureTelemetry {
         losses.increment();
         try { registry.counter("ranch.source.capture.lost", "source", "TIMELINE_ORIGINAL",
                 "classification", reason.name()).increment(); } catch (RuntimeException ignored) { }
-        try { LOG.warn("タイムライン報酬捕捉未受付 classification={}",reason.name()); }
+        // 先行リリースの閉鎖中（EXTENDED_SCOPE_CLOSED）は期間中ずっと続く予定どおりの状態なので DEBUG（計測 counter は上で数える）。
+        // 判定の読取失敗（EXTENDED_SCOPE_UNKNOWN）を含む他の理由は WARN のまま。
+        try {
+            if(reason==Reason.EXTENDED_SCOPE_CLOSED) LOG.debug("タイムライン報酬捕捉未受付 classification={}",reason.name());
+            else LOG.warn("タイムライン報酬捕捉未受付 classification={}",reason.name());
+        }
         catch (RuntimeException ignored) {
             try { System.err.println("TIMELINE_RANCH_CAPTURE_LOGGING_FAILED"); } catch (RuntimeException ignoredAgain) { }
         }

@@ -128,7 +128,8 @@ def seg_eq(a, b):
     if b.startswith("{") and b.endswith("}") and a == "*":
         return True
     if "*" not in b:
-        return a.startswith("{") and a.endswith("}") and b == "*"
+        # ワイルドカードの無い b は文字列として完全一致のときだけ当たる（上の a == b で判定済み）
+        return False
     pattern = "^" + "[^/]*".join(re.escape(x) for x in b.split("*")) + "$"
     concrete = re.sub(r"\{[^}]*\}", "x", a)
     return re.match(pattern, concrete) is not None
@@ -188,7 +189,7 @@ def classify_permit_all(endpoints, permit=None):
 
 
 def main():
-    existing ={d for d in os.listdir(APP) if os.path.isdir(os.path.join(APP, d))}
+    existing = {d for d in os.listdir(APP) if os.path.isdir(os.path.join(APP, d))}
     out_pkgs = sorted(existing - SCOPE_IN)
     missing_scope = sorted(SCOPE_IN - existing)
     java = scan_java()
