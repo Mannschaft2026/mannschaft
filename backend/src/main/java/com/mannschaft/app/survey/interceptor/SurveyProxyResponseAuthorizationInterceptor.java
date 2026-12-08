@@ -90,6 +90,11 @@ public class SurveyProxyResponseAuthorizationInterceptor implements HandlerInter
             accessControl.checkPermission(actorUserId, organizationId, "ORGANIZATION", "PROXY_INPUT_EXECUTE");
         }
         SurveyService.ResponseScope scope = surveyServiceProvider.getObject().getResponseScope(surveyId, actorUserId);
+        // 代理者から見えない他人の下書きは、同意範囲の内外を問わず同意範囲判定より先に不在と同じ404にする。
+        // 範囲内でだけ素通りさせると、代理者の GET /responses/me が 200（実在）/404（不在）で存在を漏らす。
+        if (scope.hiddenDraftForViewer()) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
         boolean withinConsent = organizationId != null && scope.scopeId() != null
                 && ("ORGANIZATION".equals(scope.scopeType())
                     ? organizationId.equals(scope.scopeId())
@@ -98,10 +103,10 @@ public class SurveyProxyResponseAuthorizationInterceptor implements HandlerInter
         if (!withinConsent) {
             // 正本の判定順: SYS → 実体スコープの管理資格 → 配下を含む閲覧資格。
             // 非TXの入口で判定し、可知な範囲不一致403と私有IDの不在404を区別する。
-            // 閲覧資格があっても代理者から見えない他人の下書きは、不在と同じ404にする（CMP-261126-2258 と同じ秘匿）。
-            boolean canKnowSurvey = !scope.hiddenDraftForViewer() && (systemAdmin
+            // 代理者から見えない他人の下書きは上で不在と同じ404にしてある（CMP-261126-2258 と同じ秘匿）。
+            boolean canKnowSurvey = systemAdmin
                     || accessControl.isAdminOrAbove(actorUserId, scope.scopeId(), scope.scopeType())
-                    || accessControl.isMemberOrDescendant(actorUserId, scope.scopeId(), scope.scopeType(), true));
+                    || accessControl.isMemberOrDescendant(actorUserId, scope.scopeId(), scope.scopeType(), true);
             if (!canKnowSurvey) {
                 throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
             }

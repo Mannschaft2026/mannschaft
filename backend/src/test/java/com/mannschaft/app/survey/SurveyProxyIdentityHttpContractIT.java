@@ -49,14 +49,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -83,11 +80,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * F14.1 本人への紐付け・機能と組合を限定した同意の HTTP 試練。
  * 実 JWT / SecurityFilterChain / Testcontainers MySQL を通し、actor と subject を必ず分離する。
  * HTTP 全体をテストトランザクションで包まず、永続化と拒否後の不変性を別トランザクションで読む。
- * RANDOM_PORT 構成は既存 SurveyDateTimeTimezoneHttpRoundTripIntegrationTest と同じく AFTER_CLASS で破棄する。
+ * MockMvc 経由のため基底 AbstractMySqlIntegrationTest の MOCK（addFilters=true）を継承し、実TCPは起動しない（TEST_CONVENTION §3.1.2）。
+ * 実 Security フィルタが通っていることは 認証なしは401 の試験で固定する。
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureMockMvc
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("F14.1 アンケート代理回答の本人・同意範囲 HTTP契約")
 class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
@@ -125,6 +120,7 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
     private Long consentId;
     private Long ownedPermissionId;
     private Long ownedRolePermissionId;
+    private Long ownedPermissionGroupId;
 
     @BeforeEach
     void 本人と代理者が異なる同意と公開アンケートを保存する() {
@@ -204,6 +200,14 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
                     .setParameter("cid", consentId).executeUpdate();
             em.createNativeQuery("DELETE FROM proxy_input_consents WHERE id = :cid").setParameter("cid", consentId).executeUpdate();
             em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id = :tid").setParameter("tid", team.getId()).executeUpdate();
+            if (ownedPermissionGroupId != null) {
+                for (String table : List.of("user_permission_groups", "permission_group_permissions")) {
+                    em.createNativeQuery("DELETE FROM " + table + " WHERE group_id = :gid")
+                            .setParameter("gid", ownedPermissionGroupId).executeUpdate();
+                }
+                em.createNativeQuery("DELETE FROM permission_groups WHERE id = :gid")
+                        .setParameter("gid", ownedPermissionGroupId).executeUpdate();
+            }
             if (ownedRolePermissionId != null) rolePermissions.deleteById(ownedRolePermissionId);
             if (ownedPermissionId != null) permissions.deleteById(ownedPermissionId);
             for (Long id : List.of(actor, subject, approver)) {
@@ -521,6 +525,65 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
                     .setParameter("oid", foreignOrg.getId()).setParameter("sid", survey.getId()).executeUpdate();
             return null;
         });
+        var before = snapshot();
+        var observed = new java.util.ArrayList<org.springframework.mock.web.MockHttpServletResponse>();
+        for (Long id : List.of(survey.getId(), 999_999_999L)) {
+            String suffix = "GET".equals(method) ? "/me" : "";
+            var req = request(HttpMethod.valueOf(method), "/api/v1/surveys/" + id + "/responses" + suffix)
+                    .header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("USER")))
+                    .header("Accept-Language", "ja");
+            proxyHeaders(req, subject);
+            if ("POST".equals(method)) req.contentType(MediaType.APPLICATION_JSON).content(body());
+            observed.add(mvc.perform(req).andReturn().getResponse());
+        }
+        var draftError = mapper.readTree(observed.get(0).getContentAsString()).path("error");
+        var missingError = mapper.readTree(observed.get(1).getContentAsString()).path("error");
+        assertThat(snapshot()).isEqualTo(before);
+        assertAll(
+                () -> assertThat(observed.get(0).getStatus()).isEqualTo(observed.get(1).getStatus()).isEqualTo(404),
+                () -> assertThat(draftError.path("code").asText()).isEqualTo(missingError.path("code").asText())
+                        .isEqualTo(SurveyErrorCode.SURVEY_NOT_FOUND.getCode()),
+                () -> assertThat(draftError.path("message").asText()).isEqualTo(missingError.path("message").asText()));
+    }
+
+    @Test
+    void 実Securityフィルタが有効で認証なしの代理回答取得は401になる() throws Exception {
+        var req = request(HttpMethod.GET, "/api/v1/surveys/" + survey.getId() + "/responses/me");
+        proxyHeaders(req, subject);
+        var before = snapshot();
+        mvc.perform(req).andExpect(status().isUnauthorized());
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "GET"})
+    void 同意範囲内でEXECUTEありMANAGE_SURVEYSなしの代理者に見えない下書きは不在と同じ404で存在を秘匿する(String method) throws Exception {
+        // ADMIN は MANAGE_SURVEYS を含むため、同意範囲内の DEPUTY_ADMIN（EXECUTE のみ付与）へ差し替える。
+        inTx(() -> {
+            em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :uid AND organization_id = :oid")
+                    .setParameter("uid", actor).setParameter("oid", org.getId()).executeUpdate();
+            MembershipTestHelper.insertUserRole(em, actor, "DEPUTY_ADMIN", null, org.getId());
+            // DEPUTY_ADMIN の権限は権限グループ由来のみ。EXECUTE だけを持つ組合の権限グループを付与する。
+            String groupName = "test-pg-" + UUID.randomUUID();
+            em.createNativeQuery("INSERT INTO permission_groups (team_id, organization_id, target_role, name, "
+                            + "created_at, updated_at) VALUES (NULL, :oid, 'DEPUTY_ADMIN', :name, NOW(), NOW())")
+                    .setParameter("oid", org.getId()).setParameter("name", groupName).executeUpdate();
+            ownedPermissionGroupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
+                    .setParameter("name", groupName).getSingleResult()).longValue();
+            em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                            + "SELECT :gid, p.id, NOW() FROM permissions p WHERE p.name = 'PROXY_INPUT_EXECUTE'")
+                    .setParameter("gid", ownedPermissionGroupId).executeUpdate();
+            em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) VALUES (:uid, :gid, NOW())")
+                    .setParameter("uid", actor).setParameter("gid", ownedPermissionGroupId).executeUpdate();
+            // 対象本人が下書き作成者でも、代理者から見えなければ不在と同じにする（Service の本人基準判定へ委ねない）。
+            em.createNativeQuery("UPDATE surveys SET status = 'DRAFT', created_by = :sub WHERE id = :sid")
+                    .setParameter("sub", subject).setParameter("sid", survey.getId()).executeUpdate();
+            return null;
+        });
+        var permissionCache = cacheManager.getCache("role-permissions");
+        if (permissionCache != null) permissionCache.clear();
+        assertThat(accessControl.hasPermission(actor, org.getId(), "ORGANIZATION", "PROXY_INPUT_EXECUTE")).isTrue();
+        assertThat(accessControl.hasPermission(actor, org.getId(), "ORGANIZATION", "MANAGE_SURVEYS")).isFalse();
         var before = snapshot();
         var observed = new java.util.ArrayList<org.springframework.mock.web.MockHttpServletResponse>();
         for (Long id : List.of(survey.getId(), 999_999_999L)) {
