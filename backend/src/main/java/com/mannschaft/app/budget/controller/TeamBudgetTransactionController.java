@@ -1,7 +1,6 @@
 package com.mannschaft.app.budget.controller;
 
 import com.mannschaft.app.budget.dto.TransactionResponse;
-import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.budget.service.BudgetTransactionService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.PagedResponse;
@@ -27,8 +26,6 @@ public class TeamBudgetTransactionController {
 
     private final BudgetTransactionService budgetTransactionService;
     private final AccessControlService accessControlService;
-    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
-    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームに紐づく取引一覧を取得する。
@@ -45,8 +42,8 @@ public class TeamBudgetTransactionController {
             Pageable pageable) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        teamContentCapGuard.requireWithinCap(userId, teamId);
-        // 会計年度が属する実スコープの判定は listByScope（門）が行う（URL のチームだけで判定して ID で引かない）
+        // 親チーム上限は listByScope の門が会計年度の実スコープで判定する（在籍が無ければ拒否。ここで先に判定すると
+        // 不在の年度 ID の応答が公開範囲で変わるため置かない）
         return budgetTransactionService.listByScope(fiscalYearId, pageable);
     }
 }

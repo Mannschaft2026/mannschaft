@@ -231,12 +231,13 @@ class PaymentScopeContentGateTest {
         }
 
         @Test
-        @DisplayName("R-payment-9 支払い明細 CSV: 上限を越えるなら項目の検索にも CSV 生成にも進まない")
+        @DisplayName("R-payment-9 支払い明細 CSV: 項目の存在・帰属の確認の後に上限を判定し、越えるなら CSV を生成しない")
         void exportCsv() {
             capDenies();
             assertThatThrownBy(() -> exportController.exportPaymentsCsv(TEAM_ID, ITEM_ID))
                     .isInstanceOf(BusinessException.class);
-            verifyNoInteractions(paymentItemService, paymentCsvExportService);
+            verify(paymentItemService).findByIdAndTeamIdOrThrow(ITEM_ID, TEAM_ID);
+            verifyNoInteractions(paymentCsvExportService);
         }
 
         @Test
@@ -247,6 +248,7 @@ class PaymentScopeContentGateTest {
             assertThatThrownBy(() -> exportController.exportPaymentsCsv(TEAM_ID, ITEM_ID))
                     .isInstanceOf(BusinessException.class);
             verifyNoInteractions(paymentCsvExportService);
+            verifyNoInteractions(teamContentCapGuard);
         }
 
         @Test
@@ -271,14 +273,27 @@ class PaymentScopeContentGateTest {
         }
 
         @Test
-        @DisplayName("R-payment-11 受信した協会請求の詳細: 上限を越えるなら VIEWED への遷移（書き込み）も起こさず、サービスへ進まない")
+        @DisplayName("R-payment-11 受信した協会請求の詳細: 不在 ID は上限の判定より先に不在応答（公開範囲で変わらない）")
+        void paymentRequestDetailAbsentIdBeforeCap() {
+            UUID id = UUID.randomUUID();
+            doThrow(new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND))
+                    .when(paymentRequestService).requireRequestOfTeam(TEAM_ID, id);
+            assertThatThrownBy(() -> requestController.detail(TEAM_ID, id)).isInstanceOf(BusinessException.class);
+            verifyNoInteractions(teamContentCapGuard);
+            verify(paymentRequestService, Mockito.never()).viewByTeam(TEAM_ID, id, USER_ID);
+        }
+
+        @Test
+        @DisplayName("R-payment-11 受信した協会請求の詳細: 存在確認の後に上限を判定し、越えるなら VIEWED への遷移（書き込み）を起こさない")
         void paymentRequestDetail() {
             doThrow(new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM))
                     .when(teamContentCapGuard).requireWithinCap(USER_ID, TEAM_ID,
                             MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
-            assertThatThrownBy(() -> requestController.detail(TEAM_ID, UUID.randomUUID()))
+            UUID id = UUID.randomUUID();
+            assertThatThrownBy(() -> requestController.detail(TEAM_ID, id))
                     .isInstanceOf(BusinessException.class);
-            verifyNoInteractions(paymentRequestService);
+            verify(paymentRequestService).requireRequestOfTeam(TEAM_ID, id);
+            verify(paymentRequestService, Mockito.never()).viewByTeam(TEAM_ID, id, USER_ID);
         }
 
         @Test

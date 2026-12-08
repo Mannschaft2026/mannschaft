@@ -124,6 +124,32 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
     }
 
     @Test
+    @DisplayName("AC-0159-25: 不在 ID への応答は公開範囲によらず一致する（上限の判定を存在確認より先にしない。F00 §20.4）")
+    void 不在IDの応答は公開範囲で変わらない() throws Exception {
+        List<String> absentPaths = List.of(
+                "/api/v1/teams/{teamId}/payment-requests/" + UUID.randomUUID(),
+                "/api/v1/teams/{teamId}/payment-items/" + Long.MAX_VALUE + "/payments/export",
+                "/api/v1/teams/{teamId}/payment-items/" + Long.MAX_VALUE + "/payments");
+        for (String path : absentPaths) {
+            ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("absent", "GET", path, Map.of(), Map.of());
+            // 在籍の無い利用者（部外者・在籍なし・ロール残存の ADMIN）。在籍サポーターは公開チームでは会員として扱われるため対象外
+            for (Long user : List.of(staleAdminId, fixture.user(Actor.OUTSIDER))) {
+                Response capped = performAsUser(route, user);
+                setTeamVisibility("SUPPORTERS_AND_ABOVE");
+                Response open;
+                try {
+                    open = performAsUser(route, user);
+                } finally {
+                    setTeamVisibility("MEMBERS_AND_ABOVE");
+                }
+                assertThat(sameAsOutsider(capped, open))
+                        .as("%s 利用者 %s: 不在 ID の応答は公開範囲で変わらない capped=%s open=%s", path, user, capped, open)
+                        .isTrue();
+            }
+        }
+    }
+
+    @Test
     @DisplayName("越境: 他チームの支払い項目 ID を自チーム URL で引いても CSV・支払い一覧は返らず、存在しない ID と同一応答")
     void 他チームの項目IDは存在しないIDと同一応答() throws Exception {
         String csv = "/api/v1/teams/{teamId}/payment-items/%d/payments/export";

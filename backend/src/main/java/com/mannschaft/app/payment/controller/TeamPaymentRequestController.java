@@ -69,7 +69,9 @@ public class TeamPaymentRequestController {
             @PathVariable Long teamId,
             @PathVariable UUID id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 上限を越える者は、請求の存在・VIEWED への遷移（書き込み）にも到達させず、非管理者と同一の拒否にする
+        // 存在・帰属の確認（不在 404／他チーム宛 403。読み取りのみ）→ 上限 → VIEWED への遷移（書き込み）の順。
+        // 上限を存在確認より先に置くと、不在 ID の応答が公開範囲で変わるため
+        paymentRequestService.requireRequestOfTeam(teamId, id);
         teamContentCapGuard.requireWithinCap(userId, teamId, MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         PaymentRequestEntity request = paymentRequestService.viewByTeam(teamId, id, userId);
         return ResponseEntity.ok(ApiResponse.of(PaymentRequestResponse.from(request)));

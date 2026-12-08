@@ -61,10 +61,11 @@ public class TeamPaymentExportController {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         // チーム ADMIN 認可（AccessControlService 正準・設計書 03 §3 マトリクス）。
         accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
-        teamContentCapGuard.requireWithinCap(actorUserId, teamId);
         // 支払い項目がこのチームのものであることを CSV 生成の前に検証する（他チームの項目 ID を自チームの URL で渡す越境。
         // 不一致は 404・存在秘匿。従来は検証が無く、他チームの支払い明細を出力できた = CMP-261124-0159 PR-W4 で是正）。
         paymentItemService.findByIdAndTeamIdOrThrow(itemId, teamId);
+        // 上限は項目の存在・帰属の確認の後（不在 ID の応答を公開範囲で変えない）
+        teamContentCapGuard.requireWithinCap(actorUserId, teamId);
 
         String csvContent = paymentCsvExportService.exportToCsv(itemId, teamId, actorUserId);
 
