@@ -337,23 +337,6 @@ class Auth2faServiceTest {
         }
 
         @Test
-        @DisplayName("正常系: 2FAログインで保存するリフレッシュトークンにjtiを設定する")
-        void issueTokenPair_リフレッシュトークンにjtiを設定する() throws Exception {
-            given(authTokenService.generateRefreshToken()).willReturn("refresh-token");
-            given(authTokenService.hashToken("refresh-token")).willReturn("refresh-token-hash");
-            given(refreshTokenRepository.save(any(RefreshTokenEntity.class)))
-                    .willAnswer(invocation -> invocation.getArgument(0));
-
-            Method method = Auth2faService.class.getDeclaredMethod("issueTokenPair", Long.class);
-            method.setAccessible(true);
-            method.invoke(auth2faService, TEST_USER_ID);
-
-            ArgumentCaptor<RefreshTokenEntity> captor = ArgumentCaptor.forClass(RefreshTokenEntity.class);
-            verify(refreshTokenRepository).save(captor.capture());
-            assertThat(captor.getValue().getJti()).isNotBlank();
-        }
-
-        @Test
         @DisplayName("異常系: MFAセッショントークン無効でAUTH_073例外（旧 AUTH_019）")
         void validateTotp_セッション無効_AUTH073例外() {
             // Given
@@ -544,6 +527,21 @@ class Auth2faServiceTest {
     @DisplayName("confirmMfaRecovery")
     class ConfirmMfaRecovery {
 
+        private static final List<String> RESOLVED_ROLES = List.of("USER");
+
+        /**
+         * CMP-261021-1345: 回復確認後のセッション発行は、パスワード直経路・2FA ログインと共通の
+         * AuthService 発行器へ委譲する（ip/UA・端末指紋・新端末検知・セッション上限を揃える）。
+         */
+        private UserEntity stubRecoveryIssuance() {
+            UserEntity user = createActiveUser();
+            given(userRepository.findById(TEST_USER_ID)).willReturn(Optional.of(user));
+            given(roleClaimResolver.resolveRoles(TEST_USER_ID)).willReturn(RESOLVED_ROLES);
+            given(authService.completeMfaRecoveryLogin(any(), any(), any(), any()))
+                    .willReturn(new TokenResponse("jwt-access-token", "raw-refresh-token", 99L, 900L));
+            return user;
+        }
+
         @Test
         @DisplayName("正常系: 2FA無効化しトークンが発行される")
         void confirmMfaRecovery_正常_トークン発行() {
@@ -565,13 +563,10 @@ class Auth2faServiceTest {
             TwoFactorAuthEntity twoFactorAuth = createEnabledTwoFactorAuth();
             given(twoFactorAuthRepository.findByUserIdForUpdate(TEST_USER_ID)).willReturn(Optional.of(twoFactorAuth));
 
-            given(authTokenService.issueAccessToken(any(), any(), anyBoolean())).willReturn("jwt-access-token");
-            given(authTokenService.generateRefreshToken()).willReturn("raw-refresh-token");
-            given(authTokenService.hashToken("raw-refresh-token")).willReturn("hashed-refresh-token");
-            given(refreshTokenRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+            UserEntity user = stubRecoveryIssuance();
 
             // When
-            ApiResponse<TokenResponse> response = auth2faService.confirmMfaRecovery(rawToken);
+            ApiResponse<TokenResponse> response = auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA);
 
             // Then
             assertThat(response.getData().getAccessToken()).isEqualTo("jwt-access-token");
@@ -580,6 +575,10 @@ class Auth2faServiceTest {
             verify(twoFactorAuthRepository).delete(twoFactorAuth);
             // MfaDisabledEvent(reason=RECOVERY) と MfaRecoveryCompletedEvent の 2 件
             verify(eventPublisher, times(2)).publish(any());
+            // CMP-261021-1345: 回復確認の要求の ip/UA を共通発行器へ渡す（自前で ip/UA 無しの Refresh Token を保存しない。
+            // 保存すると、セッション一覧に「不明なデバイス」と出る）
+            verify(authService).completeMfaRecoveryLogin(same(user), eq(TEST_IP), eq(TEST_UA), eq(RESOLVED_ROLES));
+            verify(refreshTokenRepository, never()).save(any());
         }
 
         @Test
@@ -607,13 +606,10 @@ class Auth2faServiceTest {
             given(refreshTokenRepository.revokeAllActiveByUserId(eq(TEST_USER_ID), any(LocalDateTime.class)))
                     .willReturn(2);
 
-            given(authTokenService.issueAccessToken(any(), any(), anyBoolean())).willReturn("jwt-access-token");
-            given(authTokenService.generateRefreshToken()).willReturn("raw-refresh-token");
-            given(authTokenService.hashToken("raw-refresh-token")).willReturn("hashed-refresh-token");
-            given(refreshTokenRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+            UserEntity user = stubRecoveryIssuance();
 
             // When
-            auth2faService.confirmMfaRecovery(rawToken);
+            auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA);
 
             // Then: 既存 Refresh Token は一括 UPDATE（current read）で失効させる（ロック待ち中に commit された行も対象）
             verify(refreshTokenRepository).revokeAllActiveByUserId(eq(TEST_USER_ID), any(LocalDateTime.class));
@@ -632,7 +628,7 @@ class Auth2faServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken))
+            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_023"));
@@ -657,7 +653,7 @@ class Auth2faServiceTest {
                     .willReturn(Optional.of(createEnabledTwoFactorAuth()));
 
             // When / Then
-            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken))
+            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_023"));
@@ -683,7 +679,7 @@ class Auth2faServiceTest {
                     .willReturn(Optional.of(createEnabledTwoFactorAuth()));
 
             // When / Then
-            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken))
+            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_023"));
@@ -702,7 +698,7 @@ class Auth2faServiceTest {
             given(twoFactorAuthRepository.findByUserIdForUpdate(TEST_USER_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken))
+            assertThatThrownBy(() -> auth2faService.confirmMfaRecovery(rawToken, TEST_IP, TEST_UA))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_023"));
