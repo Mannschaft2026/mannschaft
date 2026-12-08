@@ -32,7 +32,7 @@ public interface QueueSettingsRepository extends JpaRepository<QueueSettingsEnti
             + "no_show_penalty_enabled, no_show_penalty_threshold, no_show_penalty_days, "
             + "max_active_tickets_per_user, allow_guest_queue, almost_ready_threshold, "
             + "hold_extension_minutes, auto_adjust_service_minutes, display_board_public, created_at, updated_at) "
-            + "SELECT :scopeType, :scopeId, 5, 0, 3, 14, 1, 1, 3, 5, 0, 0, NOW(), NOW() FROM DUAL "
+            + "SELECT :scopeType, :scopeId, 5, 0, 3, 14, 1, 1, 3, 5, 0, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM DUAL "
             + "WHERE NOT EXISTS (SELECT 1 FROM queue_settings WHERE scope_type = :scopeType AND scope_id = :scopeId) "
             + "ON DUPLICATE KEY UPDATE scope_id = scope_id", nativeQuery = true)
     int insertDefaultIfAbsent(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
