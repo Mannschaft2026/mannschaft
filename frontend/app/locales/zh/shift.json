@@ -72,13 +72,22 @@
     },
     "visualReview": {
       "title": "目视确认",
-      "check1": "所有班次均已分配负责人",
+      "check1": "已检查建议的成员和时段",
       "check2": "休假成员未被分配班次",
       "check3": "未违反连续工作天数限制",
       "check4": "未超过月度工作时间上限",
       "check5": "尽可能考虑了成员的意愿",
       "note": "确认备注（可选）",
-      "submit": "完成目视确认"
+      "submit": "完成目视确认",
+      "resume": "已完成目视确认。可以确认剩余的分配建议。",
+      "empty": "没有需要检查的分配建议。",
+      "proposals": "分配建议",
+      "submitConfirm": "检查并确认",
+      "confirmRemaining": "确认剩余建议",
+      "memberId": "成员 ID {id}",
+      "slotId": "时段 ID {id}",
+      "changed": "分配建议已更新，请检查最新列表。",
+      "versionUnavailable": "无法获取排班表版本，请重试确认。"
     },
     "constraint": {
       "warning": "请注意工作限制",
@@ -131,7 +140,8 @@
       "empty": "没有班次",
       "fetchError": "排班信息获取失败",
       "description": "查看已提交的申请及其审核状态",
-      "scheduleDeleted": "排班表已删除"
+      "scheduleDeleted": "排班表已删除",
+      "adminInput": "管理员录入"
     },
     "page": {
       "title": "班次",
@@ -265,7 +275,31 @@
       "noRequests": "暂无申请",
       "colUser": "成员",
       "unknownMember": "未知成员",
-      "legend": "图例"
+      "legend": "图例",
+      "adminInputCount": "管理员录入",
+      "adminInputBadge": "管理员录入",
+      "allDay": "全天",
+      "editHint": "点击单元格即可录入、修改或删除成员的意愿（录入的意愿会标记为“管理员录入”，并通知本人）。",
+      "editUnavailable": "只有在收集中或调整中的排班表才能录入或修改成员的意愿。",
+      "cellLabel": "{member} 在 {column} 的意愿",
+      "cellEmpty": "未录入",
+      "editDialog": {
+        "titleCreate": "录入成员意愿",
+        "titleEdit": "修改成员意愿",
+        "member": "成员",
+        "column": "时段",
+        "note": "备注",
+        "notePlaceholder": "可选（最多200个字符）",
+        "save": "保存",
+        "delete": "删除",
+        "cancel": "取消",
+        "deleteBack": "返回",
+        "deleteConfirmTitle": "删除意愿",
+        "deleteConfirmMessage": "确定要删除 {member} 在“{column}”的意愿吗？将通知本人。",
+        "lastAdminInput": "管理员最后录入时间：{at}",
+        "saved": "已保存成员意愿",
+        "deleted": "已删除成员意愿"
+      }
     },
     "preference": {
       "preferred": "希望上班",
@@ -577,7 +611,8 @@
       "unsavedNotice": "有尚未发送的更改。在提交之前，偏好不会被保存。",
       "unsavedBadge": "未发送",
       "loadFailed": "加载失败。请检查网络后重试。",
-      "noSlots": "此排班没有可提交偏好的时段"
+      "noSlots": "此排班没有可提交偏好的时段",
+      "adminInput": "此意愿由排班管理员录入"
     }
   },
   "my_shift_guide": {

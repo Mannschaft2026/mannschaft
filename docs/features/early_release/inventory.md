@@ -7,11 +7,12 @@
 - 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の 51 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。
 - 対象: 範囲外パッケージ 71 件。
 - (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。
-- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、`ALWAYS` のもの（閉鎖中も動かし続ける。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。
+- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、`ALWAYS` のもの（閉鎖中も動かし続ける。陣 A2b で F 区分 25 件を監査し、21 件を前者へ切り替え 4 件を K2 へ移したため、区分 F の行は 0。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。
 - (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。
 - (d) `config/SecurityConfig.java` の `requestMatchers(...).permitAll()` の文字列パスを、全 `@RestController` のエンドポイント（クラスの `@RequestMapping` とメソッドの `*Mapping` の連結）とセグメント単位で照合した結果。照合先が範囲外のものだけを範囲外とした（1 本でも範囲内の Controller に照合すれば範囲内）。`/**`（全体共通の OPTIONS）は対象外。
 - 既存 gate_key: 範囲外パッケージの Controller が使う `@RequireFeature("…")` のキーと、`feature-inventory.yaml` 上の `feature_key`。
 - (e) `frontend/app/pages/` 直下のディレクトリを名前から対応パッケージへ写像した結果。確信が持てないものは「要確認」に分け、件数に含めない。`e2e/` はテスト用のため除外。
+- (g) `frontend/app/pages/` の全ページをルートパターン単位で判定した結果（陣 A4-0。`scripts/page_inventory.py`）。規則は (g) 節に書く。
 
 ## (a)〜(c)（範囲外パッケージ別）
 
@@ -74,8 +75,8 @@
 | `seal` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `securityincident` | 1 | 1 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `service` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `shift` | 12 | 12 | 0 | 4 | 4 | 10 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
-| `shiftbudget` | 7 | 7 | 0 | 3 | 3 | 5 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
+| `shift` | 12 | 12 | 0 | 4 | 4 | 15 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
+| `shiftbudget` | 9 | 9 | 0 | 4 | 4 | 6 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
 | `signage` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `skill` | 4 | 4 | 0 | 2 | 2 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `succession` | 4 | 4 | 0 | 2 | 2 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SUCCESSION_PROXY_ENABLED` → `succession-proxy` |
@@ -88,7 +89,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（71 パッケージ）** | **505** | **505** | **0** | **100** | **100** | **150** | **32** | |
+| **合計（71 パッケージ）** | **507** | **507** | **0** | **101** | **101** | **156** | **32** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -162,16 +163,16 @@
 
 抽出: [`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)（本節は `extract_inventory.py` が呼んで出す）。画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import）→ composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の束縛で展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。
 
-- 範囲内画面: pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面と、共通シェル。範囲内画面 288。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 62、ルートの語が範囲外の機能を指す画面 200（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 38、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
+- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 258。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 336、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
 - 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: `GET /api/v1/notification-credits/packages`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/checkout`（`pages/organizations/[slug]/settings/notification-credits.vue`）。
-- 照合: FE 2317 ファイル、BE エンドポイント 3815。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
+- 照合: FE 2337 ファイル、BE エンドポイント 3824。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
 - 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、それ以外 → A4（画面側の導線・要素の非表示）。
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **196 件**（HTTP メソッドとパスの組）。陣別: A3-1 2、A3-2 4、A3-3 48、A3-6 5、A4 137
+範囲内画面→範囲外 API: **147 件**（HTTP メソッドとパスの組）。陣別: A3-1 2、A3-2 4、A3-3 50、A3-6 16、A4 75
 
-パッケージ別: `recruitment` 38、`advertising` 36、`line` 14、`filesharing` 13、`event` 12、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`shift` 5、`faq` 4、`match` 4、`school` 4、`tournament` 4、`village` 4、`billing` 3、`family` 3、`favorite` 3、`returnstayplan` 3、`committee` 2、`corkboard` 2、`matching` 2、`performance` 2、`proxy` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1、`payment` 1
+パッケージ別: `recruitment` 40、`event` 12、`family` 12、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`advertising` 5、`match` 4、`proxy` 4、`tournament` 4、`village` 4、`billing` 3、`favorite` 3、`filesharing` 3、`returnstayplan` 3、`committee` 2、`corkboard` 2、`faq` 2、`line` 2、`matching` 2、`performance` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1、`onboarding` 1、`payment` 1、`school` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
@@ -180,7 +181,7 @@
 | A3-2 |  | POST | `/api/v1/me/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
 | A3-2 |  | POST | `/api/v1/organizations/{orgId}/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
 | A3-2 |  | POST | `/api/v1/teams/{teamId}/billing/contracts` | `billing`（BillingContractController） | 1 | `app.vue` | `composables/useBillingApi.ts` |
-| A3-2 |  | POST | `/api/v1/admin/stripe/reconcile/{paymentId}` | `payment`（AdminPaymentController） | 2 | `pages/system-admin/index.vue`, `pages/system-admin/teams/deleted.vue` | `composables/system-admin/useSystemAdminDashboard.ts` |
+| A3-2 |  | POST | `/api/v1/admin/stripe/reconcile/{paymentId}` | `payment`（AdminPaymentController） | 11 | `pages/admin/announcements.vue`, `pages/admin/feature-flags.vue`, `pages/admin/maintenance.vue` ほか | `composables/system-admin/useSystemAdminDashboard.ts` |
 | A3-3 |  | PATCH | `/api/v1/corkboards/{boardId}/cards/{cardId}/pin` | `corkboard`（CorkboardCardController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `components/widgets/WidgetMyCorkboard.vue` |
 | A3-3 |  | GET | `/api/v1/users/me/corkboards/pinned-cards` | `corkboard`（MyPinnedCardsController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `components/widgets/WidgetMyCorkboard.vue` |
 | A3-3 |  | PATCH | `/api/v1/cancellation-policies/{id}` | `recruitment`（CancellationPolicyController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentCrud.ts` |
@@ -208,6 +209,8 @@
 | A3-3 |  | GET | `/api/v1/recruitment-listings/{listingId}/participants` | `recruitment`（RecruitmentApplicationController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentApplications.ts` |
 | A3-3 |  | PATCH | `/api/v1/recruitment-listings/{listingId}/participants/{participantId}/attend` | `recruitment`（RecruitmentApplicationController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentApplications.ts` |
 | A3-3 |  | POST | `/api/v1/recruitment-listings/{listingId}/participants/{participantId}/confirm` | `recruitment`（RecruitmentListingController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentApplications.ts` |
+| A3-3 |  | PATCH | `/api/v1/recruitment-templates/{id}` | `recruitment`（RecruitmentTemplateController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentCrud.ts` |
+| A3-3 |  | POST | `/api/v1/recruitment-templates/{id}/archive` | `recruitment`（RecruitmentTemplateController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentCrud.ts` |
 | A3-3 |  | GET | `/api/v1/recruitment/no-shows/me` | `recruitment`（RecruitmentNoShowController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentMatching.ts` |
 | A3-3 |  | POST | `/api/v1/recruitment/no-shows/{noShowId}/dispute` | `recruitment`（RecruitmentNoShowController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentMatching.ts` |
 | A3-3 |  | GET | `/api/v1/recruitment/penalties/me` | `recruitment`（RecruitmentPenaltyController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/recruitment/useRecruitmentMatching.ts` |
@@ -231,45 +234,25 @@
 | A3-3 |  | POST | `/api/v1/villages/{villageId}/reports` | `village`（VillageReportController） | 2 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/index.vue` | `composables/village/useVillageFeatureApi.ts` |
 | A3-6 | 編入予定（A3-6） | POST | `/api/v1/care-links/invitations/{token}/accept` | `family`（PublicCareLinkController） | 1 | `pages/care-links/invitations/[token].vue` | `composables/useCareLinkApi.ts` |
 | A3-6 | 編入予定（A3-6） | POST | `/api/v1/care-links/invitations/{token}/reject` | `family`（PublicCareLinkController） | 1 | `pages/care-links/invitations/[token].vue` | `composables/useCareLinkApi.ts` |
-| A3-6 | 編入予定（A3-6） | GET | `/api/v1/me/care-links/recipients` | `family`（CareLinkController） | 1 | `pages/calendar.vue` | `composables/useCareLinkApi.ts` |
-| A3-6 | 編入予定（A3-6） | GET | `/api/v1/organizations/{orgId}/proxy-input-consents` | `proxy`（ProxyInputConsentController） | 1 | `pages/admin/proxy-desk.vue` | `composables/useProxyInputApi.ts` |
+| A3-6 | 編入予定（A3-6） | GET | `/api/v1/me/care-links/invitations` | `family`（CareLinkController） | 1 | `pages/me/care-links/index.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | POST | `/api/v1/me/care-links/invite-recipient` | `family`（CareLinkController） | 2 | `pages/me/care-links/index.vue`, `pages/me/care-links/invite-recipient.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | POST | `/api/v1/me/care-links/invite-watcher` | `family`（CareLinkController） | 2 | `pages/me/care-links/index.vue`, `pages/me/care-links/invite-watcher.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | GET | `/api/v1/me/care-links/recipients` | `family`（CareLinkController） | 3 | `pages/calendar.vue`, `pages/me/care-links/index.vue`, `pages/teams/[slug]/settings/care-overrides.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | GET | `/api/v1/me/care-links/watchers` | `family`（CareLinkController） | 2 | `pages/me/care-links/index.vue`, `pages/teams/[slug]/settings/care-overrides.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | DELETE | `/api/v1/me/care-links/{linkId}` | `family`（CareLinkController） | 1 | `pages/me/care-links/index.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | PATCH | `/api/v1/me/care-links/{linkId}` | `family`（CareLinkController） | 1 | `pages/me/care-links/index.vue` | `composables/useCareLinkApi.ts` |
+| A3-6 | 編入予定（A3-6） | DELETE | `/api/v1/teams/{teamId}/care-overrides/{careLinkId}` | `family`（TeamCareOverrideController） | 1 | `pages/teams/[slug]/settings/care-overrides.vue` | `composables/useTeamCareOverrideApi.ts` |
+| A3-6 | 編入予定（A3-6） | GET | `/api/v1/teams/{teamId}/care-overrides/{careLinkId}` | `family`（TeamCareOverrideController） | 1 | `pages/teams/[slug]/settings/care-overrides.vue` | `composables/useTeamCareOverrideApi.ts` |
+| A3-6 | 編入予定（A3-6） | PUT | `/api/v1/teams/{teamId}/care-overrides/{careLinkId}` | `family`（TeamCareOverrideController） | 1 | `pages/teams/[slug]/settings/care-overrides.vue` | `composables/useTeamCareOverrideApi.ts` |
+| A3-6 | 編入予定（A3-6） | GET | `/api/v1/organizations/{orgId}/proxy-input-consents` | `proxy`（ProxyInputConsentController） | 3 | `pages/admin/proxy-desk.vue`, `pages/admin/proxy/consents.vue`, `pages/admin/proxy/records.vue` | `composables/useProxyInputApi.ts` |
 | A3-6 | 編入予定（A3-6） | GET | `/api/v1/proxy-input-consents/active` | `proxy`（ProxyInputConsentController） | 1 | `pages/admin/proxy-desk.vue` | `composables/useProxyInputApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/account` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/advertiser/account` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/credit-limit-requests` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/advertiser/credit-limit-requests` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/invoices` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/overview` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/rate-cards` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/rate-simulator` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/advertiser/register` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/advertiser/report-schedules` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/advertiser/report-schedules` | `advertising`（AdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
+| A3-6 | 編入予定（A3-6） | PATCH | `/api/v1/proxy-input-consents/{id}/approve` | `proxy`（ProxyInputConsentController） | 2 | `pages/admin/proxy/consents.vue`, `pages/admin/proxy/records.vue` | `composables/useProxyInputApi.ts` |
+| A3-6 | 編入予定（A3-6） | PATCH | `/api/v1/proxy-input-consents/{id}/revoke` | `proxy`（ProxyInputConsentController） | 2 | `pages/admin/proxy/consents.vue`, `pages/admin/proxy/records.vue` | `composables/useProxyInputApi.ts` |
 | A4 |  | PUT | `/api/v1/me/ad-preferences` | `advertising`（UserAdPreferencesController） | 3 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/announcements.vue`, `pages/teams/[slug]/index.vue` | `composables/useAdPreferencesApi.ts` |
 | A4 |  | POST | `/api/v1/me/ad-reports` | `advertising`（MeAdReportController） | 3 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/announcements.vue`, `pages/teams/[slug]/index.vue` | `composables/useAdDeliveriesApi.ts` |
 | A4 |  | GET | `/api/v1/spotlight/content` | `advertising`（SpotlightController） | 3 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/announcements.vue`, `pages/teams/[slug]/index.vue` | `composables/useSpotlightApi.ts` |
 | A4 |  | POST | `/api/v1/spotlight/{creativeId}/view` | `advertising`（SpotlightController） | 3 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/announcements.vue`, `pages/teams/[slug]/index.vue` | `composables/useSpotlightApi.ts` |
 | A4 |  | POST | `/api/v1/spotlight/{creativeId}/visit` | `advertising`（SpotlightController） | 3 | `pages/organizations/[slug]/index.vue`, `pages/teams/[slug]/announcements.vue`, `pages/teams/[slug]/index.vue` | `composables/useSpotlightApi.ts` |
-| A4 |  | GET | `/api/v1/system-admin/ad-credit-limit-requests` | `advertising`（AdvertiserAdminController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/system-admin/ad-credit-limit-requests/{id}/approve` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/ad-credit-limit-requests.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/system-admin/ad-credit-limit-requests/{id}/reject` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/ad-credit-limit-requests.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/system-admin/ad-rate-cards` | `advertising`（AdvertiserAdminController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | DELETE | `/api/v1/system-admin/ad-rate-cards/{id}` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/ad-rate-cards.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/system-admin/advertiser-accounts` | `advertising`（AdvertiserAdminController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/system-admin/advertiser-accounts/{id}/approve` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/system-admin/advertiser-accounts/{id}/credit-limit` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/system-admin/advertiser-accounts/{id}/suspend` | `advertising`（AdvertiserAdminController） | 1 | `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/account` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | PATCH | `/api/v1/teams/{teamId}/advertiser/account` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/ad-campaigns` | `advertising`（TeamAdvertiserOperationalAdCampaignController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/advertiser/ad-campaigns` | `advertising`（TeamAdvertiserOperationalAdCampaignController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/credit-limit-requests` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/advertiser/credit-limit-requests` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/invoices` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/overview` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/advertiser/register` | `advertising`（TeamAdvertiserAccountController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/advertiser/report-schedules` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/advertiser/report-schedules` | `advertising`（TeamAdvertiserDashboardController） | 3 | `pages/admin/ad-credit-limit-requests.vue`, `pages/admin/ad-rate-cards.vue`, `pages/admin/advertiser-accounts.vue` | `composables/useAdvertiserApi.ts` |
 | A4 |  | POST | `/api/v1/events/checkin` | `event`（EventCheckinController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | GET | `/api/v1/events/{eventId}/channel` | `event`（EventChatController） | 1 | `pages/calendar.vue` | `composables/useEventChatChannel.ts` |
 | A4 |  | GET | `/api/v1/events/{eventId}/checkins` | `event`（EventCheckinController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
@@ -282,26 +265,14 @@
 | A4 |  | POST | `/api/v1/events/{eventId}/registrations/{registrationId}/reject` | `event`（EventRegistrationController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | GET | `/api/v1/events/{eventId}/tickets` | `event`（EventTicketController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | POST | `/api/v1/events/{eventId}/timetable` | `event`（EventTimetableController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
-| A4 |  | PUT | `/api/v1/admin/organizations/{orgId}/faqs` | `faq`（AdminFaqController） | 2 | `pages/organizations/[slug]/settings/faq-settings.vue`, `pages/teams/[slug]/settings/faq-settings.vue` | `composables/useFaqApi.ts` |
-| A4 |  | PUT | `/api/v1/admin/teams/{teamId}/faqs` | `faq`（AdminFaqController） | 2 | `pages/organizations/[slug]/settings/faq-settings.vue`, `pages/teams/[slug]/settings/faq-settings.vue` | `composables/useFaqApi.ts` |
 | A4 |  | GET | `/api/v1/public/organizations/{slug}/faqs` | `faq`（PublicFaqController） | 1 | `pages/public/organizations/[slug]/index.vue` | `composables/useFaqApi.ts` |
 | A4 |  | GET | `/api/v1/public/teams/{teamId}/faqs` | `faq`（PublicFaqController） | 1 | `pages/public/teams/[slug]/index.vue` | `composables/useFaqApi.ts` |
-| A4 |  | POST | `/api/v1/me/favorites` | `favorite`（FavoriteController） | 5 | `pages/organizations/[slug].vue`, `pages/organizations/[slug]/kb.vue`, `pages/teams/[slug].vue` ほか | `composables/useFavoritesApi.ts` |
-| A4 |  | GET | `/api/v1/me/favorites/check` | `favorite`（FavoriteController） | 5 | `pages/organizations/[slug].vue`, `pages/organizations/[slug]/kb.vue`, `pages/teams/[slug].vue` ほか | `composables/useFavoritesApi.ts` |
-| A4 |  | DELETE | `/api/v1/me/favorites/{favoriteId}` | `favorite`（FavoriteController） | 5 | `pages/organizations/[slug].vue`, `pages/organizations/[slug]/kb.vue`, `pages/teams/[slug].vue` ほか | `composables/useFavoritesApi.ts` |
-| A4 |  | POST | `/api/v1/files` | `filesharing`（SharedFileController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/folders` | `filesharing`（SharedFolderController） | 3 | `pages/activities/[id].vue`, `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/presign-upload` | `filesharing`（SharedFileController） | 3 | `pages/activities/[id].vue`, `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | DELETE | `/api/v1/files/{fileId}` | `filesharing`（SharedFileController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | PATCH | `/api/v1/files/{fileId}` | `filesharing`（SharedFileController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/{fileId}/comments` | `filesharing`（FileCommentController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | GET | `/api/v1/files/{fileId}/download-url` | `filesharing`（SharedFileController） | 3 | `pages/activities/[id].vue`, `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/{fileId}/links` | `filesharing`（FileLinkController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | DELETE | `/api/v1/files/{fileId}/links/{linkId}` | `filesharing`（FileLinkController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/{fileId}/stars` | `filesharing`（FileStarController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/{fileId}/tags` | `filesharing`（FileTagController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/files/{fileId}/versions` | `filesharing`（FileVersionController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
-| A4 |  | POST | `/api/v1/me/folders` | `filesharing`（PersonalFolderController） | 2 | `pages/organizations/[slug]/files.vue`, `pages/teams/[slug]/files.vue` | `composables/useFileSharingApi.ts` |
+| A4 |  | POST | `/api/v1/me/favorites` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
+| A4 |  | GET | `/api/v1/me/favorites/check` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
+| A4 |  | DELETE | `/api/v1/me/favorites/{favoriteId}` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
+| A4 |  | POST | `/api/v1/files/folders` | `filesharing`（SharedFolderController） | 1 | `pages/activities/[id].vue` | `composables/useFileSharingApi.ts` |
+| A4 |  | POST | `/api/v1/files/presign-upload` | `filesharing`（SharedFileController） | 1 | `pages/activities/[id].vue` | `composables/useFileSharingApi.ts` |
+| A4 |  | GET | `/api/v1/files/{fileId}/download-url` | `filesharing`（SharedFileController） | 1 | `pages/activities/[id].vue` | `composables/useFileSharingApi.ts` |
 | A4 |  | POST | `/api/v1/{scopeType}/{scopeId}/form-submissions` | `forms`（FormSubmissionController） | 13 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
 | A4 |  | DELETE | `/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}` | `forms`（FormSubmissionController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinAttachments.ts`, `composables/bulletin/useBulletinReplies.ts` ほか |
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}` | `forms`（FormSubmissionController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
@@ -311,18 +282,6 @@
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}` | `forms`（FormTemplateController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
 | A4 |  | PUT | `/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}` | `forms`（FormTemplateController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
 | A4 |  | POST | `/api/v1/jobs/check-ins` | `jobmatching`（JobCheckInController） | 1 | `plugins/jobCheckInOnlineFlush.client.ts` | `composables/jobs/useJobCheckInApi.ts` |
-| A4 |  | DELETE | `/api/v1/organizations/{orgId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | GET | `/api/v1/organizations/{orgId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | POST | `/api/v1/organizations/{orgId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | PUT | `/api/v1/organizations/{orgId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | GET | `/api/v1/organizations/{orgId}/sns/feeds` | `line`（SnsFeedConfigController） | 1 | `pages/admin/sns-settings.vue` | `composables/useSnsFeedApi.ts` |
-| A4 |  | POST | `/api/v1/organizations/{orgId}/sns/feeds` | `line`（SnsFeedConfigController） | 1 | `pages/admin/sns-settings.vue` | `composables/useSnsFeedApi.ts` |
-| A4 |  | DELETE | `/api/v1/teams/{teamId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | PUT | `/api/v1/teams/{teamId}/line/config` | `line`（LineBotConfigController） | 1 | `pages/admin/line-settings.vue` | `composables/useLineConfigApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/sns/feeds` | `line`（SnsFeedConfigController） | 1 | `pages/admin/sns-settings.vue` | `composables/useSnsFeedApi.ts` |
-| A4 |  | POST | `/api/v1/teams/{teamId}/sns/feeds` | `line`（SnsFeedConfigController） | 1 | `pages/admin/sns-settings.vue` | `composables/useSnsFeedApi.ts` |
 | A4 |  | DELETE | `/api/v1/users/me/line/link` | `line`（UserLineController） | 2 | `pages/settings/account.vue`, `pages/settings/linked-accounts.vue` | `composables/useUserSettingsApi.ts` |
 | A4 |  | GET | `/api/v1/users/me/line/status` | `line`（UserLineController） | 2 | `pages/settings/account.vue`, `pages/settings/linked-accounts.vue` | `composables/useUserSettingsApi.ts` |
 | A4 |  | POST | `/api/v1/loyalty/award-requests/{requestId}/cancel/me` | `loyalty`（LoyaltyController） | 2 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue` | `composables/useTeamLoyaltyApi.ts` |
@@ -333,6 +292,7 @@
 | A4 |  | GET | `/api/v1/matching/requests/{id}/proposals` | `matching`（MatchProposalController） | 7 | `pages/organizations/[slug]/info.vue`, `pages/organizations/[slug]/teams/search.vue`, `pages/organizations/index.vue` ほか | `composables/useMatchingApi.ts` |
 | A4 |  | POST | `/api/v1/teams/{teamId}/matching/requests` | `matching`（MatchRequestController） | 7 | `pages/organizations/[slug]/info.vue`, `pages/organizations/[slug]/teams/search.vue`, `pages/organizations/index.vue` ほか | `composables/useMatchingApi.ts` |
 | A4 |  | GET | `/api/v1/system-admin/reports` | `moderation`（SystemAdminReportController） | 1 | `pages/admin/feedbacks.vue` | `composables/useAdminReportApi.ts` |
+| A4 |  | GET | `/api/v1/onboarding/progresses/me` | `onboarding`（OnboardingMeController） | 1 | `pages/my/index.vue` | `composables/useOnboardingApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{teamId}/schedules/{scheduleId}/performance` | `performance`（PerformanceStatsController） | 10 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/organizations/[slug]/index.vue` ほか | `composables/schedule/useScheduleAnalytics.ts` |
 | A4 |  | POST | `/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk` | `performance`（PerformanceScheduleController） | 10 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/organizations/[slug]/index.vue` ほか | `composables/schedule/useScheduleAnalytics.ts` |
 | A4 |  | POST | `/api/v1/{scope}/{scopeId}/property-history` | `property`（PropertyWorkPackageController） | 13 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
@@ -346,10 +306,7 @@
 | A4 |  | DELETE | `/api/v1/me/return-stay-plans/{planId}` | `returnstayplan`（ReturnStayPlanController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanApi.ts` |
 | A4 |  | PUT | `/api/v1/me/return-stay-plans/{planId}` | `returnstayplan`（ReturnStayPlanController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{slug}/members/return-stay-plans` | `returnstayplan`（ReturnStayPlanTeamController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanTeamApi.ts` |
-| A4 |  | GET | `/api/v1/me/attendance/statistics/term` | `school`（AttendanceStatisticsController） | 1 | `pages/teams/[slug]/school-attendance/statistics.vue` | `composables/useAttendanceStatisticsApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/export` | `school`（AttendanceStatisticsController） | 1 | `pages/teams/[slug]/school-attendance/statistics.vue` | `composables/useAttendanceStatisticsApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/permissions` | `school`（AttendancePermissionController） | 2 | `pages/teams/[slug]/index.vue`, `pages/teams/[slug]/school-attendance/statistics.vue` | `composables/useAttendancePermissionsApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/statistics/monthly` | `school`（AttendanceStatisticsController） | 1 | `pages/teams/[slug]/school-attendance/statistics.vue` | `composables/useAttendanceStatisticsApi.ts` |
+| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/permissions` | `school`（AttendancePermissionController） | 1 | `pages/teams/[slug]/index.vue` | `composables/useAttendancePermissionsApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/seals` | `seal`（SealController） | 3 | `pages/organizations/[slug]/circulation.vue`, `pages/settings/account.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/seals/regenerate` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
 | A4 |  | GET | `/api/v1/users/{userId}/seals/scope-defaults` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
@@ -358,11 +315,6 @@
 | A4 |  | GET | `/api/v1/users/{userId}/seals/{sealId}` | `seal`（SealController） | 3 | `pages/organizations/[slug]/circulation.vue`, `pages/settings/account.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
 | A4 |  | PUT | `/api/v1/users/{userId}/seals/{sealId}` | `seal`（SealController） | 3 | `pages/organizations/[slug]/circulation.vue`, `pages/settings/account.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/stamps` | `seal`（SealStampController） | 2 | `pages/organizations/[slug]/circulation.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
-| A4 |  | GET | `/api/v1/shifts/hourly-rate` | `shift`（ShiftAvailabilityController） | 1 | `pages/teams/[slug]/settings/hourly-rate.vue` | `composables/shift/useShiftHourlyRateApi.ts` |
-| A4 |  | POST | `/api/v1/shifts/hourly-rate` | `shift`（ShiftAvailabilityController） | 1 | `pages/teams/[slug]/settings/hourly-rate.vue` | `composables/shift/useShiftHourlyRateApi.ts` |
-| A4 |  | GET | `/api/v1/shifts/hourly-rates` | `shift`（ShiftAvailabilityController） | 1 | `pages/teams/[slug]/settings/hourly-rate.vue` | `composables/shift/useShiftHourlyRateApi.ts` |
-| A4 |  | GET | `/api/v1/shifts/positions` | `shift`（ShiftPositionController） | 1 | `pages/my/shift-request.vue` | `composables/shift/useShiftPositionApi.ts` |
-| A4 |  | GET | `/api/v1/shifts/schedules/{scheduleId}/slots` | `shift`（ShiftSlotController） | 1 | `pages/my/shift-request.vue` | `composables/useShiftSlotApi.ts` |
 | A4 |  | POST | `/api/v1/{scopeType}/{scopeId}/workflow-requests` | `workflow`（WorkflowRequestController） | 13 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
 | A4 |  | DELETE | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinAttachments.ts`, `composables/bulletin/useBulletinReplies.ts` ほか |
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
@@ -372,20 +324,66 @@
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/workflow-templates/{templateId}` | `workflow`（WorkflowTemplateController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
 | A4 |  | PUT | `/api/v1/{scopeType}/{scopeId}/workflow-templates/{templateId}` | `workflow`（WorkflowTemplateController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
 
+(e) は A0 のディレクトリ名からの写像で、保留を含む。ページ単位の判定の正本は (g)（陣 A4-0）。
+
+## (g) frontend/app/pages の全ページ棚卸し（陣 A4-0）
+
+- 対象: `frontend/app/pages/` の全 `.vue`（`e2e/` を除く）。ファイルパスから Nuxt のルートを作り、動的セグメントを `*`、catch-all を `**` に正規化したルートパターンごとに判定した。生成は [`scripts/page_inventory.py`](scripts/page_inventory.py)。
+- 機械判定: ページ本体と、そこから辿る composable（推移的）・コンポーネント（基盤 API しか見つからないときだけ 1〜2 段）の `/api/v1/...` リテラルを、BE の全 `@RestController` のエンドポイントとセグメント単位で照合して BE パッケージを得る。範囲外 API だけ→範囲外、範囲内 API だけ→範囲内、混在・API なし→人手判定。
+- 人手判定: [`scripts/page_route_rules.py`](scripts/page_route_rules.py)（マスター裁可・用途による判定。理由つき）。機械判定より優先する。
+- 正本: [`scope-in-routes.txt`](scope-in-routes.txt)（範囲内）と [`scope-out-routes.txt`](scope-out-routes.txt)（範囲外。A4-1 の閉鎖プレフィクス）。全ページがどちらか一方にだけ属することを `scripts/test_page_inventory.py` が検査する（PR 軽量検査で実行）。
+
+| 区分 | 範囲内 | 範囲外 | 要判断 | 計 |
+|---|---:|---:|---:|---:|
+| 全ページ | 231 | 337 | 0 | 568 |
+| うちチーム・組織配下（`teams/`・`organizations/`） | 98 | 169 | 0 | 267 |
+| うちその他 | 133 | 168 | 0 | 301 |
+| ルートパターン | 229 | 337 | 0 | 566 |
+
+判定の出どころ（ページ数）: 機械判定 330、人手判定 238。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
+
+### (e) の判定保留 12 件の確定
+
+| ディレクトリ | 範囲内 | 範囲外 | 要判断 | 確定内容 |
+|---|---:|---:|---:|---|
+| `pages/blog/` | 3 | 0 | 0 | ブログ（cms）。範囲内 |
+| `pages/care-links/` | 1 | 0 | 0 | CareLink 招待の受諾。裁可5 で範囲内 |
+| `pages/confirmations/` | 1 | 0 | 0 | 確認通知（notification）。範囲内 |
+| `pages/discover/` | 2 | 0 | 0 | チーム・組織の公開検索（publicview・team）。範囲内 |
+| `pages/features/` | 1 | 0 | 0 | LP の機能紹介。範囲内。範囲外の slug 4 件は具体値で閉じる |
+| `pages/help/` | 2 | 0 | 0 | 静的ヘルプ。範囲内 |
+| `pages/invite/` | 1 | 0 | 0 | 招待トークンの受諾（role）。範囲内 |
+| `pages/me/` | 7 | 19 | 0 | ページ単位に判定（Guardianship・CareLink・ブログは範囲内。決済・募集・村・学校出欠・時間割・広告・市場・求人・大会・試合分析は範囲外） |
+| `pages/my/` | 7 | 28 | 0 | ページ単位に判定（トップ・参加申請・活動記録・プロジェクト・会員証・代理依頼は範囲内、他は範囲外） |
+| `pages/shared/` | 0 | 1 | 0 | ファイル共有リンク（filesharing）。範囲外 |
+| `pages/use-cases/` | 1 | 0 | 0 | LP の業種事例。範囲内。範囲外の事例 5 件は具体値で閉じる |
+| `pages/wallet/` | 0 | 8 | 0 | ポイントカード財布（pointcard）。範囲外 |
+
+### 要判断
+
+なし。
+
+### 注意事項
+
+- 裁可1 の `scopefolder` は `/api/v1/me/scope-folders`（チーム・組織一覧のフォルダ分け）で、`/teams`・`/organizations` の一覧が使う。`pages/scopes/`（A0 の (e) で `scopefolder(推定)` とした）は実際には `recruitment` の無断欠席・ペナルティ画面で、範囲外と判定した。
+- 範囲内のページでも、範囲外の要素（ウィジェット・併記・決済ゲート・FAQ 欄）を含むものがある。画面内の要素の除去は A3-3・A4-2 で扱う（本棚卸しはページ単位）。
+- facade composable（`useTeamApi`・`useUserSettingsApi`・`useSystemAdminApi` など）は使わない関数の API まで巻き込むため、混在の多くは見かけ上のもの。人手判定の理由に明記した。
+
 ## 全体合計
 
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
 | 範囲外パッケージ数 | 71 | 補正後の範囲内（実在 51）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 505 | クラス単位 `@RequireFeature` 済 505、メソッド単位のみ 0、未付与 0 |
-| (b) 範囲外 `@Scheduled` メソッド数 | 100 | `@BackgroundFeaturePolicy` 済 100（未付与 0）。(b'') 閉鎖キー入り SKIP 41、keep-running 59（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 150 | |
+| (a) 範囲外 `@RestController` ファイル数 | 507 | クラス単位 `@RequireFeature` 済 507、メソッド単位のみ 0、未付与 0 |
+| (b) 範囲外 `@Scheduled` メソッド数 | 101 | `@BackgroundFeaturePolicy` 済 101（未付与 0）。(b'') 閉鎖キー入り SKIP 63、keep-running 38（ALWAYS。[一覧](background-keep-running.txt)） |
+| (c) 範囲外 EventListener 数 | 156 | |
 | (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
 | (e) 範囲外ページディレクトリ | 20 | 判定保留 12 は件数に含めない。範囲内ページ 25 |
+| (g) ページ棚卸し（ページ数） | 568 | 範囲内 231・範囲外 337・要判断 0（チーム・組織配下 267: 範囲内 98・範囲外 169・要判断 0） |
 
 ### 注意事項
 
 - (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 505 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 505 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
+- (a') の 507 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 507 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
 - `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
 - 照合不能の permitAll パスは手動確認が必要（`/swagger-ui/**` などは範囲の外か内かを A3 で確定する）。

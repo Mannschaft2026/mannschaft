@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.PostPriority;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
@@ -11,6 +12,7 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
+import com.mannschaft.app.publicview.error.PublicViewErrorCode;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManagerFactory;
@@ -45,8 +47,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li><b>AC-13</b>: 論理削除済み（deleted_at 非 NULL）は遷移しない</li>
  *   <li><b>AC-15</b>: 対象抽出が件数比例のクエリ（N+1）を出さず、取得件数に上限がある</li>
  *   <li><b>AC-18</b>: 公開済み記事を DRAFT へ戻すと published_at が NULL になる（勝手な再公開の根治）</li>
- *   <li><b>AC-19</b>: リビジョン復元で DRAFT に戻った記事はバッチに拾われない</li>
+ *   <li><b>AC-19</b>: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保つ（CMP-261206-2116 で改訂。旧: 復元で DRAFT に戻った記事はバッチに拾われない）</li>
  *   <li><b>AC-20</b>: 予約中（DRAFT ＋ 未来 published_at）の記事は再保存・更新しても予約が維持される</li>
+ *   <li><b>AC-21</b>: 予約中の DRAFT を復元しても予約は保たれ、予約時刻に復元後の中身で公開される（CMP-261206-2116）</li>
  * </ul>
  *
  * <p><b>クラスに {@code @Transactional} を付けない</b> — 実処理は
@@ -92,6 +95,23 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
                                     LocalDateTime publishedAt) {
         return postRepository.saveAndFlush(BlogPostEntity.builder()
                 .teamId(teamId)
+                .authorId(authorId)
+                .title("予約記事")
+                .slug("scheduled-" + nextId())
+                .body("本文")
+                .postType(PostType.BLOG)
+                .visibility(Visibility.PUBLIC)
+                .priority(PostPriority.NORMAL)
+                .status(status)
+                .publishedAt(publishedAt)
+                .readingTimeMinutes((short) 1)
+                .build());
+    }
+
+    /** 個人記事版の {@link #seedPost}（user_id = author_id）。 */
+    private BlogPostEntity seedPersonalPost(Long authorId, PostStatus status, LocalDateTime publishedAt) {
+        return postRepository.saveAndFlush(BlogPostEntity.builder()
+                .userId(authorId)
                 .authorId(authorId)
                 .title("予約記事")
                 .slug("scheduled-" + nextId())
@@ -179,21 +199,34 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-6: 予約中記事は共有できず、公開コメントも受け付けない")
     void ac6_予約中は共有もコメントもできない() {
-        Long teamId = nextId();
+        // 共有（個人用の共有経路）は個人記事専用（CMP-261202-1740）。チーム記事を土台にすると
+        // 予約の判定より前に「個人スコープでない」404 CMS_001 で落ち、予約の拒否を確かめられない。
         Long authorId = nextId();
         BlogPostEntity scheduled =
-                seedPost(teamId, authorId, PostStatus.DRAFT, LocalDateTime.now().plusHours(3));
+                seedPersonalPost(authorId, PostStatus.DRAFT, LocalDateTime.now().plusHours(3));
         Long postId = scheduled.getId();
 
         assertThatThrownBy(() ->
                 shareService.sharePost(postId, authorId, new SharePostRequest(nextId(), null)))
                 .as("公開前（予約中）の記事を他スコープへ共有させてはならない")
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED));
 
         assertThatThrownBy(() -> publicPostCommentService.postComment(
                 postId, authorId, new PublicPostCommentRequest("コメント")))
                 .as("予約中記事は status != PUBLISHED なので公開コメントを受け付けない")
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(PublicViewErrorCode.PUBLIC_008));
+        // PUBLIC_008 は投稿者不在でも返るため、拒否の原因が記事側（予約中＝公開コメント対象外）であることを
+        // 記事の判定で確かめる。同じ作者・同じ土台の公開済み記事は対象になる（対照）。
+        Long publishedControlId =
+                seedPersonalPost(authorId, PostStatus.PUBLISHED, LocalDateTime.now().minusHours(1)).getId();
+        assertThat(postRepository.isPubliclyCommentable(publishedControlId))
+                .as("対照: 同じ土台の公開済み記事は公開コメントの対象").isTrue();
+        assertThat(postRepository.isPubliclyCommentable(postId))
+                .as("予約中の記事は公開コメントの対象外").isFalse();
     }
 
     // ────────────────────────────────────────────────────────────
@@ -334,11 +367,11 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     }
 
     @Test
-    @DisplayName("AC-19: リビジョン復元で DRAFT に戻った記事はバッチに拾われない")
-    void ac19_リビジョン復元後の下書きは再公開されない() {
+    @DisplayName("AC-19（CMP-261206-2116 で改訂）: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保ち、バッチを回しても変わらない")
+    void ac19_リビジョン復元後も公開のまま() {
         Long teamId = nextId();
         Long authorId = nextId();
-        LocalDateTime past = LocalDateTime.now().minusDays(2);
+        LocalDateTime past = LocalDateTime.now().minusDays(2).withNano(0);
         BlogPostEntity post = seedPost(teamId, authorId, PostStatus.PUBLISHED, past);
         Long postId = post.getId();
 
@@ -350,19 +383,19 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         revisionService.restoreRevision(postId, revisionId, authorId);
 
         BlogPostEntity restored = reload(postId);
-        assertThat(restored.getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(restored.getStatus())
+                .as("リビジョン復元は中身だけを戻す操作であり、公開を止めない（殿の裁可 2026-12-06）")
+                .isEqualTo(PostStatus.PUBLISHED);
         assertThat(restored.getPublishedAt())
-                .as("リビジョン復元は非公開化であり、公開日時を残してはならない")
-                .isNull();
-
-        assertThat(scheduledPublishService.findDuePostIds(LocalDateTime.now()))
-                .as("復元で下書きに戻った記事がバッチに拾われると、意図せず旧内容が再公開される")
-                .doesNotContain(postId);
+                .as("公開日時は復元前のまま")
+                .isEqualTo(past);
 
         batchService.publishScheduledPosts();
-        assertThat(reload(postId).getStatus())
-                .as("バッチ実行後も DRAFT のままでなければならない")
-                .isEqualTo(PostStatus.DRAFT);
+        BlogPostEntity afterBatch = reload(postId);
+        assertThat(afterBatch.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+        assertThat(afterBatch.getPublishedAt())
+                .as("バッチ（DRAFT だけを走査）は公開中の記事の公開日時を書き換えない")
+                .isEqualTo(past);
     }
 
     @Test
@@ -385,5 +418,38 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         assertThat(scheduledPublishService.findDuePostIds(LocalDateTime.now()))
                 .as("予約時刻前なのでまだバッチ対象ではない")
                 .doesNotContain(postId);
+    }
+
+    @Test
+    @DisplayName("AC-21（CMP-261206-2116）: 予約中の DRAFT を復元しても予約は保たれ、予約時刻が来るとバッチが復元後の中身で公開する")
+    void ac21_予約中の記事を復元すると予約時刻に復元後の中身で公開される() {
+        Long teamId = nextId();
+        Long authorId = nextId();
+        LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
+        Long postId = seedPost(teamId, authorId, PostStatus.DRAFT, future).getId();
+        Long revisionId = revisionRepository.saveAndFlush(
+                com.mannschaft.app.cms.entity.BlogPostRevisionEntity.builder()
+                        .blogPostId(postId).revisionNumber(1).title("復元版の題").body("復元版の本文")
+                        .editorId(authorId).build()).getId();
+
+        revisionService.restoreRevision(postId, revisionId, authorId);
+
+        BlogPostEntity restored = reload(postId);
+        assertThat(restored.getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(restored.getPublishedAt()).as("復元で予約を消さない").isEqualTo(future);
+        assertThat(scheduledPublishService.findDuePostIds(LocalDateTime.now()))
+                .as("予約時刻前なのでまだバッチ対象ではない")
+                .doesNotContain(postId);
+
+        // 予約時刻の到来を基準時刻で表す（バッチ本体と同じ抽出・遷移の経路を通す）
+        LocalDateTime arrived = future.plusMinutes(1);
+        assertThat(scheduledPublishService.findDuePostIds(arrived)).contains(postId);
+        assertThat(scheduledPublishService.publishScheduledPost(postId, arrived)).isTrue();
+
+        BlogPostEntity published = reload(postId);
+        assertThat(published.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+        assertThat(published.getPublishedAt()).isEqualTo(future);
+        assertThat(published.getTitle()).as("公開されるのは復元後の中身").isEqualTo("復元版の題");
+        assertThat(published.getBody()).isEqualTo("復元版の本文");
     }
 }

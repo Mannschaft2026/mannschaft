@@ -8,6 +8,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAssignmentRemovalService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
+import com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCancelService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +27,10 @@ import java.util.Map;
  *
  * <h2>何を直すバッチか</h2>
  * <p>「シフトが ARCHIVED もしくは論理削除済みなのに PLANNED 消化が残っている」行を孤児とみなし、
- * {@code ShiftBudgetConsumptionService#cancelAllForShift} と<b>同じ経路</b>で CANCELLED 化して
- * {@code allocation.consumed_amount} を減算する。</p>
+ * {@code ShiftBudgetConsumptionService#cancelOrphansForShift}（取消の共通経路）で CANCELLED 化して
+ * {@code allocation.consumed_amount} を減算する。公開中のシフトでは論理削除された勤務枠の消化だけを取り消し、有効な枠の消化
+ * （機能 OFF 組織の旧世代 PLANNED を含む）には触れない。締め待ち（PREPARED）で遅延登録済みの孤児は候補に選び直さない
+ * （CMP-260909-2152 r18）。</p>
  *
  * <p><b>原因系に依らず状態が収束することが眼目である</b>（殿の御裁可）。この一本で以下がすべて救われる:</p>
  * <ul>
@@ -95,6 +98,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
     private final ShiftSlotTodoCancelService shiftSlotTodoCancelService;
     private final ShiftSlotTodoCreateService shiftSlotTodoCreateService;
     private final FeatureFlagService featureFlagService;
+    private final ShiftScheduleTodoArchiveService shiftScheduleTodoArchiveService;
 
     /**
      * 毎日 AM 3:30（JST）に実行。自動アーカイブバッチ（03:00）の直後に置き、
@@ -110,7 +114,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     public void runReconcile() {
         // 戻り値は void のまま（ShedLock は primitive を返すメソッドをロックできない）。件数は各メソッドのログに残す。
-        // 4 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
+        // 5 つは独立。1 つが例外で止まっても残りは走らせ、最後に失敗として batch_job_logs へ残す。
         int total = 0;
         RuntimeException failure = null;
         try {
@@ -137,6 +141,20 @@ public class ShiftBudgetConsumptionReconcileBatchService {
         } catch (RuntimeException e) {
             failure = failure != null ? failure : e;
             log.error("シフト予算消化 整合バッチ: 作り漏れ（ToDo）の整合が失敗（次回実行で再試行）", e);
+        }
+        try {
+            // 取消ではなく再開（アーカイブ解除の取りこぼし。CMP-261203-1211 PR-2）なので、取消件数の合計には足さない
+            reconcileShiftTodosOfUnarchivedSchedules();
+        } catch (RuntimeException e) {
+            failure = failure != null ? failure : e;
+            log.error("シフト予算消化 整合バッチ: アーカイブ解除の取りこぼし（ToDo 再開）の整合が失敗（次回実行で再試行）", e);
+        }
+        try {
+            // 取消ではなく開き直し（戻された人の ToDo）なので、取消件数の合計には足さない
+            reconcileReassignedShiftSlotTodos();
+        } catch (RuntimeException e) {
+            failure = failure != null ? failure : e;
+            log.error("シフト予算消化 整合バッチ: 割当に戻された人の ToDo の開き直しが失敗（次回実行で再試行）", e);
         }
         log.info("シフト予算消化 整合バッチ: 全体の取消件数={}", total);
         if (failure != null) {
@@ -168,18 +186,20 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             Long shiftId = orphan.getShiftId();
             Long teamId = orphan.getTeamId();
             try {
-                // F01.2.1 AC-G125: 監査ログの組織は、チームの親組織を再解決せず、取消対象の消化行が紐づく
-                // 割当の組織（計上時の組織）を使い、組織ごとに出す。取消より前に引く（取消後は PLANNED でなくなる）。
-                // 候補選択時の上限を固定する。待機中に再公開された新世代は取り消さない。
-                var result = consumptionService.cancelAllForShift(shiftId, orphan.getPublicationGeneration());
-                int cancelled = result.cancelledCount();
+                // F01.2.1 AC-G125: 監査ログの組織は、チームの親組織を再解決せず、実際に取り消した消化行が紐づく
+                // 割当の組織（計上時の組織）を使い、組織ごとに実際の取消件数を出す。取消前の PLANNED 全件で数えると、
+                // 公開中シフトの整合取消（削除済み枠の行だけ取り消し、有効枠の行は残す）で件数・組織を過大に記録する。
+                // 候補選択時の公開世代を上限に固定する。待機中に再公開された新世代は取り消さない（CMP-261021-0718）。
+                ShiftBudgetConsumptionService.CancelOutcome outcome = consumptionService.cancelOrphansForShift(shiftId, orphan.getPublicationGeneration());
+                int cancelled = outcome.cancelled();
+                Map<Long, Long> plannedByOrg = outcome.cancelledByOrganization();
                 if (cancelled == 0) {
                     // 直前に別経路（リスナー・並行実行）が取り消し済み。競合であって異常ではない。
                     log.info("シフト予算消化 整合バッチ: 取消対象なし（他経路が先に収束済み）: shiftId={}", shiftId);
                     continue;
                 }
                 cancelledTotal += cancelled;
-                for (Map.Entry<Long, Long> entry : result.countsByOrganization().entrySet()) {
+                for (Map.Entry<Long, Long> entry : plannedByOrg.entrySet()) {
                     auditLogService.record(
                             "SHIFT_BUDGET_CONSUMPTION_CANCELLED",
                             null, null,
@@ -256,6 +276,40 @@ public class ShiftBudgetConsumptionReconcileBatchService {
     }
 
     /**
+     * アーカイブ解除で OPEN に戻すはずの ToDo が、戻されないまま残っているシフト表を拾い直す
+     * （取りこぼしの最終的な受け皿。CMP-261203-1211 PR-2）。
+     *
+     * <p>解除の再開（{@code ShiftUnarchivedToTodoReopenListener}）は {@code @Async("event-pool")} + {@code AFTER_COMMIT} で、
+     * 例外はログに残るだけ・プールが溢れればイベントが捨てられる。いまも PUBLISHED なのに、アーカイブで取り消された
+     * （理由 SHIFT_ARCHIVED）・いまも担当・未削除の枠の個人 ToDo が残っていれば、解除の再開を取りこぼした状態なので、
+     * 実行時と同じ述語・同じ Service で戻す。1 シフト表ずつ別 TX（1 件の失敗が他を止めない。失敗は次回が拾い直す）。</p>
+     *
+     * <p>{@code FEATURE_SHIFT_ENABLED} が無効ならスキップする（再開側のリスナー・作り漏れの作成と止まり方を揃える）。</p>
+     *
+     * @return 再開した ToDo の件数
+     */
+    public int reconcileShiftTodosOfUnarchivedSchedules() {
+        if (!featureFlagService.isEnabled(SHIFT_FEATURE_KEY)) {
+            log.debug("シフト予算消化 整合バッチ: {} が無効のためアーカイブ解除の ToDo 再開をスキップ", SHIFT_FEATURE_KEY);
+            return 0;
+        }
+        int reopened = 0;
+        for (Long scheduleId : shiftScheduleTodoArchiveService.findPublishedSchedulesWithReopenableTodos(
+                UNASSIGNED_BATCH_SIZE)) {
+            try {
+                reopened += shiftScheduleTodoArchiveService.reopenForUnarchivedSchedule(scheduleId);
+            } catch (RuntimeException e) {
+                log.error("シフト予算消化 整合バッチ: アーカイブ解除の ToDo 再開に失敗（次回実行で再試行）: scheduleId={}",
+                        scheduleId, e);
+            }
+        }
+        if (reopened > 0) {
+            log.warn("シフト予算消化 整合バッチ: アーカイブ解除で戻し損ねた ToDo を再開: 件数={}", reopened);
+        }
+        return reopened;
+    }
+
+    /**
      * 公開済みなのに、担当者の枠連動の個人 ToDo が無い組を作る（取りこぼしの最終的な受け皿。CMP-261202-1521）。
      *
      * <p>公開時の作成（{@code ShiftToTaskListener}）は {@code @Async("event-pool")} + {@code AFTER_COMMIT} で、
@@ -277,5 +331,25 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             log.warn("シフト予算消化 整合バッチ: 作り漏れの個人 ToDo を作成: 件数={}", result.created());
         }
         return result.created();
+    }
+
+    /**
+     * 割当に戻された人の、割当解除で取り消した ToDo を開き直す（取りこぼしの最終的な受け皿。CMP-261203-1214）。
+     *
+     * <p>「割当 JSON にいるのに、{@code SHIFT_UNASSIGNED} で取消済みの個人 ToDo」を状態だけを見て OPEN に戻す。
+     * {@code ShiftAssignmentAddedListener} の失敗・{@code event-pool} の溢れによるイベントの脱落を拾う。取消側の整合
+     * （{@link #reconcileUnassignedShiftSlotTodos}）とは逆向き（片方が失敗してももう片方は走る）。本人が取り消したもの・
+     * アーカイブで取り消したもの・終わった枠は開き直さない。</p>
+     *
+     * <p>ToDo の作成側と同じく {@code FEATURE_SHIFT_ENABLED} が無効ならスキップする。</p>
+     *
+     * @return 開き直した ToDo の件数
+     */
+    public int reconcileReassignedShiftSlotTodos() {
+        if (!featureFlagService.isEnabled(SHIFT_FEATURE_KEY)) {
+            log.debug("シフト予算消化 整合バッチ: {} が無効のため開き直しをスキップ", SHIFT_FEATURE_KEY);
+            return 0;
+        }
+        return shiftSlotTodoCreateService.reopenReassignedCancelledTodos(UNASSIGNED_BATCH_SIZE);
     }
 }

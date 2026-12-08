@@ -29,6 +29,8 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, te: () => true
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), showSuccess: vi.fn(), showError: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn(), getFieldErrors: () => ({}), resolveMessage: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-one', jobId: '10' } }))
+// 求人 new/edit は useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（F2a と同じ手当て）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: vi.fn() }))
 mockNuxtImport('useFormDraft', () => () => ({ clear: vi.fn(), restore: () => null, savedFlash: ref(false) }))

@@ -646,6 +646,7 @@ erDiagram
 | [shift](shift.md) | `shift_change_requests` | `requested_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_hourly_rates` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_overlap_assignment_purges` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_requests` | `admin_input_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_requests` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `created_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `published_by` | ID参照 | `users` |
@@ -654,7 +655,9 @@ erDiagram
 | [shift](shift.md) | `shift_swap_requests` | `target_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `budget_threshold_alerts` | `acknowledged_by` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_allocations` | `created_by` | ID参照 | `users` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_closing_day_changes` | `actor_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_consumptions` | `user_id` | ID参照 | `users` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_monthly_close_events` | `actor_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `todo_budget_links` | `created_by` | ID参照 | `users` |
 | [signage](signage.md) | `signage_access_tokens` | `created_by` | ID参照 | `users` |
 | [signage](signage.md) | `signage_emergency_messages` | `dismissed_by` | ID参照 | `users` |

@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "连接已断开。正在尝试重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此频道的权限",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "请先登录",
     "section_load_failed": "该项目获取失败，请重新加载。",
     "unknown": "发生错误",
+    "featureDisabled": "该功能目前暂未提供",
     "notFound": "未找到",
     "TEAM_001": "未找到此团队。",
     "TEAM_006": "此团队尚未删除，无法恢复。",
@@ -972,7 +974,10 @@
       "saved": "已自动保存",
       "lastSaved": "自动保存于{time}",
       "enabled": "已启用自动保存",
-      "disabled": "已禁用自动保存"
+      "disabled": "已禁用自动保存",
+      "suspendedWhilePublished": "已发布的文章不会自动保存。请使用“保存”更新已发布的内容（编辑前的内容会保留在历史记录中）",
+      "suspendedWhileArchived": "已归档的文章不会自动保存。请使用“保存”应用更改",
+      "suspendedNotice": "该文章已发布，因此已停止自动保存。请重新加载最新内容以确认文章状态，然后使用“保存”进行更新"
     },
     "tag": {
       "heading": "标签",
@@ -987,7 +992,13 @@
       "deleteSuccess": "标签已删除",
       "deleteFailed": "删除失败"
     },
-    "pageTitle": "博客与公告"
+    "pageTitle": "博客与公告",
+    "duplicate": {
+      "button": "复制",
+      "confirm": "要复制此文章并创建新的草稿吗？（将复制已保存的内容。）",
+      "success": "已复制文章，正在打开新草稿。",
+      "failed": "复制文章失败"
+    }
   },
   "todo": {
     "backToList": "返回待办列表",
@@ -1728,6 +1739,7 @@
     "ws": {
       "disconnected": "连接已断开",
       "reconnecting": "正在重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此看板的权限，实时更新已停止",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -1847,7 +1859,9 @@
         "title": "图层",
         "count": "{count} 个图层",
         "color": "更改颜色",
-        "colorAuto": "恢复自动"
+        "colorAuto": "恢复自动",
+        "hiddenCount": "有 {count} 个图层已隐藏。隐藏图层中的日程不会显示在列表中",
+        "showAll": "全部显示"
       },
       "more": "还有{count}项",
       "today": "今天",
@@ -2992,7 +3006,8 @@
       "loadMore": "加载更多",
       "loadMoreError": "加载更多失败",
       "approveSuccess": "已批准加入申请",
-      "rejectSuccess": "已拒绝加入申请"
+      "rejectSuccess": "已拒绝加入申请",
+      "staleConflict": "该申请已被撤回或已处理。列表已更新为最新状态。"
     }
   },
   "myPage": {
@@ -3153,6 +3168,10 @@
       "forbidden": {
         "title": "当前账号暂时无法使用此页面",
         "message": "如需访问，请联系管理员确认。"
+      },
+      "featureDisabled": {
+        "title": "该功能目前暂未提供",
+        "message": "该功能目前暂未提供，请等待开放。"
       },
       "notFoundOrForbidden": {
         "title": "无法显示您查找的信息",

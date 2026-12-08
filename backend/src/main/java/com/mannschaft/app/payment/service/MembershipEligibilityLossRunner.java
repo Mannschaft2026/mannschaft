@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  *
  * <p><b>本クラスに {@code @Transactional} は付けない。</b>適格判定（他ドメインの Repository に届く）と Stripe 呼び出しを
  * トランザクションの外に置き、DB 区間だけを {@link MembershipEligibilityLossTxService}（別 Bean・{@code REQUIRES_NEW}）に
- * 任せる。手順は Stripe 先・DB 後（{@code MembershipSubscriptionService#cancel} と同じ）:</p>
+ * 任せる。手順は意図の永続化 → Stripe → DB 確定（利用者の解約 {@code MembershipUserCancelService#cancel}・CMP-261203-2043 も同型）:</p>
  * <pre>
  *   snapshot（読み取り）→ 適格判定（tx 外）→ 意図の永続化（prepareIntent）→ Stripe cancel_at_period_end=true
  *   （冪等キーは試行ごとに新しい）→ apply（行ロック・意図の世代照合・再検証・反映・意図の消去）
@@ -262,8 +262,10 @@ public class MembershipEligibilityLossRunner {
                         snapshot.stripeSubscriptionId(), "sub-elig-revert-" + intent + "-" + UuidV7.generate()));
                 log.info("適格喪失の期末解約: 適格に戻ったため Stripe の予約を取り消しました subscriptionId={}",
                         snapshot.id());
+                // CMP-261203-2043: 利用者の解約が Stripe へ発行中（意図あり）なら、DB はまだ予約なしでも利用者の true が
+                // この false より先に届いていた可能性がある。予約中と同じく true を送り直して利用者の意思を守る。
                 boolean reservedMeanwhile = txService.snapshot(snapshot.id())
-                        .map(Snapshot::cancelAtPeriodEnd).orElse(false);
+                        .map(s -> s.cancelAtPeriodEnd() || s.userCancelIntentId() != null).orElse(false);
                 if (reservedMeanwhile) {
                     callStripe(context, () -> stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
                             snapshot.stripeSubscriptionId(),
