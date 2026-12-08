@@ -3,6 +3,7 @@ package com.mannschaft.app.dashboard.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.dashboard.ActivityType;
 import com.mannschaft.app.dashboard.DashboardMapper;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -48,6 +49,8 @@ public class ActivityFeedService {
     private final DashboardMapper dashboardMapper;
     private final NameResolverService nameResolverService;
     private final ScheduleVisibilityResolver scheduleVisibilityResolver;
+    /** CMP-261124-0159: 親チーム上限（非公開チームの活動は正式メンバー以上にだけ見せる）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * {@code detail} JSON のパース専用 ObjectMapper。
@@ -96,7 +99,9 @@ public class ActivityFeedService {
             Long userId, Long cursor, Integer limit, List<Long> teamIds, List<Long> orgIds) {
 
         int resolvedLimit = resolveLimit(limit);
-        List<Long> safeTeamIds = orSentinel(teamIds);
+        // CMP-261124-0159（AC-0159-23）: 所属チームのうち、非公開チームで正式メンバー以上でないチームの活動は出さない
+        //（チーム ID をまとめて共通の門で 1 回だけ判定する。公開側のチームは本戦役前と同じ）。
+        List<Long> safeTeamIds = orSentinel(excludeBeyondTeamContentCap(userId, teamIds));
         List<Long> safeOrgIds = orSentinel(orgIds);
 
         // 所属がまったく無ければ、そもそも読める行が存在しない。
@@ -327,5 +332,17 @@ public class ActivityFeedService {
             return DEFAULT_LIMIT;
         }
         return Math.min(limit, MAX_LIMIT);
+    }
+
+    /** 親チーム上限を越えるチームを除いた所属チーム ID（CMP-261124-0159。入力順を保つ）。 */
+    private List<Long> excludeBeyondTeamContentCap(Long userId, List<Long> teamIds) {
+        if (teamIds == null || teamIds.isEmpty()) {
+            return teamIds;
+        }
+        java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        if (beyond.isEmpty()) {
+            return teamIds;
+        }
+        return teamIds.stream().filter(teamId -> !beyond.contains(teamId)).toList();
     }
 }
