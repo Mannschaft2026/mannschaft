@@ -259,6 +259,7 @@ class ShiftW5ScopeContentCapTest {
             when(changeRequestService.resolveHead(REQUEST_ID))
                     .thenReturn(new ShiftChangeRequestService.ChangeRequestHead(USER_ID, SCHEDULE_ID));
             when(changeRequestService.resolveScheduleTeamId(SCHEDULE_ID)).thenReturn(TEAM_ID);
+            when(changeRequestService.resolveAuthzTeamId(SCHEDULE_ID)).thenReturn(Optional.of(TEAM_ID));
             return new ShiftChangeRequestFacade(changeRequestService, gate, nameResolverService);
         }
 
@@ -293,36 +294,80 @@ class ShiftW5ScopeContentCapTest {
         void 取下げ_ロールだけ残った本人() {
             givenRoleOnlyAdmin(USER_ID);
             ShiftChangeRequestFacade capped = facade(cappedGate);
-            assertThatThrownBy(() -> capped.withdraw(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class);
+            // 残存ロールで所属者扱いにならず、実在する依頼でも 403 ACCESS_DENIED ではなく不在と同一の 404
+            assertThatThrownBy(() -> capped.withdraw(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND));
+            verify(changeRequestService, never()).withdraw(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("親スケジュールが論理削除済みでも、上限を越える本人は本人として通らない（認可用のチームは削除済みの親から解決）")
+        void 親が論理削除済み() {
+            givenEnrolledSupporter(USER_ID);
+            ShiftChangeRequestFacade capped = facade(cappedGate);
+            when(changeRequestService.resolveScheduleTeamId(SCHEDULE_ID))
+                    .thenThrow(new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+            assertThatThrownBy(() -> capped.get(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND));
+            assertThatThrownBy(() -> capped.withdraw(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND));
             verify(changeRequestService, never()).withdraw(anyLong(), anyLong());
         }
     }
 
     @Nested
-    @DisplayName("ShiftSwapFacade（交代リクエスト。本人キャンセル）")
+    @DisplayName("ShiftSwapFacade（交代リクエスト。本人キャンセル。実サービスを通す）")
     class Swap {
 
         private static final Long SWAP_ID = 400L;
+        private static final Long SLOT_ID = 200L;
 
-        @Mock private ShiftSwapService swapService;
+        @Mock private com.mannschaft.app.shift.repository.ShiftSwapRequestRepository swapRepository;
+        @Mock private com.mannschaft.app.shift.repository.ShiftSlotRepository slotRepository;
+        @Mock private com.mannschaft.app.shift.repository.ShiftScheduleRepository scheduleRepository;
+        @Mock private ShiftMapper shiftMapper;
+        @Mock private jakarta.persistence.EntityManager entityManager;
+        @Mock private ShiftSlotService slotService;
         @Mock private UserStatusLookupService userStatusLookupService;
 
+        private ShiftSwapFacade facade(ShiftManageAccessGate gate) {
+            ShiftSwapService service = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
+                    shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService);
+            return new ShiftSwapFacade(service, gate, accessControlService, userStatusLookupService);
+        }
+
+        private void givenOwnSwap() {
+            com.mannschaft.app.shift.entity.ShiftSwapRequestEntity swap =
+                    com.mannschaft.app.shift.entity.ShiftSwapRequestEntity.builder()
+                            .slotId(SLOT_ID).requesterId(USER_ID).build();
+            when(swapRepository.findById(SWAP_ID)).thenReturn(Optional.of(swap));
+            when(scheduleRepository.findTeamIdBySlotIdIncludingDeleted(SLOT_ID)).thenReturn(Optional.of(TEAM_ID));
+        }
+
         @Test
-        @DisplayName("申請者本人のキャンセル: 上限を越える本人は不在と同一応答。正式メンバーの本人は従来どおり")
-        void 本人キャンセル() {
-            when(swapService.resolveCancelScope(SWAP_ID, USER_ID))
-                    .thenReturn(new ShiftSwapService.SwapScope(TEAM_ID, USER_ID));
+        @DisplayName("申請者本人のキャンセル: 上限を越える本人は不在と同一の 404（実サービスが本人にもチームを解決する）。取消の書き込みは走らない")
+        void 上限を越える本人() {
+            givenOwnSwap();
             givenEnrolledSupporter(USER_ID);
-            ShiftSwapFacade capped = new ShiftSwapFacade(swapService, cappedGate, accessControlService,
-                    userStatusLookupService);
+            ShiftSwapFacade capped = facade(cappedGate);
             assertThatThrownBy(() -> capped.cancelSwapRequest(SWAP_ID, USER_ID)).isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
                             .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
-            verify(swapService, never()).cancelSwapRequest(anyLong(), anyLong());
+            verify(swapRepository, never()).save(any());
+        }
 
-            givenRegularMember(USER_ID);
-            capped.cancelSwapRequest(SWAP_ID, USER_ID);
-            verify(swapService).cancelSwapRequest(SWAP_ID, USER_ID);
+        @Test
+        @DisplayName("申請者本人のキャンセル: 在籍を失って ADMIN ロールだけ残った本人も、非公開チームでは不在と同一の 404")
+        void ロールだけ残った本人() {
+            givenOwnSwap();
+            givenRoleOnlyAdmin(USER_ID);
+            ShiftSwapFacade capped = facade(cappedGate);
+            assertThatThrownBy(() -> capped.cancelSwapRequest(SWAP_ID, USER_ID)).isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         }
     }
 
