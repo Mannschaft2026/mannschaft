@@ -221,7 +221,6 @@ com.mannschaft.app.parking.service.ParkingSpaceService#getPriceHistory
 com.mannschaft.app.parking.service.ParkingSpaceService#getStats
 com.mannschaft.app.parking.service.ParkingSpaceService#list
 com.mannschaft.app.parking.service.ParkingSpaceService#listVacant
-com.mannschaft.app.parking.service.ParkingVisitorReservationService#getDetail
 
 ## payment
 com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements
