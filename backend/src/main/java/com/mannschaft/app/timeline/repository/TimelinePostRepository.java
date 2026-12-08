@@ -233,6 +233,26 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("userId") Long userId, Pageable pageable);
 
     /**
+     * 本人の投稿（公開済み・返信以外）が属する指定スコープ種別のスコープ ID（重複なし。CMP-261124-0159・AC-0159-23）。
+     * 個人ダッシュボードの「自分の投稿」で、閲覧できなくなったチームを一括判定するための投影。
+     */
+    @Query("SELECT DISTINCT p.scopeId FROM TimelinePostEntity p WHERE p.userId = :userId "
+            + "AND p.parentId IS NULL AND p.status = 'PUBLISHED' AND p.scopeType = :scopeType")
+    List<Long> findDistinctOwnPostScopeIds(
+            @Param("userId") Long userId, @Param("scopeType") PostScopeType scopeType);
+
+    /**
+     * 本人の投稿一覧（{@link #findByUserIdOrderByCreatedAtDesc} と同条件）から、指定スコープ種別の指定スコープ ID への
+     * 投稿を除いて新しい順に返す（CMP-261124-0159・AC-0159-23。除外は件数の制限より前に効く）。
+     */
+    @Query("SELECT p FROM TimelinePostEntity p WHERE p.userId = :userId "
+            + "AND p.parentId IS NULL AND p.status = 'PUBLISHED' "
+            + "AND NOT (p.scopeType = :scopeType AND p.scopeId IN :excludedScopeIds) ORDER BY p.createdAt DESC")
+    List<TimelinePostEntity> findOwnPostsExcludingScopeIds(
+            @Param("userId") Long userId, @Param("scopeType") PostScopeType scopeType,
+            @Param("excludedScopeIds") java.util.Collection<Long> excludedScopeIds, Pageable pageable);
+
+    /**
      * ユーザーの投稿一覧を取得する（呼び出し元から可視な scope のみ。認可根治 Wave3-B7-timeline）。
      *
      * <p>{@code GET /timeline/users/{userId}/posts} 専用。対象ユーザー本人が呼び出し元の場合は

@@ -69,8 +69,8 @@ public class ScopeActionRequiredFacade {
      * （{@link #checkScopeContentAccess}。{@code SurveyService#draftAccessGate} と同じ型）。
      */
     private final ScopeContentAccessGate scopeContentAccessGate;
-    /** CMP-261124-0159: 個人ダッシュボードの TODO から親チーム上限で除くものの判定（todo ドメインの照会 Service）。 */
-    private final com.mannschaft.app.todo.service.TodoTeamContentCapQueryService todoTeamContentCapQueryService;
+    /** CMP-261124-0159: 個人ダッシュボードの「自分の投稿」から閲覧できなくなったチームの投稿を除く照会（timeline ドメイン）。 */
+    private final com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService timelineOwnPostContentCapQueryService;
 
     /** 各区分の直近アイテム最大件数（04 §5.1: 直近 3 件）。 */
     private static final int RECENT_ITEM_LIMIT = 3;
@@ -88,12 +88,25 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
-     * 個人ダッシュボードの「自分の TODO」のうち、所属チームで親チーム上限を越える未完了 TODO の ID と期限超過件数
-     * （CMP-261124-0159・AC-0159-23）。{@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
+     * 複数チームのうち、閲覧者が親チーム上限を越えるチーム ID（{@link ScopeContentAccessGate#findTeamIdsBeyondContentCap}
+     * への委譲。判定は門そのもの。CMP-261124-0159・AC-0159-23）。
+     *
+     * <p>個人ダッシュボードの「自分の TODO」は、表示候補として取得した行のチーム ID をそのまま渡して 1 回だけ判定し、
+     * 除外後の同じ集合から一覧と件数を出す（別クエリで除外対象を引き直さない。途中で状態が変わっても表示と件数が食い違わない）。
+     * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。</p>
      */
-    public com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion
-            findPersonalTodoExclusion(Long userId, java.time.LocalDate today) {
-        return todoTeamContentCapQueryService.findPersonalTodoExclusion(userId, today);
+    public Set<Long> findTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        return scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+    }
+
+    /**
+     * 自分の最新投稿（新しい順に最大 {@code limit} 件）。閲覧できなくなったチーム（親チーム上限を越えるチーム）への投稿は
+     * 件数の制限より前に除く（CMP-261124-0159・AC-0159-23。timeline ドメインの照会 Service への委譲）。
+     * 個人ダッシュボードの一括取得と {@code GET /dashboard/my-posts} が共有する。
+     */
+    public List<com.mannschaft.app.timeline.entity.TimelinePostEntity> findOwnRecentPostsWithinTeamContentCap(
+            Long userId, int limit) {
+        return timelineOwnPostContentCapQueryService.findOwnRecentPostsWithinTeamContentCap(userId, limit);
     }
 
     /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */

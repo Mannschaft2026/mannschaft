@@ -244,7 +244,7 @@ public class DashboardController {
     /**
      * 自分の投稿一覧（ページネーション対応）。
      */
-    @SelfScopedEndpoint("timelinePostRepository.findByUserIdOrderByCreatedAtDesc の検索条件が"
+    @SelfScopedEndpoint("scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap の検索条件が"
             + "SecurityUtils.getCurrentUserId() のみで、リクエストは他ユーザーの識別子を受け取らない"
             + "（DashboardController.java:210）")
     @GetMapping("/my-posts")
@@ -255,8 +255,9 @@ public class DashboardController {
         Long userId = SecurityUtils.getCurrentUserId();
         int resolvedLimit = Math.min(limit, 50);
 
-        List<TimelinePostEntity> posts = timelinePostRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, resolvedLimit));
+        // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチームへの投稿は件数の制限より前に除く（一括取得と同じ経路）
+        List<TimelinePostEntity> posts =
+                scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, resolvedLimit);
 
         List<Map<String, Object>> items = posts.stream()
                 .map(p -> {

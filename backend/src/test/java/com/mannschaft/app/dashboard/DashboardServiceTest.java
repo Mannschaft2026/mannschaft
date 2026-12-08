@@ -263,7 +263,7 @@ class DashboardServiceTest {
             stubPersonalDashboardCommon();
             stubScopeCoverage();
 
-            given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
+            given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                     .willReturn(List.of());
             given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(activityFeedService.getActivityFeed(eq(USER_ID), isNull(), anyInt(), any(), any()))
@@ -288,7 +288,7 @@ class DashboardServiceTest {
             stubPersonalDashboardCommon();
             stubScopeCoverage();
 
-            given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
+            given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                     .willReturn(List.of());
             given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of(77L));
@@ -348,6 +348,38 @@ class DashboardServiceTest {
 
             // Then
             assertThat(result.getGreeting().getSummary()).contains("新しいお知らせはありません");
+        }
+
+        @Test
+        @DisplayName("AC-0159-23: 自分のTODOは表示候補の行のチームIDで親チーム上限を一括判定し、除外後の同じ集合から一覧と件数を出す")
+        void getPersonalTodos_親チーム上限_表示候補の行のチームで判定() {
+            Long cappedTeam = 700L;
+            Long openTeam = 701L;
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            TodoEntity cappedOverdue = TodoEntity.builder()
+                    .scopeType(com.mannschaft.app.todo.TodoScopeType.TEAM).scopeId(cappedTeam)
+                    .title("上限越えチームのTODO").status(TodoStatus.OPEN)
+                    .priority(com.mannschaft.app.todo.TodoPriority.HIGH).dueDate(today.minusDays(1)).build();
+            TodoEntity visibleOverdue = TodoEntity.builder()
+                    .scopeType(com.mannschaft.app.todo.TodoScopeType.TEAM).scopeId(openTeam)
+                    .title("公開チームのTODO").status(TodoStatus.IN_PROGRESS)
+                    .priority(com.mannschaft.app.todo.TodoPriority.HIGH).dueDate(today.minusDays(1)).build();
+            TodoEntity personal = TodoEntity.builder()
+                    .scopeType(com.mannschaft.app.todo.TodoScopeType.PERSONAL).scopeId(USER_ID)
+                    .title("個人TODO").status(TodoStatus.OPEN)
+                    .priority(com.mannschaft.app.todo.TodoPriority.LOW).dueDate(today.plusDays(3)).build();
+            given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of(cappedOverdue, visibleOverdue, personal));
+            given(scopeActionRequiredFacade.findTeamIdsBeyondContentCap(eq(USER_ID),
+                    argThat(ids -> ids != null && ids.size() == 2 && ids.containsAll(List.of(cappedTeam, openTeam)))))
+                    .willReturn(java.util.Set.of(cappedTeam));
+
+            Map<String, Object> result = dashboardService.getPersonalTodos(USER_ID);
+
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) result.get("items");
+            assertThat(items).extracting(item -> item.get("title")).containsExactly("公開チームのTODO", "個人TODO");
+            assertThat(result.get("overdue_count")).as("除外後の集合の期限超過").isEqualTo(1L);
+            assertThat(result.get("total_incomplete")).as("除外後の集合の件数").isEqualTo(2L);
         }
 
         @Test
@@ -478,7 +510,7 @@ class DashboardServiceTest {
             stubPersonalDashboardCommon();
             stubScopeCoverage();
 
-            given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
+            given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                     .willReturn(List.of());
 
             // CMP-261124-0159: 未読数の合計は chat ドメインの照会 Service（親チーム上限を越えるチャンネルを除く）が数える

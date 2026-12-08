@@ -139,7 +139,7 @@ class DashboardPersonalParallelEquivalenceTest {
                 .willReturn(List.of(TEAM_A, TEAM_B));
 
         // 投稿 2 件。
-        given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
+        given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                 .willReturn(List.of(post(1L, "投稿1"), post(2L, "投稿2")));
 
         // 掲示板スレッド 5 件中 2 件既読 → 未読 3。
@@ -205,7 +205,7 @@ class DashboardPersonalParallelEquivalenceTest {
         given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
         given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of());
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
-        given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
+        given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                 .willReturn(List.of());
         given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
         given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
