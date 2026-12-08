@@ -103,6 +103,8 @@ public class OrgParkingSubleaseController {
             @PathVariable Long organizationId, @PathVariable Long id,
             @Valid @RequestBody ApplySubleaseRequest request) {
         parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        // 申込に使う車両は申込者本人のもの（他人・存在しない・削除済みは 404 PARKING_002 で区別しない。CMP-261124-2329）
+        parkingAccessGuard.requireOwnedVehicle(SecurityUtils.getCurrentUserId(), request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
         SubleaseApplicationResponse result = subleaseService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
