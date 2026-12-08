@@ -40,8 +40,20 @@ async function addWorktree(root, name, branch = `worktree-agent-${name}`, old = 
   return path;
 }
 
+// gh の代わりに PR 一覧 JSON を差し込む（prs が 'FAIL' なら取得失敗を模擬）。既定は PR 無し。
 async function run(root, ...args) {
-  return execFileAsync(process.execPath, [script, '--repo', root, '--days', '1', '--json', ...args], { cwd: root });
+  return runWithPrs(root, [], ...args);
+}
+
+async function runWithPrs(root, prs, ...args) {
+  let fixture = 'FAIL';
+  if (prs !== 'FAIL') {
+    fixture = join(root, 'pr-fixture.json');
+    await writeFile(fixture, JSON.stringify(prs));
+  }
+  return execFileAsync(process.execPath, [script, '--repo', root, '--days', '1', '--json', ...args], {
+    cwd: root, env: { ...process.env, WORKTREE_CLEANUP_PR_FIXTURE: fixture },
+  });
 }
 
 function gitPath(worktree, path) {
@@ -59,7 +71,7 @@ test('clean stale agentだけをapplyで撤去し、feature/non-agentは保護�
   const dry = JSON.parse((await run(root)).stdout);
   assert.equal(dry.counts.removable, 1);
   assert.equal(dry.entries.find((entry) => entry.path === agent).reason, 'clean-stale-agent');
-  assert.equal(dry.entries.find((entry) => entry.path === feature).reason, 'protected-branch');
+  assert.equal(dry.entries.find((entry) => entry.path === feature).reason, 'pr-none');
   assert.equal(dry.entries.find((entry) => entry.path === nonAgent).reason, 'non-agent-path');
 
   const applied = JSON.parse((await run(root, '--apply')).stdout);
@@ -151,4 +163,79 @@ test('prunableとjunctionを分類し、checkは上限超過・stale残存を非
   const registered = (await git(root, ['worktree', 'list', '--porcelain'])).stdout;
   assert.equal(registered.includes(nonAgentMissing.replaceAll('\\', '/')) || registered.includes(nonAgentMissing), true);
   await assert.rejects(() => git(stale, ['status']));
+});
+
+test('業務ブランチは PR が MERGED かつ HEAD 一致のときだけ撤去候補で、それ以外は理由別に温存する', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const merged = await addWorktree(root, 'agent-merged', 'feature/merged');
+  const mismatch = await addWorktree(root, 'agent-mismatch', 'feature/mismatch');
+  const open = await addWorktree(root, 'agent-open', 'feature/open');
+  const closed = await addWorktree(root, 'agent-closed', 'feature/closed');
+  const none = await addWorktree(root, 'agent-none', 'feature/none');
+  const head = async (path) => (await git(path, ['rev-parse', 'HEAD'])).stdout.trim();
+  const prs = [
+    { headRefName: 'feature/merged', headRefOid: await head(merged), number: 1, state: 'MERGED' },
+    { headRefName: 'feature/mismatch', headRefOid: '0'.repeat(40), number: 2, state: 'MERGED' },
+    { headRefName: 'feature/open', headRefOid: await head(open), number: 3, state: 'OPEN' },
+    { headRefName: 'feature/closed', headRefOid: await head(closed), number: 4, state: 'CLOSED' },
+  ];
+
+  const dry = JSON.parse((await runWithPrs(root, prs)).stdout);
+  const reasonOf = (path) => dry.entries.find((entry) => entry.path === path).reason;
+  assert.equal(reasonOf(merged), 'pr-merged-clean');
+  assert.equal(reasonOf(mismatch), 'pr-head-mismatch');
+  assert.equal(reasonOf(open), 'pr-open');
+  assert.equal(reasonOf(closed), 'pr-closed-unmerged');
+  assert.equal(reasonOf(none), 'pr-none');
+  assert.equal(dry.counts.removable, 1);
+  assert.equal(dry.reasons['pr-merged-clean'], 1);
+  await git(merged, ['status']);
+
+  const applied = JSON.parse((await runWithPrs(root, prs, '--apply')).stdout);
+  assert.equal(applied.counts.removed, 1);
+  await assert.rejects(() => git(merged, ['status']));
+  // ローカル branch は削除しない
+  await git(root, ['rev-parse', 'refs/heads/feature/merged']);
+  for (const kept of [mismatch, open, closed, none]) await git(kept, ['status']);
+});
+
+test('PR取得に失敗したら業務ブランチは pr-lookup-failed で温存し、applyでも撤去しない', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const feature = await addWorktree(root, 'agent-lookup', 'feature/lookup');
+  const agent = await addWorktree(root, 'agent-plain');
+
+  const result = JSON.parse((await runWithPrs(root, 'FAIL', '--apply')).stdout);
+  assert.equal(result.entries.find((entry) => entry.path === feature).reason, 'pr-lookup-failed');
+  assert.equal(result.counts.failures.some((failure) => failure.reason === 'pr-lookup-failed'), true);
+  await git(feature, ['status']);
+  // worktree-agent-* は PR 照合なしで従来どおり撤去される
+  await assert.rejects(() => git(agent, ['status']));
+});
+
+test('dirty な業務ブランチは MERGED でも撤去しない', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const feature = await addWorktree(root, 'agent-dirty-merged', 'feature/dirty-merged');
+  const oid = (await git(feature, ['rev-parse', 'HEAD'])).stdout.trim();
+  await writeFile(join(feature, 'wip.txt'), 'keep\n');
+  const prs = [{ headRefName: 'feature/dirty-merged', headRefOid: oid, number: 9, state: 'MERGED' }];
+  const result = JSON.parse((await runWithPrs(root, prs, '--apply')).stdout);
+  assert.equal(result.entries.find((entry) => entry.path === feature).reason, 'dirty');
+  await git(feature, ['status']);
+});
+
+test('--out は UTF-8(BOM付き)でファイルへ書く', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await addWorktree(root, 'agent-out', 'feature/out');
+  const out = join(root, 'out.txt');
+  await execFileAsync(process.execPath, [script, '--repo', root, '--days', '1', '--out', out], {
+    cwd: root, env: { ...process.env, WORKTREE_CLEANUP_PR_FIXTURE: 'FAIL' },
+  });
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(out, 'utf8');
+  assert.equal(text.includes('理由別集計'), true);
+  assert.equal(text.includes('pr-lookup-failed'), true);
 });
