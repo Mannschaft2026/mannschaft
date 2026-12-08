@@ -3119,6 +3119,12 @@
       "customFieldsError": "加载自定义项目失败",
       "optionsInvalidFormat": "选项数据的格式不正确",
       "optionsLoadFailed": "加载选项数据失败"
+    },
+    "detail": {
+      "open": "查看介绍",
+      "title": "成员介绍",
+      "retry": "重试",
+      "fieldsError": "无法读取自定义字段"
     }
   },
   "memberPermissions": {

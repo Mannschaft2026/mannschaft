@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
+import { classifyLoadError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
+  /** 紹介 API 用の数値スコープ ID。 */
+  profileScopeId?: number | null
   canChangeRole: boolean
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
@@ -37,6 +41,84 @@ const notification = useNotification()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
 const members = ref<Member[]>([])
+const profileApi = useMemberProfileApi()
+const profileByUser = ref(new Map<number, MemberProfile>())
+const profileLoadError = ref(false)
+const profileDetail = ref<MemberProfile | null>(null)
+const profileDetailVisible = ref(false)
+let profileSequence = 0
+let profileDetailSequence = 0
+let profileFocus: HTMLElement | null = null
+function isMainPage(page: TeamPage, scopeId: number): boolean {
+  return page.pageType === 'MAIN' && page.status === 'PUBLISHED'
+    && (props.scopeType === 'team'
+      ? page.teamId === scopeId && page.organizationId === null
+      : page.organizationId === scopeId && page.teamId === null)
+}
+async function loadProfiles() {
+  const sequence = ++profileSequence
+  const scopeId = props.profileScopeId
+  profileByUser.value = new Map()
+  profileLoadError.value = false
+  if (scopeId == null) return
+  try {
+    const query = props.scopeType === 'team' ? { teamId: scopeId } : { organizationId: scopeId }
+    let pageIndex = 0
+    let pageCount = 1
+    let main: TeamPage | undefined
+    while (!main && pageIndex < pageCount) {
+      const result = await profileApi.listPages({ ...query, page: pageIndex, size: 100 })
+      main = result.data.find(page => isMainPage(page, scopeId))
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (!main) return
+    const page = await profileApi.getPage(main.id)
+    if (!isMainPage(page, scopeId)) return
+    const found = new Map<number, MemberProfile>()
+    pageIndex = 0
+    pageCount = 1
+    while (pageIndex < pageCount) {
+      const result = await profileApi.listMembers(page.id, pageIndex, 100)
+      for (const profile of result.data) {
+        if (profile.teamPageId === page.id && profile.isVisible === true && profile.userId != null) found.set(profile.userId, profile)
+      }
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (sequence === profileSequence) profileByUser.value = found
+  } catch (error) {
+    if (sequence === profileSequence) profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+  }
+}
+async function openProfile(userId: number) {
+  const item = profileByUser.value.get(userId)
+  const scopeId = props.profileScopeId
+  if (!item || scopeId == null) return
+  const sequence = profileSequence
+  const detailSequence = ++profileDetailSequence
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  try {
+    const page = await profileApi.getPage(item.teamPageId)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || !isMainPage(page, scopeId)) return
+    const profile = await profileApi.getMember(item.id)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || profile.teamPageId !== page.id || profile.userId !== userId || profile.isVisible !== true) return
+    profileFocus = focus
+    profileDetail.value = profile
+    profileDetailVisible.value = true
+  } catch (error) {
+    if (sequence === profileSequence && detailSequence === profileDetailSequence) {
+      profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+      profileByUser.value.delete(userId)
+    }
+  }
+}
+function setProfileDetailVisible(value: boolean) {
+  if (!value) profileDetailSequence++
+  profileDetailVisible.value = value
+}
+function restoreProfileFocus() { profileFocus?.focus({ preventScroll: true }) }
+
 const totalRecords = ref(0)
 const loading = ref(false)
 const removingMemberId = ref<number | null>(null)
@@ -176,12 +258,13 @@ function formatMemberDate(dateStr: string): string {
   return formatDate(dateStr)
 }
 
-onMounted(() => loadMembers())
+onMounted(() => { loadMembers(); loadProfiles() })
+watch(() => [props.scopeType, props.scopeId, props.profileScopeId], () => { setProfileDetailVisible(false); profileDetail.value = null; loadProfiles() })
 watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
-onBeforeUnmount(() => memberController?.abort())
+onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 </script>
@@ -208,6 +291,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             size="normal"
           />
           <span class="font-medium">{{ data.displayName }}</span>
+          <Button v-if="profileByUser.has(data.userId)" :data-testid="`member-profile-open-${data.userId}`" :label="t('memberProfile.detail.open')" text size="small" @click="openProfile(data.userId)" />
         </div>
       </template>
     </Column>
@@ -303,6 +387,11 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
       </div>
     </template>
   </DataTable>
+  <div v-if="profileLoadError" data-testid="member-profile-load-error" class="flex items-center gap-2 text-sm text-surface-500">
+    <span>{{ t('memberProfile.loadFailed') }}</span>
+    <Button :label="t('memberProfile.detail.retry')" text size="small" @click="loadProfiles" />
+  </div>
+  <MemberProfileDetailDialog :visible="profileDetailVisible" :profile="profileDetail" @update:visible="setProfileDetailVisible" @hide="restoreProfileFocus" />
   <Dialog v-model:visible="returnStayDetailVisible" modal closable close-on-escape dismissable-mask class="return-stay-detail-dialog" :header="$t('returnStayPlan.dialog.title')" :style="{ width: 'min(34rem, calc(100vw - 2rem))' }" :breakpoints="{ '640px': '100vw' }" @show="focusReturnStayDetail">
     <dl v-if="selectedReturnStayPlan" class="grid gap-3">
       <div><dt class="text-sm text-surface-500">{{ $t('returnStayPlan.form.type') }}</dt><dd class="font-medium">{{ $t(`returnStayPlan.planType.${selectedReturnStayPlan.planType}`) }}</dd></div>

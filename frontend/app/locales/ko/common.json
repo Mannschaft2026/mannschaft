@@ -3119,6 +3119,12 @@
       "customFieldsError": "커스텀 항목을 불러오지 못했습니다",
       "optionsInvalidFormat": "선택지 데이터의 형식이 올바르지 않습니다",
       "optionsLoadFailed": "선택지 데이터를 불러오지 못했습니다"
+    },
+    "detail": {
+      "open": "소개 보기",
+      "title": "회원 소개",
+      "retry": "다시 시도",
+      "fieldsError": "사용자 지정 항목을 불러오지 못했습니다"
     }
   },
   "memberPermissions": {

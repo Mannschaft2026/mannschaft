@@ -3119,6 +3119,12 @@
       "customFieldsError": "Die benutzerdefinierten Felder konnten nicht geladen werden",
       "optionsInvalidFormat": "Das Format der Auswahldaten ist ungültig",
       "optionsLoadFailed": "Die Auswahldaten konnten nicht geladen werden"
+    },
+    "detail": {
+      "open": "Profil ansehen",
+      "title": "Mitgliederprofil",
+      "retry": "Erneut versuchen",
+      "fieldsError": "Benutzerdefinierte Felder konnten nicht geladen werden"
     }
   },
   "memberPermissions": {

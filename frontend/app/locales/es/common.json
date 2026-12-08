@@ -3119,6 +3119,12 @@
       "customFieldsError": "No se pudieron cargar los campos personalizados",
       "optionsInvalidFormat": "El formato de los datos de las opciones no es válido",
       "optionsLoadFailed": "No se pudieron cargar los datos de las opciones"
+    },
+    "detail": {
+      "open": "Ver perfil",
+      "title": "Perfil del miembro",
+      "retry": "Reintentar",
+      "fieldsError": "No se pudieron cargar los campos personalizados"
     }
   },
   "memberPermissions": {
