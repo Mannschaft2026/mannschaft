@@ -93,7 +93,7 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
         for (long schedule : schedules) {
             jdbc.update("DELETE FROM it_4308_coordinator_budget WHERE schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_budget_publication_operations WHERE schedule_id = ?", schedule);
-            jdbc.update("DELETE FROM shift_publication_reservations WHERE schedule_id = ?", schedule);
+            jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
         }
     }
@@ -522,7 +522,7 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
 
     private int activeReservations(long schedule) {
         return jdbc.queryForObject("""
-                SELECT COUNT(*) FROM shift_publication_reservations WHERE active_schedule_id = ?
+                SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
                 """, Integer.class, schedule);
     }
 
