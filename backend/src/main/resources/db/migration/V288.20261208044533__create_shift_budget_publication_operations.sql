@@ -2,7 +2,7 @@
 CREATE TABLE shift_budget_publication_operations (
     id BINARY(16) NOT NULL,
     execution_id BINARY(16) NOT NULL,
-    schedule_id BIGINT UNSIGNED NOT NULL,
+    shift_schedule_id BIGINT UNSIGNED NOT NULL,
     publication_generation BIGINT NOT NULL,
     operation_kind VARCHAR(8) NOT NULL,
     slot_id BIGINT UNSIGNED NOT NULL,
@@ -14,11 +14,11 @@ CREATE TABLE shift_budget_publication_operations (
     current_key TINYINT GENERATED ALWAYS AS (CASE WHEN state = 'ABORTED' THEN NULL ELSE 1 END) VIRTUAL,
     PRIMARY KEY (id),
     CONSTRAINT uq_shift_budget_publication_operations_execution_key
-        UNIQUE (execution_id, schedule_id, publication_generation, operation_kind, slot_id, user_id, current_key),
+        UNIQUE (execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id, user_id, current_key),
     INDEX idx_shift_budget_publication_operations_release (released_at, state, id),
     INDEX idx_shift_budget_publication_operations_recovery (state, touched_at, id),
     CONSTRAINT ck_shift_budget_publication_operations_key CHECK (
-        schedule_id > 0 AND publication_generation >= 0 AND
+        shift_schedule_id > 0 AND publication_generation >= 0 AND
         ((operation_kind = 'CLEANUP' AND slot_id = 0 AND user_id = 0)
         OR (operation_kind = 'RECORD' AND slot_id > 0 AND user_id > 0))
     ),

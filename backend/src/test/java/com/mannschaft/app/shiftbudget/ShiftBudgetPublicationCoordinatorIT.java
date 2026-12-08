@@ -92,7 +92,7 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
     void removeFixtures() {
         for (long schedule : schedules) {
             jdbc.update("DELETE FROM it_4308_coordinator_budget WHERE schedule_id = ?", schedule);
-            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE schedule_id = ?", schedule);
+            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE shift_schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
         }

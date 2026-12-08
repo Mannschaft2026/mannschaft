@@ -27,12 +27,12 @@ public class ShiftBudgetPublicationOperationJournal {
 
     private static final String SELECT_ATTEMPT = """
             SELECT BIN_TO_UUID(id) AS attempt_id, BIN_TO_UUID(execution_id) AS execution_id,
-                   schedule_id, publication_generation, operation_kind, slot_id, user_id,
+                   shift_schedule_id, publication_generation, operation_kind, slot_id, user_id,
                    state, result, released_at, touched_at
               FROM shift_budget_publication_operations
             """;
     private static final String BY_CURRENT_KEY = """
-             WHERE execution_id = UUID_TO_BIN(?) AND schedule_id = ? AND publication_generation = ?
+             WHERE execution_id = UUID_TO_BIN(?) AND shift_schedule_id = ? AND publication_generation = ?
                AND operation_kind = ? AND slot_id = ? AND user_id = ? AND current_key = 1
             """;
 
@@ -90,7 +90,7 @@ public class ShiftBudgetPublicationOperationJournal {
         }
         jdbc.update("""
                 INSERT INTO shift_budget_publication_operations
-                    (id, execution_id, schedule_id, publication_generation, operation_kind, slot_id, user_id, state, touched_at)
+                    (id, execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id, user_id, state, touched_at)
                 VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, 'PENDING', UTC_TIMESTAMP(6))
                 ON DUPLICATE KEY UPDATE id = id
                 """, attemptId.toString(), key.executionId().toString(), key.scheduleId(), key.generation(),
@@ -292,7 +292,7 @@ public class ShiftBudgetPublicationOperationJournal {
     }
 
     private Attempt read(ResultSet rs, int row) throws SQLException {
-        var key = new OperationKey(UUID.fromString(rs.getString("execution_id")), rs.getLong("schedule_id"),
+        var key = new OperationKey(UUID.fromString(rs.getString("execution_id")), rs.getLong("shift_schedule_id"),
                 rs.getLong("publication_generation"), Kind.valueOf(rs.getString("operation_kind")),
                 rs.getLong("slot_id"), rs.getLong("user_id"));
         String json = rs.getString("result");

@@ -109,7 +109,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void cleanup() {
         if (scheduleId > 0) {
-            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE shift_schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_consumptions WHERE shift_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocationId);
