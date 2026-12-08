@@ -79,7 +79,8 @@ public class EffortShareService {
     public EffortSharePreviewResponse preview(Long userId, UUID recordId, EffortSharePreviewRequest request) {
         // 他人の原本は所属の有無より先に 404（存在を区別しない）、次に共有先チームへの現在所属（403）
         ownerAccess.requireOwner(userId, recordId);
-        teamAccess.requireMember(userId, request.teamId());
+        // CMP-261124-0159: preview はチームの定義 snapshot（チームの中身）を返すため共通の門で読み取りを要求する
+        teamAccess.requireContentAccess(userId, request.teamId());
         return metrics.measure("preview", () -> {
             // 入力の検証（定義 token の不正・別チームの token は 400）を版の競合（409）より先に行う
             EffortDefinitionTokenCodec.Claims definitionClaims =

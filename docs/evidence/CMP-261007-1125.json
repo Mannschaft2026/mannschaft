@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261007-1125",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 3702,
+    "sha": "2d9367d3e07d9ffac58a4cc599b32fc1d30a2816",
+    "note": "Task-List PR Gate の導入と /出陣 の着手手順。続く #3703（head dfdf0df78596cf4f4278b5d4c5abed081161c9ef、マージ済み・失敗checkなし）で /試練 と構成ファイルをゲート対象へ追加した。"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "/出陣 の前に main 上の対応行が実装中であることを必須の手順とする",
+      "tests": [
+        { "name": "出陣コマンドの着手ゲート手順", "evidence": ".claude/commands/出陣.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "コード PR は本文の CMP-ID と main 上の対応行を CI（Task-List PR Gate）で照合する。既存 PR には移行猶予を設ける",
+      "tests": [
+        { "name": "Task-List PR Gate", "evidence": ".github/workflows/task-list-pr-gate.yml" },
+        { "name": "完了証拠・登録ゲートの検査器テスト", "evidence": "scripts/completion-evidence.test.mjs" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 37564776456 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3702"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "変更が CI の workflow と開発用コマンド（.github・.claude）だけで、画面・APIの挙動を変えない。以後のコード PR でゲートが実際に動いている"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "変更が CI の workflow と開発用コマンドだけで、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

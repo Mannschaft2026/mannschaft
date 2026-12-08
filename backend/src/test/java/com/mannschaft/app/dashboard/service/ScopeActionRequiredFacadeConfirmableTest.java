@@ -57,6 +57,10 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ScopeActionRequiredFacade 確認通知区分（CMP-261002-1602 試練）")
 class ScopeActionRequiredFacadeConfirmableTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock private CirculationService circulationService;
     @Mock private SurveyService surveyService;
     @Mock private ScheduleAttendanceService scheduleAttendanceService;
