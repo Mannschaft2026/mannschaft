@@ -18,7 +18,7 @@ const { team } = useTeamShellContext()
 const notification = useNotification()
 const { t } = useI18n()
 const teamApi = useTeamApi()
-const { markIfDenied } = useScopeNotFound()
+const { markIfDenied, markDenied } = useScopeNotFound()
 const resolvedNumericId = ref<number | null>(null)
 const teamLoading = ref(true)
 const teamLoadFailed = ref(false)
@@ -123,8 +123,31 @@ function onScheduleSelect(id: number) {
   showRequestDialog.value = true
 }
 
+/**
+ * シフト機能を使えるか（チームの現役メンバー: ADMIN / DEPUTY_ADMIN / MEMBER）の判定（CMP-261010-1814）。
+ * 公開チームはチーム詳細が非メンバーにも 200 で取れるため、チーム取得の成否では判定できない。
+ * 非メンバー（他チームの管理者・SUPPORTER・GUEST 等）は BE のシフト API が 403 になるので、
+ * 本文を描画せず（シフト API を撃たず）共通の「見つかりません」にする。トーストは出さない。
+ * 権限の取得自体が 403/404 なら同じく「見つかりません」、それ以外の取得失敗は本文へ進み、
+ * BE のガードと各一覧の取得エラー表示に任せる（従来どおり）。
+ * SYSTEM_ADMIN は roleName が SYSTEM_ADMIN になり在籍を見分けられないため、非在籍なら一覧の 403 で同じ表示になる。
+ */
+const accessChecked = ref(false)
+const accessDenied = ref(false)
+
+async function checkShiftAccess() {
+  const result = await loadPermissions()
+  if (!result.ok) {
+    if (markIfDenied(result.error)) accessDenied.value = true
+  } else if (!isMember.value) {
+    accessDenied.value = true
+    markDenied()
+  }
+  accessChecked.value = true
+}
+
 onMounted(() => {
-  loadPermissions()
+  void checkShiftAccess()
   void resolveTeamNumericId()
 })
 </script>
@@ -132,9 +155,12 @@ onMounted(() => {
 <template>
   <div>
     <!-- ネストされたページ（ボード・変更依頼）が存在する場合はそちらに委譲 -->
-    <NuxtPage v-if="$route.params.scheduleId" />
+    <NuxtPage v-if="$route.params.scheduleId && !accessDenied" />
     <template v-else>
-      <div v-if="teamLoading" class="flex justify-center py-12">
+      <!-- 非メンバー・権限なしはシェルが ScopeNotFound に置き換える。本文（シフト API を撃つ一覧）は描画しない -->
+      <template v-if="accessDenied" />
+
+      <div v-else-if="teamLoading || !accessChecked" class="flex justify-center py-12">
         <LoadingBounce />
       </div>
 

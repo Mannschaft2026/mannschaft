@@ -29,7 +29,8 @@ mockNuxtImport('useConfirm', () => () => ({
   },
 }))
 mockNuxtImport('navigateTo', () => mockNavigateTo)
-mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
+const mockHandleApiError = vi.hoisted(() => vi.fn())
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mockHandleApiError }))
 
 function schedule(status = 'COLLECTING'): ShiftScheduleResponse {
   return {
@@ -258,5 +259,38 @@ describe('CMP-260910-1605: チーム画面の一覧から枠編集への導線',
   it('編集権限なしでは編集導線を表示しない', async () => {
     const wrapper = await mountList(false)
     expect(wrapper.find('[data-testid="shift-edit-399"]').exists()).toBe(false)
+  })
+})
+
+describe('ShiftScheduleList CMP-261010-1814 一覧取得の 403/404', () => {
+  async function mountRejected(statusCode: number) {
+    mockListSchedules.mockRejectedValue(Object.assign(new Error('x'), { statusCode }))
+    const wrapper = await mountSuspended(ShiftScheduleList, {
+      props: { teamId: 12, teamSlug: 'team-12', canManage: false, canManageBoard: false },
+      global: {
+        plugins: [createI18n<[typeof jaShift], 'ja', false>({ legacy: false, locale: 'ja', fallbackLocale: false, messages: { ja: jaShift } })],
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    return wrapper
+  }
+
+  beforeEach(() => {
+    mockHandleApiError.mockReset()
+    useScopeNotFound().reset()
+  })
+
+  it.each([403, 404])('%i は共通の「見つかりません」へ渡し、トーストと再試行を出さない', async (statusCode) => {
+    const wrapper = await mountRejected(statusCode)
+    expect(useScopeNotFound().notFound.value).toBe(true)
+    expect(mockHandleApiError).not.toHaveBeenCalled()
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('5xx は従来どおりエラー通知と再試行を出し、「見つかりません」にはしない', async () => {
+    const wrapper = await mountRejected(500)
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(mockHandleApiError).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('button').exists()).toBe(true)
   })
 })
