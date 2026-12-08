@@ -285,13 +285,16 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
       <template #body="{ data }">
         <div class="flex items-center gap-3">
           <Avatar
+            class="shrink-0"
             :image="data.avatarUrl"
             :label="data.avatarUrl ? undefined : data.displayName?.charAt(0)"
             shape="circle"
             size="normal"
           />
-          <span class="font-medium">{{ data.displayName }}</span>
-          <Button v-if="profileByUser.has(data.userId)" :data-testid="`member-profile-open-${data.userId}`" :label="t('memberProfile.detail.open')" text size="small" @click="openProfile(data.userId)" />
+          <div class="flex min-w-28 flex-col items-start sm:min-w-0 sm:flex-row sm:items-center sm:gap-3">
+            <span class="break-words font-medium">{{ data.displayName }}</span>
+            <Button v-if="profileByUser.has(data.userId)" :data-testid="`member-profile-open-${data.userId}`" :label="t('memberProfile.detail.open')" text size="small" @click="openProfile(data.userId)" />
+          </div>
         </div>
       </template>
     </Column>
