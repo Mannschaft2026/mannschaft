@@ -54,6 +54,10 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ActivityFeedService 可視性フィルタ・ページ送り（F03.18）")
 class ActivityFeedVisibilityFilterTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock private ActivityFeedRepository activityFeedRepository;
     @Mock private DashboardMapper dashboardMapper;
     @Mock private NameResolverService nameResolverService;
