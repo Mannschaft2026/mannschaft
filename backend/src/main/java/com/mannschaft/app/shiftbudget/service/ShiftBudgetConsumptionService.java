@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -34,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -44,10 +47,11 @@ import java.util.UUID;
  * <p>設計書 F08.7 (v1.2) §11.1 擬似コード＋ CMP-260909-2152 確定設計 r12 §4。</p>
  *
  * <h2>ロック順（CMP-260909-2152 × CMP-261021-0718 統合。F08.7 §11 「全体のロック順」）</h2>
- * <p>記録・取消・再公開の掃除はすべて、別 TX（REQUIRES_NEW 相当）の<b>最初の SQL</b> で親のスケジュール行を
+ * <p>既存の記録・取消・再公開の掃除は、別 TX（REQUIRES_NEW 相当）の<b>最初の SQL</b> で親のスケジュール行を
  * {@link ShiftBudgetPublicationPort#lockPublication} により FOR UPDATE で取り、コミットまで保持する。以後は
  * 割当（ID 昇順 FOR UPDATE）→ 消化（FOR UPDATE）→ 締めイベントの順に取る。締め（Prepare／Commit／Abort）は
  * スケジュール行を取らず 割当 → 消化 → 締めイベント の順なので、全体順序 スケジュール → 割当 → 消化 → 締めイベント を崩さない。</p>
+ * <p>予約済みの掃除はシフト行を取得せず、呼び出し元の予算 TX で同じ割当 → 消化 → 締めイベントの順を守る。</p>
  *
  * <h2>記録（{@link #recordSingleConsumption}）</h2>
  * <ol>
@@ -457,6 +461,29 @@ public class ShiftBudgetConsumptionService {
         return outcome == null ? new PublicationCleanup(false, CancelOutcome.none()) : new PublicationCleanup(true, outcome);
     }
 
+    /**
+     * 予約済み公開世代より古い、機能有効組織の PLANNED だけを取り消す。
+     *
+     * <p>前提: 調停役がシフト所有 TX で公開世代を予約し、まだ解放していない。
+     * 調停役が開始した予算所有 TX に参加し、消化・減算・遅延と呼出側の確定結果をまとめて確定する。
+     * 親・枠・担当は一切照会しない。対象は厳密に旧世代なので、現在の担当とは突き合わせない。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CancelOutcome cancelReservedOldPlannedInCurrentTransaction(Long shiftScheduleId, long reservedGeneration,
+                                                                       Set<Long> enabledOrganizationIds) {
+        if (reservedGeneration < 0) {
+            throw new IllegalArgumentException("予約済みの公開世代は0以上である必要があります");
+        }
+        CancelScope scope = new CancelScope(reservedGeneration - 1, reservedGeneration,
+                Set.copyOf(enabledOrganizationIds));
+        var locked = lockCancellationRows(shiftScheduleId);
+        if (locked.isEmpty()) {
+            return CancelOutcome.none();
+        }
+        return cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
+                Set.of(), null, List.of());
+    }
+
     /** 取消の本体。掃除の不受理は null を返す。 */
     private CancelOutcome runCancel(Long shiftScheduleId, CancelScope scope) {
         ShiftBudgetLockSetChangedException last = null;
@@ -485,9 +512,30 @@ public class ShiftBudgetConsumptionService {
         long currentGeneration = publication.map(ShiftBudgetPublicationPort.PublicationState::publicationGeneration)
                 .orElse(-1L);
 
+        var locked = lockCancellationRows(shiftId);
+        if (locked.isEmpty()) {
+            return CancelOutcome.none();
+        }
+        Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
+        // 公開中のシフトの孤児整合は、論理削除された勤務枠の行だけを対象にする（r18 P2-1）
+        Set<Long> deletedSlots = scope.deletedSlotsOnly() && published
+                ? consumptionRepository.findDeletedSlotIdsBySchedule(shiftId).stream().map(Number::longValue)
+                        .collect(java.util.stream.Collectors.toSet())
+                : null;
+
+        return cancelBudgetRows(shiftId, scope, locked.orElseThrow(), published, currentGeneration,
+                currentPairs, deletedSlots, notes);
+    }
+
+    private record LockedCancellationRows(Map<Long, ShiftBudgetAllocationEntity> allocations,
+                                          List<ShiftBudgetConsumptionEntity> rows) {
+    }
+
+    /** 自領の割当と消化だけを順に取得する。 */
+    private Optional<LockedCancellationRows> lockCancellationRows(Long shiftId) {
         List<Long> discovered = consumptionRepository.findLiveAllocationIdsByShift(shiftId);
         if (discovered.isEmpty()) {
-            return CancelOutcome.none();
+            return Optional.empty();
         }
         Set<Long> lockSet = new TreeSet<>(discovered);
         Map<Long, ShiftBudgetAllocationEntity> locked = new java.util.HashMap<>();
@@ -504,26 +552,26 @@ public class ShiftBudgetConsumptionService {
         // 取消（claim）は全経路共通の 割当 ID → 消化 ID の順（CMP-261021-0718 AC-2）
         rows.sort(Comparator.comparing(ShiftBudgetConsumptionEntity::getAllocationId)
                 .thenComparing(ShiftBudgetConsumptionEntity::getId));
-        Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
-        // 公開中のシフトの孤児整合は、論理削除された勤務枠の行だけを対象にする（r18 P2-1）
-        Set<Long> deletedSlots = scope.deletedSlotsOnly() && published
-                ? consumptionRepository.findDeletedSlotIdsBySchedule(shiftId).stream().map(Number::longValue)
-                        .collect(java.util.stream.Collectors.toSet())
-                : null;
+        return Optional.of(new LockedCancellationRows(locked, rows));
+    }
 
+    /** 取消の判定に必要なシフト値は引数として固定し、この処理内からは予算所有の行だけを扱う。 */
+    private CancelOutcome cancelBudgetRows(Long shiftId, CancelScope scope, LockedCancellationRows locked,
+                                           boolean published, long currentGeneration, Set<String> currentPairs,
+                                           Set<Long> deletedSlots, List<FailureNote> notes) {
         int cancelled = 0;
         int deferred = 0;
         int afterClose = 0;
         Map<Long, Long> cancelledByOrganization = new java.util.LinkedHashMap<>();
         Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
-        for (ShiftBudgetConsumptionEntity row : rows) {
+        for (ShiftBudgetConsumptionEntity row : locked.rows()) {
             if (row.getPublicationGeneration() > scope.generationUpperBound()) {
                 continue;
             }
             if (deletedSlots != null && !deletedSlots.contains(row.getSlotId())) {
                 continue;
             }
-            ShiftBudgetAllocationEntity allocation = locked.get(row.getAllocationId());
+            ShiftBudgetAllocationEntity allocation = locked.allocations().get(row.getAllocationId());
             Long organizationId = allocation == null ? null : allocation.getOrganizationId();
             if (scope.excludes(organizationId)) {
                 continue;
