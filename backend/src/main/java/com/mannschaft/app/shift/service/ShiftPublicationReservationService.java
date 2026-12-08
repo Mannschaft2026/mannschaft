@@ -3,7 +3,10 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
+import com.mannschaft.app.shift.entity.ShiftPublicationReservationEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -26,6 +29,7 @@ public class ShiftPublicationReservationService {
 
     private final ShiftScheduleRepository schedules;
     private final JdbcTemplate jdbc;
+    private final EntityManager entityManager;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ReservationState reserve(Long scheduleId, long generation, UUID attemptId) {
@@ -85,10 +89,13 @@ public class ShiftPublicationReservationService {
     /** 呼び出し元がシフト親行をロックした後に、同じTXで最新の予約を判定する。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean hasActiveReservation(Long scheduleId) {
-        return !jdbc.queryForList("""
-                SELECT active_schedule_id FROM shift_publication_reservations
-                WHERE active_schedule_id = ? FOR UPDATE
-                """, Long.class, scheduleId).isEmpty();
+        return !entityManager.createQuery("""
+                        SELECT r FROM ShiftPublicationReservationEntity r WHERE r.activeScheduleId = :scheduleId
+                        """, ShiftPublicationReservationEntity.class)
+                .setParameter("scheduleId", scheduleId)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .setHint("jakarta.persistence.lock.timeout", 0)
+                .getResultList().isEmpty();
     }
 
     private void insertIfAbsent(Long scheduleId, long generation, UUID attemptId, ReservationState state) {
