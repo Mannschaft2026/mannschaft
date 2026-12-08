@@ -877,7 +877,10 @@
       "emptyList": "No has ocultado a nadie.",
       "unmuteAction": "Volver a mostrar",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "No se pudieron cargar más publicaciones",
+    "feedRetry": "Volver a intentarlo",
+    "feedOpenAll": "Ver la cronología completa"
   },
   "gallery": {
     "title": "Galería",
