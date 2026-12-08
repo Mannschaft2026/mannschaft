@@ -86625,13 +86625,13 @@ export interface components {
             data?: components["schemas"]["InboxSummaryResponse"];
         };
         InboxSummaryResponse: {
-            byPriority?: {
+            byPriority: {
                 [key: string]: number;
             };
-            bySourceType?: {
+            bySourceType: {
                 [key: string]: number;
             };
-            byState?: {
+            byState: {
                 [key: string]: number;
             };
         };
