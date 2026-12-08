@@ -3,6 +3,7 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.shift.ShiftArchivePolicy;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
@@ -20,6 +21,7 @@ import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.event.ShiftScheduleCloseReason;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
+import com.mannschaft.app.shift.event.ShiftUnarchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRepository;
 import com.mannschaft.app.shift.repository.ShiftPositionRepository;
@@ -321,13 +323,17 @@ public class ShiftScheduleService {
         if (!previousStatus.canTransitionTo(targetStatus)) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
+        // ARCHIVED からの遷移（→ PUBLISHED）は、期限・公開履歴の検査と世代・イベントの扱いが別物なので専用の
+        // unarchiveSchedule だけが行う（CMP-261203-1211 PR-2）。汎用の遷移 API で解除させない。
+        if (previousStatus == ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
 
         switch (targetStatus) {
             case COLLECTING -> entity.startCollecting();
             case ADJUSTING -> entity.startAdjusting();
             case PUBLISHED -> {
-                // 未確認の SUCCEEDED 割当実行ログがある場合は目視確認ゲートをかける
-                autoAssignService.assertNoUnreviewedRuns(id);
+                autoAssignService.assertAutoAssignReadyForPublication(id);
                 // CMP-261115-1821: 親ロック後の現在読み取りで枠・割当を読み直して時給を検証する
                 hourlyRateVerifier.verify(entity.getTeamId(),
                         slotRepository.findByScheduleIdForShare(id), budgetContext);
@@ -376,6 +382,49 @@ public class ShiftScheduleService {
         }
 
         log.info("シフトスケジュールステータス遷移: id={}, status={}", id, targetStatus);
+        return shiftMapper.toScheduleResponse(entity);
+    }
+
+    /**
+     * アーカイブを解除して公開（PUBLISHED）に戻す（CMP-261203-1211 PR-2・マスター裁定）。
+     *
+     * <p>検査の順（いずれも親スケジュールを FOR UPDATE した後）: ARCHIVED か（{@code SHIFT_012}）→ 一度でも公開されたか
+     * （{@code SHIFT_052}）→ 期間終了から {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日以内か（{@code SHIFT_051}。
+     * 自動アーカイブと同じ定数・基準日）→ 予算連動日の割当者の時給（{@code SHIFT_047}。公開時と同じ検証）。</p>
+     *
+     * <p>戻した公開は公開世代を +1 し（予算の再計上が旧世代の取消済み消化と区別できる）、{@link ShiftUnarchivedEvent} を発行する。
+     * 公開通知は出さない（{@link ShiftPublishedEvent} を発行しない）。アーカイブで取り下げた変更依頼は復元しない。
+     * ToDo の再開・予算の再計上は AFTER_COMMIT の購読者が行う。</p>
+     *
+     * @param id            スケジュールID
+     * @param userId        操作者ID
+     * @param budgetContext 予算連動判定 context（公開と同じく、認可の後・本 TX の前に固定した値）
+     * @return 更新されたシフトスケジュール
+     */
+    @Transactional
+    public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId, ShiftPublicationBudgetContext budgetContext) {
+        ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
+        if (entity.getStatus() != ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+        if (entity.getPublishedAt() == null) {
+            throw new BusinessException(ShiftErrorCode.NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE);
+        }
+        LocalDate today = LocalDate.now(wallClock.withZone(ShiftArchivePolicy.ZONE));
+        if (!ShiftArchivePolicy.isUnarchivable(entity.getEndDate(), today)) {
+            throw new BusinessException(ShiftErrorCode.UNARCHIVE_PERIOD_EXPIRED);
+        }
+        // 公開時と同じ検証（親ロック後の現在読み取りで枠・割当を読み直す）
+        hourlyRateVerifier.verify(entity.getTeamId(), slotRepository.findByScheduleIdForShare(id), budgetContext);
+
+        entity.unarchive();
+        entity = scheduleRepository.save(entity);
+
+        // イベント発行は save() 後（AFTER_COMMIT リスナーがコミット済みデータを参照するため）
+        eventPublisher.publish(new ShiftUnarchivedEvent(
+                entity.getId(), entity.getTeamId(), userId, entity.getPublicationGeneration()));
+
+        log.info("シフトスケジュールのアーカイブ解除: id={}, generation={}", id, entity.getPublicationGeneration());
         return shiftMapper.toScheduleResponse(entity);
     }
 

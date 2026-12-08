@@ -239,6 +239,10 @@
       "description": "Phase 1: 投稿主体一覧（USER + 代表チーム/組織）"
     },
     {
+      "name": "シフト予算 締め期間 (F08.7)",
+      "description": "組織の締め期間一覧と未計上勤務の参照"
+    },
+    {
       "name": "TODO キャッチボール（チーム）",
       "description": "F02.3.1 チームTODO の引き渡し操作と履歴取得"
     },
@@ -595,6 +599,10 @@
       "description": "F03.15 ダッシュボード集約 API"
     },
     {
+      "name": "シフト予算 締め日設定 (F08.7)",
+      "description": "組織ごとの締め日（1〜28・0＝末日）の参照と変更"
+    },
+    {
       "name": "組織コルクボード",
       "description": "F09.8 組織コルクボードCRUD"
     },
@@ -689,6 +697,10 @@
     {
       "name": "組織サブリース",
       "description": "F09.3 組織サブリース管理"
+    },
+    {
+      "name": "シフト予算 月次締め (F08.7)",
+      "description": "期間締めの手動起動 API (組織 BUDGET_ADMIN 必須。SYSTEM_ADMIN 単独は 403)"
     },
     {
       "name": "解散通知",
@@ -1757,10 +1769,6 @@
     {
       "name": "居住者管理（チーム）",
       "description": "F09.1 チーム居住者CRUD"
-    },
-    {
-      "name": "シフト予算 月次締め (F08.7)",
-      "description": "Phase 9-δ 第2段: 月次締めバッチの手動起動 API (BUDGET_ADMIN 必須)"
     },
     {
       "name": "プロモーション管理（組織）",
@@ -44137,7 +44145,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForTeam",
         "parameters": [
           {
@@ -61288,6 +61296,58 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/unarchive": {
+      "post": {
+        "tags": [
+          "シフトスケジュール管理"
+        ],
+        "summary": "シフトスケジュールのアーカイブ解除",
+        "operationId": "unarchiveSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "解除成功（PUBLISHED に戻る）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftScheduleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftHourlyRateMissingErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftScheduleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/transition": {
       "post": {
         "tags": [
@@ -61698,6 +61758,37 @@
         }
       }
     },
+    "/api/v1/shifts/requests/admin-input": {
+      "post": {
+        "tags": [
+          "シフト希望管理"
+        ],
+        "summary": "シフト希望の管理者入力",
+        "operationId": "submitAdminInput",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminShiftRequestInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "入力成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/positions": {
       "get": {
         "tags": [
@@ -61960,7 +62051,7 @@
         "tags": [
           "シフト予算 月次締め (F08.7)"
         ],
-        "summary": "月次締めバッチを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成)",
+        "summary": "期間締めを手動起動 (PLANNED→CONFIRMED 遷移 + F08.6 仕訳生成)",
         "operationId": "close_1",
         "requestBody": {
           "content": {
@@ -62061,6 +62152,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseFailedEventResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/closing-settings/changes": {
+      "post": {
+        "tags": [
+          "シフト予算 締め日設定 (F08.7)"
+        ],
+        "summary": "締め日を変更（適用開始は今日を含む期間・最後の締めより後。移行期間を許す）",
+        "operationId": "changeClosingDay",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosingDayChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseClosingSettingResponse"
                 }
               }
             }
@@ -74400,7 +74533,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForOrg",
         "parameters": [
           {
@@ -89169,7 +89302,8 @@
         "tags": [
           "F03.11 募集型予約 / キャンセルポリシー"
         ],
-        "summary": "ポリシー論理削除",
+        "summary": "未使用のポリシーをアーカイブ",
+        "description": "使用中のポリシーは 409 RECRUITMENT_320",
         "operationId": "archive_10",
         "parameters": [
           {
@@ -113945,7 +114079,8 @@
         "tags": [
           "F03.11 募集型予約 / キャンセルポリシー"
         ],
-        "summary": "ポリシー編集 (is_template_policy\u003dtrue のみ)",
+        "summary": "未使用のテンプレート用ポリシーを編集",
+        "description": "使用中のポリシーは 409 RECRUITMENT_320",
         "operationId": "update_70",
         "parameters": [
           {
@@ -132077,6 +132212,74 @@
         }
       }
     },
+    "/api/v1/system-admin/batch/{name}/history": {
+      "get": {
+        "tags": [
+          "システム管理 - バッチ起動"
+        ],
+        "summary": "バッチ実行履歴取得",
+        "operationId": "getSystemAdminBatchHistory",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功（履歴が無ければ空配列）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseBatchJobLogResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page / size が範囲外",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "未登録のバッチ（本文なし）"
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/batch-logs": {
       "get": {
         "tags": [
@@ -134141,6 +134344,56 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/status-impact": {
+      "get": {
+        "tags": [
+          "シフトスケジュール管理"
+        ],
+        "summary": "シフトスケジュールのアーカイブ／解除の影響件数",
+        "operationId": "getStatusImpact",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftStatusImpactResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftStatusImpactResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/pdf": {
       "get": {
         "tags": [
@@ -134539,6 +134792,135 @@
         }
       }
     },
+    "/api/v1/shift-budget/closing-settings": {
+      "get": {
+        "tags": [
+          "シフト予算 締め日設定 (F08.7)"
+        ],
+        "summary": "締め日設定を取得（設定なしは末日・revision 0）",
+        "operationId": "getClosingSetting",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseClosingSettingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/close-periods": {
+      "get": {
+        "tags": [
+          "シフト予算 締め期間 (F08.7)"
+        ],
+        "summary": "組織の締め期間一覧（期間キー from〜to。from\u003eto または36か月超は 400）",
+        "operationId": "listClosePeriodsByOrganization",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseClosePeriodListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{id}/monthly-closes/{period}/uncounted-shifts": {
+      "get": {
+        "tags": [
+          "シフト予算 締め期間 (F08.7)"
+        ],
+        "summary": "締め済み期間の未計上勤務（未締めの期間キーは 409）",
+        "operationId": "uncountedShifts",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "period",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUncountedShiftListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shift-budget/allocations/{id}/consumption-summary": {
       "get": {
         "tags": [
@@ -134614,6 +134996,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseConfirmedConsumptionListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{id}/close-periods": {
+      "get": {
+        "tags": [
+          "シフト予算 締め期間 (F08.7)"
+        ],
+        "summary": "割当と重なる締め期間の一覧",
+        "operationId": "listByAllocation",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseClosePeriodListResponse"
                 }
               }
             }
@@ -173814,6 +174237,14 @@
             "maxLength": 500,
             "minLength": 0
           },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
           "version": {
             "type": "integer",
             "format": "int64"
@@ -191801,7 +192232,8 @@
           },
           "defaultCancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なテンプレート用ポリシーID。未設定は省略"
           },
           "defaultCapacity": {
             "type": "integer",
@@ -192134,7 +192566,8 @@
           },
           "cancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否"
           },
           "capacity": {
             "type": "integer",
@@ -197569,6 +198002,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "isInUse": {
+            "type": "boolean",
+            "description": "有効なテンプレート、保存済みの募集、または確定済み料金の段階から参照されている"
+          },
           "isTemplatePolicy": {
             "type": "boolean"
           },
@@ -197592,7 +198029,10 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "isInUse"
+        ]
       },
       "CancellationPolicyTierResponse": {
         "type": "object",
@@ -204043,6 +204483,10 @@
           "teamId": {
             "type": "integer",
             "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -204465,9 +204909,20 @@
       "ShiftRequestResponse": {
         "type": "object",
         "properties": {
+          "adminInputAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "adminInputBy": {
+            "type": "integer",
+            "format": "int64"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "inputSource": {
+            "type": "string"
           },
           "note": {
             "type": "string"
@@ -204499,6 +204954,41 @@
             "format": "int64"
           }
         }
+      },
+      "AdminShiftRequestInputRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "preference": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "preference",
+          "scheduleId",
+          "slotDate",
+          "userId"
+        ]
       },
       "CreatePositionRequest": {
         "type": "object",
@@ -204740,13 +205230,23 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           }
         }
       },
       "MonthlyCloseRequest": {
         "type": "object",
         "properties": {
+          "expected_period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "expected_period_start": {
+            "type": "string",
+            "format": "date"
+          },
           "organization_id": {
             "type": "integer",
             "format": "int64"
@@ -204757,6 +205257,8 @@
           }
         },
         "required": [
+          "expected_period_end",
+          "expected_period_start",
           "organization_id",
           "year_month"
         ]
@@ -204791,6 +205293,14 @@
             "type": "integer",
             "format": "int32"
           },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed_allocations": {
+            "type": "integer",
+            "format": "int32"
+          },
           "failed_organization_ids": {
             "type": "array",
             "items": {
@@ -204801,6 +205311,14 @@
           "organization_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
           },
           "processed_organization_ids": {
             "type": "array",
@@ -204861,6 +205379,92 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ClosingDayChangeRequest": {
+        "type": "object",
+        "properties": {
+          "closing_day": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "effective_period_key": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "effective_period_key",
+          "expected_revision"
+        ]
+      },
+      "ApiResponseClosingSettingResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ClosingSettingResponse"
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "properties": {
+          "actor_user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effective_period_key": {
+            "type": "string"
+          },
+          "previous_closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ClosingSettingResponse": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "min_effective_period_key": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -225832,6 +226436,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "clearDefaultCancellationPolicy": {
+            "type": "boolean",
+            "description": "true で既存参照を解除。defaultCancellationPolicyId と同時指定は不可"
+          },
           "defaultApplicationDeadlineHours": {
             "type": "integer",
             "format": "int32"
@@ -225842,7 +226450,8 @@
           },
           "defaultCancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なテンプレート用ポリシーID。省略と null は既存参照を保持"
           },
           "defaultCapacity": {
             "type": "integer",
@@ -225933,7 +226542,8 @@
           },
           "cancellationPolicyId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "同じスコープの有効なポリシーID。テンプレート用ポリシーは募集から参照中の編集・アーカイブを拒否"
           },
           "capacity": {
             "type": "integer",
@@ -243506,6 +244116,20 @@
           }
         }
       },
+      "PagedResponseBatchJobLogResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchJobLogResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ApiResponseListBatchJobLogResponse": {
         "type": "object",
         "properties": {
@@ -245456,6 +246080,38 @@
           }
         }
       },
+      "ApiResponseShiftStatusImpactResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftStatusImpactResponse"
+          }
+        }
+      },
+      "ShiftStatusImpactResponse": {
+        "type": "object",
+        "description": "シフト表のアーカイブ／アーカイブ解除の影響件数（実行時と同じ述語で数えた見込み値）",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "照会した操作",
+            "enum": [
+              "ARCHIVE",
+              "UNARCHIVE"
+            ]
+          },
+          "todoCancelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "アーカイブで取り消される ToDo の件数"
+          },
+          "todoReopenCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "アーカイブ解除で OPEN に戻る ToDo の件数"
+          }
+        }
+      },
       "ApiResponseListShiftBreakWarningResponse": {
         "type": "object",
         "properties": {
@@ -245536,6 +246192,10 @@
         "type": "object",
         "properties": {
           "absoluteRestCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "adminInputCount": {
             "type": "integer",
             "format": "int64"
           },
@@ -245670,6 +246330,48 @@
           }
         }
       },
+      "ApiResponseClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ClosePeriodListResponse"
+          }
+        }
+      },
+      "ClosePeriodItem": {
+        "type": "object",
+        "properties": {
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ended": {
+            "type": "boolean"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_key": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClosePeriodItem"
+            }
+          }
+        }
+      },
       "AllocationListResponse": {
         "type": "object",
         "properties": {
@@ -245698,6 +246400,46 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AllocationListResponse"
+          }
+        }
+      },
+      "ApiResponseUncountedShiftListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UncountedShiftListResponse"
+          }
+        }
+      },
+      "UncountedShiftItem": {
+        "type": "object",
+        "properties": {
+          "shift_schedule_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "UncountedShiftListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UncountedShiftItem"
+            }
           }
         }
       },

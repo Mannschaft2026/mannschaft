@@ -65,8 +65,9 @@ public class EmergencyClosureReminderBatchService {
     private final UserRepository userRepository;
     private final EmergencyClosureReminderRunner emergencyClosureReminderRunner;
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。臨時休業の未確認者リマインド送信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は臨時休業の未確認者リマインドが止まる。抽出は「これから 3 時間以内」の窓に限り、窓の外の過去分は再開後も拾わず、送信済みは記録済みのため重複もしない。止まった間に通過した窓の分は送られない（閉鎖中は予約機能の入口自体が閉じている）")
     @BatchEndpoint(name = "reservation-emergency-closure-reminder", description = "臨時休業の未確認患者・送信者リマインドを 1 分毎に処理する")
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "emergencyClosureReminderBatch", lockAtLeastFor = "30s", lockAtMostFor = "5m")

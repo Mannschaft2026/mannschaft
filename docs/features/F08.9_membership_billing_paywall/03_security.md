@@ -139,6 +139,13 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 
 - **受益者キー判定**：`existsValidPaidPayment(viewerBeneficiaryUserId, itemId)` は閲覧者自身の支払い状態のみ評価。他人の支払いで解錠されない。
 - **F00 経由徹底**：ペイウォール判定は独自述語を作らず `evaluateCustom` 経由で `PaymentGateService` を呼ぶ（[[feedback_visibility_bypass_f00_audit]]：独自 visibility 述語は漏洩源）。可視性 AND ペイウォールの二条件。
+- **スコープの存在秘匿（CMP-261125-2120）**：gate-check はコンテンツ本体の F00 だけでなく、**所有スコープ（チーム／組織）の状態・可視性**も判定する。不在・論理削除・PROVISIONED・アーカイブ済み（SYSTEM_ADMIN 以外）・公開範囲外（非公開チーム `MEMBERS_AND_ABOVE` の SUPPORTER、`SUPPORTERS_AND_ABOVE` の非所属、PRIVATE 組織の非所属など）のスコープに属する記事・お知らせは、不在 ID と完全一致（status・`error.code`・`error.message`）の 404 `PAYMENT_015` にする。
+  - 判定順：種別の明示表（POST→`BLOG_POST`、ANNOUNCEMENT→`ANNOUNCEMENT_FEED`。表外は 404）→ Resolver（実在・所有スコープ）→ スコープの門 `ContentGateScopeGate`（`assertActiveTeamExists`／`assertActiveOrganizationExists` → `ContentVisibilityChecker#canView(TEAM|ORGANIZATION)`。`@Transactional` なし）→ F00（コンテンツ）→ SYSTEM_ADMIN／スコープ ADMIN の素通し → 課金判定。門は素通しより前に置く（管理者でも消えたスコープの存在は返さない）。
+  - Resolver：POST は PROVISIONED スコープの記事を不在扱い（記事 API の `assertScopeNotProvisioned` と同じ判定）。ANNOUNCEMENT は表示開始前（`startsAt` が未来）と期限切れ（`expiresAt` が過去）を不在扱い（`startsAt` ちょうどは表示中）。
+  - fail-closed：Resolver・門・F00 の例外は、別ドメインのエラーコード（例 `TEAM_001`・`ORG_001`）を含めすべて `PAYMENT_015` に畳む（コードの違いで実在を漏らさない）。
+  - 一括判定（検索 F04.6 の `findUnsatisfiedGatedContentIds`）は変えない（スコープの可視は検索側の母集団で絞る）。契約は `ContentGateCheckScopeOracleIT`（ロール横断・実在 ID と不在 ID の応答比較）で固定する。
+  - ログ：拒否（`BusinessException`）は想定内なので debug に留め、それ以外の判定障害（DB 障害など）は 404 に畳む直前に原因例外付きの error で残す（応答は変えない。障害を 404 に埋もれさせない）。
+  - **既知の食い違い（お知らせ）**：チームのお知らせ一覧・本文プレビュー（`AnnouncementPreviewService`・`AnnouncementFeedController`・`AnnouncementPreviewSourceService#isScopeDenied`）はチーム visibility・アーカイブを見ないため、gate-check の方が厳しい（例: `MEMBERS_AND_ABOVE` チームの SUPPORTER が `SUPPORTERS_AND_ABOVE` 告知を開く／`SUPPORTERS_AND_ABOVE`・`GUESTS_AND_ABOVE` チームの非所属者が PUBLIC 告知を開く／PRIVATE 組織の告知を宛先チームのメンバー〔委任資格 Qa〕が開く）。一覧に出た項目でも gate-check は 404 になり、FE（`useAnnouncementPaywallGate.ts`）はその項目を一覧から外す。存在秘匿としては門が正しく、一覧・プレビュー側の不足は別件（台帳 CMP-261206-1822 一覧のスコープ門、CMP-261206-1823 プレビューのスコープ判定、CMP-261206-1824 委任資格者の偽陰性）で直す。詳細は F02.6 §4.1。
 - **タイトル秘匿**：`is_title_hidden=true` は存在ごと秘匿（404相当・列挙不可）、`false` はロック表示＋購入導線（タイトルのみ露出）。
 - **fail-safe**：判定不能（gate 設定不整合・itemId 欠落）は**閲覧拒否側**に倒す（症状を隠さず、漏洩より過剰遮断を選ぶ）。
 - **非所属者向けの購入導線（解決済み・CMP-261203-1523）**：`PaywallLock` の「購入する」から開く加入ページは、受益者スコープ適格（§2.1）により非所属者には 404 になる（会費の購入は項目のスコープの所属者に限る）。そのため gate-check のロック応答の各項目に `payable`（閲覧者本人が受益者適格か・02 §6）を返し、FE は `payable=true` の項目にだけ購入ボタンを出す。購入できない閲覧者（非所属・「会員のみ」ON の純 SUPPORTER・非所属の保護者）には案内文とチーム／組織のページへのリンクを出す（行き止まり・誤購入の解消）。
@@ -162,6 +169,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 - **二重課金防止**：起票系は必須 `Idempotency-Key` を Stripe とDBの両方へ橋渡しし、同じキーの再送では既存 PaymentIntent・会費支払い行を返す。まとめ支払いは明細ごとの安定キーを `PAID` 確認まで再利用する。Webhook は冪等ゲート＋行ロック。
 - **複数決済の明示同意**：まとめ支払いは単一 PaymentIntent ではなく複数の destination charge を順次 confirm する。開始前に件数・受領先別の請求・複数のカード明細・部分成功の可能性と再試行範囲を表示し、同意前は起票しない。
 - **手数料取りこぼしの可視化**：`invoice.created` 上書き失敗を握りつぶさず記録・再試行・アラート（[[feedback_root_cause_fix]]）。
+- **期末解約の Stripe/DB のずれ（CMP-261203-2043）**：利用者の解約は意図（`user_cancel_intent_id`）を Stripe より先に記録し、冪等キー `sub-cancel-{意図}` で送る。DB 確定の失敗は 5xx で返し（握り潰さない）、意図を手掛かりに `customer.subscription.updated`・日次整合が収束させる。由来の分からない「Stripe=予約中・DB=予約なし」は `会費契約[STRIPE_DB_DRIFT]` の ERROR と `membership.subscription.stripe_drift` の計数で警報し、DB は自動では変えない（Stripe 側の不正操作・未知の経路を隠さない）。警報の対象は Stripe が先行する向きだけで、逆向き（DB=予約中・Stripe=予約なし）は日次整合が収束させるため対象外。意図を Stripe の true の由来とみなすのは、Stripe を読む前に控えた意図と行ロック後の意図が同じ世代で、払い手退会・適格喪失の処理や予約が無いときだけ（古い意図で他由来の予約を USER に書き換えない）。updated の payload は信用せず Stripe API で読み直す。解約の認可（払い手本人 or 後見保護者・無権原は不在と同じ 404）は意図の記録より前。意図が残る間の今月スキップ・再開は 409 `MEMBERSHIP_BILLING_027`（`SUBSCRIPTION_CANCEL_IN_PROGRESS`）で拒否するが、この判定は認可（無権原は不在と同じ 404 `MEMBERSHIP_BILLING_015`）の後に置き、権原の無い者には「解約処理中」の存在を漏らさない。
 - **資金移動業回避**：会費も destination charge で受領者へ直接着金。Mannschaft は資金を保持しない（F22.1 §資金移動業回避の根拠を踏襲）。
 
 ---

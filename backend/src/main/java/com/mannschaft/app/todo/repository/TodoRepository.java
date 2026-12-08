@@ -531,4 +531,150 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.deletedAt IS NULL
             """)
     int completeShiftSlotTodoIfOpen(@Param("id") long id, @Param("now") java.time.LocalDateTime now);
+
+    // ─────────────────────────────────────────────────────────────
+    // CMP-261203-1211 PR-2: シフト表のアーカイブ解除による ToDo の再開
+    // ─────────────────────────────────────────────────────────────
+
+    /**
+     * アーカイブ解除で再開する ToDo の述語（FROM 以降。実行時のロック付き取得 {@link #lockReopenableTodosOfPublishedSchedule}
+     * と、影響件数の照会 {@link #findReopenableTodoRowsOfSchedule} が<b>同じ文字列</b>を使う。述語を二重に書かない）。
+     *
+     * <ul>
+     *   <li>アーカイブが取り消したもの: {@code CANCELLED} かつ {@code cancel_reason = 'SHIFT_ARCHIVED'}・未削除。
+     *       本人の取消・割当解除の取消（SHIFT_UNASSIGNED）・列の追加前の取消済み（理由 NULL）は含めない</li>
+     *   <li>個人 ToDo（{@code scope_type = 'PERSONAL'}）で、{@code scope_id}（本人）が<b>いまの割当 JSON にいる</b>。
+     *       割当 JSON の要素は数値・文字列のどちらでも「いる」と判定する（{@link #lockOpenPersonalShiftSlotTodosOfUnassignedUsers} と同じ）</li>
+     *   <li>枠・シフト表は生存しているもの（論理削除済みの枠の ToDo は戻さない）</li>
+     * </ul>
+     *
+     * <p>勤務が終わった枠かどうかはここでは見ない（{@code hibernate.jdbc.time_zone=UTC} のため、生の {@code end_time} を JST の
+     * 現在時刻と比べると 9 時間ずれる）。{@code slot_date} / {@code end_time} / {@code ends_next_day} を返し、呼び出し側が
+     * {@code ShiftSlotWorkTime#hasEnded}（Hibernate 経由の {@code LocalTime}）で判定する。</p>
+     */
+    String REOPENABLE_TODO_FROM_WHERE = """
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id AND sl.deleted_at IS NULL
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id AND s.deleted_at IS NULL
+            WHERE (:scheduleId IS NULL OR sl.schedule_id = :scheduleId)
+              AND t.status = 'CANCELLED'
+              AND t.cancel_reason = 'SHIFT_ARCHIVED'
+              AND t.scope_type = 'PERSONAL'
+              AND t.deleted_at IS NULL
+              AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(t.scope_id AS JSON)), 0) = 1
+                   OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(t.scope_id AS CHAR))), 0) = 1)
+            """;
+
+    /**
+     * アーカイブ解除で再開する候補の ToDo を、シフト表が<b>いまも PUBLISHED のときだけ</b>、ロックを取って返す。
+     * 列: todo_id, slot_date, end_time, ends_next_day（終了判定は呼び出し側）。
+     *
+     * <p>{@link #lockOpenShiftLinkedTodosOfArchivedSchedule} と対称: 再開は AFTER_COMMIT の非同期リスナーで走るため、解除の直後に
+     * 再アーカイブがコミットされると、アーカイブの後で再開してしまいうる。ロック付きの読み取りは最新のコミット済みの行を読むので、
+     * 再アーカイブが先ならシフト表は PUBLISHED でなく 0 件。{@code FOR SHARE OF s, sl} は再アーカイブ・割当の変更を、この TX の
+     * コミットまで待たせる。{@code FOR UPDATE OF t} は ToDo の行を排他ロックする（S → X の昇格によるデッドロックを避ける）。</p>
+     */
+    @Query(value = "SELECT t.id, sl.slot_date, sl.end_time, sl.ends_next_day " + REOPENABLE_TODO_FROM_WHERE + """
+              AND s.status = 'PUBLISHED'
+            ORDER BY t.id
+            FOR UPDATE OF t
+            FOR SHARE OF s, sl
+            """, nativeQuery = true)
+    List<Object[]> lockReopenableTodosOfPublishedSchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 影響件数の照会用: シフト表の状態を問わず（照会時点では ARCHIVED）、解除すれば再開される候補を返す（ロックなし）。
+     * 述語は {@link #REOPENABLE_TODO_FROM_WHERE} で実行時と同じ。列は {@link #lockReopenableTodosOfPublishedSchedule} と同じ。
+     */
+    @Query(value = "SELECT t.id, sl.slot_date, sl.end_time, sl.ends_next_day " + REOPENABLE_TODO_FROM_WHERE
+            + " ORDER BY t.id", nativeQuery = true)
+    List<Object[]> findReopenableTodoRowsOfSchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 整合バッチ用（取りこぼしの受け皿）: いまも PUBLISHED なのに、アーカイブで取り消された ToDo が再開候補のまま残っている
+     * シフト表の ID を返す。述語は {@link #REOPENABLE_TODO_FROM_WHERE}（{@code scheduleId = NULL} で全シフト表）で、
+     * 実行時の再開と同じ。
+     *
+     * <p>{@code fromDate} 以降の勤務日の枠だけを見る（DATE の粗い絞り込み。終わった枠の ToDo は戻らないので、候補に残り続けて
+     * 上限を埋めないようにする。精密な終了判定は再開側が行う）。</p>
+     *
+     * @param fromDate 勤務日の下限（JST の今日の前日。日跨ぎ枠を拾うため）
+     * @param limit    1 回の上限（残りは次回が拾う。冪等）
+     */
+    @Query(value = "SELECT DISTINCT sl.schedule_id " + REOPENABLE_TODO_FROM_WHERE + """
+              AND s.status = 'PUBLISHED'
+              AND sl.slot_date >= :fromDate
+            ORDER BY sl.schedule_id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> findPublishedScheduleIdsWithReopenableTodos(@Param("scheduleId") Long scheduleId,
+                                                           @Param("fromDate") LocalDate fromDate,
+                                                           @Param("limit") int limit);
+
+    /**
+     * 影響件数の照会用: アーカイブすれば取り消される ToDo の件数。
+     * 述語は {@link #lockOpenShiftLinkedTodosOfArchivedSchedule}（実行時）から、シフト表の状態条件（{@code s.status}。照会時点では
+     * PUBLISHED）だけを除いたもの。実行時の述語を変えたらここも揃える（契約 IT の件数一致で固定している）。
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+            WHERE sl.schedule_id = :scheduleId
+              AND t.status IN ('OPEN', 'IN_PROGRESS')
+              AND t.deleted_at IS NULL
+            """, nativeQuery = true)
+    int countOpenShiftLinkedTodosOfSchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * CMP-261203-1214: 指定の枠に紐づく、指定ユーザーの個人 TODO のうち、割当解除で取り消した（CANCELLED・理由
+     * {@code SHIFT_UNASSIGNED}）未削除のものを取得する。同じ枠に戻された人の ToDo を開き直すために使う。
+     * 本人が取り消したもの（理由 NULL）・アーカイブで取り消したもの（{@code SHIFT_ARCHIVED}）は含めない。
+     *
+     * @param slotId  シフト枠ID（{@code linked_shift_slot_id}）
+     * @param userIds 割当に戻されたユーザーID（個人 TODO の {@code scope_id}）
+     */
+    @Query("""
+            SELECT t FROM TodoEntity t
+            WHERE t.linkedShiftSlotId = :slotId
+              AND t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL
+              AND t.scopeId IN :userIds
+              AND t.status = com.mannschaft.app.todo.TodoStatus.CANCELLED
+              AND t.cancelReason = com.mannschaft.app.todo.TodoCancelReason.SHIFT_UNASSIGNED
+              AND t.deletedAt IS NULL
+            """)
+    List<TodoEntity> findUnassignedCancelledPersonalShiftSlotTodos(
+            @Param("slotId") Long slotId, @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * CMP-261203-1214: 整合バッチ用。公開済み（PUBLISHED）・生存シフト表の生存枠で、<b>いま割当にいる</b>のに、
+     * 割当解除で取り消した（CANCELLED・理由 {@code SHIFT_UNASSIGNED}）未削除の個人 TODO がある組を返す
+     * （戻された人の ToDo の開き直しの取りこぼしの受け皿）。
+     *
+     * <p>列: slot_id, user_id, slot_date, start_time, end_time, ends_next_day。割当 JSON の要素は数値・文字列のどちらでも
+     * 「いる」と判定する。勤務日が {@code fromDate} 以降の枠だけを返す（日付だけの粗い絞り込み。終わった枠の精密な除外は
+     * 呼び出し側が {@code ShiftSlotWorkTime#hasEnded} で行う。生 SQL で {@code end_time} を比べてはならない）。</p>
+     *
+     * <p><b>ドメイン越境について</b>: 整合検出は ToDo と割当のズレそのものを見る処理なので、shift ドメインの表を
+     * 読み取りで JOIN する（書き込みは自ドメインの TODO だけ）。</p>
+     */
+    @Query(value = """
+            SELECT sl.id, t.scope_id, sl.slot_date, sl.start_time, sl.end_time, sl.ends_next_day
+            FROM todos t
+            INNER JOIN shift_slots sl ON sl.id = t.linked_shift_slot_id AND sl.deleted_at IS NULL
+            INNER JOIN shift_schedules s ON s.id = sl.schedule_id
+              AND s.deleted_at IS NULL AND s.status = 'PUBLISHED'
+            WHERE t.linked_shift_slot_id IS NOT NULL
+              AND t.scope_type = 'PERSONAL'
+              AND t.status = 'CANCELLED'
+              AND t.cancel_reason = 'SHIFT_UNASSIGNED'
+              AND t.deleted_at IS NULL
+              AND sl.slot_date >= :fromDate
+              AND (COALESCE(JSON_CONTAINS(sl.assigned_user_ids, CAST(t.scope_id AS JSON)), 0) = 1
+                   OR COALESCE(JSON_CONTAINS(sl.assigned_user_ids, JSON_QUOTE(CAST(t.scope_id AS CHAR))), 0) = 1)
+            ORDER BY sl.slot_date DESC, t.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Object[]> findReassignedUnassignedCancelledShiftSlotTodos(
+            @Param("limit") int limit, @Param("fromDate") LocalDate fromDate);
 }

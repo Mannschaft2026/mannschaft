@@ -1,301 +1,241 @@
-// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
-import DashboardPage from './dashboard.vue'
-
-// 実行時は app/plugins/dayjs.ts が拡張する。単体テストでは自前で拡張する
-dayjs.extend(utc)
-dayjs.extend(timezone)
+import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { defineComponent, reactive, ref } from 'vue'
+import Select from 'primevue/select'
+import Dashboard from './dashboard.vue'
 
 /**
- * CMP-261021-0657: 月次締めは終了した月（JST 基準で対象月 < 当月）だけ実行できる。
- * 当月・未来月はダイアログで実行ボタンを無効にし理由を出す。BE の 409 SHIFT_BUDGET_032 はダイアログ内に出す。
+ * CMP-261021-0657 AC-3（FE ダッシュボードの月次締め）を CMP-260909-2152 α の締め期間 UI で引き継ぐ。
+ *
+ * 0657 は自由入力の対象月（YYYY-MM）で次を保証していた。α は「締め期間を選ぶ」UI に置き換えたので、同じ保証を期間で確かめる。
+ * - 未終了の期間（BE の ended=false）を選んでいる間は実行ボタンを無効にし、理由（monthlyClose.notEnded）を出す。確認文は出さない。
+ * - BE の 409 SHIFT_BUDGET_032（期間が未終了）はダイアログ内に理由として出し、ダイアログを閉じず、同じ期間を再送させない。
+ * - 期間キーの形式が不正（YYYY-MM・月 01〜12 でない）なら実行ボタンを無効にし、形式エラー（monthlyClose.invalidFormat）を出す。確認文は出さない。
+ * - 前後空白は trim して判定・送信する。
+ * - 032 以外のエラーは汎用のエラー通知にし、未終了の理由は出さない。
  */
-const api = vi.hoisted(() => ({ listAllocations: vi.fn(), executeMonthlyClose: vi.fn() }))
-const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 
-vi.mock('vue-i18n', () => ({
-  useI18n: () => ({
-    t: (key: string, p?: Record<string, unknown>) => (p?.month ? `${key}:${p.month}` : key),
-  }),
+const scope = reactive({
+  current: { type: 'organization', id: '10' },
+  loadFromStorage: vi.fn(),
+})
+const canManageBudget = ref(true)
+const ensureLoaded = vi.fn(async () => {})
+const listAllocations = vi.fn()
+const listClosePeriods = vi.fn()
+const executeMonthlyClose = vi.fn()
+const notifySuccess = vi.fn()
+const notifyError = vi.fn()
+const notifyInfo = vi.fn()
+const notifyWarn = vi.fn()
+
+mockNuxtImport('useScopeStore', () => () => scope)
+const userTimezone = ref('Asia/Tokyo')
+mockNuxtImport('useDatetime', () => () => ({ userTimezone }))
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: notifyInfo, warn: notifyWarn }))
+mockNuxtImport('useShiftBudgetApi', () => () => ({
+  listAllocations, getConsumptionSummary: vi.fn(), listClosePeriods, executeMonthlyClose,
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget: ref(true), ensureLoaded: vi.fn() }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget, ensureLoaded }),
 }))
-mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '10' } }))
-mockNuxtImport('useNotification', () => () => notify)
 // 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
 vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
   const { ref } = await import('vue')
   return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
 })
-mockNuxtImport('useShiftBudgetApi', () => () => api)
-// ユーザー TZ が JST 以外でも既定月・判定は JST 基準であることを確認するため、あえて UTC にする
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('UTC') }))
 
-const DialogStub = defineComponent({
-  name: 'Dialog',
+const InlineDialog = defineComponent({
   props: { visible: Boolean },
-  setup(p, { slots }) {
-    return () =>
-      p.visible ? h('div', { 'data-test': 'dialog' }, [slots.default?.(), slots.footer?.()]) : null
-  },
-})
-const ButtonStub = defineComponent({
-  name: 'Button',
-  props: { label: String, disabled: Boolean, loading: Boolean },
-  emits: ['click'],
-  setup(p, { emit }) {
-    return () =>
-      h('button', { 'data-label': p.label, disabled: p.disabled, onClick: () => emit('click') }, p.label)
-  },
-})
-const MessageStub = defineComponent({
-  name: 'Message',
-  props: { severity: String },
-  setup(p, { slots }) {
-    return () => h('div', { 'data-severity': p.severity }, slots.default?.())
-  },
-})
-const InputTextStub = defineComponent({
-  name: 'InputText',
-  props: { modelValue: String },
-  emits: ['update:modelValue'],
-  setup(p, { emit }) {
-    return () =>
-      h('input', {
-        'data-test': 'ym',
-        value: p.modelValue,
-        onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
-      })
-  },
+  emits: ['update:visible'],
+  template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
 })
 
-function mountPage() {
-  return mount(DashboardPage, {
-    global: {
-      stubs: {
-        PageHeader: true,
-        PageLoading: true,
-        Column: true,
-        NuxtLink: true,
-        ConsumptionRateBadge: true,
-        DashboardErrorState: true,
-        Card: true,
-        DataTable: true,
-        Dialog: DialogStub,
-        Button: ButtonStub,
-        Message: MessageStub,
-        InputText: InputTextStub,
-      },
-    },
-  })
+// 今日は 2026-11-17（JST）。17日締め: 2026-11 は 10/18〜11/17（終了日が今日＝締められる）、2026-12 は未終了。
+function periods() {
+  return {
+    items: [
+      { period_key: '2026-10', period_start: '2026-09-18', period_end: '2026-10-17', closing_day: 17, ended: true },
+      { period_key: '2026-11', period_start: '2026-10-18', period_end: '2026-11-17', closing_day: 17, ended: true },
+      { period_key: '2026-12', period_start: '2026-11-18', period_end: '2026-12-17', closing_day: 17, ended: false },
+    ],
+  }
 }
 
-type Wrapper = ReturnType<typeof mountPage>
+function periodSelect(wrapper: VueWrapper) {
+  const found = wrapper.findAllComponents(Select).find(c => c.attributes('data-testid') === 'monthly-close-period-select')
+  if (!found) throw new Error('monthly-close-period-select が見つからない')
+  return found
+}
 
-async function openDialog(wrapper: Wrapper) {
-  await wrapper.find('[data-label="shiftBudget.monthlyClose.button"]').trigger('click')
+function executeButton(wrapper: VueWrapper) {
+  const found = wrapper.findAll('button').find(b => b.text() === '実行')
+  if (!found) throw new Error('実行ボタンが見つからない')
+  return found
+}
+
+async function openDialog() {
+  const wrapper = await mountSuspended(Dashboard, { global: { stubs: { Dialog: InlineDialog } } })
+  await flushPromises()
+  const button = wrapper.findAll('button').find(b => b.text().includes('月次締め'))
+  expect(button, '月次締めボタン').toBeDefined()
+  await button!.trigger('click')
+  await flushPromises()
+  return wrapper
+}
+
+async function choose(wrapper: VueWrapper, key: string) {
+  periodSelect(wrapper).vm.$emit('update:modelValue', key)
   await flushPromises()
 }
-async function setMonth(wrapper: Wrapper, ym: string) {
-  await wrapper.find('[data-test="ym"]').setValue(ym)
-  await flushPromises()
+
+const NOT_ENDED = 'まだ終了していない'
+const INVALID_FORMAT = 'YYYY-MM 形式'
+const CONFIRM = 'の予算を確定します'
+
+function conflict032() {
+  return { status: 409, data: { error: { code: 'SHIFT_BUDGET_032', message: 'x' } } }
 }
-const execButton = (w: Wrapper) => w.find('[data-label="shiftBudget.monthlyClose.execute"]')
 
-describe('月次締めダイアログ 未終了月の制御', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.useFakeTimers({ toFake: ['Date'] })
-    // JST 2026-11-15
-    vi.setSystemTime(new Date('2026-11-15T03:00:00Z'))
-    api.listAllocations.mockResolvedValue({ items: [], total: 0 })
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-17T03:00:00Z')) // JST 2026-11-17 12:00
+  await useNuxtApp().$i18n.setLocale('ja')
+  scope.current = { type: 'organization', id: '10' }
+  userTimezone.value = 'Asia/Tokyo'
+  canManageBudget.value = true
+  listAllocations.mockReset().mockResolvedValue({ items: [], total: 0, page: 0, size: 100 })
+  listClosePeriods.mockReset().mockResolvedValue(periods())
+  executeMonthlyClose.mockReset().mockResolvedValue({
+    year_month: '2026-10', closed_allocations: 1, already_closed_allocations: 0, failed_allocations: 0, closed_consumptions: 3,
+    processed_organization_ids: [10], failed_organization_ids: [], already_closed_organization_ids: [],
   })
-  afterEach(() => {
-    vi.useRealTimers()
-  })
+  notifySuccess.mockReset()
+  notifyError.mockReset()
+  notifyInfo.mockReset()
+  notifyWarn.mockReset()
+})
 
-  it('既定月は JST の前月（ユーザー TZ ではない）', async () => {
-    // UTC 2026-11-30T16:00Z = JST 12/01。UTC 基準なら前月は 10 月、JST なら 11 月
-    vi.setSystemTime(new Date('2026-11-30T16:00:00Z'))
-    const wrapper = mountPage()
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('CMP-261021-0657 AC-3 月次締めダイアログ: 未終了の期間', () => {
+  it('未終了の期間は実行ボタンが無効で理由を出し、確認文は出さず、API を呼ばない', async () => {
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-12')
+    expect(executeButton(wrapper).attributes('disabled')).toBeDefined()
+    const reason = wrapper.get('[data-testid="monthly-close-not-ended"]').text()
+    expect(reason).toContain(NOT_ENDED)
+    expect(reason).toContain('2026-11-18')
+    expect(reason).toContain('2026-12-17')
+    expect(wrapper.find('[data-testid="monthly-close-confirm"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(CONFIRM)
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    expect((wrapper.find('[data-test="ym"]').element as HTMLInputElement).value).toBe('2026-11')
+    expect(executeMonthlyClose).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['当月', '2026-11'],
-    ['未来月', '2026-12'],
-    ['遠い未来', '2027-03'],
-  ])('%s は実行ボタンが無効で理由が出て、API は呼ばれない', async (_l, ym) => {
-    const wrapper = mountPage()
+  it('終了済みの期間は実行ボタンが有効で理由は出さず、確認文を出して API を呼ぶ', async () => {
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-10')
+    expect(executeButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain(NOT_ENDED)
+    expect(wrapper.get('[data-testid="monthly-close-confirm"]').text()).toContain(CONFIRM)
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, ym)
-    expect(execButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('shiftBudget.monthlyClose.notEnded')
-    await execButton(wrapper).trigger('click')
-    expect(api.executeMonthlyClose).not.toHaveBeenCalled()
-  })
-
-  it('過去月は実行ボタンが有効で理由は出ず、API が呼ばれる', async () => {
-    api.executeMonthlyClose.mockResolvedValue({
-      closed_allocations: 1,
-      already_closed_allocations: 0,
-      closed_consumptions: 3,
+    expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-10', expected_period_start: '2026-09-18', expected_period_end: '2026-10-17',
     })
-    const wrapper = mountPage()
-    await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-10')
-    expect(execButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.notEnded')
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    expect(api.executeMonthlyClose).toHaveBeenCalledTimes(1)
-    expect(api.executeMonthlyClose).toHaveBeenCalledWith(
-      expect.objectContaining({ organization_id: 10, year_month: '2026-10' }),
-    )
-    expect(notify.success).toHaveBeenCalled()
-    // 成功時はダイアログが閉じる
-    expect(wrapper.find('[data-test="dialog"]').exists()).toBe(false)
+    expect(notifySuccess).toHaveBeenCalledTimes(1)
   })
+})
 
-  it('JST 境界: UTC 2026-11-30T15:00Z は JST 12/01 なので 2026-11 は可、2026-12 は不可', async () => {
-    vi.setSystemTime(new Date('2026-11-30T15:00:00Z'))
-    const wrapper = mountPage()
-    await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-11')
-    expect(execButton(wrapper).attributes('disabled')).toBeUndefined()
-    await setMonth(wrapper, '2026-12')
-    expect(execButton(wrapper).attributes('disabled')).toBeDefined()
-  })
-
-  it('JST 境界: UTC 2026-11-30T14:59Z はまだ JST 11/30 なので 2026-11 は不可', async () => {
-    vi.setSystemTime(new Date('2026-11-30T14:59:00Z'))
-    const wrapper = mountPage()
-    await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-11')
-    expect(execButton(wrapper).attributes('disabled')).toBeDefined()
-  })
-
+describe('CMP-261021-0657 AC-3 月次締めダイアログ: 期間キーの形式', () => {
   it.each([
-    ['空欄', ''],
     ['月が13', '2026-13'],
+    ['月が00', '2026-00'],
     ['月が1桁', '2026-1'],
     ['全角', '２０２６-１０'],
     ['スラッシュ区切り', '2026/10'],
     ['区切りなし', '202610'],
     ['文字列', 'invalid'],
-  ])('形式不正(%s)は実行ボタンが無効で、形式エラーを出し確認文は出さず、API も通知も呼ばれない', async (_l, ym) => {
-    const wrapper = mountPage()
+  ])('形式不正(%s)は実行ボタンが無効で形式エラーを出し、確認文・未終了の理由は出さず、API も通知も呼ばない', async (_l, key) => {
+    const wrapper = await openDialog()
+    await choose(wrapper, key)
+    expect(executeButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="monthly-close-invalid-format"]').text()).toContain(INVALID_FORMAT)
+    expect(wrapper.text()).not.toContain(CONFIRM)
+    expect(wrapper.text()).not.toContain(NOT_ENDED)
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, ym)
-    expect(execButton(wrapper).attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('shiftBudget.monthlyClose.invalidFormat')
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.confirm')
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.notEnded')
-    await execButton(wrapper).trigger('click')
-    expect(notify.error).not.toHaveBeenCalled()
-    expect(api.executeMonthlyClose).not.toHaveBeenCalled()
+    expect(executeMonthlyClose).not.toHaveBeenCalled()
+    expect(notifyError).not.toHaveBeenCalled()
   })
 
   it('前後空白は trim して判定・送信する', async () => {
-    api.executeMonthlyClose.mockResolvedValue({
-      closed_allocations: 1,
-      already_closed_allocations: 0,
-      closed_consumptions: 3,
+    const wrapper = await openDialog()
+    await choose(wrapper, ' 2026-10 ')
+    expect(executeButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain(INVALID_FORMAT)
+    await executeButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).toHaveBeenCalledWith({
+      organization_id: 10, year_month: '2026-10', expected_period_start: '2026-09-18', expected_period_end: '2026-10-17',
     })
-    const wrapper = mountPage()
+  })
+})
+
+describe('CMP-261021-0657 AC-3 月次締めダイアログ: BE の 409 SHIFT_BUDGET_032', () => {
+  it('409 SHIFT_BUDGET_032 はダイアログ内に未終了の理由を出し、閉じず、確認文を消して実行ボタンを無効にする', async () => {
+    executeMonthlyClose.mockRejectedValue(conflict032())
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-11')
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, ' 2026-10 ')
-    expect(execButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.invalidFormat')
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    expect(api.executeMonthlyClose).toHaveBeenCalledWith(
-      expect.objectContaining({ year_month: '2026-10' }),
-    )
+    const reason = wrapper.get('[data-testid="monthly-close-not-ended"]').text()
+    expect(reason).toContain(NOT_ENDED)
+    expect(reason).toContain('2026-11-17')
+    expect(notifyError).toHaveBeenCalledTimes(1)
+    expect(String(notifyError.mock.calls[0]![0])).toContain(NOT_ENDED)
+    expect(wrapper.find('[data-testid="monthly-close-confirm"]').exists()).toBe(false)
+    expect(executeButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('未終了月では確認文を出さない（警告のみ）', async () => {
-    const wrapper = mountPage()
+  it('409 で拒否された期間は再送しない（API の再呼び出しなし）', async () => {
+    executeMonthlyClose.mockRejectedValue(conflict032())
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-11')
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-11')
-    expect(wrapper.text()).toContain('shiftBudget.monthlyClose.notEnded')
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.confirm')
+    await executeButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(executeMonthlyClose).toHaveBeenCalledTimes(1)
   })
 
-  it('有効な過去月では確認文を出す', async () => {
-    const wrapper = mountPage()
+  it('409 で拒否された後に別の終了済み期間を選び直すと、理由を消して実行できる', async () => {
+    executeMonthlyClose.mockRejectedValueOnce(conflict032())
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-11')
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-10')
-    expect(wrapper.text()).toContain('shiftBudget.monthlyClose.confirm:2026-10')
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.invalidFormat')
-  })
-
-  it('409 で拒否された月は再送できない（ボタン無効・API 再呼び出しなし）', async () => {
-    api.executeMonthlyClose.mockRejectedValue({
-      status: 409,
-      data: { error: { code: 'SHIFT_BUDGET_032', message: 'x' } },
-    })
-    const wrapper = mountPage()
-    await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-10')
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    expect(api.executeMonthlyClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('BE が 409 SHIFT_BUDGET_032 を返したら notEnded をダイアログ内に出し、閉じない', async () => {
-    api.executeMonthlyClose.mockRejectedValue({
-      status: 409,
-      data: { error: { code: 'SHIFT_BUDGET_032', message: 'x' } },
-    })
-    const wrapper = mountPage()
-    await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-10')
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="dialog"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="dialog"]').text()).toContain(
-      'shiftBudget.monthlyClose.notEnded:2026-10',
-    )
-    expect(notify.error).toHaveBeenCalledWith('shiftBudget.monthlyClose.notEnded:2026-10')
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.confirm')
-    expect(execButton(wrapper).attributes('disabled')).toBeDefined()
+    await choose(wrapper, '2026-10')
+    expect(wrapper.find('[data-testid="monthly-close-not-ended"]').exists()).toBe(false)
+    expect(executeButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it.each([
-    ['403', { status: 403, data: { error: { code: 'SHIFT_BUDGET_027', message: 'x' } } }],
+    ['403 SHIFT_BUDGET_027', { status: 403, data: { error: { code: 'SHIFT_BUDGET_027', message: 'x' } } }],
     ['409 SHIFT_BUDGET_028', { status: 409, data: { error: { code: 'SHIFT_BUDGET_028', message: 'x' } } }],
-  ])('032 以外のエラー(%s)は汎用エラー通知で、notEnded は出さない', async (_l, err) => {
-    api.executeMonthlyClose.mockRejectedValue(err)
-    const wrapper = mountPage()
+  ])('032 以外のエラー(%s)は汎用のエラー通知で、未終了の理由は出さない', async (_l, err) => {
+    executeMonthlyClose.mockRejectedValue(err)
+    const wrapper = await openDialog()
+    await choose(wrapper, '2026-10')
+    await executeButton(wrapper).trigger('click')
     await flushPromises()
-    await openDialog(wrapper)
-    await setMonth(wrapper, '2026-10')
-    await execButton(wrapper).trigger('click')
-    await flushPromises()
-    expect(notify.error).toHaveBeenCalledWith('shiftBudget.monthlyClose.error')
-    expect(notify.error).not.toHaveBeenCalledWith(expect.stringContaining('notEnded'))
-    expect(wrapper.text()).not.toContain('shiftBudget.monthlyClose.notEnded')
+    expect(notifyError).toHaveBeenCalledWith('月次締めに失敗しました')
+    expect(wrapper.text()).not.toContain(NOT_ENDED)
   })
 })

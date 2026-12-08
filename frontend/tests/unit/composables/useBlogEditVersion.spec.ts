@@ -268,4 +268,45 @@ describe('useBlogEditVersion', () => {
       expect(state.version.value).toBe(3)
     })
   })
+  describe('CMP-261206-0729 公開中の記事への自動保存（409 CMS_030）', () => {
+    const autoSaveRejected = () => Object.assign(new Error('HTTP 409'), {
+      statusCode: 409, data: { error: { code: 'CMS_030' } },
+    })
+    const versionConflict = () => Object.assign(new Error('HTTP 409'), {
+      statusCode: 409, data: { error: { code: 'CMS_009' } },
+    })
+
+    it('AC-15: 自動保存が 409 CMS_030 なら suspended を返し、競合として扱わない（通知しない・conflict は false）', async () => {
+      const { autoSave, onConflict, state } = setup()
+      state.adopt(okResponse(4))
+      autoSave.mockRejectedValue(autoSaveRejected())
+
+      expect(await state.runAutoSave(10, { title: 't', body: 'b', excerpt: null })).toBe('suspended')
+      expect(onConflict).not.toHaveBeenCalled()
+      expect(state.conflict.value).toBe(false)
+      expect(state.version.value).toBe(4)
+    })
+
+    it('AC-15: CMS_030 の後も PUT はそのまま送れる（保持中の version で保存できる）', async () => {
+      const { update, autoSave, onConflict, state } = setup()
+      state.adopt(okResponse(4))
+      autoSave.mockRejectedValue(autoSaveRejected())
+      update.mockResolvedValue(okResponse(5))
+
+      await state.runAutoSave(10, { title: 't', body: 'b', excerpt: null })
+      expect(await state.save(10, { title: 't', body: 'b' })).toBe('ok')
+      expect(update).toHaveBeenCalledWith(10, { title: 't', body: 'b', version: 4 })
+      expect(onConflict).not.toHaveBeenCalled()
+    })
+
+    it('AC-15（回帰）: 自動保存が 409 CMS_009 なら従来どおり競合として通知し、conflict にする', async () => {
+      const { autoSave, onConflict, state } = setup()
+      state.adopt(okResponse(4))
+      autoSave.mockRejectedValue(versionConflict())
+
+      expect(await state.runAutoSave(10, { title: 't', body: 'b', excerpt: null })).toBe('conflict')
+      expect(onConflict).toHaveBeenCalledTimes(1)
+      expect(state.conflict.value).toBe(true)
+    })
+  })
 })

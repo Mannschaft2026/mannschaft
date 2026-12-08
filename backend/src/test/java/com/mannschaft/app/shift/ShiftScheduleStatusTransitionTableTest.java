@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>2026-12-04 マスター判断: 前進（1段ずつ）とアーカイブ（PUBLISHED から）を許し、
  * 後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ。
  * PUBLISHED → COLLECTING などの大きな後戻り、その他の後戻り、飛び越し、同一状態への再遷移、
- * ARCHIVED からの遷移は不可。</p>
+ * ARCHIVED からは PUBLISHED（アーカイブ解除。CMP-261203-1211 PR-2・専用の unarchive() だけ）以外へは不可。</p>
  *
  * <p>API 経由の拒否（409 SHIFT_012・副作用なし）は {@code ShiftScheduleTransitionContractIT} が実DBで固定する。</p>
  */
@@ -43,7 +43,7 @@ class ShiftScheduleStatusTransitionTableTest {
             "PUBLISHED,DRAFT,false", "PUBLISHED,COLLECTING,false", "PUBLISHED,ADJUSTING,true",
             "PUBLISHED,PUBLISHED,false", "PUBLISHED,ARCHIVED,true",
             "ARCHIVED,DRAFT,false", "ARCHIVED,COLLECTING,false", "ARCHIVED,ADJUSTING,false",
-            "ARCHIVED,PUBLISHED,false", "ARCHIVED,ARCHIVED,false"
+            "ARCHIVED,PUBLISHED,true", "ARCHIVED,ARCHIVED,false"
     })
     @DisplayName("遷移表: 全25組の許否")
     void 全25組の許否を固定する(ShiftScheduleStatus from, ShiftScheduleStatus to, boolean allowed) {
@@ -59,15 +59,16 @@ class ShiftScheduleStatusTransitionTableTest {
     }
 
     @Test
-    @DisplayName("許可は6組だけ（表の外に許可が紛れ込まない）")
-    void 許可は6組だけ() {
+    @DisplayName("許可は7組だけ（表の外に許可が紛れ込まない）")
+    void 許可は7組だけ() {
         Set<String> allowed = Arrays.stream(ShiftScheduleStatus.values())
                 .flatMap(from -> from.allowedTransitions().stream().map(to -> from + "->" + to))
                 .collect(Collectors.toSet());
         assertThat(allowed).containsExactlyInAnyOrder(
                 "DRAFT->COLLECTING", "COLLECTING->ADJUSTING",
                 "ADJUSTING->PUBLISHED", "ADJUSTING->COLLECTING",
-                "PUBLISHED->ADJUSTING", "PUBLISHED->ARCHIVED");
+                "PUBLISHED->ADJUSTING", "PUBLISHED->ARCHIVED",
+                "ARCHIVED->PUBLISHED");
     }
 
     @Test
@@ -99,7 +100,10 @@ class ShiftScheduleStatusTransitionTableTest {
             LocalDateTime publishedAtBefore = entity.getPublishedAt();
             Long publishedByBefore = entity.getPublishedBy();
 
-            if (!from.canTransitionTo(to)) {
+            // ARCHIVED → PUBLISHED は表の上では許可だが、publish() では行えない（専用の unarchive() だけ。CMP-261203-1211 PR-2）
+            boolean allowedByMethod = from.canTransitionTo(to)
+                    && !(from == ShiftScheduleStatus.ARCHIVED && to == ShiftScheduleStatus.PUBLISHED);
+            if (!allowedByMethod) {
                 assertThatThrownBy(() -> invoke(entity, to))
                         .isInstanceOf(BusinessException.class)
                         .extracting(e -> ((BusinessException) e).getErrorCode())
@@ -157,6 +161,47 @@ class ShiftScheduleStatusTransitionTableTest {
             assertThat(entity.getIsReminderSent()).isTrue();
             assertThat(entity.getIsReminderSent48h()).isTrue();
             assertThat(entity.getPublishedAt()).isNull();
+        }
+
+        @Test
+        @DisplayName("アーカイブ解除（unarchive）: PUBLISHED に戻り generation が +1、公開日時・公開者は残す")
+        void アーカイブ解除はPUBLISHEDに戻り世代が進む() {
+            ShiftScheduleEntity entity = schedule(ShiftScheduleStatus.ARCHIVED);
+            entity.setPublicationGeneration(3L);
+            LocalDateTime publishedAt = entity.getPublishedAt();
+
+            entity.unarchive();
+
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.PUBLISHED);
+            assertThat(entity.getPublicationGeneration()).isEqualTo(4L);
+            assertThat(entity.getPublishedAt()).isEqualTo(publishedAt);
+            assertThat(entity.getPublishedBy()).isEqualTo(10L);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ShiftScheduleStatus.class, names = "ARCHIVED", mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("アーカイブ解除は ARCHIVED 以外では SHIFT_012 で拒否し、状態・世代を変えない")
+        void アーカイブ解除はARCHIVED以外で拒否する(ShiftScheduleStatus from) {
+            ShiftScheduleEntity entity = schedule(from);
+
+            assertThatThrownBy(entity::unarchive)
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+            assertThat(entity.getStatus()).isEqualTo(from);
+            assertThat(entity.getPublicationGeneration()).isZero();
+        }
+
+        @Test
+        @DisplayName("一度も公開されていない（publishedAt が NULL）ARCHIVED は SHIFT_052 で拒否する")
+        void 未公開のアーカイブは解除できない() {
+            ShiftScheduleEntity entity = schedule(ShiftScheduleStatus.ARCHIVED).toBuilder().publishedAt(null).build();
+
+            assertThatThrownBy(entity::unarchive)
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ShiftErrorCode.NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE);
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ARCHIVED);
         }
 
         private void invoke(ShiftScheduleEntity entity, ShiftScheduleStatus to) {
