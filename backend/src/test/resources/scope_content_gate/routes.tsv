@@ -43,9 +43,9 @@ R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.cont
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z		未移行
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z		未移行
 R-billing-3	HTTP	GET /api/v1/teams/{teamId}/beta-perks	com.mannschaft.app.billing.beta.api.BetaPerkController#getTeamBetaPerks	対象外	PR-Z		未移行
-R-budget-1	HTTP	GET /api/v1/teams/{teamId}/budget/config	com.mannschaft.app.budget.controller.TeamBudgetConfigController#get	門	PR-W4		未移行
-R-budget-2	HTTP	GET /api/v1/teams/{teamId}/budget/fiscal-years	com.mannschaft.app.budget.controller.TeamBudgetFiscalYearController#list	門	PR-W4		未移行
-R-budget-3	HTTP	GET /api/v1/teams/{teamId}/budget/transactions	com.mannschaft.app.budget.controller.TeamBudgetTransactionController#list	門	PR-W4		未移行
+R-budget-1	HTTP	GET /api/v1/teams/{teamId}/budget/config	com.mannschaft.app.budget.controller.TeamBudgetConfigController#get	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
+R-budget-2	HTTP	GET /api/v1/teams/{teamId}/budget/fiscal-years	com.mannschaft.app.budget.controller.TeamBudgetFiscalYearController#list	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
+R-budget-3	HTTP	GET /api/v1/teams/{teamId}/budget/transactions	com.mannschaft.app.budget.controller.TeamBudgetTransactionController#list	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
 R-bulletin-1	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/archive/folders	com.mannschaft.app.bulletin.controller.BulletinArchiveFolderController#getFolderTree	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-bulletin-2	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/archive/threads	com.mannschaft.app.bulletin.controller.BulletinArchiveFolderController#listArchiveThreads	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-bulletin-3	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/categories/{categoryId}	com.mannschaft.app.bulletin.controller.BulletinCategoryController#getCategory	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -220,19 +220,19 @@ R-parking-15	HTTP	GET /api/v1/teams/{teamId}/parking/visitor-reservations/{id}	c
 R-parking-16	HTTP	GET /api/v1/teams/{teamId}/parking/visitor-recurring	com.mannschaft.app.parking.controller.TeamParkingVisitorController#listRecurring	門	PR-W1		未移行
 R-parking-17	HTTP	GET /api/v1/teams/{teamId}/parking/visitor-reservations	com.mannschaft.app.parking.controller.TeamParkingVisitorController#listReservations	門	PR-W1		未移行
 R-parking-18	HTTP	GET /api/v1/teams/{teamId}/parking/watchlist	com.mannschaft.app.parking.controller.TeamParkingWatchlistController#list	門	PR-W1		未移行
-R-payment-1	HTTP	GET /api/v1/teams/{id}/access-requirements	com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements	門	PR-W4		未移行
-R-payment-2	HTTP	GET /api/v1/teams/{id}/content-payment-gates	com.mannschaft.app.payment.controller.TeamContentPaymentGateController#listContentGates	門	PR-W4		未移行
-R-payment-3	HTTP	GET /api/v1/teams/{teamId}/fee-statements/pdf	com.mannschaft.app.payment.controller.TeamFeeStatementController#downloadFeeStatementPdf	門	PR-W4		未移行
-R-payment-4	HTTP	GET /api/v1/teams/{teamId}/fee-statements	com.mannschaft.app.payment.controller.TeamFeeStatementController#getFeeStatement	門	PR-W4		未移行
-R-payment-5	HTTP	GET /api/v1/teams/{teamId}/membership-subscriptions	com.mannschaft.app.payment.controller.TeamMembershipSubscriptionController#listTeamSubscriptions	門	PR-W4		未移行
-R-payment-6	HTTP	GET /api/v1/teams/{teamId}/payment-advances	com.mannschaft.app.payment.controller.TeamPaymentAdvanceController#list	門	PR-W4		未移行
-R-payment-7	HTTP	GET /api/v1/teams/{id}/payment-beneficiary-setting	com.mannschaft.app.payment.controller.TeamPaymentBeneficiarySettingController#getSetting	門	PR-W4		未移行
-R-payment-8	HTTP	GET /api/v1/teams/{id}/payment-items/{itemId}/payments	com.mannschaft.app.payment.controller.TeamPaymentController#listPayments	門	PR-W4		未移行
-R-payment-9	HTTP	GET /api/v1/teams/{teamId}/payment-items/{itemId}/payments/export	com.mannschaft.app.payment.controller.TeamPaymentExportController#exportPaymentsCsv	門	PR-W4		未移行
-R-payment-10	HTTP	GET /api/v1/teams/{id}/payment-items	com.mannschaft.app.payment.controller.TeamPaymentItemController#listPaymentItems	門	PR-W4		未移行
-R-payment-11	HTTP	GET /api/v1/teams/{teamId}/payment-requests/{id}	com.mannschaft.app.payment.controller.TeamPaymentRequestController#detail	門	PR-W4		未移行
-R-payment-12	HTTP	GET /api/v1/teams/{teamId}/payment-requests	com.mannschaft.app.payment.controller.TeamPaymentRequestController#list	門	PR-W4		未移行
-R-payment-13	HTTP	GET /api/v1/teams/{id}/payment-summary	com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary	門	PR-W4		未移行
+R-payment-1	HTTP	GET /api/v1/teams/{id}/access-requirements	com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-2	HTTP	GET /api/v1/teams/{id}/content-payment-gates	com.mannschaft.app.payment.controller.TeamContentPaymentGateController#listContentGates	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-3	HTTP	GET /api/v1/teams/{teamId}/fee-statements/pdf	com.mannschaft.app.payment.controller.TeamFeeStatementController#downloadFeeStatementPdf	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-4	HTTP	GET /api/v1/teams/{teamId}/fee-statements	com.mannschaft.app.payment.controller.TeamFeeStatementController#getFeeStatement	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-5	HTTP	GET /api/v1/teams/{teamId}/membership-subscriptions	com.mannschaft.app.payment.controller.TeamMembershipSubscriptionController#listTeamSubscriptions	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-6	HTTP	GET /api/v1/teams/{teamId}/payment-advances	com.mannschaft.app.payment.controller.TeamPaymentAdvanceController#list	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-7	HTTP	GET /api/v1/teams/{id}/payment-beneficiary-setting	com.mannschaft.app.payment.controller.TeamPaymentBeneficiarySettingController#getSetting	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-8	HTTP	GET /api/v1/teams/{id}/payment-items/{itemId}/payments	com.mannschaft.app.payment.controller.TeamPaymentController#listPayments	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-9	HTTP	GET /api/v1/teams/{teamId}/payment-items/{itemId}/payments/export	com.mannschaft.app.payment.controller.TeamPaymentExportController#exportPaymentsCsv	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-10	HTTP	GET /api/v1/teams/{id}/payment-items	com.mannschaft.app.payment.controller.TeamPaymentItemController#listPaymentItems	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-11	HTTP	GET /api/v1/teams/{teamId}/payment-requests/{id}	com.mannschaft.app.payment.controller.TeamPaymentRequestController#detail	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-12	HTTP	GET /api/v1/teams/{teamId}/payment-requests	com.mannschaft.app.payment.controller.TeamPaymentRequestController#list	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
+R-payment-13	HTTP	GET /api/v1/teams/{id}/payment-summary	com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary	門	PR-W4	PaymentScopeContentAccessMatrixIT	移行済み
 R-performance-1	HTTP	GET /api/v1/teams/{teamId}/performance/metrics/linkable-fields	com.mannschaft.app.performance.controller.PerformanceMetricController#listLinkableFields	門	PR-W6		未移行
 R-performance-2	HTTP	GET /api/v1/teams/{teamId}/performance/metrics	com.mannschaft.app.performance.controller.PerformanceMetricController#listMetrics	門	PR-W6		未移行
 R-performance-3	HTTP	GET /api/v1/teams/{teamId}/performance/records/export	com.mannschaft.app.performance.controller.PerformanceRecordController#exportRecords	門	PR-W6		未移行
