@@ -170,7 +170,7 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, tn: (key: string) => key, locale: { value: 'ja' } }))
-mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn() }))
+mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: vi.fn() }))
 mockNuxtImport('useAnnouncementFeed', () => () => ({
   feed: { value: [] }, meta: { value: null }, loading: { value: false }, error: { value: null },
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
