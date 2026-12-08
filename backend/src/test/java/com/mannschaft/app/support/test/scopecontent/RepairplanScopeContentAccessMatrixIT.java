@@ -17,6 +17,7 @@ import com.mannschaft.app.template.entity.TeamEnabledModuleEntity;
 import com.mannschaft.app.template.repository.ModuleDefinitionRepository;
 import com.mannschaft.app.template.repository.TeamEnabledModuleRepository;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.http.MediaType;
 import org.springframework.cache.CacheManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
@@ -29,6 +30,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.nio.file.Paths;
@@ -72,6 +75,16 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     private String packId;
     private String termId;
     private String otherKanbanId;
+    private static final String DASHBOARD_FLAG = "FEATURE_PROPERTY_REPAIRPLAN_ENABLED";
+    private static final String MODULE_SLUG = "repair_longterm_plan";
+    /** シード前の機能フラグの値（行が無かったときは null）。 */
+    private Boolean flagBefore;
+    /** この IT がモジュール定義の行を新規に作ったか（作った行だけ後始末で消す）。 */
+    private boolean moduleCreated;
+
+    private static Boolean toBoolean(Object value) {
+        return value instanceof Boolean b ? b : ((Number) value).intValue() != 0;
+    }
 
     @Override
     protected Path matrixFile() {
@@ -91,9 +104,20 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     }
 
     @Override
-    protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder) {
-        return builder.header("X-Organization-Id", String.valueOf(fixture.parentOrgId));
+    protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder,
+                                                             ScopeContentMatrixTable.Route route) {
+        MockHttpServletRequestBuilder withOrg = builder.header("X-Organization-Id", String.valueOf(fixture.parentOrgId));
+        if (route.path().endsWith("/scenarios/simulate")) {
+            // 保存せず計算結果を返す読み取り用 POST。検証を通る有効な本文（Redis は基底クラスが ValueOperations のモックを返す）
+            return withOrg.contentType(MediaType.APPLICATION_JSON).content(SIMULATE_BODY);
+        }
+        return withOrg;
     }
+
+    private static final String SIMULATE_BODY = "{\"monthlyFee\":10000,\"dwellingUnits\":10,"
+            + "\"reserveInflationRate\":0.01,\"cpiInflationRate\":0.01,\"deferralYears\":0,\"loanPrincipal\":0,"
+            + "\"loanInterestRate\":0,\"loanTermYears\":0,\"fixedManagementCostYearly\":0,"
+            + "\"scenarioHorizonYears\":10,\"baselineAt\":\"2030-04-01T00:00:00\"}";
 
     @Override
     protected void seed(ScopeContentFixture fx) {
@@ -103,16 +127,22 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
         // 必須列・既定値を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する
         em.createNativeQuery("UPDATE teams SET template = 'apartment' WHERE id = :team")
                 .setParameter("team", fx.teamId).executeUpdate();
-        // ダッシュボードの機能フラグ（テストは Flyway の seed が走らず feature_flags が空＝フェイルクローズのため明示的に開ける）
-        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_PROPERTY_REPAIRPLAN_ENABLED");
+        // ダッシュボードの機能フラグ（テストは Flyway の seed が走らず feature_flags が空＝フェイルクローズのため明示的に開ける）。
+        // 共有の状態なので、元の状態を覚えておき後始末で戻す
+        List<?> before = em.createNativeQuery("SELECT is_enabled FROM feature_flags WHERE flag_key = :k")
+                .setParameter("k", DASHBOARD_FLAG).getResultList();
+        flagBefore = before.isEmpty() ? null : toBoolean(before.get(0));
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, DASHBOARD_FLAG);
         // モジュール定義も Flyway の seed で作られるため、無ければ作ってこのチームで有効化する
-        ModuleDefinitionEntity module = moduleDefinitionRepository.findBySlug("repair_longterm_plan")
+        Optional<ModuleDefinitionEntity> existingModule = moduleDefinitionRepository.findBySlug(MODULE_SLUG);
+        moduleCreated = existingModule.isEmpty();
+        ModuleDefinitionEntity module = existingModule
                 .orElseGet(() -> moduleDefinitionRepository.saveAndFlush(ModuleDefinitionEntity.builder()
                         .name("修繕長期計画ダッシュボード").slug("repair_longterm_plan")
                         .moduleType(ModuleDefinitionEntity.ModuleType.OPTIONAL).moduleNumber(48)
                         .requiresPaidPlan(true).isActive(true).build()));
         teamEnabledModuleRepository.saveAndFlush(TeamEnabledModuleEntity.builder().teamId(fx.teamId)
-                .moduleId(module.getId()).isEnabled(true).build());
+                .moduleId(module.getId()).isEnabled(true).trialUsed(false).build());
 
         itemId = itemRepository.saveAndFlush(RepairPlanItem.builder().organizationId(org).scopeType("TEAM")
                 .scopeId(fx.teamId).category("ROOF").title("上限試練の修繕項目").plannedYear(2032)
@@ -140,10 +170,10 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     }
 
     @Test
-    @DisplayName("修繕計画の全読み取り経路（経路台帳 R-repairplan-1〜12）が Matrix 表に載っている")
+    @DisplayName("修繕計画の全読み取り経路（経路台帳 R-repairplan-1〜13）が Matrix 表に載っている")
     void 表に全読み取り経路が載っている() {
         Set<String> ids = new LinkedHashSet<>();
-        for (int i = 1; i <= 12; i++) {
+        for (int i = 1; i <= 13; i++) {
             ids.add("R-repairplan-" + i);
         }
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids()).containsExactlyInAnyOrderElementsOf(ids);
@@ -177,6 +207,19 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
             }
             em.createNativeQuery("DELETE FROM team_enabled_modules WHERE team_id = :team")
                     .setParameter("team", fixture.teamId).executeUpdate();
+            if (moduleCreated) {
+                em.createNativeQuery("DELETE FROM module_definitions WHERE slug = :slug")
+                        .setParameter("slug", MODULE_SLUG).executeUpdate();
+            }
+            // 共有の機能フラグを元の状態へ戻す（行が無かったなら消す）
+            if (flagBefore == null) {
+                em.createNativeQuery("DELETE FROM feature_flags WHERE flag_key = :k")
+                        .setParameter("k", DASHBOARD_FLAG).executeUpdate();
+            } else {
+                em.createNativeQuery("UPDATE feature_flags SET is_enabled = :v WHERE flag_key = :k")
+                        .setParameter("v", flagBefore).setParameter("k", DASHBOARD_FLAG).executeUpdate();
+            }
         });
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 }

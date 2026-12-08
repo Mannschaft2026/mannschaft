@@ -333,7 +333,7 @@ R-repairplan-9	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios	com.
 R-repairplan-10	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms/{termId}	com.mannschaft.app.repairplan.controller.TeamMemberTermController#getTerm	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-11	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms	com.mannschaft.app.repairplan.controller.TeamMemberTermController#listTerms	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-12	HTTP	GET /api/v1/{scope}/{scopeId}/repair-plan/timeline	com.mannschaft.app.repairplan.controller.RepairPlanTimelineController#getTimeline	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-repairplan-13	HTTP	POST /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios/simulate	com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#simulate	書き込み	PR-W1	RepairPlanScopeContentGateTest#シナリオは門を通る	移行済み
+R-repairplan-13	HTTP	POST /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios/simulate	com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#simulate	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-reservation-1	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBlockedTimeImpact	門	PR-W2		未移行
 R-reservation-2	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/business-hours	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBusinessHours	門	PR-W2		未移行
 R-reservation-3	HTTP	GET /api/v1/teams/{teamId}/reservation-settings	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getSettings	門	PR-W2		未移行

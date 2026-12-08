@@ -248,7 +248,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     }
 
     /** 経路が要求する追加ヘッダ等（例: テナント組織の {@code X-Organization-Id}）を派生クラスが足すフック。既定は何もしない。 */
-    protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder) {
+    protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder, Route route) {
         return builder;
     }
 
@@ -285,7 +285,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         if (actor != null) {
             builder = builder.with(user(String.valueOf(fixture.user(actor))));
         }
-        builder = customizeRequest(builder);
+        builder = customizeRequest(builder, route);
         MvcResult result = mvc.perform(builder).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         String code = null;

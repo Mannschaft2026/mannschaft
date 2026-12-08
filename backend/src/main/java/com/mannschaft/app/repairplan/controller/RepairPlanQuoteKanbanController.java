@@ -118,6 +118,7 @@ public class RepairPlanQuoteKanbanController {
         Long userId = SecurityUtils.getCurrentUserId();
         String normalizedScope = normalizeScope(scopeType);
         checkReadAccess(userId, scopeId, normalizedScope);
+        // 同じカンバンを 2 回引く（照合用と DTO 生成用）。getKanban の凍結署名を変えず、新しい D-3T 違反を作らないための許容
         service.requireKanbanInScope(kanbanId, organizationId, normalizedScope, scopeId);
         QuoteKanbanDto dto = service.getKanban(kanbanId, organizationId, userId);
         return ResponseEntity.ok(ApiResponse.of(dto));

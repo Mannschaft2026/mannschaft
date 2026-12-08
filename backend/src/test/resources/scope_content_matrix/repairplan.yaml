@@ -93,3 +93,10 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  - id: R-repairplan-13
+    method: POST
+    path: /api/v1/teams/{teamId}/repair-plan/scenarios/simulate
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
