@@ -26,10 +26,13 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -179,8 +182,9 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         assertThat(journal.abortIfStale(oldGranted, cutoff).state()).isEqualTo(ABORTED);
     }
 
-    @Test
-    void stalePagesUseTimeThenBinaryTrialIdAndExcludeRowsAfterCutoff() {
+    @ParameterizedTest
+    @ValueSource(strings = {"-04:00", "+09:00"})
+    void stalePagesUseTimeThenBinaryTrialIdAndExcludeRowsAfterCutoff(String sessionZone) {
         Instant cutoff = recoveryCutoff();
         UUID older = UUID.fromString("80000000-0000-7000-8000-000000000001");
         UUID firstAtCutoff = UUID.fromString("00000000-0000-7000-8000-000000000001");
@@ -190,18 +194,31 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         for (UUID id : candidates) {
             journal.begin(OperationKey.cleanup(UuidV7.generate(), 111, 1), id);
         }
-        setTouchedAt(older, cutoff.minusSeconds(1));
+        setTouchedAt(older, cutoff.minusNanos(1_000));
         setTouchedAt(firstAtCutoff, cutoff);
         setTouchedAt(secondAtCutoff, cutoff);
-        setTouchedAt(newer, cutoff.plusSeconds(1));
+        setTouchedAt(newer, cutoff.plusNanos(1_000));
 
         try {
-            var page1 = journal.findStaleOpenAfter(cutoff, null, 2);
-            assertThat(page1).extracting(ShiftBudgetPublicationOperationJournal.Attempt::id)
-                    .containsExactly(older, firstAtCutoff);
-            var cursor = new StaleCursor(page1.getLast().touchedAt(), page1.getLast().id());
-            assertThat(journal.findStaleOpenAfter(cutoff, cursor, 2))
-                    .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id).containsExactly(secondAtCutoff);
+            tx().executeWithoutResult(status -> {
+                String originalZone = jdbc.queryForObject("SELECT @@session.time_zone", String.class);
+                jdbc.update("SET SESSION time_zone = ?", sessionZone);
+                try {
+                    assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo(sessionZone);
+                    // 試験用に同一接続を使う。実際のREQUIRES_NEWは別の回復試験で検証する。
+                    ShiftBudgetPublicationOperationJournal target = AopTestUtils.getUltimateTargetObject(journal);
+                    var page1 = target.findStaleOpenAfter(cutoff, null, 2);
+                    assertThat(page1).extracting(ShiftBudgetPublicationOperationJournal.Attempt::id)
+                            .containsExactly(older, firstAtCutoff);
+                    var cursor = new StaleCursor(page1.getLast().touchedAt(), page1.getLast().id());
+                    assertThat(cursor.touchedAt()).isEqualTo(cutoff);
+                    assertThat(target.findStaleOpenAfter(cutoff, cursor, 2))
+                            .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id)
+                            .containsExactly(secondAtCutoff);
+                } finally {
+                    jdbc.update("SET SESSION time_zone = ?", originalZone);
+                }
+            });
         } finally {
             candidates.forEach(journal::abort);
             candidates.forEach(journal::markReleased);

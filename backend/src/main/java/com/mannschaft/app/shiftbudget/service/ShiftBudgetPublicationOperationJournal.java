@@ -8,7 +8,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -247,14 +246,18 @@ public class ShiftBudgetPublicationOperationJournal {
         var cutoffUtc = utcMicros(cutoff);
         if (after == null) {
             return jdbc.query(SELECT_ATTEMPT + """
-                     WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
+                     WHERE state IN ('PENDING', 'GRANTED')
+                   AND touched_at <= TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
                      ORDER BY touched_at, id LIMIT ?
                     """, this::read, cutoffUtc, requirePositive(limit));
         }
         var afterUtc = utcMicros(after.touchedAt());
         return jdbc.query(SELECT_ATTEMPT + """
-                 WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
-                   AND (touched_at > ? OR (touched_at = ? AND id > UUID_TO_BIN(?)))
+                 WHERE state IN ('PENDING', 'GRANTED')
+                   AND touched_at <= TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                   AND (touched_at > TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                     OR (touched_at = TIMESTAMPADD(MICROSECOND, ?, CAST('1970-01-01 00:00:00' AS DATETIME(6)))
+                         AND id > UUID_TO_BIN(?)))
                  ORDER BY touched_at, id LIMIT ?
                 """, this::read, cutoffUtc, afterUtc, afterUtc, after.id().toString(), requirePositive(limit));
     }
@@ -265,8 +268,10 @@ public class ShiftBudgetPublicationOperationJournal {
         return queryStaleOpen(cutoff, null, limit);
     }
 
-    private static LocalDateTime utcMicros(Instant instant) {
-        return LocalDateTime.ofInstant(Objects.requireNonNull(instant).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+    /** 固定UTC境界を数値で渡し、JDBCの日時変換を介さずSQL側でDATETIME(6)と比較する。 */
+    private static long utcMicros(Instant instant) {
+        Objects.requireNonNull(instant);
+        return Math.addExact(Math.multiplyExact(instant.getEpochSecond(), 1_000_000L), instant.getNano() / 1_000L);
     }
 
     private static int requirePositive(int limit) {
