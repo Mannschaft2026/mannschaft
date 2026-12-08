@@ -3043,7 +3043,23 @@
       "datetime": "Date & time",
       "user": "User",
       "category": "Category",
-      "event": "Event"
+      "event": "Event",
+      "ipAddress": "IP address",
+      "target": "Target"
+    },
+    "filter": {
+      "category": "Category",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply filter"
+    },
+    "categoryOption": {
+      "all": "All",
+      "AUTH": "Authentication",
+      "MEMBER": "Members",
+      "CONTENT": "Content",
+      "ADMIN": "Administration",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {

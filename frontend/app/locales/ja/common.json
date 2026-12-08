@@ -3043,7 +3043,23 @@
       "datetime": "日時",
       "user": "ユーザー",
       "category": "カテゴリ",
-      "event": "イベント"
+      "event": "イベント",
+      "ipAddress": "IPアドレス",
+      "target": "対象"
+    },
+    "filter": {
+      "category": "カテゴリ",
+      "from": "開始日",
+      "to": "終了日",
+      "apply": "フィルタ適用"
+    },
+    "categoryOption": {
+      "all": "すべて",
+      "AUTH": "認証",
+      "MEMBER": "メンバー",
+      "CONTENT": "コンテンツ",
+      "ADMIN": "管理",
+      "SYSTEM": "システム"
     }
   },
   "memberProfile": {

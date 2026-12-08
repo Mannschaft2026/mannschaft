@@ -3043,7 +3043,23 @@
       "datetime": "날짜/시간",
       "user": "사용자",
       "category": "카테고리",
-      "event": "이벤트"
+      "event": "이벤트",
+      "ipAddress": "IP 주소",
+      "target": "대상"
+    },
+    "filter": {
+      "category": "카테고리",
+      "from": "시작일",
+      "to": "종료일",
+      "apply": "필터 적용"
+    },
+    "categoryOption": {
+      "all": "전체",
+      "AUTH": "인증",
+      "MEMBER": "멤버",
+      "CONTENT": "콘텐츠",
+      "ADMIN": "관리",
+      "SYSTEM": "시스템"
     }
   },
   "memberProfile": {

@@ -3043,7 +3043,23 @@
       "datetime": "日期时间",
       "user": "用户",
       "category": "类别",
-      "event": "事件"
+      "event": "事件",
+      "ipAddress": "IP 地址",
+      "target": "对象"
+    },
+    "filter": {
+      "category": "类别",
+      "from": "开始日期",
+      "to": "结束日期",
+      "apply": "应用筛选"
+    },
+    "categoryOption": {
+      "all": "全部",
+      "AUTH": "认证",
+      "MEMBER": "成员",
+      "CONTENT": "内容",
+      "ADMIN": "管理",
+      "SYSTEM": "系统"
     }
   },
   "memberProfile": {
