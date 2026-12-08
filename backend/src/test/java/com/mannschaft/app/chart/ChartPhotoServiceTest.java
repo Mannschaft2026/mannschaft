@@ -42,6 +42,12 @@ class ChartPhotoServiceTest {
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
+    @org.junit.jupiter.api.BeforeEach
+    void delegateScopeContentAccessGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
+
     @InjectMocks
     private ChartPhotoService service;
 

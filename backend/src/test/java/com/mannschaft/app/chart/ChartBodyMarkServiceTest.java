@@ -36,6 +36,12 @@ class ChartBodyMarkServiceTest {
     @Mock private AccessControlService accessControlService;
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
+    @org.junit.jupiter.api.BeforeEach
+    void delegateScopeContentAccessGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
+
     @InjectMocks
     private ChartBodyMarkService service;
 

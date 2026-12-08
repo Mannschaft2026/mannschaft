@@ -325,7 +325,11 @@ public class ServiceRecordTemplateService {
      * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
      */
     private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
+        // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
