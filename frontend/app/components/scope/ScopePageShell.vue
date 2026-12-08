@@ -43,6 +43,9 @@ const props = withDefaults(
     lens?: boolean
   }>(),
   {
+    memberTabs: () => [],
+    memberTabActive: '',
+    memberNavigationLabelKey: 'common.menu',
     sidebar: null,
     sidebarProps: () => ({}),
     // 呼び出し元を増やしても従来の表示を変えない。権限で隠すページだけ false を渡す。
@@ -65,7 +68,7 @@ const visibleTabs = computed<ScopeTab[]>(() =>
 
 /** 親が許可したメンバー導線だけを描画する。片方だけでも行き止まりを作らない。 */
 const visibleMemberTabs = computed<ScopeTab[]>(() =>
-  (props.memberTabs ?? []).filter(tab => tab.visible !== false),
+  props.memberTabs.filter(tab => tab.visible !== false),
 )
 
 /** サイドバー Drawer の開閉。ルート変更時に閉じる（layouts/team.vue L13-15 のパターン）。 */
@@ -142,7 +145,7 @@ const lensModel = computed<boolean>({
     <nav
       v-if="visibleMemberTabs.length > 0"
       class="flex gap-2 border-b border-surface-200 bg-surface-50 px-6 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
-      :aria-label="$t(memberNavigationLabelKey ?? 'common.menu')"
+      :aria-label="$t(memberNavigationLabelKey)"
       data-testid="scope-member-subnav"
     >
       <NuxtLink
