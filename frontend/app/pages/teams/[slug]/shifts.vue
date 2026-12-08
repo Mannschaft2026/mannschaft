@@ -18,6 +18,7 @@ const { team } = useTeamShellContext()
 const notification = useNotification()
 const { t } = useI18n()
 const teamApi = useTeamApi()
+const { markIfDenied } = useScopeNotFound()
 const resolvedNumericId = ref<number | null>(null)
 const teamLoading = ref(true)
 const teamLoadFailed = ref(false)
@@ -37,26 +38,10 @@ async function resolveTeamNumericId() {
     }
     resolvedNumericId.value = Number(numericId)
   } catch (error) {
-    const status =
-      (
-        error as {
-          statusCode?: number
-          status?: number
-          response?: { status?: number }
-        }
-      ).statusCode ??
-      (error as { status?: number }).status ??
-      (error as { response?: { status?: number } }).response?.status
-
-    if (status === 403 || status === 404) {
-      showError(
-        createError({
-          statusCode: status,
-          statusMessage: t('shift.page.teamLoadFailed'),
-        }),
-      )
-      return
-    }
+    // 非所属・権限なし・不存在（403/404）は、他のチーム配下画面と同じ共通の「見つかりません」へ。
+    // Nuxt のエラーページへは飛ばさず、トーストも出さない（CMP-261010-1814 / CMP-261125-1108）。
+    // 置き換えはシェル（pages/teams/[slug].vue）が ScopeNotFound で行う。
+    if (markIfDenied(error)) return
 
     teamLoadFailed.value = true
     notification.error(t('shift.page.teamLoadFailed'))
