@@ -186,10 +186,12 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @ValueSource(strings = {"-04:00", "+09:00"})
     void stalePagesUseTimeThenBinaryTrialIdAndExcludeRowsAfterCutoff(String sessionZone) {
         Instant cutoff = recoveryCutoff();
-        UUID older = UUID.fromString("80000000-0000-7000-8000-000000000001");
-        UUID firstAtCutoff = UUID.fromString("00000000-0000-7000-8000-000000000001");
-        UUID secondAtCutoff = UUID.fromString("80000000-0000-7000-8000-000000000002");
-        UUID newer = UUID.fromString("00000000-0000-7000-8000-000000000002");
+        // 終端済みの試行IDも保持されるので、セッションごとに異なるIDを使う。
+        String sessionKey = sessionZone.startsWith("-") ? "1" : "2";
+        UUID older = UUID.fromString("80000000-0000-7000-8000-0000000000" + sessionKey + "1");
+        UUID firstAtCutoff = UUID.fromString("00000000-0000-7000-8000-0000000000" + sessionKey + "1");
+        UUID secondAtCutoff = UUID.fromString("80000000-0000-7000-8000-0000000000" + sessionKey + "2");
+        UUID newer = UUID.fromString("00000000-0000-7000-8000-0000000000" + sessionKey + "2");
         var candidates = List.of(older, firstAtCutoff, secondAtCutoff, newer);
         for (UUID id : candidates) {
             journal.begin(OperationKey.cleanup(UuidV7.generate(), 111, 1), id);
