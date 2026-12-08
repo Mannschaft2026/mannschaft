@@ -398,7 +398,8 @@ class DateTimeAndZoneGuardTest {
     // UserZoneLocalDateTimeParser.SERVER_ZONE 参照へ寄せた（issue #2616 / CMP-023 chip-away）。
     // CMP-261122-2356: 保護者同意の自動解放バッチを子ユーザーごとの users.timezone 判定へ移し、
     // ParentalConsentReleaseBatchService の BATCH_ZONE（ZoneId.of("Asia/Tokyo")）を返済（1→0、45→44）。
-    private static final int EXPECTED_FROZEN_ZONE_LITERAL = 44;
+    // CMP-261203-1211 PR-2: ShiftAutoArchiveBatchService の ZoneId リテラルを ShiftArchivePolicy.ZONE（SERVER_ZONE 共通定数）へ寄せて返済（44→43）。
+    private static final int EXPECTED_FROZEN_ZONE_LITERAL = 43;
     private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2651;
 
     // ────────────────────────────────────────────────────────────
