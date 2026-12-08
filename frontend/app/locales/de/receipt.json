@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Entwurf",
-        "ISSUED": "Ausgestellt"
+        "ISSUED": "Ausgestellt",
+        "VOIDED": "Storniert"
       },
       "action": {
         "approve": "Genehmigen",

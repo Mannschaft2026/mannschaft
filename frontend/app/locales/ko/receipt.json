@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "임시 저장",
-        "ISSUED": "발행 완료"
+        "ISSUED": "발행 완료",
+        "VOIDED": "무효"
       },
       "action": {
         "approve": "승인",

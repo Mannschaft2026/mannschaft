@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "草稿",
-        "ISSUED": "已开具"
+        "ISSUED": "已开具",
+        "VOIDED": "已作废"
       },
       "action": {
         "approve": "批准",

@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Borrador",
-        "ISSUED": "Emitido"
+        "ISSUED": "Emitido",
+        "VOIDED": "Anulado"
       },
       "action": {
         "approve": "Aprobar",

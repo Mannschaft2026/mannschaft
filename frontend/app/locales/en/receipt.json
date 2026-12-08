@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Draft",
-        "ISSUED": "Issued"
+        "ISSUED": "Issued",
+        "VOIDED": "Voided"
       },
       "action": {
         "approve": "Approve",

@@ -6,7 +6,7 @@
  * 現在スコープが確定するまで API を叩かない（空の scopeId を Long へ送ると 400 になる。
  * 発行者設定画面 `receipt-settings.vue` と同じ作法）。
  */
-import type { ReceiptResponse } from '~/types/receipt'
+import type { ReceiptResponse, ReceiptSummary } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
 import { formatLocalDateOnly } from '~/utils/localDate'
@@ -283,27 +283,32 @@ async function submitIssue() {
     issueSubmitting.value = false
   }
 }
+// 一覧 API は status を返さない。領収書番号は承認時にだけ採番される（DRAFT は null）ため、
+// 無効化済み → VOIDED、番号あり → ISSUED、番号なし → DRAFT と、実在フィールドから導く。
+type ReceiptRowState = 'VOIDED' | 'ISSUED' | 'DRAFT'
 
-function statusSeverity(status: string): string {
-  switch (status) {
+function rowState(row: ReceiptSummary): ReceiptRowState {
+  if (row.isVoided) return 'VOIDED'
+  return row.receiptNumber ? 'ISSUED' : 'DRAFT'
+}
+
+function isDraft(row: ReceiptSummary): boolean {
+  return rowState(row) === 'DRAFT'
+}
+
+function statusSeverity(row: ReceiptSummary): string {
+  switch (rowState(row)) {
     case 'DRAFT':
       return 'warning'
     case 'ISSUED':
       return 'success'
     default:
-      return 'secondary'
+      return 'danger'
   }
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'DRAFT':
-      return t('receipt.list.status.DRAFT')
-    case 'ISSUED':
-      return t('receipt.list.status.ISSUED')
-    default:
-      return status
-  }
+function statusLabel(row: ReceiptSummary): string {
+  return t(`receipt.list.status.${rowState(row)}`)
 }
 </script>
 
@@ -391,8 +396,9 @@ function statusLabel(status: string): string {
       </Column>
 
       <Column :header="t('receipt.list.column.status')" style="width: 100px">
-        <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+        <template #body="{ data }: { data: ReceiptSummary }">
+          <!-- 一覧 API (ReceiptSummaryResponse) は status を返さない。isVoided と receiptNumber（承認時に採番）から導く。 -->
+          <Tag :value="statusLabel(data)" :severity="statusSeverity(data)" />
         </template>
       </Column>
 
@@ -400,14 +406,14 @@ function statusLabel(status: string): string {
         <template #body="{ data }">
           <div class="flex flex-wrap gap-1">
             <Button
-              v-if="data.status === 'DRAFT'"
+              v-if="isDraft(data)"
               :label="t('receipt.list.action.approve')"
               size="small"
               severity="success"
               @click="handleApprove(data.id)"
             />
             <Button
-              v-if="canVoid"
+              v-if="canVoid && !data.isVoided"
               :label="t('receipt.list.action.void')"
               size="small"
               severity="danger"

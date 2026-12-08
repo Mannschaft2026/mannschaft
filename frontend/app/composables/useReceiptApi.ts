@@ -1,5 +1,6 @@
 import type {
   ReceiptResponse,
+  ReceiptSummary,
   ReceiptIssuerSettings,
   ReceiptPreset,
   MyReceiptResponse,
@@ -29,7 +30,7 @@ export interface ReceiptPageMeta {
 
 /** BE PagedResponse の実体（data + meta）。 */
 export interface PagedReceiptResponse {
-  data: ReceiptResponse[]
+  data: ReceiptSummary[]
   meta: ReceiptPageMeta
 }
 

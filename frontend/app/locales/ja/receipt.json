@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "下書き",
-        "ISSUED": "発行済"
+        "ISSUED": "発行済",
+        "VOIDED": "無効"
       },
       "action": {
         "approve": "承認",

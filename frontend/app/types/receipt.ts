@@ -104,6 +104,23 @@ export interface ReceiptResponse {
 }
 
 /**
+ * 一覧 API（GET /api/v1/admin/receipts）の要素。BE `receipt/dto/ReceiptSummaryResponse.java`。
+ * 詳細用 `ReceiptResponse` と違い `status` を持たない。生成型 `ReceiptSummaryResponse` と一致。
+ */
+export interface ReceiptSummary {
+  id: number
+  receiptNumber: string | null
+  recipientName: string
+  description: string
+  amount: number
+  isQualifiedInvoice: boolean | null
+  paymentDate: string | null
+  issuedAt: string | null
+  isVoided: boolean | null
+  sealStamped: boolean | null
+}
+
+/**
  * マイページ用領収書レスポンス。BE `receipt/dto/MyReceiptResponse.java`。
  * 管理者向け `ReceiptResponse` とは別形なので混同しないこと。
  */
