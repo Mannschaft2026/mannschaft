@@ -992,7 +992,13 @@
       "deleteSuccess": "标签已删除",
       "deleteFailed": "删除失败"
     },
-    "pageTitle": "博客与公告"
+    "pageTitle": "博客与公告",
+    "duplicate": {
+      "button": "复制",
+      "confirm": "要复制此文章并创建新的草稿吗？（将复制已保存的内容。）",
+      "success": "已复制文章，正在打开新草稿。",
+      "failed": "复制文章失败"
+    }
   },
   "todo": {
     "backToList": "返回待办列表",
