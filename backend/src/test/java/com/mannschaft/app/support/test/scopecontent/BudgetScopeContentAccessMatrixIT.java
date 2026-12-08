@@ -150,13 +150,17 @@ class BudgetScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMat
     }
 
     @Test
-    @DisplayName("既存不具合の是正: 予算設定が無いチームの初回取得は既定値を作って 2xx（読み取り専用トランザクションでの INSERT による 500 の回帰）")
+    @DisplayName("既存不具合の是正: 予算設定が無いチームの GET は INSERT せず既定値を 2xx で返す（読み取り専用トランザクションでの INSERT による 500・同時 GET の一意制約違反を作らない）")
     void 設定が無いチームの初回取得() throws Exception {
         new TransactionTemplate(tm).executeWithoutResult(t -> em.createNativeQuery(
                 "DELETE FROM budget_configs WHERE scope_type = 'TEAM' AND scope_id = :id")
                 .setParameter("id", fixture.teamId).executeUpdate());
         Response first = perform(route("budget-config-first", "/api/v1/teams/{teamId}/budget/config"), Actor.ADMIN);
         assertThat(first.status()).as("設定が無くても 2xx: %s", first).isBetween(200, 299);
+        Number rows = (Number) new TransactionTemplate(tm).execute(t -> em.createNativeQuery(
+                "SELECT COUNT(*) FROM budget_configs WHERE scope_type = 'TEAM' AND scope_id = :id")
+                .setParameter("id", fixture.teamId).getSingleResult());
+        assertThat(rows.longValue()).as("GET は行を作らない").isZero();
     }
 
     @Test
