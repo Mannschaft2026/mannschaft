@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.parking.ParkingErrorCode;
 import com.mannschaft.app.parking.ParkingMapper;
 import com.mannschaft.app.parking.SpaceType;
@@ -38,8 +39,9 @@ import java.util.Set;
  * 他スコープから閲覧/操作可能なBOLA）。対象の {@link ParkingVisitorReservationEntity#getSpaceId()}
  * から区画を scope 込みで fetch し、entity 由来の scopeType/scopeId で認可する。
  * 閲覧（一覧・詳細）は Controller の requireScopeMember と閲覧範囲（CMP-261202-0039: ADMIN / MANAGE_PARKING 保有者は全件、
- * それ以外は本人分のみ）、承認/拒否/チェックイン/完了は checkAdminOrAbove、
- * cancel のみ予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
+ * それ以外は本人分のみ）、承認/拒否/チェックイン/完了は ADMIN または MANAGE_PARKING 保有者のみ
+ * （CMP-261209-0439。判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、
+ * 結果を {@code canManage} で受ける）、cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
  */
 @Slf4j
 @Service
@@ -166,12 +168,15 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 予約を承認する。
+     * 予約を承認する（ADMIN または MANAGE_PARKING 保有者のみ）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse approve(String scopeType, Long scopeId, Long id, Long approvedBy) {
+    public VisitorReservationResponse approve(String scopeType, Long scopeId, Long id, Long approvedBy,
+                                              boolean canManage) {
+        requireManage(canManage);
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkAdminOrAbove(approvedBy, scopeId, scopeType);
         if (entity.getStatus() != VisitorReservationStatus.PENDING_APPROVAL) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -182,12 +187,15 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 予約を拒否する。
+     * 予約を拒否する（ADMIN または MANAGE_PARKING 保有者のみ）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse reject(String scopeType, Long scopeId, Long id, Long approvedBy, String adminComment) {
+    public VisitorReservationResponse reject(String scopeType, Long scopeId, Long id, Long approvedBy, String adminComment,
+                                             boolean canManage) {
+        requireManage(canManage);
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkAdminOrAbove(approvedBy, scopeId, scopeType);
         if (entity.getStatus() != VisitorReservationStatus.PENDING_APPROVAL) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -198,12 +206,14 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * チェックインする。
+     * チェックインする（ADMIN または MANAGE_PARKING 保有者のみ）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse checkIn(String scopeType, Long scopeId, Long id, Long currentUserId) {
+    public VisitorReservationResponse checkIn(String scopeType, Long scopeId, Long id, boolean canManage) {
+        requireManage(canManage);
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
         if (entity.getStatus() != VisitorReservationStatus.CONFIRMED) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -214,12 +224,14 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 完了にする。
+     * 完了にする（ADMIN または MANAGE_PARKING 保有者のみ）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse complete(String scopeType, Long scopeId, Long id, Long currentUserId) {
+    public VisitorReservationResponse complete(String scopeType, Long scopeId, Long id, boolean canManage) {
+        requireManage(canManage);
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
         if (entity.getStatus() != VisitorReservationStatus.CHECKED_IN) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -241,6 +253,16 @@ public class ParkingVisitorReservationService {
         entity.cancel();
         reservationRepository.save(entity);
         log.info("来場者予約キャンセル: id={}", id);
+    }
+
+    /**
+     * 承認・却下・チェックイン・完了の権限を要求する（CMP-261209-0439）。非該当は 403（COMMON_002）。
+     * 予約 ID の存在を問わず同じ 403 にするため、予約の取得より前に呼ぶ（存在オラクルを作らない）。
+     */
+    private static void requireManage(boolean canManage) {
+        if (!canManage) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     /**
