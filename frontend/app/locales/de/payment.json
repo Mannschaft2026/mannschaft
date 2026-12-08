@@ -76,6 +76,8 @@
         "resumeIneligible": "Dieser Beitrag gilt für dich nicht mehr und kann daher nicht fortgesetzt werden",
         "resumeNotActive": "Diese wiederkehrende Zahlung ist nicht aktiv und kann daher nicht fortgesetzt werden",
         "resumeEnding": "Diese wiederkehrende Zahlung endet zum Ende des Zeitraums und kann daher nicht fortgesetzt werden",
+        "cancelUncertain": "Deine Kündigung wurde möglicherweise bereits angenommen. Bitte prüfe die Liste in Kürze erneut",
+        "cancelInProgress": "Diese wiederkehrende Zahlung wird gerade gekündigt und kann daher weder ausgesetzt noch fortgesetzt werden. Bitte prüfe die Liste in Kürze erneut",
         "pastDue": "Zahlung erforderlich",
         "pastDueGuide": "Deine Kartenzahlung ist fehlgeschlagen. Bitte aktualisiere deine Zahlungsmethode.",
         "confirmAction": "Bestätigen",

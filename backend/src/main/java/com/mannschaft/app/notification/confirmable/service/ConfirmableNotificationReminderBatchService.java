@@ -112,7 +112,7 @@ public class ConfirmableNotificationReminderBatchService {
 
             // STEP2: 判定・文面作成は TX 外、claim と通知行作成は Runner の書き込み TX で確定する。
             try {
-                var alert = reminderRunner.evaluateSenderAlert(notificationId);
+                var alert = reminderRunner.evaluateSenderAlert(notificationId, now);
                 if (alert.isPresent() && commitAndDispatchSenderAlert(alert.get())) {
                     alertCount++;
                 }

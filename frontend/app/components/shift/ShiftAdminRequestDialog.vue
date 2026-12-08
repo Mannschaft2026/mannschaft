@@ -31,17 +31,19 @@ const { t } = useI18n()
 const { submitAdminInput, updateRequest, deleteRequest } = useShiftRequestApi()
 const { handleApiError } = useErrorHandler()
 const notification = useNotification()
-const confirm = useConfirm()
 const { formatDateTime } = useDatetime()
 
 const NOTE_MAX = 200
 const preference = ref<ShiftPreference>('AVAILABLE')
 const note = ref('')
 const saving = ref(false)
+// 削除確認はダイアログ内のインライン表示（モーダル on モーダルを避ける）
+const confirmingDelete = ref(false)
 
 watch(
   () => [props.visible, props.request] as const,
   ([visible]) => {
+    confirmingDelete.value = false
     if (!visible) return
     preference.value = props.request?.preference ?? 'AVAILABLE'
     note.value = props.request?.note ?? ''
@@ -89,30 +91,25 @@ async function save() {
   }
 }
 
-function confirmDelete() {
+function askDelete() {
+  if (!props.request || saving.value) return
+  confirmingDelete.value = true
+}
+
+async function executeDelete() {
   const target = props.request
   if (!target || saving.value) return
-  confirm.require({
-    header: t('shift.requests.editDialog.deleteConfirmTitle'),
-    message: t('shift.requests.editDialog.deleteConfirmMessage', { member: props.memberName, column: props.columnLabel }),
-    icon: 'pi pi-exclamation-triangle',
-    acceptLabel: t('shift.requests.editDialog.delete'),
-    rejectLabel: t('shift.requests.editDialog.cancel'),
-    acceptClass: 'p-button-danger',
-    accept: async () => {
-      saving.value = true
-      try {
-        await deleteRequest(target.id)
-        notification.success(t('shift.requests.editDialog.deleted'))
-        emit('changed')
-        close()
-      } catch (error) {
-        handleApiError(error)
-      } finally {
-        saving.value = false
-      }
-    },
-  })
+  saving.value = true
+  try {
+    await deleteRequest(target.id)
+    notification.success(t('shift.requests.editDialog.deleted'))
+    emit('changed')
+    close()
+  } catch (error) {
+    handleApiError(error)
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
@@ -126,7 +123,18 @@ function confirmDelete() {
     data-testid="shift-admin-request-dialog"
     @update:visible="close"
   >
-    <div class="flex flex-col gap-4">
+    <div
+      v-if="confirmingDelete"
+      class="flex flex-col gap-2"
+      role="alert"
+      data-testid="shift-admin-request-delete-confirm"
+    >
+      <p class="text-sm font-medium">{{ t('shift.requests.editDialog.deleteConfirmTitle') }}</p>
+      <p class="text-sm text-surface-600 dark:text-surface-300">
+        {{ t('shift.requests.editDialog.deleteConfirmMessage', { member: memberName, column: columnLabel }) }}
+      </p>
+    </div>
+    <div v-else class="flex flex-col gap-4">
       <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         <dt class="text-surface-500">{{ t('shift.requests.editDialog.member') }}</dt>
         <dd class="font-medium" data-testid="shift-admin-request-member">{{ memberName }}</dd>
@@ -160,7 +168,26 @@ function confirmDelete() {
       </div>
     </div>
     <template #footer>
-      <div class="flex w-full flex-wrap items-center justify-between gap-2">
+      <div v-if="confirmingDelete" class="flex w-full flex-wrap items-center justify-end gap-2">
+        <Button
+          :label="t('shift.requests.editDialog.deleteBack')"
+          text
+          class="min-h-11"
+          :disabled="saving"
+          data-testid="shift-admin-request-delete-back"
+          @click="confirmingDelete = false"
+        />
+        <Button
+          :label="t('shift.requests.editDialog.delete')"
+          icon="pi pi-trash"
+          severity="danger"
+          class="min-h-11"
+          :loading="saving"
+          data-testid="shift-admin-request-delete-accept"
+          @click="executeDelete"
+        />
+      </div>
+      <div v-else class="flex w-full flex-wrap items-center justify-between gap-2">
         <Button
           v-if="isEdit"
           :label="t('shift.requests.editDialog.delete')"
@@ -170,7 +197,7 @@ function confirmDelete() {
           class="min-h-11"
           :disabled="saving"
           data-testid="shift-admin-request-delete"
-          @click="confirmDelete"
+          @click="askDelete"
         />
         <span v-else />
         <div class="flex gap-2">
