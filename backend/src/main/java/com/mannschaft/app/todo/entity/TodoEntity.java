@@ -214,6 +214,25 @@ public class TodoEntity {
     }
 
     /**
+     * シフト表のアーカイブ解除で、アーカイブが取り消したシフト ToDo を OPEN に戻す（CMP-261203-1211 PR-2）。
+     *
+     * <p>戻せるのは、理由 {@link TodoCancelReason#SHIFT_ARCHIVED} で取り消された CANCELLED だけ。それ以外
+     * （本人の取消＝理由 NULL・割当解除の取消 {@code SHIFT_UNASSIGNED}・未取消・完了済み）は不変条件の破れなので
+     * {@link IllegalStateException} で拒否する（呼び出し側は対象を絞ってから呼ぶ）。{@link #changeStatus} を通すので、
+     * 取消の理由は NULL に戻る。</p>
+     *
+     * @throws IllegalStateException CANCELLED かつ理由 SHIFT_ARCHIVED でないとき
+     */
+    public void reopenAfterShiftUnarchived() {
+        if (this.status != TodoStatus.CANCELLED || this.cancelReason != TodoCancelReason.SHIFT_ARCHIVED) {
+            throw new IllegalStateException(
+                    "アーカイブで取り消された ToDo だけを OPEN に戻せる: id=" + getId()
+                            + ", status=" + this.status + ", cancelReason=" + this.cancelReason);
+        }
+        changeStatus(TodoStatus.OPEN, null);
+    }
+
+    /**
      * 割当を外されて取り消した ToDo を、同じ枠に戻された人のために開き直す（CMP-261203-1214）。
      *
      * <p>不変条件: 開き直せるのは<b>システムが {@link TodoCancelReason#SHIFT_UNASSIGNED} で取り消した</b>ものだけ。
