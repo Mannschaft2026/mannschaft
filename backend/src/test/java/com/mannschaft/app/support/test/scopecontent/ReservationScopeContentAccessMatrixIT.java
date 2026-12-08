@@ -151,9 +151,42 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     }
 
     @TestFactory
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一")
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一（所有者限定の R-reservation-5・15 は別検証）")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
-        return publicTeamSupporterKeepsAccess();
+        new TransactionTemplate(tm).executeWithoutResult(t ->
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        java.util.List<DynamicTest> tests = new java.util.ArrayList<>();
+        for (ScopeContentMatrixTable.Route route : table.routes()) {
+            // R-reservation-5（予約グループ詳細）・15（予約詳細）は MEMBER 本人の予約だけが対象（所有者限定）。
+            // 別人のサポーターは公開チームでも従来どおり 404 なので、一律の成功検証から外して個別に検証する。
+            if (OWNER_ONLY_ROUTES.contains(route.id())
+                    || !"ALLOW".equals(route.expectationOf(ScopeContentMatrixTable.Viewer.MEMBER))) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり 2xx", () -> {
+                Response actual = perform(route, Actor.SUPPORTER);
+                assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
+            }));
+        }
+        return tests.stream();
+    }
+
+    private static final Set<String> OWNER_ONLY_ROUTES = Set.of("R-reservation-5", "R-reservation-15");
+
+    @Test
+    @DisplayName("所有者限定の R-reservation-5・15: 別人のサポーターは公開チームでも従来どおり 404（本人判定は変わらない）")
+    void 所有者限定の経路は別人のサポーターに公開チームでも404() throws Exception {
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        for (ScopeContentMatrixTable.Route r : List.of(
+                route("/api/v1/teams/{teamId}/reservations/" + reservationId),
+                route("/api/v1/teams/{teamId}/reservation-groups/" + groupId))) {
+            Response supporter = perform(r, Actor.SUPPORTER);
+            Response outsider = perform(r, Actor.OUTSIDER);
+            assertThat(supporter.status()).as("別人のサポーター %s: %s", r.path(), supporter).isEqualTo(404);
+            assertThat(sameAsOutsider(supporter, outsider)).as("部外者と同一 %s", r.path()).isTrue();
+            assertThat(perform(r, Actor.MEMBER).status()).as("本人（MEMBER）は 200 %s", r.path()).isEqualTo(200);
+        }
     }
 
     @Test
@@ -183,8 +216,8 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     }
 
     @Test
-    @DisplayName("PR-W2: 外された元予約者（在籍サポーター）の予約詳細・予約グループは非公開チームで部外者と同一の 404、公開チームでは本人として 200")
-    void 上限を越える本人は部外者と同一応答() throws Exception {
+    @DisplayName("PR-W2（本人資産・殿裁定 2026-12-08）: 元予約者（在籍サポーター）本人の予約詳細・予約グループは非公開チームでも 200、部外者は 404")
+    void 上限を越える本人も本人資産として閲覧できる() throws Exception {
         UUID supporterGroup = UUID.randomUUID();
         Long supporterReservation = new TransactionTemplate(tm).execute(
                 t -> saveReservation(fixture.teamId, fixture.user(Actor.SUPPORTER), supporterGroup));
@@ -193,9 +226,9 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
         for (ScopeContentMatrixTable.Route r : List.of(detail, group)) {
             Response outsider = perform(r, Actor.OUTSIDER);
             assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+            assertThat(outsider.status()).as("部外者は 404: %s", outsider).isEqualTo(404);
             Response supporter = perform(r, Actor.SUPPORTER);
-            assertThat(sameAsOutsider(supporter, outsider)).as("元予約者(サポーター)は部外者と同一: %s vs %s", supporter, outsider)
-                    .isTrue();
+            assertThat(supporter.status()).as("元予約者(サポーター)本人は非公開チームでも 200: %s", supporter).isEqualTo(200);
         }
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
         assertThat(perform(detail, Actor.SUPPORTER).status()).as("公開チームでは本人として 200").isEqualTo(200);

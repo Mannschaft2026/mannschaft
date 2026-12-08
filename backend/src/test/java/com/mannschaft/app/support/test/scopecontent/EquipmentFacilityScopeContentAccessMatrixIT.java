@@ -159,7 +159,23 @@ class EquipmentFacilityScopeContentAccessMatrixIT extends AbstractScopeContentAc
     @TestFactory
     @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一")
     Stream<DynamicTest> 公開チームのサポーターは本戦役前どおり() {
-        return publicTeamSupporterKeepsAccess();
+        new TransactionTemplate(tm).executeWithoutResult(t ->
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        List<DynamicTest> tests = new java.util.ArrayList<>();
+        for (ScopeContentMatrixTable.Route route : table.routes()) {
+            // R-facility-4（支払い情報）は予約者本人または管理者だけが対象（所有者限定）。MEMBER 本人の予約を別人の
+            // サポーターが引くと公開チームでも従来どおり拒否なので、一律の成功検証から外す。
+            if ("R-facility-4".equals(route.id())
+                    || !"ALLOW".equals(route.expectationOf(ScopeContentMatrixTable.Viewer.MEMBER))) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり 2xx", () -> {
+                Response actual = perform(route, Actor.SUPPORTER);
+                assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
+            }));
+        }
+        return tests.stream();
     }
 
     @Test
