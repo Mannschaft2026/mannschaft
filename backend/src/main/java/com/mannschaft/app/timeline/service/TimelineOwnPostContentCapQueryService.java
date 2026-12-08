@@ -1,11 +1,11 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -62,9 +62,9 @@ public class TimelineOwnPostContentCapQueryService {
                 ? Set.of()
                 : scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
         List<TimelinePostEntity> posts = beyond.isEmpty()
-                ? timelinePostRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit))
+                ? timelinePostRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequests.of(0, limit))
                 : timelinePostRepository.findOwnPostsExcludingScopeIds(
-                        userId, PostScopeType.TEAM, beyond, PageRequest.of(0, limit));
+                        userId, PostScopeType.TEAM, beyond, PageRequests.of(0, limit));
         return posts.stream().map(TimelineOwnPostContentCapQueryService::toSummary).toList();
     }
 

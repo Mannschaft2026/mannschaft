@@ -67,14 +67,12 @@ com.mannschaft.app.common.storage.quota.StorageDriftDetectionBatchService#execut
 com.mannschaft.app.contact.service.ContactableMemberService#getOrgContactableMembers×1
 com.mannschaft.app.contact.service.ContactableMemberService#getTeamContactableMembers×1
 com.mannschaft.app.corkboard.service.MyPinnedCardsService#list×1
-com.mannschaft.app.dashboard.controller.DashboardController#getMyPosts×1
 com.mannschaft.app.dashboard.controller.DashboardController#getNotices×2
 com.mannschaft.app.dashboard.service.ActivityFeedService#fetchBatch×1
 com.mannschaft.app.dashboard.service.DashboardScopeTabService#getScopeTabs×1
 com.mannschaft.app.dashboard.service.DashboardService#getOrgDashboard×1
 com.mannschaft.app.dashboard.service.DashboardService#getPersonalDashboard×1
 com.mannschaft.app.dashboard.service.DashboardService#getTeamDashboard×3
-com.mannschaft.app.dashboard.service.DashboardService#loadMyPosts×1
 com.mannschaft.app.dashboard.service.ScopeWidgetSummaryService#buildLatestBlogPosts×1
 com.mannschaft.app.dashboard.service.ScopeWidgetSummaryService#buildOrgLatestPosts×1
 com.mannschaft.app.diagnosis.service.DiagnosisResultListReader#list×1
