@@ -1,0 +1,28 @@
+-- 公開世代の消化・清掃について試行と確定結果を保持し、予約解放を再開できるようにする。
+CREATE TABLE shift_budget_publication_operations (
+    id BINARY(16) NOT NULL,
+    execution_id BINARY(16) NOT NULL,
+    schedule_id BIGINT UNSIGNED NOT NULL,
+    publication_generation BIGINT NOT NULL,
+    operation_kind VARCHAR(8) NOT NULL,
+    slot_id BIGINT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    state VARCHAR(9) NOT NULL,
+    result JSON NULL,
+    released_at DATETIME(6) NULL,
+    current_key TINYINT GENERATED ALWAYS AS (CASE WHEN state = 'ABORTED' THEN NULL ELSE 1 END) VIRTUAL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_shift_budget_publication_operations_execution_key
+        UNIQUE (execution_id, schedule_id, publication_generation, operation_kind, slot_id, user_id, current_key),
+    INDEX idx_shift_budget_publication_operations_release (released_at, state, id),
+    CONSTRAINT ck_shift_budget_publication_operations_key CHECK (
+        schedule_id > 0 AND publication_generation >= 0 AND
+        ((operation_kind = 'CLEANUP' AND slot_id = 0 AND user_id = 0)
+        OR (operation_kind = 'RECORD' AND slot_id > 0 AND user_id > 0))
+    ),
+    CONSTRAINT ck_shift_budget_publication_operations_state CHECK (
+        (state IN ('PENDING', 'GRANTED') AND result IS NULL AND released_at IS NULL)
+        OR (state = 'COMMITTED' AND result IS NOT NULL)
+        OR (state = 'ABORTED' AND result IS NULL)
+    )
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
