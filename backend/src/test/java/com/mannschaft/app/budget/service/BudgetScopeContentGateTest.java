@@ -91,7 +91,8 @@ class BudgetScopeContentGateTest {
     @Test
     @DisplayName("R-budget-3 取引一覧（BudgetTransactionService#listByScope）: 門が拒否したら取引を引かない")
     void listByScope() {
-        given(fiscalYearService.findById(FY_ID)).willReturn(fiscalYear());
+        BudgetFiscalYearEntity fy = fiscalYear();
+        given(fiscalYearService.findById(FY_ID)).willReturn(fy);
         gateDeniesRead();
         assertThatThrownBy(() -> transactionService.listByScope(FY_ID, PageRequest.of(0, 20)))
                 .isInstanceOf(BusinessException.class);
@@ -102,7 +103,8 @@ class BudgetScopeContentGateTest {
     @Test
     @DisplayName("取引の作成（BudgetTransactionService#create。応答に取引内容を含む書き込み）: 門が拒否したら保存しない")
     void create() {
-        given(fiscalYearService.findById(FY_ID)).willReturn(fiscalYear());
+        BudgetFiscalYearEntity fy = fiscalYear();
+        given(fiscalYearService.findById(FY_ID)).willReturn(fy);
         gateDeniesRead();
         var request = new com.mannschaft.app.budget.dto.CreateTransactionRequest(
                 FY_ID, 1L, "EXPENSE", java.math.BigDecimal.TEN, java.time.LocalDate.now(), "t", null, null, null);
@@ -139,7 +141,8 @@ class BudgetScopeContentGateTest {
     @Test
     @DisplayName("報告書一覧（BudgetReportService#listByFiscalYear）: 門が拒否したら報告書を引かない")
     void listReports() {
-        given(fiscalYearService.findById(FY_ID)).willReturn(fiscalYear());
+        BudgetFiscalYearEntity fy = fiscalYear();
+        given(fiscalYearService.findById(FY_ID)).willReturn(fy);
         gateDeniesRead();
         assertThatThrownBy(() -> reportService.listByFiscalYear(FY_ID)).isInstanceOf(BusinessException.class);
         verifyNoInteractions(reportRepository);
