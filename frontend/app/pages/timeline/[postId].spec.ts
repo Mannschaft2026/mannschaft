@@ -76,4 +76,16 @@ describe('投稿詳細ページの取得結果', () => {
       expect(push).not.toHaveBeenCalledWith('/timeline')
     }
   })
+
+  it('努力由来の投稿（sourceType=PERSONAL_EFFORT_SHARE）には返信フォームを出さない。通常の投稿には出す', async () => {
+    mocks.getPost.mockResolvedValue({ data: { id: 99, body: 'effort', sourceType: 'PERSONAL_EFFORT_SHARE', recentReplies: [], stats: { replyCount: 0, mitayo: false, mitayoCount: 0 } } })
+    const effort = await mountSuspended(TimelinePostDetailPage, options)
+    await flushPromises()
+    expect(effort.find('[data-testid="timeline-reply-form"]').exists()).toBe(false)
+
+    mocks.getPost.mockResolvedValue({ data: { id: 99, body: 'normal', recentReplies: [], stats: { replyCount: 0, mitayo: false, mitayoCount: 0 } } })
+    const normal = await mountSuspended(TimelinePostDetailPage, options)
+    await flushPromises()
+    expect(normal.find('[data-testid="timeline-reply-form"]').exists()).toBe(true)
+  })
 })
