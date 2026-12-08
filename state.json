@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "c0a1ed77-dda4-41a6-ba4d-3a8d035dedd9",
+  "operation": "0997ba79-ce62-4e3a-8a53-821d5384980d",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -644,14 +644,14 @@
       "held": []
     },
     "L2-postal": {
-      "state": "working",
-      "evidence": "",
+      "state": "done",
+      "evidence": "通常キュー採用 PR #5333 https://github.com/Mannschaft2026/mannschaft/pull/5333 / main 4bed81560c2540174bf42645ff39370a96060f17 / 合成必須CI成功。凍結5種0、postal循環・非公開参照0、実Gradle必須化、生成OpenAPI全体差分0、隔離の実機5/5、4主体×6言語探索24/24、アリシゼーション独立3住民の目標達成。",
       "note": "L2-landing #5199のCI待ちに、閲覧系の追加候補として読み取り準備。固定main 7d6f90fdで凍結5分類0。既存郵便番号テスト22件成功、GET公開契約と既存実機5シナリオを照合。郵便番号の製品/試験差分なしで比較した実Modulithは、既定検出のIntentionallyPublic非露出1件が #5199 e067c7af 配線で0件。循環なし。#5199 main採用と閲覧系の波追加裁可待ち。製品編集、波・pattern gate変更、共有予約なし。\nマスター承認の第1波追加を親Issue #4022 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7368921344 に宣言し、CMP-261023-2301 登録PR #5211 https://github.com/Mannschaft2026/mannschaft/pull/5211 を提出。既存2ロットの受入条件と証拠は保持。通常キュー・採用照合待ち。landing #5199 の採用後に正式入口を再検分。共有予約なし。\n採用前の隔離予行。固定製品 aaf82eaf8ff14f9393cc6722deb6994eb411b3aa で実MySQL・Valkey・BE・FE・Chromiumを起動し、既存実機5/5、匿名・管理者・一般・組織外の6言語探索24/24、3アカウント復元、画面例外0、公開policy GETのOpenAPI差分0を確認。#5199/#5211 の採用後、固定mainで正式再検証する。状態planning、共有予約なし。\n2026-12-04 JST。採用固定main e4de2659d5812f7d0617d8838e774601a4331582 を再検分。実Gradleの郵便番号JUnit22/22、凍結5分類各0・発生元非公開違反/被参照各0、追跡OpenAPIの公開GETと参照schemaは予行原本と等しい。完全directGraphは postal→common→auth→postal を型付き再現、REQ-RPB-POSTAL-CYCLE-01 は回答待ち。pattern/必須化/共有予約を保留。第1波の採用進捗を書き戻す台帳補正PR https://github.com/Mannschaft2026/mannschaft/pull/5245 を提出。\n2026-12-04 JST。台帳補正 #5245 は通常キューでmain 334b64feb6ce62d831ac69b57e003736cdcf686e に採用、実効台帳照合済み。固定採用版 e4de2659d5812f7d0617d8838e774601a4331582 の隔離予備検証で実機5/5と4主体×6言語の探索24/24、全OpenAPI追跡版差分0。撤収監督の残存PID誤検知を確認し、サービス・専用ポート・作業アーカイブが終了済みであることを個別確認。監督の修正は再現スモーク試験済み。REQ-RPB-POSTAL-CYCLE-01 の採用版結果と予定を common-core へ追送 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7401465384 。循環が解けた後にpattern・最終候補・必須化を検証する。\nREQ-RPB-POSTAL-CYCLE-01 限定実装開始。固定main d859183a。共有verify-list未予約。\n限定引取りの修正Draft PR #5333 https://github.com/Mannschaft2026/mannschaft/pull/5333 を提出。7dbec029の実GradleでJUnitとAPI Gate合計31/31、完全グラフpostal循環0、非公開被参照0。修正前後OpenAPI全体・隔離実機と探索を検証中。verify-listは出口確認後に予約。\nPR #5333 最終候補 e38141a00c2cd17bfff1c072da56632c3689f2a2 。修正前後OpenAPI全体差分0、モックなし実機5/5と4主体×6言語探索24/24、隔離撤収確認済み。共有verify-listを予約しpostal必須化後の実Gradle成功。通常マージキュー待ち。\nPR #5333 e38141a0 は全20 CI成功。GitHub通常キューが Task-List PR Gate を未認識と判定。現HEADのチェックを再実行し新チェック146022686266が成功したが、再投入は同じ拒否。通常の自動マージを再予約し採用確認待ち。\n12/07 JST。旧HEADの台帳チェック成功を通常キューが認識しないため、マスターのマージ・実機・アリシゼーション指示を受け、最新main 875796651d1d27ccac79c813c63d798a0852b9ed を通常取り込み。新HEAD fe713a19f7309606f4b9c8a6d80dbb0e1776de70 で差分5ファイルのまま。全必須CI、同一手順OpenAPI前後差分、実機5、6言語探索、独立住民3名の検証を開始。検証後に通常キューを再予約する。\nPR #5333 main追従コミット fe713a19f7309606f4b9c8a6d80dbb0e1776de70 。対象実Gradleと循環0、実機5/5、4主体×6言語24/24、独立住民3名、生成OpenAPI全体差分0を確認。通常マージ予約、採用待ち。\nPR #5333 fe713a19 の初回CIで backend shard 3 と集約 Compile & Test が失敗、他16成功。Run 47715473625 attempt 2 で失敗分のみ再実行、同じ候補・通常自動マージ予約維持。ログ成果物の転送が403のため、同じ公開前候補を隔離して shard 3 を検分中。本番保留。\n初回CI原因を GitHub job 146292090334 で確定。STOMP 認可ITの後始末 tearDown:160 が既切断セッションで Connection closed。所有側の既採用修正 #5431 を含む main 72ce889c485974dd193ba9350a8a0479b8ffecef を取り込み、候補 e978b9a283d54e452df2b253403f0db91ea06fcd をpush。自領差分5ファイルのまま。新候補のCIと隔離再検証を開始。\nPR #5333 main追従コミット e978b9a283d54e452df2b253403f0db91ea06fcd 。対象実Gradleと循環0、実機5/5、4主体×6言語24/24、独立住民3名、生成OpenAPI全体差分0を確認。通常マージ予約、採用待ち。\nPR #5333 e978b9a2 のCI初回は16成功、shiftbudgetのAC01/12で待機TXが1件だけとなりshard 3失敗、Compile & Testは連動。STOMP teardown失敗は再発なし。失敗ジョブのみRun 47849408701 attempt 2に再投入。同一候補、通常自動マージ予約を維持。shiftbudget側には変更を入れず、該当試験を専用DBで検分中。\nPR #5333 同一候補 e978b9a2 で ShiftBudgetConsumptionCancelRaceIT の専用MySQL検分4/4成功。同一テストblobの別PR CI job 146755015423 でも対象クラス成功。初回失敗の根因は未確定、自領外の修正は行わず、同じHEADの GitHub job 147078142595 の再実行を待つ。再発時の照会先は repayment-a owner 490ba941-2175-4ede-8e5f-44a11d917cc2、L2-shiftbudget。通常自動マージ予約を維持。本番デプロイ保留。",
-      "history": [],
+      "history": [
+        "通常キュー採用 PR #5333 https://github.com/Mannschaft2026/mannschaft/pull/5333 / main 4bed81560c2540174bf42645ff39370a96060f17 / 合成必須CI成功。凍結5種0、postal循環・非公開参照0、実Gradle必須化、生成OpenAPI全体差分0、隔離の実機5/5、4主体×6言語探索24/24、アリシゼーション独立3住民の目標達成。"
+      ],
       "hold": null,
-      "held": [
-        "verify-list"
-      ]
+      "held": []
     },
     "L2-profile": {
       "state": "todo",
