@@ -101,7 +101,7 @@ class DashboardPersonalParallelEquivalenceTest {
     void wireBulletinUnreadQueryService() {
         org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
                 new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
-                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+                        bulletinThreadRepository, bulletinReadStatusRepository, org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
     }
 
 
@@ -148,12 +148,8 @@ class DashboardPersonalParallelEquivalenceTest {
         given(bulletinReadStatusRepository.findReadThreadIds(anyCollection(), eq(USER_ID)))
                 .willReturn(List.of(100L, 101L));
 
-        // チャット未読合計 = 3 + 5 = 8。
-        ChatChannelMemberEntity c1 = ChatChannelMemberEntity.builder()
-                .userId(USER_ID).channelId(1L).unreadCount(3).build();
-        ChatChannelMemberEntity c2 = ChatChannelMemberEntity.builder()
-                .userId(USER_ID).channelId(2L).unreadCount(5).build();
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of(c1, c2));
+        // チャット未読合計 = 3 + 5 = 8（CMP-261124-0159: 親チーム上限を越えるチャンネルを除く集計は chat ドメインの照会 Service）。
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(8L);
 
         // アクティビティ 2 件。
         ActivityFeedResponse a1 = new ActivityFeedResponse(
@@ -211,7 +207,7 @@ class DashboardPersonalParallelEquivalenceTest {
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
         given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));
         given(bulletinThreadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), anyCollection(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))

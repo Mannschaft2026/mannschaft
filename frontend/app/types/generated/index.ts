@@ -12876,7 +12876,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化
-         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。
+         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement"];
         delete?: never;
@@ -15337,6 +15337,23 @@ export interface paths {
         put?: never;
         /** シフトスケジュール作成 */
         post: operations["createSchedule_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shifts/schedules/{scheduleId}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフトスケジュールのアーカイブ解除 */
+        post: operations["unarchiveSchedule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20563,7 +20580,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化（組織）
-         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。
+         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement_2"];
         delete?: never;
@@ -39954,6 +39971,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/status-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフトスケジュールのアーカイブ／解除の影響件数 */
+        get: operations["getStatusImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/pdf": {
         parameters: {
             query?: never;
@@ -47704,6 +47738,23 @@ export interface paths {
         };
         /** マイカルテ一覧 */
         get: operations["listMyCharts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charts/me/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** マイカルテ詳細 */
+        get: operations["getMyChart"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67313,6 +67364,8 @@ export interface components {
             status?: components["schemas"]["ShiftStatusDto"];
             /** Format: int64 */
             teamId?: number;
+            /** Format: int64 */
+            version?: number;
         };
         ShiftStatusDto: {
             /** Format: date-time */
@@ -82427,6 +82480,27 @@ export interface components {
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
         };
+        ApiResponseShiftStatusImpactResponse: {
+            data?: components["schemas"]["ShiftStatusImpactResponse"];
+        };
+        /** @description シフト表のアーカイブ／アーカイブ解除の影響件数（実行時と同じ述語で数えた見込み値） */
+        ShiftStatusImpactResponse: {
+            /**
+             * @description 照会した操作
+             * @enum {string}
+             */
+            action?: "ARCHIVE" | "UNARCHIVE";
+            /**
+             * Format: int32
+             * @description アーカイブで取り消される ToDo の件数
+             */
+            todoCancelCount?: number;
+            /**
+             * Format: int32
+             * @description アーカイブ解除で OPEN に戻る ToDo の件数
+             */
+            todoReopenCount?: number;
+        };
         ApiResponseListShiftBreakWarningResponse: {
             data?: components["schemas"]["ShiftBreakWarningResponse"][];
         };
@@ -87666,6 +87740,36 @@ export interface components {
         };
         ApiResponseListFolderItemResponse: {
             data?: components["schemas"]["FolderItemResponse"][];
+        };
+        ApiResponseMyChartDetailResponse: {
+            data?: components["schemas"]["MyChartDetailResponse"];
+        };
+        MyChartDetailResponse: {
+            allergyInfo?: string;
+            chiefComplaint?: string;
+            /** Format: int64 */
+            customerUserId?: number;
+            /** Format: int64 */
+            id?: number;
+            nextRecommendation?: string;
+            /** Format: date */
+            nextVisitRecommendedDate?: string;
+            photos?: components["schemas"]["MyChartPhotoResponse"][];
+            staffDisplayName?: string;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+            treatmentNote?: string;
+            /** Format: date */
+            visitDate?: string;
+        };
+        MyChartPhotoResponse: {
+            /** Format: int64 */
+            id?: number;
+            photoType?: string;
+            signedUrl?: string;
+            /** Format: date-time */
+            signedUrlExpiresAt?: string;
         };
         ApiResponseListBulletinAttachmentResponse: {
             data?: components["schemas"]["BulletinAttachmentResponse"][];
@@ -124407,6 +124511,46 @@ export interface operations {
         responses: {
             /** @description 作成成功 */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+        };
+    };
+    unarchiveSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 解除成功（PUBLISHED に戻る） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+            /** @description 予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftHourlyRateMissingErrorResponse"];
+                };
+            };
+            /** @description ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052） */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -168084,6 +168228,39 @@ export interface operations {
             };
         };
     };
+    getStatusImpact: {
+        parameters: {
+            query: {
+                action: string;
+            };
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
+                };
+            };
+            /** @description シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
+                };
+            };
+        };
+    };
     exportPdf_1: {
         parameters: {
             query?: {
@@ -178878,6 +179055,37 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseChartRecordSummaryResponse"];
+                };
+            };
+        };
+    };
+    getMyChart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
+                };
+            };
+            /** @description 本人に共有されたカルテが無い */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
                 };
             };
         };

@@ -72,13 +72,22 @@
     },
     "visualReview": {
       "title": "Revisión visual",
-      "check1": "Todos los turnos tienen un miembro asignado",
+      "check1": "He comprobado los miembros y turnos propuestos",
       "check2": "Ningún miembro en días de descanso absoluto está asignado",
       "check3": "No se violan las restricciones de días consecutivos",
       "check4": "No se supera el límite mensual de horas",
       "check5": "Las preferencias de los miembros se consideraron en lo posible",
       "note": "Nota de revisión (opcional)",
-      "submit": "Completar revisión visual"
+      "submit": "Completar revisión visual",
+      "resume": "La revisión visual ha terminado. Puedes confirmar las propuestas restantes.",
+      "empty": "No hay propuestas de asignación que revisar.",
+      "proposals": "Propuestas de asignación",
+      "submitConfirm": "Revisar y confirmar",
+      "confirmRemaining": "Confirmar propuestas restantes",
+      "memberId": "ID de miembro {id}",
+      "slotId": "ID de turno {id}",
+      "changed": "Las propuestas de asignación han cambiado. Revisa la lista actualizada.",
+      "versionUnavailable": "No se ha podido obtener la versión del calendario. Intenta confirmar de nuevo."
     },
     "constraint": {
       "warning": "Advertencia de restricción laboral",
@@ -224,7 +233,9 @@
       "editDialogTitle": "Editar turno",
       "accessDeniedRedirect": "No tienes permiso para ver esta página",
       "tabBoard": "Tablero de turnos",
-      "tabChangeRequests": "Solicitudes de cambio"
+      "tabChangeRequests": "Solicitudes de cambio",
+      "unarchive": "Desarchivar",
+      "unarchiveSuccess": "Cuadrante desarchivado"
     },
     "slot": {
       "createTitle": "Crear franja",
@@ -582,11 +593,10 @@
     "scheduleList": {
       "fetchContext": "Carga de planes de turnos",
       "publishContext": "Publicación de turnos",
-      "publishConfirmMessage": "¿Publicar este plan de turnos? Se notificará a los miembros.",
-      "publishConfirmHeader": "Confirmar publicación",
-      "publishAccept": "Publicar",
       "archived": "Archivado",
-      "tooltipPublish": "Publicar"
+      "tooltipPublish": "Publicar",
+      "tooltipArchive": "Archivar",
+      "archiveContext": "Archivado del cuadrante"
     },
     "runHistory": {
       "strategy": "Estrategia",
@@ -604,6 +614,35 @@
       "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
       "noSlots": "Este horario no tiene turnos para enviar preferencias",
       "adminInput": "Esta preferencia la introdujo un responsable de turnos"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Carga de los turnos",
+      "impactContext": "Carga del número de afectados",
+      "publishHeader": "¿Publicar este cuadrante?",
+      "publishMessage": "Al publicarlo se notificará a todos los miembros y se crearán tareas para las personas asignadas. Las notificaciones enviadas y las tareas creadas no se deshacen, aunque anules la publicación después.",
+      "publishUnderstaffedWarning": "Hay {count} turno(s) con personal insuficiente. Confirma que quieres publicar así.",
+      "publishAccept": "Publicar",
+      "archiveHeader": "¿Archivar este cuadrante?",
+      "archiveMessage": "Este cuadrante se archivará.",
+      "archiveTodoCancel": "Se cancelarán {count} tarea(s) de personas asignadas con fechas aún por llegar.",
+      "archiveTodoNone": "No se cancelará ninguna tarea.",
+      "archiveUndoNote": "Puedes desarchivarlo hasta 7 días después de que termine el periodo.",
+      "archiveAccept": "Archivar",
+      "unarchiveHeader": "¿Desarchivar este cuadrante?",
+      "unarchiveMessage": "Este cuadrante volverá al estado publicado.",
+      "unarchiveTodoReopen": "Se reabrirán {count} tarea(s) de personas asignadas canceladas por el archivado.",
+      "unarchiveTodoNone": "No se reabrirá ninguna tarea.",
+      "unarchiveBudget": "El presupuesto de turnos se volverá a registrar.",
+      "unarchiveNoNotice": "No se notificará a los miembros.",
+      "unarchiveAccept": "Desarchivar",
+      "unarchiveError": {
+        "periodExpired": "No se puede desarchivar un cuadrante cuyo periodo terminó hace más de 7 días",
+        "neverPublished": "Un cuadrante que nunca se publicó no se puede desarchivar para volver a publicarlo"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "No se puede desarchivar porque han pasado más de 7 días desde que terminó el periodo.",
+        "neverPublished": "No se puede desarchivar porque nunca se publicó."
+      }
     }
   },
   "my_shift_guide": {

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-1822",
+  "scope": "app",
+  "implementation": {
+    "pr": 5429,
+    "sha": "fff18e996c37fa87ce4e63a80f20b8df61b70fcf",
+    "note": "sha は実装 PR #5429 の head。main 上の squash commit は a6c6f205f5605d98270889808df4e8fbcf94f542"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "お知らせ一覧 GET（チーム・組織）は、見えない・PROVISIONED・削除済み・アーカイブ（SYSTEM_ADMIN 以外）のスコープに対し、不在と同一の 404 COMMON_005 を返し、タイトルや ID を漏らさない（数値 ID・slug の両方）",
+      "tests": [
+        {
+          "name": "AnnouncementScopeAccessGateTest（門の判定 12 件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementScopeAccessGateTest.java"
+        },
+        {
+          "name": "AnnouncementFeedScopeGateIT（T1〜T11・O1〜O11。可視性・状態・ロール別の実 HTTP 検証）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedScopeGateIT.java"
+        },
+        {
+          "name": "AnnouncementFeedControllerTest（コントローラの門呼び出し）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "cursor/limit の解釈は門の後で行い、slug＋非数値 cursor でも存在オラクルにならない。未ログインはフィルタ有効で 401",
+      "tests": [
+        {
+          "name": "AnnouncementFeedScopeGateIT（slug＋非数値 cursor のケース）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedScopeGateIT.java"
+        },
+        {
+          "name": "AnnouncementFeedUnauthenticatedIT（フィルタ有効で 401）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedUnauthenticatedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "FE は useAnnouncementFeed が unavailable を扱い、チームのお知らせ画面が利用不可を表示する。文言は 6 言語（ja/en/zh/ko/es/de）で揃う",
+      "tests": [
+        {
+          "name": "useAnnouncementFeed.spec（ANN-1822-001〜004）",
+          "evidence": "frontend/tests/unit/composables/useAnnouncementFeed.spec.ts"
+        },
+        {
+          "name": "announcements.unavailable.spec（利用不可表示）",
+          "evidence": "frontend/app/pages/teams/[slug]/announcements.unavailable.spec.ts"
+        },
+        {
+          "name": "6 言語の locale parity",
+          "evidence": "frontend/tests/unit/i18n/announcement-feed-scope-gate-locale-parity.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47765711819, "note": "実装PR head fff18e99 に対する Backend CI（Compile & Test・ArchUnit・Test shard 0〜7）が success" },
+    { "runId": 47765711757, "note": "Frontend CI（Install）が success" },
+    { "runId": 47765711871, "note": "Smoke E2E が success" },
+    { "runId": 47765711833, "note": "OpenAPI Drift Check が success" },
+    { "runId": 47765711785, "note": "ER Diagram Drift Check が success" },
+    { "runId": 47765711859, "note": "PR 軽量検査が success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5429"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-1822-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-1822-real.md"
+    }
+  },
+  "regressions": []
+}

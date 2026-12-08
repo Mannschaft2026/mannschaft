@@ -83,6 +83,8 @@ class DeadPermissionCatalogFlywayIT {
     private static final String PERMISSION_JOBS_MANAGE = "jobs.manage";
     /** CMP-260930-0233: 駐車場管理（V183 MANAGE_RECRUITMENTS と同型: ADMIN 自動付与・DEPUTY_ADMIN 手動付与）。 */
     private static final String PERMISSION_MANAGE_PARKING = "MANAGE_PARKING";
+    /** CMP-261205-2113: カルテ管理（V183 と同型: ADMIN 自動付与・DEPUTY_ADMIN は権限グループ経由の手動付与）。 */
+    private static final String PERMISSION_MANAGE_CHARTS = "MANAGE_CHARTS";
 
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private static final String SCOPE_TYPE_ORGANIZATION = "ORGANIZATION";
@@ -132,6 +134,9 @@ class DeadPermissionCatalogFlywayIT {
 
     @Autowired
     private UserRoleRepository userRoleRepository;
+
+    @Autowired
+    private com.mannschaft.app.role.service.RoleService roleService;
 
     @PersistenceContext
     private EntityManager em;
@@ -285,6 +290,28 @@ class DeadPermissionCatalogFlywayIT {
         prepareRoles();
         assertPermissionEffectiveForAdminOnly(TEAM_ID, SCOPE_TYPE_TEAM, PERMISSION_MANAGE_PARKING);
         assertPermissionEffectiveForAdminOnly(ORGANIZATION_ID, SCOPE_TYPE_ORGANIZATION, PERMISSION_MANAGE_PARKING);
+    }
+
+    @Test
+    @DisplayName("AC-14（CMP-261205-2113）: permissions カタログに MANAGE_CHARTS が存在し ADMIN のみ is_default=1 で保持する（DEPUTY_ADMIN には行を作らない）")
+    void AC14_manageChartsIsRegisteredInCatalogAndGrantedToAdminOnly() {
+        assertRegisteredAndGrantedToAdminOnly(PERMISSION_MANAGE_CHARTS);
+    }
+
+    @Test
+    @DisplayName("AC-14（CMP-261205-2113）: MANAGE_CHARTS はチーム ADMIN に効き /me/permissions に出る。個別付与なし DEPUTY_ADMIN/一般メンバー/非メンバーには自動で付かない")
+    void AC14_manageChartsIsEffectiveForTeamAdminOnly() {
+        prepareRoles();
+        assertPermissionEffectiveForAdminOnly(TEAM_ID, SCOPE_TYPE_TEAM, PERMISSION_MANAGE_CHARTS);
+        assertThat(accessControlService.hasAdminOrPermissionInScope(
+                ADMIN_USER_ID, TEAM_ID, SCOPE_TYPE_TEAM, PERMISSION_MANAGE_CHARTS)).isTrue();
+        assertThat(accessControlService.hasAdminOrPermissionInScope(
+                DEPUTY_USER_ID, TEAM_ID, SCOPE_TYPE_TEAM, PERMISSION_MANAGE_CHARTS)).isFalse();
+        // /api/v1/teams/{slug}/me/permissions の permissions は RoleService#resolveEffectivePermissions の結果
+        assertThat(roleService.resolveEffectivePermissions(ADMIN_USER_ID, TEAM_ID, SCOPE_TYPE_TEAM))
+                .contains(PERMISSION_MANAGE_CHARTS);
+        assertThat(roleService.resolveEffectivePermissions(DEPUTY_USER_ID, TEAM_ID, SCOPE_TYPE_TEAM))
+                .doesNotContain(PERMISSION_MANAGE_CHARTS);
     }
 
     /**

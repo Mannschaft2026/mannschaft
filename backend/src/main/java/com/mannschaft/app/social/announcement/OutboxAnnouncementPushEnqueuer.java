@@ -72,9 +72,10 @@ public class OutboxAnnouncementPushEnqueuer implements AnnouncementPushEnqueuer 
                 push.actorUserId(),
                 "SURVEY",
                 push.contentId(),
-                // 本メソッドは @Transactional(MANDATORY) で他ドメインの Repository へ届かせない（D-3T）ため、slug は引かず
-                // 内部 ID を scopeSlug に入れる（FE のアンケート詳細は ID も受け付ける。CMP-261206-0224）。
-                SurveyNotificationLinks.detail(push.contentId(), "ORGANIZATION", String.valueOf(push.organizationId())),
+                // 本メソッドは @Transactional(MANDATORY) で他ドメインの Repository へ届かせない（D-3T）ため、slug はここで引かず、
+                // 告知のトランザクションの外（BroadcastAudienceResolver）で organization の公開 Service から解決済みの値を使う。
+                // FE のアンケート詳細は scopeSlug に slug しか受け付けない。引けなければスコープ無しの遷移先になる（CMP-261206-0224）。
+                SurveyNotificationLinks.detail(push.contentId(), "ORGANIZATION", push.organizationSlug()),
                 push.includeSupporters(),
                 FanoutMessageKind.SURVEY_PUBLISHED,
                 List.of(push.title()),
