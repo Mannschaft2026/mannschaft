@@ -423,6 +423,7 @@ API 通信結果のフィードバックやエラー通知に使用する共通�
 - トーストに**アクションボタン**（「再試行」「詳細を見る」等）を含める場合は、クリック後にトーストを自動で閉じること。
 - **5xx のエラートーストは `useApi` が一元的に表示する**（業務コードの文言を含む。500ms 集約）。`handleApiError` は 5xx では表示せずエラーレポートのみ行い、4xx・業務コード・ネットワーク断を担当する（CMP-261125-1951。文言の解決規則は `utils/resolveApiErrorMessage.ts` を共有する）。
 - 障害が続く間も 5xx トーストは1枚に置き換え、累計件数を出す（表示中に次の集約が確定したら前のトーストを `$toast.remove` で消す。life 経過後は累計をリセットする）。
+- **ルートミドルウェア・初期化処理からのトーストは `useNuxtApp().$toast.add` をそのまま呼ぶ**。URL 直打ち（ハードロード）では初回ガードが `app.vue` の `<Toast>` の購読開始より先に走るが、`$toast`（`plugins/toast-provider.client.ts`）が `app:suspense:resolve` まで通知を保留して配信する。呼び出し側で `onNuxtReady`・`setTimeout`・`requestIdleCallback` による遅延を足さない（遅延の仕組みが分散すると、遅延を忘れた箇所だけ通知が消える。CMP-261013-0823。番人 `tests/unit/middleware/deny-toast-hard-load.spec.ts`）。
 
 ### スコープ子ページの 403/404 は「見つかりません」に寄せる **【必須】**（CMP-261125-1108）
 チーム／組織の子ページ（`pages/teams/[slug]/**`・`pages/organizations/[slug]/**`）で、非所属・権限なし・不存在により**ページを成立させる主 API** が 403/404 を返したときは、トーストを出さず本文を共通の `ScopeNotFound` に置き換える。権限・所属・存在の有無を示唆しないためである。
