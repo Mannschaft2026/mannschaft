@@ -30,6 +30,9 @@ public class QueueSettingsService {
      * @param scopeId   スコープID
      * @return 設定
      */
+    // 設定が無い場合に既定値で作成（INSERT）するため、クラス既定の読み取り専用トランザクションではなく書き込み可にする
+    // （読み取り専用のままだと初回取得で INSERT が拒否され 500 になる）。
+    @Transactional
     public SettingsResponse getSettings(QueueScopeType scopeType, Long scopeId) {
         QueueSettingsEntity entity = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
                 .orElseGet(() -> createDefaultSettings(scopeType, scopeId));

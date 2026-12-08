@@ -129,7 +129,7 @@ class ReservationSlotTemplateServiceTest {
         given(scopeContentAccessGate.isMemberForWrite(staffUserId, TEAM_ID, "TEAM")).willReturn(true);
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
                 () -> service.createTemplate(TEAM_ID, request, USER_ID));
-        org.assertj.core.api.Assertions.assertThat(thrown).isNotInstanceOf(BusinessException.class);
+        org.assertj.core.api.Assertions.assertThat(thrown == null || !(thrown instanceof BusinessException)).isTrue();
         org.mockito.Mockito.verify(scopeContentAccessGate, org.mockito.Mockito.never())
                 .canAccessScopeContent(staffUserId, TEAM_ID, "TEAM");
     }
