@@ -19,6 +19,7 @@ import com.mannschaft.app.ticket.entity.TicketProductEntity;
 import com.mannschaft.app.ticket.repository.TicketBookRepository;
 import com.mannschaft.app.ticket.repository.TicketProductRepository;
 import com.mannschaft.app.ticket.service.TicketBookService;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Charge;
 import com.stripe.model.PaymentIntent;
@@ -59,6 +60,8 @@ public class MyTicketController {
     private final NameResolverService nameResolverService;
     private final TicketProductRepository ticketProductRepository;
     private final TicketBookRepository ticketBookRepository;
+    /** CMP-261124-0159: 自己スコープ read にも親チーム上限を課す（越える閲覧者には部外者と同一の応答）。 */
+    private final TicketContentAccessGate contentGate;
 
     /**
      * 自分のチケット一覧を取得する（MEMBER / SUPPORTER）。
@@ -76,7 +79,12 @@ public class MyTicketController {
     public ResponseEntity<ApiResponse<List<TicketBookResponse>>> getMyTickets(
             @PathVariable Long teamId,
             @RequestParam(required = false) String status) {
-        List<TicketBookResponse> tickets = bookService.getMyTickets(teamId, SecurityUtils.getCurrentUserId(), status);
+        Long userId = SecurityUtils.getCurrentUserId();
+        if (contentGate.isBeyondContentCap(teamId, userId)) {
+            // 親チーム上限を越える閲覧者は、チケットを持たない部外者と同一の応答（空）にする
+            return ResponseEntity.ok(ApiResponse.of(List.of()));
+        }
+        List<TicketBookResponse> tickets = bookService.getMyTickets(teamId, userId, status);
         return ResponseEntity.ok(ApiResponse.of(tickets));
     }
 
@@ -89,8 +97,9 @@ public class MyTicketController {
     public ResponseEntity<ApiResponse<TicketBookDetailResponse>> getMyTicketDetail(
             @PathVariable Long teamId,
             @PathVariable Long bookId) {
-        TicketBookDetailResponse response = bookService.getMyTicketBookDetail(
-                teamId, bookId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        contentGate.requireOwnDataReadable(teamId, userId);
+        TicketBookDetailResponse response = bookService.getMyTicketBookDetail(teamId, bookId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -103,8 +112,9 @@ public class MyTicketController {
     public ResponseEntity<?> getReceipt(
             @PathVariable Long teamId,
             @PathVariable Long bookId) {
-        TicketPaymentEntity payment = bookService.getReceiptPayment(
-                teamId, bookId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        contentGate.requireOwnDataReadable(teamId, userId);
+        TicketPaymentEntity payment = bookService.getReceiptPayment(teamId, bookId, userId);
 
         // Stripe 決済の場合: Stripe API から receipt_url を取得してリダイレクト
         if (payment.getPaymentMethod() == PaymentMethod.STRIPE
@@ -187,7 +197,9 @@ public class MyTicketController {
     public ResponseEntity<ApiResponse<QrCodeResponse>> getQrCode(
             @PathVariable Long teamId,
             @PathVariable Long bookId) {
-        QrCodeResponse response = bookService.generateQrCode(teamId, bookId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        contentGate.requireOwnDataReadable(teamId, userId);
+        QrCodeResponse response = bookService.generateQrCode(teamId, bookId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -204,7 +216,12 @@ public class MyTicketController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<TicketWidgetResponse>> getWidget(
             @PathVariable Long teamId) {
-        TicketWidgetResponse response = bookService.getWidget(teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        if (contentGate.isBeyondContentCap(teamId, userId)) {
+            // 親チーム上限を越える閲覧者は、チケットを持たない部外者と同一の応答（0 件）にする
+            return ResponseEntity.ok(ApiResponse.of(new TicketWidgetResponse(0, List.of())));
+        }
+        TicketWidgetResponse response = bookService.getWidget(teamId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

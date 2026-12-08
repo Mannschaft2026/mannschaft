@@ -1,0 +1,260 @@
+package com.mannschaft.app.support.test.scopecontent;
+
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.reservation.entity.EmergencyClosureEntity;
+import com.mannschaft.app.reservation.entity.ReservationEntity;
+import com.mannschaft.app.reservation.entity.ReservationLineEntity;
+import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
+import com.mannschaft.app.reservation.repository.EmergencyClosureRepository;
+import com.mannschaft.app.reservation.repository.ReservationLineRepository;
+import com.mannschaft.app.reservation.repository.ReservationRepository;
+import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
+import com.mannschaft.app.reservation.service.ReservationTeamSettingService;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.scopecontent.AbstractScopeContentAccessMatrixIT.Response;
+import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+/**
+ * CMP-261124-0159 PR-W2: 予約（営業時間・予約設定・ブロック時間・メニュー・ライン・グリッド・スロット・予約詳細・
+ * 予約グループ・臨時休業・キャンセル待ち件数・週間テンプレート）の親チーム上限 Matrix IT（F00 §20.9）。
+ *
+ * <p>非公開チーム（{@code MEMBERS_AND_ABOVE}）で、権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前どおり、
+ * 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答であること。予約と予約グループは
+ * MEMBER の本人のものを用意し、管理者限定の経路（{@code @PreAuthorize isScopeAdmin}）は MEMBER が 403 のままであること。
+ * 公開予約（{@code allow_public_reservation}）が非公開チームの上限を越えないこと、本人・管理者の高速パスにも上限が
+ * AND されること（外された元予約者・在籍を失って ADMIN ロールだけ残った者）を個別に固定する。</p>
+ */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@DisplayName("CMP-261124-0159 PR-W2 reservation の親チーム上限 Matrix IT")
+class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT {
+
+    @Autowired private ReservationLineRepository lineRepository;
+    @Autowired private ReservationSlotRepository slotRepository;
+    @Autowired private ReservationRepository reservationRepository;
+    @Autowired private EmergencyClosureRepository closureRepository;
+    @Autowired private ReservationTeamSettingService teamSettingService;
+    @Autowired private PlatformTransactionManager tm;
+
+    private Long lineId;
+    private Long slotId;
+    private Long reservationId;
+    private UUID groupId;
+    private Long closureId;
+    private final java.util.List<Long> extraUserIds = new java.util.ArrayList<>();
+
+    @Override
+    protected Path matrixFile() {
+        return Paths.get("src", "test", "resources", "scope_content_matrix", "reservation.yaml");
+    }
+
+    @Override
+    protected String resolveParam(String name, String value) {
+        return switch (value) {
+            case "@slot" -> String.valueOf(slotId);
+            case "@reservation" -> String.valueOf(reservationId);
+            case "@group" -> groupId.toString();
+            case "@closure" -> String.valueOf(closureId);
+            default -> super.resolveParam(name, value);
+        };
+    }
+
+    @Override
+    protected void seed(ScopeContentFixture fx) {
+        Long admin = fx.user(Actor.ADMIN);
+        lineId = lineRepository.save(ReservationLineEntity.builder()
+                .teamId(fx.teamId).name("上限試練ライン").build()).getId();
+        slotId = saveSlot(fx.teamId, admin);
+        groupId = UUID.randomUUID();
+        reservationId = saveReservation(fx.teamId, fx.user(Actor.MEMBER), groupId);
+        closureId = closureRepository.save(EmergencyClosureEntity.builder()
+                .teamId(fx.teamId).startDate(LocalDate.of(2026, 4, 10)).endDate(LocalDate.of(2026, 4, 11))
+                .reason("上限試練").subject("上限試練の臨時休業").messageBody("上限試練の本文")
+                .createdBy(admin).build()).getId();
+    }
+
+    private Long saveSlot(Long teamId, Long createdBy) {
+        return slotRepository.save(ReservationSlotEntity.builder()
+                .teamId(teamId).lineId(lineId).title("上限試練枠")
+                .slotDate(LocalDate.of(2026, 4, 10)).startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(10, 30))
+                .capacity(5).createdBy(createdBy).build()).getId();
+    }
+
+    private Long saveReservation(Long teamId, Long ownerUserId, UUID group) {
+        return reservationRepository.save(ReservationEntity.builder()
+                .reservationSlotId(slotId).lineId(lineId).teamId(teamId).userId(ownerUserId)
+                .groupId(group).isGroupPrimary(true).build()).getId();
+    }
+
+    /** 作成したテストデータだけを消す（フィクスチャ本体の後始末は基底クラス）。 */
+    @AfterEach
+    void deleteSeededRows() {
+        if (fixture == null) {
+            return;
+        }
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM reservations WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM reservation_slots WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM reservation_lines WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM emergency_closures WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM reservation_team_settings WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            if (!extraUserIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
+                        .setParameter("ids", extraUserIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)")
+                        .setParameter("ids", extraUserIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", extraUserIds).executeUpdate();
+            }
+        });
+        extraUserIds.clear();
+    }
+
+    @Test
+    @DisplayName("PR-W2: 予約の全読み取り経路（経路台帳 R-reservation-1〜23）が Matrix 表に載っている")
+    void 表に全読み取り経路が載っている() {
+        Set<String> expected = new java.util.TreeSet<>();
+        for (int i = 1; i <= 23; i++) {
+            expected.add("R-reservation-" + i);
+        }
+        assertThat(ScopeContentMatrixTable.load(matrixFile()).ids()).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @TestFactory
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一")
+    Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
+        return publicTeamSupporterKeepsAccess();
+    }
+
+    @Test
+    @DisplayName("PR-W2: 公開予約ON でも非公開チームでは権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）に返さず、権限ありには返す")
+    void 公開予約ONでも非公開チームの上限が勝つ() throws Exception {
+        teamSettingService.updateAllowPublic(fixture.teamId, true);
+        for (String path : List.of("/api/v1/teams/{teamId}/reservation-menus",
+                "/api/v1/teams/{teamId}/reservation-settings", "/api/v1/teams/{teamId}/reservation-lines",
+                "/api/v1/teams/{teamId}/reservation-slots/grid?date=2026-04-10")) {
+            for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+                assertThat(perform(route(path), actor).status()).as("%s %s は本戦役前どおり 2xx", path, actor)
+                        .isBetween(200, 299);
+            }
+            for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OUTSIDER, Actor.OTHER_TEAM_MEMBER,
+                    Actor.OTHER_ORG_MEMBER)) {
+                Response r = perform(route(path), actor);
+                assertThat(r.status()).as("%s %s は 403", path, actor).isEqualTo(403);
+                assertThat(r.code()).as("%s %s は RESERVATION_021", path, actor).isEqualTo("RESERVATION_021");
+            }
+        }
+        // 公開側のチームへ戻すと、公開予約は本戦役前どおり（非会員・サポーターにも見える）
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.OUTSIDER, Actor.OTHER_TEAM_MEMBER)) {
+            assertThat(perform(route("/api/v1/teams/{teamId}/reservation-menus"), actor).status())
+                    .as("公開チーム・公開予約ON の %s は本戦役前どおり 200", actor).isEqualTo(200);
+        }
+    }
+
+    @Test
+    @DisplayName("PR-W2: 外された元予約者（在籍サポーター）の予約詳細・予約グループは非公開チームで部外者と同一の 404、公開チームでは本人として 200")
+    void 上限を越える本人は部外者と同一応答() throws Exception {
+        UUID supporterGroup = UUID.randomUUID();
+        Long supporterReservation = new TransactionTemplate(tm).execute(
+                t -> saveReservation(fixture.teamId, fixture.user(Actor.SUPPORTER), supporterGroup));
+        ScopeContentMatrixTable.Route detail = route("/api/v1/teams/{teamId}/reservations/" + supporterReservation);
+        ScopeContentMatrixTable.Route group = route("/api/v1/teams/{teamId}/reservation-groups/" + supporterGroup);
+        for (ScopeContentMatrixTable.Route r : List.of(detail, group)) {
+            Response outsider = perform(r, Actor.OUTSIDER);
+            assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+            Response supporter = perform(r, Actor.SUPPORTER);
+            assertThat(sameAsOutsider(supporter, outsider)).as("元予約者(サポーター)は部外者と同一: %s vs %s", supporter, outsider)
+                    .isTrue();
+        }
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        assertThat(perform(detail, Actor.SUPPORTER).status()).as("公開チームでは本人として 200").isEqualTo(200);
+        assertThat(perform(group, Actor.SUPPORTER).status()).as("公開チームでは本人として 200").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者は、非公開チームの予約詳細・予約グループで部外者と同一の 404（公開チームでは従来どおり 200）")
+    void 在籍なしロール残存の管理者は上限で拒否() throws Exception {
+        long ghostAdmin = 9_598_000_000L + ThreadLocalRandom.current().nextLong(0, 900_000L);
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            MembershipTestHelper.insertActiveUser(em, ghostAdmin);
+            MembershipTestHelper.insertUserRole(em, ghostAdmin, "ADMIN", fixture.teamId, null);
+        });
+        extraUserIds.add(ghostAdmin);
+        for (String path : List.of("/api/v1/teams/{teamId}/reservations/" + reservationId,
+                "/api/v1/teams/{teamId}/reservation-groups/" + groupId)) {
+            ScopeContentMatrixTable.Route r = route(path);
+            Response outsider = perform(r, Actor.OUTSIDER);
+            assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+            Response ghost = performAs(r, ghostAdmin);
+            assertThat(sameAsOutsider(ghost, outsider)).as("在籍なし ADMIN ロール残存は部外者と同一: %s vs %s", ghost, outsider)
+                    .isTrue();
+        }
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        assertThat(performAs(route("/api/v1/teams/{teamId}/reservations/" + reservationId), ghostAdmin).status())
+                .as("公開チームでは従来どおり（上限は掛からない）").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 予約スロット一覧は上限を越える閲覧者に 1 件も返さず、権限あり（MEMBER 以上）には返す")
+    void スロット一覧は上限を越える閲覧者に返さない() throws Exception {
+        String path = "/api/v1/teams/{teamId}/reservation-slots?from=2026-04-01&to=2026-04-30";
+        for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+            assertThat(perform(route(path), actor).body()).as("権限あり %s にはスロットが見える", actor).contains("上限試練枠");
+        }
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OUTSIDER, Actor.OTHER_TEAM_MEMBER,
+                Actor.OTHER_ORG_MEMBER)) {
+            assertThat(perform(route(path), actor).body()).as("権限なし %s にはスロットを返さない", actor)
+                    .doesNotContain("上限試練枠");
+        }
+    }
+
+    private ScopeContentMatrixTable.Route route(String path) {
+        return new ScopeContentMatrixTable.Route("adhoc", "GET", path, java.util.Map.of(), java.util.Map.of());
+    }
+
+    /** 閲覧者区分に無い利用者（個別に作った利用者）として呼ぶ。 */
+    private Response performAs(ScopeContentMatrixTable.Route route, long userId) throws Exception {
+        String path = route.path().replace("{teamId}", String.valueOf(fixture.teamId));
+        MvcResult result = mvc.perform(get(path).with(user(String.valueOf(userId)))).andReturn();
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String code = null;
+        String message = null;
+        if (!body.isBlank() && body.trim().startsWith("{")) {
+            var error = objectMapper.readTree(body).path("error");
+            code = error.path("code").isMissingNode() ? null : error.path("code").asText();
+            message = error.path("message").isMissingNode() ? null : error.path("message").asText();
+        }
+        return new Response(result.getResponse().getStatus(), code, message, body);
+    }
+}

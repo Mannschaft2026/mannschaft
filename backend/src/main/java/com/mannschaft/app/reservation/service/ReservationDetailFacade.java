@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.reservation.ReservationErrorCode;
 import com.mannschaft.app.reservation.dto.ReservationResponse;
@@ -19,9 +20,11 @@ import org.springframework.stereotype.Service;
  * <h3>認可の契約（存在オラクル封鎖。応答は是正前の #3544 から変えない）</h3>
  * <ul>
  *   <li>対象不在・他チームの予約・論理削除済み: 404 RESERVATION_003</li>
- *   <li>当該チームの ADMIN・DEPUTY_ADMIN（user_roles のみの管理者を含む）または予約の本人: 許可</li>
- *   <li>同チームの在籍者（閲覧不可）・スコープ管理者でない SYSTEM_ADMIN: 403 RESERVATION_021</li>
- *   <li>それ以外（越境）: 404 RESERVATION_003（不在と完全同一）</li>
+ *   <li>当該チームの ADMIN・DEPUTY_ADMIN または予約の本人: 許可。ただし非公開チーム（{@code MEMBERS_AND_ABOVE}）では
+ *       親チーム上限（CMP-261124-0159 PR-W2）を AND する。MEMBER 未満の本人（外された元予約者・在籍サポーター）と、
+ *       在籍を失って user_roles に ADMIN だけ残った者は許可せず、越境と同じ 404 にする</li>
+ *   <li>同チームの在籍者（閲覧不可・上限の内側）・スコープ管理者でない SYSTEM_ADMIN: 403 RESERVATION_021</li>
+ *   <li>それ以外（越境・上限を越える在籍者）: 404 RESERVATION_003（不在と完全同一）</li>
  * </ul>
  *
  * <p>共通 Gate（ScopeConcealingAccessGate）は SYSTEM_ADMIN を無条件に通し、拒否コードも COMMON_002 固定の
@@ -37,6 +40,8 @@ public class ReservationDetailFacade {
 
     private final ReservationService reservationService;
     private final AccessControlService accessControlService;
+    /** 在籍と親チーム上限の判定（共通の門。isMember の直呼び禁止）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 予約詳細を認可付きで取得する。
@@ -53,7 +58,10 @@ public class ReservationDetailFacade {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM");
         boolean isOwner = currentUserId.equals(ownerUserId);
-        if (!isAdmin && !isOwner) {
+        // 本人・管理者の成功経路にも親チーム上限を AND する（AC-0159-94。非公開チームで MEMBER 未満なら通さない）。
+        boolean permitted = (isAdmin || isOwner)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM");
+        if (!permitted) {
             throw denyDetailView(currentUserId, teamId);
         }
 
@@ -65,12 +73,12 @@ public class ReservationDetailFacade {
      * 閲覧拒否を、越境か同チーム内の権限不足かで作り分ける。
      *
      * <ul>
-     *   <li>チームの在籍者・SYSTEM_ADMIN（非在籍）: 403 RESERVATION_021</li>
-     *   <li>それ以外の越境: 404 RESERVATION_003</li>
+     *   <li>上限の内側のチーム在籍者・SYSTEM_ADMIN（非在籍）: 403 RESERVATION_021</li>
+     *   <li>それ以外の越境（上限を越える在籍者・上限を越える管理者ロール残存者を含む）: 404 RESERVATION_003</li>
      * </ul>
      */
     private BusinessException denyDetailView(Long currentUserId, Long teamId) {
-        if (accessControlService.isMember(currentUserId, teamId, "TEAM")
+        if (scopeContentAccessGate.canAccessScopeContent(currentUserId, teamId, "TEAM")
                 || accessControlService.isSystemAdmin(currentUserId)) {
             return new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
         }

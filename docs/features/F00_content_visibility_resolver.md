@@ -3278,15 +3278,15 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `directmail` | 2 | DirectMailService(1)、DirectMailTemplateService(1) | 門 | DM・テンプレートの読み取り |
 | `disclosure` | 6 | DisclosureExportService(2)、DisclosureFormDraftService(2)、DisclosureFormTemplateService(2) | 門 | 情報開示フォームの読み取り・出力 |
 | `effortrecord` | 1 | EffortTeamAccessGuard(1) | 門 | 頑張り記録のチーム共有投影 |
-| `equipment` | 13 | EquipmentAssignmentService(4)、EquipmentAssignmentViewAccessGuard(1)、EquipmentItemService(8) | 門 | 備品・貸出の読み取り |
+| `equipment` | 13 | EquipmentAssignmentService(4)、EquipmentAssignmentViewAccessGuard(1)、EquipmentItemService(8) | 門 | 備品・貸出の読み取り。**PR-W2 移行済み**: 備品・貸出の一覧・詳細・カテゴリ・QR・履歴・遅延は `checkScopeContentAccess` / `canAccessScopeContent`（貸出記録の閲覧資格 `EquipmentAssignmentViewAccessGuard` も同じ。経路台帳 R-equipment-1〜6。`EquipmentFacilityScopeContentAccessMatrixIT`） |
 | `event` | 2 | EventScopeAccessGuard(2) | 門 | イベント（チケット含む）の読み取り。公開 EP は §20.5.2 |
-| `facility` | 3 | FacilityAccessGuard(3) | 門 | 施設予約の読み取り |
+| `facility` | 3 | FacilityAccessGuard(3) | 門 | 施設予約の読み取り。**PR-W2 移行済み**: 施設・予約の読み取りは `checkScopeContentAccess`（Guard 3 メソッド）、予約者本人・管理者の高速パス（支払い・統計）にも上限を AND、予約作成は `checkMembershipForWrite`（経路台帳 R-facility-1〜13。`EquipmentFacilityScopeContentAccessMatrixIT`） |
 | `family` | 30 | AnniversaryService(5)、CoinTossService(3)、DutyRotationService(2)、PresenceIconService(1)、PresenceService(4)、RoleAliasService(1)、ShoppingListService(13)、WallpaperService(1) | 門 | 家族チーム（記念日・当番・買い物リスト等）。TEAM スコープのため同じ規則 |
 | `filesharing` | 10 | SharedFolderAccessGuard(2)、SharedFolderQueryService(2)、SharedFolderService(6) | 門 | ファイル共有（F05.5）。公開リンクは §20.5.2。**移行済み（PR-D1）**: `SharedFolderAccessGuard#authorizeBaseView`（フォルダ・ファイル・版・コメント等の閲覧、ダウンロード URL 発行の入口）・`SharedFolderQueryService#authorizeScopeView`・`SharedFolderService`（ルート一覧・フォルダ閲覧は門、作成は `checkMembershipForWrite`）。Matrix: `filesharing.yaml`・`_filesharing_files.yaml` |
 | `forms` | 6 | FormPresetCatalogController(1)、FormSubmissionService(3)、FormTemplateService(2) | 門 | フォーム（F05.7） |
 | `gallery` | 5 | GalleryMediaUploadService(1)、PhotoService(4) | 門 | ギャラリー（F06.2）。画像 URL 発行を含む。**PR-D2 移行済み**: 写真一覧・個別/一括ダウンロード URL は `checkScopeContentAccess`、メディア登録・アップロード URL 発行は `checkMembershipForWrite`（`GalleryScopeContentAccessMatrixIT`・`PhotoServiceTest`） |
 | `gamification` | 7 | GamificationBadgeController(2)、GamificationPointController(2)、GamificationRankingController(1)、GamificationSettingController(2) | 門 | バッジ・ポイント・ランキング・設定の読み取り |
-| `incident` | 7 | IncidentAccessGuard(2)、IncidentCategoryService(2)、IncidentService(2)、MaintenanceScheduleService(1) | 門 | インシデント・保守予定の読み取り |
+| `incident` | 7 | IncidentAccessGuard(2)、IncidentCategoryService(2)、IncidentService(2)、MaintenanceScheduleService(1) | 門 | インシデント・保守予定の読み取り。**PR-W2 移行済み**: 在籍確認を `canAccessScopeContent`（404 の存在秘匿を維持）、通報は `checkMembershipForWrite`。SYSTEM_ADMIN の既存短絡は不変、ロール残存の管理者にも上限を AND（`IncidentScopeContentAccessMatrixIT`。経路台帳に行なし） |
 | `jobmatching` | 2 | JobPolicy(2) | 門 | チーム内の求人方針の読み取り |
 | `joinrequest` | 2 | JoinRequestService(2) | 対象外（入口表） | 参加申請。申請者は非所属が前提。承認で SUPPORTER を作る経路は入口表 |
 | `knowledgebase` | 22 | KbFavoriteController(3)、KbPageController(10)、KbRevisionController(3)、KbSearchController(2)、KbTemplateController(4) | 門 | KB（F06.5） |
@@ -3304,14 +3304,14 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `promotion` | 7 | CouponService(2)、PromotionService(4)、SegmentPresetService(1) | 門 | クーポン・プロモーション・セグメント |
 | `property` | 8 | PropertyWorkPackageController(7)、VendorController(1) | 門 | 物件作業・業者 |
 | `proxyvote` | 12 | ProxyDelegationService(3)、ProxyVoteCastService(2)、ProxyVoteCommentService(2)、ProxyVoteExportService(2)、ProxyVoteSessionService(3) | 門 | 議決権代理行使 |
-| `queue` | 1 | QueueAccessGuard(1) | 門 | 順番待ち |
+| `queue` | 1 | QueueAccessGuard(1) | 門 | 順番待ち。**PR-W2 移行済み**: 読み取りは薄い部品 `QueueContentAccessGate`（非トランザクション）経由で門へ。管理者限定の読み取りにも上限を AND。`QueueAccessGuard#requireScopeMember` は書き込み専用（経路台帳 R-queue-1〜13。`QueueScopeContentAccessMatrixIT`） |
 | `receipt` | 2 | ReceiptManagementReadFacade(1)、ReceiptPresetService(1) | 門 | 領収書管理の読み取り |
 | `recruitment` | 10 | RecruitmentListingFacade(5)、RecruitmentListingService(1)、RecruitmentMoneyFacade(2)、RecruitmentSubcategoryService(1)、RecruitmentTemplateService(1) | 門 | 募集掲載の内部読み取り。公開マーケット（`/api/v1/public/market`）は §20.5.3 で親チーム上限を掛ける（精査で別課題から今回の対象へ戻した） |
 | `repairplan` | 12 | RepairPlanDashboardController(1)、RepairPlanQuoteKanbanController(1)、RepairPlanTimelineController(1)、BoardHandoverPackService(2)、RepairPlanItemService(2)、RepairPlanScenarioService(3)、TeamMemberTermService(2) | 門 | 修繕計画 |
-| `reservation` | 3 | ReservationDetailFacade(1)、ReservationSlotTemplateService(1)、ReservationViewAccessGuard(1) | 門 | 予約の内部読み取り |
+| `reservation` | 3 | ReservationDetailFacade(1)、ReservationSlotTemplateService(1)、ReservationViewAccessGuard(1) | 門 | 予約の内部読み取り。**PR-W2 移行済み**: `ReservationViewAccessGuard#assertCanView` を門経由にし、公開予約（allow_public_reservation）ON でも非公開チームの上限が勝つ。詳細・グループの本人・管理者の高速パスにも上限を AND（経路台帳 R-reservation-1〜23。`ReservationScopeContentAccessMatrixIT`） |
 | `resident` | 12 | DwellingUnitService(4)、PropertyListingService(6)、ResidentDocumentService(1)、ResidentRegistryService(1) | 門 | 住民台帳・住戸・物件掲載・書類 |
 | `role` | 13 | DefaultAccessControlService(7)、MembershipInviteService(2)、OwnershipTransferOfferService(1)、PermissionGroupService(2)、InviteReissueRequestService(1) | 対象外（権限管理） | DefaultAccessControlService 本体・招待・再招待・オーナー委譲・権限グループ（管理操作。入口は入口表）。InviteReissueRequestService は CMP-261107-1833 PR3 で増えた再招待（依頼者が在籍済みかを見るだけ。PR-E で対象外へ登録） |
-| `safetycheck` | 7 | SafetyCheckService(2)、SafetyFollowupService(1)、SafetyResponseService(1)、SafetyTemplateService(3) | 門 | 安否確認 |
+| `safetycheck` | 7 | SafetyCheckService(2)、SafetyFollowupService(1)、SafetyResponseService(1)、SafetyTemplateService(3) | 門 | 安否確認。**PR-W2 移行済み**: 在籍確認を `canAccessScopeContent`（404 の存在秘匿を維持）、結果集計・未回答者はロール残存の管理者にも上限を AND（`SafetycheckScopeContentAccessMatrixIT`・`SafetyCheckScopeContentCapTest`。経路台帳に行なし） |
 | `schedule` | 11 | OrgAnnualScheduleController(2)、TeamAnnualScheduleController(2)、TeamEventCategoryController(1)、ScheduleCrossRefService(1)、ScheduleMediaAclService(2)、ScheduleMediaQueryService(1)、ScheduleService(2) | 門 | 予定・年間計画・イベントカテゴリ・予定メディア。**PR-D2 移行済み**: 年間計画・プレビュー・カテゴリ（Controller）・出欠一覧/CSV（`ScheduleService#checkScopeViewAccess`）・受信招待は `checkScopeContentAccess`、予定メディアのアップロードは `checkMembershipForWrite`、メディア所有者判定は `canAccessScopeContent`（SYSTEM_ADMIN は従来どおり門を通さない）。予定の詳細・一覧・キープは既存の Resolver／MEMBER 閾値（`ScheduleKeepAccessGuard`）、出席率統計・コピーログは既存の ADMIN 限定で上限以上のため回帰のみ（`ScheduleScopeContentAccessMatrixIT`、経路台帳 R-schedule-1〜15 を移行済みに更新） |
 | `school` | 3 | AttendanceRequirementService(2)、SchoolAttendanceAccessPolicy(1) | 門 | 出欠要件・出欠アクセス方針 |
 | `service` | 14 | ServiceRecordExportService(2)、ServiceRecordFieldService(2)、ServiceRecordService(6)、ServiceRecordTemplateService(4) | 門 | サービス記録 |
@@ -3322,7 +3322,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `survey` | 1 | SurveyAccessGuard(1) | 門 | アンケート（F05.4） |
 | `team` | 5 | OrganizationTeamSearchController(1)、TeamShiftSettingsController(1)、TeamExtendedProfileService(2)、TeamSearchService(1) | 門／対象外 | TeamExtendedProfileService・TeamShiftSettingsController は門。TeamSearchService・OrganizationTeamSearchController はチーム自身の可視性述語（既存）で対象外 |
 | `template` | 4 | OrganizationModuleController(2)、TeamModuleController(2) | 門 | チームのモジュール設定の読み取り。Organization* は対象外 |
-| `ticket` | 1 | TicketAccessGuard(1) | 門 | 回数券 |
+| `ticket` | 1 | TicketAccessGuard(1) | 門 | 回数券。**PR-W2 移行済み**: 読み取りは薄い部品 `TicketContentAccessGate` 経由で門へ。マイチケットは上限を越える所有者に部外者と同一応答（経路台帳 R-ticket-1〜11。`TicketScopeContentAccessMatrixIT`） |
 | `timeline` | 7 | TimelineAttachmentAccessGuard(2)、TimelinePostService(2)、TimelinePostVisibilityAccessGuard(3) | 門＋Resolver | タイムライン（F04.1）。**PR-D2 移行済み**: 投稿の可視性判定（`TimelinePostVisibilityAccessGuard#isVisible`）は `canAccessScopeContent`（詳細・返信・投票・みたよ・ブックマークの共通入口）、フィード・ピン留めは `checkScopeContentAccess`、投稿作成・添付アップロード先は `checkMembershipForWrite`。**再 grep で表に無かった母集団経路を追加**: `TimelinePostService#getMyFeed`・`#getUserPosts`・`#searchPosts` は在籍チーム ID を `filterAccessibleTeamIds` で 1 回絞り込む（`readableTeamIds`。在籍していても上限を越えるチームの投稿を母集団に入れない）。全体検索側（`TimelinePostSearchContributor`）は PR-S（`TimelineScopeContentAccessMatrixIT`・`TimelinePostServiceTest`） |
 | `timetable` | 13 | TimetableChangeService(1)、TimetablePeriodTemplateService(1)、TimetableService(4)、TimetableSlotService(5)、TimetableTermService(2) | 門 | 時間割 |
 | `todo` | 13 | MilestoneGateController(1)、ProjectAccessGuard(4)、TodoAccessGuard(2)、TodoCommentService(1)、TodoHandoffService(3)、TodoStatusLabelService(2) | 門 | TODO・プロジェクト・マイルストーン |
@@ -3510,7 +3510,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - **AC-0159-22** フォーム（テンプレート一覧・提出一覧・提出詳細）
 - **AC-0159-23** ダッシュボード（チームダッシュボードのウィジェット、個人ダッシュボードのチーム由来項目・要対応一覧に非公開チームの項目が権限なしには出ない。件数バッジも含めない）
 - **AC-0159-24** コルクボード・ブログ記事本体（回帰固定。既存の拒否が維持される）
-- **AC-0159-25** 番人: `ScopeContentAccessMatrixIT` が §20.5.2 の「門」「Resolver」の全パッケージの読み取りエンドポイントを網羅して緑（AC-0159-10〜24 はその主要部分）。`ScopeContentAccessGateCoverageTest` が、任意のパッケージで `checkMembership` / `isMember` を直接呼ぶ変更で赤になる。`ScopeContentAccessGateEquivalenceTest` が緑。
+- **AC-0159-25** 番人: `ScopeContentAccessMatrixIT` が §20.5.2 の「門」「Resolver」の全パッケージの読み取りエンドポイントを網羅して緑（AC-0159-10〜24 はその主要部分）。`ScopeContentAccessGateCoverageTest` が、任意のパッケージで `checkMembership` / `isMember` を直接呼ぶ変更で赤になる。`ScopeContentAccessGateEquivalenceTest` が緑。【PR-W2 寄与: equipment・facility・reservation・queue・ticket・incident・safetycheck を表駆動に追加し、未移行リストから該当 35 行を削除】
 - **AC-0159-26b** サイネージ: 非公開チームの画面へのトークン発行は 403（新規 `SIGNAGE_009`）。非公開化・是正 migration の後、そのチームのトークン（期限なしを含む）は無効。フィクスチャで有効のまま残したトークンで `GET /signage/{token}` を叩くと無効トークンと同一応答で、画面名・スロット・緊急メッセージが返らない。そのトークンで `/ws/signage` から `/topic/signage/{screenId}/emergency` を購読しても拒否され、緊急メッセージ本文を 1 件も受信しない。公開チームでは従来どおり。
 - **AC-0159-27** 公開マーケット: 公開募集を持つチーム（地域 A・B に属する募集 1 件、地域 A のみの募集 1 件）を非公開化すると、匿名・認証済みの `/api/v1/public/market/listings` の一覧と total からその 2 件が消え、`/listings/{id}` は不在の募集と同一応答、総件数は一覧の `total` が 2 減ることで検証し、`/summary` は `byPrefecture`・`byCity` の地域別件数で地域 A が 2・地域 B が 1 減ることを検証する（各集計の期待値を個別に検証し、地域別件数の合計と一覧 total との一致は求めない）。`/regions` の応答は前後で変わらない（マスタ）。公開に戻すと再び出る。他チームの募集は不変。
 - **AC-0159-99** サイネージ画面間 IDOR: 公開チームの画面 A の有効トークンで `/ws/signage` に接続し、別画面 B の `/topic/signage/{B}/emergency`・`/update` を購読すると拒否され 1 件も受信しない。A の `/emergency`・`/update` は許可。トークンなし・無効トークン・失効トークンでの購読はすべて拒否（`SignageWebSocketAuthorizationIT`）。

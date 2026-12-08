@@ -1,5 +1,6 @@
 package com.mannschaft.app.queue.repository;
 
+import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.TicketStatus;
 import com.mannschaft.app.queue.entity.QueueTicketEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -36,8 +37,17 @@ public interface QueueTicketRepository extends JpaRepository<QueueTicketEntity, 
     /**
      * ユーザーIDと発行日でチケットを取得する。
      */
-    List<QueueTicketEntity> findByUserIdAndIssuedDateOrderByCreatedAtDesc(
-            Long userId, LocalDate issuedDate);
+    /**
+     * 利用者本人の当日のチケットを、指定スコープのカテゴリに属するものだけ新しい順で返す（CMP-261124-0159）。
+     * URL パスのスコープ以外（別チーム・別組織）のチケットを、そのスコープの一覧へ混ぜない。
+     */
+    @Query("SELECT t FROM QueueTicketEntity t WHERE t.userId = :userId AND t.issuedDate = :issuedDate "
+            + "AND t.categoryId IN (SELECT c.id FROM QueueCategoryEntity c "
+            + "WHERE c.scopeType = :scopeType AND c.scopeId = :scopeId) "
+            + "ORDER BY t.createdAt DESC")
+    List<QueueTicketEntity> findMyTicketsInScope(
+            @Param("userId") Long userId, @Param("issuedDate") LocalDate issuedDate,
+            @Param("scopeType") QueueScopeType scopeType, @Param("scopeId") Long scopeId);
 
     /**
      * ユーザーのアクティブチケット数を取得する。

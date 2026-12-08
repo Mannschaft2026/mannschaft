@@ -521,10 +521,17 @@ public class ReservationGroupService {
         return rows;
     }
 
-    /** 本人 or ADMIN のみ許可。非該当は 404 = RESERVATION_040（存在秘匿・403 と異なり UUID 列挙に存在を漏らさない）。 */
+    /**
+     * 本人 or ADMIN のみ許可。非該当は 404 = RESERVATION_040（存在秘匿・403 と異なり UUID 列挙に存在を漏らさない）。
+     *
+     * <p>本人・管理者の成功経路にも親チーム上限（CMP-261124-0159 PR-W2・AC-0159-94）を AND する。非公開チームで
+     * MEMBER 未満の本人（外された元予約者・在籍サポーター）と、在籍を失って user_roles に ADMIN だけ残った者は
+     * 通さず、部外者と同じ 404 にする。</p>
+     */
     private void assertOwnerOrAdmin(List<ReservationEntity> rows, Long teamId, Long currentUserId) {
         boolean isOwner = currentUserId.equals(primaryRow(rows).getUserId());
-        if (!isOwner && !accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM")) {
+        boolean permitted = isOwner || accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM");
+        if (!permitted || viewAccessGuard.isBeyondContentCap(teamId, currentUserId)) {
             throw new BusinessException(ReservationErrorCode.GROUP_NOT_FOUND);
         }
     }

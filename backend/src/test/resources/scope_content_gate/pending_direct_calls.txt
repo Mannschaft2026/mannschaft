@@ -82,28 +82,12 @@ com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#listAvailabl
 com.mannschaft.app.effortrecord.service.EffortTeamAccessGuard#requireMember
 
 ## equipment
-com.mannschaft.app.equipment.service.EquipmentAssignmentService#getHistoryForOrganization
-com.mannschaft.app.equipment.service.EquipmentAssignmentService#getHistoryForTeam
-com.mannschaft.app.equipment.service.EquipmentAssignmentService#getOverdueForOrganization
-com.mannschaft.app.equipment.service.EquipmentAssignmentService#getOverdueForTeam
-com.mannschaft.app.equipment.service.EquipmentAssignmentViewAccessGuard#requireAssignments
-com.mannschaft.app.equipment.service.EquipmentItemService#getByOrganization
-com.mannschaft.app.equipment.service.EquipmentItemService#getByTeam
-com.mannschaft.app.equipment.service.EquipmentItemService#getCategoriesByOrganization
-com.mannschaft.app.equipment.service.EquipmentItemService#getCategoriesByTeam
-com.mannschaft.app.equipment.service.EquipmentItemService#getQrCodesByOrganization
-com.mannschaft.app.equipment.service.EquipmentItemService#getQrCodesByTeam
-com.mannschaft.app.equipment.service.EquipmentItemService#listByOrganization
-com.mannschaft.app.equipment.service.EquipmentItemService#listByTeam
 
 ## event
 com.mannschaft.app.event.service.EventScopeAccessGuard#assertMember
 com.mannschaft.app.event.service.EventScopeAccessGuard#isEventScopeMember
 
 ## facility
-com.mannschaft.app.facility.service.FacilityAccessGuard#requireBookingMember
-com.mannschaft.app.facility.service.FacilityAccessGuard#requireFacilityMember
-com.mannschaft.app.facility.service.FacilityAccessGuard#requireScopeMember
 
 ## family
 com.mannschaft.app.family.service.AnniversaryService#createAnniversary
@@ -159,13 +143,6 @@ com.mannschaft.app.gamification.controller.GamificationSettingController#getMySe
 com.mannschaft.app.gamification.controller.GamificationSettingController#updateMySetting
 
 ## incident
-com.mannschaft.app.incident.service.IncidentAccessGuard#requireListVisibility
-com.mannschaft.app.incident.service.IncidentAccessGuard#requireVisibleOrConceal
-com.mannschaft.app.incident.service.IncidentCategoryService#listCategories
-com.mannschaft.app.incident.service.IncidentCategoryService#requireMemberOrConceal
-com.mannschaft.app.incident.service.IncidentService#reportIncident
-com.mannschaft.app.incident.service.IncidentService#requireMemberOrConceal
-com.mannschaft.app.incident.service.MaintenanceScheduleService#requireMemberOrConceal
 
 ## jobmatching
 com.mannschaft.app.jobmatching.policy.JobPolicy#canApply
@@ -297,7 +274,6 @@ com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#getSession
 com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#listSessions
 
 ## queue
-com.mannschaft.app.queue.service.QueueAccessGuard#requireScopeMember
 
 ## receipt
 com.mannschaft.app.receipt.service.ReceiptManagementReadFacade#requireReadAccess
@@ -330,9 +306,6 @@ com.mannschaft.app.repairplan.service.TeamMemberTermService#getTerm
 com.mannschaft.app.repairplan.service.TeamMemberTermService#listTerms
 
 ## reservation
-com.mannschaft.app.reservation.service.ReservationDetailFacade#denyDetailView
-com.mannschaft.app.reservation.service.ReservationSlotTemplateService#validateStaffMembership
-com.mannschaft.app.reservation.service.ReservationViewAccessGuard#assertCanView
 
 ## resident
 com.mannschaft.app.resident.service.DwellingUnitService#getByOrganization
@@ -351,13 +324,6 @@ com.mannschaft.app.resident.service.ResidentRegistryService#listByUnit
 ## role
 
 ## safetycheck
-com.mannschaft.app.safetycheck.service.SafetyCheckService#getSafetyCheck
-com.mannschaft.app.safetycheck.service.SafetyCheckService#requireScopeMember
-com.mannschaft.app.safetycheck.service.SafetyFollowupService#updateFollowup
-com.mannschaft.app.safetycheck.service.SafetyResponseService#respond
-com.mannschaft.app.safetycheck.service.SafetyTemplateService#getScopedTemplate
-com.mannschaft.app.safetycheck.service.SafetyTemplateService#requireScopeMember
-com.mannschaft.app.safetycheck.service.SafetyTemplateService#updateScopedTemplate
 
 ## schedule
 
@@ -425,7 +391,6 @@ com.mannschaft.app.template.controller.TeamModuleController#getTeamModuleCatalog
 com.mannschaft.app.template.controller.TeamModuleController#getTeamModules
 
 ## ticket
-com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
 
 ## timeline
 

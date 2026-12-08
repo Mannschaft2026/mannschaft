@@ -1,7 +1,7 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.reservation.ReservationErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -26,8 +26,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ReservationViewAccessGuard {
 
+    private static final String TEAM = "TEAM";
+
     private final ReservationTeamSettingService settingService;
-    private final AccessControlService accessControlService;
+    /** 在籍と親チーム上限の判定（CMP-261124-0159・F00 §20.3 の共通の門。isMember の直呼び禁止）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ユーザーが当該チームの予約を閲覧/申込できるかを判定し、不可なら 403 を投げる。
@@ -35,14 +38,36 @@ public class ReservationViewAccessGuard {
      * <p>既定（{@code allow_public_reservation = false}）→ チーム所属（SUPPORTER 以上＝memberships 存在）必須。
      * 裏設定で公開（{@code true}）にした場合はログイン済みなら誰でも可（匿名は認証層で 401）。</p>
      *
+     * <p><b>親チーム上限（CMP-261124-0159 PR-W2）:</b> チームの公開範囲が非公開（{@code MEMBERS_AND_ABOVE}）のとき、
+     * 中身を見せるのは ADMIN / DEPUTY_ADMIN / MEMBER だけ。会員判定は共通の門
+     * （{@link ScopeContentAccessGate#canAccessScopeContent}）で行い、在籍サポーター・ゲスト・部外者は
+     * 非会員と同一の拒否（RESERVATION_021）になる。{@code allow_public_reservation = true} の公開予約でも、
+     * 非公開チームでは上限が勝つ（公開予約は「会員でなくても見える」だけで、チームの公開範囲の上限は越えられない）。
+     * 公開側のチーム（{@code SUPPORTERS_AND_ABOVE} 以上）では本戦役前と同一。</p>
+     *
      * @param teamId チームID
      * @param userId 判定対象ユーザーID
-     * @throws BusinessException 非会員かつ非公開の場合（{@link ReservationErrorCode#RESERVATION_PERMISSION_DENIED}）
+     * @throws BusinessException 非会員かつ非公開、または親チーム上限を越える場合
+     *         （{@link ReservationErrorCode#RESERVATION_PERMISSION_DENIED}）
      */
     public void assertCanView(Long teamId, Long userId) {
-        if (!settingService.isAllowPublic(teamId)
-                && !accessControlService.isMember(userId, teamId, "TEAM")) {
+        boolean allowed = settingService.isAllowPublic(teamId)
+                ? !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)
+                : scopeContentAccessGate.canAccessScopeContent(userId, teamId, TEAM);
+        if (!allowed) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
         }
+    }
+
+    /**
+     * 親チーム上限を越えるか（非公開チームで MEMBER 未満）。本人・管理者の高速パスの成功経路に AND するための照会
+     * （F00 §20.4・AC-0159-94）。在籍の有無は問わず、{@link ScopeContentAccessGate#isBeyondTeamContentCap} と同一。
+     *
+     * @param teamId チームID
+     * @param userId 判定対象ユーザーID
+     * @return 上限を越えるなら true
+     */
+    public boolean isBeyondContentCap(Long teamId, Long userId) {
+        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM);
     }
 }

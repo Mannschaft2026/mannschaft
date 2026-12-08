@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -41,8 +42,11 @@ class ReservationDetailFacadeTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
     private ReservationDetailFacade facade() {
-        return new ReservationDetailFacade(reservationService, accessControlService);
+        return new ReservationDetailFacade(reservationService, accessControlService, scopeContentAccessGate);
     }
 
     private <T> T asUser(Long userId, java.util.function.Supplier<T> body) {
@@ -95,7 +99,7 @@ class ReservationDetailFacadeTest {
     void 同チームの閲覧不可は403() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isMember(OTHER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_PERMISSION_DENIED));
@@ -107,7 +111,7 @@ class ReservationDetailFacadeTest {
     void 非メンバーのSYSTEM_ADMINは403() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isMember(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(true);
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
@@ -119,7 +123,7 @@ class ReservationDetailFacadeTest {
     void 部外者は404() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isMember(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(false);
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
@@ -135,7 +139,48 @@ class ReservationDetailFacadeTest {
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
-        Mockito.verifyNoInteractions(accessControlService);
+        Mockito.verifyNoInteractions(accessControlService, scopeContentAccessGate);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 非公開チームで上限を越える本人（元予約者・在籍サポーター）は許可せず、越境と同じ 404 RESERVATION_003")
+    void 上限を越える本人は404() {
+        given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
+        given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.isSystemAdmin(OWNER_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
+                .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
+        verify(reservationService, never()).getReservation(TEAM_ID, RESERVATION_ID);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 在籍を失い user_roles に ADMIN だけ残った者も、非公開チームでは許可せず 404 RESERVATION_003")
+    void 上限を越えるロール残存管理者は404() {
+        given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
+        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
+                .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
+        verify(reservationService, never()).getReservation(TEAM_ID, RESERVATION_ID);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 上限の内側の管理者・本人は従来どおり許可（上限の照会は 1 回ずつ）")
+    void 上限の内側は従来どおり許可() {
+        ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
+        given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
+        given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
+
+        assertThat(asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
+        verify(scopeContentAccessGate).isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM");
     }
 
     @Test

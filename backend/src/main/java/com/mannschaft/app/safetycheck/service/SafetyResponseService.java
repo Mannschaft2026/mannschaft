@@ -3,6 +3,7 @@ package com.mannschaft.app.safetycheck.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.FollowupStatus;
 import com.mannschaft.app.safetycheck.MessageSource;
 import com.mannschaft.app.safetycheck.SafetyCheckErrorCode;
@@ -43,6 +44,8 @@ public class SafetyResponseService {
     private final SafetyResponseFollowupRepository followupRepository;
     private final SafetyCheckMapper mapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認の入口（非公開チームの上限を含む共通の門。F00 §20）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 安否確認に回答する。
@@ -58,7 +61,9 @@ public class SafetyResponseService {
         // 認可根治戦役 Wave6 ロットC: 呼び出し元が対象安否確認のスコープ（チーム/組織）に
         // 所属していることを検証する。未検証だと非所属者が他組織の安否確認へ回答を書き込め、
         // 集計結果（安否確認結果集計・未回答ユーザー一覧）が汚染される。
-        if (!accessControlService.isMember(userId, check.getScopeId(), check.getScopeType().name())) {
+        // 回答は自分の安否だけを書き、他人の回答は返さない。ただし存在秘匿の 404 を保つため、拒否の応答が
+        // 変わらない boolean の門（canAccessScopeContent）で在籍と親チーム上限を同時に判定する。
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, check.getScopeId(), check.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
         }
         validateActive(check);

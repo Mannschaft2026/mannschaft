@@ -87,7 +87,7 @@ public class TeamFacilityBookingController {
     public ResponseEntity<ApiResponse<BookingResponse>> createBooking(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateBookingRequest request) {
-        accessGuard.requireFacilityMember(SCOPE_TYPE, teamId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
+        accessGuard.requireFacilityMemberForWrite(SCOPE_TYPE, teamId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
         BookingResponse response = bookingService.createBooking(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -203,7 +203,7 @@ public class TeamFacilityBookingController {
     public ResponseEntity<ApiResponse<BookingPaymentResponse>> getPayment(
             @PathVariable Long teamId,
             @PathVariable Long bookingId) {
-        accessGuard.requireBookingOwnerOrAdmin(SCOPE_TYPE, teamId, bookingId, SecurityUtils.getCurrentUserId());
+        accessGuard.requireBookingOwnerOrAdminForRead(SCOPE_TYPE, teamId, bookingId, SecurityUtils.getCurrentUserId());
         BookingPaymentResponse response = paymentService.getPayment(bookingId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

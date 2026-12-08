@@ -80,12 +80,12 @@ R-effortrecord-1	HTTP	GET /api/v1/teams/{teamId}/effort-records/template-setting
 R-effortrecord-2	HTTP	GET /api/v1/teams/{teamId}/effort-records/definitions	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#definitions	門	PR-D4		未移行
 R-effortrecord-3	HTTP	GET /api/v1/teams/{teamId}/effort-records/{shareId}	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#detail	門	PR-D4		未移行
 R-effortrecord-4	HTTP	GET /api/v1/teams/{teamId}/effort-records	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#list	門	PR-D4		未移行
-R-equipment-1	HTTP	GET /api/v1/teams/{teamId}/equipment/categories	com.mannschaft.app.equipment.controller.TeamEquipmentController#getCategories	門	PR-W2		未移行
-R-equipment-2	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}	com.mannschaft.app.equipment.controller.TeamEquipmentController#getEquipment	門	PR-W2		未移行
-R-equipment-3	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}/history	com.mannschaft.app.equipment.controller.TeamEquipmentController#getHistory	門	PR-W2		未移行
-R-equipment-4	HTTP	GET /api/v1/teams/{teamId}/equipment/overdue	com.mannschaft.app.equipment.controller.TeamEquipmentController#getOverdue	門	PR-W2		未移行
-R-equipment-5	HTTP	GET /api/v1/teams/{teamId}/equipment/qr-codes	com.mannschaft.app.equipment.controller.TeamEquipmentController#getQrCodes	門	PR-W2		未移行
-R-equipment-6	HTTP	GET /api/v1/teams/{teamId}/equipment	com.mannschaft.app.equipment.controller.TeamEquipmentController#listEquipment	門	PR-W2		未移行
+R-equipment-1	HTTP	GET /api/v1/teams/{teamId}/equipment/categories	com.mannschaft.app.equipment.controller.TeamEquipmentController#getCategories	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-equipment-2	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}	com.mannschaft.app.equipment.controller.TeamEquipmentController#getEquipment	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-equipment-3	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}/history	com.mannschaft.app.equipment.controller.TeamEquipmentController#getHistory	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-equipment-4	HTTP	GET /api/v1/teams/{teamId}/equipment/overdue	com.mannschaft.app.equipment.controller.TeamEquipmentController#getOverdue	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-equipment-5	HTTP	GET /api/v1/teams/{teamId}/equipment/qr-codes	com.mannschaft.app.equipment.controller.TeamEquipmentController#getQrCodes	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-equipment-6	HTTP	GET /api/v1/teams/{teamId}/equipment	com.mannschaft.app.equipment.controller.TeamEquipmentController#listEquipment	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
 R-event-1	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}/dismissal/status	com.mannschaft.app.event.controller.EventDismissalController#getDismissalStatus	門	PR-W9		未移行
 R-event-2	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}/roll-call/candidates	com.mannschaft.app.event.controller.EventRollCallController#getCandidates	門	PR-W9		未移行
 R-event-3	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}/roll-call/sessions	com.mannschaft.app.event.controller.EventRollCallController#getSessions	門	PR-W9		未移行
@@ -94,19 +94,19 @@ R-event-5	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}/rsvp-responses/summar
 R-event-6	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}/rsvp-responses	com.mannschaft.app.event.controller.EventRsvpController#listTeamRsvp	門	PR-W9		未移行
 R-event-7	HTTP	GET /api/v1/teams/{teamId}/events/{eventId}	com.mannschaft.app.event.controller.TeamEventController#getEvent	門	PR-W9		未移行
 R-event-8	HTTP	GET /api/v1/teams/{teamId}/events	com.mannschaft.app.event.controller.TeamEventController#listEvents	門	PR-W9		未移行
-R-facility-1	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getBooking	門	PR-W2		未移行
-R-facility-2	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/calendar	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getCalendar	門	PR-W2		未移行
-R-facility-3	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/confirmation-pdf	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getConfirmationPdf	門	PR-W2		未移行
-R-facility-4	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/payment	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getPayment	門	PR-W2		未移行
-R-facility-5	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings	com.mannschaft.app.facility.controller.TeamFacilityBookingController#listBookings	門	PR-W2		未移行
-R-facility-6	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/availability	com.mannschaft.app.facility.controller.TeamFacilityController#getAvailability	門	PR-W2		未移行
-R-facility-7	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}	com.mannschaft.app.facility.controller.TeamFacilityController#getFacility	門	PR-W2		未移行
-R-facility-8	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/rates	com.mannschaft.app.facility.controller.TeamFacilityController#getTimeRates	門	PR-W2		未移行
-R-facility-9	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/rules	com.mannschaft.app.facility.controller.TeamFacilityController#getUsageRule	門	PR-W2		未移行
-R-facility-10	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/equipment	com.mannschaft.app.facility.controller.TeamFacilityController#listEquipment	門	PR-W2		未移行
-R-facility-11	HTTP	GET /api/v1/teams/{teamId}/facilities	com.mannschaft.app.facility.controller.TeamFacilityController#listFacilities	門	PR-W2		未移行
-R-facility-12	HTTP	GET /api/v1/teams/{teamId}/facilities/settings	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getSettings	門	PR-W2		未移行
-R-facility-13	HTTP	GET /api/v1/teams/{teamId}/facilities/stats	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getStats	門	PR-W2		未移行
+R-facility-1	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getBooking	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-2	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/calendar	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getCalendar	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-3	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/confirmation-pdf	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getConfirmationPdf	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-4	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/payment	com.mannschaft.app.facility.controller.TeamFacilityBookingController#getPayment	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-5	HTTP	GET /api/v1/teams/{teamId}/facilities/bookings	com.mannschaft.app.facility.controller.TeamFacilityBookingController#listBookings	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-6	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/availability	com.mannschaft.app.facility.controller.TeamFacilityController#getAvailability	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-7	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}	com.mannschaft.app.facility.controller.TeamFacilityController#getFacility	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-8	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/rates	com.mannschaft.app.facility.controller.TeamFacilityController#getTimeRates	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-9	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/rules	com.mannschaft.app.facility.controller.TeamFacilityController#getUsageRule	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-10	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/equipment	com.mannschaft.app.facility.controller.TeamFacilityController#listEquipment	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-11	HTTP	GET /api/v1/teams/{teamId}/facilities	com.mannschaft.app.facility.controller.TeamFacilityController#listFacilities	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-12	HTTP	GET /api/v1/teams/{teamId}/facilities/settings	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getSettings	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
+R-facility-13	HTTP	GET /api/v1/teams/{teamId}/facilities/stats	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getStats	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
 R-family-1	HTTP	GET /api/v1/teams/{teamId}/anniversaries	com.mannschaft.app.family.controller.AnniversaryController#getAnniversaries	門	PR-W3		未移行
 R-family-2	HTTP	GET /api/v1/teams/{teamId}/anniversaries/upcoming	com.mannschaft.app.family.controller.AnniversaryController#getUpcoming	門	PR-W3		未移行
 R-family-3	HTTP	GET /api/v1/teams/{teamId}/coin-toss/history	com.mannschaft.app.family.controller.CoinTossController#getHistory	門	PR-W3		未移行
@@ -287,19 +287,19 @@ R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannsc
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	未分類	PR-P		未移行
 R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	未分類	PR-Z		未移行
 R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	未分類	PR-Z		未移行
-R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2		未移行
-R-queue-2	HTTP	GET /api/v1/teams/{teamId}/queue/categories	com.mannschaft.app.queue.controller.QueueCategoryController#listCategories	門	PR-W2		未移行
-R-queue-3	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}	com.mannschaft.app.queue.controller.QueueCounterController#getCounter	門	PR-W2		未移行
-R-queue-4	HTTP	GET /api/v1/teams/{teamId}/queue/counters	com.mannschaft.app.queue.controller.QueueCounterController#listCounters	門	PR-W2		未移行
-R-queue-5	HTTP	GET /api/v1/teams/{teamId}/queue/qr-codes/token/{qrToken}	com.mannschaft.app.queue.controller.QueueQrCodeController#getByToken	門	PR-W2		未移行
-R-queue-6	HTTP	GET /api/v1/teams/{teamId}/queue/qr-codes	com.mannschaft.app.queue.controller.QueueQrCodeController#listQrCodes	門	PR-W2		未移行
-R-queue-7	HTTP	GET /api/v1/teams/{teamId}/queue/settings	com.mannschaft.app.queue.controller.QueueSettingsController#getSettings	門	PR-W2		未移行
-R-queue-8	HTTP	GET /api/v1/teams/{teamId}/queue/status	com.mannschaft.app.queue.controller.QueueStatusController#getQueueStatus	門	PR-W2		未移行
-R-queue-9	HTTP	GET /api/v1/teams/{teamId}/queue/tickets/{ticketId}	com.mannschaft.app.queue.controller.QueueTicketController#getTicket	門	PR-W2		未移行
-R-queue-10	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets/all	com.mannschaft.app.queue.controller.QueueTicketController#listAllTickets	門	PR-W2		未移行
-R-queue-11	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listCategoryTickets	門	PR-W2		未移行
-R-queue-12	HTTP	GET /api/v1/teams/{teamId}/queue/tickets/me	com.mannschaft.app.queue.controller.QueueTicketController#listMyTickets	門	PR-W2		未移行
-R-queue-13	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listWaitingTickets	門	PR-W2		未移行
+R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-2	HTTP	GET /api/v1/teams/{teamId}/queue/categories	com.mannschaft.app.queue.controller.QueueCategoryController#listCategories	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-3	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}	com.mannschaft.app.queue.controller.QueueCounterController#getCounter	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-4	HTTP	GET /api/v1/teams/{teamId}/queue/counters	com.mannschaft.app.queue.controller.QueueCounterController#listCounters	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-5	HTTP	GET /api/v1/teams/{teamId}/queue/qr-codes/token/{qrToken}	com.mannschaft.app.queue.controller.QueueQrCodeController#getByToken	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-6	HTTP	GET /api/v1/teams/{teamId}/queue/qr-codes	com.mannschaft.app.queue.controller.QueueQrCodeController#listQrCodes	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-7	HTTP	GET /api/v1/teams/{teamId}/queue/settings	com.mannschaft.app.queue.controller.QueueSettingsController#getSettings	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-8	HTTP	GET /api/v1/teams/{teamId}/queue/status	com.mannschaft.app.queue.controller.QueueStatusController#getQueueStatus	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-9	HTTP	GET /api/v1/teams/{teamId}/queue/tickets/{ticketId}	com.mannschaft.app.queue.controller.QueueTicketController#getTicket	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-10	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets/all	com.mannschaft.app.queue.controller.QueueTicketController#listAllTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-11	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listCategoryTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-12	HTTP	GET /api/v1/teams/{teamId}/queue/tickets/me	com.mannschaft.app.queue.controller.QueueTicketController#listMyTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
+R-queue-13	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listWaitingTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
 R-quickmemo-1	HTTP	GET /api/v1/teams/{teamId}/tags	com.mannschaft.app.quickmemo.controller.TagController#listTeamTags	未分類	PR-Z		未移行
 R-recruitment-1	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-shows	com.mannschaft.app.recruitment.controller.RecruitmentNoShowController#listNoShows	門	PR-W9		未移行
 R-recruitment-2	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/penalty-settings	com.mannschaft.app.recruitment.controller.RecruitmentPenaltyController#getSetting	門	PR-W9		未移行
@@ -322,29 +322,29 @@ R-repairplan-8	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios/{sce
 R-repairplan-9	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios	com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#listScenarios	門	PR-W1		未移行
 R-repairplan-10	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms/{termId}	com.mannschaft.app.repairplan.controller.TeamMemberTermController#getTerm	門	PR-W1		未移行
 R-repairplan-11	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms	com.mannschaft.app.repairplan.controller.TeamMemberTermController#listTerms	門	PR-W1		未移行
-R-reservation-1	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBlockedTimeImpact	門	PR-W2		未移行
-R-reservation-2	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/business-hours	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBusinessHours	門	PR-W2		未移行
-R-reservation-3	HTTP	GET /api/v1/teams/{teamId}/reservation-settings	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getSettings	門	PR-W2		未移行
-R-reservation-4	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#listBlockedTimes	門	PR-W2		未移行
-R-reservation-5	HTTP	GET /api/v1/teams/{teamId}/reservation-groups/{groupId}	com.mannschaft.app.reservation.controller.ReservationGroupController#getGroup	門	PR-W2		未移行
-R-reservation-6	HTTP	GET /api/v1/teams/{teamId}/reservation-menus	com.mannschaft.app.reservation.controller.ReservationMenuController#listMenus	門	PR-W2		未移行
-R-reservation-7	HTTP	GET /api/v1/teams/{teamId}/reservation-notification-recipients	com.mannschaft.app.reservation.controller.ReservationNotificationRecipientController#listRecipients	門	PR-W2		未移行
-R-reservation-8	HTTP	GET /api/v1/teams/{teamId}/reservation-recurring-blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationRecurringBlockedTimeController#getImpact	門	PR-W2		未移行
-R-reservation-9	HTTP	GET /api/v1/teams/{teamId}/reservation-recurring-blocked-times	com.mannschaft.app.reservation.controller.ReservationRecurringBlockedTimeController#listRules	門	PR-W2		未移行
-R-reservation-10	HTTP	GET /api/v1/teams/{teamId}/reservation-slot-templates	com.mannschaft.app.reservation.controller.ReservationSlotTemplateController#listTemplates	門	PR-W2		未移行
-R-reservation-11	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/{slotId}/waitlist/count	com.mannschaft.app.reservation.controller.ReservationWaitlistController#count	門	PR-W2		未移行
-R-reservation-12	HTTP	GET /api/v1/teams/{teamId}/emergency-closures/{closureId}/confirmations	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#getConfirmations	門	PR-W2		未移行
-R-reservation-13	HTTP	GET /api/v1/teams/{teamId}/emergency-closures	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#listClosures	門	PR-W2		未移行
-R-reservation-14	HTTP	GET /api/v1/teams/{teamId}/emergency-closures/preview	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#previewClosure	門	PR-W2		未移行
-R-reservation-15	HTTP	GET /api/v1/teams/{teamId}/reservations/{reservationId}	com.mannschaft.app.reservation.controller.TeamReservationController#getReservation	門	PR-W2		未移行
-R-reservation-16	HTTP	GET /api/v1/teams/{teamId}/reservations/stats	com.mannschaft.app.reservation.controller.TeamReservationController#getStats	門	PR-W2		未移行
-R-reservation-17	HTTP	GET /api/v1/teams/{teamId}/reservations/{reservationId}/reminders	com.mannschaft.app.reservation.controller.TeamReservationController#listReminders	門	PR-W2		未移行
-R-reservation-18	HTTP	GET /api/v1/teams/{teamId}/reservations	com.mannschaft.app.reservation.controller.TeamReservationController#listReservations	門	PR-W2		未移行
-R-reservation-19	HTTP	GET /api/v1/teams/{teamId}/reservation-lines	com.mannschaft.app.reservation.controller.TeamReservationLineController#listLines	門	PR-W2		未移行
-R-reservation-20	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/grid	com.mannschaft.app.reservation.controller.TeamReservationSlotController#getGrid	門	PR-W2		未移行
-R-reservation-21	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/{slotId}	com.mannschaft.app.reservation.controller.TeamReservationSlotController#getSlot	門	PR-W2		未移行
-R-reservation-22	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/available	com.mannschaft.app.reservation.controller.TeamReservationSlotController#listAvailableSlots	門	PR-W2		未移行
-R-reservation-23	HTTP	GET /api/v1/teams/{teamId}/reservation-slots	com.mannschaft.app.reservation.controller.TeamReservationSlotController#listSlots	門	PR-W2		未移行
+R-reservation-1	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBlockedTimeImpact	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-2	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/business-hours	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBusinessHours	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-3	HTTP	GET /api/v1/teams/{teamId}/reservation-settings	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getSettings	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-4	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#listBlockedTimes	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-5	HTTP	GET /api/v1/teams/{teamId}/reservation-groups/{groupId}	com.mannschaft.app.reservation.controller.ReservationGroupController#getGroup	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-6	HTTP	GET /api/v1/teams/{teamId}/reservation-menus	com.mannschaft.app.reservation.controller.ReservationMenuController#listMenus	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-7	HTTP	GET /api/v1/teams/{teamId}/reservation-notification-recipients	com.mannschaft.app.reservation.controller.ReservationNotificationRecipientController#listRecipients	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-8	HTTP	GET /api/v1/teams/{teamId}/reservation-recurring-blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationRecurringBlockedTimeController#getImpact	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-9	HTTP	GET /api/v1/teams/{teamId}/reservation-recurring-blocked-times	com.mannschaft.app.reservation.controller.ReservationRecurringBlockedTimeController#listRules	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-10	HTTP	GET /api/v1/teams/{teamId}/reservation-slot-templates	com.mannschaft.app.reservation.controller.ReservationSlotTemplateController#listTemplates	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-11	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/{slotId}/waitlist/count	com.mannschaft.app.reservation.controller.ReservationWaitlistController#count	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-12	HTTP	GET /api/v1/teams/{teamId}/emergency-closures/{closureId}/confirmations	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#getConfirmations	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-13	HTTP	GET /api/v1/teams/{teamId}/emergency-closures	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#listClosures	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-14	HTTP	GET /api/v1/teams/{teamId}/emergency-closures/preview	com.mannschaft.app.reservation.controller.TeamEmergencyClosureController#previewClosure	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-15	HTTP	GET /api/v1/teams/{teamId}/reservations/{reservationId}	com.mannschaft.app.reservation.controller.TeamReservationController#getReservation	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-16	HTTP	GET /api/v1/teams/{teamId}/reservations/stats	com.mannschaft.app.reservation.controller.TeamReservationController#getStats	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-17	HTTP	GET /api/v1/teams/{teamId}/reservations/{reservationId}/reminders	com.mannschaft.app.reservation.controller.TeamReservationController#listReminders	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-18	HTTP	GET /api/v1/teams/{teamId}/reservations	com.mannschaft.app.reservation.controller.TeamReservationController#listReservations	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-19	HTTP	GET /api/v1/teams/{teamId}/reservation-lines	com.mannschaft.app.reservation.controller.TeamReservationLineController#listLines	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-20	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/grid	com.mannschaft.app.reservation.controller.TeamReservationSlotController#getGrid	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-21	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/{slotId}	com.mannschaft.app.reservation.controller.TeamReservationSlotController#getSlot	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-22	HTTP	GET /api/v1/teams/{teamId}/reservation-slots/available	com.mannschaft.app.reservation.controller.TeamReservationSlotController#listAvailableSlots	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
+R-reservation-23	HTTP	GET /api/v1/teams/{teamId}/reservation-slots	com.mannschaft.app.reservation.controller.TeamReservationSlotController#listSlots	門	PR-W2	ReservationScopeContentAccessMatrixIT	移行済み
 R-resident-1	HTTP	GET /api/v1/teams/{teamId}/dwelling-units/{id}	com.mannschaft.app.resident.controller.TeamDwellingUnitController#get	門	PR-W1		未移行
 R-resident-2	HTTP	GET /api/v1/teams/{teamId}/dwelling-units	com.mannschaft.app.resident.controller.TeamDwellingUnitController#list	門	PR-W1		未移行
 R-resident-3	HTTP	GET /api/v1/teams/{teamId}/property-listings/{id}	com.mannschaft.app.resident.controller.TeamPropertyListingController#get	門	PR-W1		未移行
@@ -444,17 +444,17 @@ R-team-20	HTTP	GET /api/v1/teams/{slug}/shift-settings	com.mannschaft.app.team.c
 R-template-1	HTTP	GET /api/v1/teams/{slug}/feature-display-policies	com.mannschaft.app.template.controller.TeamFeatureDisplayPolicyController#getSettings	門	PR-W10		未移行
 R-template-2	HTTP	GET /api/v1/teams/{slug}/modules/catalog	com.mannschaft.app.template.controller.TeamModuleController#getTeamModuleCatalog	門	PR-W10		未移行
 R-template-3	HTTP	GET /api/v1/teams/{slug}/modules	com.mannschaft.app.template.controller.TeamModuleController#getTeamModules	門	PR-W10		未移行
-R-ticket-1	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}	com.mannschaft.app.ticket.controller.MyTicketController#getMyTicketDetail	門	PR-W2		未移行
-R-ticket-2	HTTP	GET /api/v1/teams/{teamId}/my-tickets	com.mannschaft.app.ticket.controller.MyTicketController#getMyTickets	門	PR-W2		未移行
-R-ticket-3	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}/qr	com.mannschaft.app.ticket.controller.MyTicketController#getQrCode	門	PR-W2		未移行
-R-ticket-4	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}/receipt	com.mannschaft.app.ticket.controller.MyTicketController#getReceipt	門	PR-W2		未移行
-R-ticket-5	HTTP	GET /api/v1/teams/{teamId}/my-tickets/widget	com.mannschaft.app.ticket.controller.MyTicketController#getWidget	門	PR-W2		未移行
-R-ticket-6	HTTP	GET /api/v1/teams/{teamId}/ticket-books/stats/export	com.mannschaft.app.ticket.controller.TicketBookController#exportStats	門	PR-W2		未移行
-R-ticket-7	HTTP	GET /api/v1/teams/{teamId}/ticket-books/stats	com.mannschaft.app.ticket.controller.TicketBookController#getStats	門	PR-W2		未移行
-R-ticket-8	HTTP	GET /api/v1/teams/{teamId}/ticket-books/{id}	com.mannschaft.app.ticket.controller.TicketBookController#getTicketBookDetail	門	PR-W2		未移行
-R-ticket-9	HTTP	GET /api/v1/teams/{teamId}/ticket-books	com.mannschaft.app.ticket.controller.TicketBookController#listTicketBooks	門	PR-W2		未移行
-R-ticket-10	HTTP	GET /api/v1/teams/{teamId}/ticket-products	com.mannschaft.app.ticket.controller.TicketProductController#listProducts	門	PR-W2		未移行
-R-ticket-11	HTTP	GET /api/v1/teams/{teamId}/users/{userId}/ticket-summary	com.mannschaft.app.ticket.controller.TicketSummaryController#getTicketSummary	門	PR-W2		未移行
+R-ticket-1	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}	com.mannschaft.app.ticket.controller.MyTicketController#getMyTicketDetail	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-2	HTTP	GET /api/v1/teams/{teamId}/my-tickets	com.mannschaft.app.ticket.controller.MyTicketController#getMyTickets	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-3	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}/qr	com.mannschaft.app.ticket.controller.MyTicketController#getQrCode	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-4	HTTP	GET /api/v1/teams/{teamId}/my-tickets/{bookId}/receipt	com.mannschaft.app.ticket.controller.MyTicketController#getReceipt	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-5	HTTP	GET /api/v1/teams/{teamId}/my-tickets/widget	com.mannschaft.app.ticket.controller.MyTicketController#getWidget	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-6	HTTP	GET /api/v1/teams/{teamId}/ticket-books/stats/export	com.mannschaft.app.ticket.controller.TicketBookController#exportStats	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-7	HTTP	GET /api/v1/teams/{teamId}/ticket-books/stats	com.mannschaft.app.ticket.controller.TicketBookController#getStats	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-8	HTTP	GET /api/v1/teams/{teamId}/ticket-books/{id}	com.mannschaft.app.ticket.controller.TicketBookController#getTicketBookDetail	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-9	HTTP	GET /api/v1/teams/{teamId}/ticket-books	com.mannschaft.app.ticket.controller.TicketBookController#listTicketBooks	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-10	HTTP	GET /api/v1/teams/{teamId}/ticket-products	com.mannschaft.app.ticket.controller.TicketProductController#listProducts	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
+R-ticket-11	HTTP	GET /api/v1/teams/{teamId}/users/{userId}/ticket-summary	com.mannschaft.app.ticket.controller.TicketSummaryController#getTicketSummary	門	PR-W2	TicketScopeContentAccessMatrixIT	移行済み
 R-timetable-1	HTTP	GET /api/v1/teams/{teamId}/timetable-terms	com.mannschaft.app.timetable.controller.TeamTimetableTermController#listTeamTerms	門	PR-W8		未移行
 R-timetable-2	HTTP	GET /api/v1/teams/{teamId}/timetables/current	com.mannschaft.app.timetable.controller.TimetableController#getCurrentTimetable	門	PR-W8		未移行
 R-timetable-3	HTTP	GET /api/v1/teams/{teamId}/timetables/{timetableId}	com.mannschaft.app.timetable.controller.TimetableController#getTimetable	門	PR-W8		未移行

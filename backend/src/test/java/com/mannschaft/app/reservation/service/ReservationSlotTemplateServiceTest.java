@@ -1,7 +1,7 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ratelimit.RateLimitResult;
@@ -124,7 +124,7 @@ class ReservationSlotTemplateServiceTest {
     private ReservationSlotGenerationService generationService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private NameResolverService nameResolverService;

@@ -1,0 +1,99 @@
+# CMP-261124-0159 PR-W2（ticket）。権限あり=既存の認可どおり。権限なし=部外者と同一応答。
+# スタッフ面（発行一覧・詳細・統計・エクスポート・顧客サマリ）は ADMIN/DEPUTY_ADMIN 限定で、MEMBER は既存どおり 403。
+# マイチケットの単票（詳細・QR・領収書）は本人のチケットだけ（MEMBER が所有者の ALLOW）。ADMIN/DEPUTY_ADMIN は所有者でないので既存どおり 404。
+# マイチケットの一覧・ウィジェットは本人データだけを返す自己スコープ経路で、部外者の応答も 200（空）のため全区分を 200 とし、
+# 「上限を越える所有者には空を返す」ことは TicketScopeContentAccessMatrixIT の専用テストで検証する。
+package: ticket
+routes:
+  - id: R-ticket-1
+    method: GET
+    path: /api/v1/teams/{teamId}/my-tickets/{bookId}
+    params: { bookId: "@memberBook" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: ALLOW
+  - id: R-ticket-2
+    method: GET
+    path: /api/v1/teams/{teamId}/my-tickets
+    expect:
+      ADMIN: STATUS:200
+      DEPUTY_ADMIN: STATUS:200
+      MEMBER: STATUS:200
+      SUPPORTER: STATUS:200
+      GUEST: STATUS:200
+      OUTSIDER: STATUS:200
+      OTHER_TEAM_MEMBER: STATUS:200
+      OTHER_ORG_MEMBER: STATUS:200
+  - id: R-ticket-3
+    method: GET
+    path: /api/v1/teams/{teamId}/my-tickets/{bookId}/qr
+    params: { bookId: "@memberBook" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: ALLOW
+  - id: R-ticket-4
+    method: GET
+    path: /api/v1/teams/{teamId}/my-tickets/{bookId}/receipt
+    params: { bookId: "@memberBook" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: ALLOW
+  - id: R-ticket-5
+    method: GET
+    path: /api/v1/teams/{teamId}/my-tickets/widget
+    expect:
+      ADMIN: STATUS:200
+      DEPUTY_ADMIN: STATUS:200
+      MEMBER: STATUS:200
+      SUPPORTER: STATUS:200
+      GUEST: STATUS:200
+      OUTSIDER: STATUS:200
+      OTHER_TEAM_MEMBER: STATUS:200
+      OTHER_ORG_MEMBER: STATUS:200
+  - id: R-ticket-6
+    method: GET
+    path: /api/v1/teams/{teamId}/ticket-books/stats/export?format=csv&period=30d
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-ticket-7
+    method: GET
+    path: /api/v1/teams/{teamId}/ticket-books/stats?period=30d
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-ticket-8
+    method: GET
+    path: /api/v1/teams/{teamId}/ticket-books/{bookId}
+    params: { bookId: "@memberBook" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-ticket-9
+    method: GET
+    path: /api/v1/teams/{teamId}/ticket-books
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-ticket-10
+    method: GET
+    path: /api/v1/teams/{teamId}/ticket-products
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-ticket-11
+    method: GET
+    path: /api/v1/teams/{teamId}/users/{userId}/ticket-summary
+    params: { userId: "@member" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

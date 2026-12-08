@@ -822,6 +822,28 @@ class ReservationGroupServiceTest {
         }
 
         @Test
+        @DisplayName("PR-W2: 非公開チームで親チーム上限を越える本人（元予約者・在籍サポーター）は 404=040（部外者と同一）")
+        void 上限を越える本人は040() {
+            stubGroupRows(ReservationStatus.CONFIRMED);
+            given(viewAccessGuard.isBeyondContentCap(TEAM_ID, USER_ID)).willReturn(true);
+
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, USER_ID));
+
+            assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者も上限を越えれば 404=040（ロール単独では通さない）")
+        void 上限を越えるロール残存管理者は040() {
+            stubGroupRows(ReservationStatus.CONFIRMED);
+            given(viewAccessGuard.isBeyondContentCap(TEAM_ID, ADMIN_USER_ID)).willReturn(true);
+
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID));
+
+            assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
+        }
+
+        @Test
         @DisplayName("G-12: 不存在/他チームの groupId は 404=040")
         void 不存在は040() {
             given(reservationRepository.findByGroupIdAndTeamIdOrderById(GROUP_ID, TEAM_ID)).willReturn(List.of());
