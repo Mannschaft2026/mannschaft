@@ -89,8 +89,8 @@ test('main 向け判定は github.base_ref 直参照をやめ、merge_group の 
   for (const line of ifs) {
     assert.doesNotMatch(line, /github\.base_ref/, `step の if が github.base_ref を直接見ている（merge_group では空になり skip で緑に化ける）: ${line}`);
   }
-  // main 向けだった step はすべて TARGETS_MAIN で判定する（数は従来の main 限定 step と同じ）
-  assert.equal(ifs.filter((line) => line.includes("env.TARGETS_MAIN == 'true'")).length, 18);
+  // main 向けだった step はすべて TARGETS_MAIN で判定する（数は従来の main 限定 step 18 件＋先行リリース範囲内画面→API 検査 1 件）
+  assert.equal(ifs.filter((line) => line.includes("env.TARGETS_MAIN == 'true'")).length, 19);
   // 秘密情報スキャンは従来どおり全イベントで走る
   for (const marker of ['        id: range', '        id: gitleaks']) {
     assert.ok(stepBlock(marker).includes('        if: ${{ !cancelled() }}'), marker);

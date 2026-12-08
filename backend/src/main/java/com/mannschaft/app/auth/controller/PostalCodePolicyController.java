@@ -1,7 +1,8 @@
-package com.mannschaft.app.postal;
+package com.mannschaft.app.auth.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.security.IntentionallyPublic;
+import com.mannschaft.app.postal.PostalCodePolicyRegistry;
 import com.mannschaft.app.postal.dto.PostalCodePolicyResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;

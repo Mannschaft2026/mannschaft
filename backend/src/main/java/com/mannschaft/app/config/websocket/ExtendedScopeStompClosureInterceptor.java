@@ -1,6 +1,7 @@
 package com.mannschaft.app.config.websocket;
 
 import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.common.websocket.StompRejectedException;
 import lombok.extern.slf4j.Slf4j;
@@ -56,8 +57,8 @@ import java.util.List;
 @Component
 public class ExtendedScopeStompClosureInterceptor implements ChannelInterceptor {
 
-    /** 範囲外機能をまとめて閉じる閉鎖キー（陣 A1 と同じ）。 */
-    static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
+    /** 範囲外機能をまとめて閉じる閉鎖キー（陣 A1 と同じ。名前の正本は {@link ExtendedScopeGate#CLOSURE_KEY}）。 */
+    static final String CLOSURE_KEY = ExtendedScopeGate.CLOSURE_KEY;
 
     /** ブローカー宛先の接頭辞（{@code WebSocketConfig#configureMessageBroker}）。 */
     private static final String TOPIC = "/topic";
