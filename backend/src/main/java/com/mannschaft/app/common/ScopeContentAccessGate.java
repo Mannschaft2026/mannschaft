@@ -154,6 +154,22 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 中身を返す管理者専用の読み取り用。ADMIN / DEPUTY_ADMIN であること（{@link AccessControlService#checkAdminOrAbove}
+     * と同一の拒否）に加え、TEAM の非公開チームでは親チーム上限を越えないこと。
+     *
+     * <p>{@code checkAdminOrAbove} は {@code user_roles} だけを見て在籍（memberships）を見ないため、在籍を失って
+     * ロールだけが残った元管理者がそのまま通る。非公開チームの中身はその経路にも上限を AND する
+     * （CMP-261124-0159・F00 §20.4・AC-0159-94）。公開側のチーム・TEAM 以外のスコープでは
+     * {@code checkAdminOrAbove} と同一（挙動不変。SYSTEM_ADMIN を特別扱いしない点も同じ）。拒否は同じ 403（COMMON_002）。</p>
+     */
+    public void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。
      * TEAM 以外・公開側のチームでは false（teams の主キーの問い合わせ 1 本だけ）。

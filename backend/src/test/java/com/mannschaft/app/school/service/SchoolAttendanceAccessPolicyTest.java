@@ -2,6 +2,7 @@ package com.mannschaft.app.school.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.AttendancePermissionsResponse;
 import com.mannschaft.app.school.entity.ClassHomeroomEntity;
@@ -42,6 +43,8 @@ class SchoolAttendanceAccessPolicyTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private ClassHomeroomRepository classHomeroomRepository;
 
@@ -51,10 +54,10 @@ class SchoolAttendanceAccessPolicyTest {
     void setUp() {
         Clock clock = Clock.fixed(TODAY.atTime(0, 30).atZone(JST).toInstant(), JST);
         policy = new SchoolAttendanceAccessPolicy(
-                accessControlService, classHomeroomRepository, new ObjectMapper(), clock);
+                accessControlService, scopeContentAccessGate, classHomeroomRepository, new ObjectMapper(), clock);
         when(classHomeroomRepository.findActiveByTeamId(anyLong(), any())).thenReturn(List.of());
         // 既定では全員がチームの有効なメンバー。退会者は個別テストで false にする。
-        when(accessControlService.isMember(anyLong(), anyLong(), eq("TEAM"))).thenReturn(true);
+        when(scopeContentAccessGate.canAccessScopeContent(anyLong(), anyLong(), eq("TEAM"))).thenReturn(true);
     }
 
     private static ClassHomeroomEntity row(Long main, String assistants) {
@@ -135,8 +138,8 @@ class SchoolAttendanceAccessPolicyTest {
     @DisplayName("チームを離れた担任・副担任は、名簿の行が残っていても V/R/P の資格を持たない")
     void 退会した担任は資格なし() {
         activeRows(row(MAIN, "[" + ASSISTANT + "]"));
-        when(accessControlService.isMember(MAIN, TEAM, "TEAM")).thenReturn(false);
-        when(accessControlService.isMember(ASSISTANT, TEAM, "TEAM")).thenReturn(false);
+        when(scopeContentAccessGate.canAccessScopeContent(MAIN, TEAM, "TEAM")).thenReturn(false);
+        when(scopeContentAccessGate.canAccessScopeContent(ASSISTANT, TEAM, "TEAM")).thenReturn(false);
 
         for (Long u : new Long[]{MAIN, ASSISTANT}) {
             assertThat(policy.isActiveHomeroomTeacher(u, TEAM)).isFalse();
@@ -261,5 +264,51 @@ class SchoolAttendanceAccessPolicyTest {
         assertThat(policy.canWriteRequirementRule(MAIN, null, TEAM)).isTrue();
         assertThat(policy.canWriteRequirementRule(OTHER, null, TEAM)).isFalse();
         assertThat(policy.canWriteRequirementRule(MAIN, null, null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 非公開チームの親チーム上限を越える者は、ロール・委任権限・担任名簿があっても V/R/P とも不可（403 COMMON_002）")
+    void 親チーム上限を越える者はロールがあっても不可() {
+        Long roleOnlyAdmin = 800L;
+        when(scopeContentAccessGate.isBeyondTeamContentCap(roleOnlyAdmin, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.isAdminOrAbove(roleOnlyAdmin, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.hasPermission(roleOnlyAdmin, TEAM, "TEAM", "VIEW_ATTENDANCE")).thenReturn(true);
+
+        assertThat(policy.canView(roleOnlyAdmin, TEAM)).isFalse();
+        assertThat(policy.canRecordDaily(roleOnlyAdmin, TEAM)).isFalse();
+        assertThat(policy.canRecordPeriod(roleOnlyAdmin, TEAM)).isFalse();
+        assertThat(policy.resolvePermissions(roleOnlyAdmin, TEAM))
+                .isEqualTo(new com.mannschaft.app.school.dto.AttendancePermissionsResponse(TEAM, false, false, false));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> policy.checkCanView(roleOnlyAdmin, TEAM))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> policy.checkCanRecordDaily(roleOnlyAdmin, TEAM))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> policy.checkCanRecordPeriod(roleOnlyAdmin, TEAM))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 上限を越えない ADMIN は従来どおり V/R/P とも可（公開チーム・非公開チームの正式メンバー）")
+    void 上限を越えない管理者は従来どおり() {
+        Long admin = 801L;
+        when(scopeContentAccessGate.isBeyondTeamContentCap(admin, TEAM, "TEAM")).thenReturn(false);
+        when(accessControlService.isAdminOrAbove(admin, TEAM, "TEAM")).thenReturn(true);
+
+        assertThat(policy.canView(admin, TEAM)).isTrue();
+        assertThat(policy.canRecordDaily(admin, TEAM)).isTrue();
+        assertThat(policy.canRecordPeriod(admin, TEAM)).isTrue();
+        policy.checkCanView(admin, TEAM);
+        policy.checkCanRecordDaily(admin, TEAM);
+        policy.checkCanRecordPeriod(admin, TEAM);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 担任名簿に載る者は、門の canAccessScopeContent（在籍＋上限）を満たさなければ担任として扱わない")
+    void 上限を満たさない担任は担任として扱わない() {
+        activeRows(row(MAIN, null));
+        when(scopeContentAccessGate.canAccessScopeContent(MAIN, TEAM, "TEAM")).thenReturn(false);
+
+        assertThat(policy.isActiveHomeroomTeacher(MAIN, TEAM)).isFalse();
+        assertThat(policy.canView(MAIN, TEAM)).isFalse();
     }
 }

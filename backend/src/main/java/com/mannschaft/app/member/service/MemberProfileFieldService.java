@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.member.FieldType;
@@ -30,6 +31,7 @@ public class MemberProfileFieldService {
     private final MemberProfileFieldRepository fieldRepository;
     private final MemberMapper memberMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     private static final String SCOPE_TEAM = "TEAM";
     private static final String SCOPE_ORGANIZATION = "ORGANIZATION";
@@ -40,9 +42,9 @@ public class MemberProfileFieldService {
      */
     public List<FieldResponse> listFields(Long actorUserId, Long teamId, Long organizationId) {
         if (teamId != null) {
-            accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         } else {
-            accessControlService.checkMembership(actorUserId, organizationId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, organizationId, SCOPE_ORGANIZATION);
         }
         List<MemberProfileFieldEntity> entities;
         if (teamId != null) {

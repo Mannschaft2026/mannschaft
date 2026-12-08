@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -55,6 +56,7 @@ public class TeamPageService {
     private final MemberProfileRepository profileRepository;
     private final MemberMapper memberMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -80,7 +82,7 @@ public class TeamPageService {
         boolean isAdmin;
         boolean isMember = false;
         if (teamId != null) {
-            accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
             isAdmin = accessControlService.isAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
         } else {
             memberSubtabVisibilityService.assertViewable(
@@ -306,8 +308,10 @@ public class TeamPageService {
     void checkPageMembershipOrNotFound(Long actorUserId, TeamPageEntity page) {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
-        if (!accessControlService.isMember(actorUserId, scopeId, scopeType)
-                && !accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+        // 非公開チームでは、会員でも管理者（user_roles のみ・在籍なしを含む）でも親チーム上限を越えれば見せない（CMP-261124-0159）
+        if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, scopeId, scopeType)
+                && !(accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, scopeType))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
@@ -327,7 +331,10 @@ public class TeamPageService {
         String scopeType = resolveScopeType(page);
 
         // ADMIN/DEPUTY_ADMIN 以上は常に全ページ閲覧可（下書き含む）
-        if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+        // 非公開チームでは管理者の高速パスにも親チーム上限を AND する（在籍を失ってロールだけ残った元管理者を通さない。
+        // CMP-261124-0159）。上限を越える者は下の会員確認（canAccessScopeContent）で 404 になる。
+        if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, scopeType)) {
             return;
         }
 
@@ -371,7 +378,7 @@ public class TeamPageService {
             return;
         }
 
-        if (!accessControlService.isMember(actorUserId, scopeId, scopeType)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, scopeId, scopeType)) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
@@ -386,7 +393,9 @@ public class TeamPageService {
      */
     void checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
         if (!accessControlService.hasRoleOrAbove(
-                actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")) {
+                actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")
+                || scopeContentAccessGate.isBeyondTeamContentCap(
+                        actorUserId, resolveScopeId(page), resolveScopeType(page))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }

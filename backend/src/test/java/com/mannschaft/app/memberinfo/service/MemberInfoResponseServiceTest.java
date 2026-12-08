@@ -1,6 +1,7 @@
 package com.mannschaft.app.memberinfo.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.memberinfo.MemberInfoErrorCode;
 import com.mannschaft.app.memberinfo.MemberInfoFieldType;
@@ -46,12 +47,25 @@ class MemberInfoResponseServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
     /** Issue #2997 G8: 付随通知は業務TX内では publishEvent だけを行う。 */
     @Mock
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private MemberInfoResponseService service;
+
+    /** 門の管理者専用の読み取りは、従来の checkAdminOrAbove と同一の拒否を返す（親チーム上限の判定は門の単体テストと Matrix IT で確かめる）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void gateDelegatesAdminCheck() {
+        org.mockito.Mockito.lenient().doAnswer(inv -> {
+            accessControlService.checkAdminOrAbove(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            return null;
+        }).when(scopeContentAccessGate).checkScopeAdminOrAboveContentAccess(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
 
     private static final Long TEAM_ID = 10L;
     private static final Long USER_ID = 1L;
