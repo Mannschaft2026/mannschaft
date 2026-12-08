@@ -319,6 +319,8 @@ R-property-5	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/timeline	com.ma
 R-property-6	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/{vendorId}	com.mannschaft.app.property.controller.VendorController#getVendor	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-property-7	HTTP	GET /api/v1/{scope}/{scopeId}/vendors	com.mannschaft.app.property.controller.VendorController#listVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-property-8	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/search	com.mannschaft.app.property.controller.VendorController#searchVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-9	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-10	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/{packageId}/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-1	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs/{packId}/download	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#getDownloadUrl	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-2	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#listPacks	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-3	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/dashboard	com.mannschaft.app.repairplan.controller.RepairPlanDashboardController#getDashboard	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -331,6 +333,7 @@ R-repairplan-9	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios	com.
 R-repairplan-10	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms/{termId}	com.mannschaft.app.repairplan.controller.TeamMemberTermController#getTerm	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-11	HTTP	GET /api/v1/teams/{teamId}/repair-plan/terms	com.mannschaft.app.repairplan.controller.TeamMemberTermController#listTerms	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-12	HTTP	GET /api/v1/{scope}/{scopeId}/repair-plan/timeline	com.mannschaft.app.repairplan.controller.RepairPlanTimelineController#getTimeline	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-repairplan-13	HTTP	POST /api/v1/{scopeType}/{scopeId}/repair-plan/scenarios/simulate	com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#simulate	書き込み	PR-W1	RepairPlanScopeContentGateTest#シナリオは門を通る	移行済み
 R-reservation-1	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/blocked-times/impact	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBlockedTimeImpact	門	PR-W2		未移行
 R-reservation-2	HTTP	GET /api/v1/teams/{teamId}/reservation-settings/business-hours	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getBusinessHours	門	PR-W2		未移行
 R-reservation-3	HTTP	GET /api/v1/teams/{teamId}/reservation-settings	com.mannschaft.app.reservation.controller.ReservationBusinessHourController#getSettings	門	PR-W2		未移行

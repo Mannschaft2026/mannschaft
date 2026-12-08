@@ -61,3 +61,18 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  - id: R-property-9
+    method: POST
+    path: /api/v1/teams/{teamId}/property-history/export?format=csv
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-10
+    method: POST
+    path: /api/v1/teams/{teamId}/property-history/{packageId}/export?format=csv
+    params: { packageId: "@package" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -1,6 +1,23 @@
 package com.mannschaft.app.support.test.scopecontent;
 
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.repairplan.entity.BoardHandoverPack;
+import com.mannschaft.app.repairplan.entity.RepairPlanItem;
+import com.mannschaft.app.repairplan.entity.RepairQuoteKanban;
+import com.mannschaft.app.repairplan.entity.RepairSimulationScenario;
+import com.mannschaft.app.repairplan.entity.TeamMemberTerm;
+import com.mannschaft.app.repairplan.repository.BoardHandoverPackRepository;
+import com.mannschaft.app.repairplan.repository.RepairPlanItemRepository;
+import com.mannschaft.app.repairplan.repository.RepairQuoteKanbanRepository;
+import com.mannschaft.app.repairplan.repository.RepairSimulationScenarioRepository;
+import com.mannschaft.app.repairplan.repository.TeamMemberTermRepository;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.template.entity.ModuleDefinitionEntity;
+import com.mannschaft.app.template.entity.TeamEnabledModuleEntity;
+import com.mannschaft.app.template.repository.ModuleDefinitionRepository;
+import com.mannschaft.app.template.repository.TeamEnabledModuleRepository;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.cache.CacheManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -12,6 +29,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.nio.file.Paths;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -37,6 +56,15 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
             "board_handover_packs", "team_member_terms"};
 
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private FeatureFlagRepository featureFlagRepository;
+    @Autowired private CacheManager cacheManager;
+    @Autowired private ModuleDefinitionRepository moduleDefinitionRepository;
+    @Autowired private TeamEnabledModuleRepository teamEnabledModuleRepository;
+    @Autowired private RepairPlanItemRepository itemRepository;
+    @Autowired private RepairSimulationScenarioRepository scenarioRepository;
+    @Autowired private RepairQuoteKanbanRepository kanbanRepository;
+    @Autowired private BoardHandoverPackRepository packRepository;
+    @Autowired private TeamMemberTermRepository termRepository;
 
     private String itemId;
     private String scenarioId;
@@ -71,45 +99,44 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     protected void seed(ScopeContentFixture fx) {
         Long admin = fx.user(ScopeContentFixture.Actor.ADMIN);
         Long member = fx.user(ScopeContentFixture.Actor.MEMBER);
+        Long org = fx.parentOrgId;
+        // 必須列・既定値を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する
         em.createNativeQuery("UPDATE teams SET template = 'apartment' WHERE id = :team")
                 .setParameter("team", fx.teamId).executeUpdate();
-        em.createNativeQuery("INSERT INTO team_enabled_modules (team_id, module_id, is_enabled, created_at, updated_at) "
-                + "SELECT :team, id, 1, NOW(), NOW() FROM module_definitions WHERE slug = 'repair_longterm_plan'")
-                .setParameter("team", fx.teamId).executeUpdate();
-        itemId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO repair_plan_items (id, organization_id, scope_type, scope_id, category, title, "
-                + "planned_year, estimated_amount, cpi_inflation_basis_year, created_by) "
-                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 'ROOF', '上限試練の修繕項目', 2032, 1000000, 2026, :admin)")
-                .setParameter("id", itemId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
-                .setParameter("admin", admin).executeUpdate();
-        scenarioId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO repair_simulation_scenarios (id, organization_id, scope_type, scope_id, name, "
-                + "params_json, computed_summary_json, engine_version, content_sha256, baseline_at, created_by) "
-                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, '上限試練のシナリオ', '{}', '{}', 'v1', :sha, NOW(), :admin)")
-                .setParameter("id", scenarioId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
-                .setParameter("sha", "a".repeat(64)).setParameter("admin", admin).executeUpdate();
-        kanbanId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO repair_quote_kanbans (id, organization_id, scope_type, scope_id, work_package_id, title, created_by) "
-                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 1, '上限試練のカンバン', :admin)")
-                .setParameter("id", kanbanId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
-                .setParameter("admin", admin).executeUpdate();
-        otherKanbanId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO repair_quote_kanbans (id, organization_id, scope_type, scope_id, work_package_id, title, created_by) "
-                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 1, '別チームのカンバン', :admin)")
-                .setParameter("id", otherKanbanId).setParameter("org", fx.parentOrgId).setParameter("team", fx.otherTeamId)
-                .setParameter("admin", admin).executeUpdate();
-        packId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO board_handover_packs (id, organization_id, scope_type, scope_id, term_year, "
-                + "period_start, period_end, status, generated_by) "
-                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 2030, '2030-04-01', '2031-03-31', 'GENERATING', :admin)")
-                .setParameter("id", packId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
-                .setParameter("admin", admin).executeUpdate();
-        termId = UUID.randomUUID().toString();
-        em.createNativeQuery("INSERT INTO team_member_terms (id, organization_id, scope_type, scope_id, user_id, role_label, "
-                + "term_start, term_end) VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, :member, '理事', "
-                + "'2030-04-01', '2031-03-31')")
-                .setParameter("id", termId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
-                .setParameter("member", member).executeUpdate();
+        // ダッシュボードの機能フラグ（テストは Flyway の seed が走らず feature_flags が空＝フェイルクローズのため明示的に開ける）
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_PROPERTY_REPAIRPLAN_ENABLED");
+        // モジュール定義も Flyway の seed で作られるため、無ければ作ってこのチームで有効化する
+        ModuleDefinitionEntity module = moduleDefinitionRepository.findBySlug("repair_longterm_plan")
+                .orElseGet(() -> moduleDefinitionRepository.saveAndFlush(ModuleDefinitionEntity.builder()
+                        .name("修繕長期計画ダッシュボード").slug("repair_longterm_plan")
+                        .moduleType(ModuleDefinitionEntity.ModuleType.OPTIONAL).moduleNumber(48)
+                        .requiresPaidPlan(true).isActive(true).build()));
+        teamEnabledModuleRepository.saveAndFlush(TeamEnabledModuleEntity.builder().teamId(fx.teamId)
+                .moduleId(module.getId()).isEnabled(true).build());
+
+        itemId = itemRepository.saveAndFlush(RepairPlanItem.builder().organizationId(org).scopeType("TEAM")
+                .scopeId(fx.teamId).category("ROOF").title("上限試練の修繕項目").plannedYear(2032)
+                .estimatedAmount(1_000_000L).cpiInflationBasisYear(2026).status("PLANNED").createdBy(admin)
+                .build()).getId().toString();
+        scenarioId = scenarioRepository.saveAndFlush(RepairSimulationScenario.builder().organizationId(org)
+                .scopeType("TEAM").scopeId(fx.teamId).name("上限試練のシナリオ").paramsJson("{}")
+                .computedSummaryJson("{}").engineVersion("v1").contentSha256("a".repeat(64))
+                .baselineAt(LocalDateTime.of(2030, 4, 1, 0, 0)).createdBy(admin).build()).getId().toString();
+        kanbanId = kanban(org, fx.teamId, "上限試練のカンバン", admin);
+        otherKanbanId = kanban(org, fx.otherTeamId, "別チームのカンバン", admin);
+        packId = packRepository.saveAndFlush(BoardHandoverPack.builder().organizationId(org).scopeType("TEAM")
+                .scopeId(fx.teamId).termYear(2030).periodStart(LocalDate.of(2030, 4, 1))
+                .periodEnd(LocalDate.of(2031, 3, 31)).piiLevel("STANDARD").status("GENERATING")
+                .passwordSeparatelySent(false).generatedBy(admin).build()).getId().toString();
+        termId = termRepository.saveAndFlush(TeamMemberTerm.builder().organizationId(org).scopeType("TEAM")
+                .scopeId(fx.teamId).userId(member).roleLabel("理事").termStart(LocalDate.of(2030, 4, 1))
+                .termEnd(LocalDate.of(2031, 3, 31)).isActive(true).build()).getId().toString();
+    }
+
+    private String kanban(Long org, Long team, String title, Long admin) {
+        return kanbanRepository.saveAndFlush(RepairQuoteKanban.builder().organizationId(org).scopeType("TEAM")
+                .scopeId(team).workPackageId(1L).title(title).visibilityToMember("ANONYMIZED").status("OPEN")
+                .createdBy(admin).build()).getId().toString();
     }
 
     @Test

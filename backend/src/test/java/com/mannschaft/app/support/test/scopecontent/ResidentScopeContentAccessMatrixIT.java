@@ -1,6 +1,10 @@
 package com.mannschaft.app.support.test.scopecontent;
 
+import com.mannschaft.app.resident.entity.DwellingUnitEntity;
+import com.mannschaft.app.resident.entity.PropertyListingEntity;
 import com.mannschaft.app.resident.entity.ResidentRegistryEntity;
+import com.mannschaft.app.resident.repository.DwellingUnitRepository;
+import com.mannschaft.app.resident.repository.PropertyListingRepository;
 import com.mannschaft.app.resident.repository.ResidentRegistryRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +38,8 @@ class ResidentScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
 
     @Autowired private PlatformTransactionManager tm;
     @Autowired private ResidentRegistryRepository residentRepository;
+    @Autowired private DwellingUnitRepository dwellingUnitRepository;
+    @Autowired private PropertyListingRepository listingRepository;
 
     private Long unitId;
     private Long listingId;
@@ -59,24 +65,25 @@ class ResidentScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
     @Override
     protected void seed(ScopeContentFixture fx) {
         Long admin = fx.user(ScopeContentFixture.Actor.ADMIN);
-        em.createNativeQuery("INSERT INTO dwelling_units (scope_type, team_id, unit_number) VALUES ('TEAM', :team, 'C59-101')")
-                .setParameter("team", fx.teamId).executeUpdate();
-        unitId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
-        em.createNativeQuery("INSERT INTO property_listings (dwelling_unit_id, listed_by, listing_type, title) "
-                + "VALUES (:unit, :admin, 'SALE', '上限試練の物件')")
-                .setParameter("unit", unitId).setParameter("admin", admin).executeUpdate();
-        listingId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
-        em.createNativeQuery("INSERT INTO dwelling_units (scope_type, team_id, unit_number) VALUES ('TEAM', :team, 'C59-201')")
-                .setParameter("team", fx.otherTeamId).executeUpdate();
-        otherUnitId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
-        em.createNativeQuery("INSERT INTO property_listings (dwelling_unit_id, listed_by, listing_type, title) "
-                + "VALUES (:unit, :admin, 'SALE', '別チームの物件')")
-                .setParameter("unit", otherUnitId).setParameter("admin", admin).executeUpdate();
-        otherListingId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
-        // 氏名は暗号化コンバータ経由で保存するため、エンティティで作る（native では平文が入って復号に失敗する）
+        // 必須列・既定値（@Builder.Default）を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する。
+        // 氏名は暗号化コンバータ経由で保存する
+        unitId = unit(fx.teamId, "C59-101");
+        listingId = listing(unitId, admin, "上限試練の物件");
         residentId = residentRepository.saveAndFlush(ResidentRegistryEntity.builder().dwellingUnitId(unitId)
                 .residentType("OWNER").lastName("試練").firstName("太郎").moveInDate(LocalDate.of(2020, 4, 1))
                 .isPrimary(true).build()).getId();
+        otherUnitId = unit(fx.otherTeamId, "C59-201");
+        otherListingId = listing(otherUnitId, admin, "別チームの物件");
+    }
+
+    private Long unit(Long team, String number) {
+        return dwellingUnitRepository.saveAndFlush(DwellingUnitEntity.builder().scopeType("TEAM").teamId(team)
+                .unitNumber(number).build()).getId();
+    }
+
+    private Long listing(Long unit, Long listedBy, String title) {
+        return listingRepository.saveAndFlush(PropertyListingEntity.builder().dwellingUnitId(unit).listedBy(listedBy)
+                .listingType("SALE").title(title).build()).getId();
     }
 
     @Test

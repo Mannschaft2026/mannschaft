@@ -93,7 +93,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
         when(accessControlService.isSystemAdmin(ADMIN_USER)).thenReturn(false);
         when(accessControlService.isAdminOrAbove(ADMIN_USER, SCOPE_ID, SCOPE_TYPE)).thenReturn(true);
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, ADMIN_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, ADMIN_USER));
 
         assertThat(dto.vendorNameSnapshot()).isEqualTo("丸高建設");
         assertThat(dto.amount()).isEqualTo(12_000_000L);
@@ -109,7 +109,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
 
         when(accessControlService.isSystemAdmin(SYSADMIN_USER)).thenReturn(true);
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, SYSADMIN_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SYSADMIN_USER));
 
         assertThat(dto.vendorNameSnapshot()).isEqualTo("丸高建設");
         assertThat(dto.amount()).isEqualTo(12_000_000L);
@@ -127,7 +127,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
         stubKanbanWithCard(kanban, card);
         stubMember();
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, MEMBER_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, MEMBER_USER));
 
         assertThat(dto.vendorNameSnapshot()).isNull();
         assertThat(dto.amount()).isNull();
@@ -141,7 +141,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
         stubKanbanWithCard(kanban, card);
         stubMember();
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, MEMBER_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, MEMBER_USER));
 
         assertThat(dto.vendorNameSnapshot()).isEqualTo("業者A");
         assertThat(dto.amount()).isNull();
@@ -156,7 +156,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
         stubKanbanWithCard(kanban, card);
         stubMember();
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, MEMBER_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, MEMBER_USER));
 
         assertThat(dto.vendorNameSnapshot()).isNull();
         assertThat(dto.amount()).isNull();
@@ -170,7 +170,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
         stubKanbanWithCard(kanban, card);
         stubMember();
 
-        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, SCOPE_TYPE, SCOPE_ID, MEMBER_USER));
+        QuoteCardDto dto = firstCard(service.getKanban(kanbanId, ORG_ID, MEMBER_USER));
 
         assertThat(dto.vendorNameSnapshot()).isEqualTo("丸高建設");
         assertThat(dto.amount()).isEqualTo(12_000_000L);
@@ -207,7 +207,7 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
 
         for (Object[] other : new Object[][]{{"TEAM", SCOPE_ID}, {SCOPE_TYPE, SCOPE_ID + 1}}) {
             org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> service.getKanban(kanbanId, ORG_ID, (String) other[0], (Long) other[1], MEMBER_USER))
+                            () -> service.requireKanbanInScope(kanbanId, ORG_ID, (String) other[0], (Long) other[1]))
                     .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
                     .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
                     .isEqualTo(com.mannschaft.app.repairplan.RepairPlanErrorCode.KANBAN_NOT_FOUND);

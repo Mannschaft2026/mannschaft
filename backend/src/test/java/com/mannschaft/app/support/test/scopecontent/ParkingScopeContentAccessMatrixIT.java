@@ -1,5 +1,16 @@
 package com.mannschaft.app.support.test.scopecontent;
 
+import com.mannschaft.app.parking.SpaceType;
+import com.mannschaft.app.parking.entity.ParkingAssignmentEntity;
+import com.mannschaft.app.parking.entity.ParkingListingEntity;
+import com.mannschaft.app.parking.entity.ParkingSpaceEntity;
+import com.mannschaft.app.parking.entity.ParkingSubleaseEntity;
+import com.mannschaft.app.parking.entity.ParkingVisitorReservationEntity;
+import com.mannschaft.app.parking.repository.ParkingAssignmentRepository;
+import com.mannschaft.app.parking.repository.ParkingListingRepository;
+import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
+import com.mannschaft.app.parking.repository.ParkingSubleaseRepository;
+import com.mannschaft.app.parking.repository.ParkingVisitorReservationRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
@@ -10,8 +21,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -29,6 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT {
 
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private ParkingSpaceRepository spaceRepository;
+    @Autowired private ParkingAssignmentRepository assignmentRepository;
+    @Autowired private ParkingListingRepository listingRepository;
+    @Autowired private ParkingSubleaseRepository subleaseRepository;
+    @Autowired private ParkingVisitorReservationRepository reservationRepository;
 
     private Long spaceId;
     private Long listingId;
@@ -59,48 +78,45 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
     protected void seed(ScopeContentFixture fx) {
         Long member = fx.user(ScopeContentFixture.Actor.MEMBER);
         Long admin = fx.user(ScopeContentFixture.Actor.ADMIN);
-        em.createNativeQuery("INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, status, created_by) "
-                + "VALUES ('TEAM', :team, 'C59-1', 'INDOOR', 'VACANT', :admin)")
-                .setParameter("team", fx.teamId).setParameter("admin", admin).executeUpdate();
-        spaceId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_assignments (space_id, user_id, assigned_by) VALUES (:space, :member, :admin)")
-                .setParameter("space", spaceId).setParameter("member", member).setParameter("admin", admin).executeUpdate();
-        Long assignmentId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_listings (space_id, assignment_id, listed_by) VALUES (:space, :assignment, :member)")
-                .setParameter("space", spaceId).setParameter("assignment", assignmentId).setParameter("member", member)
-                .executeUpdate();
-        listingId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_subleases (space_id, assignment_id, offered_by, title, price_per_month, available_from) "
-                + "VALUES (:space, :assignment, :admin, '上限試練のサブリース', 10000, '2031-01-01')")
-                .setParameter("space", spaceId).setParameter("assignment", assignmentId).setParameter("admin", admin)
-                .executeUpdate();
-        subleaseId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_visitor_reservations (space_id, reserved_by, reserved_date, time_from, time_to) "
-                + "VALUES (:space, :member, '2031-05-06', '10:00:00', '12:00:00')")
-                .setParameter("space", spaceId).setParameter("member", member).executeUpdate();
-        reservationId = lastInsertId();
+        // 必須列・既定値（@Builder.Default）を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する
+        spaceId = space(fx.teamId, "C59-1", admin);
+        Long assignmentId = assignment(spaceId, member, admin);
+        listingId = listing(spaceId, assignmentId, member);
+        subleaseId = sublease(spaceId, assignmentId, admin, "上限試練のサブリース");
+        reservationId = reservation(spaceId, member);
         // 別チームのデータ（URL のチームとは別スコープ）
-        em.createNativeQuery("INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, status, created_by) "
-                + "VALUES ('TEAM', :team, 'C59-X1', 'INDOOR', 'VACANT', :admin)")
-                .setParameter("team", fx.otherTeamId).setParameter("admin", admin).executeUpdate();
-        otherTeamSpaceId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_assignments (space_id, user_id, assigned_by) VALUES (:space, :member, :admin)")
-                .setParameter("space", otherTeamSpaceId).setParameter("member", member).setParameter("admin", admin)
-                .executeUpdate();
-        Long otherAssignment = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_listings (space_id, assignment_id, listed_by) VALUES (:space, :a, :member)")
-                .setParameter("space", otherTeamSpaceId).setParameter("a", otherAssignment).setParameter("member", member)
-                .executeUpdate();
-        otherListingId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_subleases (space_id, assignment_id, offered_by, title, price_per_month, available_from) "
-                + "VALUES (:space, :a, :admin, '別チームのサブリース', 10000, '2031-01-01')")
-                .setParameter("space", otherTeamSpaceId).setParameter("a", otherAssignment).setParameter("admin", admin)
-                .executeUpdate();
-        otherSubleaseId = lastInsertId();
-        em.createNativeQuery("INSERT INTO parking_visitor_reservations (space_id, reserved_by, reserved_date, time_from, time_to) "
-                + "VALUES (:space, :member, '2031-05-06', '10:00:00', '12:00:00')")
-                .setParameter("space", otherTeamSpaceId).setParameter("member", member).executeUpdate();
-        otherReservationId = lastInsertId();
+        otherTeamSpaceId = space(fx.otherTeamId, "C59-X1", admin);
+        Long otherAssignment = assignment(otherTeamSpaceId, member, admin);
+        otherListingId = listing(otherTeamSpaceId, otherAssignment, member);
+        otherSubleaseId = sublease(otherTeamSpaceId, otherAssignment, admin, "別チームのサブリース");
+        otherReservationId = reservation(otherTeamSpaceId, member);
+    }
+
+    private Long space(Long team, String number, Long admin) {
+        return spaceRepository.saveAndFlush(ParkingSpaceEntity.builder().scopeType("TEAM").scopeId(team)
+                .spaceNumber(number).spaceType(SpaceType.INDOOR).createdBy(admin).build()).getId();
+    }
+
+    private Long assignment(Long space, Long user, Long admin) {
+        return assignmentRepository.saveAndFlush(ParkingAssignmentEntity.builder().spaceId(space).userId(user)
+                .assignedBy(admin).build()).getId();
+    }
+
+    private Long listing(Long space, Long assignment, Long listedBy) {
+        return listingRepository.saveAndFlush(ParkingListingEntity.builder().spaceId(space).assignmentId(assignment)
+                .listedBy(listedBy).build()).getId();
+    }
+
+    private Long sublease(Long space, Long assignment, Long offeredBy, String title) {
+        return subleaseRepository.saveAndFlush(ParkingSubleaseEntity.builder().spaceId(space).assignmentId(assignment)
+                .offeredBy(offeredBy).title(title).pricePerMonth(BigDecimal.valueOf(10000))
+                .availableFrom(LocalDate.of(2031, 1, 1)).build()).getId();
+    }
+
+    private Long reservation(Long space, Long reservedBy) {
+        return reservationRepository.saveAndFlush(ParkingVisitorReservationEntity.builder().spaceId(space)
+                .reservedBy(reservedBy).reservedDate(LocalDate.of(2031, 5, 6)).timeFrom(LocalTime.of(10, 0))
+                .timeTo(LocalTime.of(12, 0)).build()).getId();
     }
 
     @Test
@@ -117,9 +133,6 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
         }
     }
 
-    private Long lastInsertId() {
-        return ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
-    }
 
     @Test
     @DisplayName("駐車場の全読み取り経路（経路台帳 R-parking-1〜18）が Matrix 表に載っている")

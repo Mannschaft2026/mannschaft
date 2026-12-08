@@ -1,5 +1,11 @@
 package com.mannschaft.app.support.test.scopecontent;
 
+import com.mannschaft.app.property.WorkPackageVisibility;
+import com.mannschaft.app.property.WorkType;
+import com.mannschaft.app.property.entity.PropertyWorkPackageEntity;
+import com.mannschaft.app.property.entity.VendorEntity;
+import com.mannschaft.app.property.repository.PropertyWorkPackageRepository;
+import com.mannschaft.app.property.repository.VendorRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
@@ -30,6 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PropertyScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT {
 
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private VendorRepository vendorRepository;
+    @Autowired private PropertyWorkPackageRepository packageRepository;
 
     private Long packageId;
     private Long vendorId;
@@ -52,30 +60,24 @@ class PropertyScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
     @Override
     protected void seed(ScopeContentFixture fx) {
         Long admin = fx.user(ScopeContentFixture.Actor.ADMIN);
-        em.createNativeQuery("INSERT INTO vendors (scope_type, scope_id, name, created_by, created_at, updated_at) "
-                + "VALUES ('TEAM', :team, 'c59 上限試練の業者', :admin, NOW(), NOW())")
-                .setParameter("team", fx.teamId).setParameter("admin", admin).executeUpdate();
-        vendorId = lastInsertId();
-        packageId = insertPackage(fx.teamId, admin, "上限試練の履歴");
-        otherPackageId = insertPackage(fx.otherTeamId, admin, "別チームの履歴");
+        // 必須列・既定値（@Builder.Default）を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する
+        vendorId = vendorRepository.saveAndFlush(VendorEntity.builder().scopeType("TEAM").scopeId(fx.teamId)
+                .name("c59 上限試練の業者").createdBy(admin).build()).getId();
+        packageId = pkg(fx.teamId, admin, "上限試練の履歴");
+        otherPackageId = pkg(fx.otherTeamId, admin, "別チームの履歴");
     }
 
-    private Long insertPackage(Long team, Long admin, String title) {
-        em.createNativeQuery("INSERT INTO property_work_packages (scope_type, scope_id, work_type, title, visibility, "
-                + "created_by, created_at, updated_at) VALUES ('TEAM', :team, 'REPAIR', :title, 'MEMBERS_ONLY', :admin, NOW(), NOW())")
-                .setParameter("team", team).setParameter("title", title).setParameter("admin", admin).executeUpdate();
-        return lastInsertId();
-    }
-
-    private Long lastInsertId() {
-        return ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+    private Long pkg(Long team, Long admin, String title) {
+        return packageRepository.saveAndFlush(PropertyWorkPackageEntity.builder().scopeType("TEAM").scopeId(team)
+                .workType(WorkType.REPAIR).title(title).visibility(WorkPackageVisibility.MEMBERS_ONLY)
+                .createdBy(admin).build()).getId();
     }
 
     @Test
-    @DisplayName("物件（修繕履歴・業者）の全読み取り経路（経路台帳 R-property-1〜8）が Matrix 表に載っている")
+    @DisplayName("物件（修繕履歴・業者）の全読み取り経路（経路台帳 R-property-1〜10）が Matrix 表に載っている")
     void 表に全読み取り経路が載っている() {
         Set<String> ids = new LinkedHashSet<>();
-        for (int i = 1; i <= 8; i++) {
+        for (int i = 1; i <= 10; i++) {
             ids.add("R-property-" + i);
         }
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids()).containsExactlyInAnyOrderElementsOf(ids);
