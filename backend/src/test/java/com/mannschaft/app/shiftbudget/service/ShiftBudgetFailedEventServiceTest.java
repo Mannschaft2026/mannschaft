@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -33,7 +32,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -86,6 +84,7 @@ class ShiftBudgetFailedEventServiceTest {
                 .updatedAt(java.time.LocalDateTime.of(2026, 1, 1, 0, 0)).build();
         ShiftBudgetFailedEventEntity before = entity.toBuilder().build();
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
 
         assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
@@ -151,6 +150,7 @@ class ShiftBudgetFailedEventServiceTest {
         ShiftBudgetFailedEventEntity entity = sample(ShiftBudgetFailedEventStatus.PENDING);
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
         given(retryExecutor.execute(entity)).willReturn(true);
 
@@ -167,6 +167,7 @@ class ShiftBudgetFailedEventServiceTest {
     void retry_SUCCEEDEDは再実行不可() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID))
                 .willReturn(Optional.of(sample(ShiftBudgetFailedEventStatus.SUCCEEDED)));
 
@@ -183,6 +184,7 @@ class ShiftBudgetFailedEventServiceTest {
     void retry_MANUAL_RESOLVEDは再実行不可() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID))
                 .willReturn(Optional.of(sample(ShiftBudgetFailedEventStatus.MANUAL_RESOLVED)));
 
@@ -200,6 +202,7 @@ class ShiftBudgetFailedEventServiceTest {
         ShiftBudgetFailedEventEntity entity = sample(ShiftBudgetFailedEventStatus.EXHAUSTED);
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
         given(retryExecutor.execute(entity)).willReturn(true);
 
@@ -219,6 +222,7 @@ class ShiftBudgetFailedEventServiceTest {
                 .status(ShiftBudgetFailedEventStatus.PENDING).build();
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
 
         assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
@@ -232,9 +236,8 @@ class ShiftBudgetFailedEventServiceTest {
     void retry_権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
 
         assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
                 .isInstanceOf(BusinessException.class)
@@ -250,6 +253,7 @@ class ShiftBudgetFailedEventServiceTest {
         ShiftBudgetFailedEventEntity entity = sample(ShiftBudgetFailedEventStatus.EXHAUSTED);
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findForUpdate(EVENT_ID, ORG_ID)).willReturn(Optional.of(entity));
         given(repository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
@@ -265,6 +269,7 @@ class ShiftBudgetFailedEventServiceTest {
     void list_status未指定で全件() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findByOrganizationId(eq(ORG_ID), any(Pageable.class)))
                 .willReturn(List.of(sample(ShiftBudgetFailedEventStatus.PENDING),
                         sample(ShiftBudgetFailedEventStatus.EXHAUSTED)));
@@ -281,6 +286,7 @@ class ShiftBudgetFailedEventServiceTest {
     void list_status指定() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findByOrganizationIdAndStatus(eq(ORG_ID),
                 eq(ShiftBudgetFailedEventStatus.EXHAUSTED), any(Pageable.class)))
                 .willReturn(List.of(sample(ShiftBudgetFailedEventStatus.EXHAUSTED)));
@@ -297,9 +303,8 @@ class ShiftBudgetFailedEventServiceTest {
     void list_権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(false);
 
         assertThatThrownBy(() -> service.list(ORG_ID, null, 0, 20))
                 .isInstanceOf(BusinessException.class)

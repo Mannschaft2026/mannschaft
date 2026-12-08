@@ -177,10 +177,8 @@ class ShiftBudgetEndToEndIntegrationTest {
                 new UsernamePasswordAuthenticationToken(ADMIN_USER_ID.toString(), null, List.of()));
         lenient().when(accessControlService.isSystemAdmin(ADMIN_USER_ID)).thenReturn(false);
         lenient().when(accessControlService.isMember(ADMIN_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(ADMIN_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(true);
     }
 
     private void loginAsViewerOnly() {
@@ -189,12 +187,8 @@ class ShiftBudgetEndToEndIntegrationTest {
                 new UsernamePasswordAuthenticationToken(VIEWER_USER_ID.toString(), null, List.of()));
         lenient().when(accessControlService.isSystemAdmin(VIEWER_USER_ID)).thenReturn(false);
         lenient().when(accessControlService.isMember(VIEWER_USER_ID, ORG_ID, "ORGANIZATION")).thenReturn(true);
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doThrow(new com.mannschaft.app.common.BusinessException(
-                        ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
-                .when(accessControlService)
-                .checkPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(VIEWER_USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(false);
     }
 
     private void addConsumption(Long userId, BigDecimal amount, BigDecimal hours,
