@@ -204,6 +204,13 @@ class MemberWorkConstraintServiceTest {
     @DisplayName("getConstraint 解決順序")
     class GetConstraintResolution {
 
+        /** 閲覧者本人の在籍は共通の門（isMember ＋ 親チーム上限）で判定する（CMP-261124-0159 PR-W5）。 */
+        @BeforeEach
+        void memberEnrolled() {
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(MEMBER_USER_ID, TEAM_ID, SCOPE_TEAM))
+                    .thenReturn(true);
+        }
+
         @Test
         @DisplayName("本人閲覧_個別レコード存在_個別を返却")
         void 本人閲覧_個別レコード存在_個別を返却() {

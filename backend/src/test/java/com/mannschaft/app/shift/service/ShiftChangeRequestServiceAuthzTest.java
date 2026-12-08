@@ -226,15 +226,17 @@ class ShiftChangeRequestServiceAuthzTest {
     // ════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("get: 依頼者本人は取得できる（scope 解決すら不要）")
+    @DisplayName("get: 依頼者本人は取得できる（親チーム上限の内側。上限を判定するため schedule からチームを解決する。AC-0159-94）")
     void get_依頼者本人はOK() {
         given(changeRequestRepository.findById(REQUEST_ID))
                 .willReturn(Optional.of(requestedBy(MEMBER_ID)));
+        given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
 
         service.get(REQUEST_ID, MEMBER_ID);
 
-        // 本人一致で通るため schedule 解決は走らない
-        verify(scheduleRepository, never()).findById(any());
+        // 本人一致でも、非公開チームの上限を AND するためチームを解決する（公開側のチームでは結果は従来と同一）
+        verify(scheduleRepository).findById(SCHEDULE_ID);
     }
 
     @Test

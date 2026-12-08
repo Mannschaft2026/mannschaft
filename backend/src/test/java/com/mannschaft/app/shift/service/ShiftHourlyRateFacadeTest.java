@@ -144,6 +144,8 @@ class ShiftHourlyRateFacadeTest {
     @DisplayName("時給閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN はチーム一括・他メンバー単体とも閲覧できる")
     void 切替ONの副管理者は閲覧できる() {
         givenDeputyWithoutManage(ADMIN_ID, true);
+        // 対象の在籍は共通の門（isMember ＋ 親チーム上限）で判定する
+        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.listActiveMemberIds(TEAM_ID, "TEAM")).willReturn(List.of(USER_ID));
         given(hourlyRateService.listEffectiveRatesForTeam(TEAM_ID, BASE_DATE, List.of(USER_ID)))
                 .willReturn(List.of());
