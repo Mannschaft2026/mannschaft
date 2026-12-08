@@ -10,6 +10,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepositor
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -55,6 +56,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftScheduleService shift;
     @Autowired private ShiftBudgetConsumptionService budget;
     @Autowired private ShiftBudgetPublicationCoordinator coordinator;
+    @Autowired private ShiftBudgetReservedPublicationCleanup reservedCleanup;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -151,6 +153,9 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             }));
             try {
                 await(enteredWriter);
+                assertThatThrownBy(() -> reservedCleanup.execute(UUID.randomUUID(), scheduleId,
+                        GENERATION, Set.of(organizationId)))
+                        .isInstanceOf(ShiftBudgetReservedPublicationCleanup.RetryRequiredException.class);
                 var change = executor.submit(() -> {
                     assertThatThrownBy(() -> shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR))
                             .hasMessageContaining("公開変更と予算操作が競合");
@@ -177,6 +182,29 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             throw new AssertionError("確定済み清掃を繰り返した");
         }).result().asInt()).isOne();
         assertThat(amount()).isZero();
+    }
+
+    @Test
+    void storedCleanupReturnsTheSameOrganizationAndAllocationResultOnReplay() {
+        var executionId = UUID.randomUUID();
+        var first = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+        assertThat(first.accepted()).isTrue();
+        assertThat(first.cancellation().cancelled()).isOne();
+        assertThat(first.cancellation().cancelledByOrganization()).containsEntry(organizationId, 1L);
+        assertThat(first.cancellation().cancelledAllocationOrganizations()).containsEntry(allocationId, organizationId);
+        assertThat(amount()).isZero();
+
+        // 同じ実行の再送では、初回確定時の集計・組織を再読する。
+        var replay = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of());
+        assertThat(replay).isEqualTo(first);
+        assertThat(amount()).isZero();
+
+        var noOlderRows = reservedCleanup.execute(UUID.randomUUID(), scheduleId, GENERATION, Set.of(organizationId));
+        assertThat(noOlderRows.accepted()).isTrue();
+        assertThat(noOlderRows.cancellation().cancelled()).isZero();
+        var stale = reservedCleanup.execute(UUID.randomUUID(), scheduleId, GENERATION - 1, Set.of(organizationId));
+        assertThat(stale.accepted()).isFalse();
+        assertThat(stale.cancellation().cancelled()).isZero();
     }
 
     private void assertUnchanged() {
