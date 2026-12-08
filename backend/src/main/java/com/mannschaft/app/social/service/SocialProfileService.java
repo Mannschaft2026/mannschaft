@@ -132,6 +132,19 @@ public class SocialProfileService {
     }
 
     /**
+     * 指定のプロフィールが userId の持ち物で、かつ有効か（CMP-261206-2114 ブログ記事の複製の名義検証）。
+     *
+     * @param profileId プロフィール ID
+     * @param userId    ユーザー ID
+     * @return 持ち主が一致し、有効なら true（存在しない・無効・他人のものは false）
+     */
+    public boolean isActiveProfileOf(Long profileId, Long userId) {
+        return profileRepository.findById(profileId)
+                .filter(profile -> profile.getUserId().equals(userId) && Boolean.TRUE.equals(profile.getIsActive()))
+                .isPresent();
+    }
+
+    /**
      * ユーザーIDでソーシャルプロフィールを取得する。
      *
      * <p>{@link #getProfileByHandle} と同一の可視性判定を適用する。無効化済み
