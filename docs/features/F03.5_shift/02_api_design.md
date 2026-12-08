@@ -13,7 +13,7 @@
 | GET | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール詳細取得 |
 | PATCH | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール更新（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール削除（論理削除） |
-| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
+| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
 | GET | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット一覧取得 |
 | POST | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット作成 |
 | POST | `/api/v1/shifts/schedules/{id}/slots/bulk` | 必要 | スロット一括作成 |
@@ -21,9 +21,11 @@
 | DELETE | `/api/v1/shifts/slots/{id}` | 必要 | スロット削除（論理削除） |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/requests` | 必要 | 希望一覧取得（管理者用、クエリパラメータ `scheduleId` でスケジュール絞り込み。旧 `GET /shifts/schedules/{id}/requests` を統合） |
 | GET | `/api/v1/shifts/requests/summary` | 必要 | 希望集計サマリー取得（管理者用） |
 | POST | `/api/v1/shifts/requests` | 必要 | 希望提出 |
+| POST | `/api/v1/shifts/requests/admin-input` | 必要 | **【CMP-261204-2259】シフト管理者がメンバーの希望を新規入力（「管理者入力」）** |
 | PATCH | `/api/v1/shifts/requests/{id}` | 必要 | 希望編集（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/requests/{id}` | 必要 | 希望取り下げ |
 | GET | `/api/v1/shifts/my/requests` | 必要 | 自分の希望提出一覧取得（旧 `GET /shifts/my` を改名） |
@@ -52,6 +54,7 @@
 | GET | `/api/v1/shifts/assignment-runs/{runId}` | 必要 | **【v2】自動割当実行の詳細（スコアリング内訳・警告）** |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints` | 必要 | **【v2】チームの勤務制約一覧（デフォルト + 個別、チームスコープ化）** |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を取得** |
 | PUT | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を作成・更新（upsert）** |
@@ -652,7 +655,7 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 | 400 | バリデーションエラー / `assigned_user_ids` にチームメンバー以外が含まれる |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
-| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） |
+| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） / **【CMP-261125-2115】** `assigned_user_ids` の置換で新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と時間が重なる（`SHIFT_042`。`error.details.conflicts` に相手の枠。何も保存しない） |
 
 ---
 
@@ -796,9 +799,39 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 
 ---
 
+#### `POST /api/v1/shifts/requests/admin-input` 【CMP-261204-2259】
+
+シフト管理者（チーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）がメンバーの希望を新規入力する。入力した希望には「管理者入力」の印（`inputSource=ADMIN`）が付き、操作は監査ログ（`SHIFT_REQUEST_ADMIN_CREATED`）に残り、対象メンバーへ通知（`SHIFT_REQUEST_ADMIN_INPUT`、遷移先 `/my/shifts`）が届く。
+
+- 受け付ける状態: `COLLECTING`（受付中）・`ADJUSTING`（調整中）。希望提出期限（`request_deadline`）を過ぎていても入力できる
+- 枠ごとの希望は `slotId` を渡す（同じ日に枠が複数あっても枠ごとに別の希望）。日単位の希望は `slotId` を省略する
+- 自動割当は管理者入力を本人の希望と同じに扱う
+
+**リクエストボディ**
+```json
+{ "scheduleId": 1, "userId": 23, "slotId": 301, "slotDate": "2026-12-10", "preference": "ABSOLUTE_REST", "note": "電話で確認" }
+```
+
+**レスポンス（201 Created）**: 希望単体（`inputSource: "ADMIN"`, `adminInputBy`, `adminInputAt` 付き）
+
+**エラーレスポンス**
+| ステータス | コード | 条件 |
+|-----------|------|------|
+| 400 | `COMMON_001` | バリデーションエラー（`note` 200 文字超など） |
+| 400 | `SHIFT_050` | 対象が希望を出せるメンバーでない（SUPPORTER・GUEST・非所属・凍結/退会） |
+| 401 | — | 未認証 |
+| 403 | `COMMON_002` | 同じチームだがシフト管理権限が無い（MEMBER・SUPPORTER・閲覧だけの DEPUTY_ADMIN） |
+| 404 | `SHIFT_001` | シフト表が無い、または他チームの利用者（存在を明かさない） |
+| 409 | `SHIFT_012` | `DRAFT` / `PUBLISHED` / `ARCHIVED` |
+| 409 | `SHIFT_015` | 同じ枠（日単位なら同じ日）に有効な希望が既にある（変更は PATCH を使う） |
+
+---
+
 #### `PATCH /api/v1/shifts/requests/{id}`
 
 > ※ 旧設計は PUT。実装は PATCH に統一。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」になる。** `COLLECTING` / `ADJUSTING` で受け付け（期限切れでも可）、`inputSource=ADMIN` を記録し、監査ログ（`SHIFT_REQUEST_ADMIN_UPDATED`）と本人への通知を残す。本人が呼んだときは従来どおり（`COLLECTING` かつ期限内のみ）で、`inputSource` は `SELF` に戻る。
 
 提出済みの希望を編集する。`COLLECTING` 状態のみ可能。`slot_id` / `slot_date` は変更不可（変更する場合は DELETE + 再提出で対応）。
 
@@ -825,6 +858,8 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 #### `DELETE /api/v1/shifts/requests/{id}`
 
 希望を取り下げる（物理削除）。`COLLECTING` 状態のみ可能。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」の削除になる。** `COLLECTING` / `ADJUSTING` だけ受け付け（それ以外は 409 `SHIFT_012`）、`delete_reason=ADMIN_DELETED` の論理削除とし、監査ログ（`SHIFT_REQUEST_ADMIN_DELETED`）と本人への通知を残す。
 
 **レスポンス（204 No Content）**
 
@@ -1261,7 +1296,7 @@ FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の�
 |-----------|------|
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | 交代リクエストが存在しない |
-| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 |
+| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 / **【CMP-261125-2115】** 承認時に、受諾者が同じシフト表の時間が重なる別の枠、またはその枠にすでにいる（`SHIFT_042`。`error.details.conflicts` に相手の枠。交代依頼・枠・履歴のどれも変えない）。交代は承認時にだけ判定する |
 
 ---
 
@@ -1678,7 +1713,9 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 | 400 | バリデーションエラー |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | 実行 ID が存在しない / 他スケジュールの run_id |
-| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない |
+| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない / **`SHIFT_042`**（【CMP-261125-2115】今回確定する提案が、同じシフト表の既存の割当、または選んだ提案どうしと時間が重なる。`error.details.conflicts` を返し、提案の状態も枠の割当も変えない） |
+
+- 【CMP-261125-2115】再確定は冪等。既に CONFIRMED の提案は何もせず、手動で外した人は戻らない。判定の対象は今回新たに確定する PROPOSED だけ。
 
 ---
 
@@ -1855,6 +1892,9 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 | 400 | バリデーションエラー（add/remove 両方空、無効な user_id 等）/ **【CMP-261123-1821】** 新たに入る者に、枠のシフト表のチームの現役メンバーでない者（他チーム所属・非所属・SUPPORTER・存在しない・非 ACTIVE・論理削除済み）が含まれる（`SHIFT_049`。`PATCH /slots/{id}` の `assignedUserIds` 置換と `/move` も同じ） |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
+| 409 | 楽観ロック（`SHIFT_018`）/ 必要人数超過（`SHIFT_017`）/ **【CMP-261125-2115】** 追加する人が、同じシフト表の時間が重なる別の枠、またはこの枠にすでにいる（`SHIFT_042`）。`error.details.conflicts` に相手の枠（`userId`・`slotId`・`slotDate`・`startTime`・`endTime`・`endsNextDay`、`slotId` 昇順）を返し、何も保存しない。部分重なり・包含・日またぎを含む。端点が接するだけ・別のシフト表は重ならない |
+
+**【CMP-261125-2115】重なりの扱い**: 旧仕様の `warnings[].code = "ASSIGNMENT_OVERLAP"`（200＋警告）は廃止した。規則の詳細は [06_manual_authoring.md §11.3.5](06_manual_authoring.md)。解除した人の予算消化（PLANNED）と個人 ToDo は、コミット後に Listener が取消す（§03）。
 
 **【CMP-261123-1821】追加先の所属検証**: 枠の割当に**新たに入る**ユーザーは、**枠が属するシフト表のチーム**の現役メンバー（`isRegularMemberOrAbove`＝MEMBER 以上・SUPPORTER でない、かつ `users.status = ACTIVE` で論理削除されていない）でなければならない。1人でも満たさなければ全体を 400 `SHIFT_049` で拒否し、何も保存しない。操作者の権限（当該チームの ADMIN/DEPUTY_ADMIN）とは別の検査で、操作者自身のチームに属する者でも、枠のチームに属さなければ拒否する。**存在オラクル防止**: 存在しないユーザーと他チームのユーザーは同一の応答（status・code・message）にする。検査は version 照合・人数超過の判定より前に行う。
 
@@ -1888,7 +1928,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 - パスの `{id}` が移動元の枠。`targetSlotId` は**同じシフト表**の別の枠であること
 - `sourceSlotVersion` / `targetSlotVersion`: 必須。両枠の楽観的ロック（現行値と一致しなければ 409）
 
-**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の時間帯が同じメンバーの他の枠と重なる場合は `target.warnings` に警告を入れる（`PATCH /assignments` と同じ規則）
+**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の枠が、同じシフト表の別の枠（移動元は除く）と時間が重なる場合は 409 `SHIFT_042` で拒否する（【CMP-261125-2115】旧: `target.warnings` に警告）
 
 **認可・存在秘匿**: `PATCH /slots/{id}/assignments` と同じ（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない）。移動先の検査は認可の後に行い、別シフト表（同チーム）・別チームの枠・不在の枠は**いずれも不在と同一の 404 `SHIFT_002`**（status・code・message まで一致）
 
@@ -1898,7 +1938,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 | 400 | バリデーションエラー / 移動元と移動先が同じ枠（`COMMON_001`）/ 移動先が満員（`SHIFT_017`） |
 | 403 | 同チームの一般メンバー・SUPPORTER（`COMMON_002`） |
 | 404 | 移動元・移動先の枠が不在、越境、移動先が別シフト表（`SHIFT_002`） |
-| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同一時間帯の別枠に割当済み（`SHIFT_042`） |
+| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同じシフト表の時間が重なる別枠に割当済み（`SHIFT_042`。`error.details.conflicts` に相手の枠。【CMP-261125-2115】部分重なり・包含・日またぎも拒否） |
 | 409 | 楽観的ロック競合 / 追加対象ユーザーが ABSOLUTE_REST を提出している / PUBLISHED 状態で時間帯・必要人数変更に該当する操作 |
 
 ---

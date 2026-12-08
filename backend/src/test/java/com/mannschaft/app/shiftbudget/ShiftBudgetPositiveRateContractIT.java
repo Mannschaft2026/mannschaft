@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -80,7 +81,7 @@ class ShiftBudgetPositiveRateContractIT extends AbstractMySqlIntegrationTest {
             scheduleId = schedules.save(ShiftScheduleEntity.builder().teamId(teamId)
                     .title("正数時給の計上ガード").periodType(ShiftPeriodType.WEEKLY)
                     .startDate(WORK_DATE).endDate(WORK_DATE.plusDays(6))
-                    .status(ShiftScheduleStatus.PUBLISHED).build()).getId();
+                    .status(ShiftScheduleStatus.PUBLISHED).publishedAt(LocalDateTime.of(2026, 1, 1, 9, 0)).build()).getId();
             slotId = slots.save(ShiftSlotEntity.builder().scheduleId(scheduleId).slotDate(WORK_DATE)
                     .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).requiredCount(1).build()).getId();
             allocationId = allocations.save(ShiftBudgetAllocationEntity.builder().organizationId(orgId).teamId(teamId)
@@ -90,7 +91,7 @@ class ShiftBudgetPositiveRateContractIT extends AbstractMySqlIntegrationTest {
                     .confirmedAmount(BigDecimal.ZERO).currency("JPY").createdBy(userId).version(0L).build()).getId();
         });
         service.recordSingleConsumption(allocationId, scheduleId, slotId, userId,
-                new BigDecimal("1200.00"), HOURS, 0L);
+                new BigDecimal("1200.00"), HOURS, WORK_DATE, 0L);
         assertThat(amount()).isEqualByComparingTo(ORIGINAL_AMOUNT);
     }
 
@@ -126,7 +127,7 @@ class ShiftBudgetPositiveRateContractIT extends AbstractMySqlIntegrationTest {
         assertThat(before.getFirst().get("status")).isEqualTo("PLANNED");
 
         Throwable failure = catchThrowable(() -> service.recordSingleConsumption(
-                allocationId, scheduleId, slotId, userId, invalidRate, HOURS, 0L));
+                allocationId, scheduleId, slotId, userId, invalidRate, HOURS, WORK_DATE, 0L));
 
         var after = jdbc.queryForList("SELECT * FROM shift_budget_consumptions WHERE allocation_id = ? ORDER BY id",
                 allocationId);

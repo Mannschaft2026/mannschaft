@@ -17,11 +17,16 @@ mockNuxtImport('useScopeStore', () => () => scope)
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
-  listAllocations, getConsumptionSummary, executeMonthlyClose: vi.fn(),
+  listAllocations, getConsumptionSummary, executeMonthlyClose: vi.fn(), listClosePeriods: vi.fn(async () => ({ items: [] })),
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
   useShiftBudgetAdminAccess: () => ({ canManageBudget, ensureLoaded }),
 }))
+// 入口ガードは別の番人（useShiftBudgetViewGuard.spec.ts 等）で検査する。ここでは通した状態にする。
+vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
+})
 
 const InlineDialog = defineComponent({
   props: { visible: Boolean },
@@ -78,7 +83,7 @@ describe('記録時給別の消化内訳', () => {
     await action.trigger('click')
     await flushPromises()
     expect(getConsumptionSummary).toHaveBeenCalledTimes(1)
-    expect(getConsumptionSummary).toHaveBeenCalledWith('10', 1)
+    expect(getConsumptionSummary).toHaveBeenCalledWith(10, 1)
   })
 
   it('合計と記録時給別内訳を表示し0円記録の由来を断定しない', async () => {
@@ -143,7 +148,7 @@ describe('記録時給別の消化内訳', () => {
     await flushPromises()
     await wrapper.get('[data-testid="consumption-summary-error-retry"]').trigger('click')
     await flushPromises()
-    expect(getConsumptionSummary.mock.calls).toEqual([['10', 1], ['10', 1]])
+    expect(getConsumptionSummary.mock.calls).toEqual([[10, 1], [10, 1]])
     expect(wrapper.find('[data-testid="consumption-summary-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="consumption-summary-user-6"]').exists()).toBe(true)
   })

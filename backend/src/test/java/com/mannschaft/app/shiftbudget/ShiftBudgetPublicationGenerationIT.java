@@ -106,6 +106,11 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private ShiftBudgetConsumptionRecordListener recordListener;
     @Autowired private ShiftBudgetConsumptionCancelListener cancelListener;
+/**
+     * 消化サービスは記録・取消の TX を {@code TransactionTemplate} で持ち {@code @Transactional} を付けないため、本来は
+     * Spring AOP proxy にならない（CMP-260909-2152 α の統合）。試験では共通 customizer {@code ObservableBeanProxies} が
+     * 委譲だけの proxy で包む（構成キーを増やさない）ので、他の実 Bean と同じく advisor を一時追加して観測する。
+     */
     @Autowired private ShiftBudgetConsumptionService consumptionService;
     private final AtomicInteger recordInvocations = new AtomicInteger();
     private final List<Runnable> removeObservers = new ArrayList<>();
@@ -170,8 +175,10 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             Object[] args = invocation.getArguments();
             if (method.equals("recordSingleConsumption") && scheduleId.equals(args[1])) {
                 recordInvocations.incrementAndGet();
-            } else if (method.equals("cancelAllForShift") && args.length == 2 && scheduleId.equals(args[0])
+            } else if (method.equals("cancelOrphansForShift") && args.length == 2 && scheduleId.equals(args[0])
                     && holdNextBatchCancellation.compareAndSet(true, false)) {
+                // 孤児整合バッチの取消入口（CMP-260909-2152 r18 P2-1 で cancelAllForShift から切替）。候補 SELECT の後・
+                // 取消 TX（親の FOR UPDATE と取消 SQL）の前で止め、候補選択時の公開世代を上限として渡していることを観測する
                 batchGeneration.set((Long) args[1]);
                 batchCandidateSelected.countDown();
                 assertThat(releaseBatchCancellation.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
@@ -180,7 +187,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             return invocation.proceed();
         });
         addObserver(recordListener, invocation -> {
-            if (!invocation.getMethod().getName().equals("onShiftPublished")) return invocation.proceed();
+            // 非同期の配送入口は handleShiftPublished（同期本体 onShiftPublished を自己呼出しするため proxy を通らない。
+            // CMP-260909-2152 α で遅延再実行が同期本体を呼べるよう分離）。直接呼出しは onShiftPublished で観測する
+            String publishMethod = invocation.getMethod().getName();
+            if (!publishMethod.equals("handleShiftPublished") && !publishMethod.equals("onShiftPublished")) {
+                return invocation.proceed();
+            }
             ShiftPublishedEvent event = (ShiftPublishedEvent) invocation.getArguments()[0];
             if (!scheduleId.equals(event.getScheduleId())) return invocation.proceed();
             try {
@@ -547,9 +559,12 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             assertThat(batchGeneration.get()).isEqualTo(oldPublication.getPublicationGeneration());
             transactionTemplate.executeWithoutResult(tx -> {
                 // 旧状態を再現し、現行APIで合法な ADJUSTING → PUBLISHED から再開する。
+                // ARCHIVED → ADJUSTING は遷移表（CMP-260910-1812）で不可なので、エンティティの遷移メソッドを
+                // 通さず親ロック下の SQL で歴史データを再現する。
                 var schedule = schedules.findByIdForUpdate(scheduleId).orElseThrow();
                 assertThat(schedule.getStatus()).isEqualTo(com.mannschaft.app.shift.ShiftScheduleStatus.ARCHIVED);
-                schedule.startAdjusting();
+                em.createNativeQuery("UPDATE shift_schedules SET status = 'ADJUSTING' WHERE id = :id")
+                        .setParameter("id", scheduleId).executeUpdate();
                 slots.findById(slotId).orElseThrow().updateAssignedUserIds("[" + secondUserId + "]");
             });
             ShiftPublishedEvent current = publishAndAwait();
@@ -637,7 +652,8 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                     .as("公開取消を実DBへflush済み・親lock保持中").isTrue();
             var record = worker.submit(() -> consumptionService.recordSingleConsumption(
                     allocationId, scheduleId, slotId, secondUserId, SECOND_RATE,
-                    new BigDecimal("8.00"), publication.getPublicationGeneration()));
+                    new BigDecimal("8.00"), ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE,
+                    publication.getPublicationGeneration()));
             await().atMost(LIMIT).pollInterval(Duration.ofMillis(50)).untilAsserted(() -> {
                 try (var query = observer.prepareStatement("SELECT COUNT(*) FROM performance_schema.data_lock_waits w "
                         + "JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE "
@@ -655,7 +671,8 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
             assertThat(record.isDone()).isFalse();
             releaseParent.countDown();
             parent.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
-            assertThat(record.get(LIMIT.toSeconds(), TimeUnit.SECONDS)).as("commit後の非公開で不受理").isFalse();
+            assertThat(record.get(LIMIT.toSeconds(), TimeUnit.SECONDS)).as("commit後の非公開で不受理")
+                    .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_NOT_PUBLISHED);
             required(completedCloses, "親変更commit後の実close配送完了");
             awaitEventsFinished();
             assertAll(
@@ -680,6 +697,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                     .allocationId(allocationId).shiftId(scheduleId).slotId(slotId).userId(firstUserId)
                     .publicationGeneration(0L).hourlyRateSnapshot(BigDecimal.ZERO).hours(new BigDecimal("8.00"))
                     .amount(BigDecimal.ZERO).currency("JPY").status(ShiftBudgetConsumptionStatus.PLANNED)
+                    .workDate(slots.findById(slotId).orElseThrow().getSlotDate())
                     .recordedAt(legacy.getPublishedAt()).build());
         });
         assertThat(plannedCount(firstUserId)).isEqualTo(1);
@@ -780,18 +798,21 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_schedules WHERE id = ? AND deleted_at IS NOT NULL",
                 Integer.class, scheduleId)).isEqualTo(1);
         assertThat(consumptionService.recordSingleConsumption(allocationId, scheduleId, slotId, secondUserId,
-                SECOND_RATE, new BigDecimal("8.00"), publication.getPublicationGeneration())).isFalse();
+                SECOND_RATE, new BigDecimal("8.00"), ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE,
+                publication.getPublicationGeneration()))
+                .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_NOT_PUBLISHED);
         assertThat(consumptionService.recordSingleConsumption(allocationId, Long.MIN_VALUE, slotId, secondUserId,
-                SECOND_RATE, new BigDecimal("8.00"), 0L)).isFalse();
+                SECOND_RATE, new BigDecimal("8.00"), ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE, 0L))
+                .isEqualTo(ShiftBudgetConsumptionService.RecordResult.SKIPPED_NOT_PUBLISHED);
         assertThat(plannedCount(firstUserId)).isEqualTo(1);
         assertThat(plannedCount(secondUserId)).isZero();
         assertThat(consumedAmount()).isEqualByComparingTo(FIRST_AMOUNT);
 
-        assertThat(consumptionService.cancelAllForShift(scheduleId, publication.getPublicationGeneration()).cancelledCount())
+        assertThat(consumptionService.cancelAllForShift(scheduleId, publication.getPublicationGeneration()).cancelled())
                 .isEqualTo(1);
-        assertThat(consumptionService.cancelAllForShift(scheduleId, publication.getPublicationGeneration()).cancelledCount())
+        assertThat(consumptionService.cancelAllForShift(scheduleId, publication.getPublicationGeneration()).cancelled())
                 .isZero();
-        assertThat(consumptionService.cancelAllForShift(Long.MIN_VALUE, 0L).cancelledCount()).isZero();
+        assertThat(consumptionService.cancelAllForShift(Long.MIN_VALUE, 0L).cancelled()).isZero();
         assertThat(cancelledCount(firstUserId)).isEqualTo(1);
         assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
         var rowsBefore = jdbc.queryForList("SELECT * FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id", scheduleId);
@@ -884,7 +905,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         return event;
     }
 
-    // 現行APIでは公開後の巻き戻しを禁止する。過去の取消と配送遅延を実DB上で再現する。
+    // 公開取消（PUBLISHED → ADJUSTING）と配送遅延を実DB上で再現する（取消イベントは旧世代を明示して発行する）。
     private void historicalClose() {
         transactionTemplate.executeWithoutResult(tx -> historicalCloseInTransaction());
     }

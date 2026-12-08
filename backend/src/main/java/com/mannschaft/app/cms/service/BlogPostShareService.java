@@ -12,7 +12,7 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostShareRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +39,8 @@ public class BlogPostShareService {
     private final BlogPostShareRepository shareRepository;
     private final CmsMapper cmsMapper;
     private final AccessControlService accessControlService;
+    /** 書込の門で、書込不可のとき閲覧可否を判定する（CMP-261125-2033 存在オラクル対策）。 */
+    private final ContentVisibilityChecker contentVisibilityChecker;
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -46,13 +48,25 @@ public class BlogPostShareService {
     /**
      * 個人ブログ記事をチーム/組織に共有する。
      *
-     * <p>認可根治戦役 Wave3-B7: {@link #checkWriteAccess} で
-     * 投稿者本人（または記事のスコープADMIN）のみに制限する。</p>
+     * <p><b>個人記事専用（CMP-261202-1740）</b>: 本経路（{@code /users/me/blog/posts/{id}/share}）は個人ブログ
+     * （{@code user_id} スコープ）の記事だけを受け付ける。チーム・組織の記事（{@code user_id IS NULL}。DB の
+     * {@code chk_bp_scope} でスコープ列は排他）は、操作者や記事の状態に関わらず、書込の門より前に不存在と同一の
+     * 404 {@link CmsErrorCode#POST_NOT_FOUND} で拒む（スコープ管理者・SYSTEM_ADMIN を書込の門で通さない・存在オラクルにしない）。
+     * 判定順: 共有先の門（Controller の {@link BlogShareTargetGuard}）→ 記事の存在と個人スコープ → 書込の門
+     * → 予約中 → 非公開 → ソーシャルプロフィール名義 → 重複。</p>
+     *
+     * <p>認可根治戦役 Wave3-B7: {@link BlogPostViewAccessGuard#assertWritableOrHide} で
+     * 投稿者本人のみに制限する（個人記事にスコープ ADMIN は無い）。それ以外は記事を閲覧できるなら 403、
+     * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
      */
     @Transactional
     public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
         BlogPostEntity entity = findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        // 個人用の共有経路はチーム・組織の記事を受け付けない（CMP-261202-1740）。書込の門より前に、不存在と同一の 404 に畳む。
+        if (entity.getUserId() == null) {
+            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+        }
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         // 予約公開待ちの記事は共有不可（issue #2616・AC-6）。
         // 予約中の記事は「公開時刻まで DRAFT に留め置く」ことで公開系クエリから隔離しているが、
@@ -64,6 +78,11 @@ public class BlogPostShareService {
         // 認可契約テスト CmsBlogPostWriteScopeContractIT が 201 を固定している既定の振る舞い。
         if (isScheduled(entity)) {
             throw new BusinessException(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED);
+        }
+
+        // 非公開（UNPUBLISHED）の記事は共有不可（CMP-261202-1047）。公開面から下げた記事を他スコープへ配らない。
+        if (entity.getStatus() == PostStatus.UNPUBLISHED) {
+            throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
         }
 
         // ソーシャルプロフィール名義の記事は共有不可
@@ -95,14 +114,15 @@ public class BlogPostShareService {
     /**
      * 共有を取り消す。
      *
-     * <p>認可根治戦役 Wave3-B7: 記事所有者/スコープADMIN以外は403に加え、
+     * <p>認可根治戦役 Wave3-B7: 記事所有者/スコープADMIN以外は403（閲覧できない記事は不存在と同一の
+     * 404 CMS_001。CMP-261125-2033。記事の門が先に走るため shareId の存否に関わらない）に加え、
      * {@code shareId} が {@code postId} 配下の共有でない越境アクセス（BOLA、既存是正済）は
      * 存在秘匿のため不在と同一の {@link CmsErrorCode#SHARE_NOT_FOUND}（404）を返す。</p>
      */
     @Transactional
     public void revokeShare(Long postId, Long shareId, Long userId) {
         BlogPostEntity entity = findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         BlogPostShareEntity share = shareRepository.findById(shareId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.SHARE_NOT_FOUND));
@@ -118,14 +138,15 @@ public class BlogPostShareService {
     /**
      * プレビュートークンを発行する。
      *
-     * <p>認可根治戦役 Wave3-B7: {@link #checkWriteAccess} で
-     * 投稿者本人（または記事のスコープADMIN）のみに制限する。</p>
+     * <p>認可根治戦役 Wave3-B7: {@link BlogPostViewAccessGuard#assertWritableOrHide} で
+     * 投稿者本人（または記事のスコープADMIN）のみに制限する。それ以外は記事を閲覧できるなら 403、
+     * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
      */
     @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     @Transactional
     public BlogPostResponse issuePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         if (entity.getStatus() == PostStatus.PUBLISHED) {
             throw new BusinessException(CmsErrorCode.ALREADY_PUBLISHED);
         }
@@ -144,7 +165,7 @@ public class BlogPostShareService {
     @Transactional
     public void revokePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         entity.setPreviewToken(null, null);
         postRepository.save(entity);
         log.info("プレビュートークン無効化: postId={}", id);
@@ -173,23 +194,5 @@ public class BlogPostShareService {
     private BlogPostEntity findPostOrThrow(Long id) {
         return postRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-    }
-
-    /**
-     * 記事書込操作の認可を検証する（{@link BlogPostService#checkWriteAccess} と同一方式。
-     * 認可根治戦役 Wave3-B7）。投稿者本人はスコープ種別を問わず許可。それ以外はスコープ
-     * （teamId優先→organizationId）の ADMIN/DEPUTY_ADMIN のみ許可。個人ブログで非所有者は403。
-     */
-    private void checkWriteAccess(BlogPostEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getAuthorId())) {
-            return;
-        }
-        if (entity.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        } else if (entity.getOrganizationId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        } else {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 }

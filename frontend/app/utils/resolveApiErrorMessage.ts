@@ -21,6 +21,7 @@ const FRIEND_I18N_CODES = new Set([
   'SOCIAL_111',
   'SOCIAL_112',
   'SOCIAL_113',
+  'SOCIAL_114',
   'SOCIAL_120',
   'SOCIAL_121',
   'SOCIAL_122',
@@ -66,6 +67,8 @@ export function resolveApiErrorMessage(
     ? TOURNAMENT_ENTRY_I18N_KEYS[code]
     : undefined
   if (tournamentKey && te(tournamentKey)) return t(tournamentKey)
+  // 機能の閉鎖は権限拒否と区別し、BE の日本語 message より利用言語の文言を優先する。
+  if (code === 'FEATURE_GATE_001' && te('error.featureDisabled')) return t('error.featureDisabled')
   if (code === 'COMMON_003' && context === 'team-loyalty') return t('loyalty.error.changed')
   if (code === 'MEMBERSHIP_003' && context === 'team-loyalty')
     return t('loyalty.memberQr.disabled')
@@ -91,12 +94,15 @@ export function resolveApiErrorMessage(
     if (loyaltyKey) return t(loyaltyKey)
   }
   // CMP-260920-1040 AC-36: 確認通知は errorCode ごとの6言語文言を表示する。
-  // 確認通知とチームの固定不在/復元409だけ登録済みi18nを優先し、他codeの具体的理由は維持する。
+  // 確認通知とチームの固定不在/復元409・取り消し済みシフトToDo（TODO_090）だけ登録済みi18nを優先し、
+  // 他codeの具体的理由は維持する。
   if (
     (FRIEND_I18N_CODES.has(code) ||
       code.startsWith('CONFIRMABLE_NOTIFICATION_') ||
       code === 'TEAM_001' ||
-      code === 'TEAM_006') &&
+      code === 'TEAM_006' ||
+      // CMP-261202-1548 ALZ-1: 取り消し済みシフトToDoの状態変更・復元（409）
+      code === 'TODO_090') &&
     te(key)
   )
     return t(key)

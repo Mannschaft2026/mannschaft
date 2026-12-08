@@ -2,6 +2,7 @@ package com.mannschaft.app.scopefolder.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.scopefolder.dto.AddFolderItemRequest;
 import com.mannschaft.app.scopefolder.dto.BulkAssignRequest;
@@ -44,6 +45,7 @@ import java.util.List;
  *   <li>{@code GET /notifications/summary} — フォルダ別未読集計（タブバッジ用）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/scope-folders")
 @RequiredArgsConstructor

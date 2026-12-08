@@ -10,17 +10,13 @@ import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Qualifier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -35,14 +31,14 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class BlogPostRevisionService {
 
+    /** 記事ごとに保持するリビジョンの上限。 */
+    static final int MAX_REVISIONS = 10;
+
     private final BlogPostRepository postRepository;
     private final BlogPostRevisionRepository revisionRepository;
     private final CmsMapper cmsMapper;
     private final AccessControlService accessControlService;
     private final ContentVisibilityChecker contentVisibilityChecker;
-    /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
-    @Qualifier("wallClock")
-    private final Clock wallClock;
 
     /**
      * リビジョン一覧を取得する。
@@ -66,15 +62,28 @@ public class BlogPostRevisionService {
      * リビジョンから復元する。
      *
      * <p>認可根治戦役 Wave3-B7: 2点の根治を行う。
-     * ①書込認可: 投稿者本人 or スコープADMIN以外は403（{@link #checkWriteAccess}）。
+     * ①書込認可: 投稿者本人 or スコープADMIN以外は、記事を閲覧できるなら403、閲覧できないなら不存在と同一の
+     * 404 CMS_001（{@link BlogPostViewAccessGuard#assertWritableOrHide}。CMP-261125-2033 存在オラクル対策。
+     * 記事の門が先に走るため、閲覧不可の記事では revisionId の存否に関わらず 404 CMS_001）。
      * ②BOLA是正: {@code revisionId} が {@code postId} 配下のリビジョンでない場合
      * （＝他記事のリビジョンIDを流用した越境アクセス）は、存在秘匿のため
      * 単純な不在と同一の {@link CmsErrorCode#REVISION_NOT_FOUND}（404）を返す。</p>
+     *
+     * <p>復元後の状態: 復元は題名・本文だけを選んだ版に戻す操作であり、どの状態でも status・published_at・
+     * first_published_at を変えない（CMP-261206-2116。殿の裁可 2026-12-06。以前は UNPUBLISHED 以外を DRAFT へ
+     * 戻しており、公開中の記事を古い版へ戻すだけで公開が止まっていた）。版の保存・version 加算・flush を
+     * PUT（{@link BlogPostService#updatePost}）と同様に行う: 上書き前の版をリビジョンに保存し、version を必ず 1 進め、
+     * flush して応答の audit.version を加算後の値にする。PUT と異なる点は 2 つ: ①リビジョンは記事の状態を問わず
+     * 保存する（PUT は PUBLISHED のときだけ）。②本文媒体の紐付け（bindBodyMedia）と楽観ロック例外の CMS_009 への
+     * 写像は通らない（記事行を FOR UPDATE で先に読むので並行更新との衝突は起きず、旧版本文の媒体はその版を
+     * 保存した PUT の時点で紐付け済み）。</p>
      */
     @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
-        BlogPostEntity entity = findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        // 記事行を FOR UPDATE で読み、並行 PUT・復元と直列化する（リビジョン採番の衝突防止。CMP-261205-0530）。
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(postId)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         BlogPostRevisionEntity revision = revisionRepository.findById(revisionId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.REVISION_NOT_FOUND));
         if (!revision.getBlogPostId().equals(postId)) {
@@ -85,19 +94,18 @@ public class BlogPostRevisionService {
         // 現在の状態をリビジョンとして保存
         saveRevision(entity, userId);
 
-        // 復元
+        // 復元: 題名・本文だけを戻す。状態・公開日時（published_at・first_published_at）・slug・要約・カバー画像・
+        // 公開範囲・優先度は変えない（CMP-261206-2116）。公開中の記事は公開のまま中身が入れ替わる（PUT と同じ扱い）。
+        // 予約中の DRAFT（未来の published_at）も予約を保ち、予約日時に復元後の中身が公開される。
         entity.update(revision.getTitle(), entity.getSlug(), revision.getBody(),
                 entity.getExcerpt(), entity.getCoverImageUrl(), entity.getVisibility(),
                 entity.getPriority(), calculateReadingTime(revision.getBody()));
-        // 復元した内容は未公開扱いに戻す。issue #2616 の回帰対策（AC-19）として
-        // BlogPostEntity#unpublish が到来済みの published_at を破棄するため、
-        // 復元で下書きに戻った記事が予約公開バッチに再公開されることはない。
-        // 基準時刻はエンティティではなく Service が取る。published_at は JVM 既定ゾーン基準の
-        // 壁時計で書かれるため、UTC 固定の既定 Clock ではなく wallClock を使う
-        // （取り違えると JST 環境で 9 時間ずれ、到来済みの published_at を破棄し損ねる）。
-        entity.unpublish(LocalDateTime.now(wallClock));
+        // 今と同じ中身の版への復元でも version を必ず進める（PUT と同じ。entity が dirty にならないと加算されない）
+        entity.forceVersionIncrement();
 
         BlogPostEntity saved = postRepository.save(entity);
+        // flush して、応答の audit.version を加算後の値にする（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("リビジョン復元: postId={}, revisionId={}", postId, revisionId);
         return cmsMapper.toBlogPostResponse(saved);
     }
@@ -105,7 +113,12 @@ public class BlogPostRevisionService {
     /**
      * リビジョンを保存する。
      *
-     * <p>10 版を超える場合は最古のリビジョンを物理削除する。
+     * <p>採番は記事内の最大番号+1（削除と独立）。10 版を超える分は古い順に物理削除する。
+     *
+     * <p><b>前提</b>: 呼び出し元が、同じトランザクションで記事行を {@code findForPublicationUpdate}（FOR UPDATE）で
+     * 読んでいること（{@link BlogPostService#updatePost}・{@link #restoreRevision}）。これにより同一記事の保存が
+     * 直列化され、最大番号の読み取りが先行コミットの版を見る。ロック無しで呼ぶと、並行保存が同じ番号を採って
+     * 一意制約 {@code uq_bpr_post_revision} 違反になりうる。
      * {@link BlogPostService#updatePost} からも呼び出されるため public で公開する
      * （他ドメインからの直接呼び出しは想定しない、ファサード越しに利用すること）。
      *
@@ -115,22 +128,22 @@ public class BlogPostRevisionService {
      */
     @Transactional
     public void saveRevision(BlogPostEntity entity, Long editorId) {
-        long count = revisionRepository.countByBlogPostId(entity.getId());
-
-        // 10版を超える場合は最古のリビジョンを削除
-        if (count >= 10) {
-            revisionRepository.findFirstByBlogPostIdOrderByRevisionNumberAsc(entity.getId())
-                    .ifPresent(revisionRepository::delete);
-        }
-
-        BlogPostRevisionEntity revision = BlogPostRevisionEntity.builder()
-                .blogPostId(entity.getId())
-                .revisionNumber((int) count + 1)
+        Long postId = entity.getId();
+        // 番号は「件数+1」ではなく「最大番号+1」。古い版を削除して件数が上限で止まっても、番号は単調増加で衝突しない。
+        int nextNumber = revisionRepository.findMaxRevisionNumberByBlogPostId(postId).orElse(0) + 1;
+        revisionRepository.saveAndFlush(BlogPostRevisionEntity.builder()
+                .blogPostId(postId)
+                .revisionNumber(nextNumber)
                 .title(entity.getTitle())
                 .body(entity.getBody())
                 .editorId(editorId)
-                .build();
-        revisionRepository.save(revision);
+                .build());
+
+        // 上限を超えた古い版を削除（既に上限超過・番号欠番のデータがあっても新しい順に MAX_REVISIONS 件だけ残す）
+        List<BlogPostRevisionEntity> newestFirst = revisionRepository.findByBlogPostIdOrderByRevisionNumberDesc(postId);
+        if (newestFirst.size() > MAX_REVISIONS) {
+            revisionRepository.deleteAll(newestFirst.subList(MAX_REVISIONS, newestFirst.size()));
+        }
     }
 
     /**
@@ -139,24 +152,6 @@ public class BlogPostRevisionService {
     private BlogPostEntity findPostOrThrow(Long id) {
         return postRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-    }
-
-    /**
-     * 記事書込操作の認可を検証する（{@link BlogPostService#checkWriteAccess} と同一方式。
-     * 認可根治戦役 Wave3-B7）。投稿者本人はスコープ種別を問わず許可。それ以外はスコープ
-     * （teamId優先→organizationId）の ADMIN/DEPUTY_ADMIN のみ許可。個人ブログで非所有者は403。
-     */
-    private void checkWriteAccess(BlogPostEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getAuthorId())) {
-            return;
-        }
-        if (entity.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        } else if (entity.getOrganizationId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        } else {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 
     /**

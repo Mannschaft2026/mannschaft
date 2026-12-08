@@ -102,17 +102,18 @@ public enum ShiftErrorCode implements ErrorCode {
     INVALID_SLOT_GRANULARITY("SHIFT_041", "シフト枠は15分単位で、最小15分以上24時間未満である必要があります", Severity.WARN),
 
     /**
-     * 完全一致の重複割当（F03.5 §11.3.5・409）。
+     * 同じシフト表内で時間が重なる割当（F03.5 §11.3.5・409）。CMP-261125-2115 でマスター裁定により意味を拡張した。
      *
-     * <p>同一日・同一開始・同一終了の枠へ同じ人物を二重に入れる操作だけは拒否する。
-     * これ以外の「時間が重なる」割当は現場判断を潰さないため警告に留め保存を許す
-     *（警告は {@code ShiftAssignmentWarningDto#ASSIGNMENT_OVERLAP}）。</p>
+     * <p>同じシフト表の中で、同じ人物を時間の重なる別の枠へ入れる操作（完全一致・部分重なり・包含・日またぎを含む）を
+     * 拒否する。端点が接するだけ（半開区間）は重ならない。別のシフト表・別チームとは突き合わせない。
+     * 同じ枠にすでに入っている人の重複追加（交代の受諾者など）も同じコードで返す。
+     * 重なる相手の枠は {@code error.details.conflicts} で返す（{@code ShiftAssignmentOverlapException}）。</p>
      *
      * <p>状態競合なので 409。兄弟の {@code SHIFT_012}（INVALID_SCHEDULE_STATUS）と同様、
      * {@code GlobalExceptionHandler.ERROR_CODE_STATUS_MAP} への明示登録が要る
      *（{@code Severity.WARN} の既定は 400 のため）。</p>
      */
-    DUPLICATE_ASSIGNMENT("SHIFT_042", "同じ時間帯の枠に同じメンバーが既に割り当てられています", Severity.WARN),
+    DUPLICATE_ASSIGNMENT("SHIFT_042", "時間が重なる別の枠に同じメンバーが既に割り当てられています", Severity.WARN),
 
     /**
      * デフォルト勤務可能時間の {@code preference} が {@link com.mannschaft.app.shift.ShiftPreference}
@@ -160,7 +161,15 @@ public enum ShiftErrorCode implements ErrorCode {
      *
      * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない。</p>
      */
-    ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN);
+    ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN),
+
+    /**
+     * 管理者が希望を入力する対象が、シフト表のチームの現役メンバーではない（CMP-261204-2259・400）。
+     *
+     * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない
+     * （{@link #ASSIGNEE_NOT_TEAM_MEMBER} と同じ扱い）。</p>
+     */
+    REQUEST_TARGET_NOT_TEAM_MEMBER("SHIFT_050", "希望を入力できないメンバーです", Severity.WARN);
 
     private final String code;
     private final String message;

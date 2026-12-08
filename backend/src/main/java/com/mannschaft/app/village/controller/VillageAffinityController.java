@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.VillageAffinityResponse;
 import com.mannschaft.app.village.service.VillageAffinityService;
@@ -23,6 +24,7 @@ import java.util.UUID;
  * 未ログインは {@link SecurityUtils#getCurrentUserId()} が 401 を投げる。
  * レート制限は {@code VillageAffinityRateLimitFilter}（userId+villageId・30回/分・§8.4）で担う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/affinity")
 @Tag(name = "村 加入前相性表示 (F17.2)",

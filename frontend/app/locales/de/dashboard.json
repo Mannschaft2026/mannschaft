@@ -211,6 +211,7 @@
       "chipCirculation": "Umlaufmappe",
       "chipSurvey": "Umfrage",
       "chipAttendance": "Anwesenheit",
+      "chipConfirmable": "Bestätigungen",
       "chipOverdueTodo": "Überfällige Aufgaben",
       "deadlineOverdue": "Überfällig",
       "deadlineToday": "Heute",
@@ -329,7 +330,8 @@
         "status": {
           "draft": "Entwurf",
           "published": "Veröffentlicht",
-          "scheduled": "Geplant"
+          "scheduled": "Geplant",
+          "unpublished": "Nicht veröffentlicht"
         }
       },
       "myCalendar": {
@@ -444,6 +446,8 @@
       "circulation": "Umlaufmappe",
       "survey": "Umfrage",
       "attendance": "Anwesenheit",
+      "confirmable": "Bestätigungsmitteilungen",
+      "confirmableViewAll": "Alle Bestätigungsmitteilungen ansehen",
       "unconfirmed": "{count} unbestätigt",
       "unanswered": "{count} unbeantwortet",
       "empty": "Keine Aufgaben erforderlich",

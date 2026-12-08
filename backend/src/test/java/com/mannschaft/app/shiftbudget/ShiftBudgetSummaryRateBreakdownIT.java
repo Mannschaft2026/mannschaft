@@ -228,7 +228,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
         BigDecimal r = new BigDecimal(rate);
         BigDecimal h = new BigDecimal(hours);
         em.persist(ShiftBudgetConsumptionEntity.builder().allocationId(allocationId).shiftId(1L)
-                .slotId(++nextSlot).userId(workerId).hourlyRateSnapshot(r).hours(h).amount(r.multiply(h))
+                .slotId(++nextSlot).userId(workerId).workDate(LocalDate.of(2026, 6, 1)).hourlyRateSnapshot(r).hours(h).amount(r.multiply(h))
                 .currency("JPY").status(status).recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0))
                 .deletedAt(deleted ? LocalDateTime.of(2026, 6, 2, 9, 0) : null).build());
     }

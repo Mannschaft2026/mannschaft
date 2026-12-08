@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
+import DatePicker from 'primevue/datepicker'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import Page from './hourly-rate.vue'
 
 /**
@@ -14,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadAll: vi.fn(),
   getTeam: vi.fn(),
   markDenied: vi.fn(),
+  setHourlyRate: vi.fn(),
   markIfDenied: vi.fn(() => false),
 }))
 const perm = { canViewHourlyRate: ref(true), canManageShift: ref(true) }
@@ -28,9 +31,20 @@ vi.mock('~/composables/shift/useHourlyRateMemberPage', async (importOriginal) =>
   return { ...original, useHourlyRateMemberPage: () => ({ loadAll: mocks.loadAll }) }
 })
 
-async function mountPage() {
+vi.mock('~/composables/shift/useShiftHourlyRateApi', async (importOriginal) => {
+  const original = await importOriginal<typeof import('~/composables/shift/useShiftHourlyRateApi')>()
+  return {
+    ...original,
+    useShiftHourlyRateApi: () => ({ getHourlyRate: async () => [], setHourlyRate: mocks.setHourlyRate }),
+  }
+})
+
+async function mountPage(showDialog = false) {
+  const dialog = showDialog
+    ? { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' }
+    : true
   const wrapper = await mountSuspended(Page, {
-    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: true, HourlyRateAmountInput: true, DashboardEmptyState: true } },
+    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: dialog, HourlyRateAmountInput: true, DashboardEmptyState: true } },
   })
   await flushPromises()
   return wrapper
@@ -76,5 +90,37 @@ describe('時給設定画面の権限による出し分け', () => {
     mocks.loadPermissions.mockResolvedValue({ ok: false, error: new Error('x') })
     await mountPage()
     expect(mocks.loadAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('CMP-260910-1557 時給の適用開始日', () => {
+  it('入力途中の適用日で登録せず、修正した日付をそのまま送る', async () => {
+    applyDatePickerManualInputFix(DatePicker)
+    mocks.setHourlyRate.mockResolvedValue({})
+    const wrapper = await mountPage(true)
+    try {
+      await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2026-12-25')
+      await input.setValue('2026-12-')
+      await input.trigger('blur')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+      expect(wrapper.find('#hourly-rate-effective-from-error').exists()).toBe(true)
+      expect(input.attributes('aria-describedby')).toBe('hourly-rate-effective-from-error')
+      expect(input.attributes('id')).toBe('hourly-rate-effective-from-input')
+
+      await input.setValue('2026-12-30')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+        userId: 7,
+        hourlyRate: 1200,
+        effectiveFrom: '2026-12-30',
+      })
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

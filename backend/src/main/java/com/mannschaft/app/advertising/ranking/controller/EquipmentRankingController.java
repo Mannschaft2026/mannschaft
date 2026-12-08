@@ -9,6 +9,7 @@ import com.mannschaft.app.advertising.ranking.service.EquipmentRankingService.Eq
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import java.util.List;
  * 同類チーム備品ランキングコントローラー。
  * チームメンバー向けのランキング取得・opt-out操作APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/equipment/trending")
 @Tag(name = "備品ランキング", description = "F09.12 同類チーム備品ランキング")

@@ -3,6 +3,7 @@ package com.mannschaft.app.jobmatching.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.jobmatching.controller.dto.ApplyRequest;
@@ -56,6 +57,7 @@ import java.util.List;
  *
  * <p>認可・状態遷移・定員ロックは全て Service 層に委譲する（Controller は薄く保つ方針）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "求人応募")
 @RequiredArgsConstructor

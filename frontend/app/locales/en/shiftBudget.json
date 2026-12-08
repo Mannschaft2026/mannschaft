@@ -46,6 +46,32 @@
       "deleteSuccess": "Allocation deleted",
       "deleteError": "Failed to delete allocation"
     },
+    "confirmedConsumption": {
+      "column": "Confirmed",
+      "countAmount": "{count} / {amount}",
+      "open": "View confirmed consumptions",
+      "title": "Confirmed consumptions",
+      "count": "Count",
+      "confirmedAmount": "Confirmed amount",
+      "postedAmount": "Posted to accounting",
+      "id": "Consumption ID",
+      "user": "User ID",
+      "hours": "Hours",
+      "amount": "Amount",
+      "confirmedAt": "Confirmed at",
+      "empty": "There are no confirmed consumption records",
+      "releasableHint": "The confirmation of this allocation has not been posted to accounting (the monthly journal entry is 0 or missing). Releasing it cancels these consumptions so that the allocation can be deleted.",
+      "postedHint": "The confirmation of this allocation has already been posted to accounting, so it cannot be released. Releasing it would make the monthly journal entry and the consumption ledger disagree.",
+      "reason": "Reason for release",
+      "reasonPlaceholder": "e.g. Cleanup after a failed monthly close (up to 500 characters)",
+      "releaseConfirm": "{count} confirmed consumptions ({amount}) will be released. This action is recorded in the audit log.",
+      "release": "Release confirmation",
+      "releaseSuccess": "Released {count} confirmed consumptions",
+      "releaseError": "Failed to release the confirmed consumptions",
+      "loadError": "Failed to load the confirmed consumptions",
+      "close": "Close",
+      "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'."
+    },
     "consumption": {
       "openByUser": "Member breakdown",
       "user": "User ID: {id}",
@@ -120,30 +146,41 @@
       "viewFailedEvents": "View failed events",
       "viewAllocations": "View allocations",
       "loadError": "Failed to load dashboard",
-      "summaryError": "Failed to load consumption summary"
+      "summaryError": "Failed to load consumption summary",
+      "viewClosingSettings": "Go to closing day settings"
     },
     "feature": {
       "disabled": "This feature has been disabled by the organization administrator"
     },
     "monthlyClose": {
       "button": "Run Monthly Close",
-      "confirm": "Are you sure you want to finalize the shift budget for {month}?",
-      "success": "Monthly close complete: {month} ({count} consumption records finalized)",
+      "confirm": "The budget for {period} will be finalized. Continue?",
+      "success": "Monthly close complete: {period} ({count} consumption records finalized)",
       "alreadyClosed": "This month has already been closed",
-      "notEnded": "{month} has not ended yet, so it cannot be closed. Only months that have already ended can be closed.",
+      "allFailed": "Closing {period} failed ({failed} failed). Unclosed allocations remain. Check the failed events and run it again",
+      "partiallyFailed": "Closing {period} partially failed ({closed} closed, {failed} failed). Unclosed allocations remain. Check the failed events and run it again",
       "title": "Monthly closing",
-      "yearMonth": "Target month",
-      "yearMonthHint": "YYYY-MM format (e.g. 2026-04)",
-      "invalidFormat": "Enter the month in YYYY-MM format (e.g. 2026-10)",
       "execute": "Execute",
-      "error": "Monthly closing failed"
+      "error": "Monthly closing failed",
+      "period": "Target period",
+      "periodHint": "Only periods that have ended can be selected",
+      "loadOlderPeriods": "Show earlier periods (12 months back)",
+      "periodLoadError": "Failed to load closing periods",
+      "organizationMismatch": "The organization was switched, so the close was not executed. Please review the period for the current organization",
+      "notEnded": "The closing period {period} has not ended yet, so it cannot be closed. It can be closed on or after its end date.",
+      "invalidFormat": "Specify the period in YYYY-MM format (e.g. 2026-10)",
+      "boundaryChanged": "The closing period changed after you confirmed it, so nothing was closed. The latest period is now shown. Please review it and run the close again",
+      "reloadFailed": "The closing period changed after you confirmed it, but the latest period could not be loaded. Closing with the outdated period is not allowed. Close this dialog, reload the page, and try again.",
+      "catchUp": "Any earlier periods before {period} that have not been closed will also be finalized first, oldest first (periods already closed are not changed)",
+      "catchUpCandidates": "Ended periods before {period} (within the displayed range; only those not yet closed are included):"
     },
     "nav": {
       "menuLabel": "Shift Budget",
       "allocations": "Budget Allocations",
       "dashboard": "Budget Dashboard",
       "alerts": "Alert History",
-      "failedEvents": "Failed Events"
+      "failedEvents": "Failed Events",
+      "closingSettings": "Closing Day Settings"
     },
     "scope": {
       "selectOrganization": "Shift budget management is only available at organization scope. Please select an organization from the scope selector."
@@ -174,6 +211,7 @@
       "resolveConfirm": "Mark failed event (ID: {id}) as manually resolved. This action cannot be undone.",
       "retrySuccess": "Failed event retried",
       "retryError": "Failed to retry event",
+      "retryConflict": "This retry no longer applies. Check the refreshed list.",
       "resolveSuccess": "Failed event marked as resolved",
       "resolveError": "Failed to mark event",
       "loadError": "Failed to load failed events",
@@ -191,6 +229,7 @@
         "THRESHOLD_ALERT": "Threshold alert",
         "WORKFLOW_START": "Workflow start",
         "NOTIFICATION_SEND": "Notification delivery",
+        "MONTHLY_CLOSE": "Period close",
         "UNKNOWN": "Unknown type"
       },
       "summaryValue": {
@@ -199,8 +238,43 @@
         "THRESHOLD_ALERT": "Processing the threshold alert failed. You can retry it; if it persists, contact us with the ID.",
         "WORKFLOW_START": "Starting the approval workflow failed. You can retry it; if it persists, contact us with the ID.",
         "NOTIFICATION_SEND": "Sending the notification failed. You can retry it; if it persists, contact us with the ID.",
+        "MONTHLY_CLOSE": "Closing the period failed. It is not retried automatically. Check the closing-day settings and the period status, then run the monthly close again. If it persists, contact support with the ID.",
         "UNKNOWN": "Processing failed. Please quote the ID when contacting us."
       }
+    },
+    "closingDay": {
+      "title": "Closing Day Settings",
+      "description": "Set the closing day of the organization's monthly closing periods. A change applies from the period you specify and does not affect past periods.",
+      "current": "Current closing day",
+      "endOfMonth": "End of month",
+      "dayOption": "Day {day}",
+      "dayLabel": "New closing day",
+      "effectivePeriod": "Effective from period",
+      "reason": "Reason for change",
+      "reasonRequired": "A reason is required",
+      "previewTitle": "Period preview",
+      "previewBefore": "Before",
+      "previewAfter": "After",
+      "submit": "Change closing day",
+      "success": "Closing day changed",
+      "historyTitle": "Change history",
+      "historyEmpty": "No changes yet",
+      "readOnly": "Only budget administrators can change the closing day. You have read-only access.",
+      "loadError": "Failed to load closing day settings",
+      "conflict": "The change conflicted with another change. The latest settings have been loaded. Your input is kept; check the current closing day and history, then submit again.",
+      "revision": "Revision",
+      "appliedFrom": "Effective from",
+      "previousDay": "Previous closing day",
+      "actor": "Changed by",
+      "changedAt": "Changed at",
+      "selectOrganization": "Closing day settings are available in an organization scope. Please select an organization scope.",
+      "error": "Failed to change the closing day"
+    },
+    "closePeriod": {
+      "label": "{start} to {end}",
+      "select": "Period to close",
+      "empty": "There are no periods that can be closed",
+      "notEnded": "Not ended"
     }
   }
 }

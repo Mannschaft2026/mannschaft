@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "연결이 끊어졌습니다. 재연결을 시도하고 있습니다…",
+      "closed": "이 기능은 현재 제공하지 않아 실시간 업데이트가 중지되었습니다",
       "denied": "이 채널을 볼 권한이 없습니다",
       "unauthenticated": "로그인이 만료되어 실시간 업데이트가 중지되었습니다. 다시 로그인해 주세요"
     },
@@ -434,9 +435,11 @@
     "unauthorized": "로그인이 필요합니다",
     "section_load_failed": "이 항목을 불러오지 못했습니다. 새로고침해 주세요.",
     "unknown": "오류가 발생했습니다",
+    "featureDisabled": "현재 이 기능은 제공하지 않습니다",
     "notFound": "찾을 수 없습니다",
     "TEAM_001": "팀을 찾을 수 없습니다.",
     "TEAM_006": "이 팀은 삭제되지 않았으므로 복원할 수 없습니다.",
+    "TODO_090": "근무표 측에서 취소된 할 일이므로 상태를 변경하거나 복원할 수 없습니다.",
     "COMMON_001": "입력 내용에 오류가 있습니다",
     "COMMON_002": "이 작업을 수행할 권한이 없습니다",
     "COMMON_003": "다른 사용자가 업데이트했습니다. 화면을 새로고침하세요",
@@ -785,6 +788,22 @@
         "description": "문서 날인과 회람 순서를 관리하는 기능입니다. 짧은 안내의 확인만 받으려면 빠른 확인을 사용하세요.",
         "link": "빠른 확인 열기"
       }
+    },
+    "receiver": {
+      "page_title": "확인 알림",
+      "scope": "보낸 곳",
+      "scope_team": "팀",
+      "scope_organization": "조직",
+      "deadline_none": "기한 없음",
+      "confirm_success": "확인했습니다",
+      "confirmed_message": "{at}에 확인했습니다",
+      "cancelled_message": "이 확인 알림은 취소되었습니다. 확인할 필요가 없습니다.",
+      "expired_message": "확인 기한이 지나 확인할 수 없습니다.",
+      "completed_message": "이 확인 알림은 마감되었습니다.",
+      "related_link": "관련 페이지 열기",
+      "not_found": "확인 알림을 찾을 수 없습니다",
+      "not_found_hint": "URL이 올바른지 확인해 주세요. 표시할 수 없는 알림일 수도 있습니다.",
+      "load_error": "확인 알림을 불러오지 못했습니다"
     }
   },
   "timeline": {
@@ -900,7 +919,6 @@
       "createNew": "새 게시글",
       "editPost": "편집",
       "deletePost": "삭제",
-      "togglePublish": "공개/비공개",
       "myPosts": "내 게시물",
       "allPosts": "모든 게시물",
       "latestCount": "최신 {count}개 / 전체 {total}개",
@@ -914,6 +932,9 @@
       "loadFailed": "게시글을 불러올 수 없습니다",
       "notFound": "게시물을 찾을 수 없거나 표시할 수 없습니다",
       "scheduledPublishUnavailable": "예약 발행은 현재 사용할 수 없습니다. 발행하면 게시물이 즉시 공개됩니다.",
+      "versionConflict": "다른 곳에서 글이 수정되어 변경 내용을 저장하지 못했습니다. 입력 중인 내용은 이 화면에 남아 있습니다. 자동 저장을 중지했습니다.",
+      "versionConflictReload": "최신 내용 다시 불러오기",
+      "versionConflictReloadConfirm": "입력 중인 내용이 최신 내용으로 바뀝니다. 다시 불러올까요?",
       "listHeading": "게시글",
       "createButton": "새로 만들기",
       "createDialogTitle": "새 게시글 작성",
@@ -933,7 +954,20 @@
       "deleteFailed": "삭제하지 못했습니다",
       "publishButton": "게시",
       "unpublishButton": "게시 취소",
-      "updatedAt": "수정일"
+      "updatedAt": "수정일",
+      "unpublished": "비공개",
+      "republishButton": "다시 공개",
+      "republishSuccess": "게시물을 다시 공개했습니다",
+      "status": {
+        "draft": "임시 저장",
+        "published": "공개 중",
+        "scheduled": "예약",
+        "pendingSelfReview": "셀프 리뷰 대기",
+        "pendingReview": "리뷰 대기",
+        "rejected": "반려",
+        "archived": "보관",
+        "unpublished": "비공개"
+      }
     },
     "autoSave": {
       "label": "자동 저장",
@@ -1049,6 +1083,7 @@
         "IN_PROGRESS": "진행 중",
         "COMPLETED": "완료"
       },
+      "cancelled": "취소됨",
       "error": {
         "duplicate": "같은 이름의 레이블이 이미 존재합니다",
         "limitExceeded": "레이블은 최대 20개까지 만들 수 있습니다",
@@ -1066,7 +1101,8 @@
       "confirmBody": "상태를 「{from}」에서 「{to}」로 변경합니다. 계속하시겠습니까？",
       "confirmButton": "변경하기",
       "cancelButton": "취소",
-      "success": "상태를 「{name}」으로 변경했습니다"
+      "success": "상태를 「{name}」으로 변경했습니다",
+      "cancelledNote": "이 할 일은 취소되었으므로 상태를 변경할 수 없습니다."
     },
     "enhancement": {
       "gantt": {
@@ -1694,6 +1730,7 @@
     "ws": {
       "disconnected": "연결이 끊어졌습니다",
       "reconnecting": "재연결 중…",
+      "closed": "이 기능은 현재 제공하지 않아 실시간 업데이트가 중지되었습니다",
       "denied": "이 보드를 볼 권한이 없어 실시간 업데이트가 중지되었습니다",
       "unauthenticated": "로그인이 만료되어 실시간 업데이트가 중지되었습니다. 다시 로그인해 주세요"
     },
@@ -1813,7 +1850,9 @@
         "title": "레이어",
         "count": "레이어 {count}개",
         "color": "색상 변경",
-        "colorAuto": "자동으로 되돌리기"
+        "colorAuto": "자동으로 되돌리기",
+        "hiddenCount": "숨긴 레이어가 {count}개 있습니다. 숨긴 레이어의 일정은 목록에 표시되지 않습니다",
+        "showAll": "모두 표시"
       },
       "more": "외 {count}건",
       "today": "오늘",
@@ -1894,6 +1933,9 @@
     }
   },
   "common": {
+    "timeInputInvalid": "올바른 시간을 입력해 주세요.",
+    "dateInputInvalid": "유효한 날짜를 입력하세요.",
+    "dateTimeInputInvalid": "유효한 날짜와 시간을 입력하세요.",
     "back": "뒤로",
     "cancel": "취소",
     "search": "검색",
@@ -2901,6 +2943,32 @@
     "rejected": "거절되었습니다",
     "fetchError": "불러오지 못했습니다",
     "retry": "다시 시도",
+    "withdraw": "신청 취소",
+    "withdrawConfirm": "이 가입 신청을 취소하시겠습니까?",
+    "withdrawAccept": "취소하기",
+    "withdrawCancel": "유지",
+    "withdrawn": "신청을 취소했습니다",
+    "withdrawSuccess": "가입 신청을 취소했습니다",
+    "mine": {
+      "title": "내 가입 신청",
+      "description": "팀과 조직에 보낸 가입 신청과 심사 상태를 확인할 수 있습니다.",
+      "fetchError": "가입 신청 목록을 불러오지 못했습니다",
+      "empty": "팀이나 조직에 보낸 가입 신청이 없습니다",
+      "submittedAt": "신청 일시",
+      "reviewedAt": "심사 일시",
+      "withdrawnAt": "취소 일시",
+      "unknownScope": "삭제되어 이름을 표시할 수 없습니다",
+      "scopeType": {
+        "TEAM": "팀",
+        "ORGANIZATION": "조직"
+      },
+      "status": {
+        "PENDING": "승인 대기",
+        "APPROVED": "승인됨",
+        "REJECTED": "거절됨",
+        "WITHDRAWN": "취소됨"
+      }
+    },
     "admin": {
       "pendingTitle": "승인 대기 중인 가입 신청",
       "empty": "승인 대기 중인 가입 신청이 없습니다",
@@ -2913,7 +2981,8 @@
       "loadMore": "더 불러오기",
       "loadMoreError": "추가로 불러오지 못했습니다",
       "approveSuccess": "가입 신청을 승인했습니다",
-      "rejectSuccess": "가입 신청을 거절했습니다"
+      "rejectSuccess": "가입 신청을 거절했습니다",
+      "staleConflict": "이 신청은 이미 취소되었거나 처리되었습니다. 목록을 최신 상태로 새로 고쳤습니다."
     }
   },
   "myPage": {
@@ -3034,6 +3103,7 @@
       "title": "멤버 목록",
       "add": "멤버 추가",
       "edit": "멤버 편집",
+      "showInIntroduction": "멤버 소개에 표시",
       "empty": "등록된 멤버가 없습니다",
       "bulkRegister": "일괄 등록",
       "bulkRegisterHelp": "한 줄에 한 명씩 ‘표시 이름,번호’ 형식으로 입력해 주세요(번호는 생략 가능)",
@@ -3073,6 +3143,10 @@
       "forbidden": {
         "title": "현재 계정에서는 이 화면을 이용할 수 없습니다",
         "message": "이용이 필요한 경우 관리자에게 확인해 주세요."
+      },
+      "featureDisabled": {
+        "title": "현재 이 기능은 제공하지 않습니다",
+        "message": "이 기능은 현재 제공하지 않습니다. 제공이 시작될 때까지 기다려 주세요."
       },
       "notFoundOrForbidden": {
         "title": "찾으시는 정보를 표시할 수 없습니다",

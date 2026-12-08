@@ -1,6 +1,7 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.matching.dto.NotificationPreferenceResponse;
 import com.mannschaft.app.matching.dto.UpdateNotificationPreferenceRequest;
 import com.mannschaft.app.matching.service.MatchNotificationService;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * マッチング推薦通知設定コントローラー。通知設定の取得・更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/matching/notification-preferences")
 @Tag(name = "マッチング通知設定", description = "F08.1 マッチング推薦通知設定")

@@ -111,7 +111,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.service.AuthSessionService|4
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthTokenRotationService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.NewDeviceDetectionService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentCleanupBatchService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.UserService|2
 NO_ARG_NOW|com.mannschaft.app.billing.ActiveContractPointerEntity|2
 NO_ARG_NOW|com.mannschaft.app.billing.BillingContractEntity|2
@@ -133,8 +133,6 @@ NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReactionEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReadStatusEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReplyEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinThreadEntity|2
-NO_ARG_NOW|com.mannschaft.app.chart.PlaceholderChartPhotoUrlProvider|1
-NO_ARG_NOW|com.mannschaft.app.chart.R2ChartPhotoUrlProvider|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartIntakeFormEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartRecordEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.event.ChartPurgeEventListener|1
@@ -416,7 +414,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutStuckRecover
 NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutWorker|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationBulkFanoutService|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationService|1
-NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|4
+NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|3
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingStepCompletionEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingTemplateEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.SystemOnboardingPresetEntity|1

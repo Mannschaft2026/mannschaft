@@ -102,7 +102,10 @@ export interface AllocationResponse {
   period_end: string
   allocated_amount: number | null
   consumed_amount: number | null
+  /** 確定額 = 生存 CONFIRMED 消化の合計（割当削除の可否判定と同じ定義。CMP-260910-1558） */
   confirmed_amount: number | null
+  /** 生存 CONFIRMED 消化の件数。1 件以上なら割当は削除できない（CMP-260910-1558） */
+  confirmed_consumption_count?: number | null
   currency: string
   note: string | null
   created_by: number | null
@@ -128,6 +131,17 @@ export type AllocationProjectScope = NonNullable<AllocationOptionsQuery['project
 export type AllocationOptionStatus = NonNullable<AllocationOptionsQuery['status']>
 export type AllocationOption = components['schemas']['ShiftBudgetAllocationOptionItem']
 export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAllocationOptionsResponse']
+
+// ===== 確定済み消化の一覧・解除（CMP-260910-1558） =====
+
+/** 確定済み消化 1 件（BUDGET_ADMIN のみ取得可）。 */
+export type ConfirmedConsumptionItem = components['schemas']['ConfirmedConsumptionItem']
+/** 割当の確定済み消化の一覧と、確定合計・会計計上額・解除可否。 */
+export type ConfirmedConsumptionListResponse = components['schemas']['ConfirmedConsumptionListResponse']
+/** 確定済み消化の解除リクエスト（理由必須）。 */
+export type ConfirmedConsumptionReleaseRequest = components['schemas']['ConfirmedConsumptionReleaseRequest']
+/** 確定済み消化の解除結果。 */
+export type ConfirmedConsumptionReleaseResponse = components['schemas']['ConfirmedConsumptionReleaseResponse']
 
 // ===== 消化サマリ（§6.2.3） =====
 
@@ -217,6 +231,10 @@ export interface MonthlyCloseRequest {
   organization_id: number
   /** YYYY-MM 形式 */
   year_month: string
+  /** 確認ダイアログが表示した期間の開始日（YYYY-MM-DD）。BE が確定する境界と照合し、食い違えば 409 SHIFT_BUDGET_040 */
+  expected_period_start: string
+  /** 確認ダイアログが表示した期間の終了日（YYYY-MM-DD） */
+  expected_period_end: string
 }
 
 export interface MonthlyCloseResponse {
@@ -224,10 +242,40 @@ export interface MonthlyCloseResponse {
   year_month: string
   closed_allocations: number
   already_closed_allocations: number
+  /** 失敗（Post 失敗・ABORTED・例外）した割当×期間の件数。1件以上なら未締めの割当が残る */
+  failed_allocations: number
   closed_consumptions: number
   processed_organization_ids: number[]
   failed_organization_ids: number[]
   already_closed_organization_ids: number[]
+}
+
+// ===== 締め日・締め期間（CMP-260909-2152 PR-α。BE 由来の生成型を参照する） =====
+// 生成型（openapi-typescript）は springdoc が required を出さず全項目 optional になるため、
+// BE が常に値を返す応答は Required で必須化する。リクエストの closing_day は BE が
+// JsonNode（整数／文字列を自前検証）で受けるため、生成型では Record<string, never> となる。
+// 画面は整数のみ送るので number に上書きする。
+
+type ApiSchemas = components['schemas']
+
+/** 締め日の変更履歴 1 件。closing_day は 1〜28、0 は末日。 */
+export type ClosingSettingChange = Required<ApiSchemas['Change']>
+
+/** GET /closing-settings の応答。 */
+export type ClosingSettingsResponse = Required<Omit<ApiSchemas['ClosingSettingResponse'], 'changes'>> & {
+  changes: ClosingSettingChange[]
+}
+
+/** POST /closing-settings/changes のリクエスト（組織は X-Organization-Id で渡す）。 */
+export type ClosingSettingChangeRequest = Required<Omit<ApiSchemas['ClosingDayChangeRequest'], 'closing_day'>> & {
+  closing_day: number
+}
+
+/** 締め期間 1 件。period_key は締め日が属する月（YYYY-MM）。 */
+export type ClosePeriodResponse = Required<ApiSchemas['ClosePeriodItem']>
+
+export interface ClosePeriodListResponse {
+  items: ClosePeriodResponse[]
 }
 
 // ===== 失敗イベント（Phase 10-β） =====

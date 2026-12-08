@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
@@ -16,12 +15,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.context.event.EventListener;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -35,13 +36,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link BatchEventListener} の単体テスト。
  *
- * <p>完了イベント / 失敗イベントを受けて、SYSTEM_ADMIN 通知配信（{@link NotificationDeliveryRunner#sendOne}）および
- * F12.5 起票が期待通り呼ばれることを Mockito で検証する。実DB・実TXでの切り離しは
+ * <p>失敗イベントを受けて、SYSTEM_ADMIN 通知配信（{@link NotificationDeliveryRunner#sendOne}）および
+ * F12.5 起票が期待通り呼ばれることを Mockito で検証する。成功時の実行記録と通知抑制を含む実DB検証は
  * {@code BatchNotificationTransactionIT}（Issue #2997 G7-b）が担う。</p>
  */
 @DisplayName("BatchEventListener 単体テスト")
@@ -68,31 +68,25 @@ class BatchEventListenerTest {
     }
 
     @Test
-    @DisplayName("onCompleted で SYSTEM_ADMIN 全員に LOW 通知が sendOne で送られる")
-    void shouldNotifySystemAdminsOnCompleted() {
-        given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L, 20L));
+    @DisplayName("CMP-261202-1953: 失敗通知の遷移先は FE の実ルート /system-admin/batches で、バッチ名がクエリで渡る（ログ行が無くても有効）")
+    void shouldPointActionUrlAtExistingFrontendRoute() throws Exception {
+        given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L));
 
-        BatchJobLogEntity log = BatchJobLogEntity.builder().build();
-        log.complete(7);
-        BatchCompletedEvent event = new BatchCompletedEvent("sample-foo", log, Instant.now());
+        listener.onFailed(new BatchFailedEvent("sample-foo", BatchJobLogEntity.builder().build(),
+                new RuntimeException("x"), Instant.now()));
+        listener.onFailed(new BatchFailedEvent("a b/c", null, new RuntimeException("x"), Instant.now()));
 
-        listener.onCompleted(event);
+        List<NotificationDeliveryRequest> sent = sentRequests(2);
+        assertThat(sent.get(0).actionUrl()).isEqualTo("/system-admin/batches?job=sample-foo");
+        assertThat(sent.get(1).actionUrl()).as("log=null でも有効・名前は URL エンコード")
+                .isEqualTo("/system-admin/batches?job=a+b%2Fc");
+        assertThat(BatchEventListener.actionUrl(null)).isEqualTo("/system-admin/batches");
+        assertThat(sent.get(0).actionUrl()).doesNotContain("batch-jobs");
 
-        ArgumentCaptor<NotificationDeliveryRequest> captor = ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
-        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
-        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::recipientUserId)
-                .containsExactly(10L, 20L);
-        NotificationDeliveryRequest first = captor.getAllValues().get(0);
-        assertThat(first.notificationType()).isEqualTo(BatchEventListener.NOTIFICATION_TYPE_BATCH_COMPLETED);
-        assertThat(first.priority()).isEqualTo(NotificationPriority.LOW);
-        assertThat(first.title()).contains("sample-foo");
-        assertThat(first.body()).contains("7");
-        assertThat(first.sourceType()).isEqualTo("BATCH_JOB_LOG");
-        assertThat(first.scopeType()).isEqualTo(NotificationScopeType.SYSTEM);
-        assertThat(first.scopeId()).isNull();
-        assertThat(first.actionUrl()).startsWith("/system-admin/batch-jobs");
-        assertThat(first.actorId()).isNull();
-        verifyNoInteractions(errorReportAsyncExecutor);
+        // 遷移先の FE ページが実在すること（死んだ URL を再発させない）。frontend が見えない実行環境では検査しない。
+        Path page = Paths.get("..", "frontend", "app", "pages", "system-admin", "batches.vue");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Paths.get("..", "frontend", "app", "pages")));
+        assertThat(page).as("通知の遷移先ページ").exists();
     }
 
     @Test
@@ -128,26 +122,24 @@ class BatchEventListenerTest {
         given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of());
         BatchJobLogEntity log = BatchJobLogEntity.builder().build();
 
-        listener.onCompleted(new BatchCompletedEvent("sample-foo", log, Instant.now()));
         listener.onFailed(new BatchFailedEvent("sample-foo", log, new RuntimeException("x"), Instant.now()));
 
         verify(notificationDeliveryRunner, never()).sendOne(any());
     }
 
     @Test
-    @DisplayName("管理者1人への配送が失敗しても、残りの管理者への配送を続ける（完了・失敗とも）")
-    void shouldIsolateFailurePerAdmin() {
+    @DisplayName("失敗通知で管理者1人への配送が失敗しても、残りの管理者への配送を続ける")
+    void shouldIsolateFailurePerAdminOnFailed() {
         given(userRoleRepository.findSystemAdminUserIds()).willReturn(List.of(10L, 20L, 30L));
         willThrow(new IllegalStateException("配送失敗（検証用）"))
                 .given(notificationDeliveryRunner).sendOne(
                         org.mockito.ArgumentMatchers.argThat(r -> r != null && Long.valueOf(10L).equals(r.recipientUserId())));
         BatchJobLogEntity log = BatchJobLogEntity.builder().build();
 
-        listener.onCompleted(new BatchCompletedEvent("sample-foo", log, Instant.now()));
         listener.onFailed(new BatchFailedEvent("sample-foo", log, new RuntimeException("x"), Instant.now()));
 
-        // 失敗対象(10)への到達も含めて、完了・失敗それぞれ 3 人分すべてに試行している。
-        verify(notificationDeliveryRunner, times(6)).sendOne(any());
+        // 失敗対象(10)への到達も含めて、失敗通知は 3 人分すべてに試行している。
+        verify(notificationDeliveryRunner, times(3)).sendOne(any());
     }
 
     @Test
@@ -189,20 +181,16 @@ class BatchEventListenerTest {
     }
 
     @Test
-    @DisplayName("TX 境界の宣言: 素の @EventListener ではなく @Async(event-pool) + AFTER_COMMIT(fallbackExecution=true)")
+    @DisplayName("失敗通知のTX境界: @Async(event-pool) + AFTER_COMMIT(fallbackExecution=true)")
     void shouldDeclareAfterCommitBoundary() throws NoSuchMethodException {
-        for (Method m : List.of(
-                BatchEventListener.class.getMethod("onCompleted", BatchCompletedEvent.class),
-                BatchEventListener.class.getMethod("onFailed", BatchFailedEvent.class))) {
-            assertThat(m.getAnnotation(EventListener.class)).as(m.getName() + " は素の @EventListener にしない").isNull();
-            TransactionalEventListener tel = m.getAnnotation(TransactionalEventListener.class);
-            assertThat(tel).as(m.getName()).isNotNull();
-            assertThat(tel.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
-            assertThat(tel.fallbackExecution()).isTrue();
-            Async async = m.getAnnotation(Async.class);
-            assertThat(async).as(m.getName()).isNotNull();
-            assertThat(async.value()).isEqualTo("event-pool");
-        }
+        Method m = BatchEventListener.class.getMethod("onFailed", BatchFailedEvent.class);
+        TransactionalEventListener tel = m.getAnnotation(TransactionalEventListener.class);
+        assertThat(tel).isNotNull();
+        assertThat(tel.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(tel.fallbackExecution()).isTrue();
+        Async async = m.getAnnotation(Async.class);
+        assertThat(async).isNotNull();
+        assertThat(async.value()).isEqualTo("event-pool");
     }
 
     private List<NotificationDeliveryRequest> sentRequests(int expected) {

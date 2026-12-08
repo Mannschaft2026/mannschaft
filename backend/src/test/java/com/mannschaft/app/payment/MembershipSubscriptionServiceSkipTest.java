@@ -41,7 +41,7 @@ import static org.mockito.Mockito.verify;
 /**
  * F08.9 P5 第四波: {@link MembershipSubscriptionService#skip} の単体テスト。
  *
- * <p>ACTIVE のみスキップ可・二重スキップ 409・認可 403・pause 引数（behavior=void・resumes_at 計算値）・
+ * <p>ACTIVE のみスキップ可・二重スキップ 409・認可 404（無権原は不在と同一）・pause 引数（behavior=void・resumes_at 計算値）・
  * skip_until の反映を検証する。</p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -151,19 +151,36 @@ class MembershipSubscriptionServiceSkipTest {
     }
 
     @Test
-    @DisplayName("skip: 所有者でない → SUBSCRIPTION_NOT_AUTHORIZED 403")
+    @DisplayName("skip: 所有者でも後見でもない → 不在と同じ SUBSCRIPTION_NOT_FOUND 404（CMP-261203-2306）")
     void skip_notOwner_throwsNotAuthorized() {
         MembershipSubscriptionEntity sub = activeSubscription();
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
                 .willReturn(Optional.of(sub));
         // 後見判定も拒否。
-        given(paymentAuthorizationService.authorizePayment(eq(OTHER), anyLong(), anyLong(), eq(false)))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
+        given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
 
         assertThatThrownBy(() -> service.skip(SUB_ID, OTHER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
-                .isEqualTo("MEMBERSHIP_BILLING_018");
+                .isEqualTo("MEMBERSHIP_BILLING_015");
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("skip: 保護者が払う契約の受益者本人 → 404 SUBSCRIPTION_NOT_FOUND・保護者判定も Stripe も呼ばない（CMP-261203-2305）")
+    void skip_beneficiaryNotPayer_throwsNotFound() {
+        MembershipSubscriptionEntity sub = activeSubscription();
+        sub = sub.toBuilder().payerUserId(200L).build();
+        sub.setId(SUB_ID);
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(sub));
+
+        assertThatThrownBy(() -> service.skip(SUB_ID, BENEFICIARY))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("MEMBERSHIP_BILLING_015");
+        verify(paymentAuthorizationService, never()).isGuardian(any(), any());
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), anyLong(), anyString());
     }
 
     @Test
@@ -176,5 +193,36 @@ class MembershipSubscriptionServiceSkipTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");
+    }
+
+    @Test
+    @DisplayName("skip: 利用者の期末解約を処理中（意図が残っている）→ SUBSCRIPTION_CANCEL_IN_PROGRESS 409（MEMBERSHIP_BILLING_027）・Stripe を呼ばない（CMP-261203-2043）")
+    void skip_userCancelIntentPresent_throwsCancelInProgress() {
+        MembershipSubscriptionEntity sub = activeSubscription();
+        sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(sub));
+
+        assertThatThrownBy(() -> service.skip(SUB_ID, PAYER))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("MEMBERSHIP_BILLING_027");
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("skip: 解約処理中でも所有者でも後見でもない → 処理中を漏らさず不在と同じ 404（MEMBERSHIP_BILLING_015）")
+    void skip_userCancelIntentPresent_notOwner_throwsNotFound() {
+        MembershipSubscriptionEntity sub = activeSubscription();
+        sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(sub));
+        given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
+
+        assertThatThrownBy(() -> service.skip(SUB_ID, OTHER))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("MEMBERSHIP_BILLING_015");
+        verify(stripePaymentProvider, never()).pauseSubscriptionCollection(anyString(), anyLong(), anyString());
     }
 }

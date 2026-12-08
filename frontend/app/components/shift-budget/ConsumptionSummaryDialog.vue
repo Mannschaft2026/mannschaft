@@ -3,7 +3,7 @@ import type { AllocationResponse, ConsumptionSummaryResponse } from '~/types/shi
 
 /** 選択した割当だけを取得し、保存済みの人別・記録時給別内訳を表示する。 */
 const props = defineProps<{
-  organizationId: string
+  organizationId: number
   allocation: AllocationResponse | null
 }>()
 const emit = defineEmits<{ close: [] }>()

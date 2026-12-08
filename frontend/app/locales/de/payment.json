@@ -5,7 +5,10 @@
       "unlock": "Bezahlen und anzeigen",
       "requiredItem": "Erforderliche Zahlung: {name}",
       "hiddenContent": "Dieser Inhalt ist nicht verfügbar",
-      "loading": "Zugriff wird überprüft..."
+      "loading": "Zugriff wird überprüft...",
+      "notPayable": "Dieser Inhalt ist Teil eines Mitgliedsbeitrags für Mitglieder. Sobald du Mitglied bist, kannst du bezahlen und ihn ansehen. Weitere Informationen erhältst du bei einem Administrator.",
+      "goToTeam": "Teamseite ansehen",
+      "goToOrganization": "Organisationsseite ansehen"
     },
     "membership": {
       "subscribe": {
@@ -32,6 +35,10 @@
         "errorNotRecurring": "Dieser Beitrag unterstützt keine wiederkehrenden Zahlungen",
         "errorPmNotSaved": "Es ist keine Zahlungsmethode gespeichert. Bitte gib deine Kartendaten erneut ein",
         "errorAlreadyExists": "Für dieses Mitglied besteht bereits eine aktive wiederkehrende Zahlung",
+        "errorEndingAtPeriodEnd": "Dein aktuelles Abo endet am {date}. Bitte schließe es ab dem {date} erneut ab.",
+        "errorEndingAtPeriodEndNoDate": "Dein aktuelles Abo endet am Ende des Abrechnungszeitraums. Bitte schließe es nach dem Ende erneut ab.",
+        "toSubscriptionsList": "Meine wiederkehrenden Zahlungen ansehen",
+        "reselectBeneficiary": "Andere Person wählen",
         "itemUnavailable": "Dieser Beitrag wurde nicht gefunden oder steht dir nicht zur Verfügung",
         "errorPayerNotAuthorized": "Du bist nicht berechtigt, für dieses Mitglied zu zahlen",
         "backToDashboard": "Zurück zum Dashboard",
@@ -62,6 +69,15 @@
         "cancelConfirm": "Du kannst es bis zum {date} nutzen. Zum Ende der Periode kündigen? (Keine anteilige Rückerstattung)",
         "cancelScheduled": "Nutzbar bis zum {date} (Kündigung zum Periodenende geplant)",
         "cancelSuccess": "Kündigung zum Periodenende geplant",
+        "cancelScheduledEligibilityLost": "{item}: Deine Mitgliedschaft ist beendet, daher endet dieses Abo am {date}. Bis dahin kannst du es nutzen.",
+        "cancelScheduledEligibilityLostFor": "{item} für {name}: Die Mitgliedschaft ist beendet, daher endet dieses Abo am {date}. Bis dahin kann es genutzt werden.",
+        "cancelScheduledEligibilityLostMember": "{item}: Die Mitgliedschaft der Person ist beendet, daher endet dieses Abo am {date}. Bis dahin kann es genutzt werden.",
+        "cancelScheduledPayerWithdrawal": "Die zahlende Person ist ausgetreten, daher endet dieses Abo am {date}. Bis dahin kannst du es nutzen.",
+        "resumeIneligible": "Dieser Beitrag gilt für dich nicht mehr und kann daher nicht fortgesetzt werden",
+        "resumeNotActive": "Diese wiederkehrende Zahlung ist nicht aktiv und kann daher nicht fortgesetzt werden",
+        "resumeEnding": "Diese wiederkehrende Zahlung endet zum Ende des Zeitraums und kann daher nicht fortgesetzt werden",
+        "cancelUncertain": "Deine Kündigung wurde möglicherweise bereits angenommen. Bitte prüfe die Liste in Kürze erneut",
+        "cancelInProgress": "Diese wiederkehrende Zahlung wird gerade gekündigt und kann daher weder ausgesetzt noch fortgesetzt werden. Bitte prüfe die Liste in Kürze erneut",
         "pastDue": "Zahlung erforderlich",
         "pastDueGuide": "Deine Kartenzahlung ist fehlgeschlagen. Bitte aktualisiere deine Zahlungsmethode.",
         "confirmAction": "Bestätigen",

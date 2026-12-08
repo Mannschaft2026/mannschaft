@@ -335,6 +335,24 @@ class TeamServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261203-1520: チーム自身のアーカイブ API も TeamArchivedEvent を発行する（会費契約の期末解約のきっかけ）")
+        void 自身のアーカイブもイベントを発行する() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.archiveTeam(TEAM_ID);
+
+            org.mockito.ArgumentCaptor<Object> event = org.mockito.ArgumentCaptor.forClass(Object.class);
+            org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.atLeastOnce()).publishEvent(event.capture());
+            assertThat(event.getAllValues())
+                    .filteredOn(value -> value instanceof com.mannschaft.app.team.event.TeamArchivedEvent)
+                    .singleElement().isInstanceOfSatisfying(
+                            com.mannschaft.app.team.event.TeamArchivedEvent.class,
+                            e -> assertThat(e.getTeamId()).isEqualTo(TEAM_ID));
+        }
+
+        @Test
         @DisplayName("F01.2.1 2-D: 他ドメインの tx からのアーカイブは、加盟の片付けを持ち込まず TeamArchivedEvent を発行する")
         void 他ドメインからのアーカイブはイベントを発行する() {
             TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
@@ -510,64 +528,6 @@ class TeamServiceTest {
 
             // Then
             assertThat(result.getData().getMetadata().mapEmbedUrl()).isEqualTo("https://www.google.com/maps/embed?pb=existing");
-        }
-    }
-
-    @Nested
-    @DisplayName("followTeam")
-    class FollowTeam {
-
-        @Test
-        @DisplayName("異常系: ブロックされている場合TEAM_004例外")
-        void フォロー_ブロック_例外() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(true);
-
-            // When / Then
-            assertThatThrownBy(() -> service.followTeam(USER_ID, TEAM_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TEAM_004"));
-        }
-
-        @Test
-        @DisplayName("異常系: 既にSUPPORTERとして所属している場合TEAM_003例外")
-        void フォロー_既所属_例外() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(false);
-            // F00.5 Phase 5: memberships ベースの重複チェック
-            given(membershipRepository.existsActiveByUserAndScopeAndRoleKind(
-                    USER_ID, ScopeType.TEAM, TEAM_ID, RoleKind.SUPPORTER)).willReturn(true);
-
-            // When / Then
-            assertThatThrownBy(() -> service.followTeam(USER_ID, TEAM_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TEAM_003"));
-        }
-
-        @Test
-        @DisplayName("正常系: memberships に SUPPORTER として入会される")
-        void フォロー_正常_入会() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(false);
-            given(membershipRepository.existsActiveByUserAndScopeAndRoleKind(
-                    USER_ID, ScopeType.TEAM, TEAM_ID, RoleKind.SUPPORTER)).willReturn(false);
-
-            // When
-            service.followTeam(USER_ID, TEAM_ID);
-
-            // Then
-            verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }
 

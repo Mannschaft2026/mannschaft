@@ -38,6 +38,12 @@ import java.util.Objects;
  *   <li>それ以外 → {@code false}</li>
  * </ol>
  *
+ * <p><strong>回覧板ドメインの閲覧定義との関係（CMP-261206-0222）</strong>: 回覧板の一覧・詳細・受信者・コメント・添付が
+ * 使う「読めるか」の唯一の定義は {@code CirculationReadAccess#canRead} で、本 Resolver はそのうち
+ * 「作成者・あて先・SystemAdmin」の部分を担う。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は
+ * {@code CirculationReadAccess} が {@code AccessControlService#isAdminOrAbove}（共通の門経由）で先に許可する
+ * （本 Resolver は D-14 により {@code AccessControlService} に触れない）。</p>
+ *
  * <p>SystemAdmin 高速パス（§15 D-13）／親 ORG 連鎖ガード（§11.6）／status 軸ガード（§7.5）／監査ログ
  * （§11.4）／メトリクス（§9.4）はすべて {@link AbstractContentVisibilityResolver} に委譲される。</p>
  *
@@ -122,9 +128,13 @@ public class CirculationDocumentVisibilityResolver
      *
      * <ul>
      *   <li>{@code DRAFT} → {@link ContentStatus#DRAFT}（作成者と SystemAdmin のみ可視）</li>
-     *   <li>{@code ACTIVE} / {@code COMPLETED} → {@link ContentStatus#PUBLISHED}（visibility 評価へ）</li>
-     *   <li>{@code CANCELLED} → {@link ContentStatus#ARCHIVED}（SystemAdmin のみ可視）</li>
+     *   <li>{@code ACTIVE} / {@code COMPLETED} / {@code CANCELLED} → {@link ContentStatus#PUBLISHED}（visibility 評価へ）</li>
      * </ul>
+     *
+     * <p>{@code CANCELLED}（取消済み）は従来 {@link ContentStatus#ARCHIVED}（SystemAdmin のみ可視）に写していたが、
+     * 一覧には作成者・あて先・管理権限者へ出るため、一覧と詳細の閲覧範囲が食い違っていた（作成者ですら詳細を読めない）。
+     * 取消済みの回覧も証跡としてコメント履歴等を参照できる仕様（F05.2）に合わせ、公開済みと同じ受信者 ACL で判定する
+     * （CMP-261206-0222）。</p>
      *
      * <p>論理削除は射影段階の {@code @SQLRestriction("deleted_at IS NULL")} で除外されるため、
      * {@link ContentStatus#DELETED} への写像は不要。</p>
@@ -136,8 +146,7 @@ public class CirculationDocumentVisibilityResolver
         }
         return switch (status) {
             case DRAFT -> ContentStatus.DRAFT;
-            case ACTIVE, COMPLETED -> ContentStatus.PUBLISHED;
-            case CANCELLED -> ContentStatus.ARCHIVED;
+            case ACTIVE, COMPLETED, CANCELLED -> ContentStatus.PUBLISHED;
         };
     }
 }

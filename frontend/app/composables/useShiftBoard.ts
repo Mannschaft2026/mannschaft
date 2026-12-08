@@ -1,4 +1,5 @@
 import type { ShiftSlotResponse } from '~/types/shift'
+import { findOverlappingSlot } from '~/utils/shiftOverlap'
 
 export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotResponse[]>) {
   const shiftApi = useShiftApi()
@@ -56,16 +57,32 @@ export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotRespo
 
   async function moveUser(fromSlotId: number, toSlotId: number, userId: number): Promise<void> {
     if (fromSlotId === toSlotId) return
-    // 両方の版を最初に確認し、片側の版不足で削除だけを実行しない。
-    const fromVersion = versionOf(fromSlotId)
-    const toVersion = versionOf(toSlotId)
+    // 両方の版を最初に確認してから、move API を 1 回だけ呼ぶ（1 トランザクション。拒否時はどちらの枠も変わらない）。
+    const sourceSlotVersion = versionOf(fromSlotId)
+    const targetSlotVersion = versionOf(toSlotId)
     try {
-      await patch(fromSlotId, fromVersion, { removeUserIds: [userId] })
-      await patch(toSlotId, toVersion, { addUserIds: [userId] })
+      const res = await shiftApi.moveSlotAssignment(fromSlotId, {
+        targetSlotId: toSlotId,
+        userId,
+        sourceSlotVersion,
+        targetSlotVersion,
+      })
+      applySlot(res.data.source)
+      applySlot(res.data.target)
     } catch (error) {
       await reloadAfterFailure()
       throw error
     }
+  }
+
+  /**
+   * ドロップ先の枠で、そのメンバーが既に入っている時間の重なる別の枠を返す（無ければ null）。
+   * 移動元の枠は、移動で外れるので判定から除く。BE の最終判定の代替ではなく、無駄な API 呼び出しを避けるためのもの。
+   */
+  function findDropConflict(fromSlotId: number | null, toSlotId: number, userId: number): ShiftSlotResponse | null {
+    const target = slots.value.find((slot) => slot.id === toSlotId)
+    if (!target) return null
+    return findOverlappingSlot(target, userId, slots.value, localAssignments.value, fromSlotId === null ? [] : [fromSlotId])
   }
 
   /**
@@ -105,5 +122,5 @@ export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotRespo
     localAssignments.value = {}
   })
 
-  return { localAssignments, loadSlots, moveUser, addUser, removeUser }
+  return { localAssignments, loadSlots, moveUser, findDropConflict, addUser, removeUser }
 }
