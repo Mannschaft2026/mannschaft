@@ -1,6 +1,9 @@
 package com.mannschaft.app.support.test.scopecontent;
 
 import com.mannschaft.app.payment.PaymentItemType;
+import com.mannschaft.app.payment.connect.ConnectAccountEntity;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
+import com.mannschaft.app.payment.connect.OnboardingStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
@@ -44,6 +47,7 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
 
     @Autowired private PaymentItemRepository paymentItemRepository;
     @Autowired private PaymentRequestRepository paymentRequestRepository;
+    @Autowired private ConnectAccountRepository connectAccountRepository;
     @Autowired private PlatformTransactionManager tm;
 
     private Long itemId;
@@ -76,6 +80,12 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
                 .organizationId(fx.parentOrgId).issuerScopeKind(ScopeKind.ORG).issuerScopeId(fx.parentOrgId)
                 .payerScopeKind(ScopeKind.TEAM).payerScopeId(fx.teamId).payeeConnectAccountId(UUID.randomUUID())
                 .title("上限試練の請求").faceAmount(1000).dueDate(LocalDate.now().plusDays(30)).build()).getId();
+        // 月次手数料明細は Connect アカウントが無いと不在（404）になる既存の前提。管理者の 2xx を見るために置く
+        connectAccountRepository.save(ConnectAccountEntity.builder()
+                .scopeKind(ScopeKind.TEAM).scopeId(fx.teamId).stripeAccountId("acct_c59" + fx.teamId)
+                .onboardingStatus(OnboardingStatus.READY).chargesEnabled(true).payoutsEnabled(true)
+                .country("JP").defaultCurrency("JPY")
+                .createdAt(java.time.LocalDateTime.now()).updatedAt(java.time.LocalDateTime.now()).build());
         seedStaleAdmin(fx);
     }
 
@@ -88,6 +98,8 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
         new TransactionTemplate(tm).executeWithoutResult(t -> {
             em.createNativeQuery("DELETE FROM payment_items WHERE id IN (:ids)")
                     .setParameter("ids", List.of(itemId, otherTeamItemId)).executeUpdate();
+            em.createNativeQuery("DELETE FROM connect_accounts WHERE scope_kind = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM payment_requests WHERE payer_scope_id = :id")
                     .setParameter("id", fixture.teamId).executeUpdate();
         });

@@ -5,6 +5,8 @@ import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.BudgetReportType;
 import com.mannschaft.app.budget.BudgetTransactionType;
 import com.mannschaft.app.budget.entity.BudgetCategoryEntity;
+import com.mannschaft.app.budget.entity.BudgetConfigEntity;
+import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.budget.entity.BudgetFiscalYearEntity;
 import com.mannschaft.app.budget.entity.BudgetReportEntity;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
@@ -47,6 +49,7 @@ class BudgetScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMat
     @Autowired private BudgetCategoryRepository categoryRepository;
     @Autowired private BudgetTransactionRepository transactionRepository;
     @Autowired private BudgetReportRepository reportRepository;
+    @Autowired private BudgetConfigRepository configRepository;
     @Autowired private PlatformTransactionManager tm;
 
     private Long fiscalYearId;
@@ -89,6 +92,8 @@ class BudgetScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMat
         reportId = reportRepository.save(BudgetReportEntity.builder()
                 .fiscalYearId(fiscalYearId).scopeType("TEAM").scopeId(fx.teamId).reportType(BudgetReportType.MONTHLY)
                 .periodStart(today.minusMonths(1)).periodEnd(today).generatedBy(admin).build()).getId();
+        configRepository.save(BudgetConfigEntity.builder().scopeType("TEAM").scopeId(fx.teamId)
+                .approvalThreshold(new BigDecimal("50000")).build());
         seedStaleAdmin(fx);
     }
 
@@ -142,6 +147,16 @@ class BudgetScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMat
         assertThat(sameAsOutsider(stale, outsider))
                 .as("%s 在籍なし・ロール残存の ADMIN は部外者と同一応答: stale=%s outsider=%s", route.id(), stale, outsider)
                 .isTrue();
+    }
+
+    @Test
+    @DisplayName("既存不具合の是正: 予算設定が無いチームの初回取得は既定値を作って 2xx（読み取り専用トランザクションでの INSERT による 500 の回帰）")
+    void 設定が無いチームの初回取得() throws Exception {
+        new TransactionTemplate(tm).executeWithoutResult(t -> em.createNativeQuery(
+                "DELETE FROM budget_configs WHERE scope_type = 'TEAM' AND scope_id = :id")
+                .setParameter("id", fixture.teamId).executeUpdate());
+        Response first = perform(route("budget-config-first", "/api/v1/teams/{teamId}/budget/config"), Actor.ADMIN);
+        assertThat(first.status()).as("設定が無くても 2xx: %s", first).isBetween(200, 299);
     }
 
     @Test

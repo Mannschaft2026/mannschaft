@@ -33,7 +33,11 @@ public class BudgetConfigService {
 
     /**
      * スコープの予算設定を取得する。存在しない場合はデフォルト値で作成する。
+     *
+     * <p>既定値の作成（INSERT）を伴うため、クラス既定の読み取り専用ではなく書き込みトランザクションにする
+     * （読み取り専用のままでは、設定が無いチームの初回取得が 500 になっていた。CMP-261124-0159 PR-W4 で是正）。</p>
      */
+    @Transactional
     public BudgetConfigResponse getByScope(String scopeType, Long scopeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         // 認可根治戦役 CMP-260917-2102 Phase 1 の追撃: TeamBudgetConfigController/
