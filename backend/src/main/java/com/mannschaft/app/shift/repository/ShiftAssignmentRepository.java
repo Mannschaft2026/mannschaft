@@ -1,12 +1,17 @@
 package com.mannschaft.app.shift.repository;
 
+import com.mannschaft.app.shift.ShiftAssignmentStatus;
 import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * シフト割当<b>履歴</b>リポジトリ。
@@ -49,6 +54,11 @@ public interface ShiftAssignmentRepository extends JpaRepository<ShiftAssignment
      * 実行履歴IDに紐づく割当一覧を取得する。
      */
     List<ShiftAssignmentEntity> findAllByRunId(Long runId);
+
+    List<ShiftAssignmentEntity> findAllByRunIdInAndStatus(Collection<Long> runIds, ShiftAssignmentStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<ShiftAssignmentEntity> findFirstByRunIdAndStatus(Long runId, ShiftAssignmentStatus status);
 
     /**
      * スロットIDに紐づく割当一覧を取得する。

@@ -10,8 +10,14 @@ import java.nio.charset.StandardCharsets;
  *
  * <p>FE のアンケート詳細ページ（{@code frontend/app/pages/surveys/[surveyId].vue}）は
  * {@code ?scope=}（{@code TEAM} / {@code ORGANIZATION}。大文字小文字は問わない）と
- * {@code ?scopeSlug=}（スコープの slug。内部 ID も受け付ける）が無いとトップへ戻す。
+ * {@code ?scopeSlug=}（スコープの slug）が無いとトップへ戻す（「スコープ情報が不足しています」のトースト）。
  * そのため通知の遷移先は必ずこのクラスで組み立て、スコープを付ける。</p>
+ *
+ * <p>{@code scopeSlug} には<b>slug だけ</b>を入れる。FE はこの値でスコープの API
+ * （{@code GET /api/v1/organizations/{slug}/surveys} など）を引くが、BE の URL 識別子は slug 一本化のため
+ * 内部 ID では 404 になり「アンケート情報を取得できませんでした」になる。slug が引けない（スコープが削除済みなど）
+ * ときは内部 ID で代用せず、スコープ無しの遷移先（{@code /surveys/{id}}）にする（開けない URL を作らない。
+ * FE は既存の scopeMissing トーストでトップへ戻す）。</p>
  */
 public final class SurveyNotificationLinks {
 
@@ -20,7 +26,7 @@ public final class SurveyNotificationLinks {
 
     /**
      * アンケート詳細ページの遷移先を組み立てる。slug はスコープから解決し、引けなければ（削除済みなど）
-     * 内部 ID で指定する（URL が無効になって通知が開けなくなることを避ける）。
+     * スコープ無しの遷移先にする（内部 ID を {@code scopeSlug} に入れない）。
      *
      * @param nameResolver slug 解決の窓口
      * @param surveyId     アンケート ID
@@ -28,13 +34,21 @@ public final class SurveyNotificationLinks {
      * @param scopeId      スコープの内部 ID
      */
     public static String detail(NameResolverService nameResolver, long surveyId, String scopeType, long scopeId) {
-        String slug = nameResolver.resolveScopeSlug(scopeType, scopeId);
-        return detail(surveyId, scopeType, slug != null && !slug.isBlank() ? slug : String.valueOf(scopeId));
+        return detail(surveyId, scopeType, nameResolver.resolveScopeSlug(scopeType, scopeId));
     }
 
-    /** slug（または内部 ID）が確定している場合の組み立て。 */
-    public static String detail(long surveyId, String scopeType, String scopeSlugOrId) {
+    /**
+     * slug が解決済みの場合の組み立て。
+     *
+     * @param surveyId  アンケート ID
+     * @param scopeType {@code TEAM} / {@code ORGANIZATION}
+     * @param scopeSlug スコープの slug。{@code null}・空白ならスコープ無しの {@code /surveys/{id}} を返す
+     */
+    public static String detail(long surveyId, String scopeType, String scopeSlug) {
+        if (scopeSlug == null || scopeSlug.isBlank()) {
+            return "/surveys/" + surveyId;
+        }
         return "/surveys/" + surveyId + "?scope=" + scopeType + "&scopeSlug="
-                + URLEncoder.encode(scopeSlugOrId, StandardCharsets.UTF_8);
+                + URLEncoder.encode(scopeSlug, StandardCharsets.UTF_8);
     }
 }
