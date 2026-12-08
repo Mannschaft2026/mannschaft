@@ -108,6 +108,9 @@ class BlogPostServiceTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
+    /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
+    @Mock
+    private org.springframework.context.MessageSource messageSource;
 
     @InjectMocks
     private BlogPostService service;
@@ -121,6 +124,13 @@ class BlogPostServiceTest {
     void stubPaywallAccessibleByDefault() {
         lenient().when(paymentGateService.checkAccess(any(), any(), any(), any(ContentGateTarget.class)))
                 .thenReturn(new GateCheckResponse(true, false, List.of()));
+    }
+
+    /** 複製タイトルの接尾辞（CMP-261206-2114）。複製の経路を通るテストの既定は ja の形「{0}（コピー）」。 */
+    @BeforeEach
+    void stubDuplicateTitleByDefault() {
+        lenient().when(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                .thenAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
     }
 
     // 検分第2巡 残存経路チェック（BlogPostService#assertScopeNotProvisioned）: Mockito の
@@ -984,16 +994,25 @@ class BlogPostServiceTest {
         void 複製_正常_新記事作成() {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(original, "socialProfileId", 77L);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
             given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
+            // 接尾辞の訳（CMP-261206-2114）: 「{0}（コピー）」の形で元のタイトルを差し込む
+            given(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                    .willAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
 
             // When
             BlogPostResponse result = service.duplicatePost(POST_ID, USER_ID);
 
             // Then
             assertThat(result).isNotNull();
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor = org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getTitle()).isEqualTo("テスト記事（コピー）");
+            assertThat(captor.getValue().getSocialProfileId()).as("名義を引き継ぐ").isEqualTo(77L);
+            assertThat(captor.getValue().getStatus()).isEqualTo(PostStatus.DRAFT);
         }
     }
 

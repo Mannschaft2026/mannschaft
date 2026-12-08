@@ -35,6 +35,8 @@ const { getPosts, createPost, changePublishStatus, deletePost, getTags, createTa
 const { error: showError, success } = useNotification()
 const { relativeTime } = useRelativeTime()
 const authStore = useAuthStore()
+// 複製（CMP-261206-2114）: 編集できる記事（canEditPost）にだけ出す。確認 → 複製 → 新しい下書きの編集画面へ
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 const isGroupScope = computed(() => props.scopeType === 'TEAM' || props.scopeType === 'ORGANIZATION')
 
@@ -389,6 +391,17 @@ defineExpose({ refresh: loadPosts })
             class="min-h-11 min-w-11"
             :data-testid="`blog-post-edit-${post.id}`"
             @click="navigateTo(`/blog/posts/${post.id}/edit`)"
+          />
+          <Button
+            v-if="canEditPost(post)"
+            :label="$t('blog.duplicate.button')"
+            icon="pi pi-copy"
+            size="small"
+            text
+            class="min-h-11 min-w-11"
+            :loading="duplicatingId === post.id"
+            :data-testid="`blog-post-duplicate-${post.id}`"
+            @click.stop="duplicate(post.id)"
           />
           <Button
             v-if="canModeratePost(post)"

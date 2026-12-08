@@ -115,6 +115,43 @@ class TodoEntityCancelReasonTest {
         assertThat(todo.getCancelReason()).isNull();
     }
 
+    @Test
+    @DisplayName("reopenAfterShiftUnarchived: SHIFT_ARCHIVED の CANCELLED は OPEN に戻り、理由は NULL になる")
+    void reopenAfterShiftUnarchived_アーカイブの取消_OPENに戻り理由はNULL() {
+        TodoEntity todo = todo(TodoStatus.CANCELLED, TodoCancelReason.SHIFT_ARCHIVED);
+
+        todo.reopenAfterShiftUnarchived();
+
+        assertThat(todo.getStatus()).isEqualTo(TodoStatus.OPEN);
+        assertThat(todo.getCancelReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("reopenAfterShiftUnarchived: 割当解除の取消（SHIFT_UNASSIGNED）・本人の取消（理由 NULL）は戻せない")
+    void reopenAfterShiftUnarchived_別理由と本人の取消は拒否() {
+        TodoEntity unassigned = todo(TodoStatus.CANCELLED, TodoCancelReason.SHIFT_UNASSIGNED);
+        TodoEntity byUser = todo(TodoStatus.CANCELLED, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(unassigned::reopenAfterShiftUnarchived)
+                .isInstanceOf(IllegalStateException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(byUser::reopenAfterShiftUnarchived)
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(unassigned.getStatus()).isEqualTo(TodoStatus.CANCELLED);
+        assertThat(unassigned.getCancelReason()).isEqualTo(TodoCancelReason.SHIFT_UNASSIGNED);
+        assertThat(byUser.getStatus()).isEqualTo(TodoStatus.CANCELLED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TodoStatus.class, names = "CANCELLED", mode = EnumSource.Mode.EXCLUDE)
+    @DisplayName("reopenAfterShiftUnarchived: CANCELLED 以外（未取消・完了済み）は戻す対象でないので拒否する")
+    void reopenAfterShiftUnarchived_CANCELLED以外は拒否(TodoStatus status) {
+        TodoEntity todo = todo(status, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(todo::reopenAfterShiftUnarchived)
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(todo.getStatus()).isEqualTo(status);
+    }
+
     private static TodoEntity todo(TodoStatus status, TodoCancelReason reason) {
         return TodoEntity.builder()
                 .scopeType(TodoScopeType.PERSONAL)

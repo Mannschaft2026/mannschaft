@@ -234,13 +234,15 @@ public class DigestGenerationService {
 
     /**
      * ダイジェスト履歴一覧を取得する。
+     *
+     * <p><b>認可は呼び出し側</b>（{@code DigestController}）が共通の門 {@code ScopeContentAccessGate#checkScopeContentAccess}
+     * でトランザクションの外で済ませてから呼ぶ（CMP-261124-0159。非公開チームでは正式メンバー以上だけが読める）。
+     * {@code actorUserId} は門を通した閲覧者で、本メソッドは認可を持たない。署名は凍結ストア（D-3T）の照合キーに含まれるため
+     * 変えない。</p>
      */
     public DigestListResponse list(String scopeType, Long scopeId, String status, Long cursor, Integer limit,
                                    Long actorUserId) {
         DigestScopeType scope = DigestScopeType.valueOf(scopeType);
-
-        // 認可根治戦役 Wave2-2C: 閲覧系はスコープメンバーのみ（非メンバーは403）
-        accessControlService.checkMembership(actorUserId, scopeId, scope.name());
 
         DigestStatus statusFilter = status != null ? DigestStatus.valueOf(status) : null;
         int pageLimit = limit != null ? limit : 20;
@@ -267,15 +269,29 @@ public class DigestGenerationService {
     }
 
     /**
-     * ダイジェスト詳細を取得する。
+     * ダイジェストの所属スコープ（entity 由来。認可の判定材料。BOLA 対策でリクエストの申告値を使わない）。
+     *
+     * @throws BusinessException 不在なら DIGEST_011（404）
      */
-    public DigestDetailResponse getDetail(Long digestId, Long actorUserId) {
+    public DigestScope findDigestScope(Long digestId) {
         TimelineDigestEntity digest = digestRepository.findById(digestId)
                 .orElseThrow(() -> new BusinessException(DigestErrorCode.DIGEST_011));
+        return new DigestScope(digest.getScopeType().name(), digest.getScopeId());
+    }
 
-        // 認可根治戦役 Wave2-2C: entity 由来スコープのメンバーのみ閲覧可（BOLA対策）
-        accessControlService.checkMembership(actorUserId, digest.getScopeId(), digest.getScopeType().name());
+    /** ダイジェストの所属スコープ（{@link #findDigestScope} の戻り値。Entity をドメイン外へ出さない）。 */
+    public record DigestScope(String scopeType, Long scopeId) {
+    }
 
+    /**
+     * ダイジェスト詳細を取得する。
+     *
+     * <p><b>認可は呼び出し側</b>（{@code DigestController}）が {@link #findDigestScope} の entity 由来スコープで
+     * 共通の門を通してから呼ぶ（CMP-261124-0159。トランザクションの外で判定する）。本メソッドは認可を持たない。</p>
+     */
+    public DigestDetailResponse getDetail(Long digestId) {
+        TimelineDigestEntity digest = digestRepository.findById(digestId)
+                .orElseThrow(() -> new BusinessException(DigestErrorCode.DIGEST_011));
         return digestMapper.toDetailResponse(digest);
     }
 
