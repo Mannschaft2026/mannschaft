@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1610",
+  "scope": "app",
+  "implementation": {
+    "pr": 5314,
+    "sha": "86090979a416990f12d67acf3111a60ece0285c6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理者が対象 run の提案と枠を確認し、目視メモと現在の版を用いて確定・公開できる。",
+      "tests": [
+        {
+          "name": "実行一覧に明細がない場合の目視確認と確定",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        },
+        {
+          "name": "通常画面の目視確認、確定と公開",
+          "evidence": "docs/evidence/CMP-261202-1610-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "提案0件では空の確定要求を送らず、目視後の途中失敗や再読込から未反映分を再開できる。",
+      "tests": [
+        {
+          "name": "0件、最新の版、応答喪失と再開",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "再実行で旧提案を退役し、失敗時は既存担当を保持し、最新提案の目視と反映を公開条件にする。",
+      "tests": [
+        {
+          "name": "再実行と担当保持の実 MySQL 契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        },
+        {
+          "name": "公開の新旧 run 判定と未反映提案の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleTransitionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "既存のロール境界を維持し、管理者、一般メンバー、他テナントの通常画面を確認する。",
+      "tests": [
+        {
+          "name": "自動割当のロール境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignScopeContractIT.java"
+        },
+        {
+          "name": "各ロールの実機受入",
+          "evidence": "docs/evidence/CMP-261202-1610-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "スケジュール詳細の版を返し、OpenAPI と生成型を同期する。",
+      "tests": [
+        {
+          "name": "スケジュール版のマッピング",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftMapperTest.java"
+        },
+        {
+          "name": "OpenAPI 定義",
+          "evidence": "docs/openapi.json"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47715516056
+    },
+    {
+      "runId": 47715515993
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5314"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1610-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1610-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "一覧の明細省略時に詳細取得と目視 POST をせず、空の提案 ID と未取得の版を送っていた。",
+      "test": "board.spec.ts の対象 run 詳細からの目視確認と確定",
+      "redEvidence": "docs/evidence/CMP-261202-1610-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261202-1610-verification.md"
+    },
+    {
+      "description": "最新 run の目視後も提案が未反映のまま公開できた。",
+      "test": "ShiftScheduleTransitionContractIT の最新 run の未反映提案があれば公開を拒む試験",
+      "redEvidence": "docs/evidence/CMP-261202-1610-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261202-1610-verification.md"
+    }
+  ]
+}

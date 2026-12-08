@@ -128,7 +128,9 @@ class SubscriptionInterceptorErrorCodeTest {
         @DisplayName("0337-10: 匿名購読は実 MatchVisibilityResolver の判定（匿名は常に不可）に委譲され UNAUTHENTICATED で拒否（FORBIDDEN にならない）")
         void 匿名購読は実Resolverに委譲されUNAUTHENTICATED() {
             // 実 Resolver の挙動: 閲覧者 null は試合の実在確認より前に false（匿名で公開観戦できる試合は現状存在しない）
-            MatchVisibilityResolver resolver = new MatchVisibilityResolver(matchRepository, resolverAccessControl);
+            MatchVisibilityResolver resolver = new MatchVisibilityResolver(matchRepository, resolverAccessControl,
+                    mock(com.mannschaft.app.common.ScopeContentAccessGate.class),
+                    mock(com.mannschaft.app.common.MembershipScopeQueryService.class));
             assertThat(resolver.canViewUuid(matchId, null)).isFalse();
             verifyNoInteractions(matchRepository, resolverAccessControl);
 
@@ -273,7 +275,8 @@ class SubscriptionInterceptorErrorCodeTest {
         private ChatChannelSubscriptionInterceptor newChatInterceptor() {
             // 判定は REST と同じ ChatChannelAccessGuard へ委譲する（他ドメインの正準判定はここでは引かれない）。
             ChatChannelAccessGuard guard = new ChatChannelAccessGuard(chatChannelRepository, chatChannelMemberRepository,
-                    mock(AccessControlService.class), mock(TournamentContactSpaceAccessGate.class),
+                    mock(AccessControlService.class), mock(com.mannschaft.app.common.ScopeContentAccessGate.class),
+                    mock(TournamentContactSpaceAccessGate.class),
                     mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class),
                     mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
             return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(guard));
