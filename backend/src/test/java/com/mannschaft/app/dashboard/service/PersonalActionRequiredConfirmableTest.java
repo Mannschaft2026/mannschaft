@@ -40,6 +40,10 @@ import static org.mockito.BDDMockito.given;
 @DisplayName("PersonalActionRequiredService 確認通知（CMP-261002-1602 試練）")
 class PersonalActionRequiredConfirmableTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeActionRequiredFacade scopeActionRequiredFacade;
     @Mock private TeamService teamService;

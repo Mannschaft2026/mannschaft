@@ -95,7 +95,7 @@ class DashboardServiceAdditionalTest {
     void wireBulletinUnreadQueryService() {
         org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
                 new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
-                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+                        bulletinThreadRepository, bulletinReadStatusRepository, org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
     }
 
 
@@ -265,7 +265,7 @@ class DashboardServiceAdditionalTest {
                     .willReturn(new PageImpl<>(List.of()));
             given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
                     .willReturn(List.of(post));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                     .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
 
@@ -359,7 +359,7 @@ class DashboardServiceAdditionalTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When

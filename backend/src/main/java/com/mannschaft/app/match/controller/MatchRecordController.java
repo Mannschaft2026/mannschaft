@@ -110,7 +110,7 @@ public class MatchRecordController {
 
     @GetMapping
     @Operation(summary = "チーム試合一覧（メンバー以上・ページング・kind/status/期間フィルタ）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<PagedResponse<MatchSummaryResponse>> listMatches(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -139,7 +139,7 @@ public class MatchRecordController {
 
     @GetMapping("/by-schedule/{scheduleId}")
     @Operation(summary = "カレンダー予定から既存試合を解決（入口④・二重起票防止）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<MatchSummaryResponse>> resolveBySchedule(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -155,7 +155,7 @@ public class MatchRecordController {
 
     @GetMapping("/by-fixture/{fixtureId}")
     @Operation(summary = "大会の対戦カードから既存試合を解決（入口①・二重起票防止）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<MatchSummaryResponse>> resolveByFixture(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,

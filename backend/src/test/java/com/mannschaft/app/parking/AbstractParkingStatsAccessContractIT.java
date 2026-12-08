@@ -253,26 +253,33 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         boolean team = "TEAM".equals(scopeType());
         String otherType = team ? "ORGANIZATION" : "TEAM";
         String otherSegment = team ? "organizations" : "teams";
-        // scopeAId と同じ数値 ID の、もう一方の種別のスコープを明示 ID で作る
-        insertOtherTypeScopeWithId(team, scopeAId);
+        // 自種別・他種別の両方に、同じ数値 ID のスコープを明示 ID で作る
+        Long sameId = insertSameIdScopePair();
+        Long ownAdminId = insertUser(emailPrefix() + "-admin-same");
+        makeAdmin(ownAdminId, sameId);
+        // 自種別側: 区画 2 件・PENDING 2 件
+        Long s1 = insertParkingSpace(sameId, "SS-01");
+        Long s2 = insertParkingSpace(sameId, "SS-02");
+        insertApplication(s1, ownAdminId, "PENDING");
+        insertApplication(s2, ownAdminId, "PENDING");
         Long otherAdminId = insertUser(emailPrefix() + "-admin-other");
-        MembershipTestHelper.insertMembership(em, otherAdminId, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, otherAdminId, "ADMIN", team ? null : scopeAId, team ? scopeAId : null);
-        // 他種別側: 区画 3 件・PENDING 5 件（自種別 A の 区画 2 件・PENDING 2 件と異なる件数）
-        Long o1 = insertParkingSpace(otherType, scopeAId, "OT-01");
-        Long o2 = insertParkingSpace(otherType, scopeAId, "OT-02");
-        Long o3 = insertParkingSpace(otherType, scopeAId, "OT-03");
+        MembershipTestHelper.insertMembership(em, otherAdminId, ScopeType.valueOf(otherType), sameId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, otherAdminId, "ADMIN", team ? null : sameId, team ? sameId : null);
+        // 他種別側: 区画 3 件・PENDING 5 件（自種別の 区画 2 件・PENDING 2 件と異なる件数）
+        Long o1 = insertParkingSpace(otherType, sameId, "OT-01");
+        Long o2 = insertParkingSpace(otherType, sameId, "OT-02");
+        Long o3 = insertParkingSpace(otherType, sameId, "OT-03");
         for (Long spaceId : List.of(o1, o1, o2, o3, o3)) {
             insertApplication(spaceId, otherAdminId, "PENDING");
         }
         em.flush();
         em.clear();
 
-        JsonNode own = getOk(adminAId, scopeAId);
+        JsonNode own = getOk(ownAdminId, sameId);
         assertCount(own, "totalSpaces", 2L);
         assertCount(own, "pendingApplications", 2L);
 
-        MvcResult r = mockMvc.perform(get("/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats")
+        MvcResult r = mockMvc.perform(get("/api/v1/" + otherSegment + "/" + sameId + "/parking/stats")
                 .with(authentication(new UsernamePasswordAuthenticationToken(otherAdminId.toString(), null, List.of()))))
                 .andReturn();
         assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(200);
@@ -287,25 +294,25 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         boolean team = "TEAM".equals(scopeType());
         String otherType = team ? "ORGANIZATION" : "TEAM";
         String otherSegment = team ? "organizations" : "teams";
-        insertOtherTypeScopeWithId(team, scopeAId);
+        Long sameId = insertSameIdScopePair();
 
         // 自種別で ADMIN・他種別で一般メンバー → 他種別の統計は 403
         Long ownAdminOtherMember = insertUser(emailPrefix() + "-own-admin-other-member");
-        makeAdmin(ownAdminOtherMember, scopeAId);
-        MembershipTestHelper.insertMembership(em, ownAdminOtherMember, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
+        makeAdmin(ownAdminOtherMember, sameId);
+        MembershipTestHelper.insertMembership(em, ownAdminOtherMember, ScopeType.valueOf(otherType), sameId, RoleKind.MEMBER);
 
         // 他種別で ADMIN・自種別で一般メンバー → 自種別の統計は 403
         Long otherAdminOwnMember = insertUser(emailPrefix() + "-other-admin-own-member");
-        makeMember(otherAdminOwnMember, scopeAId);
-        MembershipTestHelper.insertMembership(em, otherAdminOwnMember, ScopeType.valueOf(otherType), scopeAId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, otherAdminOwnMember, "ADMIN", team ? null : scopeAId, team ? scopeAId : null);
+        makeMember(otherAdminOwnMember, sameId);
+        MembershipTestHelper.insertMembership(em, otherAdminOwnMember, ScopeType.valueOf(otherType), sameId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, otherAdminOwnMember, "ADMIN", team ? null : sameId, team ? sameId : null);
         em.flush();
         em.clear();
 
-        assertThat(status(ownAdminOtherMember, scopeAId)).as("自種別の ADMIN は自種別で 200").isEqualTo(200);
-        assertForbiddenAt(ownAdminOtherMember, "/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats");
-        assertForbidden(otherAdminOwnMember, scopeAId);
-        assertThat(statusAt(otherAdminOwnMember, "/api/v1/" + otherSegment + "/" + scopeAId + "/parking/stats"))
+        assertThat(status(ownAdminOtherMember, sameId)).as("自種別の ADMIN は自種別で 200").isEqualTo(200);
+        assertForbiddenAt(ownAdminOtherMember, "/api/v1/" + otherSegment + "/" + sameId + "/parking/stats");
+        assertForbidden(otherAdminOwnMember, sameId);
+        assertThat(statusAt(otherAdminOwnMember, "/api/v1/" + otherSegment + "/" + sameId + "/parking/stats"))
                 .as("他種別の ADMIN は他種別で 200").isEqualTo(200);
     }
 
@@ -356,19 +363,38 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         return objectMapper.readTree(r.getResponse().getContentAsString()).path("data");
     }
 
-    /** 自種別の反対側（TEAM なら組織）のスコープを、指定の数値 ID で作る（ID 衝突の検証用）。 */
-    private void insertOtherTypeScopeWithId(boolean ownIsTeam, Long id) {
+    /**
+     * 自種別・他種別（チームと組織）の両方に、同じ数値 ID のスコープを明示 ID で作り、その ID を返す（ID 衝突の検証用）。
+     *
+     * <p>ID は両表の最大値 + 1 を使う。自種別の採番値をそのまま他種別へ流用すると、同じ JVM の MySQL で
+     * 先に走ったクラスがコミットして残した行（例: 組織だけ多く作る IT）と主キーが衝突する（CI で
+     * {@code Duplicate entry 'N' for key 'organizations.PRIMARY'}）。テストは同一 JVM 内で逐次実行のため、
+     * 同じトランザクション内で取った最大値 + 1 は両表で空いている。</p>
+     */
+    private Long insertSameIdScopePair() {
+        Number max = (Number) em.createNativeQuery(
+                        "SELECT GREATEST((SELECT COALESCE(MAX(id), 0) FROM teams), "
+                                + "(SELECT COALESCE(MAX(id), 0) FROM organizations))")
+                .getSingleResult();
+        Long id = max.longValue() + 1;
+        insertScopeWithId(true, id);
+        insertScopeWithId(false, id);
+        return id;
+    }
+
+    /** チーム（asTeam=true）または組織のスコープを、指定の数値 ID で作る。 */
+    private void insertScopeWithId(boolean asTeam, Long id) {
         String slug = "x-" + shortUuid();
-        if (ownIsTeam) {
-            em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
-                            + "supporter_enabled, version, slug, created_at, updated_at) "
-                            + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
-                    .executeUpdate();
-        } else {
+        if (asTeam) {
             em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, "
                             + "slug, created_at, updated_at) "
                             + "VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
+                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
+                    .executeUpdate();
+        } else {
+            em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
+                            + "supporter_enabled, version, slug, created_at, updated_at) "
+                            + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
                     .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
                     .executeUpdate();
         }

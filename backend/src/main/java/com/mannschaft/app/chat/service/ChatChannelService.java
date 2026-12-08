@@ -88,11 +88,15 @@ public class ChatChannelService {
      * N+1 を避けるため、メンバー行・メンバー数・DM 相手はいずれもチャンネル数に依存しない
      * 一括クエリで取得する（AC-B7）。</p>
      *
+     * <p>CMP-261124-0159（AC-0159-21 (a)）: メンバー行から直接引いたチャンネルのうち、所属チームが非公開チームで
+     * 閲覧者が正式メンバー以上でないチーム系チャンネルは出さない（チーム ID をまとめて共通の門で 1 回だけ判定する）。</p>
+     *
      * @param userId ユーザーID
      * @return チャンネルレスポンスリスト
      */
     public List<ChannelResponse> listMyChannels(Long userId) {
-        List<ChatChannelEntity> channels = channelRepository.findByMemberUserId(userId);
+        List<ChatChannelEntity> channels = channelAccessGuard.filterContentReadable(
+                channelRepository.findByMemberUserId(userId), userId);
         if (channels.isEmpty()) {
             return List.of();
         }

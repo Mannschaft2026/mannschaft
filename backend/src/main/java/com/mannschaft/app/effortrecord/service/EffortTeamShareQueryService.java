@@ -233,10 +233,13 @@ public class EffortTeamShareQueryService {
 
     // ───────────────────────────── 内部 ─────────────────────────────
 
-    /** チームが存在し（削除済みは不在と同じ 404）、閲覧者が現在所属している（403）。 */
+    /**
+     * チームが存在し（削除済みは不在と同じ 404）、閲覧者がチームの中身を読める（403）。
+     * CMP-261124-0159: 非公開チームでは正式メンバー以上だけ（共通の門）。
+     */
     private void requireReadableTeam(Long viewerUserId, Long teamId) {
         requireExistingTeam(teamId);
-        teamAccess.requireMember(viewerUserId, teamId);
+        teamAccess.requireContentAccess(viewerUserId, teamId);
     }
 
     private void requireExistingTeam(Long teamId) {

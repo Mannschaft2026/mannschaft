@@ -103,7 +103,7 @@ class DashboardBulletinUnreadN1Test {
     void wireBulletinUnreadQueryService() {
         org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
                 new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
-                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+                        bulletinThreadRepository, bulletinReadStatusRepository, org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
     }
 
 
@@ -255,7 +255,7 @@ class DashboardBulletinUnreadN1Test {
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
                 .willReturn(List.of());
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
         // 旧 N+1 経路（チームごとのスレッド取得）— 移行後は呼ばれないが、念のため空ページを返す。
         given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new PageImpl<>(List.of()));

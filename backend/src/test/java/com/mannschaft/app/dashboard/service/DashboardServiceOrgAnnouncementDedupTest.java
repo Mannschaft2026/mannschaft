@@ -105,7 +105,7 @@ class DashboardServiceOrgAnnouncementDedupTest {
     void wireBulletinUnreadQueryService() {
         org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
                 new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
-                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+                        bulletinThreadRepository, bulletinReadStatusRepository, org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
     }
 
 
@@ -157,7 +157,7 @@ class DashboardServiceOrgAnnouncementDedupTest {
                 .willReturn(List.of());
         given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any(PageRequest.class)))
                 .willReturn(new PageImpl<>(List.of()));
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
         given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(0L);
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
         given(widgetService.getWidgetSettings(eq(USER_ID), eq(ScopeType.TEAM), eq(TEAM_ID), anyBoolean()))

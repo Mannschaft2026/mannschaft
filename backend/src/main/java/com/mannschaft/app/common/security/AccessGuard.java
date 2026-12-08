@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.security;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,8 @@ import org.springframework.stereotype.Component;
 public class AccessGuard {
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: スコープの中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * SYSTEM_ADMIN もしくは当該スコープの ADMIN/DEPUTY_ADMIN なら true。
@@ -90,6 +93,31 @@ public class AccessGuard {
             return true;
         }
         return accessControlService.isMember(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 当該スコープの中身を読める（共通の門 {@link ScopeContentAccessGate#canAccessScopeContent}）なら true（CMP-261124-0159）。
+     *
+     * <p>{@link #isScopeMember} の読み取り版。非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけが真
+     * （在籍サポーター等は部外者と同じく {@code @PreAuthorize} で拒否され、応答も部外者と同一の 403 COMMON_002 になる）。
+     * 組織・公開側のチームでは所属判定と同じ。</p>
+     *
+     * <p><b>本クラスの取り決めの例外: SYSTEM_ADMIN を無条件に通さない。</b>共通の門は SYSTEM_ADMIN を特別扱いしない
+     * （F00 §20.3）。本メソッドへ置き換えた経路（試合一覧・入口の解決・チーム統計）は、従来も下流の所属確認で非所属の
+     * SYSTEM_ADMIN を拒否していたため、ここで通すと新たなバイパスになる（docs/security/03_role_authority_model.md の
+     * テナント業務情報の分離）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean canAccessScopeContent(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
     }
 
     /**

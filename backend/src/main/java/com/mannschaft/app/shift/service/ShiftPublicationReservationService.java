@@ -101,7 +101,7 @@ public class ShiftPublicationReservationService {
     private void insertIfAbsent(Long scheduleId, long generation, UUID attemptId, ReservationState state) {
         // 既存の試行・別試行の有効予約のいずれに衝突しても、既存行は書き換えない。
         jdbc.update("""
-                INSERT INTO shift_publication_reservations (id, schedule_id, publication_generation, state)
+                INSERT INTO shift_publication_reservations (id, shift_schedule_id, publication_generation, state)
                 VALUES (UUID_TO_BIN(?), ?, ?, ?)
                 ON DUPLICATE KEY UPDATE id = id
                 """, attemptId.toString(), scheduleId, generation, state.name());
@@ -109,12 +109,12 @@ public class ShiftPublicationReservationService {
 
     private ExistingAttempt findAttempt(UUID attemptId, boolean lockingRead) {
         String sql = """
-                SELECT schedule_id, publication_generation, state
+                SELECT shift_schedule_id, publication_generation, state
                 FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
                 """;
         // 挿入を試みた後の照合は、初回の検索で成立したスナップショットを使わない。
         return jdbc.query(lockingRead ? sql + " FOR UPDATE" : sql, (rs, row) -> new ExistingAttempt(
-                rs.getLong("schedule_id"), rs.getLong("publication_generation"),
+                rs.getLong("shift_schedule_id"), rs.getLong("publication_generation"),
                 ReservationState.valueOf(rs.getString("state"))), attemptId.toString())
                 .stream().findFirst().orElse(null);
     }

@@ -157,7 +157,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(states).containsOnly(ACTIVE, BUSY).containsOnlyOnce(ACTIVE);
             assertThat(jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_schedule_id = ?
+                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
                     """, Integer.class, schedule)).isEqualTo(1);
         }
     }
@@ -193,7 +193,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
 
         transaction.executeWithoutResult(status -> {
             assertThat(jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_schedule_id = ?
+                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
                     """, Integer.class, schedule)).isZero();
             assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
             assertThat(scheduleRepository.findByIdForUpdate(schedule)).isPresent();

@@ -91,7 +91,8 @@ class ChatMessageFacadeTest {
     @BeforeEach
     void setUp() {
         ChatChannelAccessGuard guard = new ChatChannelAccessGuard(channelRepository, memberRepository,
-                accessControlService, tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService);
+                accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
+                tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService);
         facade = new ChatMessageFacade(messageService, channelService, guard, inviteCardPreviewRefresher);
     }
 

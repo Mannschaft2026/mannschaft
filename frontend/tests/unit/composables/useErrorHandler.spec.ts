@@ -15,6 +15,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  *  EH-007: handleApiError — ENTITLEMENT_003 は従来どおり通知をスキップする（既存挙動の回帰なし）
  *  EH-008: getFieldErrors — 既存の FIELD_ERROR_PATTERNS マッチングは resolveMessage 変更の影響を受けない
  *  EH-009: 確認通知は BE の日本語 message より errorCode のロケール文言を優先する（AC-36）
+ *  EH-010/011: 業務コードの無い失敗は呼び出し側の fallbackMessage、ある失敗は BE の文言（CMP-261206-2114）
  */
 
 // ============================================================
@@ -161,6 +162,23 @@ describe('useErrorHandler', () => {
       })
 
       expect(mockNotifyError).not.toHaveBeenCalled()
+    })
+
+    it('EH-010: 業務コードの無い失敗は fallbackMessage を出し、省略時は従来どおり error.unknown（CMP-261206-2114）', () => {
+      const { handleApiError } = useErrorHandler()
+
+      handleApiError(new TypeError('Failed to fetch'), undefined, '複製に失敗しました')
+      expect(mockNotifyError).toHaveBeenLastCalledWith('エラー', '複製に失敗しました')
+
+      handleApiError(new TypeError('Failed to fetch'))
+      expect(mockNotifyError).toHaveBeenLastCalledWith('エラー', 'エラーが発生しました')
+    })
+
+    it('EH-011: 業務コードのある失敗は fallbackMessage より BE の文言を優先する（CMP-261206-2114）', () => {
+      const { handleApiError } = useErrorHandler()
+
+      handleApiError({ data: { error: { code: 'COMMON_001', message: 'BE の理由' } } }, undefined, '複製に失敗しました')
+      expect(mockNotifyError).toHaveBeenCalledWith('エラー', 'BE の理由')
     })
   })
 

@@ -16,10 +16,10 @@ import java.time.Instant;
 @Entity
 @Immutable
 @Table(name = "shift_publication_reservations", uniqueConstraints = @UniqueConstraint(
-        name = "uq_shift_publication_reservations_active_schedule_id", columnNames = "active_schedule_id"))
+        name = "uq_shift_publication_reservations_active_schedule_id", columnNames = "active_shift_schedule_id"))
 public class ShiftPublicationReservationEntity extends UuidV7Entity {
 
-    @Column(name = "schedule_id", nullable = false, columnDefinition = "BIGINT UNSIGNED")
+    @Column(name = "shift_schedule_id", nullable = false, columnDefinition = "BIGINT UNSIGNED")
     private Long scheduleId;
 
     @Column(name = "publication_generation", nullable = false)
@@ -28,8 +28,8 @@ public class ShiftPublicationReservationEntity extends UuidV7Entity {
     @Column(length = 16, nullable = false)
     private String state;
 
-    @Column(name = "active_schedule_id", insertable = false, updatable = false, columnDefinition = """
-            BIGINT UNSIGNED GENERATED ALWAYS AS (CASE WHEN state = 'ACTIVE' THEN schedule_id ELSE NULL END) STORED
+    @Column(name = "active_shift_schedule_id", insertable = false, updatable = false, columnDefinition = """
+            BIGINT UNSIGNED GENERATED ALWAYS AS (CASE WHEN state = 'ACTIVE' THEN shift_schedule_id ELSE NULL END) STORED
             """)
     private Long activeScheduleId;
 

@@ -34,6 +34,10 @@ import static org.mockito.Mockito.when;
 /** 候補は型付きで束ね、取得失敗を確定ゼロに変えない。 */
 @ExtendWith(MockitoExtension.class)
 class ActionRequiredCandidateTest {
+
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private CirculationService circulation;
     @Mock private SurveyService survey;
     @Mock private ScheduleAttendanceService attendance;
