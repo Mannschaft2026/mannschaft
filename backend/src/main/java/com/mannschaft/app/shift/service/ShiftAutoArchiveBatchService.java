@@ -3,6 +3,7 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
+import com.mannschaft.app.shift.ShiftArchivePolicy;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
@@ -18,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -32,7 +32,6 @@ import java.util.List;
 public class ShiftAutoArchiveBatchService {
 
     private static final int BATCH_SIZE = 100;
-    private static final int ARCHIVE_AFTER_DAYS = 7;
 
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftChangeRequestRepository changeRequestRepository;
@@ -50,7 +49,8 @@ public class ShiftAutoArchiveBatchService {
     @Transactional
     public void runArchive() {
         log.info("シフト自動アーカイブバッチ開始");
-        LocalDate cutoff = LocalDate.now(ZoneId.of("Asia/Tokyo")).minusDays(ARCHIVE_AFTER_DAYS);
+        // 猶予日数はアーカイブ解除の期限と同じ定数（ShiftArchivePolicy）から導く
+        LocalDate cutoff = ShiftArchivePolicy.archiveCutoff(LocalDate.now(ShiftArchivePolicy.ZONE));
         List<ShiftScheduleEntity> targets = scheduleRepository
                 .findPublishedExpiredBefore(cutoff, PageRequest.of(0, BATCH_SIZE));
 
