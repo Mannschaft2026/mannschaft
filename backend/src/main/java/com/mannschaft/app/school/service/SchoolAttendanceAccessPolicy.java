@@ -99,6 +99,11 @@ public class SchoolAttendanceAccessPolicy {
         if (userId == null || teamId == null || isBeyondTeamCap(userId, teamId)) {
             return false;
         }
+        return canViewIgnoringCap(userId, teamId);
+    }
+
+    /** 親チーム上限を見ない V の判定（上限は呼び出し側が先に判定する）。 */
+    private boolean canViewIgnoringCap(Long userId, Long teamId) {
         return accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
                 || canViewAsStaff(userId, teamId);
     }
@@ -255,9 +260,13 @@ public class SchoolAttendanceAccessPolicy {
         }
         Set<Long> viewable = new HashSet<>();
         if (studentUserId != null) {
-            for (Long teamId : accessControlService
-                    .findActiveMembershipJoinedAtByScope(studentUserId, SCOPE_TEAM).keySet()) {
-                if (canView(viewerUserId, teamId)) {
+            Set<Long> studentTeamIds = accessControlService
+                    .findActiveMembershipJoinedAtByScope(studentUserId, SCOPE_TEAM).keySet();
+            // 親チーム上限はループの前に一括で判定し（チーム数に比例させない）、残りにだけ従来の閲覧権を適用する
+            Set<Long> beyondCap = viewerUserId == null ? Set.of()
+                    : scopeContentAccessGate.findTeamIdsBeyondContentCap(viewerUserId, studentTeamIds);
+            for (Long teamId : studentTeamIds) {
+                if (viewerUserId != null && !beyondCap.contains(teamId) && canViewIgnoringCap(viewerUserId, teamId)) {
                     viewable.add(teamId);
                 }
             }

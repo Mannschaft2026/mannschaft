@@ -402,4 +402,20 @@ class TeamPageServiceIsPageAdminTest {
             verify(spied, never()).checkPageMembershipOrNotFound(ACTOR_ID, page);
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159 PR-W3: 会員検索の判定は、従来許可されていた SYSTEM_ADMIN に親チーム上限を足さず、上限を越える一般者には 404")
+    void 会員検索の判定でSYSTEM_ADMINは従来どおり() {
+        com.mannschaft.app.member.entity.TeamPageEntity page = com.mannschaft.app.member.entity.TeamPageEntity.builder()
+                .teamId(70L).title("p").slug("p").pageType(com.mannschaft.app.member.PageType.MAIN).build();
+        given(accessControlService.hasRoleOrAbove(ACTOR_ID, 70L, "TEAM", "MEMBER")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 70L, "TEAM")).willReturn(true);
+
+        given(scopeContentAccessGate.isSystemAdmin(ACTOR_ID)).willReturn(true);
+        service.checkPageMemberRoleOrNotFound(ACTOR_ID, page);
+
+        given(scopeContentAccessGate.isSystemAdmin(ACTOR_ID)).willReturn(false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.checkPageMemberRoleOrNotFound(ACTOR_ID, page))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+    }
 }

@@ -311,4 +311,22 @@ class SchoolAttendanceAccessPolicyTest {
         assertThat(policy.isActiveHomeroomTeacher(MAIN, TEAM)).isFalse();
         assertThat(policy.canView(MAIN, TEAM)).isFalse();
     }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 生徒単位の閲覧範囲は上限を越えるチームをループ前に一括で除く（チーム数に比例して判定しない）")
+    void 閲覧範囲は上限を越えるチームを一括で除く() {
+        Long viewer = 802L;
+        Long student = 803L;
+        when(accessControlService.findActiveMembershipJoinedAtByScope(student, "TEAM"))
+                .thenReturn(java.util.Map.of(10L, java.time.LocalDateTime.now(), 11L, java.time.LocalDateTime.now()));
+        when(scopeContentAccessGate.findTeamIdsBeyondContentCap(org.mockito.ArgumentMatchers.eq(viewer),
+                org.mockito.ArgumentMatchers.anyCollection())).thenReturn(java.util.Set.of(11L));
+        when(accessControlService.isAdminOrAbove(viewer, 10L, "TEAM")).thenReturn(true);
+        when(accessControlService.isAdminOrAbove(viewer, 11L, "TEAM")).thenReturn(true);
+
+        assertThat(policy.resolveViewableTeamIds(student, viewer)).containsExactly(10L);
+        org.mockito.Mockito.verify(scopeContentAccessGate, org.mockito.Mockito.times(1))
+                .findTeamIdsBeyondContentCap(org.mockito.ArgumentMatchers.eq(viewer),
+                        org.mockito.ArgumentMatchers.anyCollection());
+    }
 }

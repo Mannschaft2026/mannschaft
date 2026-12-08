@@ -394,8 +394,10 @@ public class TeamPageService {
     void checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
         if (!accessControlService.hasRoleOrAbove(
                 actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")
-                || scopeContentAccessGate.isBeyondTeamContentCap(
-                        actorUserId, resolveScopeId(page), resolveScopeType(page))) {
+                // 従来 hasRoleOrAbove が許可していた SYSTEM_ADMIN には上限を足さない（F00 §20.2 規則 6）
+                || (!scopeContentAccessGate.isSystemAdmin(actorUserId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(
+                        actorUserId, resolveScopeId(page), resolveScopeType(page)))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
