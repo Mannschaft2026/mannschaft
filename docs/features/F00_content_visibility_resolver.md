@@ -3401,7 +3401,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - 新設の Interceptor と送出ガードは ArchUnit で「チームに帰属する destination を配信するクラスは、対応する購読認可 Interceptor が登録されていること」を固定する（`WebSocketTeamDestinationCoverageTest`）。
 - 署名付き URL（R2 Presigned URL）と CDN キャッシュは、発行済みのものは**有効期限まで有効**（取り消せない既知の制約 K-6）。新たな発行は門で止める。期限の値は実装の設定値を AC-0159-37 で観測し記録する。
 
-#### 20.5.6 FE 画面（`frontend/app/pages/teams/[slug]/` 配下 90 項目。origin/main 2026-11-25 時点）
+#### 20.5.6 FE 画面（`frontend/app/pages/teams/[slug]/` 配下 91 項目。origin/main 2026-11-25 時点の 90 項目に、F06.4.1 PR-4 の `effort-records` を足した）
 
 `pages/teams/[slug].vue` は永続シェル（親）で、`SHELL_SEGMENTS` に一致する子ルートでだけチーム詳細を読み、`team=null` のときは `<NuxtPage/>` を描かずに `common.scopeShell.load_error_title` を出す（`handleApiError` のトーストも出る）。このため FE の実装は 2 系統に分ける。
 
@@ -3412,14 +3412,14 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - 親 `[slug].vue` の取得失敗表示: **403 も 404 も** 共通の `ScopeNotFound`（「見つかりません」。CMP-261125-1108）を出し、`handleApiError` のトーストを**出さない**。**404** は先に slug 移転のリダイレクト（`resolveSlugRedirectPath`）を試す。403 の理由表示（`TeamAccessDeniedState`）は2026-11-27 マスター裁定で取り下げた。**その他**（5xx・通信失敗）は既存の再試行表示（`load_error_title` / `load_error_body`）とトースト。
 - 各子ページは個別の対応をしない（親が `<NuxtPage/>` を描かないため、子の API は呼ばれない）。
 
-**系統 2: シェル対象外（64 セグメント）— 各ページで対応**
+**系統 2: シェル対象外（65 セグメント）— 各ページで対応**
 
-`activity-stats`、`activity-templates`、`admin`、`advertiser`、`analytics`、`anniversaries`、`announcements`、`annual-plan`、`audit-logs`、`billing`、`budget`、`charts`、`coin-toss`、`direct-mail`、`duties`、`equipment`、`events`、`extended-profile`、`facilities`、`files`、`forms`、`friend-feed`、`friend-folders`、`friend-forward-exports`、`friends`、`gamification`、`homerooms`、`incidents`、`index`、`jobs`、`kb`、`league-transfers`、`loyalty`、`market`、`matches`、`matching`、`member-cards`、`member-fields`、`onboarding`、`parking`、`payment-requests`、`payments`、`performance`、`presence`、`queue`、`recruitment-listings`、`repair-plan`、`residents`、`safety`、`schedule-attendance`、`schedule-keeps`、`school-attendance`、`service-records`、`settings`、`shifts`、`shopping-lists`、`signage`、`skills`、`tickets`、`timeline-digest`、`timetable`、`voting`、`webhooks`、`workflows`
+`activity-stats`、`activity-templates`、`admin`、`advertiser`、`analytics`、`anniversaries`、`announcements`、`annual-plan`、`audit-logs`、`billing`、`budget`、`charts`、`coin-toss`、`direct-mail`、`duties`、`effort-records`、`equipment`、`events`、`extended-profile`、`facilities`、`files`、`forms`、`friend-feed`、`friend-folders`、`friend-forward-exports`、`friends`、`gamification`、`homerooms`、`incidents`、`index`、`jobs`、`kb`、`league-transfers`、`loyalty`、`market`、`matches`、`matching`、`member-cards`、`member-fields`、`onboarding`、`parking`、`payment-requests`、`payments`、`performance`、`presence`、`queue`、`recruitment-listings`、`repair-plan`、`residents`、`safety`、`schedule-attendance`、`schedule-keeps`、`school-attendance`、`service-records`、`settings`、`shifts`、`shopping-lists`、`signage`、`skills`、`tickets`、`timeline-digest`、`timetable`、`voting`、`webhooks`、`workflows`
 
 - 各ページは最初にチーム詳細を取得し（または共通 composable `useTeamAccessGate(slug)` を新設して使い）、403＝「見つかりません」（`ScopeNotFound`。トーストなし）、404＝slug 移転の解決が不成立なら同じ「見つかりません」、その他＝既存のエラー表示に分ける。403/404 の間は本文の API を呼ばない。
 - 管理者専用画面（`settings`・`admin`・`audit-logs`・`billing`・`webhooks`・`advertiser` など）も 403 時は同じ「見つかりません」を出す（判定は既存の管理者判定のまま。理由は出さない）。
 - 本文の読み込み（`onMounted` で行っていた API 呼び出し・権限取得）は `useTeamAccessGate` が返す `onOk(fn)` に渡す。`state === 'ok'` になった時点（再判定で ok に戻ったときも）でだけ呼ばれ、403/404/判定中/通信失敗の間は呼ばれない。テンプレートは `ScopeNotFound`／読み込み中／`DashboardErrorState`／本文の順に出し分ける。
-- **適用状況（台帳 `teamAccessLedger.ts` の `handling` が正本）**: PR-F2a で `activity-templates`・`admin`・`advertiser`・`analytics`・`anniversaries`・`announcements`・`annual-plan`・`audit-logs`・`billing`・`budget`・`charts`・`coin-toss`・`direct-mail`・`duties`・`equipment`・`events` の 34 画面を適用済み（`gate`）。F2b〜F2d は未適用（`pending`）。表駆動の検証は `frontend/tests/unit/pages/teamAccessGateF2a.spec.ts`（403・404・判定中・通信失敗で本文 API 0 回、200 は従来どおり）。
+- **適用状況（台帳 `teamAccessLedger.ts` の `handling` が正本）**: PR-F2a で `activity-templates`・`admin`・`advertiser`・`analytics`・`anniversaries`・`announcements`・`annual-plan`・`audit-logs`・`billing`・`budget`・`charts`・`coin-toss`・`direct-mail`・`duties`・`equipment`・`events` の 34 画面を適用済み（`gate`）。F2b〜F2d は未適用（`pending`）。F06.4.1 PR-4 で新設した `effort-records` は新設時から適用済み（`gate`。台帳 `F-effort-records-1`）。表駆動の検証は `frontend/tests/unit/pages/teamAccessGateF2a.spec.ts`（403・404・判定中・通信失敗で本文 API 0 回、200 は従来どおり）。
 - PR-F2c で `payment-requests`・`payments`・`performance`・`presence`・`queue`・`recruitment-listings`・`repair-plan`・`residents`・`safety`・`schedule-attendance`・`schedule-keeps`・`school-attendance`・`service-records` の 23 画面を適用済み（台帳 `gate`）。検証は `frontend/tests/unit/pages/teamAccessGateF2c.spec.ts`。チーム請求 3 画面（`payment-requests/index`・`payment-requests/[id]`・`payments/advances`）は共通 composable `useTeamPaymentPage` が `useTeamAccessGate` を内蔵し、チーム判定が `ok` になるまで権限取得も本文 API も呼ばない（`gateState` で出し分け）。
 - AC-0159-88 は系統 1・2 の全項目から表駆動で生成する。
 

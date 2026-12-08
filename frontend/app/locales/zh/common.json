@@ -877,7 +877,10 @@
       "emptyList": "没有已隐藏的对象。",
       "unmuteAction": "恢复显示",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "无法加载后续帖子",
+    "feedRetry": "重新加载",
+    "feedOpenAll": "查看完整时间线"
   },
   "gallery": {
     "title": "相册",
