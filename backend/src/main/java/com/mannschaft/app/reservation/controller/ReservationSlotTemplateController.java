@@ -56,7 +56,7 @@ public class ReservationSlotTemplateController {
     @GetMapping
     @Operation(summary = "週間テンプレート一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
     public ResponseEntity<ApiResponse<SlotTemplateListResponse>> listTemplates(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(templateService.listTemplates(teamId)));

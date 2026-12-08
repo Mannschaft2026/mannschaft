@@ -53,7 +53,7 @@ public class ReservationRecurringBlockedTimeController {
     @GetMapping
     @Operation(summary = "定期予約不可枠一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
     public ResponseEntity<ApiResponse<List<RecurringBlockedTimeResponse>>> listRules(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(ruleService.listRules(teamId)));
@@ -110,7 +110,7 @@ public class ReservationRecurringBlockedTimeController {
     @GetMapping("/impact")
     @Operation(summary = "定期予約不可枠 登録前の影響プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
     public ResponseEntity<ApiResponse<RecurringBlockedTimeImpactResponse>> getImpact(
             @PathVariable Long teamId,
             @RequestParam ReservationDayOfWeek dayOfWeek,

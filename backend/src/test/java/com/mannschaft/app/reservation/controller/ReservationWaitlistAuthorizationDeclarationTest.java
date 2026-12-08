@@ -22,6 +22,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("キャンセル待ち 認可宣言テスト（F03.4.5 §6.1）")
 class ReservationWaitlistAuthorizationDeclarationTest {
 
+    /** 管理者向け読み取りの正準 SpEL（isScopeAdmin に非公開チームの親チーム上限を AND。CMP-261124-0159 PR-W2）。 */
+    private static final String ADMIN_READ_GATE = "@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)";
     private static final String ADMIN_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
 
     private static PreAuthorize annotationOf(Class<?> controller, String method, Class<?>... params) {
@@ -37,7 +39,7 @@ class ReservationWaitlistAuthorizationDeclarationTest {
     void count_is_admin_gated() {
         PreAuthorize pa = annotationOf(ReservationWaitlistController.class, "count", Long.class, Long.class);
         assertThat(pa).as("count に @PreAuthorize が付与されていること").isNotNull();
-        assertThat(pa.value()).isEqualTo(ADMIN_GATE);
+        assertThat(pa.value()).isEqualTo(ADMIN_READ_GATE);
     }
 
     @Test

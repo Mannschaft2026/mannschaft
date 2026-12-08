@@ -367,17 +367,16 @@ public class ReservationSlotTemplateService {
     /**
      * staffUserId のチーム所属チェック（親 §3 の所属チェックと同じ・任意項目のため null は素通し）。
      *
-     * <p>中身を返さない書き込みの入力検証だが、{@link ScopeContentAccessGate#checkMembershipForWrite} は拒否を
-     * COMMON_002 で投げ、{@code @Transactional} 内で捕捉すると tx が rollback-only になる。拒否を従来の
-     * COMMON_001（staffUserId の FieldError）で返すため、例外を投げない真偽版の
-     * {@link ScopeContentAccessGate#canAccessScopeContent} で判定する。非公開チーム（{@code MEMBERS_AND_ABOVE}）では
-     * 正式メンバー（MEMBER 以上）だけを担当にでき、在籍サポーター（是正前データ）は担当にできない。</p>
+     * <p>閲覧者の認可ではなく指定された担当者の在籍確認（入力検証）。{@link ScopeContentAccessGate#checkMembershipForWrite}
+     * は拒否を COMMON_002 で投げ、{@code @Transactional} 内で捕捉すると tx が rollback-only になるため、
+     * 拒否を従来の COMMON_001（staffUserId の FieldError）で返せるよう、例外を投げない書き込み用の
+     * {@link ScopeContentAccessGate#isMemberForWrite} で判定する。従来の判定（在籍の有無）を変えない。</p>
      */
     private void validateStaffMembership(Long teamId, Long staffUserId) {
         if (staffUserId == null) {
             return;
         }
-        if (!scopeContentAccessGate.canAccessScopeContent(staffUserId, teamId, "TEAM")) {
+        if (!scopeContentAccessGate.isMemberForWrite(staffUserId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_001, List.of(new ErrorResponse.FieldError(
                     "staffUserId", "指定された担当スタッフはこのチームに所属していません")));
         }

@@ -85,7 +85,7 @@ public class ReservationWaitlistController {
     @GetMapping("/count")
     @Operation(operationId = "getWaitlistCount", summary = "キャンセル待ち件数（ADMIN）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
     public ResponseEntity<ApiResponse<WaitlistCountResponse>> count(
             @PathVariable Long teamId,
             @PathVariable Long slotId) {

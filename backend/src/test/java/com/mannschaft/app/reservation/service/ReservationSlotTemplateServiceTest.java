@@ -111,6 +111,29 @@ class ReservationSlotTemplateServiceTest {
                 .isInstanceOf(BusinessException.class);
     }
 
+    @Test
+    @DisplayName("PR-W2: 担当スタッフは在籍だけで検証し（上限は掛けない）、非在籍は従来どおり COMMON_001 の FieldError")
+    void staffMembershipIsCheckedByMembershipOnly() {
+        stubHappyCreate();
+        Long staffUserId = 777L;
+        CreateSlotTemplateRequest request = new CreateSlotTemplateRequest(
+                "担当付き", LINE_ID, ReservationDayOfWeek.MON, LocalTime.of(0, 0), LocalTime.of(2, 0),
+                1, staffUserId, null, null, null, false);
+
+        given(scopeContentAccessGate.isMemberForWrite(staffUserId, TEAM_ID, "TEAM")).willReturn(false);
+        assertThatThrownBy(() -> service.createTemplate(TEAM_ID, request, USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        org.assertj.core.api.Assertions.assertThat(e.getErrorCode())
+                                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001));
+
+        given(scopeContentAccessGate.isMemberForWrite(staffUserId, TEAM_ID, "TEAM")).willReturn(true);
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.createTemplate(TEAM_ID, request, USER_ID));
+        org.assertj.core.api.Assertions.assertThat(thrown).isNotInstanceOf(BusinessException.class);
+        org.mockito.Mockito.verify(scopeContentAccessGate, org.mockito.Mockito.never())
+                .canAccessScopeContent(staffUserId, TEAM_ID, "TEAM");
+    }
+
     @Mock
     private ReservationSlotTemplateRepository templateRepository;
 

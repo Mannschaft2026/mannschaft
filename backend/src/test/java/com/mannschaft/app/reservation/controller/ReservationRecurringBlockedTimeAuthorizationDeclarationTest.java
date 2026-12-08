@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("定期予約不可枠 認可宣言テスト（F03.4.5 §4 W2-2・AC R-11）")
 class ReservationRecurringBlockedTimeAuthorizationDeclarationTest {
 
+    /** 管理者向け読み取りの正準 SpEL（isScopeAdmin に非公開チームの親チーム上限を AND。CMP-261124-0159 PR-W2）。 */
+    private static final String ADMIN_READ_GATE = "@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)";
     private static final String ADMIN_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
 
     private static PreAuthorize annotationOf(String method, Class<?>... params) {
@@ -41,7 +43,7 @@ class ReservationRecurringBlockedTimeAuthorizationDeclarationTest {
     void listRules_is_admin_gated() {
         PreAuthorize pa = annotationOf("listRules", Long.class);
         assertThat(pa).as("listRules に @PreAuthorize が付与されていること").isNotNull();
-        assertThat(pa.value()).isEqualTo(ADMIN_GATE);
+        assertThat(pa.value()).isEqualTo(ADMIN_READ_GATE);
     }
 
     @Test
@@ -75,6 +77,6 @@ class ReservationRecurringBlockedTimeAuthorizationDeclarationTest {
         PreAuthorize pa = annotationOf(
                 "getImpact", Long.class, ReservationDayOfWeek.class, LocalTime.class, LocalTime.class, Long.class);
         assertThat(pa).isNotNull();
-        assertThat(pa.value()).isEqualTo(ADMIN_GATE);
+        assertThat(pa.value()).isEqualTo(ADMIN_READ_GATE);
     }
 }

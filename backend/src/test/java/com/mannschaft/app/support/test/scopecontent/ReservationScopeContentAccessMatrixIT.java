@@ -226,6 +226,34 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     }
 
     @Test
+    @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者は、管理者向けの読み取り経路（一覧・統計・臨時休業等）でも部外者と同一応答")
+    void 在籍なしロール残存の管理者は管理者向け経路でも拒否() throws Exception {
+        long ghostAdmin = 9_597_000_000L + ThreadLocalRandom.current().nextLong(0, 900_000L);
+        new TransactionTemplate(tm).executeWithoutResult(t -> {
+            MembershipTestHelper.insertActiveUser(em, ghostAdmin);
+            MembershipTestHelper.insertUserRole(em, ghostAdmin, "ADMIN", fixture.teamId, null);
+        });
+        extraUserIds.add(ghostAdmin);
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        int checked = 0;
+        for (ScopeContentMatrixTable.Route r : table.routes()) {
+            if (!"STATUS:403".equals(r.expectationOf(ScopeContentMatrixTable.Viewer.MEMBER))) {
+                continue;
+            }
+            Response outsider = perform(r, Actor.OUTSIDER);
+            assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", r.id(), outsider).isTrue();
+            Response ghost = performAs(r, ghostAdmin);
+            assertThat(sameAsOutsider(ghost, outsider)).as("%s 在籍なし ADMIN ロール残存は部外者と同一: %s vs %s",
+                    r.id(), ghost, outsider).isTrue();
+            checked++;
+        }
+        assertThat(checked).as("管理者限定の経路が表に載っている").isGreaterThanOrEqualTo(12);
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        Response open = performAs(route("/api/v1/teams/{teamId}/reservations"), ghostAdmin);
+        assertThat(open.status()).as("公開チームでは従来どおり（上限は掛からない）: %s", open).isBetween(200, 299);
+    }
+
+    @Test
     @DisplayName("PR-W2: 予約スロット一覧は上限を越える閲覧者に 1 件も返さず、権限あり（MEMBER 以上）には返す")
     void スロット一覧は上限を越える閲覧者に返さない() throws Exception {
         String path = "/api/v1/teams/{teamId}/reservation-slots?from=2026-04-01&to=2026-04-30";
@@ -246,6 +274,10 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     /** 閲覧者区分に無い利用者（個別に作った利用者）として呼ぶ。 */
     private Response performAs(ScopeContentMatrixTable.Route route, long userId) throws Exception {
         String path = route.path().replace("{teamId}", String.valueOf(fixture.teamId));
+        for (java.util.Map.Entry<String, String> p : route.params().entrySet()) {
+            String value = p.getValue().startsWith("@") ? resolveParam(p.getKey(), p.getValue()) : p.getValue();
+            path = path.replace("{" + p.getKey() + "}", value);
+        }
         MvcResult result = mvc.perform(get(path).with(user(String.valueOf(userId)))).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         String code = null;

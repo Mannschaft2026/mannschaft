@@ -43,6 +43,20 @@ class ReservationAuthorizationDeclarationTest {
     /** 管理者ゲートの正準 SpEL（ADMIN + DEPUTY_ADMIN + SYSTEM_ADMIN）。 */
     private static final String ADMIN_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
 
+    /** 管理者向け読み取りの正準 SpEL（isScopeAdmin に非公開チームの親チーム上限を AND。CMP-261124-0159 PR-W2）。 */
+    private static final String ADMIN_READ_GATE = "@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)";
+
+    /** 指定メソッドに管理者向け読み取りゲート（isScopeAdmin + 親チーム上限）が宣言されていることを検証する。 */
+    private static void assertGatedRead(Class<?> controller, String method, Class<?>... params) {
+        PreAuthorize pa = annotationOf(controller, method, params);
+        assertThat(pa)
+                .as("%s#%s に @PreAuthorize（管理者向け読み取りゲート）が付与されていること", controller.getSimpleName(), method)
+                .isNotNull();
+        assertThat(pa.value())
+                .as("%s#%s のゲートは isScopeAdmin + 親チーム上限であること", controller.getSimpleName(), method)
+                .isEqualTo(ADMIN_READ_GATE);
+    }
+
     /** 指定メソッドに管理者ゲート（isScopeAdmin）が宣言されていることを検証する。 */
     private static void assertGated(Class<?> controller, String method, Class<?>... params) {
         PreAuthorize pa = annotationOf(controller, method, params);
@@ -135,13 +149,13 @@ class ReservationAuthorizationDeclarationTest {
         @Test
         @DisplayName("previewClosure / sendClosure / listClosures / getConfirmations は管理者ゲート")
         void 管理系はゲート済み() {
-            assertGated(TeamEmergencyClosureController.class, "previewClosure",
+            assertGatedRead(TeamEmergencyClosureController.class, "previewClosure",
                     Long.class, LocalDate.class, LocalDate.class, LocalTime.class, LocalTime.class);
             // CMP-261104-0334: 任意の Idempotency-Key ヘッダ（String）を受けるシグネチャ
             assertGated(TeamEmergencyClosureController.class, "sendClosure",
                     Long.class, String.class, CreateEmergencyClosureRequest.class);
-            assertGated(TeamEmergencyClosureController.class, "listClosures", Long.class);
-            assertGated(TeamEmergencyClosureController.class, "getConfirmations",
+            assertGatedRead(TeamEmergencyClosureController.class, "listClosures", Long.class);
+            assertGatedRead(TeamEmergencyClosureController.class, "getConfirmations",
                     Long.class, Long.class);
         }
 
@@ -159,7 +173,7 @@ class ReservationAuthorizationDeclarationTest {
         @Test
         @DisplayName("一覧/確定/管理却下/完了/ノーショー/リスケ/管理メモ/統計/リマインダーは管理者ゲート")
         void 管理系はゲート済み() {
-            assertGated(TeamReservationController.class, "listReservations",
+            assertGatedRead(TeamReservationController.class, "listReservations",
                     Long.class, String.class, int.class, int.class);
             // F03.4.5 §6.2 W2-5: scope（SERIES 一括承認）を additive 追加したためシグネチャが 3 引数になった。
             // 一括承認は「その teamId の管理者」だけが行える必要があるため、ゲートは従来どおり必須。
@@ -176,8 +190,8 @@ class ReservationAuthorizationDeclarationTest {
                     Long.class, Long.class, RescheduleRequest.class);
             assertGated(TeamReservationController.class, "updateAdminNote",
                     Long.class, Long.class, AdminNoteRequest.class);
-            assertGated(TeamReservationController.class, "getStats", Long.class);
-            assertGated(TeamReservationController.class, "listReminders",
+            assertGatedRead(TeamReservationController.class, "getStats", Long.class);
+            assertGatedRead(TeamReservationController.class, "listReminders",
                     Long.class, Long.class);
             assertGated(TeamReservationController.class, "createReminder",
                     Long.class, Long.class, CreateReminderRequest.class);
@@ -213,7 +227,7 @@ class ReservationAuthorizationDeclarationTest {
             assertGated(ReservationBusinessHourController.class, "deleteBlockedTime",
                     Long.class, Long.class);
             // 機能B: 予約不可枠 impact プレビューも ADMIN+（副管理者可）ゲート。
-            assertGated(ReservationBusinessHourController.class, "getBlockedTimeImpact",
+            assertGatedRead(ReservationBusinessHourController.class, "getBlockedTimeImpact",
                     Long.class, LocalDate.class,
                     com.mannschaft.app.reservation.ReservationBlockedResourceType.class,
                     Long.class, LocalTime.class, LocalTime.class, boolean.class);

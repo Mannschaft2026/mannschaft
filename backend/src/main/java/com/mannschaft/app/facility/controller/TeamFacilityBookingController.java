@@ -87,7 +87,7 @@ public class TeamFacilityBookingController {
     public ResponseEntity<ApiResponse<BookingResponse>> createBooking(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateBookingRequest request) {
-        accessGuard.requireFacilityMemberForWrite(SCOPE_TYPE, teamId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
+        accessGuard.requireFacilityMember(SCOPE_TYPE, teamId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
         BookingResponse response = bookingService.createBooking(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

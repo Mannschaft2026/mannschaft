@@ -1,5 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -36,8 +37,32 @@ class ReservationViewAccessGuardTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
 
+    @Mock
+    private AccessControlService accessControlService;
+
     @InjectMocks
     private ReservationViewAccessGuard guard;
+
+    @Test
+    @DisplayName("PR-W2: 公開予約 ON では、非在籍の SYSTEM_ADMIN は非公開チームでも従来どおり通る（既存の扱いを維持）")
+    void 公開ONのSYSTEM_ADMINは従来どおり通る() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+
+        assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("PR-W2: 公開予約 OFF では SYSTEM_ADMIN にも新たな許可を足さない（非在籍は従来どおり拒否）")
+    void 公開OFFのSYSTEM_ADMINに新たな許可を足さない() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+        assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(accessControlService, never()).isSystemAdmin(org.mockito.ArgumentMatchers.any());
+    }
 
     @Test
     @DisplayName("C-7: 非公開でも当該チーム会員なら通過（ADMIN 限定でない・一般会員が可）")

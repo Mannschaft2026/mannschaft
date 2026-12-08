@@ -1,5 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -31,6 +32,8 @@ public class ReservationViewAccessGuard {
     private final ReservationTeamSettingService settingService;
     /** 在籍と親チーム上限の判定（CMP-261124-0159・F00 §20.3 の共通の門。isMember の直呼び禁止）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 公開予約 ON のときの SYSTEM_ADMIN の既存の扱いを残すための照会（新たな許可は足さない）。 */
+    private final AccessControlService accessControlService;
 
     /**
      * ユーザーが当該チームの予約を閲覧/申込できるかを判定し、不可なら 403 を投げる。
@@ -51,8 +54,11 @@ public class ReservationViewAccessGuard {
      *         （{@link ReservationErrorCode#RESERVATION_PERMISSION_DENIED}）
      */
     public void assertCanView(Long teamId, Long userId) {
+        // 公開予約 ON では従来「ログイン済みなら誰でも可」で、非在籍の SYSTEM_ADMIN も通っていた。この既存の扱いを
+        // 上限より前に残す（F00 §20.2 規則 6）。公開予約 OFF では従来どおり在籍が必須で、SYSTEM_ADMIN にも新たな許可は足さない。
         boolean allowed = settingService.isAllowPublic(teamId)
-                ? !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)
+                ? (!scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)
+                        || accessControlService.isSystemAdmin(userId))
                 : scopeContentAccessGate.canAccessScopeContent(userId, teamId, TEAM);
         if (!allowed) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);

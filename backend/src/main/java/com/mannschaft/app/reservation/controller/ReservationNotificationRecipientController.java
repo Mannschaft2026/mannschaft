@@ -47,7 +47,7 @@ public class ReservationNotificationRecipientController {
     @GetMapping
     @Operation(summary = "予約通知メール宛先 一覧（フリーミアム状態付き）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
     public ResponseEntity<ApiResponse<NotificationRecipientListResponse>> listRecipients(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(recipientService.listRecipients(teamId)));
