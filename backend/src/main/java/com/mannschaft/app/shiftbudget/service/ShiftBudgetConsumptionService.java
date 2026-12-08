@@ -51,7 +51,7 @@ import java.util.UUID;
  * {@link ShiftBudgetPublicationPort#lockPublication} により FOR UPDATE で取り、コミットまで保持する。以後は
  * 割当（ID 昇順 FOR UPDATE）→ 消化（FOR UPDATE）→ 締めイベントの順に取る。締め（Prepare／Commit／Abort）は
  * スケジュール行を取らず 割当 → 消化 → 締めイベント の順なので、全体順序 スケジュール → 割当 → 消化 → 締めイベント を崩さない。</p>
- * <p>予約済みの掃除はシフト行を取得せず、呼び出し元の予算 TX で同じ割当 → 消化 → 締めイベントの順を守る。</p>
+ * <p>予約済みの掃除・記録はシフト行を取得せず、呼び出し元の予算 TX で同じ割当 → 消化 → 締めイベントの順を守る。</p>
  *
  * <h2>記録（{@link #recordSingleConsumption}）</h2>
  * <ol>
@@ -227,39 +227,9 @@ public class ShiftBudgetConsumptionService {
             if (publication.isEmpty() || !publication.get().accepts(publicationGeneration)) {
                 return RecordResult.SKIPPED_NOT_PUBLISHED;
             }
-            // 0円・負数への置換は予算管理を黙って無効化する。消化の読み書き（既存 PLANNED の取消を含む）より前に拒否する。
-            // IllegalStateException にしないのは、Listener の個別失敗として failed_event に残すため（CMP-261115-1821）。
-            if (hourlyRate == null || hourlyRate.signum() <= 0) {
-                throw new IllegalArgumentException("hourlyRate must be positive: slot=" + slotId + ", user=" + userId);
-            }
-            BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
-
-            // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
-            List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
-            hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
-
-            // (2) L ＝ {T} ∪ {発見割当} を ID 昇順で FOR UPDATE
-            Set<Long> lockSet = new TreeSet<>(discovered);
-            lockSet.add(allocationId);
-            ShiftBudgetAllocationEntity target = null;
-            for (Long id : lockSet) {
-                ShiftBudgetAllocationEntity locked = allocationRepository.findByIdForUpdate(id).orElse(null);
-                if (id.equals(allocationId)) {
-                    target = locked;
-                }
-            }
-            if (target == null || target.getDeletedAt() != null) {
-                throw new ShiftBudgetLockSetChangedException("計上先の割当が消滅・論理削除されました: allocId=" + allocationId);
-            }
-
-            // (3) 枠×人の生存行を FOR UPDATE で再読し、割当が L 外ならロック集合の不一致
-            List<ShiftBudgetConsumptionEntity> rows = consumptionRepository.lockLiveBySlotAndUser(slotId, userId);
-            for (ShiftBudgetConsumptionEntity row : rows) {
-                if (!lockSet.contains(row.getAllocationId())) {
-                    throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: slot=" + slotId
-                            + ", user=" + userId + ", allocId=" + row.getAllocationId());
-                }
-            }
+            var record = budgetRecord(allocationId, shiftScheduleId, slotId, userId,
+                    hourlyRate, hours, workDate, publicationGeneration);
+            var rows = lockRecordRows(allocationId, shiftScheduleId, slotId, userId);
 
             // (4) 現在の勤務枠の勤務日・勤務時間が呼出時の値と一致するか（違えば計上先の解決からやり直す）。
             // CMP-260909-2152 Codex 検分 P2: 勤務日だけでなく時刻の変更も検出する。呼出側が最初に読んだ枠の時間のまま
@@ -278,88 +248,164 @@ public class ShiftBudgetConsumptionService {
                 throw new ShiftBudgetLockSetChangedException("勤務枠の時刻が変わりました: slot=" + slotId);
             }
 
-            ShiftBudgetConsumptionEntity existingPlanned = null;
-            for (ShiftBudgetConsumptionEntity row : rows) {
-                if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
-                    return RecordResult.SKIPPED_COUNTED;
-                }
-                existingPlanned = row;
-            }
-
-            // 印付き行: そのイベントが PREPARED なら取消も作成もせず遅延
-            if (existingPlanned != null && existingPlanned.getCloseEventId() != null) {
-                ShiftBudgetMonthlyCloseEventEntity marked = eventRepository
-                        .findByIdForUpdate(existingPlanned.getCloseEventId()).orElse(null);
-                if (marked != null && marked.getState() == ShiftBudgetCloseEventState.PREPARED) {
-                    defer(shiftScheduleId, marked.getId());
-                    return RecordResult.DEFERRED;
-                }
-            }
-
-            // 計上先期間の締めイベント（work_date を含む期間。月キーでなく固定済み期間の範囲で引く）
-            List<ShiftBudgetMonthlyCloseEventEntity> covering = eventRepository.findCoveringDateShared(allocationId, workDate,
-                    List.of(ShiftBudgetCloseEventState.PREPARED, ShiftBudgetCloseEventState.CLOSED));
-            for (ShiftBudgetMonthlyCloseEventEntity e : covering) {
-                if (e.getState() == ShiftBudgetCloseEventState.PREPARED) {
-                    defer(shiftScheduleId, e.getId());
-                    return RecordResult.DEFERRED;
-                }
-            }
-            if (!covering.isEmpty()) {
-                return RecordResult.SKIPPED_CLOSED;
-            }
-
-            if (existingPlanned != null && existingPlanned.getPublicationGeneration() != publicationGeneration) {
-                // 機能有効組織の旧世代は記録の前に掃除済み（cancelOldPlannedForPublication）。残っているのは機能 OFF 組織などの
-                // 旧行で、それは消さずにこの枠×人を個別失敗にする（CMP-261021-0718）
-                throw new IllegalStateException("Old planned consumption remains: shift=" + shiftScheduleId
-                        + ", slot=" + slotId + ", user=" + userId);
-            }
-
-            // 同世代・同内容の PLANNED が既にあれば何もしない（再配送。取消→再作成しても結果は同じで、取消履歴を無意味に増やすだけ）。
-            // 同内容は 割当・勤務日・金額に加え、時給スナップショットと勤務時間も一致すること（CMP-260909-2152 α 検分 P2-1）。
-            // 金額だけで判定すると 1,000円×4h → 2,000円×2h のような同額の再公開で古い時給・勤務時間が残り、
-            // 勤務時間の集計（ShiftBudgetSummaryService）と記録時給の表示（#4527）が誤る。
-            if (existingPlanned != null && isSameContent(existingPlanned, allocationId, workDate, hourlyRate, hours, amount)) {
-                return RecordResult.UNCHANGED;
-            }
-
-            // (1') 同世代で内容の変わった既存 PLANNED → CANCELLED 遷移 + consumed_amount 減算（同じ TX）
-            if (existingPlanned != null) {
-                claimCancel(existingPlanned.getId(), existingPlanned.getAllocationId(), existingPlanned.getAmount(),
-                        ShiftBudgetCancelReason.RE_PUBLISHED);
-            }
-
-            // (3') 新規 PLANNED INSERT ＋ (4') consumed_amount 加算
-            consumptionRepository.save(ShiftBudgetConsumptionEntity.builder()
-                    .allocationId(allocationId)
-                    .shiftId(shiftScheduleId)
-                    .publicationGeneration(publicationGeneration)
-                    .slotId(slotId)
-                    .workDate(workDate)
-                    .userId(userId)
-                    .hourlyRateSnapshot(hourlyRate)
-                    .hours(hours)
-                    .amount(amount)
-                    .currency(DEFAULT_CURRENCY)
-                    .status(ShiftBudgetConsumptionStatus.PLANNED)
-                    .recordedAt(LocalDateTime.now(wallClock))
-                    .build());
-            requireAllocationUpdate(allocationRepository.incrementConsumedAmount(allocationId, amount), allocationId);
-            log.debug("消化を新規記録: allocation={}, slot={}, user={}, hours={}, amount={}, generation={}",
-                    allocationId, slotId, userId, hours, amount, publicationGeneration);
-            return RecordResult.RECORDED;
+            return writeLockedBudgetRecord(record, rows);
         });
     }
 
+    /**
+     * 予約済みの勤務枠一件について、予算所有の行だけを使って消化を記録する。
+     *
+     * <p>前提: 調停役はシフト所有 TX で未削除・公開中・現世代と勤務枠の日付・時刻を照合し、
+     * その入力を予約で保護した状態で本メソッドへ渡す。予算側の確定結果と消化を書き込む予算 TX に
+     * 参加するため、ここからシフトの親、勤務枠、時給は取り直さない。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RecordResult recordReservedConsumptionInCurrentTransaction(
+            Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
+            BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate, long reservedGeneration) {
+        if (reservedGeneration < 0) {
+            throw new IllegalArgumentException("予約済みの公開世代は0以上である必要があります");
+        }
+        var record = budgetRecord(allocationId, shiftScheduleId, slotId, userId,
+                hourlyRate, hours, workDate, reservedGeneration);
+        var rows = lockRecordRows(allocationId, shiftScheduleId, slotId, userId);
+        return writeLockedBudgetRecord(record, rows);
+    }
+
+    private record BudgetRecord(Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
+                                BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate,
+                                long publicationGeneration, BigDecimal amount) {
+    }
+
+    private static BudgetRecord budgetRecord(Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
+                                             BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate,
+                                             long publicationGeneration) {
+        // 0円・負数への置換は予算管理を黙って無効化する。消化の読み書き（既存 PLANNED の取消を含む）より前に拒否する。
+        // IllegalStateException にしないのは、Listener の個別失敗として failed_event に残すため（CMP-261115-1821）。
+        if (hourlyRate == null || hourlyRate.signum() <= 0) {
+            throw new IllegalArgumentException("hourlyRate must be positive: slot=" + slotId + ", user=" + userId);
+        }
+        BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
+        return new BudgetRecord(allocationId, shiftScheduleId, slotId, userId,
+                hourlyRate, hours, workDate, publicationGeneration, amount);
+    }
+
+    /** 割当のID昇順ロック、消化の現在読み取りまで。シフトの値には触れない。 */
+    private List<ShiftBudgetConsumptionEntity> lockRecordRows(Long allocationId, Long shiftScheduleId,
+                                                              Long slotId, Long userId) {
+        // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
+        List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
+        hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
+
+        // (2) L ＝ {T} ∪ {発見割当} を ID 昇順で FOR UPDATE
+        Set<Long> lockSet = new TreeSet<>(discovered);
+        lockSet.add(allocationId);
+        ShiftBudgetAllocationEntity target = null;
+        for (Long id : lockSet) {
+            ShiftBudgetAllocationEntity locked = allocationRepository.findByIdForUpdate(id).orElse(null);
+            if (id.equals(allocationId)) {
+                target = locked;
+            }
+        }
+        if (target == null || target.getDeletedAt() != null) {
+            throw new ShiftBudgetLockSetChangedException("計上先の割当が消滅・論理削除されました: allocId=" + allocationId);
+        }
+
+        // (3) 枠×人の生存行を FOR UPDATE で再読し、割当が L 外ならロック集合の不一致
+        List<ShiftBudgetConsumptionEntity> rows = consumptionRepository.lockLiveBySlotAndUser(slotId, userId);
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (!lockSet.contains(row.getAllocationId())) {
+                throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: slot=" + slotId
+                        + ", user=" + userId + ", allocId=" + row.getAllocationId());
+            }
+        }
+        return rows;
+    }
+
+    /** 共有する所有予算内の書込み。既存経路は元の位置で勤務枠照合を済ませてから呼ぶ。 */
+    private RecordResult writeLockedBudgetRecord(BudgetRecord record, List<ShiftBudgetConsumptionEntity> rows) {
+        ShiftBudgetConsumptionEntity existingPlanned = null;
+        for (ShiftBudgetConsumptionEntity row : rows) {
+            if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
+                return RecordResult.SKIPPED_COUNTED;
+            }
+            existingPlanned = row;
+        }
+
+        // 印付き行: そのイベントが PREPARED なら取消も作成もせず遅延
+        if (existingPlanned != null && existingPlanned.getCloseEventId() != null) {
+            ShiftBudgetMonthlyCloseEventEntity marked = eventRepository
+                    .findByIdForUpdate(existingPlanned.getCloseEventId()).orElse(null);
+            if (marked != null && marked.getState() == ShiftBudgetCloseEventState.PREPARED) {
+                defer(record.shiftScheduleId(), marked.getId());
+                return RecordResult.DEFERRED;
+            }
+        }
+
+        // 計上先期間の締めイベント（work_date を含む期間。月キーでなく固定済み期間の範囲で引く）
+        List<ShiftBudgetMonthlyCloseEventEntity> covering = eventRepository.findCoveringDateShared(
+                record.allocationId(), record.workDate(),
+                List.of(ShiftBudgetCloseEventState.PREPARED, ShiftBudgetCloseEventState.CLOSED));
+        for (ShiftBudgetMonthlyCloseEventEntity e : covering) {
+            if (e.getState() == ShiftBudgetCloseEventState.PREPARED) {
+                defer(record.shiftScheduleId(), e.getId());
+                return RecordResult.DEFERRED;
+            }
+        }
+        if (!covering.isEmpty()) {
+            return RecordResult.SKIPPED_CLOSED;
+        }
+
+        if (existingPlanned != null && existingPlanned.getPublicationGeneration() != record.publicationGeneration()) {
+            // 機能有効組織の旧世代は記録の前に掃除済み（cancelOldPlannedForPublication）。残っているのは機能 OFF 組織などの
+            // 旧行で、それは消さずにこの枠×人を個別失敗にする（CMP-261021-0718）
+            throw new IllegalStateException("Old planned consumption remains: shift=" + record.shiftScheduleId()
+                    + ", slot=" + record.slotId() + ", user=" + record.userId());
+        }
+
+        // 同世代・同内容の PLANNED が既にあれば何もしない（再配送。取消→再作成しても結果は同じで、取消履歴を無意味に増やすだけ）。
+        // 同内容は 割当・勤務日・金額に加え、時給スナップショットと勤務時間も一致すること（CMP-260909-2152 α 検分 P2-1）。
+        // 金額だけで判定すると 1,000円×4h → 2,000円×2h のような同額の再公開で古い時給・勤務時間が残り、
+        // 勤務時間の集計（ShiftBudgetSummaryService）と記録時給の表示（#4527）が誤る。
+        if (existingPlanned != null && isSameContent(existingPlanned, record)) {
+            return RecordResult.UNCHANGED;
+        }
+
+        // (1') 同世代で内容の変わった既存 PLANNED → CANCELLED 遷移 + consumed_amount 減算（同じ TX）
+        if (existingPlanned != null) {
+            claimCancel(existingPlanned.getId(), existingPlanned.getAllocationId(), existingPlanned.getAmount(),
+                    ShiftBudgetCancelReason.RE_PUBLISHED);
+        }
+
+        // (3') 新規 PLANNED INSERT ＋ (4') consumed_amount 加算
+        consumptionRepository.save(ShiftBudgetConsumptionEntity.builder()
+                .allocationId(record.allocationId())
+                .shiftId(record.shiftScheduleId())
+                .publicationGeneration(record.publicationGeneration())
+                .slotId(record.slotId())
+                .workDate(record.workDate())
+                .userId(record.userId())
+                .hourlyRateSnapshot(record.hourlyRate())
+                .hours(record.hours())
+                .amount(record.amount())
+                .currency(DEFAULT_CURRENCY)
+                .status(ShiftBudgetConsumptionStatus.PLANNED)
+                .recordedAt(LocalDateTime.now(wallClock))
+                .build());
+        requireAllocationUpdate(allocationRepository.incrementConsumedAmount(record.allocationId(), record.amount()),
+                record.allocationId());
+        log.debug("消化を新規記録: allocation={}, slot={}, user={}, hours={}, amount={}, generation={}",
+                record.allocationId(), record.slotId(), record.userId(), record.hours(), record.amount(), record.publicationGeneration());
+        return RecordResult.RECORDED;
+    }
+
     /** 既存 PLANNED が、これから記録する内容（割当・勤務日・時給・勤務時間・金額）と同じか。数値は scale を無視して比べる。 */
-    private static boolean isSameContent(ShiftBudgetConsumptionEntity existing, Long allocationId, LocalDate workDate,
-                                         BigDecimal hourlyRate, BigDecimal hours, BigDecimal amount) {
-        return existing.getAllocationId().equals(allocationId)
-                && workDate.equals(existing.getWorkDate())
-                && sameNumber(hourlyRate, existing.getHourlyRateSnapshot())
-                && sameNumber(hours, existing.getHours())
-                && sameNumber(amount, existing.getAmount());
+    private static boolean isSameContent(ShiftBudgetConsumptionEntity existing, BudgetRecord record) {
+        return existing.getAllocationId().equals(record.allocationId())
+                && record.workDate().equals(existing.getWorkDate())
+                && sameNumber(record.hourlyRate(), existing.getHourlyRateSnapshot())
+                && sameNumber(record.hours(), existing.getHours())
+                && sameNumber(record.amount(), existing.getAmount());
     }
 
     private static boolean sameNumber(BigDecimal a, BigDecimal b) {
