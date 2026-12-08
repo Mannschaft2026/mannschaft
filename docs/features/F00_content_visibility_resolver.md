@@ -1897,6 +1897,8 @@ canView(documentId, viewerUserId) :=
 - recipients 取得は別 SQL（バルク N+1 回避は `MembershipBatchQueryService` 拡張で Phase D 以降に実施＝Phase C スコープ外）。
 - Projection には `scopeType/scopeId` を載せておき、SystemAdmin 判定や監査用途には対応可能とする。
 - 削除済 document（`deleted_at IS NOT NULL`）は SystemAdmin 以外 fail-closed（既存 §7.5 status ガード規約に従う）。
+- status の正規化: `DRAFT` → DRAFT、`ACTIVE` / `COMPLETED` / `CANCELLED` → PUBLISHED（CMP-261206-0222 で `CANCELLED` を ARCHIVED から変更。取消済みも作成者・あて先が読めないと、一覧と詳細の閲覧範囲が食い違うため）。
+- 作成者本人は recipients 未登録でも可視。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は本 Resolver では判定せず（D-14 により `AccessControlService` に触れない）、回覧板ドメインの唯一の閲覧定義 `CirculationReadAccess#canRead` が先に許可する（F05.2 §6「閲覧範囲」）。
 
 ### 11.3 IDOR 防止
 
@@ -3308,7 +3310,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `repairplan` | 12 | RepairPlanDashboardController(1)、RepairPlanQuoteKanbanController(1)、RepairPlanTimelineController(1)、BoardHandoverPackService(2)、RepairPlanItemService(2)、RepairPlanScenarioService(3)、TeamMemberTermService(2) | 門 | 修繕計画 |
 | `reservation` | 3 | ReservationDetailFacade(1)、ReservationSlotTemplateService(1)、ReservationViewAccessGuard(1) | 門 | 予約の内部読み取り |
 | `resident` | 12 | DwellingUnitService(4)、PropertyListingService(6)、ResidentDocumentService(1)、ResidentRegistryService(1) | 門 | 住民台帳・住戸・物件掲載・書類 |
-| `role` | 12 | DefaultAccessControlService(7)、MembershipInviteService(2)、OwnershipTransferOfferService(1)、PermissionGroupService(2) | 対象外（権限管理） | DefaultAccessControlService 本体・招待・オーナー委譲・権限グループ（管理操作。入口は入口表） |
+| `role` | 13 | DefaultAccessControlService(7)、MembershipInviteService(2)、OwnershipTransferOfferService(1)、PermissionGroupService(2)、InviteReissueRequestService(1) | 対象外（権限管理） | DefaultAccessControlService 本体・招待・再招待・オーナー委譲・権限グループ（管理操作。入口は入口表）。InviteReissueRequestService は CMP-261107-1833 PR3 で増えた再招待（依頼者が在籍済みかを見るだけ。PR-E で対象外へ登録） |
 | `safetycheck` | 7 | SafetyCheckService(2)、SafetyFollowupService(1)、SafetyResponseService(1)、SafetyTemplateService(3) | 門 | 安否確認 |
 | `schedule` | 11 | OrgAnnualScheduleController(2)、TeamAnnualScheduleController(2)、TeamEventCategoryController(1)、ScheduleCrossRefService(1)、ScheduleMediaAclService(2)、ScheduleMediaQueryService(1)、ScheduleService(2) | 門 | 予定・年間計画・イベントカテゴリ・予定メディア。**PR-D2 移行済み**: 年間計画・プレビュー・カテゴリ（Controller）・出欠一覧/CSV（`ScheduleService#checkScopeViewAccess`）・受信招待は `checkScopeContentAccess`、予定メディアのアップロードは `checkMembershipForWrite`、メディア所有者判定は `canAccessScopeContent`（SYSTEM_ADMIN は従来どおり門を通さない）。予定の詳細・一覧・キープは既存の Resolver／MEMBER 閾値（`ScheduleKeepAccessGuard`）、出席率統計・コピーログは既存の ADMIN 限定で上限以上のため回帰のみ（`ScheduleScopeContentAccessMatrixIT`、経路台帳 R-schedule-1〜15 を移行済みに更新） |
 | `school` | 3 | AttendanceRequirementService(2)、SchoolAttendanceAccessPolicy(1) | 門 | 出欠要件・出欠アクセス方針 |
@@ -3415,6 +3417,9 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 - 各ページは最初にチーム詳細を取得し（または共通 composable `useTeamAccessGate(slug)` を新設して使い）、403＝「見つかりません」（`ScopeNotFound`。トーストなし）、404＝slug 移転の解決が不成立なら同じ「見つかりません」、その他＝既存のエラー表示に分ける。403/404 の間は本文の API を呼ばない。
 - 管理者専用画面（`settings`・`admin`・`audit-logs`・`billing`・`webhooks`・`advertiser` など）も 403 時は同じ「見つかりません」を出す（判定は既存の管理者判定のまま。理由は出さない）。
+- 本文の読み込み（`onMounted` で行っていた API 呼び出し・権限取得）は `useTeamAccessGate` が返す `onOk(fn)` に渡す。`state === 'ok'` になった時点（再判定で ok に戻ったときも）でだけ呼ばれ、403/404/判定中/通信失敗の間は呼ばれない。テンプレートは `ScopeNotFound`／読み込み中／`DashboardErrorState`／本文の順に出し分ける。
+- **適用状況（台帳 `teamAccessLedger.ts` の `handling` が正本）**: PR-F2a で `activity-templates`・`admin`・`advertiser`・`analytics`・`anniversaries`・`announcements`・`annual-plan`・`audit-logs`・`billing`・`budget`・`charts`・`coin-toss`・`direct-mail`・`duties`・`equipment`・`events` の 34 画面を適用済み（`gate`）。F2b〜F2d は未適用（`pending`）。表駆動の検証は `frontend/tests/unit/pages/teamAccessGateF2a.spec.ts`（403・404・判定中・通信失敗で本文 API 0 回、200 は従来どおり）。
+- PR-F2c で `payment-requests`・`payments`・`performance`・`presence`・`queue`・`recruitment-listings`・`repair-plan`・`residents`・`safety`・`schedule-attendance`・`schedule-keeps`・`school-attendance`・`service-records` の 23 画面を適用済み（台帳 `gate`）。検証は `frontend/tests/unit/pages/teamAccessGateF2c.spec.ts`。チーム請求 3 画面（`payment-requests/index`・`payment-requests/[id]`・`payments/advances`）は共通 composable `useTeamPaymentPage` が `useTeamAccessGate` を内蔵し、チーム判定が `ok` になるまで権限取得も本文 API も呼ばない（`gateState` で出し分け）。
 - AC-0159-88 は系統 1・2 の全項目から表駆動で生成する。
 
 #### 20.5.7 棚卸しの自動生成と突き合わせ（実装時の手順）
@@ -3528,6 +3533,8 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 #### A. 活動統計（F06.4 §15 の AC-0159-70〜83 を参照）
 
 #### E・T・M. サポーターの入口・非公開化・是正 migration（F01.2 03/04 の AC-0159-40〜68 を参照）
+
+- **AC-0159-91**: 非公開チームの SUPPORTER トークンを承諾すると、grant TX（claim ロック後・在籍付与前）で 403 `TEAM_073` となり、既存の補償で claim が戻り（付与印なし）`used_count` が承諾前の値に復元され、在籍・`user_roles` は作られない。`InviteAcceptanceBoundaryArchTest`（Facade 非 TX 契約）が緑。claim TX は teams をロックしない（取得順を SQL 記録で検証）。本文の正本は F01.2 03「受け入れ条件（E: 入口）」。
 
 #### F. 画面（AC-0159-85 は F06.4 §15.7、86 は F05.5 §6.9、87 は F05.1 §6.9）
 

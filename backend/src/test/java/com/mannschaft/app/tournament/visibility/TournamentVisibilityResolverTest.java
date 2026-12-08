@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -208,8 +209,8 @@ class TournamentVisibilityResolverTest {
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
             // 大会 1 の参加チームに user 5 がアクティブメンバーとして所属している
-            when(participantRepository.countActiveMemberOfAnyParticipantTeam(eq(1L), eq(5L)))
-                    .thenReturn(1);
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L));
 
             assertThat(resolver.canView(1L, 5L)).isTrue();
         }
@@ -223,8 +224,8 @@ class TournamentVisibilityResolverTest {
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
-            when(participantRepository.countActiveMemberOfAnyParticipantTeam(eq(1L), eq(5L)))
-                    .thenReturn(0);
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of());
 
             assertThat(resolver.canView(1L, 5L)).isFalse();
         }
@@ -255,6 +256,62 @@ class TournamentVisibilityResolverTest {
                     .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
 
             assertThat(resolver.canView(1L, 5L)).isTrue();
+            verifyNoInteractions(participantRepository);
+        }
+
+        @Test
+        @DisplayName("AC-8: PARTICIPANTS_ONLY 3 大会の filterAccessible は集合版を 1 回だけ呼び、単件 count は呼ばない")
+        void participantsOnly_batch_single_set_query() {
+            TournamentVisibilityProjection p1 = projection(1L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p2 = projection(2L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p3 = projection(3L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p1, p2, p3));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+            // 大会 1・3 の参加チームに所属（SUPPORTER を含めロールでは絞らない）。大会 2 は他チームのみ
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L, java.math.BigInteger.valueOf(3L)));
+
+            Set<Long> result = resolver.filterAccessible(List.of(1L, 2L, 3L), 5L);
+
+            assertThat(result).containsExactlyInAnyOrder(1L, 3L);
+            verify(participantRepository, times(1))
+                    .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L));
+            verify(participantRepository, never())
+                    .countActiveMemberOfAnyParticipantTeam(any(), any());
+        }
+
+        @Test
+        @DisplayName("AC-8: CUSTOM 行が無ければ集合版クエリも打たない")
+        void noCustomRows_noQuery() {
+            TournamentVisibilityProjection p = projection(1L, 100L, 99L,
+                    TournamentStatus.OPEN, TournamentVisibility.PUBLIC);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L), 5L)).containsExactly(1L);
+            verifyNoInteractions(participantRepository);
+        }
+
+        @Test
+        @DisplayName("非公開状態（下書き・中止）の PARTICIPANTS_ONLY だけなら集合照会を呼ばない")
+        void nonPublishedParticipantsOnly_noSetQuery() {
+            TournamentVisibilityProjection draft = projection(1L, 100L, 99L,
+                    TournamentStatus.DRAFT, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection cancelled = projection(2L, 100L, 99L,
+                    TournamentStatus.CANCELLED, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(draft, cancelled));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L, 2L), 5L)).isEmpty();
             verifyNoInteractions(participantRepository);
         }
     }

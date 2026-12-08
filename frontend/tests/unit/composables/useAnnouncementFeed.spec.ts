@@ -414,3 +414,88 @@ describe('useAnnouncementFeed — markAllAsRead の件数反映（#2530 ①）',
     expect(tMock).toHaveBeenCalledWith('announcement.mark_all_read_partial', { count: 0 })
   })
 })
+
+// ============================================================
+// CMP-261206-1822: 一覧のスコープ門（見えないスコープは 404 COMMON_005）
+//
+//  ANN-1822-001: 一覧取得が 404 なら unavailable=true、error は i18n キー announcement.feed.unavailable
+//  ANN-1822-002: 404 以外の失敗（500・通信断）は unavailable=false、error は i18n キー announcement.feed.load_failed
+//  ANN-1822-003: 直書きの日本語「お知らせの取得に失敗しました」を error に入れない
+//  ANN-1822-004: 成功すれば unavailable は false・error は null に戻る
+// ============================================================
+function notFoundError() {
+  return Object.assign(new Error('api error 404'), {
+    data: { error: { code: 'COMMON_005', message: 'リソースが見つかりません' } },
+    statusCode: 404,
+    response: { status: 404 },
+  })
+}
+
+function serverError() {
+  return Object.assign(new Error('api error 500'), {
+    data: { error: { code: 'COMMON_999', message: 'internal' } },
+    statusCode: 500,
+    response: { status: 500 },
+  })
+}
+
+describe('useAnnouncementFeed — fetchFeed のスコープ門（CMP-261206-1822）', () => {
+  it('ANN-1822-001: チームの一覧が 404 COMMON_005 なら「表示できません」状態（unavailable=true・error=announcement.feed.unavailable）', async () => {
+    mockFetch.mockRejectedValueOnce(notFoundError())
+    const feedApi = useAnnouncementFeed('TEAM', 'hidden-team')
+
+    await feedApi.fetchFeed({ limit: 20 })
+
+    expect(feedApi.unavailable.value).toBe(true)
+    expect(tMock).toHaveBeenCalledWith('announcement.feed.unavailable')
+    expect(feedApi.error.value).toBe('announcement.feed.unavailable')
+    expect(feedApi.feed.value).toEqual([])
+  })
+
+  it('ANN-1822-001b: 組織の一覧でも 404 なら「表示できません」状態', async () => {
+    mockFetch.mockRejectedValueOnce(notFoundError())
+    const feedApi = useAnnouncementFeed('ORGANIZATION', 'hidden-org')
+
+    await feedApi.fetchFeed({ limit: 20 })
+
+    expect(mockFetch).toHaveBeenCalledWith('/api/v1/organizations/hidden-org/announcements?limit=20')
+    expect(feedApi.unavailable.value).toBe(true)
+    expect(feedApi.error.value).toBe('announcement.feed.unavailable')
+  })
+
+  it.each([
+    ['500', serverError],
+    ['通信断（statusCode なし）', () => new Error('network down')],
+  ])('ANN-1822-002: %s は再試行できる失敗（unavailable=false・error=announcement.feed.load_failed）', async (_label, make) => {
+    mockFetch.mockRejectedValueOnce(make())
+    const feedApi = useAnnouncementFeed('TEAM', 'my-team')
+
+    await feedApi.fetchFeed({ limit: 20 })
+
+    expect(feedApi.unavailable.value).toBe(false)
+    expect(tMock).toHaveBeenCalledWith('announcement.feed.load_failed')
+    expect(feedApi.error.value).toBe('announcement.feed.load_failed')
+  })
+
+  it('ANN-1822-003: 直書きの日本語メッセージを error に入れない', async () => {
+    mockFetch.mockRejectedValueOnce(serverError())
+    const feedApi = useAnnouncementFeed('TEAM', 'my-team')
+
+    await feedApi.fetchFeed({ limit: 20 })
+
+    expect(feedApi.error.value).not.toBe('お知らせの取得に失敗しました')
+  })
+
+  it('ANN-1822-004: 404 の後に成功すれば unavailable は false・error は null に戻る', async () => {
+    mockFetch.mockRejectedValueOnce(notFoundError())
+    const feedApi = useAnnouncementFeed('TEAM', 'my-team')
+    await feedApi.fetchFeed({ limit: 20 })
+    expect(feedApi.unavailable.value).toBe(true)
+
+    mockFetch.mockResolvedValueOnce(buildResponse([buildItem({ id: 5 })], 1))
+    await feedApi.fetchFeed({ limit: 20 })
+
+    expect(feedApi.unavailable.value).toBe(false)
+    expect(feedApi.error.value).toBeNull()
+  })
+})

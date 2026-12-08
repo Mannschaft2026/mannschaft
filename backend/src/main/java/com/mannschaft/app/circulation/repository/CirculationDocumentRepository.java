@@ -27,38 +27,48 @@ public interface CirculationDocumentRepository extends JpaRepository<Circulation
             @Param("statuses") Collection<CirculationStatus> statuses);
 
     /**
-     * スコープ指定で、閲覧者から見える文書をページング取得する（CMP-261126-2258）。
+     * スコープ指定で、閲覧者が読める文書をページング取得する（CMP-261126-2258 / CMP-261206-0222）。
      *
-     * <p>下書き（DRAFT）は作成者本人と管理権限者にだけ見せる（{@code :canManage} は呼び出し側が閲覧者×スコープで
-     * 1 回だけ判定して渡す）。除外は WHERE 句で行うため、ページング総数も見えるものだけで数えられ、
-     * 追加クエリ（N+1）も増えない。</p>
+     * <p>条件は {@code CirculationReadAccess}（読めるかの唯一の定義）を SQL に写したもの:
+     * 作成者本人、スコープの管理権限者（{@code :canManage}。下書きを含む）、下書き以外であて先または SYSTEM_ADMIN
+     * （{@code :systemAdmin}）。{@code :canManage}・{@code :systemAdmin} は呼び出し側が閲覧者×スコープで 1 回だけ判定して渡す。
+     * 除外は WHERE 句で行うため、ページング総数も読めるものだけで数えられ、行ごとの追加クエリ（N+1）も増えない。</p>
      */
     @Query("""
             SELECT d FROM CirculationDocumentEntity d
             WHERE d.scopeType = :scopeType AND d.scopeId = :scopeId
-              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
-                   OR d.createdBy = :viewerId OR :canManage = TRUE)
+              AND (d.createdBy = :viewerId OR :canManage = TRUE
+                   OR (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
+                       AND (:systemAdmin = TRUE
+                            OR EXISTS (SELECT 1 FROM CirculationRecipientEntity r
+                                       WHERE r.documentId = d.id AND r.userId = :viewerId))))
             ORDER BY d.createdAt DESC
             """)
-    Page<CirculationDocumentEntity> findVisibleByScope(
+    Page<CirculationDocumentEntity> findReadableByScope(
             @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
-            @Param("viewerId") Long viewerId, @Param("canManage") boolean canManage, Pageable pageable);
+            @Param("viewerId") Long viewerId, @Param("canManage") boolean canManage,
+            @Param("systemAdmin") boolean systemAdmin, Pageable pageable);
 
     /**
-     * スコープとステータス指定で、閲覧者から見える文書をページング取得する（CMP-261126-2258）。
-     * {@code status = DRAFT} を指定しても、作成者本人・管理権限者以外には他人の下書きを返さない。
+     * スコープとステータス指定で、閲覧者が読める文書をページング取得する（CMP-261126-2258 / CMP-261206-0222）。
+     * 読める条件は {@link #findReadableByScope} と同一。{@code status = DRAFT} を指定しても、作成者本人・管理権限者以外には
+     * 他人の下書きを返さない。
      */
     @Query("""
             SELECT d FROM CirculationDocumentEntity d
             WHERE d.scopeType = :scopeType AND d.scopeId = :scopeId AND d.status = :status
-              AND (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
-                   OR d.createdBy = :viewerId OR :canManage = TRUE)
+              AND (d.createdBy = :viewerId OR :canManage = TRUE
+                   OR (d.status <> com.mannschaft.app.circulation.CirculationStatus.DRAFT
+                       AND (:systemAdmin = TRUE
+                            OR EXISTS (SELECT 1 FROM CirculationRecipientEntity r
+                                       WHERE r.documentId = d.id AND r.userId = :viewerId))))
             ORDER BY d.createdAt DESC
             """)
-    Page<CirculationDocumentEntity> findVisibleByScopeAndStatus(
+    Page<CirculationDocumentEntity> findReadableByScopeAndStatus(
             @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
             @Param("status") CirculationStatus status, @Param("viewerId") Long viewerId,
-            @Param("canManage") boolean canManage, Pageable pageable);
+            @Param("canManage") boolean canManage, @Param("systemAdmin") boolean systemAdmin,
+            Pageable pageable);
 
     /** 指定作成者の、スコープ内ステータス別件数（統計の下書き件数を、管理権限のない閲覧者には本人分に限るため）。 */
     long countByScopeTypeAndScopeIdAndStatusAndCreatedBy(

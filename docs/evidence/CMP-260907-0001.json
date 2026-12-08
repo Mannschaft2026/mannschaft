@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260907-0001",
+  "scope": "app",
+  "implementation": { "pr": 5340, "sha": "87c008c31921daa8f76dd5751d1b6f484564c962" },
+  "acceptanceCriteria": [
+    { "id": "AC-1", "description": "ローカルの非公開S3互換ストレージで写真を保存し、環境別ダミー実装を使わず実画像を表示できる（実機はSeaweedFS、MinIO固有動作は未確認）。", "tests": [{ "name": "Chromiumで画像を追加、署名付きGET、画像再表示", "evidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" }] },
+    { "id": "AC-2", "description": "署名は15分。期限のタイムゾーンを整合させ、失敗時は公開URLへ代替せず写真を保存しない。", "tests": [{ "name": "署名の期限と失敗契約", "evidence": "backend/src/test/java/com/mannschaft/app/chart/DefaultChartPhotoUrlProviderTest.java" }, { "name": "署名失敗時は写真を保存しない", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartPhotoServiceTest.java" }] },
+    { "id": "AC-3", "description": "写真の署名は範囲内管理者と共有先本人に限定され、本人には親と写真の両方が共有されているものだけ返す。", "tests": [{ "name": "本人・別顧客の写真共有とPDFの閲覧境界", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }, { "name": "実機のロール横断・共有解除・匿名GET拒否", "evidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" }] }
+  ],
+  "ci": [{ "runId": 47715985613 }, { "runId": 47715985916 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" }
+  },
+  "regressions": [{ "description": "別顧客・非共有の本人の詳細取得と、共有写真への限定の漏れを防ぐ。", "test": "ChartRecordServiceTest の写真の閲覧境界", "redEvidence": "docs/evidence/CMP-260907-0001-verification-20261206.md", "greenEvidence": "docs/evidence/CMP-260907-0001-verification-20261206.md" }]
+}

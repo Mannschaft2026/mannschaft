@@ -54,6 +54,11 @@ export function readStompErrorCode(frame: Pick<IFrame, 'headers'>): StompRejectC
   return 'UNKNOWN'
 }
 
+/** 機能の閉鎖による拒否か（権限なしの FORBIDDEN とは画面表示を分ける）。 */
+export function isFeatureDisabledRejection(code: StompRejectCode): boolean {
+  return code === 'FEATURE_DISABLED'
+}
+
 /**
  * 再接続しても解消しない拒否か（FORBIDDEN / INVALID_DESTINATION / FEATURE_DISABLED）。
  * FEATURE_DISABLED を未知として自動再接続に任せると、閉じた宛先へ購読・送信し直すたびに拒否されて
