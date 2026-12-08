@@ -621,7 +621,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPositionController|0|4
 HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|7
-HTTP|com.mannschaft.app.shift.controller.ShiftScheduleController|0|9
+HTTP|com.mannschaft.app.shift.controller.ShiftScheduleController|0|11
 HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
