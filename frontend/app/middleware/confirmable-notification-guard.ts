@@ -20,7 +20,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     throw createError({ statusCode: 503, statusMessage: 'Service Unavailable', fatal: true })
   }
 
-  if (access.isAdmin.value || access.can('SEND_NOTIFICATION')) return
+  if (access.canManageConfirmable.value) return
 
   const nuxtApp = useNuxtApp()
   const toast = nuxtApp.$toast as

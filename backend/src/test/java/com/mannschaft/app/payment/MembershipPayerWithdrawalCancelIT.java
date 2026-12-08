@@ -78,6 +78,8 @@ class MembershipPayerWithdrawalCancelIT extends AbstractMySqlIntegrationTest {
     private static final long OUT_OF_RANGE_PERIOD_END_EPOCH = 253_402_300_800L;
 
     @Autowired private MembershipSubscriptionService membershipSubscriptionService;
+    /** CMP-261203-2043: 期末解約（意図先行）は MembershipSubscriptionService から移設した。 */
+    @Autowired private com.mannschaft.app.payment.service.MembershipUserCancelService membershipUserCancelService;
     @Autowired private MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private MembershipPayerWithdrawalCancellationRepository cancellationRepository;
@@ -330,7 +332,7 @@ class MembershipPayerWithdrawalCancelIT extends AbstractMySqlIntegrationTest {
                                 "UPDATE membership_subscriptions SET cancel_at_period_end = false "
                                         + "WHERE id = UNHEX(:id)")
                         .setParameter("id", hex(target)).executeUpdate());
-        membershipSubscriptionService.cancel(target, payerUserId);
+        membershipUserCancelService.cancel(target, payerUserId);
         assertThat(reload(target).getCancelAtPeriodEnd()).isTrue();
 
         // ここで遅れて退会取消の復旧処理が走る。本人の新しい意思を覆してはならない。
@@ -535,7 +537,7 @@ class MembershipPayerWithdrawalCancelIT extends AbstractMySqlIntegrationTest {
 
         // そこへ「退会取消 → 本人が自分の意思で解約」が入る。
         markNotWithdrawing(payerUserId);
-        membershipSubscriptionService.cancel(target, payerUserId);
+        membershipUserCancelService.cancel(target, payerUserId);
 
         // 是正前は SUPERSEDED 化が PENDING を対象外にしていたため no-op で、
         // その後の復旧が本人の明示解約を解除していた。

@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.social.FollowListVisibility;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -111,6 +112,20 @@ public class FollowService {
     public List<FollowResponse> getFollowers(Long userId, int size, boolean usersOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
         return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, userId, usersOnly, PageRequest.of(0, followSize)));
+    }
+
+    /** 指定利用者がフォローしている対象の ID を種別で絞り込む。 */
+    public List<Long> listFollowedIds(Long userId, FollowerType followedType) {
+        return followRepository.findFollowedIdsByFollowerAndType(FollowerType.USER, userId, followedType);
+    }
+
+    /** 指定対象の新着フォローから、呼び出し元が指定した件数上限内の通知先利用者 ID を取得する。 */
+    public List<Long> listUserFollowerIds(FollowerType followedType, Long followedId, int limit) {
+        return followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                        followedType, followedId, PageRequests.of(0, limit, limit)).stream()
+                .filter(follow -> follow.getFollowerType() == FollowerType.USER)
+                .map(FollowEntity::getFollowerId)
+                .toList();
     }
 
     /**

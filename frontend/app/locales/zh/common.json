@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "连接已断开。正在尝试重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此频道的权限",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "请先登录",
     "section_load_failed": "该项目获取失败，请重新加载。",
     "unknown": "发生错误",
+    "featureDisabled": "该功能目前暂未提供",
     "notFound": "未找到",
     "TEAM_001": "未找到此团队。",
     "TEAM_006": "此团队尚未删除，无法恢复。",
@@ -1728,6 +1730,7 @@
     "ws": {
       "disconnected": "连接已断开",
       "reconnecting": "正在重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此看板的权限，实时更新已停止",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -3156,6 +3159,10 @@
       "forbidden": {
         "title": "当前账号暂时无法使用此页面",
         "message": "如需访问，请联系管理员确认。"
+      },
+      "featureDisabled": {
+        "title": "该功能目前暂未提供",
+        "message": "该功能目前暂未提供，请等待开放。"
       },
       "notFoundOrForbidden": {
         "title": "无法显示您查找的信息",

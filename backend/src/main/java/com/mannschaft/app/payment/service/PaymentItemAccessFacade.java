@@ -140,6 +140,8 @@ public class PaymentItemAccessFacade {
      *   <li>項目の存在＋受益者適格（404 {@code PAYMENT_001}。不在・非適格は status・code・message が完全一致）</li>
      *   <li>ACTIVE 以外（409 {@code SUBSCRIPTION_NOT_ACTIVE}）</li>
      *   <li>期末解約の予約中（409 {@code SUBSCRIPTION_ENDING_AT_PERIOD_END}・スキップ中でも全件拒否）</li>
+     *   <li>利用者の期末解約を処理中（意図が残存・409 {@code SUBSCRIPTION_CANCEL_IN_PROGRESS}。委譲先の
+     *       {@link MembershipSubscriptionService#resume} が判定する・CMP-261203-2043）</li>
      * </ol>
      * <p>解約（DELETE）と日次バッチ・退会処理の経路には適格判定を入れない（子の退会後も保護者が解約できる必要がある）。
      * 委譲先の {@link MembershipSubscriptionService#resume} も ACTIVE・予約中を再検査して二重に守る。</p>
