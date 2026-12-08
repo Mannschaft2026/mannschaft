@@ -31,8 +31,6 @@ com.mannschaft.app.chart.service.ChartSettingsService#listCustomFields
 com.mannschaft.app.chart.service.ChartSettingsService#listRecordTemplates
 
 ## chat
-com.mannschaft.app.chat.service.ChatChannelAccessGuard#isScopeMember
-com.mannschaft.app.chat.service.ChatChannelAccessGuard#requireChannelCreationScope
 
 ## circulation
 com.mannschaft.app.circulation.service.CirculationService#createDocument
@@ -46,25 +44,10 @@ com.mannschaft.app.common.activityschedule.AutomaticActivityActualPolicy#filterE
 com.mannschaft.app.common.security.AccessGuard#isScopeMember
 
 ## corkboard
-com.mannschaft.app.corkboard.service.CorkboardPermissionService#canEdit
-com.mannschaft.app.corkboard.service.CorkboardPermissionService#checkEditPermission
-com.mannschaft.app.corkboard.service.CorkboardScopedBoardVisibilityGuard#requireVisible
-com.mannschaft.app.corkboard.service.CorkboardService#getBoardDetailByIdOnly
-com.mannschaft.app.corkboard.service.CorkboardService#getOrganizationBoardDetail
-com.mannschaft.app.corkboard.service.CorkboardService#getScopedBoard
-com.mannschaft.app.corkboard.service.CorkboardService#listScopedBoards
 
 ## dashboard
-com.mannschaft.app.dashboard.service.DashboardScopeTabService#updateOrder
-com.mannschaft.app.dashboard.service.DashboardService#getOrgDashboard
-com.mannschaft.app.dashboard.service.DashboardService#getTeamDashboard
-com.mannschaft.app.dashboard.service.DashboardWidgetVisibilityService#getSettings
-com.mannschaft.app.dashboard.service.DashboardWidgetVisibilityService#updateSettings
 
 ## digest
-com.mannschaft.app.digest.service.DigestConfigService#getConfig
-com.mannschaft.app.digest.service.DigestGenerationService#getDetail
-com.mannschaft.app.digest.service.DigestGenerationService#list
 
 ## directmail
 com.mannschaft.app.directmail.service.DirectMailService#checkReadAccess
@@ -79,7 +62,6 @@ com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#get
 com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#listAvailable
 
 ## effortrecord
-com.mannschaft.app.effortrecord.service.EffortTeamAccessGuard#requireMember
 
 ## equipment
 
@@ -178,9 +160,6 @@ com.mannschaft.app.line.service.SnsFeedConfigService#preview
 
 ## match
 com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserStats
-com.mannschaft.app.match.controller.MatchStatsController#getTeamStats
-com.mannschaft.app.match.service.MatchAccessService#canListTeamMatches
-com.mannschaft.app.match.visibility.MatchVisibilityResolver#isAuthorized
 
 ## matching
 com.mannschaft.app.matching.service.MatchProposalService#checkProposalReadAccess

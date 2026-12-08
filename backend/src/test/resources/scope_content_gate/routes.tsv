@@ -69,17 +69,17 @@ R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.ma
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3		未移行
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3		未移行
 R-contact-1	HTTP	GET /api/v1/teams/{teamId}/members/contactable	com.mannschaft.app.contact.controller.ContactableMemberController#getTeamContactableMembers	未分類	PR-Z		未移行
-R-corkboard-1	HTTP	GET /api/v1/teams/{teamId}/corkboards/{id}	com.mannschaft.app.corkboard.controller.TeamCorkboardController#getBoard	門	PR-D4		未移行
-R-corkboard-2	HTTP	GET /api/v1/teams/{teamId}/corkboards	com.mannschaft.app.corkboard.controller.TeamCorkboardController#listBoards	門	PR-D4		未移行
+R-corkboard-1	HTTP	GET /api/v1/teams/{teamId}/corkboards/{id}	com.mannschaft.app.corkboard.controller.TeamCorkboardController#getBoard	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
+R-corkboard-2	HTTP	GET /api/v1/teams/{teamId}/corkboards	com.mannschaft.app.corkboard.controller.TeamCorkboardController#listBoards	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
 R-directmail-1	HTTP	GET /api/v1/teams/{teamId}/direct-mails/{id}	com.mannschaft.app.directmail.controller.TeamDirectMailController#getMail	門	PR-W7		未移行
 R-directmail-2	HTTP	GET /api/v1/teams/{teamId}/direct-mails/{id}/stats	com.mannschaft.app.directmail.controller.TeamDirectMailController#getStats	門	PR-W7		未移行
 R-directmail-3	HTTP	GET /api/v1/teams/{teamId}/direct-mails	com.mannschaft.app.directmail.controller.TeamDirectMailController#listMails	門	PR-W7		未移行
 R-directmail-4	HTTP	GET /api/v1/teams/{teamId}/direct-mails/{id}/recipients	com.mannschaft.app.directmail.controller.TeamDirectMailController#listRecipients	門	PR-W7		未移行
 R-directmail-5	HTTP	GET /api/v1/teams/{teamId}/direct-mail-templates	com.mannschaft.app.directmail.controller.TeamDirectMailTemplateController#listTemplates	門	PR-W7		未移行
-R-effortrecord-1	HTTP	GET /api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	com.mannschaft.app.effortrecord.controller.EffortTeamTemplateSettingsController#getEffortTemplateSettings	門	PR-D4		未移行
-R-effortrecord-2	HTTP	GET /api/v1/teams/{teamId}/effort-records/definitions	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#definitions	門	PR-D4		未移行
-R-effortrecord-3	HTTP	GET /api/v1/teams/{teamId}/effort-records/{shareId}	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#detail	門	PR-D4		未移行
-R-effortrecord-4	HTTP	GET /api/v1/teams/{teamId}/effort-records	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#list	門	PR-D4		未移行
+R-effortrecord-1	HTTP	GET /api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	com.mannschaft.app.effortrecord.controller.EffortTeamTemplateSettingsController#getEffortTemplateSettings	門	PR-D4	EffortrecordScopeContentAccessMatrixIT	移行済み
+R-effortrecord-2	HTTP	GET /api/v1/teams/{teamId}/effort-records/definitions	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#definitions	門	PR-D4	EffortrecordScopeContentAccessMatrixIT	移行済み
+R-effortrecord-3	HTTP	GET /api/v1/teams/{teamId}/effort-records/{shareId}	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#detail	門	PR-D4	EffortrecordScopeContentAccessMatrixIT	移行済み
+R-effortrecord-4	HTTP	GET /api/v1/teams/{teamId}/effort-records	com.mannschaft.app.effortrecord.controller.EffortTeamRecordController#list	門	PR-D4	EffortrecordScopeContentAccessMatrixIT	移行済み
 R-equipment-1	HTTP	GET /api/v1/teams/{teamId}/equipment/categories	com.mannschaft.app.equipment.controller.TeamEquipmentController#getCategories	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
 R-equipment-2	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}	com.mannschaft.app.equipment.controller.TeamEquipmentController#getEquipment	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
 R-equipment-3	HTTP	GET /api/v1/teams/{teamId}/equipment/{id}/history	com.mannschaft.app.equipment.controller.TeamEquipmentController#getHistory	門	PR-W2	EquipmentFacilityScopeContentAccessMatrixIT	移行済み
@@ -163,19 +163,19 @@ R-loyalty-3	HTTP	GET /api/v1/teams/{teamId}/loyalty/settings	com.mannschaft.app.
 R-loyalty-4	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	com.mannschaft.app.loyalty.LoyaltyController#staffRequest	未分類	PR-Z		未移行
 R-loyalty-5	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests	com.mannschaft.app.loyalty.LoyaltyController#staffRequests	未分類	PR-Z		未移行
 R-loyalty-6	HTTP	GET /api/v1/teams/{teamId}/loyalty/transactions/me	com.mannschaft.app.loyalty.LoyaltyController#transactions	未分類	PR-Z		未移行
-R-match-1	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4		未移行
-R-match-2	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4		未移行
-R-match-3	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches	com.mannschaft.app.match.controller.MatchRecordController#listMatches	門	PR-D4		未移行
-R-match-4	HTTP	GET /api/v1/teams/{teamId}/matches	com.mannschaft.app.match.controller.MatchRecordController#listMatches	門	PR-D4		未移行
-R-match-5	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-fixture/{fixtureId}	com.mannschaft.app.match.controller.MatchRecordController#resolveByFixture	門	PR-D4		未移行
-R-match-6	HTTP	GET /api/v1/teams/{teamId}/matches/by-fixture/{fixtureId}	com.mannschaft.app.match.controller.MatchRecordController#resolveByFixture	門	PR-D4		未移行
-R-match-7	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}	com.mannschaft.app.match.controller.MatchRecordController#resolveBySchedule	門	PR-D4		未移行
-R-match-8	HTTP	GET /api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}	com.mannschaft.app.match.controller.MatchRecordController#resolveBySchedule	門	PR-D4		未移行
-R-match-9	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}/appearances	com.mannschaft.app.match.controller.MatchRecordEventController#listAppearances	門	PR-D4		未移行
-R-match-10	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}/events	com.mannschaft.app.match.controller.MatchRecordEventController#listEvents	門	PR-D4		未移行
-R-match-11	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/match-stats	com.mannschaft.app.match.controller.MatchStatsController#getTeamStats	門	PR-D4		未移行
-R-match-12	HTTP	GET /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats	com.mannschaft.app.match.controller.MatchStatsController#getUserTeamStats	門	PR-D4		未移行
-R-match-13	HTTP	GET /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats/timeline	com.mannschaft.app.match.controller.MatchStatsController#getUserTeamTimeline	門	PR-D4		未移行
+R-match-1	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-2	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-3	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches	com.mannschaft.app.match.controller.MatchRecordController#listMatches	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-4	HTTP	GET /api/v1/teams/{teamId}/matches	com.mannschaft.app.match.controller.MatchRecordController#listMatches	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-5	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-fixture/{fixtureId}	com.mannschaft.app.match.controller.MatchRecordController#resolveByFixture	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-6	HTTP	GET /api/v1/teams/{teamId}/matches/by-fixture/{fixtureId}	com.mannschaft.app.match.controller.MatchRecordController#resolveByFixture	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-7	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}	com.mannschaft.app.match.controller.MatchRecordController#resolveBySchedule	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-8	HTTP	GET /api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}	com.mannschaft.app.match.controller.MatchRecordController#resolveBySchedule	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-9	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}/appearances	com.mannschaft.app.match.controller.MatchRecordEventController#listAppearances	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-10	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}/events	com.mannschaft.app.match.controller.MatchRecordEventController#listEvents	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-11	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/match-stats	com.mannschaft.app.match.controller.MatchStatsController#getTeamStats	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-12	HTTP	GET /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats	com.mannschaft.app.match.controller.MatchStatsController#getUserTeamStats	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
+R-match-13	HTTP	GET /api/v1/organizations/{orgId}/users/{userId}/teams/{teamId}/match-stats/timeline	com.mannschaft.app.match.controller.MatchStatsController#getUserTeamTimeline	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
 R-matching-1	HTTP	GET /api/v1/teams/{teamId}/matching/notification-preferences	com.mannschaft.app.matching.controller.MatchNotificationController#getPreference	門	PR-W9		未移行
 R-matching-2	HTTP	GET /api/v1/teams/{teamId}/matching/cancellations	com.mannschaft.app.matching.controller.MatchProposalController#getCancellationHistory	門	PR-W9		未移行
 R-matching-3	HTTP	GET /api/v1/teams/{teamId}/matching/proposals	com.mannschaft.app.matching.controller.MatchProposalController#listTeamProposals	門	PR-W9		未移行
