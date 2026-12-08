@@ -295,6 +295,7 @@ public enum WidgetKey {
             Map.entry(PERSONAL_MY_TEAMS, "team"),
             Map.entry(PERSONAL_MY_ORGANIZATIONS, "organization"),
             Map.entry(PERSONAL_MY_TIMELINE, "timeline"),
+            Map.entry(PERSONAL_EFFORT, "effortrecord"),
             // --- チーム ---
             Map.entry(TEAM_NOTICES, "bulletin"),
             Map.entry(TEAM_UPCOMING_EVENTS, "schedule"),
