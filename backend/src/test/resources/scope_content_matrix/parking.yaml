@@ -1,6 +1,8 @@
 # CMP-261124-0159 PR-W1: 駐車場（F09.3）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
 # 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
 # 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+# 来場者予約の詳細（R-parking-15）は、全件閲覧権（ADMIN / MANAGE_PARKING の DEPUTY_ADMIN）の無い利用者には他人の予約が 404（CMP-261202-0039）。
+#   表の予約は ADMIN のもの。本人の予約が見えることは ParkingScopeContentAccessMatrixIT の別テストで検証する。
 # 統計（ADMIN / MANAGE_PARKING 限定）・決済履歴（提供者・借り手・ADMIN 限定）は従来の追加認可どおり（許可は ADMIN のみ）。
 package: parking
 routes:
@@ -110,8 +112,8 @@ routes:
     params: { reservationId: "@reservation" }
     expect:
       ADMIN: ALLOW
-      DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404
   - id: R-parking-16
     method: GET
     path: /api/v1/teams/{teamId}/parking/visitor-recurring

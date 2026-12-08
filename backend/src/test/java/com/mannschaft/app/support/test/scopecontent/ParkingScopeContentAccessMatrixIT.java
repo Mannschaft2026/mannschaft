@@ -53,6 +53,7 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
     private Long listingId;
     private Long subleaseId;
     private Long reservationId;
+    private Long memberReservationId;
     private Long otherTeamSpaceId;
     private Long otherListingId;
     private Long otherSubleaseId;
@@ -70,6 +71,7 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
             case "@listing" -> String.valueOf(listingId);
             case "@sublease" -> String.valueOf(subleaseId);
             case "@reservation" -> String.valueOf(reservationId);
+            case "@memberReservation" -> String.valueOf(memberReservationId);
             default -> super.resolveParam(name, value);
         };
     }
@@ -83,7 +85,10 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
         Long assignmentId = assignment(spaceId, member, admin);
         listingId = listing(spaceId, assignmentId, member);
         subleaseId = sublease(spaceId, assignmentId, admin, "上限試練のサブリース");
-        reservationId = reservation(spaceId, member);
+        // 来場者予約の詳細は、全件閲覧権（ADMIN / MANAGE_PARKING の DEPUTY_ADMIN）の無い利用者には他人の予約が不在と同じ 404
+        // （CMP-261202-0039）。表の予約は ADMIN の予約にし、MEMBER 本人の予約は別テストで許可側を検証する
+        reservationId = reservation(spaceId, admin);
+        memberReservationId = reservation(spaceId, member);
         // 別チームのデータ（URL のチームとは別スコープ）
         otherTeamSpaceId = space(fx.otherTeamId, "C59-X1", admin);
         Long otherAssignment = assignment(otherTeamSpaceId, member, admin);
@@ -117,6 +122,17 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
         return reservationRepository.saveAndFlush(ParkingVisitorReservationEntity.builder().spaceId(space)
                 .reservedBy(reservedBy).reservedDate(LocalDate.of(2031, 5, 6)).timeFrom(LocalTime.of(10, 0))
                 .timeTo(LocalTime.of(12, 0)).build()).getId();
+    }
+
+    @Test
+    @DisplayName("来場者予約の詳細: 本人の予約は全件閲覧権の無い MEMBER にも見え、他人の予約は不在と同じ 404（CMP-261202-0039）")
+    void 来場者予約は本人のものだけ全件閲覧権なしで見える() throws Exception {
+        String path = "/api/v1/teams/{teamId}/parking/visitor-reservations/{r}";
+        assertThat(perform(new ScopeContentMatrixTable.Route("own", "GET", path, java.util.Map.of("r", String.valueOf(memberReservationId)),
+                java.util.Map.of()), ScopeContentFixture.Actor.MEMBER).status()).isBetween(200, 299);
+        assertOtherScopeIdIsConcealed(path, "r", String.valueOf(reservationId), ScopeContentFixture.Actor.MEMBER);
+        assertThat(perform(new ScopeContentMatrixTable.Route("other", "GET", path, java.util.Map.of("r", String.valueOf(reservationId)),
+                java.util.Map.of()), ScopeContentFixture.Actor.MEMBER).status()).isEqualTo(404);
     }
 
     @Test
