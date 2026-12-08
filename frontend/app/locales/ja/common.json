@@ -877,7 +877,10 @@
       "emptyList": "非表示にしている相手はいません。",
       "unmuteAction": "表示に戻す",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "続きの投稿を読み込めませんでした",
+    "feedRetry": "もう一度読み込む",
+    "feedOpenAll": "タイムラインをすべて見る"
   },
   "gallery": {
     "title": "ギャラリー",

@@ -82,29 +82,10 @@ public class GeonamesImportService {
      */
     public GeonamesImportResult importAll(String downloadUrl) {
         log.info("GeoNames 取り込み開始: url={}", downloadUrl);
-        long startMillis = System.currentTimeMillis();
-
         Path tempZip = null;
         try {
             tempZip = downloadZip(downloadUrl);
-            long rowCount = parseAndUpsert(tempZip);
-
-            // 行数下限チェック（設計書 §10.3）
-            if (rowCount < MIN_ROW_COUNT) {
-                log.warn("GeoNames 取り込み中止: 行数下限未満（破損疑い）: rowCount={}, threshold={}",
-                        rowCount, MIN_ROW_COUNT);
-                throw new IllegalStateException(
-                        "GeoNames allCountries の行数が下限 " + MIN_ROW_COUNT + " 未満: " + rowCount);
-            }
-
-            // メタデータ更新
-            String sourceVersion = "allCountries-"
-                    + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            recordMetadata(rowCount, sourceVersion);
-
-            long elapsedSec = (System.currentTimeMillis() - startMillis) / 1000L;
-            log.info("GeoNames 取り込み完了: rowCount={}, elapsedSec={}", rowCount, elapsedSec);
-            return new GeonamesImportResult(rowCount, sourceVersion, elapsedSec);
+            return importFromZip(tempZip, MIN_ROW_COUNT);
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -119,6 +100,41 @@ public class GeonamesImportService {
                 }
             }
         }
+    }
+
+    /**
+     * ダウンロード済みの zip を取り込む（パース → upsert → 行数下限チェック → メタデータ更新）。
+     *
+     * <p>本番の下限は {@link #MIN_ROW_COUNT}。テストでは小さな zip で
+     * 末尾（行数下限チェック・{@code geonames_metadata} 更新）まで到達することを確かめるため、
+     * 下限を引数で受ける。</p>
+     *
+     * @param zipPath     取り込む zip
+     * @param minRowCount 行数下限（これ未満は破損疑いで中止）
+     * @return 取り込み結果
+     * @throws IOException           zip の読み出しに失敗
+     * @throws IllegalStateException 行数下限未満（破損疑い）
+     */
+    GeonamesImportResult importFromZip(Path zipPath, long minRowCount) throws IOException {
+        long startMillis = System.currentTimeMillis();
+        long rowCount = parseAndUpsert(zipPath);
+
+        // 行数下限チェック（設計書 §10.3）
+        if (rowCount < minRowCount) {
+            log.warn("GeoNames 取り込み中止: 行数下限未満（破損疑い）: rowCount={}, threshold={}",
+                    rowCount, minRowCount);
+            throw new IllegalStateException(
+                    "GeoNames allCountries の行数が下限 " + minRowCount + " 未満: " + rowCount);
+        }
+
+        // メタデータ更新
+        String sourceVersion = "allCountries-"
+                + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        recordMetadata(rowCount, sourceVersion);
+
+        long elapsedSec = (System.currentTimeMillis() - startMillis) / 1000L;
+        log.info("GeoNames 取り込み完了: rowCount={}, elapsedSec={}", rowCount, elapsedSec);
+        return new GeonamesImportResult(rowCount, sourceVersion, elapsedSec);
     }
 
     /**
@@ -160,22 +176,26 @@ public class GeonamesImportService {
                     continue;
                 }
                 log.info("GeoNames TSV 展開開始: entry={}", entry.getName());
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(zin, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        Object[] row = parseLine(line);
-                        if (row == null) {
-                            continue;
-                        }
-                        batch.add(row);
-                        totalRows++;
-                        if (batch.size() >= BATCH_SIZE) {
-                            jdbcTemplate.batchUpdate(UPSERT_SQL, batch);
-                            batch.clear();
-                        }
+                // この Reader は閉じない。閉じると下の ZipInputStream ごと閉じ、次の getNextEntry が
+                // "Stream closed" で失敗して端数バッチ・行数下限チェック・メタデータ更新に到達しない
+                // （CMP-261014-1421）。ZipInputStream はエントリ末尾で -1 を返すため、Reader が
+                // 次のエントリまで先読みすることはない。zip ストリームは外側の try-with-resources が閉じる。
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(zin, StandardCharsets.UTF_8));
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Object[] row = parseLine(line);
+                    if (row == null) {
+                        continue;
+                    }
+                    batch.add(row);
+                    totalRows++;
+                    if (batch.size() >= BATCH_SIZE) {
+                        jdbcTemplate.batchUpdate(UPSERT_SQL, batch);
+                        batch.clear();
                     }
                 }
+                zin.closeEntry();
             }
         }
         if (!batch.isEmpty()) {

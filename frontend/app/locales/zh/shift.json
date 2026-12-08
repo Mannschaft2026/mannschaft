@@ -233,7 +233,9 @@
       "editDialogTitle": "编辑班次",
       "accessDeniedRedirect": "您无权查看此页面",
       "tabBoard": "排班看板",
-      "tabChangeRequests": "变更申请"
+      "tabChangeRequests": "变更申请",
+      "unarchive": "解除归档",
+      "unarchiveSuccess": "已解除归档"
     },
     "slot": {
       "createTitle": "创建时段",
@@ -591,11 +593,10 @@
     "scheduleList": {
       "fetchContext": "获取班次表",
       "publishContext": "发布班次",
-      "publishConfirmMessage": "要发布此班次吗？将通知成员。",
-      "publishConfirmHeader": "确认发布班次",
-      "publishAccept": "发布",
       "archived": "已归档",
-      "tooltipPublish": "发布"
+      "tooltipPublish": "发布",
+      "tooltipArchive": "归档",
+      "archiveContext": "归档排班表"
     },
     "runHistory": {
       "strategy": "策略",
@@ -613,6 +614,35 @@
       "loadFailed": "加载失败。请检查网络后重试。",
       "noSlots": "此排班没有可提交偏好的时段",
       "adminInput": "此意愿由排班管理员录入"
+    },
+    "transitionConfirm": {
+      "slotsContext": "获取班次",
+      "impactContext": "获取影响数量",
+      "publishHeader": "要正式发布排班表吗？",
+      "publishMessage": "正式发布后，将通知所有成员，并为负责人创建待办事项。已发送的通知和已创建的待办事项，即使之后取消发布也不会恢复。",
+      "publishUnderstaffedWarning": "有 {count} 个班次人手不足。请确认是否按现状发布。",
+      "publishAccept": "发布",
+      "archiveHeader": "要归档此排班表吗？",
+      "archiveMessage": "此排班表将被归档。",
+      "archiveTodoCancel": "日期尚未到来的负责人待办事项 {count} 项将被取消。",
+      "archiveTodoNone": "没有会被取消的待办事项。",
+      "archiveUndoNote": "在期间结束后的7天内可以解除归档。",
+      "archiveAccept": "归档",
+      "unarchiveHeader": "要解除归档吗？",
+      "unarchiveMessage": "此排班表将恢复为已发布状态。",
+      "unarchiveTodoReopen": "因归档而取消的负责人待办事项中，有 {count} 项将被重新打开。",
+      "unarchiveTodoNone": "没有会被重新打开的待办事项。",
+      "unarchiveBudget": "排班预算将重新计入。",
+      "unarchiveNoNotice": "不会通知成员。",
+      "unarchiveAccept": "解除归档",
+      "unarchiveError": {
+        "periodExpired": "期间结束已超过7天的排班表无法解除归档",
+        "neverPublished": "从未发布过的排班表无法通过解除归档恢复为已发布"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "期间结束已超过7天，无法解除归档。",
+        "neverPublished": "因从未发布过，无法解除归档。"
+      }
     }
   },
   "my_shift_guide": {
