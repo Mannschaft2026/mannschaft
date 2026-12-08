@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "f60d986a-5d4f-4c44-9abc-c9a01e153e34",
+  "operation": "60db91d3-9ff5-48d6-8f9e-6484617c2cd9",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1378,7 +1378,7 @@
     "wave-shift": "",
     "pattern-shift": "",
     "wave-shiftbudget": "第2波先行 CMP-261203-1416 / 親宣言 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7368574521 / 登録PR https://github.com/Mannschaft2026/mannschaft/pull/5201 / main採用5081a4d82cfd43eab78b4c5dc9966663042705bc、実効台帳を確認。対象は#4308 予算2経路と限定シフト提供。",
-    "pattern-shiftbudget": "",
+    "pattern-shiftbudget": "F（予約・永続終端）＋C（公開イベントのRegistry確実配信）。L1-M CMP-261028-2251 と C6 #5252/#5330 main完了を実効台帳で照合。採用設計・担当宣言 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7505359608 、GUARD-01/AUDIT-01限定引取り https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7505346463 。",
     "wave-signage": "",
     "pattern-signage": "",
     "wave-skill": "",
