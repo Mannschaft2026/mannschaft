@@ -117,7 +117,7 @@ public class ShiftSwapFacade {
         if ("APPROVE".equals(req.getAction())) {
             expectedAccepterId = swapService.resolveApprovalAccepterId(swapId);
             // 承諾後の脱退・資格変更を再検査する。却下は受諾者の現在資格に依存しない。
-            if (!accessControlService.isMember(expectedAccepterId, scope.teamId(), TEAM)
+            if (!manageGate.canAccessContent(expectedAccepterId, scope.teamId())
                     || accessControlService.isSupporter(expectedAccepterId, scope.teamId(), TEAM)
                     || !userStatusLookupService.isActive(expectedAccepterId)) {
                 throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
@@ -134,7 +134,9 @@ public class ShiftSwapFacade {
      */
     public void cancelSwapRequest(Long swapId, Long userId) {
         ShiftSwapService.SwapScope scope = swapService.resolveCancelScope(swapId, userId);
-        if (!userId.equals(scope.requesterId())) {
+        if (!userId.equals(scope.requesterId()) || manageGate.isBeyondContentCap(userId, scope.teamId())) {
+            // 申請者本人の成功経路にも親チーム上限を AND する（AC-0159-94）。上限を越える本人は管理操作の判定へ進み、
+            // 拒否なら越境と同じ不在応答（所属を問わない従来の本人キャンセルは、上限の内側でだけ維持する）。
             manageGate.requireOwnerOrManageOrConceal(
                     userId, scope.teamId(), scope.requesterId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
@@ -155,7 +157,7 @@ public class ShiftSwapFacade {
             return true;
         }
         // 一般メンバー（SUPPORTER は不可）。承諾できる立場と同じ条件に揃える。
-        if (!accessControlService.isMember(userId, teamId, TEAM)
+        if (!manageGate.canAccessContent(userId, teamId)
                 || accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

@@ -98,9 +98,9 @@ public class ShiftChangeRequestFacade {
      */
     public ChangeRequestResponse get(Long id, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
-        if (!head.requestedBy().equals(userId)
+        if (!isOwnerWithinCap(head, userId)
                 && !manageGate.canView(userId, resolveTeamIdOrConceal(head))) {
-            // 越境は存在秘匿（未存在と同一応答）
+            // 越境は存在秘匿（未存在と同一応答）。上限を越える依頼者本人も同じ応答（AC-0159-94）。
             throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
         }
         return withRequesterName(changeRequestService.get(id, userId));
@@ -144,8 +144,9 @@ public class ShiftChangeRequestFacade {
      */
     public void withdraw(Long id, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
-        if (!head.requestedBy().equals(userId)) {
+        if (!isOwnerWithinCap(head, userId)) {
             // 本人でなければ取下げ不可。所属者（SYSTEM_ADMIN は特別扱いしない）には ACCESS_DENIED、越境は不在と同一応答。
+            // 親チーム上限を越える本人（非公開チームで MEMBER 未満になった元依頼者）は本人として通さず、同じ側へ倒す（AC-0159-94）。
             Long teamId = resolveTeamIdOrConceal(head);
             if (manageGate.belongsToTeam(userId, teamId)) {
                 throw new BusinessException(ShiftErrorCode.ACCESS_DENIED);
@@ -171,6 +172,27 @@ public class ShiftChangeRequestFacade {
             }
             throw e;
         }
+    }
+
+    /**
+     * 依頼者本人として通してよいか（本人であり、かつ親チーム上限の内側）。本人の成功経路にも上限を AND する
+     * （CMP-261124-0159 AC-0159-94。非公開チームで MEMBER 未満になった元依頼者・在籍を失った依頼者は本人として通さない）。
+     * 親スケジュールが消えている本人は従来の診断を残すため、上限を判定できないものとして本人のまま通す。
+     */
+    private boolean isOwnerWithinCap(ShiftChangeRequestService.ChangeRequestHead head, Long userId) {
+        if (!head.requestedBy().equals(userId)) {
+            return false;
+        }
+        Long teamId;
+        try {
+            teamId = changeRequestService.resolveScheduleTeamId(head.scheduleId());
+        } catch (BusinessException e) {
+            if (e.getErrorCode() == ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND) {
+                return true;
+            }
+            throw e;
+        }
+        return !manageGate.isBeyondContentCap(userId, teamId);
     }
 
     /**

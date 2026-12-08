@@ -361,24 +361,8 @@ com.mannschaft.app.service.service.ServiceRecordTemplateService#listOrgTemplates
 com.mannschaft.app.service.service.ServiceRecordTemplateService#listTeamTemplates
 
 ## shift
-com.mannschaft.app.shift.service.MemberWorkConstraintService#getConstraint
-com.mannschaft.app.shift.service.MemberWorkConstraintService#getTeamDefault
-com.mannschaft.app.shift.service.ShiftAvailabilityService#checkTeamAccess
-com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer#checkHourlyRateAccess
-com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer#checkHourlyRateWriteAccess
-com.mannschaft.app.shift.service.ShiftPdfFacade#authorize
-com.mannschaft.app.shift.service.ShiftPositionFacade#checkTeamMemberAccess
-com.mannschaft.app.shift.service.ShiftScheduleFacade#listSchedules
-com.mannschaft.app.shift.service.ShiftSwapFacade#checkListAccessAndIsPrivileged
-com.mannschaft.app.shift.service.ShiftSwapFacade#resolveSwapRequest
 
 ## shiftbudget
-com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.BudgetThresholdAlertService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.TodoBudgetLinkService#requireBudgetView
 
 ## signage
 
