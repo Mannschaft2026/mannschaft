@@ -1,0 +1,88 @@
+# CMP-261124-0159 PR-W1: 修繕計画（F08.8）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+# 申し送りパックの署名付き URL は、生成中の行を置くので権限ありは 409（PACK_NOT_READY）。門より先に拒否されないことだけを見る。
+package: repairplan
+routes:
+  - id: R-repairplan-1
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/handover-packs/{packId}/download
+    params: { packId: "@pack" }
+    expect:
+      ADMIN: STATUS:409
+      DEPUTY_ADMIN: STATUS:409
+      MEMBER: STATUS:409
+  - id: R-repairplan-2
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/handover-packs
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-3
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/dashboard
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-4
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/items/{itemId}
+    params: { itemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-5
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/items
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-6
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/quote-kanbans/{kanbanId}
+    params: { kanbanId: "@kanban" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-7
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/quote-kanbans
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-8
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/scenarios/{scenarioId}
+    params: { scenarioId: "@scenario" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-9
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/scenarios
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-10
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/terms/{termId}
+    params: { termId: "@term" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-repairplan-11
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/terms
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.parking.ParkingErrorCode;
 import com.mannschaft.app.parking.ParkingMapper;
@@ -51,6 +52,8 @@ public class ParkingVisitorReservationService {
     private final ParkingSettingsRepository settingsRepository;
     private final ParkingMapper parkingMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     @Qualifier("wallClock")
     private final Clock wallClock;
 
@@ -78,7 +81,7 @@ public class ParkingVisitorReservationService {
      */
     public VisitorReservationResponse getDetail(String scopeType, Long scopeId, Long id, Long currentUserId) {
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
         return parkingMapper.toVisitorReservationResponse(entity);
     }
 

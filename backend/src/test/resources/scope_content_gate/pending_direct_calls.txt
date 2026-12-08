@@ -234,15 +234,6 @@ com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#d
 com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#requireMember
 
 ## parking
-com.mannschaft.app.parking.service.ParkingAccessGuard#requireScopeMember
-com.mannschaft.app.parking.service.ParkingSettingsService#getSettings
-com.mannschaft.app.parking.service.ParkingSpaceService#getDetail
-com.mannschaft.app.parking.service.ParkingSpaceService#getHistory
-com.mannschaft.app.parking.service.ParkingSpaceService#getPriceHistory
-com.mannschaft.app.parking.service.ParkingSpaceService#getStats
-com.mannschaft.app.parking.service.ParkingSpaceService#list
-com.mannschaft.app.parking.service.ParkingSpaceService#listVacant
-com.mannschaft.app.parking.service.ParkingVisitorReservationService#getDetail
 
 ## payment
 com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements
@@ -273,14 +264,6 @@ com.mannschaft.app.promotion.service.PromotionService#list
 com.mannschaft.app.promotion.service.SegmentPresetService#list
 
 ## property
-com.mannschaft.app.property.controller.PropertyWorkPackageController#categorySuggestions
-com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList
-com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle
-com.mannschaft.app.property.controller.PropertyWorkPackageController#gantt
-com.mannschaft.app.property.controller.PropertyWorkPackageController#getPackage
-com.mannschaft.app.property.controller.PropertyWorkPackageController#listPackages
-com.mannschaft.app.property.controller.PropertyWorkPackageController#timeline
-com.mannschaft.app.property.controller.VendorController#checkReadAccess
 
 ## proxyvote
 com.mannschaft.app.proxyvote.service.ProxyDelegationService#cancelDelegation
@@ -316,18 +299,6 @@ com.mannschaft.app.recruitment.service.RecruitmentSubcategoryService#listByScope
 com.mannschaft.app.recruitment.service.RecruitmentTemplateService#listByScope
 
 ## repairplan
-com.mannschaft.app.repairplan.controller.RepairPlanDashboardController#getDashboard
-com.mannschaft.app.repairplan.controller.RepairPlanQuoteKanbanController#checkReadAccess
-com.mannschaft.app.repairplan.controller.RepairPlanTimelineController#getTimeline
-com.mannschaft.app.repairplan.service.BoardHandoverPackService#getDownloadUrl
-com.mannschaft.app.repairplan.service.BoardHandoverPackService#listPacks
-com.mannschaft.app.repairplan.service.RepairPlanItemService#get
-com.mannschaft.app.repairplan.service.RepairPlanItemService#list
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#getScenario
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#listScenarios
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#simulate
-com.mannschaft.app.repairplan.service.TeamMemberTermService#getTerm
-com.mannschaft.app.repairplan.service.TeamMemberTermService#listTerms
 
 ## reservation
 com.mannschaft.app.reservation.service.ReservationDetailFacade#denyDetailView
@@ -335,18 +306,6 @@ com.mannschaft.app.reservation.service.ReservationSlotTemplateService#validateSt
 com.mannschaft.app.reservation.service.ReservationViewAccessGuard#assertCanView
 
 ## resident
-com.mannschaft.app.resident.service.DwellingUnitService#getByOrganization
-com.mannschaft.app.resident.service.DwellingUnitService#getByTeam
-com.mannschaft.app.resident.service.DwellingUnitService#listByOrganization
-com.mannschaft.app.resident.service.DwellingUnitService#listByTeam
-com.mannschaft.app.resident.service.PropertyListingService#createInquiry
-com.mannschaft.app.resident.service.PropertyListingService#getByOrganization
-com.mannschaft.app.resident.service.PropertyListingService#getByTeam
-com.mannschaft.app.resident.service.PropertyListingService#listByOrganization
-com.mannschaft.app.resident.service.PropertyListingService#listByTeam
-com.mannschaft.app.resident.service.PropertyListingService#listInquiries
-com.mannschaft.app.resident.service.ResidentDocumentService#listByResident
-com.mannschaft.app.resident.service.ResidentRegistryService#listByUnit
 
 ## role
 

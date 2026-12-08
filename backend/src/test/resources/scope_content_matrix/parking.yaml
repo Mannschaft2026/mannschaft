@@ -1,0 +1,135 @@
+# CMP-261124-0159 PR-W1: 駐車場（F09.3）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+# 統計（ADMIN / MANAGE_PARKING 限定）・決済履歴（提供者・借り手・ADMIN 限定）は従来の追加認可どおり（許可は ADMIN のみ）。
+package: parking
+routes:
+  - id: R-parking-1
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/applications
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-2
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/listings/{listingId}
+    params: { listingId: "@listing" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-3
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/listings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-4
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/spaces/{spaceId}/history
+    params: { spaceId: "@space" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-5
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/spaces/{spaceId}/price-history
+    params: { spaceId: "@space" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-6
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-7
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/spaces/{spaceId}
+    params: { spaceId: "@space" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-8
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/stats
+    expect:
+      ADMIN: ALLOW
+  - id: R-parking-9
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/spaces
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-10
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/spaces/vacant
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-11
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/subleases/{subleaseId}
+    params: { subleaseId: "@sublease" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-12
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/subleases/{subleaseId}/payments
+    params: { subleaseId: "@sublease" }
+    expect:
+      ADMIN: ALLOW
+  - id: R-parking-13
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/subleases
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-14
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/visitor-reservations/availability?date=2031-05-06
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-15
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/visitor-reservations/{reservationId}
+    params: { reservationId: "@reservation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-16
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/visitor-recurring
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-17
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/visitor-reservations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-parking-18
+    method: GET
+    path: /api/v1/teams/{teamId}/parking/watchlist
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
