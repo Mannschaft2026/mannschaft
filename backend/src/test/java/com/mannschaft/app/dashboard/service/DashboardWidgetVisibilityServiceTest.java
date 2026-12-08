@@ -105,6 +105,7 @@ class DashboardWidgetVisibilityServiceTest {
         service = new DashboardWidgetVisibilityService(
                 repository,
                 accessControlService,
+                new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
                 auditLogService,
                 nameResolverService,
                 cacheManager,
