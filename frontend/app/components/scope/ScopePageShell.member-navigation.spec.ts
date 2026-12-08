@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import ScopePageShell from './ScopePageShell.vue'
+import type { ScopeTab } from '~/types/scopeShell'
 
 mockNuxtImport('useRoute', () => () => ({ path: '/teams/alpha/member-profiles' }))
 
-function mountShell(memberTabs = [
+function mountShell(memberTabs: ScopeTab[] = [
   { key: 'members', to: '/teams/alpha/members', icon: 'pi pi-users', labelKey: 'teamShell.tab.members' },
   { key: 'member-profiles', to: '/teams/alpha/member-profiles', icon: 'pi pi-id-card', labelKey: 'teamSidebar.item.member_profiles' },
 ]) {
