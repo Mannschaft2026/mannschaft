@@ -54,23 +54,28 @@ const rows = ref(20)
 const loadedScopeKey = ref<string | null>(null)
 let loadRequestSequence = 0
 
-// 所属を確認済みの ADMIN だけに承認・無効化操作を出す（F08.4 §承認フロー: 承認・発行は ADMIN 限定）。
-// DEPUTY_ADMIN は一覧の閲覧まで。SYS の兼任も UI では対象外。
-const isScopeAdmin = computed(() => {
+// 所属を確認済みの、指定ロールのいずれかを持つときだけ true（一覧の取得完了・所属一覧の確認済みが前提）。
+// SYS の兼任も UI では対象外。
+function hasScopeRole(roles: string[]) {
   if (!authStore.user || authStore.isSystemAdmin || loading.value
     || !scopeKey.value || loadedScopeKey.value !== scopeKey.value) return false
   if (scopeStore.current.type === 'team') {
     return !teamStore.loading
-      && teamStore.myTeams.some(team => String(team.id) === scopeId.value && team.role === 'ADMIN')
+      && teamStore.myTeams.some(team => String(team.id) === scopeId.value && roles.includes(team.role))
   }
   return !organizationStore.loading
     && organizationStore.myOrganizations.some(organization =>
-      String(organization.id) === scopeId.value && organization.role === 'ADMIN',
+      String(organization.id) === scopeId.value && roles.includes(organization.role),
     )
-})
+}
 
+// 無効化は所属スコープ ADMIN 限定（CMP-260902-1017）。
+const isScopeAdmin = computed(() => hasScopeRole(['ADMIN']))
 const canVoid = isScopeAdmin
-const canApprove = isScopeAdmin
+// 承認・発行は本戦役では変更しない（別戦役・要件判断待ち。docs/features/F08.4_receipt.md の
+// 「CMP-260902-1017 の部分対応」参照）。BE approveReceipt の checkAdminOrAbove と同じく
+// ADMIN/DEPUTY_ADMIN に出す。
+const canApprove = computed(() => hasScopeRole(['ADMIN', 'DEPUTY_ADMIN']))
 
 // 新規発行ダイアログ
 const showIssueDialog = ref(false)

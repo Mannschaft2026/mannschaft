@@ -53,9 +53,6 @@ type PageWrapper = Awaited<ReturnType<typeof mountPage>>
 function voidButtons(wrapper: PageWrapper) {
   return wrapper.findAllComponents(Button).filter(button => button.props('label') === 'receipt.list.action.void')
 }
-function approveButtons(wrapper: PageWrapper) {
-  return wrapper.findAllComponents(Button).filter(button => button.props('label') === 'receipt.list.action.approve')
-}
 function voidDialog(wrapper: PageWrapper) {
   const dialog = wrapper.findAllComponents(Dialog).find(item => item.props('header') === 'receipt.list.dialog.voidTitle')
   if (!dialog) throw new Error('無効化ダイアログが見つからない')
@@ -219,29 +216,55 @@ describe('CMP1017: 実 API 形状（status 無し）の行の状態表示と承�
     { ...base, id: 3, receiptNumber: 'R-3', isVoided: true },
   ]
 
-  it('ADMIN: 下書きに承認、発行済みと下書きに無効化、無効化済みには無効化を出さず状態ラベルを3種表示する', async () => {
-    summaryRows = rows
+  // 行を受領番号（下書きは null なので id 1 の行は宛名ごと）で特定するため、宛名を行ごとに変える。
+  const labelled = [
+    { ...rows[0]!, recipientName: '宛名下書き' },
+    { ...rows[1]!, recipientName: '宛名発行済み' },
+    { ...rows[2]!, recipientName: '宛名無効化済み' },
+  ]
+  function rowOf(wrapper: PageWrapper, name: string) {
+    const tr = wrapper.findAll('tbody tr').find(item => item.text().includes(name))
+    if (!tr) throw new Error(`行が見つからない: ${name}`)
+    return tr
+  }
+  function actions(wrapper: PageWrapper, name: string) {
+    const tr = rowOf(wrapper, name)
+    return {
+      text: tr.text(),
+      approve: tr.text().includes('receipt.list.action.approve'),
+      void: tr.text().includes('receipt.list.action.void'),
+    }
+  }
+
+  it('ADMIN: 下書きは承認・無効化、発行済みは無効化のみ、無効化済みはどちらも無し。状態ラベルも行ごとに確認', async () => {
+    summaryRows = labelled
     selectScope('team', 'ADMIN')
     const wrapper = await mountPage()
-    const text = wrapper.text()
-    expect(text).toContain('receipt.list.status.DRAFT')
-    expect(text).toContain('receipt.list.status.ISSUED')
-    expect(text).toContain('receipt.list.status.VOIDED')
-    expect(approveButtons(wrapper)).toHaveLength(1)
-    expect(voidButtons(wrapper)).toHaveLength(2)
+    const draft = actions(wrapper, '宛名下書き')
+    const issued = actions(wrapper, '宛名発行済み')
+    const voided = actions(wrapper, '宛名無効化済み')
+    expect(draft.text).toContain('receipt.list.status.DRAFT')
+    expect([draft.approve, draft.void]).toEqual([true, true])
+    expect(issued.text).toContain('receipt.list.status.ISSUED')
+    expect([issued.approve, issued.void]).toEqual([false, true])
+    expect(voided.text).toContain('receipt.list.status.VOIDED')
+    expect([voided.approve, voided.void]).toEqual([false, false])
     wrapper.unmount()
   })
 
-  it('DEPUTY_ADMIN: 状態ラベルは見えるが、承認も無効化もできない（承認・発行は ADMIN 限定）', async () => {
-    summaryRows = rows
+  it('DEPUTY_ADMIN: 下書きは承認のみ（BE と同じ規則）、発行済み・無効化済みは承認も無効化も無し', async () => {
+    summaryRows = labelled
     selectScope('team', 'DEPUTY_ADMIN')
     const wrapper = await mountPage()
-    const text = wrapper.text()
-    expect(text).toContain('receipt.list.status.DRAFT')
-    expect(text).toContain('receipt.list.status.ISSUED')
-    expect(text).toContain('receipt.list.status.VOIDED')
-    expect(approveButtons(wrapper)).toHaveLength(0)
-    expect(voidButtons(wrapper)).toHaveLength(0)
+    const draft = actions(wrapper, '宛名下書き')
+    const issued = actions(wrapper, '宛名発行済み')
+    const voided = actions(wrapper, '宛名無効化済み')
+    expect(draft.text).toContain('receipt.list.status.DRAFT')
+    expect([draft.approve, draft.void]).toEqual([true, false])
+    expect(issued.text).toContain('receipt.list.status.ISSUED')
+    expect([issued.approve, issued.void]).toEqual([false, false])
+    expect(voided.text).toContain('receipt.list.status.VOIDED')
+    expect([voided.approve, voided.void]).toEqual([false, false])
     wrapper.unmount()
   })
 })

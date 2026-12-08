@@ -81,6 +81,9 @@ describe('/admin/receipts の金額契約とモバイル表示', () => {
     expect(code).toContain('row.isVoided')
     expect(code).toContain('row.receiptNumber')
     expect(code).toContain('v-if="canApprove && isDraft(data)"')
+    // 承認は BE（checkAdminOrAbove）と同じ ADMIN/DEPUTY_ADMIN、無効化だけ ADMIN 限定
+    expect(code).toContain("hasScopeRole(['ADMIN', 'DEPUTY_ADMIN'])")
+    expect(code).toContain("hasScopeRole(['ADMIN'])")
   })
 
   it('状態の文言は 6 言語のロケールにある', () => {
