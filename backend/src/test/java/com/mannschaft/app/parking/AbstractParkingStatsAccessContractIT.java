@@ -253,21 +253,19 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
         boolean team = "TEAM".equals(scopeType());
         String otherType = team ? "ORGANIZATION" : "TEAM";
         String otherSegment = team ? "organizations" : "teams";
-        // 既存データと衝突しない空き ID で、自種別・他種別のスコープを同じ数値 ID で作る
+        // 自種別・他種別の両方に、同じ数値 ID のスコープを明示 ID で作る
         Long sameId = insertSameIdScopePair();
         Long ownAdminId = insertUser(emailPrefix() + "-admin-same");
         makeAdmin(ownAdminId, sameId);
-        Long ownMemberId = insertUser(emailPrefix() + "-member-same");
-        makeMember(ownMemberId, sameId);
+        // 自種別側: 区画 2 件・PENDING 2 件
+        Long s1 = insertParkingSpace(sameId, "SS-01");
+        Long s2 = insertParkingSpace(sameId, "SS-02");
+        insertApplication(s1, ownAdminId, "PENDING");
+        insertApplication(s2, ownAdminId, "PENDING");
         Long otherAdminId = insertUser(emailPrefix() + "-admin-other");
         MembershipTestHelper.insertMembership(em, otherAdminId, ScopeType.valueOf(otherType), sameId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, otherAdminId, "ADMIN", team ? null : sameId, team ? sameId : null);
-        // 自種別: 区画 2 件・PENDING 2 件
-        Long s1 = insertParkingSpace(scopeType(), sameId, "SM-01");
-        Long s2 = insertParkingSpace(scopeType(), sameId, "SM-02");
-        insertApplication(s1, ownMemberId, "PENDING");
-        insertApplication(s2, ownMemberId, "PENDING");
-        // 他種別側: 区画 3 件・PENDING 5 件（自種別と異なる件数）
+        // 他種別側: 区画 3 件・PENDING 5 件（自種別の 区画 2 件・PENDING 2 件と異なる件数）
         Long o1 = insertParkingSpace(otherType, sameId, "OT-01");
         Long o2 = insertParkingSpace(otherType, sameId, "OT-02");
         Long o3 = insertParkingSpace(otherType, sameId, "OT-03");
@@ -366,35 +364,40 @@ abstract class AbstractParkingStatsAccessContractIT extends AbstractMySqlIntegra
     }
 
     /**
-     * チームと組織の両方で未使用の数値 ID を 1 つ決め、その同じ ID で自種別・他種別のスコープを作って返す（ID 衝突の検証用）。
-     * 既存データ（先行テストが作った行を含む）に依存しないよう、両表の MAX(id)+1 を使う。
-     * 明示 ID の INSERT で AUTO_INCREMENT も進むため、後続の自動採番とは衝突しない。
+     * 自種別・他種別（チームと組織）の両方に、同じ数値 ID のスコープを明示 ID で作り、その ID を返す（ID 衝突の検証用）。
+     *
+     * <p>ID は両表の最大値 + 1 を使う。自種別の採番値をそのまま他種別へ流用すると、同じ JVM の MySQL で
+     * 先に走ったクラスがコミットして残した行（例: 組織だけ多く作る IT）と主キーが衝突する（CI で
+     * {@code Duplicate entry 'N' for key 'organizations.PRIMARY'}）。テストは同一 JVM 内で逐次実行のため、
+     * 同じトランザクション内で取った最大値 + 1 は両表で空いている。</p>
      */
     private Long insertSameIdScopePair() {
-        long maxTeam = ((Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM teams").getSingleResult()).longValue();
-        long maxOrg = ((Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM organizations").getSingleResult()).longValue();
-        Long id = Math.max(maxTeam, maxOrg) + 1;
-        insertTeamWithId(id);
-        insertOrganizationWithId(id);
+        Number max = (Number) em.createNativeQuery(
+                        "SELECT GREATEST((SELECT COALESCE(MAX(id), 0) FROM teams), "
+                                + "(SELECT COALESCE(MAX(id), 0) FROM organizations))")
+                .getSingleResult();
+        Long id = max.longValue() + 1;
+        insertScopeWithId(true, id);
+        insertScopeWithId(false, id);
         return id;
     }
 
-    private void insertOrganizationWithId(Long id) {
+    /** チーム（asTeam=true）または組織のスコープを、指定の数値 ID で作る。 */
+    private void insertScopeWithId(boolean asTeam, Long id) {
         String slug = "x-" + shortUuid();
-        em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
-                        + "supporter_enabled, version, slug, created_at, updated_at) "
-                        + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
-                .executeUpdate();
-    }
-
-    private void insertTeamWithId(Long id) {
-        String slug = "x-" + shortUuid();
-        em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, "
-                        + "slug, created_at, updated_at) "
-                        + "VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
-                .executeUpdate();
+        if (asTeam) {
+            em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, "
+                            + "slug, created_at, updated_at) "
+                            + "VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
+                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
+                    .executeUpdate();
+        } else {
+            em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
+                            + "supporter_enabled, version, slug, created_at, updated_at) "
+                            + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
+                    .setParameter("id", id).setParameter("name", "PKSTAT-X-" + slug).setParameter("slug", slug)
+                    .executeUpdate();
+        }
     }
 
     protected final ScopeType membershipScopeType() {
