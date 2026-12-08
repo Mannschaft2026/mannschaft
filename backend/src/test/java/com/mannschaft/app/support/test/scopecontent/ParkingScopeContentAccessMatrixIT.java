@@ -34,6 +34,10 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
     private Long listingId;
     private Long subleaseId;
     private Long reservationId;
+    private Long otherTeamSpaceId;
+    private Long otherListingId;
+    private Long otherSubleaseId;
+    private Long otherReservationId;
 
     @Override
     protected Path matrixFile() {
@@ -75,6 +79,42 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
                 + "VALUES (:space, :member, '2031-05-06', '10:00:00', '12:00:00')")
                 .setParameter("space", spaceId).setParameter("member", member).executeUpdate();
         reservationId = lastInsertId();
+        // 別チームのデータ（URL のチームとは別スコープ）
+        em.createNativeQuery("INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, status, created_by) "
+                + "VALUES ('TEAM', :team, 'C59-X1', 'INDOOR', 'VACANT', :admin)")
+                .setParameter("team", fx.otherTeamId).setParameter("admin", admin).executeUpdate();
+        otherTeamSpaceId = lastInsertId();
+        em.createNativeQuery("INSERT INTO parking_assignments (space_id, user_id, assigned_by) VALUES (:space, :member, :admin)")
+                .setParameter("space", otherTeamSpaceId).setParameter("member", member).setParameter("admin", admin)
+                .executeUpdate();
+        Long otherAssignment = lastInsertId();
+        em.createNativeQuery("INSERT INTO parking_listings (space_id, assignment_id, listed_by) VALUES (:space, :a, :member)")
+                .setParameter("space", otherTeamSpaceId).setParameter("a", otherAssignment).setParameter("member", member)
+                .executeUpdate();
+        otherListingId = lastInsertId();
+        em.createNativeQuery("INSERT INTO parking_subleases (space_id, assignment_id, offered_by, title, price_per_month, available_from) "
+                + "VALUES (:space, :a, :admin, '別チームのサブリース', 10000, '2031-01-01')")
+                .setParameter("space", otherTeamSpaceId).setParameter("a", otherAssignment).setParameter("admin", admin)
+                .executeUpdate();
+        otherSubleaseId = lastInsertId();
+        em.createNativeQuery("INSERT INTO parking_visitor_reservations (space_id, reserved_by, reserved_date, time_from, time_to) "
+                + "VALUES (:space, :member, '2031-05-06', '10:00:00', '12:00:00')")
+                .setParameter("space", otherTeamSpaceId).setParameter("member", member).executeUpdate();
+        otherReservationId = lastInsertId();
+    }
+
+    @Test
+    @DisplayName("IDOR: 自チームの URL で別チームの区画・譲渡・サブリース・来場者予約 ID を引くと不在と同一の応答")
+    void 別チームのIDは不在と同一応答() throws Exception {
+        String base = "/api/v1/teams/{teamId}/parking/";
+        for (ScopeContentFixture.Actor actor : new ScopeContentFixture.Actor[]{ScopeContentFixture.Actor.ADMIN,
+                ScopeContentFixture.Actor.MEMBER}) {
+            assertOtherScopeIdIsConcealed(base + "spaces/{x}", "x", String.valueOf(otherTeamSpaceId), actor);
+            assertOtherScopeIdIsConcealed(base + "spaces/{x}/history", "x", String.valueOf(otherTeamSpaceId), actor);
+            assertOtherScopeIdIsConcealed(base + "listings/{x}", "x", String.valueOf(otherListingId), actor);
+            assertOtherScopeIdIsConcealed(base + "subleases/{x}", "x", String.valueOf(otherSubleaseId), actor);
+            assertOtherScopeIdIsConcealed(base + "visitor-reservations/{x}", "x", String.valueOf(otherReservationId), actor);
+        }
     }
 
     private Long lastInsertId() {
@@ -104,14 +144,14 @@ class ParkingScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
             return;
         }
         new TransactionTemplate(tm).executeWithoutResult(t -> {
-            String spaces = "(SELECT id FROM parking_spaces WHERE scope_type = 'TEAM' AND scope_id = :team)";
+            String spaces = "(SELECT id FROM parking_spaces WHERE scope_type = 'TEAM' AND scope_id IN (:team, :other))";
             for (String table : new String[]{"parking_visitor_reservations", "parking_subleases", "parking_listings",
                     "parking_assignments"}) {
                 em.createNativeQuery("DELETE FROM " + table + " WHERE space_id IN " + spaces)
-                        .setParameter("team", fixture.teamId).executeUpdate();
+                        .setParameter("team", fixture.teamId).setParameter("other", fixture.otherTeamId).executeUpdate();
             }
-            em.createNativeQuery("DELETE FROM parking_spaces WHERE scope_type = 'TEAM' AND scope_id = :team")
-                    .setParameter("team", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM parking_spaces WHERE scope_type = 'TEAM' AND scope_id IN (:team, :other)")
+                    .setParameter("team", fixture.teamId).setParameter("other", fixture.otherTeamId).executeUpdate();
         });
     }
 }

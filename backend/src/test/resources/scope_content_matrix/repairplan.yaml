@@ -86,3 +86,10 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  - id: R-repairplan-12
+    method: GET
+    path: /api/v1/teams/{teamId}/repair-plan/timeline
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

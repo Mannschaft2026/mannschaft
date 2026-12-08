@@ -119,8 +119,12 @@ public class RepairPlanQuoteKanbanService {
      * <p>メンバーシップ検証は Controller 層で実施済みの前提。マスキングの要否は閲覧者 {@code userId} の
      * 当該カンバン scope に対する実ロールで判定する。</p>
      */
-    public QuoteKanbanDto getKanban(UUID kanbanId, Long organizationId, Long userId) {
+    public QuoteKanbanDto getKanban(UUID kanbanId, Long organizationId, String scopeType, Long scopeId, Long userId) {
         RepairQuoteKanban kanban = findKanbanForOrg(kanbanId, organizationId);
+        // URL のスコープで認可した結果を、別スコープ（非公開チーム等）のカンバンへ流用させない。不一致は不在と同一の応答
+        if (!scopeType.equals(kanban.getScopeType()) || !scopeId.equals(kanban.getScopeId())) {
+            throw new BusinessException(RepairPlanErrorCode.KANBAN_NOT_FOUND);
+        }
         return toDto(kanban, resolveIsAdmin(userId, kanban));
     }
 

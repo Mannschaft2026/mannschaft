@@ -118,7 +118,7 @@ public class RepairPlanQuoteKanbanController {
         Long userId = SecurityUtils.getCurrentUserId();
         String normalizedScope = normalizeScope(scopeType);
         checkReadAccess(userId, scopeId, normalizedScope);
-        QuoteKanbanDto dto = service.getKanban(kanbanId, organizationId, userId);
+        QuoteKanbanDto dto = service.getKanban(kanbanId, organizationId, normalizedScope, scopeId, userId);
         return ResponseEntity.ok(ApiResponse.of(dto));
     }
 

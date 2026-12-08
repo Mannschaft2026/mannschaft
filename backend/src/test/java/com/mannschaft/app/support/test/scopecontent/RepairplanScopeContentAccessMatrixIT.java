@@ -43,6 +43,7 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     private String kanbanId;
     private String packId;
     private String termId;
+    private String otherKanbanId;
 
     @Override
     protected Path matrixFile() {
@@ -92,6 +93,11 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
                 + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 1, '上限試練のカンバン', :admin)")
                 .setParameter("id", kanbanId).setParameter("org", fx.parentOrgId).setParameter("team", fx.teamId)
                 .setParameter("admin", admin).executeUpdate();
+        otherKanbanId = UUID.randomUUID().toString();
+        em.createNativeQuery("INSERT INTO repair_quote_kanbans (id, organization_id, scope_type, scope_id, work_package_id, title, created_by) "
+                + "VALUES (UNHEX(REPLACE(:id, '-', '')), :org, 'TEAM', :team, 1, '別チームのカンバン', :admin)")
+                .setParameter("id", otherKanbanId).setParameter("org", fx.parentOrgId).setParameter("team", fx.otherTeamId)
+                .setParameter("admin", admin).executeUpdate();
         packId = UUID.randomUUID().toString();
         em.createNativeQuery("INSERT INTO board_handover_packs (id, organization_id, scope_type, scope_id, term_year, "
                 + "period_start, period_end, status, generated_by) "
@@ -107,13 +113,22 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
     }
 
     @Test
-    @DisplayName("修繕計画の全読み取り経路（経路台帳 R-repairplan-1〜11）が Matrix 表に載っている")
+    @DisplayName("修繕計画の全読み取り経路（経路台帳 R-repairplan-1〜12）が Matrix 表に載っている")
     void 表に全読み取り経路が載っている() {
         Set<String> ids = new LinkedHashSet<>();
-        for (int i = 1; i <= 11; i++) {
+        for (int i = 1; i <= 12; i++) {
             ids.add("R-repairplan-" + i);
         }
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids()).containsExactlyInAnyOrderElementsOf(ids);
+    }
+
+    @Test
+    @DisplayName("IDOR: 自チームの URL で別チームの相見積もりカンバン ID を引くと不在と同一の応答（タイトル・状態を返さない）")
+    void 別チームのカンバンIDは不在と同一応答() throws Exception {
+        for (ScopeContentFixture.Actor actor : new ScopeContentFixture.Actor[]{ScopeContentFixture.Actor.ADMIN,
+                ScopeContentFixture.Actor.MEMBER}) {
+            assertOtherScopeIdIsConcealed("/api/v1/teams/{teamId}/repair-plan/quote-kanbans/{x}", "x", otherKanbanId, actor);
+        }
     }
 
     @TestFactory
@@ -130,8 +145,8 @@ class RepairplanScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
         }
         new TransactionTemplate(tm).executeWithoutResult(t -> {
             for (String table : TABLES) {
-                em.createNativeQuery("DELETE FROM " + table + " WHERE scope_type = 'TEAM' AND scope_id = :team")
-                        .setParameter("team", fixture.teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM " + table + " WHERE scope_type = 'TEAM' AND scope_id IN (:team, :other)")
+                        .setParameter("team", fixture.teamId).setParameter("other", fixture.otherTeamId).executeUpdate();
             }
             em.createNativeQuery("DELETE FROM team_enabled_modules WHERE team_id = :team")
                     .setParameter("team", fixture.teamId).executeUpdate();

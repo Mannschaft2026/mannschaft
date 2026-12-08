@@ -76,7 +76,7 @@ class ScopeContentRouteLedgerCoverageTest {
     static final Path TEST_SOURCES = Paths.get("src", "test", "java");
 
     static final String ROOT = "com.mannschaft.app.";
-    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}");
+    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}|\\{scope}/\\{scopeId}");
     static final Pattern PUBLIC_PATH = Pattern.compile("/public/|^/signage/");
     /** F00 §20.5.7 の宛先作成 grep と同じメソッド名。 */
     static final Pattern AUDIENCE_METHOD = Pattern.compile(

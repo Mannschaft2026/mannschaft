@@ -1,0 +1,63 @@
+# CMP-261124-0159 PR-W1: 物件（F09.13 修繕履歴・業者）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
+# 経路変数が {scope}/{scopeId} 形式の経路（チームは /teams/{teamId}）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: property
+routes:
+  - id: R-property-1
+    method: GET
+    path: /api/v1/teams/{teamId}/property-history/categories/suggestions
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-2
+    method: GET
+    path: /api/v1/teams/{teamId}/property-history/gantt?from=2020-01-01&to=2040-01-01
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-3
+    method: GET
+    path: /api/v1/teams/{teamId}/property-history/{packageId}
+    params: { packageId: "@package" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-4
+    method: GET
+    path: /api/v1/teams/{teamId}/property-history
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-5
+    method: GET
+    path: /api/v1/teams/{teamId}/property-history/timeline
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-6
+    method: GET
+    path: /api/v1/teams/{teamId}/vendors/{vendorId}
+    params: { vendorId: "@vendor" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-7
+    method: GET
+    path: /api/v1/teams/{teamId}/vendors
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-property-8
+    method: GET
+    path: /api/v1/teams/{teamId}/vendors/search?q=c59
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

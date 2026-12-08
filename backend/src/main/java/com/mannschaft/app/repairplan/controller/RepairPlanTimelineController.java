@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
  * <p>URL: {@code GET /api/v1/{scope}/{scopeId}/repair-plan/timeline}</p>
  * <p>認可: スコープ所属確認（{@link ScopeContentAccessGate#checkScopeContentAccess}）。MEMBER 以上閲覧可。</p>
  */
-@RequireRepairPlanModule
+@RequireRepairPlanModule(scopeTypeParam = "scope")
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/repair-plan")
