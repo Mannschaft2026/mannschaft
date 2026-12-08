@@ -98,7 +98,7 @@ public class SurveyService {
         // 所属を許可し、非所属のみ弾く。ContentVisibilityChecker.canView(SURVEY,...) は結果専用のため
         // 本体ガードには流用しない（DRAFT 非作成者等を誤 deny する）。手本: CirculationService.listDocuments。
         Long viewerId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
+        scopeContentAccessGate.checkScopeContentAccessOrDescendant(viewerId, scopeId, scopeType, true);
 
         // CMP-261126-2258: 下書きは作成者本人と管理権限者にだけ見せる。管理権限は閲覧者×スコープで 1 回だけ判定し、
         // 除外は WHERE 句側で行う（ページング総数も見えるものだけで数え、追加クエリは増えない）。
@@ -141,7 +141,7 @@ public class SurveyService {
             // 未回答クエリ findUnansweredPublishedForUserInScope は userId が回答対象のアンケのみ返すため、
             // 配信母集団外ユーザーは 0 件になり過小排除も漏洩も起きない。トグル ON 配信の配下 SUPPORTER も
             // 入口で弾かれないようにする（ScopeActionRequiredFacade と同方針）。
-            accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, true);
+            scopeContentAccessGate.checkScopeContentAccessOrDescendant(userId, scopeId, scopeType, true);
         }
         List<SurveyEntity> all =
                 surveyRepository.findUnansweredPublishedForUserInScope(scopeType, scopeId, userId);
@@ -181,7 +181,7 @@ public class SurveyService {
         // （findSurveyOrThrow の前に置くことで、他スコープの surveyId 有無を漏らさない）。
         // CMP-261126-2258: DRAFT は作成者本人と管理権限者のみ。それ以外は不在と同一の SURVEY_NOT_FOUND（404）。
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembershipOrDescendant(
+        scopeContentAccessGate.checkScopeContentAccessOrDescendant(
                 currentUserId, scopeId, scopeType, true);
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
         requireNotHiddenDraft(entity, currentUserId);
@@ -755,7 +755,7 @@ public class SurveyService {
         // 件数集計から他スコープの本体規模（下書き数等）を推測される漏洩を防ぐ。
         // 手本: CirculationService.listDocuments の per-scope 所属ゲートと同型。
         Long viewerId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
+        scopeContentAccessGate.checkScopeContentAccessOrDescendant(viewerId, scopeId, scopeType, true);
         // CMP-261126-2258: 下書き件数は、管理権限者には全件、それ以外には本人の分だけ数える
         // （件数から他人の下書きの存在を推測させない）。
         long draft = SurveyDraftVisibility.canManageDrafts(scopeContentAccessGate, viewerId, scopeType, scopeId)
