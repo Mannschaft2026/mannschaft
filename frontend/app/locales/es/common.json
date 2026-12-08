@@ -974,7 +974,10 @@
       "saved": "Guardado automáticamente",
       "lastSaved": "Guardado automáticamente a las {time}",
       "enabled": "Guardado automático activado",
-      "disabled": "Guardado automático desactivado"
+      "disabled": "Guardado automático desactivado",
+      "suspendedWhilePublished": "Los artículos publicados no se guardan automáticamente. Use Guardar para actualizar el contenido publicado (la versión anterior se conserva en el historial)",
+      "suspendedWhileArchived": "Los artículos archivados no se guardan automáticamente. Use Guardar para aplicar los cambios",
+      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo"
     },
     "tag": {
       "heading": "Etiquetas",
