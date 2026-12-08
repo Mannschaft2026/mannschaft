@@ -11,10 +11,12 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -175,6 +177,35 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         assertThat(journal.findUnreleased(100)).contains(aborted);
         assertThat(journal.findStaleOpen(cutoff, 10)).doesNotContain(aborted);
         assertThat(journal.abortIfStale(oldGranted, cutoff).state()).isEqualTo(ABORTED);
+    }
+
+    @Test
+    void stalePagesUseTimeThenBinaryTrialIdAndExcludeRowsAfterCutoff() {
+        Instant cutoff = recoveryCutoff();
+        UUID older = UUID.fromString("80000000-0000-7000-8000-000000000001");
+        UUID firstAtCutoff = UUID.fromString("00000000-0000-7000-8000-000000000001");
+        UUID secondAtCutoff = UUID.fromString("80000000-0000-7000-8000-000000000002");
+        UUID newer = UUID.fromString("00000000-0000-7000-8000-000000000002");
+        var candidates = List.of(older, firstAtCutoff, secondAtCutoff, newer);
+        for (UUID id : candidates) {
+            journal.begin(OperationKey.cleanup(UuidV7.generate(), 111, 1), id);
+        }
+        setTouchedAt(older, cutoff.minusSeconds(1));
+        setTouchedAt(firstAtCutoff, cutoff);
+        setTouchedAt(secondAtCutoff, cutoff);
+        setTouchedAt(newer, cutoff.plusSeconds(1));
+
+        try {
+            var page1 = journal.findStaleOpenAfter(cutoff, null, 2);
+            assertThat(page1).extracting(ShiftBudgetPublicationOperationJournal.Attempt::id)
+                    .containsExactly(older, firstAtCutoff);
+            var cursor = new StaleCursor(page1.getLast().touchedAt(), page1.getLast().id());
+            assertThat(journal.findStaleOpenAfter(cutoff, cursor, 2))
+                    .extracting(ShiftBudgetPublicationOperationJournal.Attempt::id).containsExactly(secondAtCutoff);
+        } finally {
+            candidates.forEach(journal::abort);
+            candidates.forEach(journal::markReleased);
+        }
     }
 
     @Test

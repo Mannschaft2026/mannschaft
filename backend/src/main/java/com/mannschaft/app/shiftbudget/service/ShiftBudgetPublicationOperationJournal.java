@@ -194,10 +194,7 @@ public class ShiftBudgetPublicationOperationJournal {
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<Attempt> findUnreleased(int limit) {
-        return jdbc.query(SELECT_ATTEMPT + """
-                 WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED')
-                 ORDER BY id LIMIT ?
-                """, this::read, requirePositive(limit));
+        return queryUnreleased(null, limit);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
@@ -208,15 +205,68 @@ public class ShiftBudgetPublicationOperationJournal {
                 """, this::read, requirePositive(limit));
     }
 
+    /** 候補の後にPRIMARYで同じ試行を読み、解放済み状態も再確認する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Attempt readForRecovery(UUID attemptId) {
+        return lockAttempt(attemptId);
+    }
+
+    /** 未解放の終端を試行IDの排他的な次位置から取得する。候補走査もレプリカに送らない。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<Attempt> findUnreleasedAfter(UUID afterId, int limit) {
+        return queryUnreleased(afterId, limit);
+    }
+
+    private List<Attempt> queryUnreleased(UUID afterId, int limit) {
+        if (afterId == null) {
+            return jdbc.query(SELECT_ATTEMPT + """
+                     WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED')
+                     ORDER BY id LIMIT ?
+                    """, this::read, requirePositive(limit));
+        }
+        return jdbc.query(SELECT_ATTEMPT + """
+                 WHERE released_at IS NULL AND state IN ('COMMITTED', 'ABORTED') AND id > UUID_TO_BIN(?)
+                 ORDER BY id LIMIT ?
+                """, this::read, afterId.toString(), requirePositive(limit));
+    }
+
+    public record StaleCursor(Instant touchedAt, UUID id) {
+        public StaleCursor {
+            Objects.requireNonNull(touchedAt);
+            Objects.requireNonNull(id);
+        }
+    }
+
+    /** 同じDB時刻の試行も飛ばさないよう、時刻と試行IDを組にして進める。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<Attempt> findStaleOpenAfter(Instant cutoff, StaleCursor after, int limit) {
+        return queryStaleOpen(cutoff, after, limit);
+    }
+
+    private List<Attempt> queryStaleOpen(Instant cutoff, StaleCursor after, int limit) {
+        var cutoffUtc = utcMicros(cutoff);
+        if (after == null) {
+            return jdbc.query(SELECT_ATTEMPT + """
+                     WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
+                     ORDER BY touched_at, id LIMIT ?
+                    """, this::read, cutoffUtc, requirePositive(limit));
+        }
+        var afterUtc = utcMicros(after.touchedAt());
+        return jdbc.query(SELECT_ATTEMPT + """
+                 WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
+                   AND (touched_at > ? OR (touched_at = ? AND id > UUID_TO_BIN(?)))
+                 ORDER BY touched_at, id LIMIT ?
+                """, this::read, cutoffUtc, afterUtc, afterUtc, after.id().toString(), requirePositive(limit));
+    }
+
     /** 未完了試行を古い順に探すだけで、予約の解放権限は得られない。 */
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<Attempt> findStaleOpen(Instant cutoff, int limit) {
-        var cutoffUtc = LocalDateTime.ofInstant(Objects.requireNonNull(cutoff).truncatedTo(ChronoUnit.MICROS),
-                ZoneOffset.UTC);
-        return jdbc.query(SELECT_ATTEMPT + """
-                 WHERE state IN ('PENDING', 'GRANTED') AND touched_at <= ?
-                 ORDER BY touched_at, id LIMIT ?
-                """, this::read, cutoffUtc, requirePositive(limit));
+        return queryStaleOpen(cutoff, null, limit);
+    }
+
+    private static LocalDateTime utcMicros(Instant instant) {
+        return LocalDateTime.ofInstant(Objects.requireNonNull(instant).truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
 
     private static int requirePositive(int limit) {

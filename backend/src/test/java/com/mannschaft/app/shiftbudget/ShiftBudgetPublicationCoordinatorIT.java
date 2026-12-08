@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -38,12 +39,14 @@ import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoord
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 /** 予算台帳とシフト予約を実MySQLで接続し、境界ごとの障害と並行更新を検証する。 */
@@ -198,6 +201,98 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
         assertThat(activeReservations(second.scheduleId())).isZero();
         assertThat(journal.findUnreleased(100)).anyMatch(row -> row.key().equals(first));
         assertThat(journal.findUnreleased(100)).noneMatch(row -> row.key().equals(second));
+    }
+
+    @Test
+    void 終端の先頭が解放できなくても次ページへ進み失敗も報告する() {
+        var first = publishedOperation();
+        var second = publishedOperation();
+        var third = publishedOperation();
+        UUID firstId = parked(first, 1);
+        UUID secondId = parked(second, 2);
+        UUID thirdId = parked(third, 3);
+        journal.abort(firstId);
+        journal.abort(secondId);
+        journal.abort(thirdId);
+        var faulty = spy(reservations);
+        doThrow(new IllegalStateException("先頭の解放だけ失敗"))
+                .when(faulty).close(eq(first.scheduleId()), eq(first.generation()), eq(firstId), any());
+        var sweeper = coordinatorWith(faulty);
+
+        var page1 = sweeper.recoverPage(Instant.now().minusSeconds(30), 1);
+        assertThat(page1.failures()).singleElement().satisfies(failure ->
+                assertThat(failure).hasMessageContaining(firstId.toString()).hasRootCauseMessage("先頭の解放だけ失敗"));
+        assertThat(activeReservations(first.scheduleId())).isOne();
+        assertThat(activeReservations(second.scheduleId())).isOne();
+        assertThat(activeReservations(third.scheduleId())).isOne();
+
+        var page2 = sweeper.recoverPage(page1.next().orElseThrow(), 1);
+        assertThat(page2.failures()).isEmpty();
+        assertThat(activeReservations(second.scheduleId())).isZero();
+        assertThat(activeReservations(third.scheduleId())).isOne();
+
+        var page3 = sweeper.recoverPage(page2.next().orElseThrow(), 1);
+        assertThat(page3.failures()).isEmpty();
+        assertThat(activeReservations(third.scheduleId())).isZero();
+        assertThat(sweeper.recoverPage(page3.next().orElseThrow(), 1).next()).isEmpty();
+        assertThat(journal.findUnreleased(100)).extracting(row -> row.id()).containsExactly(firstId);
+    }
+
+    @Test
+    void 同時刻の中止候補は先頭が失敗しても試行IDで次ページを選ぶ() {
+        var first = publishedOperation();
+        var second = publishedOperation();
+        var third = publishedOperation();
+        UUID firstId = parked(first, 1);
+        UUID secondId = parked(second, 2);
+        UUID thirdId = parked(third, 3);
+        age(firstId.toString());
+        age(secondId.toString());
+        // 同じ周回のcutoffより新しいため、次ページでも走査しない。
+        Instant cutoff = Instant.parse("2000-01-01T00:00:00Z");
+        var faultedJournal = mock(ShiftBudgetPublicationOperationJournal.class, delegatesTo(journal));
+        doThrow(new IllegalStateException("予算の先頭行だけ失敗"))
+                .when(faultedJournal).abortIfStale(firstId, cutoff);
+        var sweeper = new ShiftBudgetPublicationCoordinator(faultedJournal, reservations, transactionManager);
+
+        var page1 = sweeper.recoverPage(cutoff, 1);
+        assertThat(page1.failures()).singleElement().satisfies(failure ->
+                assertThat(failure).hasMessageContaining(firstId.toString()).hasRootCauseMessage("予算の先頭行だけ失敗"));
+        assertThat(journal.find(secondId).orElseThrow().state()).isEqualTo(State.PENDING);
+
+        var page2 = sweeper.recoverPage(page1.next().orElseThrow(), 1);
+        assertThat(page2.failures()).isEmpty();
+        assertThat(journal.find(secondId).orElseThrow().state()).isEqualTo(State.ABORTED);
+        assertThat(journal.find(secondId).orElseThrow().releasedAt()).isNotNull();
+        assertThat(journal.find(firstId).orElseThrow().state()).isEqualTo(State.PENDING);
+        assertThat(journal.find(thirdId).orElseThrow().state()).isEqualTo(State.PENDING);
+        assertThat(activeReservations(first.scheduleId())).isOne();
+        assertThat(activeReservations(second.scheduleId())).isZero();
+        assertThat(activeReservations(third.scheduleId())).isOne();
+        assertThat(sweeper.recoverPage(page2.next().orElseThrow(), 1).next()).isEmpty();
+    }
+
+    @Test
+    void 候補を取得した後に予約を取得した試行は回復で中止も解放もしない() {
+        var first = publishedOperation();
+        var second = publishedOperation();
+        UUID firstId = parked(first, 1);
+        UUID secondId = parked(second, 2);
+        age(firstId.toString());
+        age(secondId.toString());
+        var refreshing = spy(reservations);
+        doAnswer(invocation -> {
+            assertThat(journal.markGranted(secondId).state()).isEqualTo(State.GRANTED);
+            return invocation.callRealMethod();
+        }).when(refreshing).close(eq(first.scheduleId()), eq(first.generation()), eq(firstId), any());
+
+        var result = coordinatorWith(refreshing).recoverPage(Instant.parse("2000-01-01T00:00:00Z"), 3);
+
+        assertThat(result.failures()).isEmpty();
+        assertThat(result.next()).isEmpty();
+        assertThat(activeReservations(first.scheduleId())).isZero();
+        assertThat(journal.find(secondId).orElseThrow().state()).isEqualTo(State.GRANTED);
+        assertThat(activeReservations(second.scheduleId())).isOne();
     }
 
     @Test
@@ -398,6 +493,13 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
         long schedule = generated.getKey().longValue();
         schedules.add(schedule);
         return OperationKey.cleanup(UuidV7.generate(), schedule, GENERATION);
+    }
+
+    private UUID parked(OperationKey key, int order) {
+        UUID attempt = UUID.fromString("00000000-0000-7000-8000-00000000000" + order);
+        journal.begin(key, attempt);
+        assertThat(reservations.reserve(key.scheduleId(), key.generation(), attempt)).isEqualTo(ACTIVE);
+        return attempt;
     }
 
     private void age(String attemptId) {

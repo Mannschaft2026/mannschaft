@@ -8,12 +8,14 @@ import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Attempt;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -30,6 +32,31 @@ public class ShiftBudgetPublicationCoordinator {
 
     /** 確定時だけ、自領TXで永続化された結果を持つ。 */
     public record Result(Status status, JsonNode result) {}
+
+    /** 回復走査の続き。同じ走査でcutoffが変わらないよう、再開位置と一緒に保持する。 */
+    public static final class RecoveryCursor {
+        private final Instant cutoff;
+        private final UUID terminalAfter;
+        private final StaleCursor staleAfter;
+        private final boolean terminalDone;
+        private final boolean staleDone;
+
+        private RecoveryCursor(Instant cutoff, UUID terminalAfter, StaleCursor staleAfter,
+                               boolean terminalDone, boolean staleDone) {
+            this.cutoff = cutoff;
+            this.terminalAfter = terminalAfter;
+            this.staleAfter = staleAfter;
+            this.terminalDone = terminalDone;
+            this.staleDone = staleDone;
+        }
+    }
+
+    /** 項目の失敗があっても続きは返す。残った失敗項目は次の走査で再試行する。 */
+    public record RecoveryPage(Optional<RecoveryCursor> next, List<RuntimeException> failures) {
+        public RecoveryPage {
+            failures = List.copyOf(failures);
+        }
+    }
 
     private final ShiftBudgetPublicationOperationJournal journal;
     private final ShiftPublicationReservationApi shift;
@@ -113,24 +140,52 @@ public class ShiftBudgetPublicationCoordinator {
     /**
      * 障害から再実行し、終端済みの未解放を閉じる。古さは予算側の中止候補を決める条件でしかなく、
      * 行ロックで最新状態を読み直して終端が永続化されるまでシフトの解放は行わない。
-     * 一件の失敗で他の解放を止めず、失敗は運用入口に返す。
+     * この互換入口は先頭ページだけ処理し、従来どおり失敗を例外として返す。
+     * 繰り返し実行する運用入口では {@link #recoverPage(Instant, int)} と続き位置を使用する。
      */
     public void recover(Instant cutoff, int limit) {
-        NonTransactionalEntryGuard.assertNoActiveTransaction();
-        Objects.requireNonNull(cutoff, "cutoff");
-        Set<UUID> releaseAttempted = new HashSet<>();
-        List<RuntimeException> failures = new ArrayList<>();
-        for (Attempt candidate : journal.findUnreleased(limit)) {
-            recoverOne(candidate.id(), () -> candidate, releaseAttempted, failures);
-        }
-        for (Attempt candidate : journal.findStaleOpen(cutoff, limit)) {
-            recoverOne(candidate.id(), () -> journal.abortIfStale(candidate.id(), cutoff), releaseAttempted, failures);
-        }
+        List<RuntimeException> failures = recoverPage(cutoff, limit).failures();
         if (!failures.isEmpty()) {
             var failure = new IllegalStateException("公開予算の予約回復に失敗しました", failures.getFirst());
             failures.stream().skip(1).forEach(failure::addSuppressed);
             throw failure;
         }
+    }
+
+    /**
+     * 一回の呼出しでは終端済み・未完了をそれぞれ最大limit件だけ扱う。
+     * 続きがなくなった後、新規候補と以前の失敗は新たな走査で拾う。
+     */
+    public RecoveryPage recoverPage(Instant cutoff, int limit) {
+        return recoverPage(new RecoveryCursor(Objects.requireNonNull(cutoff, "cutoff"), null, null, false, false), limit);
+    }
+
+    /** 前ページの成功・失敗を問わず、走査した最後のキーから再開する。 */
+    public RecoveryPage recoverPage(RecoveryCursor cursor, int limit) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        Objects.requireNonNull(cursor, "cursor");
+        Set<UUID> releaseAttempted = new HashSet<>();
+        List<RuntimeException> failures = new ArrayList<>();
+        List<Attempt> terminal = cursor.terminalDone ? List.of() : journal.findUnreleasedAfter(cursor.terminalAfter, limit);
+        for (Attempt candidate : terminal) {
+            recoverOne(candidate.id(), () -> journal.readForRecovery(candidate.id()), releaseAttempted, failures);
+        }
+        List<Attempt> stale = cursor.staleDone ? List.of()
+                : journal.findStaleOpenAfter(cursor.cutoff, cursor.staleAfter, limit);
+        for (Attempt candidate : stale) {
+            recoverOne(candidate.id(), () -> journal.abortIfStale(candidate.id(), cursor.cutoff), releaseAttempted, failures);
+        }
+
+        boolean terminalDone = terminal.size() < limit;
+        boolean staleDone = stale.size() < limit;
+        if (terminalDone && staleDone) {
+            return new RecoveryPage(Optional.empty(), failures);
+        }
+        UUID terminalAfter = terminal.isEmpty() ? cursor.terminalAfter : terminal.getLast().id();
+        StaleCursor staleAfter = stale.isEmpty() ? cursor.staleAfter
+                : new StaleCursor(stale.getLast().touchedAt(), stale.getLast().id());
+        return new RecoveryPage(Optional.of(
+                new RecoveryCursor(cursor.cutoff, terminalAfter, staleAfter, terminalDone, staleDone)), failures);
     }
 
     private void recoverOne(UUID attemptId, Supplier<Attempt> readOrAbort, Set<UUID> releaseAttempted,
