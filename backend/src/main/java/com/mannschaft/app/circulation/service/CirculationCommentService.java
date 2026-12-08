@@ -2,6 +2,7 @@ package com.mannschaft.app.circulation.service;
 
 import com.mannschaft.app.circulation.CirculationErrorCode;
 import com.mannschaft.app.circulation.CirculationMapper;
+import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.dto.CommentResponse;
 import com.mannschaft.app.circulation.dto.CreateCommentRequest;
 import com.mannschaft.app.circulation.dto.UpdateCommentRequest;
@@ -13,7 +14,6 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
-import com.mannschaft.app.common.visibility.ReferenceType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -58,7 +58,8 @@ public class CirculationCommentService {
     /**
      * コメント一覧をページング取得する。
      *
-     * <p>文書の読取 ACL（作成者 or 受信者 or SystemAdmin）で保護する。</p>
+     * <p>文書の詳細・一覧と同じ閲覧定義 {@link CirculationReadAccess#canRead} で保護する（CMP-261206-0222）。
+     * 文書不在と、読めない相手には同一の {@code VISIBILITY_004}（404）を返す。</p>
      *
      * @param documentId 文書ID
      * @param pageable   ページング情報
@@ -67,17 +68,12 @@ public class CirculationCommentService {
     public Page<CommentResponse> listComments(Long documentId, Pageable pageable) {
         if (contentVisibilityChecker != null) {
             Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
-            // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは、この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
-            // 管理権限者は他人の下書きを読取 ACL（作成者・受信者）の代わりに管理権限で読む。
+            // CMP-261126-2258 / CMP-261206-0222: 文書不在と、読めない相手（他人の下書き・非あて先の一般メンバー・他テナント）を
+            // この EP の不在応答（VISIBILITY_004 / 404）と同一にする。
             CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
-            if (document != null && CirculationDraftVisibility.isHidden(document, viewerId, scopeContentAccessGate)) {
+            if (!CirculationReadAccess.canRead(document, viewerId, scopeContentAccessGate, contentVisibilityChecker)) {
                 throw new BusinessException(
                         com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
-            }
-            if (document == null
-                    || !CirculationDraftVisibility.isDraftReadAsManager(document, viewerId, scopeContentAccessGate)) {
-                contentVisibilityChecker.assertCanView(
-                        ReferenceType.CIRCULATION_DOCUMENT, documentId, viewerId);
             }
         }
         Page<CirculationCommentEntity> page =
@@ -97,17 +93,16 @@ public class CirculationCommentService {
     public CommentResponse createComment(Long documentId, Long userId, CreateCommentRequest request) {
         CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
-        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
-        if (CirculationDraftVisibility.isHidden(document, userId, scopeContentAccessGate)) {
+        // コメント投稿は読める文書に限る（listComments・詳細・一覧と同じ定義 CirculationReadAccess。CMP-261206-0222）。
+        // 読めない相手（他人の下書き・非あて先の一般メンバー・他テナント）には不在と同一の DOCUMENT_NOT_FOUND を返す。
+        if (contentVisibilityChecker != null
+                && !CirculationReadAccess.canRead(document, userId, scopeContentAccessGate, contentVisibilityChecker)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }
-
-        // コメント投稿は文書の読取 ACL と同じ（作成者 or 受信者 or SystemAdmin）。
-        // 受信者は読める文書にコメントできる、という設計方針（listComments と同一 ACL）。
-        // 管理権限者が他人の下書きにコメントする場合は、管理権限で読取を許可する（CMP-261126-2258）。
-        if (contentVisibilityChecker != null
-                && !CirculationDraftVisibility.isDraftReadAsManager(document, userId, scopeContentAccessGate)) {
-            contentVisibilityChecker.assertCanView(ReferenceType.CIRCULATION_DOCUMENT, documentId, userId);
+        // F05.2: コメント投稿は DRAFT / IN_PROGRESS（ACTIVE）のみ。COMPLETED / CANCELLED は証跡の完結性のため 409。
+        // 読めない相手には上の不在応答を先に返し、状態の差で存在を漏らさない（CMP-261206-0222）。
+        if (document.getStatus() != CirculationStatus.DRAFT && document.getStatus() != CirculationStatus.ACTIVE) {
+            throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
         }
 
         CirculationCommentEntity comment = CirculationCommentEntity.builder()

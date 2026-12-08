@@ -10,8 +10,6 @@ import com.mannschaft.app.recruitment.dto.RecruitmentTemplateCreateRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
 import com.mannschaft.app.recruitment.entity.RecruitmentTemplateEntity;
-import com.mannschaft.app.recruitment.repository.RecruitmentCancellationPolicyRepository;
-import com.mannschaft.app.recruitment.repository.RecruitmentCancellationPolicyTierRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -49,10 +47,7 @@ class RecruitmentTemplateServiceTest {
     private RecruitmentTemplateRepository templateRepository;
 
     @Mock
-    private RecruitmentCancellationPolicyRepository policyRepository;
-
-    @Mock
-    private RecruitmentCancellationPolicyTierRepository tierRepository;
+    private RecruitmentCancellationPolicyService policyService;
 
     @Mock
     private AccessControlService accessControlService;
@@ -206,18 +201,18 @@ class RecruitmentTemplateServiceTest {
     class Update {
 
         @Test
-        @DisplayName("findActiveById で読み直し、entity.update() が呼ばれ DTO を返す（認可は Facade が tx の外で済ませる）")
+        @DisplayName("findActiveByIdForUpdate で読み直し、entity.update() が呼ばれ DTO を返す（認可は Facade が tx の外で済ませる）")
         void update_success() throws Exception {
             // given
             RecruitmentTemplateEntity template = buildTemplate();
             setField(template, "id", TEMPLATE_ID);
-            given(templateRepository.findActiveById(TEMPLATE_ID)).willReturn(Optional.of(template));
+            given(templateRepository.findActiveByIdForUpdate(TEMPLATE_ID)).willReturn(Optional.of(template));
             given(templateRepository.save(any())).willReturn(template);
 
             // 部分更新リクエスト（タイトルのみ変更）
             RecruitmentTemplateUpdateRequest request = new RecruitmentTemplateUpdateRequest(
                     "更新テンプレート名", null, null, "更新タイトル", null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null);
 
             // when
             RecruitmentTemplateResponse result = service.update(TEMPLATE_ID, request);
@@ -229,14 +224,14 @@ class RecruitmentTemplateServiceTest {
         }
 
         @Test
-        @DisplayName("findActiveById が empty → TEMPLATE_NOT_FOUND")
+        @DisplayName("findActiveByIdForUpdate が empty → TEMPLATE_NOT_FOUND")
         void update_notFound_throws() {
             // given
-            given(templateRepository.findActiveById(TEMPLATE_ID)).willReturn(Optional.empty());
+            given(templateRepository.findActiveByIdForUpdate(TEMPLATE_ID)).willReturn(Optional.empty());
 
             RecruitmentTemplateUpdateRequest request = new RecruitmentTemplateUpdateRequest(
                     null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null);
 
             // when / then
             assertThatThrownBy(() -> service.update(TEMPLATE_ID, request))
@@ -255,12 +250,12 @@ class RecruitmentTemplateServiceTest {
     class Archive {
 
         @Test
-        @DisplayName("findActiveById で読み直し、entity.archive() が呼ばれ保存（認可は Facade が tx の外で済ませる）")
+        @DisplayName("findActiveByIdForUpdate で読み直し、entity.archive() が呼ばれ保存（認可は Facade が tx の外で済ませる）")
         void archive_success() throws Exception {
             // given
             RecruitmentTemplateEntity template = buildTemplate();
             setField(template, "id", TEMPLATE_ID);
-            given(templateRepository.findActiveById(TEMPLATE_ID)).willReturn(Optional.of(template));
+            given(templateRepository.findActiveByIdForUpdate(TEMPLATE_ID)).willReturn(Optional.of(template));
             given(templateRepository.save(any())).willReturn(template);
 
             // when

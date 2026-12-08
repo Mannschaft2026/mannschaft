@@ -15,9 +15,14 @@ BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲�
 標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ出す。
 
 近似の性質（inventory.md (f) の「抽出規則」にも書く）:
-- 画面の範囲判定: pages 直下ディレクトリの写像（extract_inventory.FE_MAP）が範囲内で、かつ到達する API に範囲内のものが
+- 画面の範囲判定: 陣 A4-0 のページ棚卸しの正本（scope-in-routes.txt / scope-out-routes.txt。page_inventory.py が生成）を
+  優先する。ページのルートパターンが scope-out-routes.txt にあれば範囲外画面（A4-1 がルートごと閉じる側）、
+  scope-in-routes.txt にあれば範囲内画面。どちらにも無い（要判断）ページだけ、以下の近似で決める:
+  pages 直下ディレクトリの写像（extract_inventory.FE_MAP）が範囲内で、かつ到達する API に範囲内のものが
   1 本以上ある（または API を 1 本も叩かない）画面を「範囲内画面」とする。範囲外 API だけを叩く画面は「範囲外画面候補」
   （A4 で閉じる側）として件数だけ数える。ルート直下の .vue（dashboard.vue 等）は写像が無いので API で判定する。
+  （近似だけだと、範囲外機能の画面が文脈取得の範囲内 API を 1 本呼ぶだけで範囲内画面に化ける。
+  例: teams/[slug]/school-attendance/ の各画面。A4-0 の正本はこの基盤 API を判定から外している。）
 - composable は関数単位で絞る（画面側が名前を使った関数と、その関数が同じファイル内で呼ぶ関数だけを数える）。
   名前の衝突（list・create 等）で過大に拾うことはあるが、取りこぼしよりは安全側に倒す。
 - 先頭が未解決の変数（`${base}/x` で base がファイル内の文字列で解けないもの）は数えず、件数だけ出す。
@@ -33,6 +38,8 @@ ROOT = inv.ROOT
 APP = inv.APP
 FE = os.path.join(ROOT, "frontend/app")
 FE_PAGES = inv.FE_PAGES
+SCOPE_IN_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-in-routes.txt")
+SCOPE_OUT_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-out-routes.txt")
 SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = inv.SCOPE_IN, inv.SCOPE_CONTROLLER_EXCEPTIONS
 
 # マスター裁可（2026-12-06）で範囲内へ編入する予定のもの（A3-6）。判定（範囲内／外）には使わず、印にだけ使う。
@@ -570,7 +577,23 @@ def is_widget(path):
     return "/components/widgets/" in p or os.path.basename(p).startswith("Widget")
 
 
+def page_scope_verdicts():
+    """陣 A4-0 の正本（コミット済みの scope-in-routes.txt / scope-out-routes.txt）から、ルートパターン → 'in' / 'out'。
+    要判断（`#?` 行）と「具体値の閉鎖」（範囲内の動的ページのうち特定の値だけ閉じるもの。ページ単位では範囲内）は入れない。"""
+    import page_inventory as pi  # 循環 import を避けるため遅延（page_inventory は extract_inventory を使う）
+    verdicts = {}
+    for path, v in ((SCOPE_IN_ROUTES, "in"), (SCOPE_OUT_ROUTES, "out")):
+        text = rd(path)
+        if v == "out":
+            text = text.split("# --- 具体値の閉鎖", 1)[0]
+        pats, _ = pi.parse_routes(text)
+        for pat in pats:
+            verdicts[pat] = v
+    return verdicts, pi.route_pattern
+
+
 def analyze():
+    page_v, route_pattern = page_scope_verdicts()
     files = load_fe()
     eps = be_endpoints()
     route_words = out_route_words(eps)
@@ -743,7 +766,12 @@ def analyze():
         mapped = inv.FE_MAP.get(d, (None, None))[1] if d else None
         static = [x[:-4] if x.endswith(".vue") else x for x in rel.split("/")[1 if d else 0:]]
         static = [norm_word(x) for x in static if x and not x.startswith("[") and x != "index.vue" and x != "index"]
-        if d and mapped not in SCOPE_IN and mapped is not None:
+        a4 = page_v.get(route_pattern(rel))
+        if a4 == "out":
+            cls = "out-page"  # A4-0 のページ棚卸しで範囲外（A4-1 がルートごと閉じる）
+        elif a4 == "in":
+            cls = "in"  # A4-0 のページ棚卸しで範囲内
+        elif d and mapped not in SCOPE_IN and mapped is not None:
             cls = "out-dir"  # ディレクトリ単位で範囲外（(e) 節）
         elif any(w in route_words for w in static):
             cls = "out-route"  # ルートの語が範囲外の機能（例: teams/[slug]/shift/）
@@ -844,6 +872,7 @@ def emit_section(d):
     n_out_dir = sum(1 for _, c, _, _ in results if c == "out-dir")
     n_out_api = sum(1 for _, c, _, _ in results if c == "out-api")
     n_out_route = sum(1 for _, c, _, _ in results if c == "out-route")
+    n_out_page = sum(1 for _, c, _, _ in results if c == "out-page")
     camps = {}
     for r in rows:
         camps[r["camp"]] = camps.get(r["camp"], 0) + 1
@@ -854,8 +883,10 @@ def emit_section(d):
              "composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ "
              "API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の束縛で、途中の `${base}` は同じ関数内の三項の文字列"
              "（`c ? `team/${slug}` : `organization/${slug}``）で候補ごとに展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。\n")
-    o.append("- 範囲内画面: pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面と、共通シェル。"
-             f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (e) の範囲外ディレクトリの画面 {n_out_dir}、"
+    o.append("- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。"
+             "(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。"
+             f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 {n_out_page}、"
+             f"要判断のページのうち (e) の範囲外ディレクトリの画面 {n_out_dir}、"
              f"ルートの語が範囲外の機能を指す画面 {n_out_route}（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、"
              f"範囲外 API だけを叩く画面 {n_out_api}。精密な画面棚卸しは A4-0。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"

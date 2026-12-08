@@ -21,7 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
-HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|3
+HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchLogController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBetaRestrictionController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminDashboardController|6|7
@@ -86,6 +86,7 @@ HTTP|com.mannschaft.app.auth.controller.GuardianChildViewController|5|5
 HTTP|com.mannschaft.app.auth.controller.GuardianshipSwitchController|5|5
 HTTP|com.mannschaft.app.auth.controller.MePendingInviteController|5|5
 HTTP|com.mannschaft.app.auth.controller.ParentalConsentController|9|9
+HTTP|com.mannschaft.app.auth.controller.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.auth.controller.UserController|10|12
 HTTP|com.mannschaft.app.auth.controller.UserOAuthLinkController|2|2
 HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|2
@@ -437,7 +438,6 @@ HTTP|com.mannschaft.app.pointcard.controller.PointCardController|0|7
 HTTP|com.mannschaft.app.pointcard.controller.PointCardGroupController|0|6
 HTTP|com.mannschaft.app.pointcard.controller.PointCardProviderController|0|1
 HTTP|com.mannschaft.app.pointcard.controller.PointCardUserSettingsController|0|2
-HTTP|com.mannschaft.app.postal.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.profile.controller.OrganizationProfileMediaController|3|3
 HTTP|com.mannschaft.app.profile.controller.TeamProfileMediaController|3|3
 HTTP|com.mannschaft.app.profile.controller.UserProfileMediaController|3|3
@@ -620,14 +620,16 @@ HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
 HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPositionController|0|4
-HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|6
-HTTP|com.mannschaft.app.shift.controller.ShiftScheduleController|0|9
+HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|7
+HTTP|com.mannschaft.app.shift.controller.ShiftScheduleController|0|11
 HTTP|com.mannschaft.app.shift.controller.ShiftSlotController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftSwapController|0|5
 HTTP|com.mannschaft.app.shiftbudget.controller.BudgetThresholdAlertController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.MonthlyShiftBudgetCloseController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetAllocationController|0|8
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetCalcController|0|1
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetClosePeriodController|0|3
+HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetClosingSettingController|0|2
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetFailedEventController|0|3
 HTTP|com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController|0|1
 HTTP|com.mannschaft.app.shiftbudget.controller.TodoBudgetLinkController|0|2

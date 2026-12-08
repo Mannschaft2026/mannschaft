@@ -7,6 +7,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -72,6 +73,8 @@ public class DashboardWidgetVisibilityService {
 
     private final DashboardWidgetRoleVisibilityRepository repository;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: チームの設定を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final NameResolverService nameResolverService;
     private final CacheManager cacheManager;
@@ -95,7 +98,9 @@ public class DashboardWidgetVisibilityService {
 
         // 非メンバー・サポーターは 403 ではなくデフォルト設定で 200 を返す
         // （ウィジェット可視性設定は機密データではなく、コンソールエラーを抑制するため）
-        if (!accessControlService.isMember(currentUserId, scopeId, scopeType.name())) {
+        // CMP-261124-0159（AC-0159-23）: 非公開チームの保存値（更新者名を含む）は正式メンバー以上にだけ返し、
+        // 上限を越える在籍者には部外者と同一の既定値を返す（共通の門）。
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, scopeId, scopeType.name())) {
             return buildDefaultResponse(scopeType, scopeId);
         }
 
@@ -129,7 +134,7 @@ public class DashboardWidgetVisibilityService {
         }
 
         // 認可: スコープ所属＋更新権限
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, scopeId, scopeType.name());
         checkUpdatePermission(currentUserId, scopeId, scopeType.name());
 
         if (scopeType == ScopeType.PERSONAL) {

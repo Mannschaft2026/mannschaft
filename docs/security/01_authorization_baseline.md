@@ -222,6 +222,12 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - GET は `requireOrConceal` の `permitted` に「本人が受益者適格、または承認済み保護者の子のいずれかが受益者適格」を渡し、`notFoundCode` と `forbiddenCode` の**両方**に `PAYMENT_ITEM_NOT_FOUND` を渡す（所属者の権限不足も 403 にしない）。
 - 判定は**トランザクションの外**（`PaymentItemAccessFacade`・tx なし）で行ってから、課金・起票を行う `@Transactional` サービスへ委譲する。契約は `PaymentItemPurchaseScopeContractIT` と `PaymentItemGetByIdScopeContractIT` が、実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §2.1。
 
+**課金ゲート判定 API（F08.9 gate-check）への適用（CMP-261125-2120）**: `GET /api/v1/content-gates/check` は、コンテンツ本体の F00 に加えて**所有スコープ（チーム／組織）の状態・可視性**も判定し、不在・論理削除・PROVISIONED・アーカイブ済み（SYSTEM_ADMIN 以外）・公開範囲外のスコープに属するコンテンツへの応答を、不在 ID と完全一致の 404 `PAYMENT_015`（`PaymentErrorCode.CONTENT_NOT_FOUND`）にする（従来はスコープを見ず、アーカイブ済み・非公開チーム（`MEMBERS_AND_ABOVE` 等）・PROVISIONED のスコープの記事／お知らせの実在が 200 と 404 の差で判別できた）。
+
+- 判定順: 種別の明示表（POST→`BLOG_POST`、ANNOUNCEMENT→`ANNOUNCEMENT_FEED`。表外は 404）→ Resolver（実在・所有スコープ。PROVISIONED スコープの記事、開始前（`startsAt` が未来）・期限切れのお知らせは不在扱い）→ **スコープの門** `ContentGateScopeGate`（`TeamService#assertActiveTeamExists`／`OrganizationService#assertActiveOrganizationExists` → `ContentVisibilityChecker#canView(TEAM|ORGANIZATION)`。`BlogScopeAccessGuard` の数値 ID 経路と同じ）→ F00（コンテンツ）→ SYSTEM_ADMIN／スコープ ADMIN の素通し → 課金判定。門は**管理者の素通しより前**に置く（管理者でも消えたスコープの存在は返さない。アーカイブは F00 どおり SYSTEM_ADMIN だけ可視）。
+- fail-closed: Resolver・門・F00 の例外は、別ドメインのエラーコード（例 `TEAM_001`）の `BusinessException` を含めすべて `PAYMENT_015` に畳む（コードの違いで実在を漏らさない）。門は `@Transactional` を持たない（取引の外で他ドメインの公開 Service に委ねる）。
+- 一括判定（`ContentGateAccessService#findUnsatisfiedGatedContentIds`・検索 F04.6）は対象外（スコープの可視は検索側の母集団で絞る）。契約は `ContentGateCheckScopeOracleIT` が、ロール横断（他テナント・SUPPORTER・MEMBER・ADMIN・SYSTEM_ADMIN・未ログイン）で実在 ID と不在 ID の応答を並べて固定する。詳細は F08.9 `03_security.md` §4。
+
 **操作対象ユーザーの所属検証（CMP-261123-1821）**: 管理者が「ユーザー ID を指定してリソースに紐づける」API は、操作者の権限（上表）とは別に、**紐づけ先ユーザーが当該スコープの現役メンバーであること**（`isRegularMemberOrAbove`、かつ ACTIVE・論理削除なし）を検証する。操作者が自チームの ADMIN であることは、他チームのユーザーを自チームの資源へ割り当ててよい根拠にならない。実例: シフト枠の割当に新たに入る人の検査（`ShiftSlotFacade`。違反は 400 `SHIFT_049`）。塞いだ経路は、`PATCH /shifts/slots/{id}/assignments` の `addUserIds`、`PATCH /shifts/slots/{id}` の `assignedUserIds` 置換（親・枠のロック取得後の現在の割当との差分のみを、同一トランザクション内で検査）、`POST /shifts/slots/{id}/assignments/move` の移動先。範囲外（意図的）: 自動割当の確定時の再検査、検査と書き込みが別トランザクションである窓（受諾者再検査と同じ割り切り）。存在しないユーザーと他スコープのユーザーは同一応答にし、ユーザー ID の存在オラクルにしない。画面側も、URL のスコープ識別子とリソースの所属スコープが食い違うときは 404 相当で描画せず、他スコープのメンバー一覧を取得しない。**新しい「ユーザー ID を受けて紐づける」経路を足すときは、この検査を通すこと。**
 
 **チャット（F04.2）への適用（CMP-261105-1507）**: チャットのスコープはチーム・組織ではなく**チャンネル**（`chat_channel_members`）であり、DM のようにスコープを持たないチャンネルもあるため、`ScopeConcealingAccessGate` をそのまま使わず、同じ判定順の流儀を `ChatChannelAccessGuard`（`concealOrForbid` / `isAwareOfChannel`）に実装している。
@@ -276,6 +282,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 契約は `CommitteeExistenceOracleContractIT`（全 EP × 主体、不可視と不在の応答のバイト等価）と `CommitteeExistenceOracleLockOrderTest`（Controller 経由で、不可視の要求でロック・副作用なし）が固定する。
 
 **ブログ記事の書込系への適用（CMP-261125-2033）**: ブログ記事の書込系 ID 経路（更新・削除・公開・自動保存・複製・リビジョン復元・プレビュートークン・public-visible・共有・セルフレビュー・一括操作）は、`BlogPostViewAccessGuard#assertWritableOrHide`（書込の門）で「書込可（作者本人・スコープ ADMIN/DEPUTY_ADMIN）→ 通す（閲覧判定はしない。管理者は閲覧できない他人の下書きも編集できる）／書込不可で閲覧不可（F00）→ 不存在と同一の 404 `CMS_001`／書込不可で閲覧可 → 403」の順に判定する（閲覧可は記事の属するチーム・組織と記事自体の両方を F00 で閲覧できること。論理削除されたスコープの記事は閲覧不可）。閲覧判定は監査ログを書かない `ContentVisibilityChecker#canView` を使う（cms の書込トランザクションから auth ドメインの監査 Repository に届かせない・D-3T）。一括操作は閲覧できない ID を不存在 ID と同じく skip する。契約は `BlogPostWriteOracleIT` が固定する。
+
+**お知らせ一覧への適用（CMP-261206-1822）**: お知らせ一覧 API（`GET /api/v1/teams/{teamId}/announcements`・`GET /api/v1/organizations/{orgId}/announcements`）は、在籍で弾かず可視性で絞る設計（F02.6 §6.2.1）のため、従来は不在・準備中・論理削除・アーカイブ・公開範囲外のスコープでも 200（`PUBLIC` だけ、または 0 件）を返し、不在 slug の 404 との差がスコープの存在オラクルだった。入口の Controller で `AnnouncementScopeAccessGate#assertVisible`（social ドメイン・`@Transactional` なし）を「門 → `RoleResolver#resolveViewerRoleForPreview` → Service」の順に呼び、`BlogScopeAccessGuard#resolveVisible` の数値 ID 経路と同じ順で判定する: チームは `TeamService#assertActiveTeamExists` → `ContentVisibilityChecker#canView(TEAM)`、組織は `OrganizationService#assertActiveOrganizationExists` → `canView(ORGANIZATION)`。拒否・判定中の例外・扱わないスコープ種別・ID 欠落はすべて、不在 slug・不在 ID と同一の 404 `COMMON_005`（status・`error.code`・`error.message` が完全一致）に畳む（fail-closed）。準備中・論理削除は SYSTEM_ADMIN でも 404（実在確認が先）。`cursor`・`limit` は Controller が文字列で受けて門の後に解釈し（数値でなければ従来の型変換エラーと同じ 400 `COMMON_001`）、組織一覧の継続トークンの検査（400 `COMMON_001`）も門より後に置く。型変換を門より前に走らせると、実在するが見えない slug に非数値の `cursor` を付けたときだけ 400（不在 slug は 404）となり実在オラクルが残るため、見えない・不在のスコープには数値 ID・slug のどちらで非数値を付けても 404 のままにする。門は Service（クラス単位 readOnly tx）の中で呼ばない（D-3T）。契約は `AnnouncementScopeAccessGateTest`・`AnnouncementFeedScopeGateIT`（数値 ID と slug の両方・U1〜U4 のロール横断）・`AnnouncementFeedUnauthenticatedIT`（U0。実フィルタでトークン無しは一律 401）が固定する。範囲外（後続）: 書き込み系 EP（お知らせ化・解除・ピン留め・既読）への門、本文プレビュー、組織お知らせの宛先限定と委任資格者の扱い。
 
 ### 3.4 広告（F09.7 / F09.17・IP レート制限あり）
 `POST /api/v1/ads/*/click`、`GET/POST /api/v1/ads/unsubscribe`、`GET /api/v1/ads/pixels/open`。
@@ -406,6 +414,8 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-06 | §3.3.2 に「お知らせ一覧への適用」を追記（CMP-261206-1822）。お知らせ一覧 API の入口にスコープの門（`AnnouncementScopeAccessGate`）を置き、不在・準備中・論理削除・アーカイブ・公開範囲外のチーム／組織を不在 slug と同一の 404 `COMMON_005` にする |
+| 2026-12-06 | §3.3.2 に課金ゲート判定 API（gate-check）への適用を追記（CMP-261125-2120）。所有スコープの状態・可視性を門 `ContentGateScopeGate` で管理者の素通しより前に判定し、不在・PROVISIONED・論理削除・アーカイブ・公開範囲外のスコープと、開始前・期限切れのお知らせを不在 ID と同一の 404 `PAYMENT_015` にする。Resolver・門・F00 の例外は別コードを含めすべて `PAYMENT_015` に畳む |
 | 2026-12-05 | §5 WebSocket のチャット購読認可・入力中通知を、全種別で REST の閲覧認可と同一の述語へ委譲する旨に改め、kick・退出後も既存の本文購読が残る既知課題を追記（CMP-261205-1531・再検分の対応） |
 | 2026-12-05 | §5 WebSocket の宛先ポリシーに、クライアントが送るサーバ専用コマンド（`MESSAGE` 等）の拒否とメッセージ型での判定、チャットイベントの購読認可、入力中通知の所属検査、範囲外の無認可宛先の扱いを追記（CMP-261205-1531・独立検分の対応） |
 | 2026-12-05 | §5 WebSocket に宛先ポリシー（クライアント SEND の `/app/` 限定・SUBSCRIBE のワイルドカード／非正規形／`/queue` 直接／許可リスト外の拒否）を追記（CMP-261205-1531） |

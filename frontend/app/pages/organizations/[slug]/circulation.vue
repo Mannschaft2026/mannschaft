@@ -5,7 +5,7 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, canManageConfirmable, loadPermissions } = useRoleAccess('organization', orgSlug)
 
 const loading = ref(true)
 const listRef = ref<{ refresh: () => void } | null>(null)
@@ -35,7 +35,7 @@ onMounted(async () => {
       <PageHeader :title="t('confirmable.guide.circulation.title')" />
     </div>
     <ConfirmableCirculationGuide
-      v-if="isAdminOrDeputy"
+      v-if="canManageConfirmable"
       current-feature="circulation"
       :target-path="`/organizations/${orgSlug}/settings/confirmable-notifications`"
     />
