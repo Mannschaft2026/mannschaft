@@ -102,6 +102,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(problems("TEAM", List.of(new Item("bad role", "x", null, "SYSTEM_ADMIN", null)), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("bad access", "x", null, "MEMBER", "unknown-access")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org shift", "x", null, "MEMBER", "shift-manage")), defs, Map.of())).isEmpty();
+        // CMP-261207-0833: ブログ設定の content-manage（ADMIN／MANAGE_CONTENT 付き DEPUTY_ADMIN）は両スコープで成立する。
+        assertThat(problems("TEAM", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
+        assertThat(problems("ORGANIZATION", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("access precedence", "x", "optional", "ADMIN", "scope-admin")), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isEmpty();
@@ -116,7 +119,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             if ("shift-budget-view".equals(item.access())) {
                 if (!scope.equals("ORGANIZATION")) errors.add(prefix + "組織限定の access");
             } else if (item.access() != null) {
-                if (!Set.of("scope-admin", "shift-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
+                if (!Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
                 continue; // BaseSidebar は access で早期 return する
             }
             if (!Set.of("MEMBER", "DEPUTY_ADMIN", "ADMIN").contains(item.role())) errors.add(prefix + "通常ロールで成立しない");
@@ -143,6 +146,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String body = end[0];
         List<String> orderedBranches = List.of("featureVisibility.isVisible(feature)",
                 "item.access === 'scope-admin'", "item.access === 'shift-manage'",
+                "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
                 "item.gateKey !== undefined", "roleName.value === 'SYSTEM_ADMIN'",
                 "!isMember.value", "item.moduleSlug !== null", "props.memberLensActive",
@@ -156,8 +160,8 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Matcher access = Pattern.compile("item\\.access\\s*===\\s*'([^']+)'").matcher(body);
         Set<String> branches = new HashSet<>();
         while (access.find()) branches.add(access.group(1));
-        assertThat(branches).contains("scope-admin", "shift-manage", "shift-hourly-rate", "loyalty-operate")
-                .allMatch(branch -> Set.of("scope-admin", "shift-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view").contains(branch));
+        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate")
+                .allMatch(branch -> Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view").contains(branch));
         if (branches.contains("shift-budget-view")) {
             assertThat(body).contains("props.scopeType !== 'organization'", "can('BUDGET_VIEW')");
             assertThat(body.indexOf("item.access === 'shift-budget-view'")).isGreaterThan(body.indexOf("item.gateKey !== undefined"));
