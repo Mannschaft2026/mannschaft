@@ -147,7 +147,7 @@ class DashboardServiceTest {
     void wireBulletinUnreadQueryService() {
         org.springframework.test.util.ReflectionTestUtils.setField(dashboardService, "bulletinUnreadQueryService",
                 new com.mannschaft.app.bulletin.service.BulletinUnreadQueryService(
-                        bulletinThreadRepository, bulletinReadStatusRepository, null));
+                        bulletinThreadRepository, bulletinReadStatusRepository, org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
     }
 
 
@@ -265,7 +265,7 @@ class DashboardServiceTest {
 
             given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
                     .willReturn(List.of());
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(activityFeedService.getActivityFeed(eq(USER_ID), isNull(), anyInt(), any(), any()))
                     .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
 
@@ -290,7 +290,7 @@ class DashboardServiceTest {
 
             given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
                     .willReturn(List.of());
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of(77L));
             given(activityFeedService.getActivityFeed(eq(USER_ID), isNull(), anyInt(), any(), any()))
                     .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
@@ -481,12 +481,8 @@ class DashboardServiceTest {
             given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
                     .willReturn(List.of());
 
-            ChatChannelMemberEntity chatMember1 = ChatChannelMemberEntity.builder()
-                    .userId(USER_ID).channelId(1L).unreadCount(3).build();
-            ChatChannelMemberEntity chatMember2 = ChatChannelMemberEntity.builder()
-                    .userId(USER_ID).channelId(2L).unreadCount(5).build();
-            given(chatChannelMemberRepository.findByUserId(USER_ID))
-                    .willReturn(List.of(chatMember1, chatMember2));
+            // CMP-261124-0159: 未読数の合計は chat ドメインの照会 Service（親チーム上限を越えるチャンネルを除く）が数える
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(8L);
             given(activityFeedService.getActivityFeed(eq(USER_ID), isNull(), anyInt(), any(), any()))
                     .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
 
@@ -523,7 +519,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -533,7 +529,7 @@ class DashboardServiceTest {
             assertThat(result).isNotNull();
             assertThat(result.getWidgetSettings()).isNotNull();
             assertThat(result.getTeamBilling()).isNull(); // 非管理者はnull
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeActionRequiredFacade).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         }
 
         @Test
@@ -552,7 +548,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -567,7 +563,7 @@ class DashboardServiceTest {
         void getTeamDashboard_非メンバー_例外() {
             // Given
             doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                    .when(scopeActionRequiredFacade).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
             // When / Then
             assertThatThrownBy(() -> dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK"))
@@ -592,7 +588,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -619,7 +615,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -645,7 +641,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -679,7 +675,7 @@ class DashboardServiceTest {
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(3L);
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of()));
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
 
             // When
@@ -706,7 +702,7 @@ class DashboardServiceTest {
             given(timelinePostRepository.findFeedByScopeType(eq(com.mannschaft.app.timeline.PostScopeType.TEAM), eq(TEAM_ID), any(PageRequest.class)))
                     .willReturn(List.of());
             given(userRoleRepository.countByTeamId(TEAM_ID)).willReturn(5L);
-            given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
             given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
         }
 
@@ -854,7 +850,7 @@ class DashboardServiceTest {
             assertThat(result.getOrgStats()).isNotNull();
             assertThat(result.getOrgStats().get("total_members")).isEqualTo(50L);
             assertThat(result.getOrgBilling()).isNull(); // 非管理者
-            verify(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeActionRequiredFacade).checkScopeContentAccess(USER_ID, ORG_ID, "ORGANIZATION");
         }
 
         @Test
@@ -881,7 +877,7 @@ class DashboardServiceTest {
         void getOrgDashboard_非メンバー_例外() {
             // Given
             doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+                    .when(scopeActionRequiredFacade).checkScopeContentAccess(USER_ID, ORG_ID, "ORGANIZATION");
 
             // When / Then
             assertThatThrownBy(() -> dashboardService.getOrgDashboard(USER_ID, ORG_ID, "WEEK"))
