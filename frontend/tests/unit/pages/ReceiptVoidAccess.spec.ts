@@ -25,12 +25,15 @@ const receipt: ReceiptResponse = {
 }
 let pendingList: Promise<void> | null = null
 let failList = false
+// 実 API（ReceiptSummaryResponse）形状の行。指定時は status を持たない一覧を返す。
+let summaryRows: Array<Record<string, unknown>> | null = null
 const api = vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
   if (path.startsWith('/api/v1/admin/receipts?') && !options?.method) {
     const wait = pendingList
     const failure = failList
     if (wait) await wait
     if (failure) throw { statusCode: 503 }
+    if (summaryRows) return { data: summaryRows, meta: { total: summaryRows.length, page: 0, size: 20, totalPages: 1 } }
     const id = new URL(path, 'https://example.invalid').searchParams.get('scopeId') === '12' ? 101 : 202
     return { data: [{ ...receipt, id, receiptNumber: `R-${id}` }], meta: { total: 1, page: 0, size: 20, totalPages: 1 } }
   }
@@ -49,6 +52,9 @@ async function mountPage() {
 type PageWrapper = Awaited<ReturnType<typeof mountPage>>
 function voidButtons(wrapper: PageWrapper) {
   return wrapper.findAllComponents(Button).filter(button => button.props('label') === 'receipt.list.action.void')
+}
+function approveButtons(wrapper: PageWrapper) {
+  return wrapper.findAllComponents(Button).filter(button => button.props('label') === 'receipt.list.action.approve')
 }
 function voidDialog(wrapper: PageWrapper) {
   const dialog = wrapper.findAllComponents(Dialog).find(item => item.props('header') === 'receipt.list.dialog.voidTitle')
@@ -74,6 +80,7 @@ beforeEach(() => {
   api.mockClear()
   pendingList = null
   failList = false
+  summaryRows = null
   useScopeStore().clear()
   useTeamStore().clear()
   useOrganizationStore().clear()
@@ -200,6 +207,41 @@ describe('CMP1017: 領収書無効化の表示と送信境界', () => {
     expect(wrapper.text()).toContain('R-202')
     expect(wrapper.text()).not.toContain('R-101')
     expect(voidButtons(wrapper)).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('CMP1017: 実 API 形状（status 無し）の行の状態表示と承認・無効化ボタン', () => {
+  const base = { recipientName: '受領者', description: '会費', amount: 1100, isQualifiedInvoice: false, paymentDate: '2026-10-03', issuedAt: null, sealStamped: false }
+  const rows = [
+    { ...base, id: 1, receiptNumber: null, isVoided: false },
+    { ...base, id: 2, receiptNumber: 'R-2', isVoided: false },
+    { ...base, id: 3, receiptNumber: 'R-3', isVoided: true },
+  ]
+
+  it('ADMIN: 下書きに承認、発行済みと下書きに無効化、無効化済みには無効化を出さず状態ラベルを3種表示する', async () => {
+    summaryRows = rows
+    selectScope('team', 'ADMIN')
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('receipt.list.status.DRAFT')
+    expect(text).toContain('receipt.list.status.ISSUED')
+    expect(text).toContain('receipt.list.status.VOIDED')
+    expect(approveButtons(wrapper)).toHaveLength(1)
+    expect(voidButtons(wrapper)).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('DEPUTY_ADMIN: 状態ラベルは見えるが、承認も無効化もできない（承認・発行は ADMIN 限定）', async () => {
+    summaryRows = rows
+    selectScope('team', 'DEPUTY_ADMIN')
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('receipt.list.status.DRAFT')
+    expect(text).toContain('receipt.list.status.ISSUED')
+    expect(text).toContain('receipt.list.status.VOIDED')
+    expect(approveButtons(wrapper)).toHaveLength(0)
+    expect(voidButtons(wrapper)).toHaveLength(0)
     wrapper.unmount()
   })
 })

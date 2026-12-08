@@ -54,8 +54,9 @@ const rows = ref(20)
 const loadedScopeKey = ref<string | null>(null)
 let loadRequestSequence = 0
 
-// 所属を確認済みの ADMIN だけに無効化操作を出す。SYS の兼任も UI では対象外。
-const canVoid = computed(() => {
+// 所属を確認済みの ADMIN だけに承認・無効化操作を出す（F08.4 §承認フロー: 承認・発行は ADMIN 限定）。
+// DEPUTY_ADMIN は一覧の閲覧まで。SYS の兼任も UI では対象外。
+const isScopeAdmin = computed(() => {
   if (!authStore.user || authStore.isSystemAdmin || loading.value
     || !scopeKey.value || loadedScopeKey.value !== scopeKey.value) return false
   if (scopeStore.current.type === 'team') {
@@ -67,6 +68,9 @@ const canVoid = computed(() => {
       String(organization.id) === scopeId.value && organization.role === 'ADMIN',
     )
 })
+
+const canVoid = isScopeAdmin
+const canApprove = isScopeAdmin
 
 // 新規発行ダイアログ
 const showIssueDialog = ref(false)
@@ -406,7 +410,7 @@ function statusLabel(row: ReceiptSummary): string {
         <template #body="{ data }">
           <div class="flex flex-wrap gap-1">
             <Button
-              v-if="isDraft(data)"
+              v-if="canApprove && isDraft(data)"
               :label="t('receipt.list.action.approve')"
               size="small"
               severity="success"

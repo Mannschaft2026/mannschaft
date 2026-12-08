@@ -80,7 +80,7 @@ describe('/admin/receipts の金額契約とモバイル表示', () => {
     expect(code).toContain('data.isVoided')
     expect(code).toContain('row.isVoided')
     expect(code).toContain('row.receiptNumber')
-    expect(code).toContain('v-if="isDraft(data)"')
+    expect(code).toContain('v-if="canApprove && isDraft(data)"')
   })
 
   it('状態の文言は 6 言語のロケールにある', () => {
