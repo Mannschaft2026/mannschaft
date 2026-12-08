@@ -81,11 +81,14 @@ public class BulletinUnreadQueryService {
      */
     public long countUnreadInTopThreadsPerScope(ScopeType scopeType, Collection<Long> scopeIds,
                                                 int perScopeLimit, Long userId) {
-        if (scopeIds == null || scopeIds.isEmpty()) {
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチームは件数バッジに含めない
+        Collection<Long> readableScopeIds = excludeBeyondTeamContentCap(scopeType, scopeIds, userId);
+        if (readableScopeIds.isEmpty()) {
             return 0L;
         }
-        return threadRepository.countUnreadInTopThreadsPerScope(scopeType.name(), scopeIds, perScopeLimit, userId,
-                BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, userId, scopeType, scopeIds));
+        return threadRepository.countUnreadInTopThreadsPerScope(scopeType.name(), readableScopeIds, perScopeLimit,
+                userId, BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, userId, scopeType,
+                        readableScopeIds));
     }
 
     /**
@@ -100,12 +103,15 @@ public class BulletinUnreadQueryService {
      * @return スレッド ID のリスト
      */
     public List<Long> findVisibleThreadIds(ScopeType scopeType, Collection<Long> scopeIds, Long viewerUserId) {
-        if (scopeIds == null || scopeIds.isEmpty()) {
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチームのスレッドは未読集計に含めない
+        Collection<Long> readableScopeIds = excludeBeyondTeamContentCap(scopeType, scopeIds, viewerUserId);
+        if (readableScopeIds.isEmpty()) {
             return List.of();
         }
-        return threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(scopeType, scopeIds,
+        return threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(scopeType, readableScopeIds,
                 BulletinSurveyDraftGate.viewerParam(viewerUserId),
-                BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, viewerUserId, scopeType, scopeIds));
+                BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, viewerUserId, scopeType,
+                        readableScopeIds));
     }
 
     /**
@@ -132,5 +138,24 @@ public class BulletinUnreadQueryService {
                         thread.getUpdatedAt() == null ? null
                                 : thread.getUpdatedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()))
                 .toList();
+    }
+
+    /**
+     * 複数チームを横断する未読集計（ダッシュボードの件数バッジ）から、親チーム上限を越えるチームを除く
+     * （CMP-261124-0159・AC-0159-23）。チーム ID をまとめて共通の門で 1 回だけ判定する（スコープ数に比例しない）。
+     * TEAM 以外・公開側のチームは除かない（挙動不変）。
+     */
+    private Collection<Long> excludeBeyondTeamContentCap(ScopeType scopeType, Collection<Long> scopeIds, Long userId) {
+        if (scopeIds == null || scopeIds.isEmpty()) {
+            return List.of();
+        }
+        if (scopeType != ScopeType.TEAM) {
+            return scopeIds;
+        }
+        Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, scopeIds);
+        if (beyond.isEmpty()) {
+            return scopeIds;
+        }
+        return scopeIds.stream().filter(scopeId -> !beyond.contains(scopeId)).toList();
     }
 }
