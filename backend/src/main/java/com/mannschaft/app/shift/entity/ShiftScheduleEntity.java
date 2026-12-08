@@ -234,6 +234,11 @@ public class ShiftScheduleEntity extends BaseEntity {
      */
     public void publish(Long userId) {
         requireTransitionTo(ShiftScheduleStatus.PUBLISHED);
+        // ARCHIVED → PUBLISHED は遷移表の上では許可だが、公開日時・公開者を書き換える publish() の経路ではない。
+        // アーカイブ解除は期限・公開履歴の検査を伴う unarchive() だけが行う（CMP-261203-1211 PR-2）。
+        if (status == ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
         this.status = ShiftScheduleStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
         this.publishedBy = userId;
@@ -250,6 +255,29 @@ public class ShiftScheduleEntity extends BaseEntity {
     public void archive() {
         requireTransitionTo(ShiftScheduleStatus.ARCHIVED);
         this.status = ShiftScheduleStatus.ARCHIVED;
+    }
+
+    /**
+     * アーカイブを解除して PUBLISHED に戻す（CMP-261203-1211 PR-2）。
+     *
+     * <p>公開日時・公開者は最初の公開の記録として残し、書き換えない。戻した公開は新しい公開として扱い、公開世代を +1 する
+     * （予算の再計上が旧世代の取消済み消化と区別できるようにするため。再公開と同じ）。</p>
+     *
+     * <p>期間終了からの期限（{@link com.mannschaft.app.shift.ShiftArchivePolicy}）・時給の検証は、親行ロックの下で
+     * 呼び出し側（{@code ShiftScheduleService#unarchiveSchedule}）が済ませてから呼ぶ。ここでは状態と公開履歴だけを検査する。</p>
+     *
+     * @throws BusinessException ARCHIVED でない（{@code SHIFT_012}・409）、または一度も公開されていない（{@code SHIFT_052}・409）
+     */
+    public void unarchive() {
+        if (status != ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+        if (publishedAt == null) {
+            throw new BusinessException(ShiftErrorCode.NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE);
+        }
+        requireTransitionTo(ShiftScheduleStatus.PUBLISHED);
+        this.status = ShiftScheduleStatus.PUBLISHED;
+        this.publicationGeneration = Math.incrementExact(this.publicationGeneration);
     }
 
     /**

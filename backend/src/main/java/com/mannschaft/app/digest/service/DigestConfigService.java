@@ -1,6 +1,7 @@
 package com.mannschaft.app.digest.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.digest.DigestErrorCode;
@@ -34,6 +35,8 @@ public class DigestConfigService {
     private final DigestMapper digestMapper;
     private final DigestProperties digestProperties;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 設定の読み取りの共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * スコープの自動生成設定を取得する。
@@ -44,7 +47,8 @@ public class DigestConfigService {
         DigestScopeType scope = DigestScopeType.valueOf(scopeType);
 
         // 認可根治戦役 Wave2-2C: 閲覧系はスコープメンバーのみ（非メンバーは403。設定不在の404より先に判定）
-        accessControlService.checkMembership(actorUserId, scopeId, scope.name());
+        // CMP-261124-0159: 共通の門（非公開チームでは正式メンバー以上。拒否は従来と同一の 403 COMMON_002）
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scope.name());
 
         TimelineDigestConfigEntity config = configRepository
                 .findByScopeTypeAndScopeId(scope, scopeId)

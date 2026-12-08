@@ -61296,6 +61296,58 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/unarchive": {
+      "post": {
+        "tags": [
+          "シフトスケジュール管理"
+        ],
+        "summary": "シフトスケジュールのアーカイブ解除",
+        "operationId": "unarchiveSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "解除成功（PUBLISHED に戻る）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftScheduleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftHourlyRateMissingErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftScheduleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/transition": {
       "post": {
         "tags": [
@@ -134292,6 +134344,56 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/status-impact": {
+      "get": {
+        "tags": [
+          "シフトスケジュール管理"
+        ],
+        "summary": "シフトスケジュールのアーカイブ／解除の影響件数",
+        "operationId": "getStatusImpact",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftStatusImpactResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftStatusImpactResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/pdf": {
       "get": {
         "tags": [
@@ -134848,11 +134950,16 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "消化サマリ",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MappingJacksonValue"
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConsumptionSummaryResponse"
+                    }
+                  }
                 }
               }
             }
@@ -245978,6 +246085,38 @@
           }
         }
       },
+      "ApiResponseShiftStatusImpactResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftStatusImpactResponse"
+          }
+        }
+      },
+      "ShiftStatusImpactResponse": {
+        "type": "object",
+        "description": "シフト表のアーカイブ／アーカイブ解除の影響件数（実行時と同じ述語で数えた見込み値）",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "照会した操作",
+            "enum": [
+              "ARCHIVE",
+              "UNARCHIVE"
+            ]
+          },
+          "todoCancelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "アーカイブで取り消される ToDo の件数"
+          },
+          "todoReopenCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "アーカイブ解除で OPEN に戻る ToDo の件数"
+          }
+        }
+      },
       "ApiResponseListShiftBreakWarningResponse": {
         "type": "object",
         "properties": {
@@ -246309,17 +246448,87 @@
           }
         }
       },
-      "FilterProvider": {
-        "type": "object"
-      },
-      "MappingJacksonValue": {
+      "ConsumptionSummaryResponse": {
         "type": "object",
         "properties": {
-          "filters": {
-            "$ref": "#/components/schemas/FilterProvider"
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertResponse"
+            }
           },
-          "value": {
-            "type": "object"
+          "allocated_amount": {
+            "type": "number"
+          },
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "by_user": {
+            "type": "array",
+            "description": "予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。",
+            "items": {
+              "$ref": "#/components/schemas/UserConsumptionDto"
+            }
+          },
+          "confirmed_amount": {
+            "type": "number"
+          },
+          "consumed_amount": {
+            "type": "number"
+          },
+          "consumption_rate": {
+            "type": "number"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planned_amount": {
+            "type": "number"
+          },
+          "remaining_amount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "HourlyRateConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "hourly_rate_snapshot": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          }
+        }
+      },
+      "UserConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "rate_breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyRateConsumptionDto"
+            }
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
