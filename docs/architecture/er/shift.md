@@ -297,8 +297,8 @@ erDiagram
 | `publication_generation` | `bigint` | NO | （なし） |  |
 | `state` | `varchar(16)` | NO | （なし） |  |
 | `active_shift_schedule_id` | `bigint unsigned` | YES | NULL |  |
-| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
-| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `shift_requests`
 
