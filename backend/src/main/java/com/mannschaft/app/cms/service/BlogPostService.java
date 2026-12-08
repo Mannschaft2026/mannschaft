@@ -43,6 +43,8 @@ import com.mannschaft.app.publicview.service.PostAuthorSnapshotService;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -111,6 +113,15 @@ public class BlogPostService {
 
     /** 表示経路でのみ使用する本文メディア解決部品（編集経路では絶対に呼ばない。{@link #getMyPostById} 参照）。 */
     private final BlogBodyMediaResolver blogBodyMediaResolver;
+
+    /** 複製タイトルの接尾辞を利用者の言語で解決する（messages_*.properties の {@value #DUPLICATE_TITLE_KEY}）。 */
+    private final MessageSource messageSource;
+
+    /** 複製タイトルの訳キー。値は「{0}（コピー）」の形で、{0} に元のタイトルを差し込む。 */
+    static final String DUPLICATE_TITLE_KEY = "blog.post.duplicate.title";
+
+    /** 記事タイトルの上限（{@code blog_posts.title VARCHAR(200)}・作成/更新リクエストの {@code @Size(max = 200)}）。 */
+    static final int MAX_TITLE_LENGTH = 200;
 
     /**
      * チーム別記事一覧をページング取得する。
@@ -546,6 +557,13 @@ public class BlogPostService {
 
     /**
      * 記事を複製する。slug は自動採番なので、同時作成の競合は {@link #createPost} と同じく採番し直す。
+     *
+     * <p>名義（{@code social_profile_id}）は元の記事を保つ（CMP-261206-2114。匿名名義の記事の複製が実名名義に
+     * ならないように）。タイトルの接尾辞は複製した利用者の言語（{@link LocaleContextHolder}。ログイン済みは
+     * users.locale）で付ける。コピー対象は F06.1「記事の複製」の節に従う。</p>
+     *
+     * <p>名義の持ち主・有効性の検証は {@link BlogPostDuplicateService} が本メソッドの前に行う（social ドメインへの
+     * 問い合わせを本クラスのトランザクションの外に置くため）。Controller は必ずそちらを呼ぶこと。</p>
      */
     @Transactional
     @RetryOnAutoSlugConflict
@@ -560,8 +578,9 @@ public class BlogPostService {
                 .teamId(original.getTeamId())
                 .organizationId(original.getOrganizationId())
                 .userId(original.getUserId())
+                .socialProfileId(original.getSocialProfileId())
                 .authorId(userId)
-                .title(original.getTitle() + "（コピー）")
+                .title(duplicateTitle(original.getTitle()))
                 .slug(newSlug)
                 .body(original.getBody())
                 .excerpt(original.getExcerpt())
@@ -583,6 +602,23 @@ public class BlogPostService {
 
         log.info("記事複製: originalId={}, newId={}", id, saved.getId());
         return cmsMapper.toBlogPostResponse(saved);
+    }
+
+    /**
+     * 複製タイトル（元のタイトル＋利用者の言語の接尾辞）。未対応言語は messages.properties（ja）に倒れる。
+     *
+     * <p>タイトルの列（{@code blog_posts.title}）は {@value #MAX_TITLE_LENGTH} 文字まで。接尾辞を付けても収まるよう、
+     * 接尾辞の文字数を差し引いた長さへ元のタイトルを codePoint 単位で切り詰める（サロゲートペアを割らない）。</p>
+     */
+    String duplicateTitle(String originalTitle) {
+        java.util.Locale locale = LocaleContextHolder.getLocale();
+        String suffixOnly = messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {""}, locale);
+        int room = Math.max(0, MAX_TITLE_LENGTH - suffixOnly.codePointCount(0, suffixOnly.length()));
+        String title = originalTitle;
+        if (title.codePointCount(0, title.length()) > room) {
+            title = title.substring(0, title.offsetByCodePoints(0, room));
+        }
+        return messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {title}, locale);
     }
 
     /**

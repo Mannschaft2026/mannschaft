@@ -675,6 +675,9 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_045", HttpStatus.FORBIDDEN),                   // SELF_REVIEW_FORBIDDEN
             Map.entry("SHIFT_046", HttpStatus.CONFLICT),                    // MOVE_SOURCE_NOT_ASSIGNED
             Map.entry("SHIFT_048", HttpStatus.CONFLICT),                    // REQUEST_DATE_MOVE_CONFIRMATION_REQUIRED
+            // CMP-261203-1211 PR-2: アーカイブ解除の期限切れ・未公開は、シフト表の状態による競合 → 409
+            Map.entry("SHIFT_051", HttpStatus.CONFLICT),                    // UNARCHIVE_PERIOD_EXPIRED
+            Map.entry("SHIFT_052", HttpStatus.CONFLICT),                    // NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE
             // F08.7 シフト予算 (Phase 9-α: 逆算 API)
             Map.entry("SHIFT_BUDGET_001", HttpStatus.SERVICE_UNAVAILABLE),  // FEATURE_DISABLED
             Map.entry("SHIFT_BUDGET_002", HttpStatus.BAD_REQUEST),          // EMPTY_POSITION_LIST

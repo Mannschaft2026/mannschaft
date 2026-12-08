@@ -99,6 +99,9 @@ class BlogPostServiceAdditionalTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
+    /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
+    @Mock
+    private org.springframework.context.MessageSource messageSource;
 
     @InjectMocks
     private BlogPostService service;
@@ -881,10 +884,16 @@ class BlogPostServiceAdditionalTest {
             BlogPostTagEntity tag = new BlogPostTagEntity(POST_ID, 5L);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of(tag));
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
+            given(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                    .willAnswer(inv -> java.text.MessageFormat.format("{0} (Copy)", (Object[]) inv.getArgument(1)));
 
             service.duplicatePost(POST_ID, USER_ID);
 
             verify(postTagRepository, org.mockito.Mockito.atLeastOnce()).save(any(BlogPostTagEntity.class));
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor = org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getTitle()).isEqualTo(original.getTitle() + " (Copy)");
+            assertThat(captor.getValue().getSocialProfileId()).as("実名名義（NULL）は NULL のまま").isNull();
         }
     }
 }

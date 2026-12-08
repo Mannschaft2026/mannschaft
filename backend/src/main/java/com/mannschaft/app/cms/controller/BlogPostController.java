@@ -12,6 +12,7 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.service.BlogFeedService;
+import com.mannschaft.app.cms.service.BlogPostDuplicateService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogScopeAccessGuard;
@@ -54,6 +55,8 @@ import org.springframework.lang.Nullable;
 public class BlogPostController {
 
     private final BlogPostService postService;
+    /** 複製の入口（名義の検証つき。CMP-261206-2114）。 */
+    private final BlogPostDuplicateService duplicateService;
     private final com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
     private final com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
     private final BlogScopeAccessGuard scopeAccessGuard;
@@ -261,7 +264,7 @@ public class BlogPostController {
     @Operation(summary = "記事複製")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "複製成功")
     public ResponseEntity<ApiResponse<BlogPostResponse>> duplicatePost(@PathVariable Long id) {
-        BlogPostResponse response = postService.duplicatePost(id, SecurityUtils.getCurrentUserId());
+        BlogPostResponse response = duplicateService.duplicate(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 

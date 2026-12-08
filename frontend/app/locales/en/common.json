@@ -1009,7 +1009,13 @@
       "deleteSuccess": "Tag deleted",
       "deleteFailed": "Failed to delete"
     },
-    "pageTitle": "Blog & Announcements"
+    "pageTitle": "Blog & Announcements",
+    "duplicate": {
+      "button": "Duplicate",
+      "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
+      "success": "Post duplicated. Opening the new draft.",
+      "failed": "Failed to duplicate the post"
+    }
   },
   "todo": {
     "backToList": "Back to TODO list",

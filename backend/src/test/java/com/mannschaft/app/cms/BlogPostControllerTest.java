@@ -70,6 +70,10 @@ class BlogPostControllerTest {
     @Mock
     private com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
 
+    /** 複製の入口（名義の検証つき。CMP-261206-2114）。 */
+    @Mock
+    private com.mannschaft.app.cms.service.BlogPostDuplicateService duplicateService;
+
     @InjectMocks
     private BlogPostController controller;
 
@@ -381,7 +385,7 @@ class BlogPostControllerTest {
         @Test
         @DisplayName("正常系: 記事が複製される (201)")
         void 記事複製_正常_201() {
-            given(postService.duplicatePost(eq(POST_ID), eq(USER_ID))).willReturn(mockResponse());
+            given(duplicateService.duplicate(eq(POST_ID), eq(USER_ID))).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.duplicatePost(POST_ID);
 
