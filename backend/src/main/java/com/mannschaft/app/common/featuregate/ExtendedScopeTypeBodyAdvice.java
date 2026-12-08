@@ -29,6 +29,7 @@ public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
      * 判定は使うときに取得する。Bean が無ければ例外（500）になり、黙って素通しにはしない（閉鎖側に倒れる）。
      * 遅延取得にするのは、{@code @WebMvcTest} のスライスが {@code @ControllerAdvice} を自動で拾うため、
      * 構築時に要求すると scopeType を持つ本文を送らない大半のスライス試験まで組めなくなるから。
+     * 取得するのは値が範囲外のときだけ（範囲内の {@code scopeType} を送るスライス試験も判定 Bean なしで組める）。
      */
     private final ObjectProvider<ExtendedScopeTypeGuard> guardProvider;
 
@@ -45,7 +46,12 @@ public class ExtendedScopeTypeBodyAdvice extends RequestBodyAdviceAdapter {
                 && !(body instanceof String) && !(body instanceof byte[])) {
             BeanWrapper wrapper = PropertyAccessorFactory.forBeanPropertyAccess(body);
             if (wrapper.isReadableProperty("scopeType")) {
-                guardProvider.getObject().requireInScope(wrapper.getPropertyValue("scopeType"));
+                Object scopeType = wrapper.getPropertyValue("scopeType");
+                // 範囲内の値（TEAM 等）は閉鎖状態に関係なく決して拒否されないため、判定 Bean を引かずに通す。
+                // 範囲外の値のときだけ Bean を取得し、無ければ例外（500）で閉鎖側に倒す。
+                if (ExtendedScopeTypeGuard.isOutOfScopeType(scopeType)) {
+                    guardProvider.getObject().requireInScope(scopeType);
+                }
             }
         }
         return body;
