@@ -14,11 +14,11 @@ type WidgetSettingResponse = components['schemas']['WidgetSettingResponse']
  * 取得失敗は `failed` で返し、呼び出し側が画面に出す（握りつぶさない）。
  *
  * @param scopeType TEAM / ORGANIZATION
- * @param slug チーム / 組織の slug（BE は slug と数値 ID の両方を受け付ける）
+ * @param scopeId チーム / 組織の数値 ID（API のクエリへは数値のスコープ ID だけを渡す。slug は渡さない）
  */
 export function useAdminLensWidgetAvailability(
   scopeType: MaybeRefOrGetter<ScopeTabType>,
-  slug: MaybeRefOrGetter<string>,
+  scopeId: MaybeRefOrGetter<number>,
 ) {
   const api = useApi()
   /** BE が一覧に載せたキー。未確定（取得前・取得中・失敗）は null。 */
@@ -32,7 +32,7 @@ export function useAdminLensWidgetAvailability(
     failed.value = false
     try {
       const res = await api<{ data: WidgetSettingResponse[] }>('/api/v1/dashboard/widgets', {
-        query: { scopeType: toValue(scopeType) === 'TEAM' ? 'team' : 'organization', scopeId: toValue(slug) },
+        query: { scopeType: toValue(scopeType) === 'TEAM' ? 'team' : 'organization', scopeId: toValue(scopeId) },
       })
       if (current !== seq) return
       listedKeys.value = new Set(
@@ -52,7 +52,7 @@ export function useAdminLensWidgetAvailability(
 
   // 本人の設定一覧はブラウザーで取得する（SSR では認証が無い）。
   onMounted(load)
-  watch(() => [toValue(scopeType), toValue(slug)], load)
+  watch(() => [toValue(scopeType), toValue(scopeId)], load)
 
   return { isListed, failed, reload: load }
 }

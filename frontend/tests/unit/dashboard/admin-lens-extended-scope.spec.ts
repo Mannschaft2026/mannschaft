@@ -104,7 +104,7 @@ async function settle() {
 }
 
 async function mountGrid(scopeType: 'TEAM' | 'ORGANIZATION') {
-  const wrapper = await mountSuspended(DashboardAdminWidgetGrid, { props: { scopeType, slug: 'scope-a' } })
+  const wrapper = await mountSuspended(DashboardAdminWidgetGrid, { props: { scopeType, slug: 'scope-a', scopeId: 42 } })
   await settle()
   return wrapper
 }
@@ -117,9 +117,9 @@ describe('管理者レンズ: 範囲外カードは BE のウィジェット一�
   it.each(['TEAM', 'ORGANIZATION'] as const)('%s 閉鎖中（一覧に範囲外キーが無い）: 範囲外カードを描画せず、範囲外 API を呼ばない', async (scopeType) => {
     widgetList = scopeType === 'TEAM' ? ['ADMIN_TEAM_MEMBERS', 'TEAM_NOTICES'] : ['ADMIN_ORG_MEMBERS', 'ORG_NOTICES']
     const wrapper = await mountGrid(scopeType)
-    // 一覧は slug で引く
+    // 一覧は数値のスコープ ID で引く（slug は渡さない）
     expect(m.api).toHaveBeenCalledWith('/api/v1/dashboard/widgets', expect.objectContaining({
-      query: { scopeType: scopeType === 'TEAM' ? 'team' : 'organization', scopeId: 'scope-a' },
+      query: { scopeType: scopeType === 'TEAM' ? 'team' : 'organization', scopeId: 42 },
     }))
     for (const fetcher of EXTENDED_FETCHERS[scopeType]) expect(fetcher).not.toHaveBeenCalled()
     for (const prefix of EXTENDED_TESTIDS[scopeType]) expect(hasTestIdPrefix(wrapper.html(), prefix), prefix).toBe(false)

@@ -41,6 +41,8 @@ const props = defineProps<{
   scopeType: ScopeTabType
   /** スコープの slug（承認待ち API・ハブ導線・メンバー視点へ戻る導線に使用）。 */
   slug: string
+  /** スコープの数値 ID（ウィジェット一覧 API のクエリに使用。slug は渡さない）。 */
+  scopeId: number
 }>()
 
 const store = useScopeDashboardStore()
@@ -48,7 +50,7 @@ const store = useScopeDashboardStore()
 /** 範囲外カードの可否（BE のウィジェット一覧に載ったキーだけ描画する）。 */
 const { isListed, failed: widgetListFailed } = useAdminLensWidgetAvailability(
   () => props.scopeType,
-  () => props.slug,
+  () => props.scopeId,
 )
 
 /** スコープごとの範囲外カード（BE キー）。並びは従来のグリッドの位置に合わせて描画側で配置する。 */
