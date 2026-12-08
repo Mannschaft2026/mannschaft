@@ -32,12 +32,31 @@ function readBackendTransitions(): Record<string, string[]> {
   return table
 }
 
+/**
+ * BE の遷移表にあるが、汎用の遷移 API（POST /transition）では実行できず、専用 API でだけ行う遷移（CMP-261203-1211）。
+ * アーカイブ解除（ARCHIVED → PUBLISHED）は期限・公開履歴の検査を迂回させないため専用の `POST /unarchive` だけが行い、
+ * 汎用の遷移 API は 409（SHIFT_012）で拒否する。FE の汎用遷移表には載せない（載せるとボタンが 409 になる）。
+ * ここに足す遷移は、専用 API と画面の導線があるものだけにすること。
+ */
+const DEDICATED_API_TRANSITIONS: ReadonlyArray<readonly [ShiftScheduleStatus, ShiftScheduleStatus]> = [
+  ['ARCHIVED', 'PUBLISHED'],
+]
+
 describe('シフト表の遷移表（CMP-260910-1812）', () => {
-  it('BE の ShiftScheduleStatus の遷移表と全状態で一致する', () => {
+  it('BE の ShiftScheduleStatus の遷移表と全状態で一致する（専用 API の遷移を除く）', () => {
     const be = readBackendTransitions()
     expect(Object.keys(be).sort()).toEqual([...STATUSES].sort())
     for (const from of STATUSES) {
-      expect([...SHIFT_SCHEDULE_TRANSITIONS[from]].sort(), from).toEqual([...be[from]!].sort())
+      const generic = be[from]!.filter(to => !DEDICATED_API_TRANSITIONS.some(([f, t]) => f === from && t === to))
+      expect([...SHIFT_SCHEDULE_TRANSITIONS[from]].sort(), from).toEqual([...generic].sort())
+    }
+  })
+
+  it('専用 API の遷移（アーカイブ解除）は BE の遷移表に実在し、FE の汎用表には載せない', () => {
+    const be = readBackendTransitions()
+    for (const [from, to] of DEDICATED_API_TRANSITIONS) {
+      expect(be[from], `${from} → ${to}`).toContain(to)
+      expect(SHIFT_SCHEDULE_TRANSITIONS[from], `${from} → ${to}`).not.toContain(to)
     }
   })
 
