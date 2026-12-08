@@ -15361,6 +15361,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** シフトスケジュールのアーカイブ解除 */
+        post: operations["unarchiveSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/transition": {
         parameters: {
             query?: never;
@@ -39964,6 +39981,23 @@ export interface paths {
         };
         /** シフト充足状況サマリ */
         get: operations["getScheduleSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shifts/schedules/{scheduleId}/status-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフトスケジュールのアーカイブ／解除の影響件数 */
+        get: operations["getStatusImpact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -82438,6 +82472,27 @@ export interface components {
             scheduleId?: number;
             summaryByDate?: components["schemas"]["DateSummary"][];
         };
+        ApiResponseShiftStatusImpactResponse: {
+            data?: components["schemas"]["ShiftStatusImpactResponse"];
+        };
+        /** @description シフト表のアーカイブ／アーカイブ解除の影響件数（実行時と同じ述語で数えた見込み値） */
+        ShiftStatusImpactResponse: {
+            /**
+             * @description 照会した操作
+             * @enum {string}
+             */
+            action?: "ARCHIVE" | "UNARCHIVE";
+            /**
+             * Format: int32
+             * @description アーカイブで取り消される ToDo の件数
+             */
+            todoCancelCount?: number;
+            /**
+             * Format: int32
+             * @description アーカイブ解除で OPEN に戻る ToDo の件数
+             */
+            todoReopenCount?: number;
+        };
         ApiResponseListShiftBreakWarningResponse: {
             data?: components["schemas"]["ShiftBreakWarningResponse"][];
         };
@@ -124436,6 +124491,46 @@ export interface operations {
         responses: {
             /** @description 作成成功 */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+        };
+    };
+    unarchiveSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 解除成功（PUBLISHED に戻る） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftScheduleResponse"];
+                };
+            };
+            /** @description 予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ShiftHourlyRateMissingErrorResponse"];
+                };
+            };
+            /** @description ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052） */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -168109,6 +168204,39 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseShiftScheduleSummaryResponse"];
+                };
+            };
+        };
+    };
+    getStatusImpact: {
+        parameters: {
+            query: {
+                action: string;
+            };
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
+                };
+            };
+            /** @description シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftStatusImpactResponse"];
                 };
             };
         };

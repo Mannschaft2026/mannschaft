@@ -1003,6 +1003,12 @@
       "saveError": "Blog-Einstellungen konnten nicht gespeichert werden",
       "conflict": "Ein anderer Administrator hat die Blog-Einstellungen geändert. Die aktuellen Einstellungen wurden neu geladen; bitte nehmen Sie Ihre Änderung erneut vor.",
       "retry": "Neu laden"
+    },
+    "duplicate": {
+      "button": "Duplizieren",
+      "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
+      "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
+      "failed": "Der Beitrag konnte nicht dupliziert werden"
     }
   },
   "todo": {
