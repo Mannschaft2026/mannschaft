@@ -6,7 +6,7 @@
  * 現在スコープが確定するまで API を叩かない（空の scopeId を Long へ送ると 400 になる。
  * 発行者設定画面 `receipt-settings.vue` と同じ作法）。
  */
-import type { ReceiptResponse, ReceiptSummary } from '~/types/receipt'
+import type { ReceiptSummary } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
 import { formatLocalDateOnly } from '~/utils/localDate'
@@ -46,7 +46,7 @@ const scopeReady = computed(() =>
 )
 const scopeKey = computed(() => scopeReady.value ? `${scopeType.value}:${scopeId.value}` : null)
 
-const receipts = ref<ReceiptResponse[]>([])
+const receipts = ref<ReceiptSummary[]>([])
 const loading = ref(false)
 const totalRecords = ref(0)
 const page = ref(0)
@@ -388,7 +388,7 @@ function statusLabel(row: ReceiptSummary): string {
       <Column field="recipientName" :header="t('receipt.list.column.recipientName')" />
 
       <Column :header="t('receipt.list.column.amount')" style="width: 120px">
-        <template #body="{ data }: { data: ReceiptResponse }">
+        <template #body="{ data }: { data: ReceiptSummary }">
           <span class="font-medium">{{
             t('receipt.list.amountWithUnit', { amount: data.amount.toLocaleString('ja-JP') })
           }}</span>
