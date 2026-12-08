@@ -1,5 +1,8 @@
 package com.mannschaft.app.performance.service;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.performance.AggregationType;
@@ -53,6 +56,21 @@ class PerformanceStatsServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
+    @BeforeEach
+    void delegateScopeContentAccessGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+        // getMyPerformance の許可判定（SYSTEM_ADMIN・管理者ロール）も既存の AccessControlService のスタブへ委譲する
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isSystemAdmin(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(i -> accessControlService.isSystemAdmin(i.getArgument(0)));
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isScopeAdminOrAbove(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(i -> accessControlService.isAdminOrAbove(i.getArgument(0), i.getArgument(1),
+                        i.getArgument(2)));
+    }
+
 
     @InjectMocks
     private PerformanceStatsService performanceStatsService;

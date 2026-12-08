@@ -1,6 +1,9 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -38,6 +41,7 @@ public class GamificationBadgeController {
     private final GamificationBadgeService gamificationBadgeService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * バッジ一覧を取得する。
@@ -49,6 +53,11 @@ public class GamificationBadgeController {
     public ApiResponse<List<BadgeResponse>> list(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // 管理者ロールだけで通る経路にも親チーム上限を AND する（在籍を失ってロールだけ残った人は非公開チームでは通さない。
+        // 公開側のチームでは従来どおり）。拒否は管理者権限なしと同一の 403 COMMON_002。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         List<BadgeResponse> responses = gamificationBadgeService
                 .getBadges("TEAM", teamId)
                 .getData()
@@ -163,7 +172,7 @@ public class GamificationBadgeController {
     @GetMapping("/me")
     public ApiResponse<List<BadgeResponse>> getMyBadges(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         List<BadgeResponse> responses = gamificationBadgeService
                 .getUserBadges(userId, "TEAM", teamId)
                 .getData()
@@ -185,7 +194,7 @@ public class GamificationBadgeController {
             @PathVariable Long teamId,
             @PathVariable Long userId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, "TEAM");
         List<BadgeResponse> responses = gamificationBadgeService
                 .getUserBadges(userId, "TEAM", teamId)
                 .getData()

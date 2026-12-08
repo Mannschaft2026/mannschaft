@@ -1,6 +1,9 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -30,6 +33,7 @@ public class GamificationConfigController {
     private final GamificationConfigService gamificationConfigService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * チームのゲーミフィケーション設定を取得する。
@@ -41,6 +45,11 @@ public class GamificationConfigController {
     public ApiResponse<GamificationConfigResponse> get(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // 管理者ロールだけで通る経路にも親チーム上限を AND する（在籍を失ってロールだけ残った人は非公開チームでは通さない。
+        // 公開側のチームでは従来どおり）。拒否は管理者権限なしと同一の 403 COMMON_002。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         return ApiResponse.of(
                 gamificationMapper.toConfigResponse(
                         gamificationConfigService.getConfig("TEAM", teamId).getData()

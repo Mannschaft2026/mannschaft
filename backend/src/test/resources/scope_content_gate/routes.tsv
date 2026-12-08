@@ -55,16 +55,16 @@ R-bulletin-6	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/
 R-bulletin-7	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}	com.mannschaft.app.bulletin.controller.BulletinThreadController#getThread	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-bulletin-8	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/threads	com.mannschaft.app.bulletin.controller.BulletinThreadController#listThreads	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-bulletin-9	HTTP	GET /api/v1/{scopeType}/{scopeId}/bulletin/threads/search	com.mannschaft.app.bulletin.controller.BulletinThreadController#searchThreads	門	PR-D1	BulletinScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-chart-1	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/formulas	com.mannschaft.app.chart.controller.ChartFormulaController#listFormulas	門	PR-W6		未移行
-R-chart-2	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/intake-form	com.mannschaft.app.chart.controller.ChartIntakeFormController#getIntakeForms	門	PR-W6		未移行
-R-chart-3	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/pdf	com.mannschaft.app.chart.controller.ChartRecordController#exportPdf	門	PR-W6		未移行
-R-chart-4	HTTP	GET /api/v1/teams/{teamId}/charts/{id}	com.mannschaft.app.chart.controller.ChartRecordController#getChart	門	PR-W6		未移行
-R-chart-5	HTTP	GET /api/v1/teams/{teamId}/charts/customer/{userId}/progress	com.mannschaft.app.chart.controller.ChartRecordController#getProgress	門	PR-W6		未移行
-R-chart-6	HTTP	GET /api/v1/teams/{teamId}/charts	com.mannschaft.app.chart.controller.ChartRecordController#listCharts	門	PR-W6		未移行
-R-chart-7	HTTP	GET /api/v1/teams/{teamId}/charts/customer/{userId}	com.mannschaft.app.chart.controller.ChartRecordController#listCustomerCharts	門	PR-W6		未移行
-R-chart-8	HTTP	GET /api/v1/teams/{teamId}/charts/settings/sections	com.mannschaft.app.chart.controller.ChartSettingsController#getSectionSettings	門	PR-W6		未移行
-R-chart-9	HTTP	GET /api/v1/teams/{teamId}/charts/settings/custom-fields	com.mannschaft.app.chart.controller.ChartSettingsController#listCustomFields	門	PR-W6		未移行
-R-chart-10	HTTP	GET /api/v1/teams/{teamId}/charts/settings/record-templates	com.mannschaft.app.chart.controller.ChartSettingsController#listRecordTemplates	門	PR-W6		未移行
+R-chart-1	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/formulas	com.mannschaft.app.chart.controller.ChartFormulaController#listFormulas	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-2	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/intake-form	com.mannschaft.app.chart.controller.ChartIntakeFormController#getIntakeForms	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-3	HTTP	GET /api/v1/teams/{teamId}/charts/{id}/pdf	com.mannschaft.app.chart.controller.ChartRecordController#exportPdf	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-4	HTTP	GET /api/v1/teams/{teamId}/charts/{id}	com.mannschaft.app.chart.controller.ChartRecordController#getChart	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-5	HTTP	GET /api/v1/teams/{teamId}/charts/customer/{userId}/progress	com.mannschaft.app.chart.controller.ChartRecordController#getProgress	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-6	HTTP	GET /api/v1/teams/{teamId}/charts	com.mannschaft.app.chart.controller.ChartRecordController#listCharts	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-7	HTTP	GET /api/v1/teams/{teamId}/charts/customer/{userId}	com.mannschaft.app.chart.controller.ChartRecordController#listCustomerCharts	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-8	HTTP	GET /api/v1/teams/{teamId}/charts/settings/sections	com.mannschaft.app.chart.controller.ChartSettingsController#getSectionSettings	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-9	HTTP	GET /api/v1/teams/{teamId}/charts/settings/custom-fields	com.mannschaft.app.chart.controller.ChartSettingsController#listCustomFields	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-10	HTTP	GET /api/v1/teams/{teamId}/charts/settings/record-templates	com.mannschaft.app.chart.controller.ChartSettingsController#listRecordTemplates	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
 R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getDocument	門	PR-D3		未移行
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3		未移行
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3		未移行
@@ -133,15 +133,15 @@ R-forms-5	HTTP	GET /api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}
 R-forms-6	HTTP	GET /api/v1/{scopeType}/{scopeId}/form-submissions/my	com.mannschaft.app.forms.controller.FormSubmissionController#listMySubmissions	門	PR-D3		未移行
 R-forms-7	HTTP	GET /api/v1/{scopeType}/{scopeId}/form-templates/{templateId}	com.mannschaft.app.forms.controller.FormTemplateController#getTemplate	門	PR-D3		未移行
 R-forms-8	HTTP	GET /api/v1/{scopeType}/{scopeId}/form-templates	com.mannschaft.app.forms.controller.FormTemplateController#listTemplates	門	PR-D3		未移行
-R-gamification-1	HTTP	GET /api/v1/teams/{teamId}/gamification/badges/me	com.mannschaft.app.gamification.controller.GamificationBadgeController#getMyBadges	門	PR-W6		未移行
-R-gamification-2	HTTP	GET /api/v1/teams/{teamId}/gamification/badges/users/{userId}	com.mannschaft.app.gamification.controller.GamificationBadgeController#getUserBadges	門	PR-W6		未移行
-R-gamification-3	HTTP	GET /api/v1/teams/{teamId}/gamification/badges	com.mannschaft.app.gamification.controller.GamificationBadgeController#list	門	PR-W6		未移行
-R-gamification-4	HTTP	GET /api/v1/teams/{teamId}/gamification/config	com.mannschaft.app.gamification.controller.GamificationConfigController#get	門	PR-W6		未移行
-R-gamification-5	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me/history	com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointHistory	門	PR-W6		未移行
-R-gamification-6	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me	com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointSummary	門	PR-W6		未移行
-R-gamification-7	HTTP	GET /api/v1/teams/{teamId}/gamification/point-rules	com.mannschaft.app.gamification.controller.GamificationPointRuleController#list	門	PR-W6		未移行
-R-gamification-8	HTTP	GET /api/v1/teams/{teamId}/gamification/rankings	com.mannschaft.app.gamification.controller.GamificationRankingController#getRanking	門	PR-W6		未移行
-R-gamification-9	HTTP	GET /api/v1/teams/{teamId}/gamification/settings/me	com.mannschaft.app.gamification.controller.GamificationSettingController#getMySetting	門	PR-W6		未移行
+R-gamification-1	HTTP	GET /api/v1/teams/{teamId}/gamification/badges/me	com.mannschaft.app.gamification.controller.GamificationBadgeController#getMyBadges	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-2	HTTP	GET /api/v1/teams/{teamId}/gamification/badges/users/{userId}	com.mannschaft.app.gamification.controller.GamificationBadgeController#getUserBadges	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-3	HTTP	GET /api/v1/teams/{teamId}/gamification/badges	com.mannschaft.app.gamification.controller.GamificationBadgeController#list	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-4	HTTP	GET /api/v1/teams/{teamId}/gamification/config	com.mannschaft.app.gamification.controller.GamificationConfigController#get	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-5	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me/history	com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointHistory	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-6	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me	com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointSummary	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-7	HTTP	GET /api/v1/teams/{teamId}/gamification/point-rules	com.mannschaft.app.gamification.controller.GamificationPointRuleController#list	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-8	HTTP	GET /api/v1/teams/{teamId}/gamification/rankings	com.mannschaft.app.gamification.controller.GamificationRankingController#getRanking	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
+R-gamification-9	HTTP	GET /api/v1/teams/{teamId}/gamification/settings/me	com.mannschaft.app.gamification.controller.GamificationSettingController#getMySetting	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
 R-joinrequest-1	HTTP	GET /api/v1/teams/{teamId}/join-requests	com.mannschaft.app.joinrequest.controller.JoinRequestController#listForTeam	対象外	PR-Z		未移行
 R-joinrequest-2	HTTP	GET /api/v1/teams/{teamId}/join-requests/me	com.mannschaft.app.joinrequest.controller.JoinRequestController#listMineForTeam	対象外	PR-Z		未移行
 R-knowledgebase-1	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/favorites	com.mannschaft.app.knowledgebase.controller.KbFavoriteController#getFavorites	門	PR-D3		未移行
@@ -233,13 +233,13 @@ R-payment-10	HTTP	GET /api/v1/teams/{id}/payment-items	com.mannschaft.app.paymen
 R-payment-11	HTTP	GET /api/v1/teams/{teamId}/payment-requests/{id}	com.mannschaft.app.payment.controller.TeamPaymentRequestController#detail	門	PR-W4		未移行
 R-payment-12	HTTP	GET /api/v1/teams/{teamId}/payment-requests	com.mannschaft.app.payment.controller.TeamPaymentRequestController#list	門	PR-W4		未移行
 R-payment-13	HTTP	GET /api/v1/teams/{id}/payment-summary	com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary	門	PR-W4		未移行
-R-performance-1	HTTP	GET /api/v1/teams/{teamId}/performance/metrics/linkable-fields	com.mannschaft.app.performance.controller.PerformanceMetricController#listLinkableFields	門	PR-W6		未移行
-R-performance-2	HTTP	GET /api/v1/teams/{teamId}/performance/metrics	com.mannschaft.app.performance.controller.PerformanceMetricController#listMetrics	門	PR-W6		未移行
-R-performance-3	HTTP	GET /api/v1/teams/{teamId}/performance/records/export	com.mannschaft.app.performance.controller.PerformanceRecordController#exportRecords	門	PR-W6		未移行
-R-performance-4	HTTP	GET /api/v1/teams/{teamId}/activities/{activityId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getActivityPerformance	門	PR-W6		未移行
-R-performance-5	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getMemberPerformance	門	PR-W6		未移行
-R-performance-6	HTTP	GET /api/v1/teams/{teamId}/schedules/{scheduleId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getSchedulePerformance	門	PR-W6		未移行
-R-performance-7	HTTP	GET /api/v1/teams/{teamId}/performance/stats	com.mannschaft.app.performance.controller.PerformanceStatsController#getTeamStats	門	PR-W6		未移行
+R-performance-1	HTTP	GET /api/v1/teams/{teamId}/performance/metrics/linkable-fields	com.mannschaft.app.performance.controller.PerformanceMetricController#listLinkableFields	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-2	HTTP	GET /api/v1/teams/{teamId}/performance/metrics	com.mannschaft.app.performance.controller.PerformanceMetricController#listMetrics	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-3	HTTP	GET /api/v1/teams/{teamId}/performance/records/export	com.mannschaft.app.performance.controller.PerformanceRecordController#exportRecords	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-4	HTTP	GET /api/v1/teams/{teamId}/activities/{activityId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getActivityPerformance	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-5	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getMemberPerformance	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-6	HTTP	GET /api/v1/teams/{teamId}/schedules/{scheduleId}/performance	com.mannschaft.app.performance.controller.PerformanceStatsController#getSchedulePerformance	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
+R-performance-7	HTTP	GET /api/v1/teams/{teamId}/performance/stats	com.mannschaft.app.performance.controller.PerformanceStatsController#getTeamStats	門	PR-W6	PerformanceScopeContentAccessMatrixIT	移行済み
 R-promotion-1	HTTP	GET /api/v1/teams/{teamId}/coupons/{id}	com.mannschaft.app.promotion.controller.TeamCouponController#get	門	PR-W7		未移行
 R-promotion-2	HTTP	GET /api/v1/teams/{teamId}/coupons	com.mannschaft.app.promotion.controller.TeamCouponController#list	門	PR-W7		未移行
 R-promotion-3	HTTP	GET /api/v1/teams/{teamId}/promotions/{id}	com.mannschaft.app.promotion.controller.TeamPromotionController#get	門	PR-W7		未移行
@@ -387,15 +387,15 @@ R-school-12	HTTP	GET /api/v1/teams/{teamId}/attendance/periods	com.mannschaft.ap
 R-school-13	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodCandidates	門	PR-W3		未移行
 R-school-16	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodStartCandidates	門	PR-W3		未移行
 R-school-14	HTTP	GET /api/v1/teams/{teamId}/attendance/transition-alerts	com.mannschaft.app.school.controller.TransitionAlertController#getAlerts	門	PR-W3		未移行
-R-service-1	HTTP	GET /api/v1/teams/{teamId}/service-records/export	com.mannschaft.app.service.controller.ServiceRecordController#exportCsv	門	PR-W6		未移行
-R-service-2	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history	com.mannschaft.app.service.controller.ServiceRecordController#getMemberHistory	門	PR-W6		未移行
-R-service-3	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history/summary	com.mannschaft.app.service.controller.ServiceRecordController#getMemberSummary	門	PR-W6		未移行
-R-service-4	HTTP	GET /api/v1/teams/{teamId}/service-records/{id}	com.mannschaft.app.service.controller.ServiceRecordController#getRecord	門	PR-W6		未移行
-R-service-5	HTTP	GET /api/v1/teams/{teamId}/service-records	com.mannschaft.app.service.controller.ServiceRecordController#listRecords	門	PR-W6		未移行
-R-service-6	HTTP	GET /api/v1/teams/{teamId}/service-records/settings	com.mannschaft.app.service.controller.ServiceRecordFieldController#getSettings	門	PR-W6		未移行
-R-service-7	HTTP	GET /api/v1/teams/{teamId}/service-record-fields	com.mannschaft.app.service.controller.ServiceRecordFieldController#listFields	門	PR-W6		未移行
-R-service-8	HTTP	GET /api/v1/teams/{teamId}/service-records/templates/{id}	com.mannschaft.app.service.controller.ServiceRecordTemplateController#getTeamTemplate	門	PR-W6		未移行
-R-service-9	HTTP	GET /api/v1/teams/{teamId}/service-records/templates	com.mannschaft.app.service.controller.ServiceRecordTemplateController#listTeamTemplates	門	PR-W6		未移行
+R-service-1	HTTP	GET /api/v1/teams/{teamId}/service-records/export	com.mannschaft.app.service.controller.ServiceRecordController#exportCsv	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-2	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history	com.mannschaft.app.service.controller.ServiceRecordController#getMemberHistory	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-3	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history/summary	com.mannschaft.app.service.controller.ServiceRecordController#getMemberSummary	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-4	HTTP	GET /api/v1/teams/{teamId}/service-records/{id}	com.mannschaft.app.service.controller.ServiceRecordController#getRecord	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-5	HTTP	GET /api/v1/teams/{teamId}/service-records	com.mannschaft.app.service.controller.ServiceRecordController#listRecords	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-6	HTTP	GET /api/v1/teams/{teamId}/service-records/settings	com.mannschaft.app.service.controller.ServiceRecordFieldController#getSettings	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-7	HTTP	GET /api/v1/teams/{teamId}/service-record-fields	com.mannschaft.app.service.controller.ServiceRecordFieldController#listFields	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-8	HTTP	GET /api/v1/teams/{teamId}/service-records/templates/{id}	com.mannschaft.app.service.controller.ServiceRecordTemplateController#getTeamTemplate	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
+R-service-9	HTTP	GET /api/v1/teams/{teamId}/service-records/templates	com.mannschaft.app.service.controller.ServiceRecordTemplateController#listTeamTemplates	門	PR-W6	ServiceScopeContentAccessMatrixIT	移行済み
 R-shift-1	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/members/{userId}	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getConstraint	門	PR-W5		未移行
 R-shift-2	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/default	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getTeamDefault	門	PR-W5		未移行
 R-shift-3	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints	com.mannschaft.app.shift.controller.MemberWorkConstraintController#listConstraints	門	PR-W5		未移行

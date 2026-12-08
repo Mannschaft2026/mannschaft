@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.performance.MetricDataType;
@@ -42,6 +43,7 @@ public class PerformanceRecordService {
     private final PerformanceSummaryService summaryService;
     private final PerformanceMapper performanceMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ScheduleService scheduleService;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
@@ -239,7 +241,7 @@ public class PerformanceRecordService {
     public RecordResponse createSelfRecord(Long teamId, Long currentUserId, SelfRecordRequest request) {
         // 自己記録: 自分自身のスコープ所属のみ要求（checkMembership）。他ユーザーの代理記録は不可
         // （userId は下で currentUserId 固定のため、対象を他人に差し替えることはできない）。
-        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, teamId, SCOPE_TEAM);
 
         PerformanceMetricEntity metric = metricService.getMetricEntity(teamId, request.getMetricId());
 

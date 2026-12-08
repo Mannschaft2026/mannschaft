@@ -2,6 +2,7 @@ package com.mannschaft.app.performance.service;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.performance.AggregationType;
 import com.mannschaft.app.performance.dto.MemberPerformanceResponse;
@@ -43,6 +44,7 @@ public class PerformanceStatsService {
     private final MembershipScopeQueryService membershipScopeQueryService;
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -60,7 +62,7 @@ public class PerformanceStatsService {
     public TeamStatsResponse getTeamStats(Long teamId, Long actorUserId, Long metricId,
                                            LocalDate dateFrom, LocalDate dateTo) {
         // 閲覧系: checkMembership。他チームの統計・ランキング越境を防ぐ。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<PerformanceMetricEntity> metrics;
         if (metricId != null) {
@@ -137,7 +139,7 @@ public class PerformanceStatsService {
     public MemberPerformanceResponse getMemberPerformance(Long teamId, Long userId, Long actorUserId,
                                                            LocalDate dateFrom, LocalDate dateTo) {
         // 閲覧系: checkMembership。特定メンバー（userIdパス）の成績・健康関連データの越境を防ぐ。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
@@ -228,9 +230,12 @@ public class PerformanceStatsService {
             // 指標定義名・チーム名が読めていた欠陥の根治）。null（省略）は主経路であり、
             // 全所属チーム横断集計という既存挙動を壊さないためここでは検証しない。
             // 存在しない teamId も非メンバーと同じ 403 とし、存在オラクルを作らない。
-            if (!accessControlService.isSystemAdmin(currentUserId)
-                    && !accessControlService.isAdminOrAbove(currentUserId, teamId, SCOPE_TEAM)
-                    && !accessControlService.isMember(currentUserId, teamId, SCOPE_TEAM)) {
+            // 既存の許可（SYSTEM_ADMIN・管理者ロール・在籍）は変えず、管理者ロールだけで通る経路にも親チーム上限を課す
+            // （在籍を失ってロールだけ残った人は、非公開チームでは通さない）。在籍での通過は門が上限を含めて判定する。
+            if (!scopeContentAccessGate.isSystemAdmin(currentUserId)
+                    && !(scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, SCOPE_TEAM)
+                            && !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, SCOPE_TEAM))
+                    && !scopeContentAccessGate.canAccessScopeContent(currentUserId, teamId, SCOPE_TEAM)) {
                 throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
             }
             teamIds = List.of(teamId);
@@ -323,7 +328,7 @@ public class PerformanceStatsService {
      */
     public SchedulePerformanceResponse getSchedulePerformance(Long teamId, Long scheduleId, Long actorUserId) {
         // 閲覧系: checkMembership。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
@@ -371,7 +376,7 @@ public class PerformanceStatsService {
      */
     public SchedulePerformanceResponse getActivityPerformance(Long teamId, Long activityId, Long actorUserId) {
         // 閲覧系: checkMembership。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()

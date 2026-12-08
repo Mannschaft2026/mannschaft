@@ -1,5 +1,8 @@
 package com.mannschaft.app.chart;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.chart.dto.CreateCustomFieldRequest;
 import com.mannschaft.app.chart.dto.CreateRecordTemplateRequest;
 import com.mannschaft.app.chart.dto.CustomFieldResponse;
@@ -40,6 +43,13 @@ class ChartSettingsServiceTest {
     @Mock private ChartRecordTemplateRepository recordTemplateRepository;
     @Mock private ChartMapper chartMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
+    @BeforeEach
+    void delegateScopeContentAccessGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
 
     @InjectMocks
     private ChartSettingsService service;

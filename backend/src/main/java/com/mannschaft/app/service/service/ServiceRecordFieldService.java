@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.service.FieldType;
@@ -54,6 +55,7 @@ public class ServiceRecordFieldService {
     private final ServiceRecordMapper mapper;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -67,7 +69,7 @@ public class ServiceRecordFieldService {
      */
     public List<FieldResponse> listFields(Long teamId, Long actorUserId) {
         // 認可: チーム会員のみフィールド定義を参照可（越境の定義漏洩を防止）。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return fieldRepository.findByTeamIdOrderBySortOrder(teamId)
                 .stream()
                 .map(mapper::toFieldResponse)
@@ -190,7 +192,7 @@ public class ServiceRecordFieldService {
      */
     public SettingsResponse getSettings(Long teamId, Long actorUserId) {
         // 認可: チーム会員のみ機能設定を参照可。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
                 .orElseGet(() -> createDefaultSettings(teamId));
         return mapper.toSettingsResponse(settings);

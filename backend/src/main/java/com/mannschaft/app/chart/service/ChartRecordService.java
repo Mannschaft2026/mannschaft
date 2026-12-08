@@ -87,7 +87,7 @@ public class ChartRecordService {
                                                         LocalDate visitDateFrom, LocalDate visitDateTo,
                                                         Boolean isSharedToCustomer, String keyword,
                                                         Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         Page<ChartRecordEntity> page;
         if (keyword != null && !keyword.isBlank()) {
@@ -116,9 +116,9 @@ public class ChartRecordService {
      * カルテ詳細を取得する。
      */
     public ChartRecordResponse getChart(Long teamId, Long chartId, Long actorUserId) {
+        // 認可（読み取りの共通の門）を存在確認より先に行う。取得は findByIdAndTeamId で path の teamId に束縛される。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         boolean staff = canManagePhotos(actorUserId, entity);
         if (!staff && !(actorUserId.equals(entity.getCustomerUserId())
                 && Boolean.TRUE.equals(entity.getIsSharedToCustomer()))) {
@@ -326,7 +326,7 @@ public class ChartRecordService {
      */
     public Page<ChartRecordSummaryResponse> listCustomerCharts(Long teamId, Long customerUserId, Long actorUserId,
                                                                 Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         Page<ChartRecordEntity> page = recordRepository.findByTeamIdAndCustomerUserIdOrderByIsPinnedDescVisitDateDesc(
                 teamId, customerUserId, pageable);
         return page.map(entity -> chartMapper.toSummaryResponse(
@@ -374,8 +374,8 @@ public class ChartRecordService {
      * 実際の PDF 生成はコントローラー層で {@link PdfGeneratorService} を使って行う。
      */
     public ChartRecordResponse getChartForPdf(Long teamId, Long chartId, Long actorUserId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         requirePhotoManager(actorUserId, entity);
         return responseBuilder.buildChartResponse(entity, true, actorUserId);
     }
@@ -385,8 +385,8 @@ public class ChartRecordService {
      * 各要素は contentType, base64Data, originalFilename, photoType, note を持つMapである。
      */
     public List<Map<String, String>> getPhotoBase64List(Long teamId, Long chartId, Long actorUserId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         requirePhotoManager(actorUserId, entity);
         List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(chartId);
         return photos.stream()

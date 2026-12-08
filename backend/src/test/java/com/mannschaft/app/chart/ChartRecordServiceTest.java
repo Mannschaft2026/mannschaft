@@ -1,5 +1,7 @@
 package com.mannschaft.app.chart;
 
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.chart.dto.ChartRecordResponse;
 import com.mannschaft.app.chart.dto.CreateChartRecordRequest;
 import com.mannschaft.app.chart.entity.ChartPhotoEntity;
@@ -58,6 +60,12 @@ class ChartRecordServiceTest {
     @Mock private NameResolverService nameResolverService;
     @Mock private StorageService storageService;
     @Mock private AccessControlService accessControlService;
+
+    @BeforeEach
+    void delegateScopeContentAccessGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks

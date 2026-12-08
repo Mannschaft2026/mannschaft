@@ -25,6 +25,7 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,7 @@ public class ChartSettingsService {
     private final ChartRecordTemplateRepository recordTemplateRepository;
     private final ChartMapper chartMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -70,7 +72,7 @@ public class ChartSettingsService {
      * セクション設定を取得する。
      */
     public List<SectionSettingResponse> getSectionSettings(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return getSectionSettingsInternal(teamId);
     }
 
@@ -114,7 +116,7 @@ public class ChartSettingsService {
      * カスタムフィールド一覧を取得する。
      */
     public List<CustomFieldResponse> listCustomFields(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartCustomFieldEntity> fields = customFieldRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toCustomFieldResponseList(fields);
     }
@@ -192,7 +194,7 @@ public class ChartSettingsService {
      */
     public ProgressResponse getProgressData(Long teamId, Long customerUserId, Long actorUserId,
                                              String fieldIdsParam, LocalDate visitDateFrom, LocalDate visitDateTo) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         // NUMBER型カスタムフィールドを取得
         List<ChartCustomFieldEntity> numberFields;
@@ -250,7 +252,7 @@ public class ChartSettingsService {
      * カルテテンプレート一覧を取得する。
      */
     public List<RecordTemplateResponse> listRecordTemplates(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartRecordTemplateEntity> templates = recordTemplateRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toRecordTemplateResponseList(templates);
     }

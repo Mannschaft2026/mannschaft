@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.CreateMetricRequest;
 import com.mannschaft.app.performance.dto.FromTemplateRequest;
@@ -41,6 +42,10 @@ import com.mannschaft.app.common.SecurityUtils;
 public class PerformanceMetricController {
 
     private final PerformanceMetricService metricService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
+    /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
+    private static final String SCOPE_TEAM = "TEAM";
 
     /**
      * 指標定義一覧を取得する。
@@ -50,6 +55,9 @@ public class PerformanceMetricController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<MetricResponse>>> listMetrics(
             @PathVariable Long teamId) {
+        // 読み取りの共通の門（親チーム上限を含む。F00 §20.5.1）。PerformanceMetricService はコンストラクタ署名が凍結ストア
+        // （D-5）の照合キーに載っていて門を注入できないため、唯一の呼び出し元であるここで門を通す。
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM);
         List<MetricResponse> metrics = metricService.listMetrics(teamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(metrics));
     }
@@ -128,6 +136,8 @@ public class PerformanceMetricController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<LinkableFieldResponse>>> listLinkableFields(
             @PathVariable Long teamId) {
+        // 読み取りの共通の門（親チーム上限を含む）。listMetrics と同じ理由でコントローラーで通す。
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM);
         List<LinkableFieldResponse> fields = metricService.listLinkableFields(teamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(fields));
     }

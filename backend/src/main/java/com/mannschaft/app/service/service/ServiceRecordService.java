@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
@@ -99,6 +100,7 @@ public class ServiceRecordService {
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final DomainEventPublisher eventPublisher;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
@@ -130,7 +132,7 @@ public class ServiceRecordService {
                                                     String titleLike, String status,
                                                     Map<Long, String> customFieldFilters,
                                                     Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         Specification<ServiceRecordEntity> spec =
                 (root, query, cb) -> cb.equal(root.get("teamId"), teamId);
@@ -162,9 +164,10 @@ public class ServiceRecordService {
      * サービス履歴詳細を取得する。
      */
     public ServiceRecordResponse getRecord(Long teamId, Long id, Long actorUserId) {
+        // 認可（読み取りの共通の門）を存在確認より先に行い、非所属者には対象の有無によらず同一応答にする
+        // （取得は findRecordOrThrow で path の teamId に束縛されるため、認可対象と取得対象のスコープは一致する）。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
-        // BOLA厳禁: entity 由来（fetch 済みentityのteamId）で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         return toRecordResponse(entity, null);
     }
 
@@ -343,7 +346,7 @@ public class ServiceRecordService {
      */
     public Page<ServiceRecordResponse> getMemberHistory(Long teamId, Long userId, Long actorUserId,
                                                          Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         Page<ServiceRecordEntity> page = recordRepository.findByTeamIdAndMemberUserId(teamId, userId, pageable);
         return page.map(entity -> toRecordResponse(entity, null));
     }
@@ -352,7 +355,7 @@ public class ServiceRecordService {
      * 特定メンバーの履歴サマリーを取得する。
      */
     public ServiceHistorySummaryResponse getMemberSummary(Long teamId, Long userId, Long actorUserId, int months) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         LocalDate fromDate = LocalDate.now().minusMonths(months);
         List<ServiceRecordEntity> records = recordRepository.findForSummary(teamId, userId, fromDate);
 
@@ -520,7 +523,8 @@ public class ServiceRecordService {
     public ReactionResponse addReaction(Long teamId, Long recordId, Long userId, ReactionRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する（本人確認は下の NOT_OWN_RECORD チェックが別途行う）。
-        accessControlService.checkMembership(userId, record.getTeamId(), SCOPE_TEAM);
+        // 本人の記録へのリアクション（応答もリアクション 1 件のみ）。中身を返さない書き込み用の在籍確認。
+        scopeContentAccessGate.checkMembershipForWrite(userId, record.getTeamId(), SCOPE_TEAM);
 
         // ダッシュボード共有・リアクション有効チェック
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
@@ -571,7 +575,7 @@ public class ServiceRecordService {
     public void deleteReaction(Long teamId, Long recordId, Long userId) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する（削除自体は userId 紐付けで自ユーザー分のみ）。
-        accessControlService.checkMembership(userId, record.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, record.getTeamId(), SCOPE_TEAM);
         reactionRepository.deleteByServiceRecordIdAndUserId(recordId, userId);
         log.info("リアクション削除: recordId={}, userId={}", recordId, userId);
     }

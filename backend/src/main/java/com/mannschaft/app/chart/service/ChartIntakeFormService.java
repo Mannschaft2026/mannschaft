@@ -9,6 +9,7 @@ import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartIntakeFormRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,7 @@ public class ChartIntakeFormService {
     private final ChartRecordRepository recordRepository;
     private final ChartMapper chartMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -39,10 +41,11 @@ public class ChartIntakeFormService {
      * カルテの問診票一覧を取得する。
      */
     public List<IntakeFormResponse> getIntakeForms(Long teamId, Long chartId, Long actorUserId) {
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
+        // 認可（読み取りの共通の門。親チーム上限を含む）を存在確認より先に行い、非所属者には対象の有無によらず同一応答にする
+        // （カルテの取得は findByIdAndTeamId で path の teamId に束縛されるため、認可対象と取得対象のスコープは一致する）。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkMembership(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         List<ChartIntakeFormEntity> forms = intakeFormRepository.findByChartRecordId(chartId);
         return chartMapper.toIntakeFormResponseList(forms);

@@ -1,6 +1,7 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -37,6 +38,7 @@ public class GamificationPointController {
     private final GamificationPointService gamificationPointService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 自分のポイントサマリーを取得する。
@@ -47,7 +49,7 @@ public class GamificationPointController {
     @GetMapping("/me")
     public ApiResponse<PointSummaryResponse> getMyPointSummary(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         GamificationPointService.PointSummaryResult result = gamificationPointService
                 .getMyPointSummary(userId, "TEAM", teamId)
                 .getData();
@@ -74,7 +76,7 @@ public class GamificationPointController {
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         CursorPagedResponse<com.mannschaft.app.gamification.entity.PointTransactionEntity> entityResponse =
                 gamificationPointService.getMyPointHistory(userId, "TEAM", teamId, cursor, limit);
