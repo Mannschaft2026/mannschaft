@@ -3,8 +3,12 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.ShiftStatusImpactAction;
+import com.mannschaft.app.shift.dto.ShiftStatusImpactResponse;
+import com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
@@ -60,6 +64,8 @@ public class ShiftScheduleFacade {
     private final TeamService teamService;
     /** CMP-261115-1821: 公開の予算連動判定の値を公開 TX の外で取得する口（実装は shiftbudget）。 */
     private final ShiftPublicationBudgetContextPort publicationBudgetContextPort;
+    /** CMP-261203-1211 PR-2: 影響件数の照会は ToDo の取消・再開と同じ述語を ToDo ドメインの Service で数える。 */
+    private final ShiftScheduleTodoArchiveService todoArchiveService;
 
     /**
      * チームのシフトスケジュール一覧を取得する（期間指定は {@code from}・{@code to} が両方あるとき）。
@@ -176,13 +182,69 @@ public class ShiftScheduleFacade {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
         requireAdmin(scope, userId);
         if (ShiftScheduleStatus.PUBLISHED.name().equals(status)) {
-            ShiftSlotDateRange range = scheduleService.findSlotDateRange(id);
-            ShiftPublicationBudgetContext budgetContext = range.isEmpty()
-                    ? ShiftPublicationBudgetContext.noSlots()
-                    : publicationBudgetContextPort.load(scope.teamId(), range.from(), range.to());
-            return scheduleService.transitionStatus(id, status, userId, budgetContext);
+            return scheduleService.transitionStatus(id, status, userId, loadBudgetContext(scope, id));
         }
         return scheduleService.transitionStatus(id, status, userId);
+    }
+
+    /**
+     * シフト表のアーカイブを解除して公開に戻す（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。
+     * CMP-261203-1211 PR-2）。
+     *
+     * <p>公開と同じく、認可の後・TX の前に予算連動判定の値を固定して TX へ渡す（時給の検証が TX の中から shiftbudget へ
+     * 到達しないため）。他チームは 404（SHIFT_001）、管理者でなければ 403。</p>
+     *
+     * @param id     スケジュールID
+     * @param userId 操作者ID
+     * @return 更新されたシフトスケジュール
+     */
+    public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId) {
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        requireAdmin(scope, userId);
+        return scheduleService.unarchiveSchedule(id, userId, loadBudgetContext(scope, id));
+    }
+
+    /**
+     * アーカイブ／アーカイブ解除を実行したときの影響件数を返す（権限は解除と同じ。CMP-261203-1211 PR-2）。
+     *
+     * <p>ToDo の件数は実行時と同じ述語で数える（ToDo ドメインの Service に任せる）。{@code ARCHIVE} は PUBLISHED のとき、
+     * {@code UNARCHIVE} は ARCHIVED のときだけ意味があるので、状態に合わない照会は 409（SHIFT_012）。</p>
+     *
+     * @param id      スケジュールID
+     * @param action  {@code ARCHIVE} / {@code UNARCHIVE}
+     * @param userId  操作者ID
+     * @return 影響件数
+     */
+    public ShiftStatusImpactResponse getStatusImpact(Long id, String action, Long userId) {
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        requireAdmin(scope, userId);
+        ShiftStatusImpactAction parsed = EnumInputParser.parse(ShiftStatusImpactAction.class, action, "action");
+        return switch (parsed) {
+            case ARCHIVE -> {
+                requireStatus(scope, ShiftScheduleStatus.PUBLISHED);
+                yield new ShiftStatusImpactResponse(parsed.name(),
+                        todoArchiveService.countCancellableForSchedule(id), 0);
+            }
+            case UNARCHIVE -> {
+                requireStatus(scope, ShiftScheduleStatus.ARCHIVED);
+                yield new ShiftStatusImpactResponse(parsed.name(),
+                        0, todoArchiveService.countReopenableForSchedule(id));
+            }
+        };
+    }
+
+    private void requireStatus(ShiftScheduleScope scope, ShiftScheduleStatus expected) {
+        if (scope.status() != expected) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+    }
+
+    /** 公開・アーカイブ解除に共通の、予算連動判定の値（認可の後・TX の前に固定する）。 */
+    private ShiftPublicationBudgetContext loadBudgetContext(ShiftScheduleScope scope, Long id) {
+        ShiftSlotDateRange range = scheduleService.findSlotDateRange(id);
+        return range.isEmpty()
+                ? ShiftPublicationBudgetContext.noSlots()
+                : publicationBudgetContextPort.load(scope.teamId(), range.from(), range.to());
     }
 
     /**
