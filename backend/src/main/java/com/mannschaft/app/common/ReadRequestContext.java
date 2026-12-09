@@ -14,19 +14,21 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * 本戦役前と同一（在籍の無い {@code user_roles} の ADMIN / DEPUTY_ADMIN も管理者として通す既存契約。F00 §20.5.1 の
  * 「書き込みは不変条件に依拠する」と同じ扱い）。</p>
  *
- * <p>HTTP の要求の外（WebSocket・非同期処理・バッチ等）は判別できないため、読み取り側（上限を課す側）に倒す（fail-closed）。</p>
+ * <p>書き込みとみなすのは {@code POST} / {@code PUT} / {@code PATCH} / {@code DELETE} だけで、それ以外（{@code GET} / {@code HEAD}・
+ * 不明なメソッド・HTTP の要求の外（WebSocket・非同期処理・バッチ等））は読み取り側（上限を課す側）に倒す（fail-closed）。</p>
  */
 public final class ReadRequestContext {
 
     private ReadRequestContext() {
     }
 
-    /** 読み取りの要求（HTTP の GET / HEAD、または HTTP の要求の外）なら true。 */
+    /** 読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外。HTTP の要求の外を含む）なら true。 */
     public static boolean isReadRequest() {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes instanceof ServletRequestAttributes servlet) {
             String method = servlet.getRequest().getMethod();
-            return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+            return !("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
+                    || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method));
         }
         return true;
     }
