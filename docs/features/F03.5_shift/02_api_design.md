@@ -13,7 +13,9 @@
 | GET | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール詳細取得 |
 | PATCH | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール更新（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール削除（論理削除） |
-| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
+| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。遷移先はクエリパラメータ `status` で指定（旧 PATCH `/status` + PATCH `/publish` を統合。リクエストボディの `target_status` は使わない）。**ARCHIVED → PUBLISHED は本 API では行えず（409 `SHIFT_012`）、専用の `POST /schedules/{id}/unarchive` で行う**（期限・公開履歴の検査を迂回させないため） |
+| POST | `/api/v1/shifts/schedules/{id}/unarchive` | 必要 | アーカイブ解除（ARCHIVED → PUBLISHED。期間終了から7日以内・公開履歴ありのときだけ。ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN。他チームは 404 `SHIFT_001`、権限不足は 403、ARCHIVED でない 409 `SHIFT_012`、期限切れ 409 `SHIFT_051`、一度も公開されていない 409 `SHIFT_052`、時給の検証落ち 400 `SHIFT_047`。公開通知は出さない。正本は 03_business_logic.md「アーカイブ解除」）（CMP-261203-1211 PR-2） |
+| GET | `/api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE\|UNARCHIVE` | 必要 | アーカイブ／アーカイブ解除の影響件数（ToDo の取消件数・再開件数。実行時と同じ述語で数える。権限は解除と同じ。状態に合わない action は 409 `SHIFT_012`、不正な action は 400 `COMMON_001`）（CMP-261203-1211 PR-2） |
 | GET | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット一覧取得 |
 | POST | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット作成 |
 | POST | `/api/v1/shifts/schedules/{id}/slots/bulk` | 必要 | スロット一括作成 |
@@ -368,6 +370,8 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 最新の実行が `REVOKED`、または `PROPOSED` が残っていない `CONFIRMED` であれば、このガードを通過する。該当する実行がない場合も通過する。失敗した `FAILED` と実行中の `RUNNING` は選択の対象外とする。
 
+> ※ 旧設計は `PATCH /status` + `PATCH /publish` の 2 本。Phase 2 で `POST /transition` 1 本に統合し、クエリパラメータ `status`（`POST /schedules/{id}/transition?status=PUBLISHED` 等）で遷移先を指定する方式に変更した（`target_status` というボディ項目は存在しない）。以降のサブセクションの `PATCH /status` 等の記述は旧設計の参考情報として残す。なお ARCHIVED → PUBLISHED（アーカイブ解除）はこの API では行えず、専用の `POST /schedules/{id}/unarchive` を使う（下記）。
+
 **公開時の時給必須ガード（CMP-261115-1821）**
 
 `ADJUSTING → PUBLISHED` の遷移では、予算連動の勤務日に割り当てられた全メンバーに、勤務日時点で有効な**正数の時給**があることを検証する。予算連動とは、勤務日が有効な予算割当（チーム個別優先・組織共通フォールバック）の期間に入り、かつ予算機能が有効な日を指す。予算連動の勤務日が1日もない、または割当者がいないシフト表は従来どおり公開できる。一般参加者には時給を要求しない。
@@ -397,6 +401,33 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 応答スキーマは OpenAPI の `ShiftHourlyRateMissingErrorResponse`。公開時と、公開後の予算消化額の実計上（非同期）との間の原子性は保証しない。計上側も正数時給を必須とし、時給が無い場合は計上せず失敗として記録する。
 
 FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の「確定公開」）で 400 を受けると、対象者名と勤務日の一覧を表示し、ADMIN には時給設定画面（`/teams/{slug}/settings/hourly-rate`）への導線を出す。409 では読み込み直してから再操作するよう案内する。
+
+#### `POST /api/v1/shifts/schedules/{id}/unarchive`（CMP-261203-1211 PR-2）
+
+ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし。ARCHIVED → PUBLISHED は `POST /transition` では行えない（`SHIFT_012`）。
+
+| ステータス | エラーコード | 条件 |
+|-----------|-------------|------|
+| 400 | `SHIFT_047` | 予算連動の勤務日の割当者に有効な正数時給が無い（公開時と同じ検証・同じ応答 `ShiftHourlyRateMissingErrorResponse`）。シフト表は ARCHIVED のまま |
+| 403 | `COMMON_002` | 同チームの管理者でない |
+| 404 | `SHIFT_001` | 不在・他チーム |
+| 409 | `SHIFT_012` | ARCHIVED でない |
+| 409 | `SHIFT_052` | 一度も公開されていない（`published_at` が NULL） |
+| 409 | `SHIFT_051` | 期間終了（`end_date`）から7日を過ぎている（`end_date < today(JST) - 7`。自動アーカイブと同じ定数 `ShiftArchivePolicy`） |
+
+成功すると 200 で `ShiftScheduleResponse`（`status.status = PUBLISHED`）を返し、`publication_generation` が +1 される。ToDo の再開・予算の再計上は AFTER_COMMIT の非同期処理で、応答の時点では完了していない。公開通知は出さず、アーカイブで取り下げた変更依頼は復元しない。
+
+#### `GET /api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE|UNARCHIVE`（CMP-261203-1211 PR-2）
+
+アーカイブ／アーカイブ解除を実行したときの ToDo への影響件数を返す確認画面向けの API（実行までに割当や枠の終了が変われば実行結果とずれうる見込み値）。
+
+```json
+{ "data": { "action": "UNARCHIVE", "todoCancelCount": 0, "todoReopenCount": 3 } }
+```
+
+- `ARCHIVE`（PUBLISHED のシフト表）: `todoCancelCount` = アーカイブで取り消される ToDo（未完了・未削除のシフト連動 ToDo）の件数。
+- `UNARCHIVE`（ARCHIVED のシフト表）: `todoReopenCount` = 解除で OPEN に戻る ToDo の件数（理由 `SHIFT_ARCHIVED`・いまも担当・枠が終わっていない）。期限（`SHIFT_051`）は判定しない。
+- シフト表の状態に合わない action は 409 `SHIFT_012`。予算の影響は返さない。
 
 #### 【旧】`PATCH /api/v1/shifts/schedules/{id}/status`
 

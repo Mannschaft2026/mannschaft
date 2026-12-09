@@ -233,7 +233,9 @@
       "editDialogTitle": "Schicht bearbeiten",
       "accessDeniedRedirect": "Sie haben keine Berechtigung, diese Seite anzuzeigen",
       "tabBoard": "Schichtboard",
-      "tabChangeRequests": "Änderungsanträge"
+      "tabChangeRequests": "Änderungsanträge",
+      "unarchive": "Archivierung aufheben",
+      "unarchiveSuccess": "Archivierung aufgehoben"
     },
     "slot": {
       "createTitle": "Slot anlegen",
@@ -591,11 +593,10 @@
     "scheduleList": {
       "fetchContext": "Schichtpläne laden",
       "publishContext": "Schichten veröffentlichen",
-      "publishConfirmMessage": "Diesen Schichtplan veröffentlichen? Die Mitglieder werden benachrichtigt.",
-      "publishConfirmHeader": "Veröffentlichung bestätigen",
-      "publishAccept": "Veröffentlichen",
       "archived": "Archiviert",
-      "tooltipPublish": "Veröffentlichen"
+      "tooltipPublish": "Veröffentlichen",
+      "tooltipArchive": "Archivieren",
+      "archiveContext": "Archivierung des Schichtplans"
     },
     "runHistory": {
       "strategy": "Strategie",
@@ -613,6 +614,35 @@
       "loadFailed": "Laden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
       "noSlots": "Dieser Dienstplan hat keine Schichten, für die Wünsche eingereicht werden können",
       "adminInput": "Dieser Wunsch wurde von einem Schichtverwalter eingetragen"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Laden der Schichten",
+      "impactContext": "Laden der betroffenen Anzahl",
+      "publishHeader": "Diesen Schichtplan veröffentlichen?",
+      "publishMessage": "Mit der Veröffentlichung werden alle Mitglieder benachrichtigt und für die Zugewiesenen Aufgaben angelegt. Bereits gesendete Benachrichtigungen und angelegte Aufgaben werden auch durch ein späteres Zurücknehmen nicht rückgängig gemacht.",
+      "publishUnderstaffedWarning": "{count} Schicht(en) sind unterbesetzt. Bitte bestätigen, dass so veröffentlicht werden soll.",
+      "publishAccept": "Veröffentlichen",
+      "archiveHeader": "Diesen Schichtplan archivieren?",
+      "archiveMessage": "Dieser Schichtplan wird archiviert.",
+      "archiveTodoCancel": "{count} unerledigte Aufgabe(n) von Zugewiesenen werden storniert.",
+      "archiveTodoNone": "Es werden keine Aufgaben storniert.",
+      "archiveUndoNote": "Bis 7 Tage nach Ende des Zeitraums kann die Archivierung aufgehoben werden. Aufgaben für Schichten, deren Zeitraum bereits beendet ist, werden durch das Aufheben nicht wieder geöffnet.",
+      "archiveAccept": "Archivieren",
+      "unarchiveHeader": "Archivierung aufheben?",
+      "unarchiveMessage": "Dieser Schichtplan wird wieder in den Zustand „Veröffentlicht“ versetzt.",
+      "unarchiveTodoReopen": "{count} durch die Archivierung stornierte Aufgabe(n) von Zugewiesenen werden wieder geöffnet.",
+      "unarchiveTodoNone": "Es werden keine Aufgaben wieder geöffnet.",
+      "unarchiveBudget": "Das Schichtbudget wird neu verbucht.",
+      "unarchiveNoNotice": "Die Mitglieder werden nicht benachrichtigt.",
+      "unarchiveAccept": "Aufheben",
+      "unarchiveError": {
+        "periodExpired": "Ein Schichtplan, dessen Zeitraum vor mehr als 7 Tagen endete, kann nicht aus dem Archiv geholt werden",
+        "neverPublished": "Ein nie veröffentlichter Schichtplan kann nicht durch Aufheben der Archivierung veröffentlicht werden"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "Die Archivierung kann nicht aufgehoben werden, da der Zeitraum vor mehr als 7 Tagen endete.",
+        "neverPublished": "Die Archivierung kann nicht aufgehoben werden, da der Plan nie veröffentlicht wurde."
+      }
     }
   },
   "my_shift_guide": {
