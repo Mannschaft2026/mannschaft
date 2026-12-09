@@ -144,11 +144,13 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String[] end = start[1].split(Pattern.quote("// カテゴリ表示判定"), -1);
         assertThat(end).hasSize(2);
         String body = end[0];
+        // 機能ゲート（gateKey）は access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
         List<String> orderedBranches = List.of("featureVisibility.isVisible(feature)",
+                "item.gateKey !== undefined",
                 "item.access === 'scope-admin'", "item.access === 'shift-manage'",
                 "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
-                "item.gateKey !== undefined", "roleName.value === 'SYSTEM_ADMIN'",
+                "roleName.value === 'SYSTEM_ADMIN'",
                 "!isMember.value", "item.moduleSlug !== null", "props.memberLensActive",
                 "item.requiredRole === 'DEPUTY_ADMIN'", "item.requiredRole === 'ADMIN'");
         int position = 0;

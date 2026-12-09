@@ -4,11 +4,13 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.QuestionType;
 import com.mannschaft.app.survey.SurveyErrorCode;
+import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.UnrespondedVisibility;
 import com.mannschaft.app.survey.dto.RespondentResponse;
 import com.mannschaft.app.survey.dto.SurveyResultResponse;
@@ -106,8 +108,18 @@ public class SurveyResultService {
         // canView=false の場合は既存と同じ SurveyErrorCode.RESULT_ACCESS_DENIED で返す
         // （根治治療: 既存挙動と同じ ErrorCode を投げ、上位 API 契約を保つ）。
         if (!resultAccessGuard.canViewResults(survey, userId)) {
-            throw new BusinessException(SurveyErrorCode.RESULT_ACCESS_DENIED);
+            throw new BusinessException(resultAccessGuard.isBeyondTeamContentCap(survey, userId)
+                    ? cappedDenial(survey, SurveyErrorCode.RESULT_ACCESS_DENIED)
+                    : SurveyErrorCode.RESULT_ACCESS_DENIED);
         }
+    }
+
+    /**
+     * 親チーム上限で拒否するときの応答コード（F00 §20.4: 部外者と同一応答）。下書きは部外者に対して既存の下書き秘匿
+     * （{@link SurveyErrorCode#SURVEY_NOT_FOUND}・404）なので、作成者でも上限を越えるなら同じ応答にする。
+     */
+    private static SurveyErrorCode cappedDenial(SurveyEntity survey, SurveyErrorCode denied) {
+        return survey.getStatus() == SurveyStatus.DRAFT ? SurveyErrorCode.SURVEY_NOT_FOUND : denied;
     }
 
     /**
@@ -134,6 +146,12 @@ public class SurveyResultService {
     public List<RespondentResponse> getRespondents(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
+
+        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者・結果閲覧者・管理者の成功経路にも上限を AND する。
+        // 非公開チームの MEMBER 未満には、権限なしと同一の RESPONDENTS_ACCESS_DENIED（存在・本文を出さない）。
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, userId)) {
+            throw new BusinessException(cappedDenial(survey, SurveyErrorCode.RESPONDENTS_ACCESS_DENIED));
+        }
 
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId);
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）
@@ -211,6 +229,11 @@ public class SurveyResultService {
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
         requireNotHiddenDraft(survey, currentUserId);
+
+        // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者・結果閲覧者・管理者の成功経路にも上限を AND する。
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, currentUserId)) {
+            throw new BusinessException(cappedDenial(survey, SurveyErrorCode.RESULT_ACCESS_DENIED));
+        }
 
         // 認可（MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任・CMP-041）
         boolean isCreator = survey.getCreatedBy() != null && survey.getCreatedBy().equals(currentUserId);
@@ -429,6 +452,12 @@ public class SurveyResultService {
     public SurveyTeamBreakdownResponse getTeamBreakdown(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
+
+        // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者にも返さない（権限なしと同一の応答）
+        if (resultAccessGuard.isBeyondTeamContentCap(survey, userId)) {
+            throw new BusinessException(survey.getStatus() == SurveyStatus.DRAFT
+                    ? SurveyErrorCode.SURVEY_NOT_FOUND : CommonErrorCode.COMMON_002);
+        }
 
         // 認可: 組織の管理ビューゆえ ADMIN/DEPUTY_ADMIN を強制（ResultsVisibility より厳格）。
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）。COMMON_002 は従来どおり維持。
