@@ -9,7 +9,8 @@ import java.util.List;
  * {@code EventRsvpService#submitRsvp}、{@code EventRollCallService#submitRollCall} は
  * 業務トランザクションの内側で本イベントを publish するだけに留め、
  * {@code CareEventNotificationService} の実呼び出しは
- * {@code EventCareNotificationTriggerListener}（{@code AFTER_COMMIT}）で行う。</p>
+ * {@code EventCareNotificationTriggerListener}（{@code AFTER_COMMIT}）で行う。
+ * 不在確認・不在アラートのバッチ（{@code CareAbsentAlertBatchService}）も同じイベントを publish する。</p>
  *
  * <h2>{@code CareEventNotificationService} 自体は変更しない</h2>
  * <p>{@code EventDismissalNotificationListener}（CMP-056 第1群ロットB）と同じ方針である。
@@ -38,6 +39,13 @@ public record EventCareNotificationTriggerEvent(
         /** RSVP で ATTENDING を回答した（{@code notifyRsvpConfirmed}）。 */
         RSVP_CONFIRMED,
         /** チェックイン（スタッフスキャン / セルフ / 点呼の PRESENT。{@code notifyCheckin}）。 */
-        CHECKIN
+        CHECKIN,
+        /**
+         * 不在確認（第1段階のソフト確認）。{@code CareAbsentAlertBatchService#runNoContactCheck} が publish する
+         * （CMP-261002-1603。是正前はバッチTX内から同期送信していた）。
+         */
+        NO_CONTACT_CHECK,
+        /** 不在アラート（第2段階の正式アラート）。{@code CareAbsentAlertBatchService#runAbsentAlertCheck} が publish する。 */
+        ABSENT_ALERT
     }
 }
