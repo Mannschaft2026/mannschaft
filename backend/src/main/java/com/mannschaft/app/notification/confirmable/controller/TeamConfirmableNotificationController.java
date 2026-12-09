@@ -241,8 +241,8 @@ public class TeamConfirmableNotificationController {
         // 親チーム上限（CMP-261124-0159 PR-W7）: ADMIN の高速パス・受信者本人の経路にも上限を重ねる。
         // 在籍を失い user_roles だけに ADMIN が残る者・非公開チームのサポーター等は、権限なしと同じ拒否にする。
         if (scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, ScopeType.TEAM.name())) {
-            throw scopeAuthorizer.denial(
-                    currentUserId, ScopeType.TEAM, teamId, ConfirmableNotificationErrorCode.NOT_FOUND);
+            // 上限による拒否は部外者・不在 ID と同一の NOT_FOUND（関係者の 403 に分けない）。
+            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
         }
 
         // ADMIN+ なら全件返す（既存挙動）

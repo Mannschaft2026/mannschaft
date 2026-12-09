@@ -2,6 +2,8 @@ package com.mannschaft.app.line.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.line.LineErrorCode;
 import com.mannschaft.app.line.LineMapper;
@@ -43,6 +45,7 @@ public class LineBotConfigService {
     private final EncryptionService encryptionService;
     private final LineMessagingApiClient lineMessagingApiClient;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * BOT設定を取得する。

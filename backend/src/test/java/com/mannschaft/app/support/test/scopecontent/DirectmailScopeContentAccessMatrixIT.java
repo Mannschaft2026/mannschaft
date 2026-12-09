@@ -136,4 +136,42 @@ class DirectmailScopeContentAccessMatrixIT extends AbstractScopeContentAccessMat
                 .isTrue();
         assertThat(roleOnly.body()).doesNotContain("w7-recipient@example.com");
     }
+
+    @Test
+    @DisplayName("AC-0159-25: メールプレビュー（読み取り用 POST）は権限あり 2xx、権限なしは部外者と同一応答")
+    void 読み取り用POSTのプレビューは権限なしに部外者と同一応答() throws Exception {
+        String path = "/api/v1/teams/" + fixture.teamId + "/direct-mails/preview";
+        String json = "{\"bodyMarkdown\":\"# 見出し\"}";
+        Response outsider = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(Actor.OUTSIDER));
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            assertThat(r.status()).as("権限あり %s: %s", actor, r).isBetween(200, 299);
+        }
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            assertThat(sameAsOutsider(r, outsider)).as("権限なし %s は部外者と同一応答: %s / %s", actor, r, outsider).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("AC-0159-25: 配信対象数見積（読み取り用 POST）は ADMIN・DEPUTY_ADMIN が 2xx、MEMBER は従来どおり 403、権限なしは部外者と同一応答")
+    void 読み取り用POSTの宛先見積は管理者専用のまま権限なしに部外者と同一応答() throws Exception {
+        String path = "/api/v1/teams/" + fixture.teamId + "/direct-mails/estimate-recipients";
+        String json = "{\"recipientType\":\"ALL\"}";
+        Response outsider = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(Actor.OUTSIDER));
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            if (actor == Actor.MEMBER) {
+                assertThat(r.status()).as("MEMBER は従来どおり 403: %s", r).isEqualTo(403);
+            } else {
+                assertThat(r.status()).as("権限あり %s: %s", actor, r).isBetween(200, 299);
+            }
+        }
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            assertThat(sameAsOutsider(r, outsider)).as("権限なし %s は部外者と同一応答: %s / %s", actor, r, outsider).isTrue();
+        }
+    }
 }

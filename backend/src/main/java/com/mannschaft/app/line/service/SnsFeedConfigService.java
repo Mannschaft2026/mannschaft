@@ -124,9 +124,16 @@ public class SnsFeedConfigService {
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     public SnsFeedPreviewResponse preview(Long id, ScopeType scopeType, Long scopeId, Long actorUserId) {
-        // 上限の判定は存在確認より先（不在 ID と同一応答にする）。取得は findByIdAndScope が URL のスコープと一致を検証する。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType.name());
+        // TEAM は上限の判定を存在確認より先に行う（不在 ID と同一応答にする）。ORGANIZATION は従来の判定順
+        // （検索 → 在籍判定。不在・越境は 404 LINE_007）を維持する。取得は findByIdAndScope が URL のスコープと一致を検証する。
+        boolean team = scopeType == ScopeType.TEAM;
+        if (team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType.name());
+        }
         SnsFeedConfigEntity entity = findByIdAndScope(id, scopeType, scopeId);
+        if (!team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getScopeId(), entity.getScopeType().name());
+        }
 
         List<SnsFeedPreviewResponse.FeedItem> items;
         if (entity.getProvider() == SnsProvider.INSTAGRAM && entity.getAccessTokenEnc() != null) {

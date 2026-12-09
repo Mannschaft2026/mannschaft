@@ -84,9 +84,16 @@ public class CouponService {
      * 認可根治戦役 Wave2-2B: entity由来のscopeでメンバーシップを検証する（BOLA対策）。
      */
     public CouponResponse get(String scopeType, Long scopeId, Long id, Long actorUserId) {
-        // 上限の判定は存在確認より先。取得は URL のスコープで絞る。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
+        // TEAM は上限の判定を存在確認より先に行う。ORGANIZATION は従来の判定順（検索 → 在籍判定。不在は 404）を維持する。
+        // 取得は URL のスコープで絞る。
+        boolean team = "TEAM".equals(scopeType);
+        if (team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
+        }
         CouponEntity entity = findOrThrow(scopeType, scopeId, id);
+        if (!team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getScopeId(), entity.getScopeType());
+        }
         return promotionMapper.toCouponResponse(entity);
     }
 

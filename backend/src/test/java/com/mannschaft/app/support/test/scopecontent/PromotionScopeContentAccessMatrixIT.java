@@ -133,4 +133,21 @@ class PromotionScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatr
             assertThat(other.body()).doesNotContain("他チームの");
         }
     }
+
+    @Test
+    @DisplayName("AC-0159-25: 配信対象見積（読み取り用 POST）は権限あり 2xx、権限なしは部外者と同一応答")
+    void 読み取り用POSTの配信対象見積は権限なしに部外者と同一応答() throws Exception {
+        String path = "/api/v1/teams/" + fixture.teamId + "/promotions/estimate-audience";
+        String json = "{\"segments\":[]}";
+        Response outsider = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(Actor.OUTSIDER));
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            assertThat(r.status()).as("権限あり %s: %s", actor, r).isBetween(200, 299);
+        }
+        for (Actor actor : List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER)) {
+            Response r = ScopeContentRoleOnlyAdmin.post(mvc, objectMapper, path, json, fixture.user(actor));
+            assertThat(sameAsOutsider(r, outsider)).as("権限なし %s は部外者と同一応答: %s / %s", actor, r, outsider).isTrue();
+        }
+    }
 }

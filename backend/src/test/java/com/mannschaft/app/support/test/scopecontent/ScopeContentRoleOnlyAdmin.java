@@ -7,6 +7,7 @@ import com.mannschaft.app.support.test.scopecontent.AbstractScopeContentAccessMa
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -44,7 +45,22 @@ public final class ScopeContentRoleOnlyAdmin {
 
     /** 指定した利用者として GET する。 */
     public static Response get(MockMvc mvc, ObjectMapper objectMapper, String path, Long userId) throws Exception {
-        MvcResult result = mvc.perform(request(HttpMethod.GET, path).with(user(String.valueOf(userId)))).andReturn();
+        return send(mvc, objectMapper, HttpMethod.GET, path, null, userId);
+    }
+
+    /** 指定した利用者として JSON 本文付きで POST する（データを返す読み取り用の POST の検証に使う）。 */
+    public static Response post(MockMvc mvc, ObjectMapper objectMapper, String path, String json, Long userId)
+            throws Exception {
+        return send(mvc, objectMapper, HttpMethod.POST, path, json, userId);
+    }
+
+    private static Response send(MockMvc mvc, ObjectMapper objectMapper, HttpMethod method, String path, String json,
+                                 Long userId) throws Exception {
+        var builder = request(method, path).with(user(String.valueOf(userId)));
+        if (json != null) {
+            builder = builder.contentType(MediaType.APPLICATION_JSON).content(json);
+        }
+        MvcResult result = mvc.perform(builder).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         String code = null;
         String message = null;

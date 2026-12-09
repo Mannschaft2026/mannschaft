@@ -152,7 +152,9 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
         String path = "/api/v1/teams/" + fixture.teamId + "/confirmable-notifications/" + notificationId
                 + "/recipients";
         Response roleOnly = ScopeContentRoleOnlyAdmin.get(mvc, objectMapper, path, roleOnlyAdminId);
-        assertThat(isRejection(roleOnly)).as("在籍なし・ロール残存は拒否（関係者として 403。従来の作り分けを維持）: %s", roleOnly)
+        Response outsider = ScopeContentRoleOnlyAdmin.get(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(roleOnly, outsider)).as("在籍なし・ロール残存は部外者と同一応答: %s / %s", roleOnly, outsider)
                 .isTrue();
         String pagePath = path + "/page";
         Response roleOnlyPage = ScopeContentRoleOnlyAdmin.get(mvc, objectMapper, pagePath, roleOnlyAdminId);
