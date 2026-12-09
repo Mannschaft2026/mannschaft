@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * F00 Phase C — {@link ReferenceType#TOURNAMENT} 用 {@link AbstractContentVisibilityResolver} 実装。
@@ -115,5 +117,57 @@ public class TournamentVisibilityResolver
         }
         return participantRepository
                 .countActiveMemberOfAnyParticipantTeam(row.id(), viewerUserId) > 0;
+    }
+
+    /**
+     * 一括判定用の CUSTOM 先読み。基底が snapshot 構築後・行判定ループの前に 1 回だけ呼ぶ（F00 §4.6: 行判定は DB アクセスなし）。
+     *
+     * <p>SystemAdmin（§15 D-13 で行判定が短絡する）・未認証・CUSTOM 行 0 件では照会しない。それ以外は
+     * 閲覧者が参加チームのアクティブメンバーである大会 ID 集合を 1 SQL で取得する。戻り値の ID 型は JDBC 依存のため
+     * {@link Number#longValue()} で Long に正規化する（fail-closed で見えなくなるのを防ぐ）。</p>
+     */
+    @Override
+    protected Object prepareAdditionalAxisContext(
+            List<TournamentVisibilityProjection> rows, Long viewerUserId, UserScopeRoleSnapshot snapshot) {
+        if (viewerUserId == null || rows == null || (snapshot != null && snapshot.isSystemAdmin())) {
+            return null;
+        }
+        Set<Long> customIds = new HashSet<>();
+        for (TournamentVisibilityProjection row : rows) {
+            // 基底の status ガード（visibleByStatus / DRAFT・SCHEDULED は可視性評価を省略 / ARCHIVED は SystemAdmin のみ）で
+            // 可視性評価へ進むのは PUBLISHED 相当だけ。それ以外の CUSTOM 行は照会しない（F00 §4.6）。
+            if (row != null && row.id() != null
+                    && toContentStatus(row) == ContentStatus.PUBLISHED
+                    && TournamentVisibilityMapper.toStandard(row.tournamentVisibility()) == StandardVisibility.CUSTOM) {
+                customIds.add(row.id());
+            }
+        }
+        if (customIds.isEmpty()) {
+            return null;
+        }
+        Set<Long> memberTournamentIds = new HashSet<>();
+        for (Number n : participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+                customIds, viewerUserId)) {
+            memberTournamentIds.add(n.longValue());
+        }
+        return new ParticipantTournamentIds(memberTournamentIds);
+    }
+
+    @Override
+    protected boolean evaluateCustom(
+            TournamentVisibilityProjection row, Long viewerUserId, UserScopeRoleSnapshot snapshot,
+            Object additionalAxisContext) {
+        if (viewerUserId == null || row == null || row.id() == null) {
+            return false;
+        }
+        if (additionalAxisContext instanceof ParticipantTournamentIds lookup) {
+            return lookup.ids().contains(row.id());
+        }
+        // コンテキスト無し（単発経路など）は単件判定へフォールバック（同一条件）
+        return evaluateCustom(row, viewerUserId, snapshot);
+    }
+
+    /** 閲覧者が参加チームのアクティブメンバーである大会 ID 集合（呼び出しごとのローカル値）。 */
+    private record ParticipantTournamentIds(Set<Long> ids) {
     }
 }

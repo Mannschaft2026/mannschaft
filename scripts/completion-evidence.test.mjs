@@ -267,7 +267,7 @@ test('AC-9: workflowはfilter all・paginate・世代判定・previous_filename�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /github\.paginate\(github\.rest\.checks\.listForRef, \{ owner, repo, ref: implementationPr\.head\.sha, filter: 'all', per_page: 100 \}\)/);
   assert.match(workflow, /github\.paginate\(github\.rest\.repos\.listCommitStatusesForRef/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures \}\)/);
   assert.match(workflow, /previous_filename: file\.previous_filename/);
   assert.match(workflow, /implementationFiles\.length !== implementationPr\.changed_files/);
   assert.doesNotMatch(workflow, /latestChecks/);
@@ -410,6 +410,23 @@ test('AC-2d: #5003 と同じ種類の変更（台帳パスだけの .gitattribut
 // 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。
 const REPOSITORY_NAMES = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
 
+// HEAD の tree のファイル一覧。-z で NUL 区切りにし、core.quotepath による日本語パスの "\346..." 引用化を避ける（改行入りパスにも堅い）。
+function listHeadFiles(repoRoot) {
+  const tree = spawnSync('git', ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(tree.status, 0, tree.stderr);
+  return new Set(tree.stdout.split('\0').filter(Boolean));
+}
+
+test('AC-3c: 日本語パスを参照する証拠が head の存在確認を通る（core.quotepath に依存しない）', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const headFiles = listHeadFiles(repoRoot);
+  const japanese = '.claude/commands/出陣.md';
+  assert.ok(headFiles.has(japanese), `${japanese} が ls-tree に素のパスで現れること`);
+  assert.ok(![...headFiles].some(p => p.startsWith('"')), '引用符付きパスが混ざらないこと');
+  const withRef = { ...evidence, acceptanceCriteria: [{ id: 'AC-1', description: '検査する', tests: [{ name: 'unit', evidence: japanese }] }] };
+  assert.doesNotThrow(() => validateEvidence(withRef, 'CMP-260101-0101', { fileExists: ref => headFiles.has(ref) || ref === 'scripts/check.mjs' }));
+});
+
 test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、既存docs/evidence全件は新validatorを通る', () => {
   const appPassed = { ...evidence, scope: 'app', stages: { review: passed, real: passed, exploratory: passed } };
   assert.doesNotThrow(() => validateEvidence(appPassed, 'CMP-260101-0101', withFiles(TEST_ONLY_3841)));
@@ -420,9 +437,7 @@ test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、�
   const jsonFiles = readdirSync(evidenceDir).filter(name => /^CMP-.*\.json$/.test(name));
   assert.ok(jsonFiles.length > 0);
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-  const tree = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  assert.equal(tree.status, 0, tree.stderr);
-  const headFiles = new Set(tree.stdout.split('\n').filter(Boolean));
+  const headFiles = listHeadFiles(repoRoot);
   for (const name of jsonFiles) {
     const item = JSON.parse(readFileSync(new URL(name, evidenceDir), 'utf8'));
     const cmpId = name.replace(/\.json$/, '');
@@ -656,4 +671,195 @@ test('16MiBを超える台帳を通常CLIが容量上限で拒否する', async 
   const result = await createLargeCliFixture(t, { size: 17 * 1024 * 1024 });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /ENOBUFS/);
+});
+
+// ---------------------------------------------------------------------------
+// CMP-261207-0917: main 側の故障に巻き込まれた失敗の条件付き許容（implementation.baseFailureWaivers）
+// 実データ: 実装PR #5392（head 080a9702…）の PR 軽量検査 run 47699815180 が、main の FE ページ棚卸し不整合
+// （#5407 と #5176 の合成）で failure。同じ時間帯の ledger-bot/fold の run 47698510189 も同じステップで failure。
+// #5440 が 2026-12-06T21:52:31Z にマージされて main を直した。
+// ---------------------------------------------------------------------------
+
+const WAIVER_SHA = '080a9702aeb461ad818338548bc0197aae940d77';
+const WAIVER_CHECK = 'PR 軽量検査';
+const WAIVER_STEP = '[Harness] 先行リリースのページ棚卸しの整合';
+const WAIVER_MERGED_AT = '2026-12-06T23:30:58Z';
+const waiverJob = (conclusion = 'failure', failedSteps = [WAIVER_STEP], name = WAIVER_CHECK) => ({
+  name,
+  conclusion,
+  steps: [
+    { name: 'Checkout PR merge result（履歴を含めて取得）', conclusion: 'success' },
+    ...failedSteps.map(stepName => ({ name: stepName, conclusion: 'failure' })),
+  ],
+});
+const waiverRun = (overrides = {}) => ({
+  id: 47699815180,
+  repository: 'Mannschaft2026/mannschaft',
+  workflowId: 425452928,
+  headSha: WAIVER_SHA,
+  headBranch: 'fix/CMP-261206-0222-circulation-visibility',
+  event: 'pull_request',
+  status: 'completed',
+  conclusion: 'failure',
+  startedAt: '2026-12-06T20:47:31Z',
+  checkSuiteId: 128969085242,
+  pullRequests: [],
+  jobs: [waiverJob()],
+  ...overrides,
+});
+const waiverBaseRun = (overrides = {}) => waiverRun({
+  id: 47698510189,
+  headSha: '8e1fc7d8542657f26c8927cf46b32fa3de81514a',
+  headBranch: 'ledger-bot/fold',
+  startedAt: '2026-12-06T20:34:48Z',
+  checkSuiteId: 128968000001,
+  ...overrides,
+});
+const waiverDeclaration = (overrides = {}) => ({
+  check: WAIVER_CHECK,
+  failedRunId: 47699815180,
+  baseEvidenceRunIds: [47698510189],
+  fixPr: 5440,
+  reason: 'main の FE ページ棚卸し不整合（#5407 と #5176 の合成）に巻き込まれた。#5440 で修正済み',
+  ...overrides,
+});
+const waiverInput = ({ waivers = [waiverDeclaration()], failed = waiverRun(), baseRuns = [waiverBaseRun()], fix = {}, implementation = {} } = {}) => ({
+  waivers,
+  repository: 'Mannschaft2026/mannschaft',
+  implementation: { pr: 5392, sha: WAIVER_SHA, headBranch: 'fix/CMP-261206-0222-circulation-visibility', mergedAt: WAIVER_MERGED_AT, ...implementation },
+  runs: Object.fromEntries([failed, ...baseRuns].map(run => [run.id, run])),
+  pulls: { 5440: { number: 5440, repository: 'Mannschaft2026/mannschaft', merged: true, mergedAt: '2026-12-06T21:52:31Z', ...fix } },
+});
+const verifyWaivers = (input) => validator.verifyBaseFailureWaivers(input);
+const checkRun5392 = (id, name, conclusion, started_at, completed_at, suite) => ({ id, name, status: 'completed', conclusion, started_at, completed_at, check_suite: { id: suite } });
+// 実装PR #5392 の head に付いた check run（実データの抜粋）
+const CHECK_RUNS_5392 = [
+  checkRun5392(146267140161, 'Compile & Test', 'success', '2026-12-06T22:07:11Z', '2026-12-06T22:07:27Z', 128969085008),
+  checkRun5392(146241306057, 'Task-List PR Gate', 'success', '2026-12-06T20:48:19Z', '2026-12-06T20:48:36Z', 128969085008),
+  checkRun5392(146241051604, 'Docker ビルド検証（main push のみ）', 'skipped', '2026-12-06T20:47:32Z', '2026-12-06T20:47:31Z', 128969085170),
+  checkRun5392(146241050886, WAIVER_CHECK, 'failure', '2026-12-06T20:47:34Z', '2026-12-06T20:49:26Z', 128969085242),
+  checkRun5392(146241050746, 'Smoke E2E (F15.4 + F22.1 + 拡大予定)', 'success', '2026-12-06T20:47:40Z', '2026-12-06T21:01:03Z', 128969085342),
+  checkRun5392(146241050378, 'Install', 'success', '2026-12-06T20:47:34Z', '2026-12-06T21:26:02Z', 128969085170),
+];
+const waivedEvidence = { ...evidence, implementation: { ...evidence.implementation, baseFailureWaivers: [waiverDeclaration()] } };
+const withWaivedChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+
+test('CMP-261207-0917 W-1: #5392 の実データで、照合が揃えば PR 軽量検査の failure だけを waived にして完了を認める', () => {
+  const waived = verifyWaivers(waiverInput());
+  assert.deepEqual(waived, [{ check: WAIVER_CHECK, failedRunId: 47699815180, checkSuiteId: 128969085242 }]);
+  // 許容なしでは従来どおり failure を含んで拒否される（現行の永久拒否の再現）
+  const plain = summarizeChecks({ checkRuns: CHECK_RUNS_5392, statuses: [], mergedAt: WAIVER_MERGED_AT });
+  assert.ok(plain.includes('failure'));
+  assert.throws(() => validateEvidence(waivedEvidence, 'CMP-260101-0101', withWaivedChecks(plain)), /check/);
+  // 許容ありでは failure が waived に置き換わり、成功checkも残るので通る
+  const checks = summarizeChecks({ checkRuns: CHECK_RUNS_5392, statuses: [], mergedAt: WAIVER_MERGED_AT, waivedFailures: waived });
+  assert.ok(!checks.includes('failure'), checks.join(','));
+  assert.ok(checks.includes('waived'));
+  assert.doesNotThrow(() => validateEvidence(waivedEvidence, 'CMP-260101-0101', withWaivedChecks(checks)));
+  // 証拠JSONが例外を宣言していなければ waived は受け付けない
+  assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withWaivedChecks(checks)), /check/);
+});
+
+test('CMP-261207-0917 W-2: 許容は宣言した check 名・その run の check suite の failure だけ。他の失敗は従来どおり拒否する', () => {
+  const waived = verifyWaivers(waiverInput());
+  const extra = [...CHECK_RUNS_5392, checkRun5392(1, 'Install (other)', 'failure', '2026-12-06T20:47:34Z', '2026-12-06T20:50:00Z', 128969085170)];
+  const checks = summarizeChecks({ checkRuns: extra, statuses: [], mergedAt: WAIVER_MERGED_AT, waivedFailures: waived });
+  assert.ok(checks.includes('failure'));
+  assert.throws(() => validateEvidence(waivedEvidence, 'CMP-260101-0101', withWaivedChecks(checks)), /check/);
+  // 同名でも別の check suite（別 run）の failure は許容しない
+  const otherSuite = CHECK_RUNS_5392.map(run => run.name === WAIVER_CHECK ? { ...run, check_suite: { id: 999 } } : run);
+  assert.ok(summarizeChecks({ checkRuns: otherSuite, statuses: [], mergedAt: WAIVER_MERGED_AT, waivedFailures: waived }).includes('failure'));
+  // cancelled・timed_out は許容しない（failure だけ）
+  const cancelled = CHECK_RUNS_5392.map(run => run.name === WAIVER_CHECK ? { ...run, conclusion: 'cancelled' } : run);
+  assert.ok(summarizeChecks({ checkRuns: cancelled, statuses: [], mergedAt: WAIVER_MERGED_AT, waivedFailures: waived }).includes('cancelled'));
+  // 例外を使っても成功checkは別に1つ以上必要
+  assert.throws(() => validateEvidence(waivedEvidence, 'CMP-260101-0101', withWaivedChecks(['waived', 'skipped'])), /check/);
+});
+
+test('CMP-261207-0917 W-3: (1) failedRunId が同一repo・実装head SHA・当該check名のジョブの failure でなければ拒否', () => {
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ repository: 'other/repo' }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ headSha: 'b'.repeat(40) }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ conclusion: 'success' }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('failure', [WAIVER_STEP], 'Install')] }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('success', [])] }) })), /failedRunId/);
+  // 失敗ステップが1つも無い（ジョブ全体の失敗理由が照合できない）なら拒否
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('failure', [])] }), baseRuns: [waiverBaseRun({ jobs: [waiverJob('failure', [])] })] })), /ステップ/);
+  // マージ後に開始した run は実装PRの世代ではない
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ startedAt: '2026-12-06T23:40:00Z' }), fix: { mergedAt: '2026-12-06T23:50:00Z' } })), /failedRunId/);
+  // API で取れなかった run（未取得）は成功扱いにしない
+  const missing = waiverInput();
+  delete missing.runs[47699815180];
+  assert.throws(() => verifyWaivers(missing), /47699815180/);
+});
+
+test('CMP-261207-0917 W-4: (2) baseEvidenceRunIds に同一workflow・別ブランチ・±6h以内・修正前の failure が1件も無ければ拒否', () => {
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ workflowId: 1 })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ repository: 'other/repo' })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ conclusion: 'success' })] })), /baseEvidenceRunIds/);
+  // 実装PR自身の run（同じブランチ・同じ SHA・PR番号付き）は main 側の故障の証拠にならない
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ headBranch: 'fix/CMP-261206-0222-circulation-visibility' })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ headSha: WAIVER_SHA })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ pullRequests: [5392] })] })), /baseEvidenceRunIds/);
+  // 時間窓: ±6h ちょうどは可、それを超えると拒否
+  assert.doesNotThrow(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T14:47:31Z' })] })));
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T14:47:30Z' })] })), /baseEvidenceRunIds/);
+  // 修正PRのマージ後に開始した run は「main が壊れていた」証拠にならない
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T22:00:00Z' })] })), /baseEvidenceRunIds/);
+  // 1件でも条件を満たせば足りる（他の宣言は照合不一致でも可）
+  assert.doesNotThrow(() => verifyWaivers(waiverInput({
+    waivers: [waiverDeclaration({ baseEvidenceRunIds: [1, 47698510189] })],
+    baseRuns: [waiverBaseRun({ id: 1, workflowId: 1 }), waiverBaseRun()],
+  })));
+  // 宣言した run が取得できない（404 等で未取得）なら拒否
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [] })), /47698510189/);
+});
+
+test('CMP-261207-0917 W-5: (3) fixPr が同一repoで merged、merge 時刻が failedRun 開始より後でなければ拒否', () => {
+  assert.throws(() => verifyWaivers(waiverInput({ fix: { merged: false, mergedAt: null } })), /fixPr/);
+  assert.throws(() => verifyWaivers(waiverInput({ fix: { repository: 'other/repo' } })), /fixPr/);
+  assert.throws(() => verifyWaivers(waiverInput({ fix: { mergedAt: '2026-12-06T20:47:30Z' } })), /fixPr/);
+  assert.throws(() => verifyWaivers(waiverInput({ waivers: [waiverDeclaration({ fixPr: 5392 })] })), /fixPr/);
+  const missing = waiverInput();
+  delete missing.pulls[5440];
+  assert.throws(() => verifyWaivers(missing), /fixPr/);
+});
+
+test('CMP-261207-0917 W-6: (4) 失敗したジョブ・ステップ名が両 run で一致しなければ拒否', () => {
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ jobs: [waiverJob('failure', ['[gitleaks] 実行（差分スキャン・ログに秘密を出力しない）'])] })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('failure', [WAIVER_STEP, '[Harness] harness と guard coverage の試験'])] }) })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ jobs: [waiverJob('failure', [WAIVER_STEP], 'Install')] })] })), /baseEvidenceRunIds/);
+});
+
+test('CMP-261207-0917 W-7: 宣言欄の形が不正なら validateEvidence が拒否する', () => {
+  const declare = (waivers) => ({ ...evidence, implementation: { ...evidence.implementation, baseFailureWaivers: waivers } });
+  const ok = withWaivedChecks(['success']);
+  assert.doesNotThrow(() => validateEvidence(declare([waiverDeclaration()]), 'CMP-260101-0101', ok));
+  for (const bad of [
+    'x',
+    [],
+    [null],
+    [waiverDeclaration({ check: '' })],
+    [waiverDeclaration({ failedRunId: 0 })],
+    [waiverDeclaration({ baseEvidenceRunIds: [] })],
+    [waiverDeclaration({ baseEvidenceRunIds: [47699815180] })],
+    [waiverDeclaration({ baseEvidenceRunIds: [1, 1] })],
+    [waiverDeclaration({ fixPr: 'x' })],
+    [waiverDeclaration({ reason: ' ' })],
+    [waiverDeclaration(), waiverDeclaration()],
+  ]) {
+    assert.throws(() => validateEvidence(declare(bad), 'CMP-260101-0101', ok), /baseFailureWaivers/, JSON.stringify(bad));
+  }
+  assert.throws(() => verifyWaivers(waiverInput({ waivers: [] })), /baseFailureWaivers/);
+});
+
+test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ run・jobs・修正PRを API から取得して照合し、要約に渡す', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /trustedValidator\.verifyBaseFailureWaivers\(/);
+  assert.match(workflow, /github\.paginate\(github\.rest\.actions\.listJobsForWorkflowRun, \{ owner, repo, run_id: runId, filter: 'latest', per_page: 100 \}\)/);
+  assert.match(workflow, /workflowId: run\.workflow_id/);
+  assert.match(workflow, /headBranch: run\.head_branch/);
+  assert.match(workflow, /startedAt: run\.run_started_at/);
+  assert.match(workflow, /checkSuiteId: run\.check_suite_id/);
+  assert.match(workflow, /mergedAt: fixPull\.merged_at/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures \}\)/);
 });

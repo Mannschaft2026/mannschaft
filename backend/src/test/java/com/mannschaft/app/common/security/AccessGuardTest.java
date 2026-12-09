@@ -39,6 +39,9 @@ class AccessGuardTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private AccessGuard accessGuard;
 
@@ -215,6 +218,43 @@ class AccessGuardTest {
         void permissionDenied() {
             given(accessControlService.hasPermission(USER_ID, SCOPE_ID, SCOPE_TYPE, PERMISSION)).willReturn(false);
             assertThat(accessGuard.hasScopePermission(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE, PERMISSION)).isFalse();
+        }
+    }
+
+    // ========================================
+    // canAccessScopeContent（CMP-261124-0159）
+    // ========================================
+
+    @Nested
+    @DisplayName("canAccessScopeContent: 共通の門に委譲し、SYSTEM_ADMIN を特別扱いしない（CMP-261124-0159）")
+    class CanAccessScopeContent {
+
+        @Test
+        @DisplayName("非所属の SYSTEM_ADMIN は門が拒否すれば false（SYSTEM_ADMIN の短絡で通さない）")
+        void nonMemberSystemAdminDenied() {
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(false);
+
+            assertThat(accessGuard.canAccessScopeContent(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isFalse();
+        }
+
+        @Test
+        @DisplayName("門が許可すれば true、拒否すれば false（在籍サポーター等は門が拒否する）")
+        void delegatesToGate() {
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(true);
+            assertThat(accessGuard.canAccessScopeContent(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isTrue();
+
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(false);
+            assertThat(accessGuard.canAccessScopeContent(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isFalse();
+        }
+
+        @Test
+        @DisplayName("未認証は門を引かず false")
+        void unauthenticated() {
+            assertThat(accessGuard.canAccessScopeContent(null, SCOPE_ID, SCOPE_TYPE)).isFalse();
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any());
         }
     }
 }

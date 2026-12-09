@@ -247,6 +247,8 @@
           "saved_check": "I have saved my backup codes in a safe place"
         },
         "reauth": {
+          "show_password": "Show password",
+          "hide_password": "Hide password",
           "disable_title": "Disable two-factor authentication",
           "regenerate_title": "Regenerate backup codes",
           "disable_description": "Please verify your identity by entering all of the following.",

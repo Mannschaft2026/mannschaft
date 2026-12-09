@@ -93,6 +93,8 @@ class CirculationServicePhase11Test {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock private StorageAccessService storageAccessService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
 
@@ -109,6 +111,9 @@ class CirculationServicePhase11Test {
     void injectOptionalFields() {
         ReflectionTestUtils.setField(circulationService, "auditLogService", auditLogService);
         org.mockito.Mockito.lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembership(
                 anyLong(), anyLong(), anyString());
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembershipOrDescendant(
@@ -492,7 +497,7 @@ class CirculationServicePhase11Test {
 
                 // ゲートで弾かれるため文書取得には到達しない
                 verify(documentRepository, org.mockito.Mockito.never())
-                        .findVisibleByScope(anyString(), anyLong(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+                        .findReadableByScope(anyString(), anyLong(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any());
             }
         }
 
@@ -507,8 +512,8 @@ class CirculationServicePhase11Test {
 
                 CirculationDocumentEntity entity = buildActive();
                 Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-                given(documentRepository.findVisibleByScope(
-                        eq("TEAM"), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
+                given(documentRepository.findReadableByScope(
+                        eq("TEAM"), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
                 given(circulationMapper.toDocumentResponse(entity)).willReturn(mockResponse());
                 // userRepository は createdByName 充填で呼ばれる（解決不要なら empty）
                 given(userRepository.findMemberSummaryById(anyLong())).willReturn(Optional.empty());

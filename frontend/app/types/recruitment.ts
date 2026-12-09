@@ -1,3 +1,5 @@
+import type { components } from '~/types/generated'
+
 /**
  * F03.11 募集型予約の型定義 (Phase 1+5a)。
  * Backend DTO と 1:1 で対応。手動管理 (frontend/app/types/ 規約)。
@@ -7,6 +9,14 @@ export type RecruitmentScopeType = 'PERSONAL' | 'TEAM' | 'ORGANIZATION'
 
 /** F22.1 市 謝礼決済: 受領主体種別（BE ConnectPaymentErrorCode PAYEE_REQUIRED 参照） */
 export type RecruitmentPayeeKind = 'USER' | 'TEAM' | 'ORG'
+
+export type RecruitmentManagementScope = 'TEAM' | 'ORGANIZATION'
+export type RecruitmentTemplate = components['schemas']['RecruitmentTemplateResponse']
+export type RecruitmentTemplateCreate = components['schemas']['RecruitmentTemplateCreateRequest']
+export type RecruitmentTemplateUpdate = components['schemas']['RecruitmentTemplateUpdateRequest'] & {
+  clearDefaultCancellationPolicy?: boolean
+}
+export type CreateRecruitmentFromTemplate = components['schemas']['CreateFromTemplateRequest']
 
 export type RecruitmentParticipationType = 'INDIVIDUAL' | 'TEAM'
 
@@ -154,6 +164,7 @@ export interface CancellationPolicyResponse {
   policyName: string | null
   freeUntilHoursBefore: number
   isTemplatePolicy: boolean
+  isInUse?: boolean
   createdBy: number
   createdAt: string
   updatedAt: string

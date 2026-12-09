@@ -4,8 +4,10 @@ import type {
   MembershipSubscriptionStatus,
 } from '~/types/membershipSubscription'
 import {
+  isCancelInProgressError,
   isEndingAtPeriodEndError,
   isSubscriptionNotActiveError,
+  isSubscriptionServerError,
   PAYMENT_ITEM_UNAVAILABLE_CODE,
   subscriptionErrorCode,
   subscriptionErrorStatus,
@@ -33,6 +35,11 @@ const dialogVisible = ref(false)
 const dialogAction = ref<DialogAction | null>(null)
 const target = ref<MembershipSubscriptionListItem | null>(null)
 const processing = ref(false)
+/**
+ * 解約 API が 5xx・通信失敗で終わった契約の ID（CMP-261203-2043）。BE は Stripe の解約予約の後で DB の確定に
+ * 失敗することがあり、そのときは解約が受け付けられている可能性がある。一覧で予約が確認できるまで案内を出す。
+ */
+const cancelUncertainIds = ref<Set<string>>(new Set())
 
 async function load() {
   loading.value = true
@@ -147,8 +154,12 @@ const dialogMessage = computed(() => {
 /**
  * 操作失敗をユーザー向け文言に写像する（汎用 actionError に潰さない）。
  * resume ゲート（CMP-261203-1520）: 404 PAYMENT_001=対象外 / 409 MEMBERSHIP_BILLING_016=ACTIVE でない / 409 MEMBERSHIP_BILLING_026=期末解約予約中。
+ * skip・resume 共通（CMP-261203-2043）: 409 MEMBERSHIP_BILLING_027=解約の手続き中。
  */
 function actionErrorMessage(action: DialogAction, err: unknown): string {
+  if ((action === 'skip' || action === 'resume') && isCancelInProgressError(err)) {
+    return t('payment.membership.subscription.cancelInProgress')
+  }
   if (action === 'resume') {
     const status = subscriptionErrorStatus(err)
     if (status === 404 && subscriptionErrorCode(err) === PAYMENT_ITEM_UNAVAILABLE_CODE) {
@@ -181,7 +192,16 @@ async function confirmAction() {
     dialogVisible.value = false
     await load()
   } catch (err) {
-    notification.error(actionErrorMessage(action, err))
+    if (action === 'cancel' && (isSubscriptionServerError(err) || subscriptionErrorStatus(err) === undefined)) {
+      // 5xx・通信失敗の解約は「失敗」と断定しない（Stripe は受け付け済みで DB の確定だけが遅れている場合がある）。
+      // 5xx のトーストは useApi が出すため、ここではトーストを重ねず、契約の行に案内を出して一覧を読み直す。
+      cancelUncertainIds.value = new Set([...cancelUncertainIds.value, sub.id])
+      dialogVisible.value = false
+      await load()
+    } else if (!isSubscriptionServerError(err)) {
+      // 5xx は useApi の共通ハンドラがトーストを 1 枚出し、エラー報告も送っている（CMP-261125-1951）。重ねて出さない。
+      notification.error(actionErrorMessage(action, err))
+    }
   } finally {
     processing.value = false
   }
@@ -288,6 +308,17 @@ onMounted(() => load())
             data-testid="subscription-ending-user"
           >
             {{ $t('payment.membership.subscription.cancelScheduled', { date: formatDate(sub.validUntil) || '-' }) }}
+          </Message>
+
+          <!-- 解約 API が 5xx・通信失敗だった契約: 受け付け済みの可能性を案内する（予約が一覧に出たら消える） -->
+          <Message
+            v-if="cancelUncertainIds.has(sub.id) && !sub.cancelAtPeriodEnd"
+            severity="warn"
+            :closable="false"
+            class="mt-3"
+            data-testid="subscription-cancel-uncertain"
+          >
+            {{ $t('payment.membership.subscription.cancelUncertain') }}
           </Message>
 
           <!-- 支払い失敗（PAST_DUE）の警告＋カード更新導線（文言のみ） -->

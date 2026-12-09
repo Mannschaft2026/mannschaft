@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "Connection lost. Attempting to reconnect…",
+      "closed": "Real-time updates have stopped because this feature is not currently available",
       "denied": "You do not have permission to view this channel",
       "unauthenticated": "Your login has expired, so real-time updates have stopped. Please log in again"
     },
@@ -434,6 +435,7 @@
     "unauthorized": "Please log in",
     "section_load_failed": "Failed to load this section. Please reload.",
     "unknown": "An error occurred",
+    "featureDisabled": "This feature is not currently available",
     "notFound": "Not found",
     "TEAM_001": "Team not found.",
     "TEAM_006": "This team cannot be restored because it has not been deleted.",
@@ -876,7 +878,10 @@
       "emptyList": "You have not hidden anyone.",
       "unmuteAction": "Show again",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Could not load more posts",
+    "feedRetry": "Try again",
+    "feedOpenAll": "View the full timeline"
   },
   "gallery": {
     "title": "Gallery",
@@ -973,7 +978,10 @@
       "saved": "Auto-saved",
       "lastSaved": "Auto-saved at {time}",
       "enabled": "Auto-save enabled",
-      "disabled": "Auto-save disabled"
+      "disabled": "Auto-save disabled",
+      "suspendedWhilePublished": "Published articles are not auto-saved. Use Save to update the published content (the previous version is kept in the history)",
+      "suspendedWhileArchived": "Archived articles are not auto-saved. Use Save to apply your changes",
+      "suspendedNotice": "This article is published, so auto-save has been stopped. Reload the latest content to check the article status, then use Save to update it"
     },
     "tag": {
       "heading": "Tags",
@@ -988,7 +996,13 @@
       "deleteSuccess": "Tag deleted",
       "deleteFailed": "Failed to delete"
     },
-    "pageTitle": "Blog & Announcements"
+    "pageTitle": "Blog & Announcements",
+    "duplicate": {
+      "button": "Duplicate",
+      "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
+      "success": "Post duplicated. Opening the new draft.",
+      "failed": "Failed to duplicate the post"
+    }
   },
   "todo": {
     "backToList": "Back to TODO list",
@@ -1729,6 +1743,7 @@
     "ws": {
       "disconnected": "Connection lost",
       "reconnecting": "Reconnecting…",
+      "closed": "Real-time updates have stopped because this feature is not currently available",
       "denied": "Real-time updates have stopped because you do not have permission to view this board",
       "unauthenticated": "Your login has expired, so real-time updates have stopped. Please log in again"
     },
@@ -3038,7 +3053,25 @@
       "datetime": "Date & time",
       "user": "User",
       "category": "Category",
-      "event": "Event"
+      "event": "Event",
+      "ipAddress": "IP address",
+      "target": "Target"
+    },
+    "filter": {
+      "category": "Category",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply filter",
+      "invalidRange": "The start date must be on or before the end date",
+      "invalidInput": "Please check the filter conditions"
+    },
+    "categoryOption": {
+      "all": "All",
+      "AUTH": "Authentication",
+      "MEMBER": "Members",
+      "CONTENT": "Content",
+      "ADMIN": "Administration",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {
@@ -3141,6 +3174,10 @@
       "forbidden": {
         "title": "This page isn't available for this account",
         "message": "If you need access, please check with an administrator."
+      },
+      "featureDisabled": {
+        "title": "This feature is not currently available",
+        "message": "This feature is not currently available. Please wait until it is offered."
       },
       "notFoundOrForbidden": {
         "title": "We couldn't display what you're looking for",
