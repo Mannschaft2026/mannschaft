@@ -1,6 +1,6 @@
 package com.mannschaft.app.todo.security;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -37,7 +37,7 @@ import org.springframework.stereotype.Component;
 public class ProjectAccessGuard {
 
     private final ProjectRepository projectRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final OrganizationService organizationService;
 
     /**
@@ -81,7 +81,7 @@ public class ProjectAccessGuard {
         }
 
         // メンバーシップ検証（adminは要求しない — 一般メンバーの CRUD を許可）
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
     }
 
     /**
@@ -96,7 +96,7 @@ public class ProjectAccessGuard {
      */
     public void validateTeamMembership(Long userId, Long teamId) {
         // メンバーシップ検証（一覧・作成 EP 用・projectId なし）
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
     }
 
     /**
@@ -121,7 +121,7 @@ public class ProjectAccessGuard {
         }
 
         // メンバーシップ検証（adminは要求しない — 一般メンバーの CRUD を許可）
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
     }
 
     /**
@@ -137,6 +137,6 @@ public class ProjectAccessGuard {
     public void validateOrgMembership(Long userId, Long orgId) {
         organizationService.assertActiveOrganizationExists(orgId);
         // メンバーシップ検証（一覧・作成 EP 用・projectId なし）
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
     }
 }

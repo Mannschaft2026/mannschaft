@@ -119,6 +119,11 @@ public class ChatChannelSubscriptionInterceptor implements ChannelInterceptor {
                 // 購読を不成立にする（ERROR フレームが返り SUBSCRIBE は確立しない）。
                 throw new StompRejectedException(StompErrorCode.FORBIDDEN, "チャネルの購読権限がありません");
             }
+            case CLOSED -> {
+                log.debug("チャネル購読を拒否（範囲外チャンネルの閉鎖）: userId={}, channelId={}", userId, channelId);
+                // 他の閉じた宛先（ExtendedScopeStompClosureInterceptor）と同じ FEATURE_DISABLED（x-error-code）
+                throw new StompRejectedException(StompErrorCode.FEATURE_DISABLED, "この機能は現在提供していません");
+            }
             default -> throw new IllegalStateException("未知の判定");
         }
     }

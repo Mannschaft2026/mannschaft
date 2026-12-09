@@ -67,7 +67,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0: PR #5411 マージ済み、A3-1: 本 PR） |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し（実装済み: 下記「A3-1」） / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード（実装済み: 下記「A3-3」） → A3-4 follow・supporter・支援者名の開示（実装済み: 下記「A3-4」） / A3-5 範囲外 ScopeType の裏口（実装済み。下記「A3-5」） → A3-6 範囲確定（編入） | 実装中（A3-0 は PR #5411 でマージ済み。A3-1: PR #5425、A3-3 ダッシュボードは PR #5434） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
@@ -93,6 +93,7 @@
 - `mail`（`EmailOutbox`。MFA・確認メール）と `health` は範囲外パッケージだが基盤で、閉鎖中も動かす（keep-running の K1/K2）。scope-in への編入を A3 で確定する。
 - `ranch` の源 outbox に範囲内（`timeline`・`schedule`・`cms`）が閉鎖中も書き続ける。配達側 `RanchRewardDeliveryScheduler` は K2 で動かしているが、範囲内からの書込みの切り離しを A3 で扱う。
 - `PlatformReceiptIssueListener` の到達性（閉鎖中に範囲内の起点から呼ばれ得るか）を A3 で確認する。
+  → A3-2 で確認済み: 範囲内の起点は通知クレジットの Checkout だけで、A3-2 でメソッド単位に閉じたため到達しない（`ExtendedScopeClosureIT` の `NOTIFICATION_CREDIT_CHECKOUT`）。
 - `/topic/corkboard/{id}` には購読認可が無い（既存の穴。閉鎖中は A2 の STOMP 閉鎖で誰も購読できないが、閉鎖キーを開ける前に購読認可を入れる必要がある）。別起票する。
 
 - 範囲外の受信口（補正 2）は A1 で閉じた（裁可 11-8）。閉鎖中は外部サービスからの通知が 403 で失敗するため、決済・LINE を使い始めるときは閉鎖キーを開ける前に各サービス側の再送設定を確認する。
@@ -121,6 +122,63 @@
 - 通知設定: `NotificationPreferenceService#authorizeScope` の COMMITTEE スコープを、委員会の資格検証へ届く前に 403 `FEATURE_GATE_001`。
 - 試験: `AnnouncementCommitteeClosureTest`（単体: 閉鎖で拒否・委員会側 `verify(never)`・ON 回帰）、`NotificationPreferenceCommitteeClosureTest`（同）、`CommitteeDecouplingClosureIT`（実コンテキスト・`@ExtendedScopeClosed`・存在しない委員会 ID で閉鎖が資格検証より先に効くこと）。
 - **巡回台帳の行 `GET /api/v1/committees/{committeeId}/members` の原因は告知ではなかった**: 抽出が `MemberTable.vue`・`ScheduleTargetPicker.vue` の `/api/v1/${base}/${scopeId}/members`（`base` は `'teams'` か `'organizations'`）の先頭の変数を何にでも合う語として扱い、同じ形のパス `/committees/{id}/members` まで「範囲内画面が叩く」と過大に拾っていた。`extract_screen_api_deps.py` の `narrow_first_var` で、同じファイルの `const x = 条件 ? 'a' : 'b'` の束縛を 2 通りに展開して照合するよう直し（根治）、(f) 節と入力 TSV を再生成した。同じ過大検出だった `GET/POST /api/v1/events/{eventId}/invite-tokens`（`InviteTokenList.vue`）も入力から消え、台帳の該当行も消した。
+
+## A3-2（決済無効＝閉鎖中は無料扱い）
+
+- **有料コンテンツの判定**: `payment/service/PaymentGateService` の全入口（プレビュー判定・旧 `checkAccess`・一括判定・`findGatedContentIds`・`hasGate`）は、閉鎖中は「誰でも閲覧可・題名を隠さない・必要な支払いなし」を返し、決済系テーブルを読まない（対象が不正なときの HIDDEN はそのまま）。閉鎖中は支払い項目の妥当性を見ず無料扱い。ON に戻すと従来の fail-closed（HIDDEN）に戻る（支払い項目の消失・論理削除・DONATION 型・別スコープの項目のゲートも無料扱い。可視性が別に効くので許容する。マスター裁可 2026-12-06）。PUBLIC（外部公開を含む）の有料記事は閉鎖中は未ログインにも全文を見せる（同裁可）。
+- **有料会員限定（visibility=CUSTOM）の記事・お知らせ**（検分【高】・マスター裁可 2026-12-06）: 閉鎖中の無料扱いは所属者だけ。`BlogPostVisibilityResolver`・`AnnouncementFeedVisibilityResolver` の `evaluateCustom` は、閉鎖中は課金ゲートの結果ではなく `payment/spi/ClosedPaywallAudience`（所有スコープの MEMBER 以上、組織は配下チームの MEMBER 以上。購入できる受益者の既定判定と同じ）で決め、非所属・他テナントには存在を伏せる（404）。判定は可視性判定が組み立て済みのロールのスナップショットだけで行い DB を引かない（D-3T）。作成者本人は常に可（個人ブログを含む。個人コンテンツには「所属者」が無いため、閉鎖中は作成者本人と SYSTEM_ADMIN 以外には見せない。殿判断 2026-12-07）。「会員のみ」OFF のスコープの応援者は閉鎖中は含めない（狭める側にだけずれる。安全側として許容・殿判断 2026-12-07）。実 HTTP は `AnnouncementPreviewScopeContractIT` の `[A3-2 …]`。閉鎖キー ON では従来どおり。`ContentGateCheckController` は範囲内のブログ・お知らせの閲覧可否判定のため閉じない（[`scope-in.txt`](scope-in.txt) の例外節に載せ、`@AlwaysReachable` を付けた）。
+- **通知クレジット**（マスター裁可 3）: 範囲内 Controller のうち購入導線（パッケージ一覧・Checkout）だけをメソッド単位で閉じる。メソッド単位の閉鎖は [`scope-in-method-closures.txt`](scope-in-method-closures.txt) に `パス#メソッド名 理由` で載せ、番人 `EarlyReleaseClosureGuardTest` (b) が「範囲内ファイルの閉鎖キーはこの一覧のメソッドにだけ付く」こと、(h) が一覧の実在を照合する。無料枠の予告（90% と上限到達＝72 時間後に停止）と画面表示は [F09.13](../F09.13_notification_prepaid_credits.md) の「先行リリース中の扱い」。
+- **退会**: 退会の同期処理は Stripe を呼ばず、`WithdrawalStripeHandler` は AFTER_COMMIT の非同期で失敗を握って記録するだけなので、Stripe 未設定・閉鎖中でも退会は成功する（`PaymentDisabledClosureIT`）。コード変更は無し。
+- **抽出の扱い**: メソッド単位で閉じた API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API は `extract_screen_api_deps.py` の `CLOSURE_GUARDED_CALLS` に画面ごとに載せて (f) から外す（画面が `useExtendedScope(` を含むことを抽出時に確かめ、使われなくなった項目は抽出を止める）。`pages/me/recruitment-payments.vue` は範囲内ディレクトリにあるが募集（`FEATURE_RECRUITMENT_ENABLED`）の画面なので `OUT_SCREENS` で範囲外の画面として扱う（A4-0 の正本による画面判定より先に当てる）。
+
+## A3-3（ダッシュボード・集約）
+
+- 範囲外の機能に属するダッシュボードウィジェット 25 種を `WidgetKey` に印付けし、閉鎖中は非表示にする（マスター裁可・殿判断 6）。保存済みの設定は消さず、閉鎖キーを ON にすれば復活する。詳細は [F02.2 §1「先行リリースの範囲外ウィジェット」](../F02.2_dashboard.md)。
+- 集約（要対応・管理者レンズ・予定・管理者ダッシュボードの通報件数）は閉鎖中に範囲外の QueryService を呼ばず、項目を 0 で埋めずに外す。
+- FE は範囲外ウィジェットを部品表 `frontend/app/utils/extendedScopeWidgets.ts` から遅延読み込みし、BE の一覧に載ったときだけ描画する。範囲内画面から静的に到達しないため (f) 節の表から A3-3 の 50 件が消え、部品表は (f) 節に別掲する。巡回台帳の A3-3 行（20 行）は削除し、巡回 IT は green。
+- 管理者レンズの範囲外カード（支払・通報・予約サマリ・予算）も部品表（`EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS`、キーは BE の `WidgetKey`）に載せ、BE のウィジェット一覧に載ったときだけ描画する。支払・通報は一覧に対応キーが無かったため `ADMIN_ORG_PAYMENTS`・`ADMIN_TEAM_REPORTS`・`ADMIN_ORG_REPORTS` を足した。
+- **抽出の盲点（解消済み）**: 抽出スクリプトは (1) `<Lazy*>` タグを辿らず（スコープダッシュボードのパネル `LazyDashboardTeamPanel`／`LazyDashboardOrgPanel` 配下が丸ごと見えなかった）、(2) パスの途中の `${base}`（`const base = c ? `team/${slug}` : `organization/${slug}``）を 1 セグメントの変数と見て BE の 2 セグメントと照合できなかった。このため管理者レンズの単品 API（`/api/v1/dashboard/{team|organization}/{slug}/admin-*`）が `useScopeTabApi` 経由で辿れず、閉鎖中 403 の範囲外カードの API が範囲内画面から届くことを見落としていた。両方を辿るように直し、範囲内の 29 行が TSV に加わった（範囲外カードの単品 API は部品表経由でだけ届く「部品からだけ届く範囲内 API」として (f) 節に別掲）。副次的に、`${base}` の誤照合による偽陽性 3 行（`events/{eventId}/invite-tokens` の GET・POST、`committees/{committeeId}/members/{userId}` の DELETE）が消え、巡回台帳の該当行も削除した。
+
+## A3-5（範囲外 ScopeType の裏口閉鎖）
+
+範囲内の汎用 API（掲示板・タイムライン・アンケート・アクティビティ・通知設定など）は `scopeType` をパラメータに取る。値に範囲外のスコープ種別を渡すと、範囲外の Controller を通らずに範囲外の中身を読み書きできてしまうため、閉鎖中は塞ぐ。
+
+- **範囲外のスコープ種別**: `VILLAGE`（村。`bulletin.ScopeType`・`PostScopeType`・`StorageAclScopeType`）、`TOURNAMENT`・`TOURNAMENT_DIVISION`（大会・ディビジョン。`bulletin.ScopeType`・`FileScopeType`・`StorageAclScopeType`）、`COMMITTEE`（委員会。`ActivityScopeType`・`NotificationScopeType`・`membership.ScopeType`）。複数形・小文字・ハイフン区切り（パス用）も同じ扱い。範囲内（TEAM / ORGANIZATION / PERSONAL / PUBLIC / FRIEND_* 等）は閉鎖中も従来どおり。
+- **判定の正本は 1 箇所**: `common/featuregate/ExtendedScopeTypeGuard`（正本は同クラスの `OUT_OF_SCOPE`。村・大会・ディビジョン・委員会・広告主広告・村ロビー・イベント／大会／ディビジョンのチャット種別）。閉鎖中に範囲外が渡されたら 403 `FEATURE_GATE_001`、開放中は何もしない。入口は次の 3 系統に分かれる（「3 入口ですべて塞がる」ではない。ID 指定の経路は個別のゲートが要る）。
+  - **値で渡る経路**（共通の入口 2 つ）: `ExtendedScopeTypeInterceptor`（`/api/**` のパス変数 `scopeType`、クエリ `scopeType` / `scope_type`）、`ExtendedScopeTypeBodyAdvice`（リクエストボディの `scopeType`）。業務の認可より先に判定する。
+  - **ID 指定の経路**（資源の実スコープを引いて判定する個別ゲート。**L1: 先に既存の存在・可視性の判定を通し、見えない人は従来どおりの 404 / 403。見える人にだけ 403 `FEATURE_GATE_001`**）:
+    - 掲示板スレッド（グローバル詳細・返信・既読・リアクション・添付・大会スレッド）: `bulletin/service/BulletinThreadScopeGate`（独立コンポーネント。`BulletinTournamentScopeAccessGuard`・`BulletinReadFacade` から呼ぶ。村は `VillageBulletinAccessService` の閲覧判定の後）。
+    - タイムライン投稿（`/timeline/posts/{id}/**`・`/timeline/bookmarks/**`: 詳細・返信・リアクション・投票・ブックマーク・PATCH / DELETE）: `TimelinePostScopeInterceptor` → `TimelinePostScopeGate`（`TimelinePostVisibilityAccessGuard#isVisible` が真の人にだけ判定）。投稿作成の `parentId`・リポスト・引用の元が村投稿なら `TimelinePostService` が拒否。
+    - チャット（チャンネル ID 指定の全経路）: `ChatChannelAccessGuard`（閲覧可の後に `ChannelType` を判定）。メッセージの編集・削除は `ChatMessageFacade` が `requireScopeOpenForMessageActor` を呼ぶ。WebSocket（STOMP）の購読は `ChatChannelStompAccess` が `canViewChannel` の後に判定し、閉鎖中は `FEATURE_DISABLED`（ネイティブヘッダ `x-error-code`）で拒否する。
+  - **書き込みの持ち主**（元村民など、もう見えない持ち主）: 書き込み（PATCH / DELETE / pin、スレッド・返信・添付の削除、メッセージの編集・削除）は「見える人 **または** 持ち主」に 403 `FEATURE_GATE_001` を返す（見えない持ち主が閉鎖中に自分の村の投稿を書き換えられる穴を塞ぐ）。持ち主でも見えない人でもない場合は従来どおりの応答（状態コード・エラーコードとも同一）。読み取りは従来どおり「見える人」だけ。
+  - **入口の fail-closed**: `ExtendedScopeTypeBodyAdvice`（`ObjectProvider.getObject()`）・`ExtendedScopeTypeInterceptor`・`TimelinePostScopeInterceptor` はゲート Bean が無ければ起動／リクエストで失敗する（黙って素通りしない）。Interceptor の登録は `@Component` ではなく `WebMvcConfigurer` を返す `@Configuration` の `@Bean`（スライステストに巻き込まれない）。
+  - すべて `@Transactional` の外側（Controller・Facade・Interceptor）から呼ぶ読み取り専用ゲート。ArchUnit D-3T（`CrossDomainTransactionalTransitiveArchTest`）の `AUTHORIZATION_BOUNDARIES`（#5430 と同一）に載せてある。
+- **集約系は拒否ではなく除外**（閉鎖中。村の所属・可視性の照会も行わない。開放中は従来どおり）: `GET /api/v1/timeline/my`、`GET /api/v1/users/{userId}/posts`（`TimelinePostRepository#findByUserIdVisibleToCaller` の `excludeVillage`）、タイムラインのブックマーク一覧（`findByUserIdExcludingVillagePosts`）、チャットのブックマーク一覧 `GET /api/v1/chat/bookmarks`（`ChatBookmarkService`。村ロビー・イベント・大会のメッセージを除く）、チャンネル一覧（`ChatChannelListingService` が範囲外種別を除く）。
+- **棚卸し（scopeType を受ける範囲内 EP）**: 掲示板（`/{scopeType}/{scopeId}/bulletin/**` と `/bulletin/**`）、アンケート、アクティビティ・テンプレート・統計、タイムライン（フィード・投稿作成）、安否確認、ダイジェスト、管理（ダッシュボード・権限・フィードバック）、検索、プロキシ投票、マイカレンダーレイヤ、スコープフォルダ、通知（フォルダ絞込・設定）。値で渡る経路は共通の入口 2 つで塞がる。**該当なし**: 全文検索の横断（`SearchContributor` は TEAM / ORGANIZATION のみ）、ダッシュボード（`dashboard.ScopeType` は PERSONAL / TEAM / ORGANIZATION のみ。範囲外ウィジェットは A3-3）。
+- **残りの ID 指定経路**（スケジュール・ファイル・コメント・リアクション対象・翻訳 contentType・受信箱・通知一覧）は、同じ戦役の A3-5b（後続 PR）で閉じる。本 PR は掲示板・タイムライン・チャットまで。
+- **A3-1 の領分**: 通知一覧に混ざる委員会由来の通知・告知の committee 依存は本陣では扱わない（`scopeType=COMMITTEE` の入力口だけを塞ぐ）。
+- 試験: `ExtendedScopeTypeGuardTest`（判定・列挙の取りこぼし検知。`AnnouncementScopeType`・`ContactSpaceScopeType`・`FavoriteEntityType`・`ChannelType` を含む）、`ExtendedScopeTypeBackdoorIT`（値で渡る経路の 403 を権限あり・なし・他テナントで、範囲内 TEAM は従来どおり、開放中の回帰）、`ExtendedScopeTypeIdRouteIT`（ID 指定経路・集約を権限者・所属者・非所属者・他テナント × 閉鎖／開放で）、`ExtendedScopeTypeTournamentRouteIT`（大会・ディビジョンのスレッド、イベント／大会チャット。見えない人は閉鎖中と開放中で状態コード・エラーコードが同一であることを照合）、`ChatChannelSubscriptionClosureTest`・`ChatChannelStompAccessTest`・`ChatChannelAccessGuardTest`・`ChatChannelListingServiceTest`・`ChatBookmarkServiceTest`、`TimelinePostScopeGateTest`・`BulletinThreadScopeGateTest`・`TimelinePostServiceTest`・`TimelineBookmarkServiceTest`（除外・L1 順序）。
+
+## A3-4（個人→チーム/組織のフォロー・サポーター・支援者名の開示）
+
+マスター裁可（2026-12-06 論点2）: 個人→チーム/組織のフォロー・サポーター（応援者）と、公開ページでの支援者名の開示は**範囲外（閉じる）**。チーム間フレンドは**範囲内（残す）**。
+
+| 区分 | 対象 | 閉鎖中の挙動 |
+|---|---|---|
+| 閉じる（メソッド単位 `@RequireFeature`。[`scope-in-method-closures.txt`](scope-in-method-closures.txt)） | `TeamController`・`OrganizationController` の `POST/DELETE /{slug}/follow`、`GET /{slug}/follow/status`、`GET /{slug}/supporters`、`GET /{slug}/supporter-applications`、`POST …/supporter-applications/{id}/approve｜reject`、`POST …/bulk-approve`、`GET/PUT /{slug}/supporter-settings`（各 10 本） | 403 `FEATURE_GATE_001`（権限の有無・他テナントに関わらず業務判定より先） |
+| 閉じる | `GET /api/v1/users/me/followed-teams`（自分がフォローしているチーム一覧） | 同上 |
+| 閉じる | `AdminSupporterNameDisclosureController` の 4 本（サポーター氏名開示モードの切替 PATCH ×2・変更履歴 GET ×2） | 同上 |
+| 閉じる（種別で分岐。判定は `FollowController` の 1 箇所） | `/api/v1/social/follows` のうち対象種別が `TEAM`・`ORGANIZATION` のもの: `POST`・`DELETE`・`GET /check` は 403 `FEATURE_GATE_001`。`GET /following`・`/followers` は TEAM・ORGANIZATION 宛て／発の関係を結果から除く（`ExtendedScopeGate`） | `USER` 宛て（ソーシャルプロフィール）は範囲内なので従来どおり。一覧は USER の関係だけを返す |
+| 閉じる | `GET /api/v1/public/teams/{teamId}/events`・`GET /api/v1/public/organizations/{slug}/events`（公開イベント。event は範囲外。殿裁可 2026-12-07） | 未ログイン・ログイン済み非所属・所属者のいずれも 403 `FEATURE_GATE_001` |
+| 支援者名の開示を止める | 公開ページの投稿者表示（F19.1 §4.6.1）。開示の決定点 `IdentityVisibilityResolver` が、閉鎖中は SUPPORTER の閲覧者に「サポーター」行を適用しない（`ExtendedScopeGate`） | 支援者にも表示名・本名を返さず、汎用ラベル「投稿者」（`DisplayIdentity.anonymized=true`）。スコープ設定は DISPLAY_NAME・REAL_NAME のどちらでも同じ。MEMBER・本人・未ログイン・SYSTEM_ADMIN・MINOR 上書きは不変 |
+| 残す（範囲内） | チーム間フレンド: `/teams/{id}/friends`（フォロー・フォロー操作ID・解除・一覧・公開設定）、`/teams/{teamId}/friends/pending`・`/incoming`、`GET /teams/{slug}/followers`、`/friend-feed`・`/friend-folders`・`/friend-forward-exports` | 閉鎖の影響を受けない。巻き込まないことを `FollowSupporterClosureIT` で固定 |
+
+- 公開ページ（チーム・組織の公開トップ等）のレスポンスにはイベント一覧の要素が無い（`publicEventsEnabled` の真偽値のみ）ので、閉鎖中に空にする対象は無い。範囲内の公開ページは閉鎖中も 200 のまま（`FollowSupporterClosureIT` ほか）。
+- 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 で行う。
+- **新しい応援者は作らせない（検分 H2）**: 閉鎖中は SUPPORTER ロールの発行（共有招待 `InviteService`・個人指名 `MembershipInviteService`）・再招待（`InviteReissueRequestService`）・承諾（`InviteAcceptanceWriter`）・参加申請承認を含む付与の共通口（`MembershipGrantService`）を 403 `FEATURE_GATE_001` で拒否する。判定は `InviteRolePolicy#requireOpenFor`（`ExtendedScopeGate`）に集約。MEMBER は影響なし。`SupporterInviteClosureIT`・`SupporterInviteClosureUnitTest` で固定。
+- **フォロー関係の除外は DB 側で種別を絞る（検分 M1・M3〜M5）**: 閉鎖中の `/social/follows/following|followers`・`GET /users/{id}/following|followers`（`UserFollowListReader`）・`GET /teams/{slug}/followers`（TEAM 発のみ＝チーム間フレンド）・プロフィールのフォロー数は、対象種別を DB 側で絞って取得・集計する（取得後に除くと 1 ページが size に満たない）。閉鎖の判定は D-3/D-5 凍結の鍵を動かさないよう、`FollowService`・`TeamService` ではなく、ゲートをコンストラクタ注入で持つ別部品（`FollowController`・`UserFollowListReader`・`TeamClosurePolicy`）が行い、結果を引数で渡す。
+- **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細はキャッシュ（`team-detail`）を通った後ろの層（`TeamClosurePolicy`。Controller から適用）で 0 にするため、開放中に温めた値が残っていても閉鎖中は 0 を返す。組織は `OrganizationDetailFacade`。
+- 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。**閉鎖中に新規の応援者は発生しない。既存の応援者は対象外**（本番に既存の応援者は無い。既存の SUPPORTER が限定コンテンツ・告知を受け取ること、メンバー一覧に表示されることは本陣では扱わず、既知の許容事項とする。検分 L1・L2）。
 
 ## 機械抽出について
 
