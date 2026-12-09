@@ -1,8 +1,5 @@
 package com.mannschaft.app.chart;
 
-import com.mannschaft.app.common.ScopeContentAccessGate;
-import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
-import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.chart.dto.CreateCustomFieldRequest;
 import com.mannschaft.app.chart.dto.CreateRecordTemplateRequest;
 import com.mannschaft.app.chart.dto.CustomFieldResponse;
@@ -14,7 +11,10 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.chart.service.ChartSettingsService;
+import com.mannschaft.app.chart.service.ChartAccessAuthorizer;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -43,11 +43,12 @@ class ChartSettingsServiceTest {
     @Mock private ChartRecordTemplateRepository recordTemplateRepository;
     @Mock private ChartMapper chartMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ChartAccessAuthorizer chartAccessAuthorizer;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
-    @BeforeEach
+    @org.junit.jupiter.api.BeforeEach
     void delegateScopeContentAccessGate() {
-        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
     }
 
 
@@ -139,6 +140,43 @@ class ChartSettingsServiceTest {
             given(recordTemplateRepository.findByIdAndTeamId(10L, TEAM_ID)).willReturn(Optional.of(entity));
             service.deleteRecordTemplate(TEAM_ID, 10L, USER_ID);
             verify(recordTemplateRepository).delete(entity);
+        }
+    }
+
+    /**
+     * CMP-261205-2113: 経過グラフ（数値のカスタム値）は管理経路。設定の GET 3 本は挙動を変えずに共通の門へ移す
+     * （テンプレートを ADMIN のみに締めるかは別 CMP。M-4）。
+     */
+    @Nested
+    @DisplayName("読み取りの認可（CMP-261205-2113）")
+    class ReadAuthorization {
+
+        private void assertForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+        }
+
+        @Test
+        @DisplayName("経過グラフは管理権限が無ければ 403 で、カスタム値を引かない")
+        void 経過グラフ_管理権限なし_403() {
+            org.mockito.BDDMockito.willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            assertForbidden(() -> service.getProgressData(TEAM_ID, 200L, USER_ID, null, null, null));
+            org.mockito.Mockito.verifyNoInteractions(customFieldRepository, customValueRepository, recordRepository);
+        }
+
+        @Test
+        @DisplayName("設定の GET 3 本は共通の門で中身の読み取りを確かめ、拒否なら設定を引かない")
+        void 設定GET_門で判定() {
+            org.mockito.BDDMockito.willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            assertForbidden(() -> service.getSectionSettings(TEAM_ID, USER_ID));
+            assertForbidden(() -> service.listCustomFields(TEAM_ID, USER_ID));
+            assertForbidden(() -> service.listRecordTemplates(TEAM_ID, USER_ID));
+            org.mockito.Mockito.verifyNoInteractions(sectionSettingRepository, customFieldRepository,
+                    recordTemplateRepository, accessControlService);
         }
     }
 }

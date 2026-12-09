@@ -79,7 +79,7 @@ class ChartScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                 {"薬剤レシピ", "/api/v1/teams/{teamId}/charts/{targetId}/formulas"},
                 {"問診票", "/api/v1/teams/{teamId}/charts/{targetId}/intake-form"},
                 {"PDF", "/api/v1/teams/{teamId}/charts/{targetId}/pdf"}}) {
-            for (Actor actor : List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER)) {
+            for (Actor actor : List.of(Actor.ADMIN)) {
                 tests.add(DynamicTest.dynamicTest(target[0] + " " + actor, () -> {
                     Response other = perform(new Route("IDOR", "GET", target[1],
                             Map.of("targetId", String.valueOf(otherTeamTargetId(target[0]))), Map.of()), actor);

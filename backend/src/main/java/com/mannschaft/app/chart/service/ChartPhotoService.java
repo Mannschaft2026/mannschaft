@@ -6,13 +6,9 @@ import com.mannschaft.app.chart.ChartPhotoUrlProvider;
 import com.mannschaft.app.chart.PhotoType;
 import com.mannschaft.app.chart.dto.ChartPhotoResponse;
 import com.mannschaft.app.chart.entity.ChartPhotoEntity;
-import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,11 +42,7 @@ public class ChartPhotoService {
     private final ChartMapper chartMapper;
     private final ChartPhotoUrlProvider photoUrlProvider;
     private final StorageService storageService;
-    private final AccessControlService accessControlService;
-    private final ScopeContentAccessGate scopeContentAccessGate;
-
-    /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
-    private static final String SCOPE_TEAM = "TEAM";
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /**
      * 写真をアップロードする。
@@ -58,13 +50,12 @@ public class ChartPhotoService {
     @Transactional
     public ChartPhotoResponse uploadPhoto(Long teamId, Long chartId, Long actorUserId, MultipartFile file,
                                           String photoType, String note, Boolean isSharedToCustomer) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         // カルテ存在確認
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
+        recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        if (!scopeContentAccessGate.isScopeAdmin(actorUserId, record.getTeamId(), SCOPE_TEAM)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
 
         // ファイルバリデーション
         validateFile(file);
@@ -116,14 +107,15 @@ public class ChartPhotoService {
      */
     @Transactional
     public void deletePhoto(Long teamId, Long photoId, Long actorUserId) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartPhotoEntity photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.PHOTO_NOT_FOUND));
 
         // カルテがこのチームに属しているか確認
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(photo.getChartRecordId(), teamId)
+        recordRepository.findByIdAndTeamId(photo.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         photoRepository.delete(photo);
         log.info("写真削除: photoId={}", photoId);
@@ -146,21 +138,5 @@ public class ChartPhotoService {
             return "bin";
         }
         return filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
-    }
-
-    /**
-     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
-     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
-     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
-     */
-    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
-        // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
-        // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
-        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 }

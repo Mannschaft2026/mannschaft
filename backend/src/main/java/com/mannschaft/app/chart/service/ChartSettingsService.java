@@ -26,9 +26,9 @@ import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -59,8 +59,12 @@ public class ChartSettingsService {
     private final ChartRecordRepository recordRepository;
     private final ChartRecordTemplateRepository recordTemplateRepository;
     private final ChartMapper chartMapper;
+    /** 設定の書き込み（ADMIN / DEPUTY_ADMIN）。ADMIN だけに絞るのは別課題（CMP-261205-2113 M-4）。 */
     private final AccessControlService accessControlService;
+    /** 設定の読み取り（チームの中身を読める人）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 経過グラフ（顧客のカルテの中身）は管理者だけ（CMP-261205-2113）。 */
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -73,6 +77,7 @@ public class ChartSettingsService {
      * セクション設定を取得する。
      */
     public List<SectionSettingResponse> getSectionSettings(Long teamId, Long actorUserId) {
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return getSectionSettingsInternal(teamId);
     }
@@ -117,6 +122,7 @@ public class ChartSettingsService {
      * カスタムフィールド一覧を取得する。
      */
     public List<CustomFieldResponse> listCustomFields(Long teamId, Long actorUserId) {
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartCustomFieldEntity> fields = customFieldRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toCustomFieldResponseList(fields);
@@ -195,7 +201,8 @@ public class ChartSettingsService {
      */
     public ProgressResponse getProgressData(Long teamId, Long customerUserId, Long actorUserId,
                                              String fieldIdsParam, LocalDate visitDateFrom, LocalDate visitDateTo) {
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        // CMP-261205-2113: 経過グラフは顧客のカルテの中身なので管理者だけ（customerUserId が自分でも MEMBER は 403）
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
 
         // NUMBER型カスタムフィールドを取得
         List<ChartCustomFieldEntity> numberFields;
@@ -253,6 +260,7 @@ public class ChartSettingsService {
      * カルテテンプレート一覧を取得する。
      */
     public List<RecordTemplateResponse> listRecordTemplates(Long teamId, Long actorUserId) {
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartRecordTemplateEntity> templates = recordTemplateRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toRecordTemplateResponseList(templates);
@@ -326,12 +334,10 @@ public class ChartSettingsService {
 
     /**
      * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
-     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
-     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない。管理者判定は共通の門（既存の認可境界）経由
+     * （@Transactional の入口から role の Repository へ直接届かせない。D-3T）。拒否は 403 COMMON_002。
      */
     private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
-        // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
-        // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
         if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
