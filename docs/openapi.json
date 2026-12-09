@@ -167246,6 +167246,9 @@
           },
           "visitorReservationRequiresApproval": {
             "type": "boolean"
+          },
+          "visitorSelfCheckInAllowed": {
+            "type": "boolean"
           }
         }
       },

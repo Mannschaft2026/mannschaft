@@ -126,8 +126,9 @@ public class OrgParkingVisitorController {
             @PathVariable Long organizationId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
-        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, organizationId, id,
+        // ADMIN / MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人（CMP-261209-0439 / 0440。
+        // 権限判定は D-3T 回避のため入口、本人性と設定は Service が判定する）
+        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, organizationId, id, userId,
                 accessPolicy.canManage(SCOPE_TYPE, organizationId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
@@ -138,8 +139,9 @@ public class OrgParkingVisitorController {
             @PathVariable Long organizationId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
-        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, organizationId, id,
+        // ADMIN / MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人（CMP-261209-0439 / 0440。
+        // 権限判定は D-3T 回避のため入口、本人性と設定は Service が判定する）
+        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, organizationId, id, userId,
                 accessPolicy.canManage(SCOPE_TYPE, organizationId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }

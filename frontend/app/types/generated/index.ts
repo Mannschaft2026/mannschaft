@@ -53671,6 +53671,7 @@ export interface components {
             /** Format: int32 */
             visitorReservationMaxDaysAhead?: number;
             visitorReservationRequiresApproval?: boolean;
+            visitorSelfCheckInAllowed?: boolean;
         };
         UpdateListingRequest: {
             /** Format: date */
