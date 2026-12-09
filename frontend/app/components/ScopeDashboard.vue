@@ -200,7 +200,6 @@ function linkTo(widgetKey: string): string | undefined {
     blog: `${base}/blog`,
     chat: `${base}/chat`,
     schedule: `${base}/schedule`,
-    members: `${base}/member-profiles`,
     activities: `${base}/activities`,
     gallery: `${base}/gallery`,
     circulation: `${base}/circulation`,

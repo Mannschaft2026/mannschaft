@@ -11,6 +11,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
   delete: [id: number]
+  select: [profile: MemberProfile]
 }>()
 
 const { t } = useI18n()
@@ -44,13 +45,13 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
         <div class="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-xl text-primary">
           {{ profile.displayName.charAt(0) }}
         </div>
-        <div class="flex-1">
+        <button type="button" :disabled="profile.isVisible !== true" class="min-w-0 flex-1 rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :data-testid="`member-profile-card-open-${profile.id}`" @click="emit('select', profile)">
           <div class="flex items-center gap-2">
             <p class="font-semibold">{{ profile.displayName }}</p>
             <Badge v-if="profile.memberNumber" :value="profile.memberNumber" severity="secondary" />
           </div>
           <p v-if="profile.position" class="text-sm text-surface-500">{{ profile.position }}</p>
-          <p v-if="profile.bio" class="mt-1 text-sm text-surface-600 dark:text-surface-400">{{ profile.bio }}</p>
+          <p v-if="profile.bio" class="mt-1 line-clamp-2 text-sm text-surface-600 dark:text-surface-400">{{ profile.bio }}</p>
           <p v-if="customFieldsError" class="mt-2 text-xs text-red-500">
             {{ t('memberProfile.members.customFieldsError') }}
           </p>
@@ -63,7 +64,7 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
               {{ key }}: {{ value }}
             </span>
           </div>
-        </div>
+        </button>
         <div class="flex items-center gap-1">
           <!-- F08.10 §G.9: メンバー別 試合分析への導線（userId を持つ行のみ） -->
           <NuxtLink
