@@ -404,8 +404,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.confirmable.service.ConfirmableNotifi
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditExpiryBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditMonthlyResetBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity|2
-NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity|1
-NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|3
+NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationSettingsEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.PushSubscriptionEntity|2
