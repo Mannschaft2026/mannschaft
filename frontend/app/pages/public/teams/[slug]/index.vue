@@ -42,7 +42,8 @@ const rawId = Array.isArray(route.params.slug) ? route.params.slug[0] : route.pa
 const teamSlug = String(rawId)
 
 // パスパラメータが空の場合は 404
-if (!teamSlug) {
+// 予約語（search 等）は同じパス位置の公開 API（/api/v1/public/teams/search 等）に当たるため 404（CMP-261010-1813）
+if (!teamSlug || isReservedSlug(teamSlug)) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),
