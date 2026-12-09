@@ -408,9 +408,9 @@ R-service-6	HTTP	GET /api/v1/teams/{teamId}/service-records/settings	com.mannsch
 R-service-7	HTTP	GET /api/v1/teams/{teamId}/service-record-fields	com.mannschaft.app.service.controller.ServiceRecordFieldController#listFields	門	PR-W6		未移行
 R-service-8	HTTP	GET /api/v1/teams/{teamId}/service-records/templates/{id}	com.mannschaft.app.service.controller.ServiceRecordTemplateController#getTeamTemplate	門	PR-W6		未移行
 R-service-9	HTTP	GET /api/v1/teams/{teamId}/service-records/templates	com.mannschaft.app.service.controller.ServiceRecordTemplateController#listTeamTemplates	門	PR-W6		未移行
-R-shift-1	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/members/{userId}	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getConstraint	門	PR-W5		未移行
-R-shift-2	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/default	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getTeamDefault	門	PR-W5		未移行
-R-shift-3	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints	com.mannschaft.app.shift.controller.MemberWorkConstraintController#listConstraints	門	PR-W5		未移行
+R-shift-1	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/members/{userId}	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getConstraint	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
+R-shift-2	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/default	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getTeamDefault	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
+R-shift-3	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints	com.mannschaft.app.shift.controller.MemberWorkConstraintController#listConstraints	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
 R-skill-1	HTTP	GET /api/v1/teams/{teamId}/skill-categories	com.mannschaft.app.skill.controller.SkillCategoryController#listCategories	未分類	PR-Z		未移行
 R-skill-2	HTTP	GET /api/v1/teams/{teamId}/skills/{id}/certificate-url	com.mannschaft.app.skill.controller.SkillController#getCertificateUrl	未分類	PR-Z		未移行
 R-skill-3	HTTP	GET /api/v1/teams/{teamId}/skills/me	com.mannschaft.app.skill.controller.SkillController#getMySkills	未分類	PR-Z		未移行
