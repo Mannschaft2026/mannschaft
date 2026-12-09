@@ -1,0 +1,119 @@
+{
+ "run": "2026-12-08 JST / BE 8081 (verify copy @ f580f7b953) / FE 3002 (本陣 frontend @ e23b461bdc、PR は FE 差分なし)",
+ "temporaryChange": {
+  "flag": "FEATURE_EXTENDED_SCOPE_ENABLED",
+  "during": "UI E2E 中のみ 1（代理入力デスクの同意書一覧 API が閉鎖キー対象のため）",
+  "restored": "is_enabled=0 / updated_by=24 / updated_at=2026-12-07 07:11:30 に復元、Valkey キャッシュ削除、FEATURE_GATE_001 応答で確認"
+ },
+ "jikki": [
+  {
+   "id": "J1",
+   "case": "adm(ADMIN)が同意#6でピン→組織アンケート一覧→回答送信",
+   "result": "PASS",
+   "evidence": "01,02 / POST 201 userId=991970 / X-Proxy-For-User-Id=991970"
+  },
+  {
+   "id": "J2",
+   "case": "行動履歴: proxy_input_records に proxy=991968・subject=991970・SURVEY・264・PAPER_FORM・保管場所が分かれて記録",
+   "result": "PASS",
+   "evidence": "DB 確認 + 住民1が /admin/proxy/records で同行を画面確認"
+  },
+  {
+   "id": "J3",
+   "case": "代理中の GET /responses/me が本人(991970)の回答を返す／本人ログインで回答済み表示",
+   "result": "PASS",
+   "evidence": "03a,12 / ui-e2e-result.json adm_me_bodies_spa, subj_me_body"
+  },
+  {
+   "id": "J4",
+   "case": "同意範囲外(#7 出欠のみ)で送信",
+   "result": "PASS(403 COMMON_002・「回答の送信に失敗しました」)",
+   "evidence": "04"
+  },
+  {
+   "id": "J5",
+   "case": "別テナント本人(#9 org-b)で org-a アンケートへ送信",
+   "result": "PASS(403)",
+   "evidence": "05"
+  },
+  {
+   "id": "J6",
+   "case": "org-b アンケート266を直打ち",
+   "result": "PASS(詳細403→「アンケート情報を取得できませんでした」)",
+   "evidence": "06,11"
+  },
+  {
+   "id": "J7",
+   "case": "他人の下書き265: 代理POST",
+   "result": "PASS(404 SURVEY_001、不存在999999と同一)",
+   "evidence": "api-matrix.json A5/A5c"
+  },
+  {
+   "id": "J8",
+   "case": "PROXY_INPUT_EXECUTE なし(noperm, チームADMIN/組合MEMBER)で送信・取得",
+   "result": "PASS(POST/GET me とも 403)",
+   "evidence": "08,09"
+  },
+  {
+   "id": "J9",
+   "case": "他人の同意書IDを流用(admb)/存在しない同意書/本人不一致",
+   "result": "PASS(403 PROXY_INPUT_006/006/007)",
+   "evidence": "api-matrix.json A7-A9"
+  },
+  {
+   "id": "J10",
+   "case": "mem・admb が /admin/proxy-desk を URL 直打ち",
+   "result": "PASS(トースト「アクセスできません」→/dashboard、ナビに導線なし)",
+   "evidence": "10-*"
+  }
+ ],
+ "observations": [
+  {
+   "id": "OBS-1",
+   "severity": "中",
+   "scope": "別課題(既存FE)",
+   "title": "ピン留めは localStorage に残るが復元はデスク画面のみ。アンケート画面で再読み込み/別タブにすると代理ヘッダが落ち、管理者本人として回答できる状態になる。画面に代理中の表示が無い",
+   "evidence": "03b (reload 後 GET me に代理ヘッダなし・「このアンケートに回答する」再表示), 住民1"
+  },
+  {
+   "id": "OBS-2",
+   "severity": "中",
+   "scope": "別課題(既存FE)",
+   "title": "ログアウトで proxyDesk の localStorage が消えない。同じブラウザで別ユーザーがデスク URL を開くと(拒否されても)ピンが復元され、全 API に代理ヘッダが付き 400 で画面が壊れる。保管場所空でピン留めした場合は本人でも全 API が 400 HEADERS_INCOMPLETE",
+   "evidence": "21 / 住民3"
+  },
+  {
+   "id": "OBS-3",
+   "severity": "中",
+   "scope": "別課題(既存FE, 代理と無関係)",
+   "title": "ダッシュボード「今やること」のアンケートを開くと GET /organizations/{数値ID}/surveys/{id} が 404 ORG_001 で「アンケートの読み込みに失敗しました」(slug なら 200)",
+   "evidence": "20"
+  },
+  {
+   "id": "OBS-4",
+   "severity": "低",
+   "scope": "別課題(既存)",
+   "title": "代理入力デスクの入口は NEIGHBORHOOD/CONDO チームの管理者のみ。同意書は組合単位なので組合 ADMIN だけでは入れない。同意書一覧に住民名が無く ID のみ",
+   "evidence": "住民1, 初回 _explore"
+  },
+  {
+   "id": "OBS-5",
+   "severity": "低",
+   "scope": "別課題(既存)",
+   "title": "本人が自分の代理入力記録・同意書を確認する画面が無い(BE の本人向け取得はある)",
+   "evidence": "住民2"
+  },
+  {
+   "id": "OBS-6",
+   "severity": "情報",
+   "scope": "既知(CMP-261003-1021 系)",
+   "title": "role_permissions 上は DEPUTY_ADMIN/SUPPORTER も PROXY_INPUT_EXECUTE を持つが、同意書付き代理は 403(実行は ADMIN のみ)",
+   "evidence": "api-matrix 外: dep/sup の GET me・POST とも 403"
+  }
+ ],
+ "rejected": [
+  "住民2「回答2件なのに1行」: 検証中に本検証の手元削除で response_count がずれた後始末由来(製品不具合ではない)",
+  "住民1「回答者名が管理者と同じ」: テストユーザーの氏名を同一 seed から複製したため"
+ ],
+ "cleanup": "p3616-* のユーザー10・組合2・チーム1・アンケート3・同意書6・記録1 ほか関連行を ID 指定で削除。991783/991784 は未操作。FE 3002 プロセスツリーと WSL BE 8081 (verify3616) を停止し、検証コピーを削除"
+}

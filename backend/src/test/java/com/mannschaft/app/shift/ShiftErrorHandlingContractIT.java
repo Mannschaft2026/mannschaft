@@ -160,6 +160,39 @@ class ShiftErrorHandlingContractIT extends ShiftSwapApprovalTestSupport {
         }
     }
 
+    /**
+     * CMP-261004-1820: 実測で 500 にならないことを、境界の入力で追加固定する。
+     * 前後空白付きの有効値（trim しない）・序数・カンマ連結値は、いずれも未定義値として 400 COMMON_001。
+     */
+    @ParameterizedTest(name = "AC-2b: status=\"{0}\"")
+    @ValueSource(strings = {"COLLECTING ", " COLLECTING", "1", "COLLECTING,ADJUSTING", "ＣＯＬＬＥＣＴＩＮＧ"})
+    @DisplayName("AC-2b: 前後空白付き・序数・カンマ連結・全角の status も 400 COMMON_001 field=status で不変（500 にしない）")
+    void AC2b_境界の不正statusも400_COMMON_001(String status) throws Exception {
+        Long schedule = scheduleOf(slot(List.of(a), ShiftScheduleStatus.ADJUSTING));
+        Map<String, String> before = snapshot();
+
+        expectInvalidEnum(transition(admin, schedule, status), "status");
+
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("AC-2c: status パラメータの重複（有効値＋不正値）は 400 COMMON_001 field=status で不変（500 にしない）")
+    void AC2c_status重複は400_COMMON_001() throws Exception {
+        Long schedule = scheduleOf(slot(List.of(a), ShiftScheduleStatus.DRAFT));
+        Map<String, String> before = snapshot();
+
+        expectInvalidEnum(call(admin, post(TRANSITION, schedule).param("status", "COLLECTING", "BOGUS")), "status");
+
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("AC-2d: 存在しないスケジュールへの status=INVALID は 404 SHIFT_001（400・500 にしない）")
+    void AC2d_不在スケジュールは不正statusでも404() throws Exception {
+        expect(transition(admin, Long.MAX_VALUE, "INVALID"), 404, "SHIFT_001");
+    }
+
     @Test
     @DisplayName("AC-3: status 欠落は既存どおり 400 で不変（回帰）")
     void AC3_status欠落は400で不変() throws Exception {

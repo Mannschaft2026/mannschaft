@@ -784,6 +784,23 @@ public class SurveyService {
     }
 
     /**
+     * 代理回答の事前認可へ、実体のスコープと配信条件の値だけを返す。
+     *
+     * <p>{@code hiddenDraftForViewer} は、閲覧者（代理者）から見て存在しない扱いの他人の下書きか
+     * （{@link SurveyDraftVisibility#isHidden}）。呼び出し側は同意範囲外の存在秘匿でこれを不在と同一に扱う。</p>
+     */
+    public ResponseScope getResponseScope(Long surveyId, Long viewerUserId) {
+        SurveyEntity survey = findSurveyEntityOrThrow(surveyId);
+        return new ResponseScope(survey.getScopeType(), survey.getScopeId(),
+                survey.getDistributionMode() == DistributionMode.ALL,
+                Boolean.TRUE.equals(survey.getIncludeSupporters()),
+                SurveyDraftVisibility.isHidden(survey, viewerUserId, scopeContentAccessGate));
+    }
+
+    public record ResponseScope(String scopeType, Long scopeId, boolean allDistribution,
+                                boolean includeSupporters, boolean hiddenDraftForViewer) { }
+
+    /**
      * 非著者かつ管理権限なしの他人の下書きは「存在しない」ものとして扱う（CMP-261126-2258 / MC-261201-1917 (a)）。
      *
      * <p>不在と同一の {@link SurveyErrorCode#SURVEY_NOT_FOUND}（404）を投げる。status・code・message が
