@@ -234,7 +234,9 @@ describe('BaseSidebar の取得状態', () => {
     { role: 'ADMIN', enabled: false, visible: false },
     { role: 'MEMBER', enabled: false, visible: false },
     { role: 'SUPPORTER', enabled: true, visible: false },
-    { role: 'SYSTEM_ADMIN', enabled: false, visible: true },
+    // 戦役Z-A PR5: 旧応答 roleName=SYSTEM_ADMIN はメンバーでない人として扱う（SUPPORTER と同じく出さず、モジュールも取らない）
+    { role: 'SYSTEM_ADMIN', enabled: false, visible: false },
+    { role: 'SYSTEM_ADMIN', enabled: true, visible: false },
   ])('回覧導線: $role、circular=$enabled の表示は $visible', async ({ role, enabled, visible }) => {
     apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
       ? permissions(role)
