@@ -4,7 +4,6 @@ import com.mannschaft.app.circulation.dto.AttachmentResponse;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
-import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -34,6 +33,7 @@ import java.util.List;
 public class CirculationAttachmentController {
 
     private final CirculationService circulationService;
+    private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
     /**
      * 添付ファイル一覧を取得する。
@@ -43,6 +43,10 @@ public class CirculationAttachmentController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<AttachmentResponse>>> listAttachments(
             @PathVariable Long documentId) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.circulation.CirculationErrorCode.DOCUMENT_NOT_FOUND);
         List<AttachmentResponse> attachments = circulationService.listAttachments(documentId);
         return ResponseEntity.ok(ApiResponse.of(attachments));
     }
@@ -60,9 +64,9 @@ public class CirculationAttachmentController {
             @PathVariable Long documentId,
             @Valid @RequestBody CreateAttachmentRequest request) {
         // F13 Phase 5-a: ドキュメントから動的にscopeType/scopeIdを解決（SCOPE_TYPE直書きバグ修正）
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         AttachmentResponse response = circulationService.addAttachment(
-                doc.getScopeType(), doc.getScopeId(), documentId, request);
+                doc.scopeType(), doc.scopeId(), documentId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -97,9 +101,9 @@ public class CirculationAttachmentController {
     public ResponseEntity<Void> deleteAttachment(
             @PathVariable Long documentId,
             @PathVariable Long attachmentId) {
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         circulationService.removeAttachment(
-                doc.getScopeType(), doc.getScopeId(), documentId, attachmentId,
+                doc.scopeType(), doc.scopeId(), documentId, attachmentId,
                 SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

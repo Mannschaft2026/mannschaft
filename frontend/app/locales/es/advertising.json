@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "Impresiones",
+      "clicks": "Clics",
+      "ctr": "CTR",
+      "spend": "Gasto publicitario",
+      "average_cpm": "CPM medio",
+      "average_cpc": "CPC medio",
+      "conversions": "Conversiones",
+      "cvr": "Tasa de conversión",
+      "cpa": "Coste por conversión",
+      "benchmark": "Comparación de referencia",
+      "platform_average_ctr": "CTR medio de la plataforma",
+      "your_ctr_percentile": "Percentil de tu CTR",
+      "same_template_average_ctr": "CTR medio de la misma plantilla",
+      "same_template_average_cpc": "CPC medio de la misma plantilla",
+      "daily": "Evolución diaria",
+      "period": "Periodo",
+      "impressions_column": "Impresiones",
+      "clicks_column": "Clics",
+      "cost": "Coste",
+      "creative_comparison": "Comparación de creatividades",
+      "creative": "Creatividad",
+      "winner": "Ganadora: anuncio n.º {adId} — {reason}",
+      "breakdown": "Desglose ({group})",
+      "segment": "Segmento"
+    },
     "ad_label": "Anuncio",
     "account_settings": {
       "title": "Configuración de la cuenta",
@@ -844,6 +870,31 @@
         "rejected_toast": "Campaña rechazada",
         "action_failed": "La operación falló"
       }
+    },
+    "rate_cards": {
+      "title": "Gestión de tarifas publicitarias",
+      "dialog_title": "Crear tarifa",
+      "col_prefecture": "Prefectura",
+      "col_template": "Plantilla",
+      "col_pricing_model": "Modelo de facturación",
+      "col_unit_price": "Precio unitario",
+      "col_min_daily_budget": "Presupuesto diario mínimo",
+      "col_effective_from": "Vigente desde",
+      "col_effective_until": "Vigente hasta",
+      "nationwide": "Todo el país",
+      "common_template": "Común",
+      "unlimited": "Sin vencimiento",
+      "label_prefecture": "Prefectura (vacío = todo el país)",
+      "label_template": "Plantilla (vacío = común)",
+      "label_pricing_model": "Modelo de facturación",
+      "label_min_daily_budget": "Presupuesto diario mínimo (JPY)",
+      "label_effective_from": "Fecha de inicio de vigencia",
+      "placeholder_prefecture": "Ej.: Tokio",
+      "placeholder_template": "Ej.: SPORTS",
+      "created": "Tarifa creada",
+      "create_failed": "No se pudo crear la tarifa",
+      "deleted": "Eliminado",
+      "delete_failed": "No se pudo eliminar (las tarifas pasadas no se pueden eliminar)"
     }
   }
 }

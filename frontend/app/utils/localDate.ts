@@ -130,6 +130,7 @@ export function toIntlLocale(locale: string): string {
 
 const DATE_OPTS: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' }
 const TIME_OPTS: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+const TIME_SEC_OPTS: Intl.DateTimeFormatOptions = { ...TIME_OPTS, second: '2-digit' }
 
 function isValidInstant(date: unknown): date is Date {
   return date instanceof Date && !Number.isNaN(date.getTime())
@@ -157,6 +158,16 @@ export function formatInstantDateTime(date: Date, locale: string, timeZone: stri
 }
 
 /**
+ * 瞬間を timeZone の日付＋秒付き時刻（`YYYY/MM/DD HH:mm:ss`）へ整形する。
+ * 分単位では区別できない（同じ分に作成された）レコードの識別用。不正な Date は ''。
+ */
+export function formatInstantDateTimeSeconds(date: Date, locale: string, timeZone: string): string {
+  if (!isValidInstant(date)) return ''
+  const time = new Intl.DateTimeFormat(toIntlLocale(locale), { ...TIME_SEC_OPTS, timeZone }).format(date)
+  return `${formatInstantDate(date, locale, timeZone)} ${time}`
+}
+
+/**
  * ISO-8601 風の文字列を検証して Date にする。不正・空は null。
  * `yyyy-MM-dd` で始まる文字列は全体を完全一致で検証し（暦日は実在、時刻は 0-23/0-59/0-59、
  * 小数秒・Z・±hh:mm / ±hhmm のオフセットは可）、dayjs の自動補正（2月30日→3月2日 等）を許さない。
@@ -178,8 +189,14 @@ export function parseInstantStrict(iso: string | null | undefined): Date | null 
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** 日付ピッカー用の暦日をローカル午前0時へ戻す。従来の時刻付きISOはそのまま解釈する。 */
+export function parseDatePickerDate(value: string | null | undefined): Date | null {
+  if (!value) return null
+  return parseInstantStrict(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value)
+}
+
 /** `yyyy-MM-dd` を UTC 暦日の Date にする（TZ 変換を経由しない。表示は必ず timeZone:'UTC' で行う）。空・不正は null。 */
-function ymdToUtcDate(ymd: string | null | undefined): Date | null {
+export function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   if (!ymd) return null
   // 入力全体の完全一致 + 往復確認（Date.UTC は 2月30日 を 3月2日 へ自動補正するため、補正された値は不正として弾く）
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
@@ -190,6 +207,12 @@ function ymdToUtcDate(ymd: string | null | undefined): Date | null {
   const d = new Date(Date.UTC(y, mo - 1, day))
   if (Number.isNaN(d.getTime())) return null
   return d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === day ? d : null
+}
+
+/** LocalDate をロケールの数値日付へ整形する。端末・プロフィールTZには投影しない。 */
+export function formatNumericLocalDate(ymd: string | null | undefined, locale: string): string {
+  const date = ymdToUtcDate(ymd)
+  return date ? formatInstantDate(date, locale, 'UTC') : ''
 }
 
 const CALENDAR_DAY_OPTS: Intl.DateTimeFormatOptions = {
@@ -269,4 +292,20 @@ export function formatTimeRange(
   if (!s0 || !e0) return ''
   const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
   return `${s0}${sep}${e0}`
+}
+
+/**
+ * 暦日（`yyyy-MM-dd`）の範囲を、年付きの数値日付で整形する（締め期間など年をまたぐ期間の表示用）。
+ * 端点は {@link formatNumericLocalDate}（TZ に投影しない）で整形し、区切りは時刻範囲と同じ（ja は「〜」、他言語は「 – 」）。
+ * どちらかが空・不正なら ''。
+ * @example formatNumericLocalDateRange('2026-12-16', '2027-01-15', 'ja') // "2026/12/16〜2027/01/15"
+ */
+export function formatNumericLocalDateRange(
+  startYmd: string | null | undefined, endYmd: string | null | undefined, locale: string,
+): string {
+  const s = formatNumericLocalDate(startYmd, locale)
+  const e = formatNumericLocalDate(endYmd, locale)
+  if (!s || !e) return ''
+  const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
+  return `${s}${sep}${e}`
 }

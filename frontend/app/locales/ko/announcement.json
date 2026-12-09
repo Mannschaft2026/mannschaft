@@ -19,6 +19,10 @@
     "display_in_announcement_hint": "대시보드 상단의 눈에 띄는 위치에 표시됩니다.",
     "pin": "고정",
     "unpin": "고정 해제",
+    "pin_titled": "\"{title}\" 고정",
+    "unpin_titled": "\"{title}\" 고정 해제",
+    "remove_titled": "\"{title}\" 공지에서 제거",
+    "pinned_status": "고정됨",
     "priority": {
       "URGENT": "긴급",
       "IMPORTANT": "중요",
@@ -175,6 +179,10 @@
     "target_range_pick_group": "그룹 선택",
     "preview_loading": "수신 대상 확인 중…",
     "preview_failed": "수신 대상을 확인하지 못했습니다",
-    "broadcast_done_title": "공지를 보냈습니다"
+    "broadcast_done_title": "공지를 보냈습니다",
+    "feed": {
+      "unavailable": "이 공지 목록을 표시할 수 없습니다. 존재하지 않거나 열람 권한이 없습니다.",
+      "load_failed": "공지를 불러오지 못했습니다"
+    }
   }
 }

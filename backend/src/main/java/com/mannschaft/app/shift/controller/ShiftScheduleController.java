@@ -6,6 +6,7 @@ import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
+import com.mannschaft.app.shift.dto.ShiftStatusImpactResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
 import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフトスケジュールコントローラー。シフトスケジュールのCRUD・ステータス遷移APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/schedules")
 @Tag(name = "シフトスケジュール管理", description = "F03.5 シフトスケジュールのCRUD・ステータス遷移")
@@ -118,11 +120,55 @@ public class ShiftScheduleController {
     @PostMapping("/{scheduleId}/transition")
     @Operation(summary = "シフトスケジュールステータス遷移")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "遷移成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "公開時に予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse.class)))
     @RequireFeature("FEATURE_SHIFT_ENABLED")
     public ResponseEntity<ApiResponse<ShiftScheduleResponse>> transitionStatus(
             @PathVariable Long scheduleId,
             @RequestParam String status) {
         ShiftScheduleResponse response = scheduleFacade.transitionStatus(scheduleId, status, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /**
+     * シフトスケジュールのアーカイブを解除して公開（PUBLISHED）に戻す（CMP-261203-1211 PR-2）。
+     *
+     * <p>解除できるのは期間終了から 7 日以内だけ。アーカイブで取り消された ToDo と予算消化は解除の後に戻し、
+     * 公開通知は出さない。</p>
+     */
+    @PostMapping("/{scheduleId}/unarchive")
+    @Operation(summary = "シフトスケジュールのアーカイブ解除")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "解除成功（PUBLISHED に戻る）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "予算連動の勤務日の割当者へ有効な正数時給が無い（SHIFT_047）。欠落した対象者・勤務日を details で返す",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "ARCHIVED でない（SHIFT_012）／期間終了から 7 日を過ぎた（SHIFT_051）／一度も公開されていない（SHIFT_052）")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
+    public ResponseEntity<ApiResponse<ShiftScheduleResponse>> unarchiveSchedule(
+            @PathVariable Long scheduleId) {
+        ShiftScheduleResponse response = scheduleFacade.unarchiveSchedule(scheduleId, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /**
+     * アーカイブ／アーカイブ解除を実行したときの影響件数（ToDo の取消・再開の件数）を取得する（CMP-261203-1211 PR-2）。
+     * 権限はアーカイブ解除と同じ。
+     */
+    @GetMapping("/{scheduleId}/status-impact")
+    @Operation(summary = "シフトスケジュールのアーカイブ／解除の影響件数")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "シフト表の状態に合わない操作（ARCHIVE は PUBLISHED、UNARCHIVE は ARCHIVED のときだけ。SHIFT_012）")
+    @RequireFeature("FEATURE_SHIFT_ENABLED")
+    public ResponseEntity<ApiResponse<ShiftStatusImpactResponse>> getStatusImpact(
+            @PathVariable Long scheduleId,
+            @RequestParam String action) {
+        ShiftStatusImpactResponse response = scheduleFacade.getStatusImpact(
+                scheduleId, action, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

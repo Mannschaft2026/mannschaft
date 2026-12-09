@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -216,12 +217,26 @@ public class ShiftRequestService {
         // 認可は Facade 済み。希望→親スケジュールを読み直し（親行は認可の後にここで FOR UPDATE）、
         // 認可の後に親が消えた競合は解決時と同じ SHIFT_003 の 404・DB 不変にする。
         ShiftRequestEntity entity = findRequestOrThrow(requestId);
+        Long scheduleId = entity.getScheduleId();
         ShiftScheduleEntity schedule = findParentScheduleOrConceal(entity);
+
+        // 親ロック前の希望・親は RR snapshot / 1次 cache に残る。最新の日付・撤回・状態を再検証する。
+        try {
+            requestRepository.refreshForPreferenceUpdate(schedule, entity);
+        } catch (EmptyResultDataAccessException e) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+        }
+        if (schedule.getDeletedAt() != null || entity.getDeletedAt() != null
+                || !scheduleId.equals(entity.getScheduleId())) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+        }
 
         validateCollectingStatus(schedule);
         validateRequestDeadline(schedule);
 
         entity.updatePreference(EnumInputParser.parse(ShiftPreference.class, req.getPreference(), "preference"), req.getNote());
+        // 本人が入力し直したので管理者入力の印を外す（CMP-261204-2259。統計で本人入力として数える）。
+        entity.markSelfInput();
         entity = requestRepository.save(entity);
 
         log.info("シフト希望更新: id={}", requestId);
@@ -268,6 +283,8 @@ public class ShiftRequestService {
         long pendingCount = Math.max(0, totalMembers - submittedCount);
 
         Map<ShiftPreference, Long> preferenceCounts = aggregatePreferenceCounts(scheduleId);
+        // 管理者入力（CMP-261204-2259）の件数。5 段階の件数はこれを含み、統計で本人入力と区別するための内訳。
+        long adminInputCount = requestRepository.countAdminInputByScheduleId(scheduleId);
 
         return new ShiftRequestSummaryResponse(
                 scheduleId,
@@ -278,7 +295,8 @@ public class ShiftRequestService {
                 preferenceCounts.getOrDefault(ShiftPreference.AVAILABLE, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.WEAK_REST, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.STRONG_REST, 0L),
-                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L));
+                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L),
+                adminInputCount);
     }
 
     /**

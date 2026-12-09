@@ -27,6 +27,26 @@ public class SocialProfileService {
     private final FollowRepository followRepository;
 
     /**
+     * 複数ユーザーの有効なソーシャルプロフィールのハンドルを 1 SQL で解決する。
+     * プロフィールが無い・無効なユーザーは結果に含めない（グローバル検索の結果 URL 解決。CMP-261116-0722）。
+     *
+     * @param userIds ユーザー ID
+     * @return ユーザー ID → ハンドル
+     */
+    public java.util.Map<Long, String> findActiveHandlesByUserIds(java.util.Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<Long, String> result = new java.util.HashMap<>();
+        for (UserSocialProfileEntity profile : profileRepository.findByUserIdInAndIsActiveTrue(userIds)) {
+            if (profile.getHandle() != null) {
+                result.put(profile.getUserId(), profile.getHandle());
+            }
+        }
+        return result;
+    }
+
+    /**
      * ソーシャルプロフィールを作成する。
      *
      * @param req    作成リクエスト
@@ -107,6 +127,19 @@ public class SocialProfileService {
             throw new BusinessException(SocialErrorCode.PROFILE_INACTIVE);
         }
         return toProfileResponse(profile);
+    }
+
+    /**
+     * 指定のプロフィールが userId の持ち物で、かつ有効か（CMP-261206-2114 ブログ記事の複製の名義検証）。
+     *
+     * @param profileId プロフィール ID
+     * @param userId    ユーザー ID
+     * @return 持ち主が一致し、有効なら true（存在しない・無効・他人のものは false）
+     */
+    public boolean isActiveProfileOf(Long profileId, Long userId) {
+        return profileRepository.findById(profileId)
+                .filter(profile -> profile.getUserId().equals(userId) && Boolean.TRUE.equals(profile.getIsActive()))
+                .isPresent();
     }
 
     /**

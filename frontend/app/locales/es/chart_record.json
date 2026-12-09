@@ -1,0 +1,79 @@
+{
+  "chartRecord": {
+    "page": {
+      "title": "Gestión de fichas",
+      "myTitle": "Mis fichas"
+    },
+    "forbidden": {
+      "title": "No tienes permiso",
+      "message": "Las fichas pueden gestionarlas los administradores del equipo y los administradores adjuntos con el permiso de gestión de fichas. Si lo necesitas, pídeselo a un administrador del equipo. Las fichas compartidas contigo están en Mis fichas.",
+      "toMyCharts": "Abrir Mis fichas"
+    },
+    "list": {
+      "title": "Lista de fichas",
+      "create": "Nueva ficha",
+      "empty": "No hay fichas",
+      "pin": "Fijar",
+      "pinToggle": "Alternar fijado",
+      "pinned": "Fijada",
+      "customer": "Cliente",
+      "visitDate": "Fecha de visita",
+      "staff": "Personal a cargo",
+      "chiefComplaint": "Motivo principal"
+    },
+    "fallback": {
+      "customer": "Sin datos del cliente",
+      "staff": "Sin personal asignado"
+    },
+    "detail": {
+      "title": "Detalle de la ficha",
+      "customer": "Cliente",
+      "visitDate": "Fecha de visita",
+      "staff": "Personal a cargo",
+      "chiefComplaint": "Motivo y peticiones",
+      "treatmentNote": "Notas del tratamiento",
+      "nextRecommendation": "Indicaciones para la próxima visita",
+      "nextVisitRecommendedDate": "Próxima visita recomendada",
+      "allergyInfo": "Información de alergias",
+      "shared": "Compartida con el cliente",
+      "sharedYes": "Compartida",
+      "sharedNo": "No compartida",
+      "edit": "Editar"
+    },
+    "form": {
+      "createTitle": "Nueva ficha",
+      "editTitle": "Editar ficha",
+      "customer": "Cliente",
+      "customerPlaceholder": "Selecciona un cliente",
+      "customerFixed": "No se puede cambiar el cliente",
+      "noCustomers": "No hay clientes (miembros) para elegir",
+      "staff": "Personal a cargo",
+      "staffPlaceholder": "Selecciona al personal",
+      "visitDate": "Fecha de visita",
+      "visitDateFixed": "No se puede cambiar la fecha de visita",
+      "chiefComplaint": "Motivo y peticiones",
+      "treatmentNote": "Notas del tratamiento",
+      "nextRecommendation": "Indicaciones para la próxima visita",
+      "nextVisitRecommendedDate": "Próxima visita recomendada",
+      "allergyInfo": "Información de alergias",
+      "isSharedToCustomer": "Compartir con el cliente",
+      "cancel": "Cancelar",
+      "create": "Crear",
+      "update": "Actualizar"
+    },
+    "photo": {
+      "title": "Antes y después",
+      "before": "Antes",
+      "after": "Después",
+      "addBefore": "Añadir foto de antes",
+      "addAfter": "Añadir foto de después",
+      "photos": "Fotos"
+    },
+    "toast": {
+      "loadFailed": "No se pudieron cargar las fichas",
+      "created": "Ficha creada",
+      "updated": "Ficha actualizada",
+      "photoUploaded": "Foto subida"
+    }
+  }
+}

@@ -13,6 +13,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ import java.util.Objects;
  * scope 解決を ORGANIZATION のまま流用すると越境を素通しするため、TEAM/teamId で account を解決し
  * campaign→account の帰属不一致は 403（存在有無を問わず COMMON_002）とする。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}/creatives")
 @RequiredArgsConstructor

@@ -61,6 +61,7 @@ import java.util.List;
  * <p>
  * 広告主向けのアカウント管理・料金シミュレーション・概要表示を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/advertiser")
 @RequiredArgsConstructor

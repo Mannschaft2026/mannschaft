@@ -5,6 +5,7 @@ import com.mannschaft.app.advertising.campaign.service.AdMessagingCampaignTransi
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +21,7 @@ import java.util.UUID;
  * <p>基底パス {@code /api/v1/organizations/{organizationId}/advertiser/campaigns/messaging}。
  * 旧 {@link AdMessagingCampaignTransitionController} の scope ベース後継。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/advertiser/campaigns/messaging")
 @RequiredArgsConstructor

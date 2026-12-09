@@ -1,0 +1,79 @@
+{
+  "chartRecord": {
+    "page": {
+      "title": "Karteiverwaltung",
+      "myTitle": "Meine Karteikarten"
+    },
+    "forbidden": {
+      "title": "Keine Berechtigung",
+      "message": "Karteikarten können von den Administratoren des Teams und von stellvertretenden Administratoren mit der Berechtigung zur Karteiverwaltung bearbeitet werden. Wende dich bei Bedarf an einen Administrator des Teams. Mit dir geteilte Karteikarten findest du unter Meine Karteikarten.",
+      "toMyCharts": "Meine Karteikarten öffnen"
+    },
+    "list": {
+      "title": "Karteikarten",
+      "create": "Neue Karteikarte",
+      "empty": "Keine Karteikarten vorhanden",
+      "pin": "Anheften",
+      "pinToggle": "Anheften umschalten",
+      "pinned": "Angeheftet",
+      "customer": "Kunde",
+      "visitDate": "Besuchsdatum",
+      "staff": "Zuständige Person",
+      "chiefComplaint": "Hauptanliegen"
+    },
+    "fallback": {
+      "customer": "Keine Kundendaten",
+      "staff": "Keine zuständige Person"
+    },
+    "detail": {
+      "title": "Karteikartendetails",
+      "customer": "Kunde",
+      "visitDate": "Besuchsdatum",
+      "staff": "Zuständig",
+      "chiefComplaint": "Anliegen / Wünsche",
+      "treatmentNote": "Behandlungsnotizen",
+      "nextRecommendation": "Hinweise für den nächsten Besuch",
+      "nextVisitRecommendedDate": "Empfohlener nächster Besuch",
+      "allergyInfo": "Allergieinformationen",
+      "shared": "Mit Kunde geteilt",
+      "sharedYes": "Geteilt",
+      "sharedNo": "Nicht geteilt",
+      "edit": "Bearbeiten"
+    },
+    "form": {
+      "createTitle": "Neue Karteikarte",
+      "editTitle": "Karteikarte bearbeiten",
+      "customer": "Kunde",
+      "customerPlaceholder": "Kunden auswählen",
+      "customerFixed": "Der Kunde kann nicht geändert werden",
+      "noCustomers": "Keine Kunden (Mitglieder) zur Auswahl",
+      "staff": "Zuständige Person",
+      "staffPlaceholder": "Zuständige Person auswählen",
+      "visitDate": "Besuchsdatum",
+      "visitDateFixed": "Das Besuchsdatum kann nicht geändert werden",
+      "chiefComplaint": "Anliegen / Wünsche",
+      "treatmentNote": "Behandlungsnotizen",
+      "nextRecommendation": "Hinweise für den nächsten Besuch",
+      "nextVisitRecommendedDate": "Empfohlener nächster Besuch",
+      "allergyInfo": "Allergieinformationen",
+      "isSharedToCustomer": "Mit Kunde teilen",
+      "cancel": "Abbrechen",
+      "create": "Erstellen",
+      "update": "Aktualisieren"
+    },
+    "photo": {
+      "title": "Vorher / Nachher",
+      "before": "Vorher",
+      "after": "Nachher",
+      "addBefore": "Vorher-Foto hinzufügen",
+      "addAfter": "Nachher-Foto hinzufügen",
+      "photos": "Fotos"
+    },
+    "toast": {
+      "loadFailed": "Karteikarten konnten nicht geladen werden",
+      "created": "Karteikarte erstellt",
+      "updated": "Karteikarte aktualisiert",
+      "photoUploaded": "Foto hochgeladen"
+    }
+  }
+}

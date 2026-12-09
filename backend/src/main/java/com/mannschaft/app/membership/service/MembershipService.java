@@ -2,12 +2,18 @@ package com.mannschaft.app.membership.service;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.membership.domain.EffortShareDisposition;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
+import com.mannschaft.app.membership.domain.MembershipEndCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.AssignPositionRequest;
+import com.mannschaft.app.membership.dto.EffortShareQualification;
+import com.mannschaft.app.membership.dto.EffortShareQualificationQuery;
 import com.mannschaft.app.membership.dto.EndPositionRequest;
 import com.mannschaft.app.membership.dto.MemberPositionDto;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
@@ -17,6 +23,7 @@ import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.entity.PositionEntity;
 import com.mannschaft.app.membership.event.MembershipEndedEvent;
+import com.mannschaft.app.membership.event.TeamEffortMembershipRevokedEvent;
 import com.mannschaft.app.membership.repository.MemberPositionRepository;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.repository.PositionRepository;
@@ -32,13 +39,20 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * F00.5 メンバーシップ基盤再設計の中核サービス。
@@ -68,6 +82,7 @@ public class MembershipService {
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final EntityManager entityManager;
     private final RolePermissionCleanupService rolePermissionCleanupService;
+    private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     /**
      * 入会処理。
@@ -79,6 +94,12 @@ public class MembershipService {
      *   <li>memberships に INSERT</li>
      *   <li>MembershipChangedEvent(ASSIGNED) を発火</li>
      * </ol>
+     *
+     * <p><b>入口の関所</b>（CMP-261124-0159・F01.2 03「入口の関所」）: 在籍行を作る唯一の場所なので、ここで
+     * 「非公開チーム（{@code MEMBERS_AND_ABOVE}）に SUPPORTER 在籍を作らない」を一律に判定する。TEAM の SUPPORTER 入会では、
+     * 在籍行を読む前にチーム行を {@code FOR SHARE} で読み（ロック順の規則: memberships より前）、非公開なら 403 TEAM_073。
+     * 既に同じ区分で在籍している場合の冪等応答・別区分の 409 は従来どおり先に返す（新しい行を作らない経路の結果を変えない）。
+     * MEMBER の入会は判定しない。</p>
      */
     @Transactional
     public MembershipDto join(MembershipCreateRequest req) {
@@ -88,6 +109,9 @@ public class MembershipService {
         Objects.requireNonNull(req.getScopeId(), "scopeId must not be null");
         lockUser(req.getUserId());
         validateScope(req.getScopeType(), req.getScopeId());
+        boolean supporterIntoMembersOnlyTeam = req.getScopeType() == ScopeType.TEAM
+                && effectiveRoleKind(req.getRoleKind()) == RoleKind.SUPPORTER
+                && membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(req.getScopeId());
 
         // 冪等性チェック（§13.7）
         Optional<MembershipEntity> existing = membershipRepository.findActiveByUserAndScope(
@@ -99,6 +123,10 @@ public class MembershipService {
                 return MembershipDto.from(active, false);
             }
             throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_ACTIVE_EXISTS);
+        }
+        if (supporterIntoMembersOnlyTeam) {
+            // 入口の関所: 非公開チームには SUPPORTER 在籍を作らない（CMP-261124-0159）
+            throw MembersOnlyTeamEntryGuard.rejection();
         }
 
         // 再加入かどうかを履歴照会で算出
@@ -158,10 +186,19 @@ public class MembershipService {
      *   <li>紐付く現役 member_positions を自動 ended_at セット</li>
      *   <li>MembershipChangedEvent(REMOVED) を発火</li>
      * </ol>
+     *
+     * <p>F06.4.1（データ設計 §8）: 加入期間を終える理由は {@link MembershipLeaveRequest#getEndCause()}（既定は明示終了
+     * EXPLICIT_MEMBERSHIP_END）。明示終了なら TEAM の加入期間には {@code effort_share_disposition=REVOKED} を同じ TX で確定し、
+     * {@link TeamEffortMembershipRevokedEvent} を発行する（購読側が AFTER_COMMIT で受ける）。
+     * 退会処理の所属整理で既に終わった（RETAINED_ACCOUNT_WITHDRAWAL の）同じ加入期間に対しては、
+     * left_at を動かさず disposition だけを REVOKED へ上書きして正常終了する（明示終了を優先する）。
+     * それ以外の終了済み行は従来どおり ALREADY_LEFT。</p>
      */
     @Transactional
     public MembershipDto leave(Long membershipId, MembershipLeaveRequest req) {
         Objects.requireNonNull(req, "req must not be null");
+        // 退会処理の内部経路だけが ACCOUNT_WITHDRAWAL を設定する（MembershipLeaveRequest#endCause は JSON で受け付けない）。
+        MembershipEndCause endCause = Objects.requireNonNull(req.getEndCause(), "endCause must not be null");
         Objects.requireNonNull(req.getLeaveReason(), "leaveReason must not be null");
         Long userId = membershipRepository.findUserIdById(membershipId)
                 .orElseThrow(() -> new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_NOT_FOUND));
@@ -175,6 +212,16 @@ public class MembershipService {
         entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
 
         if (!entity.isActive()) {
+            if (isRevocableRetainedTeamMembership(entity, endCause)) {
+                // F06.4.1 §8: 退会整理が先に left_at を設定していても、同じ加入期間の明示終了は REVOKED を優先する。
+                // left_at・leave_reason・在籍系イベントは退会整理のまま動かさない。
+                entity.setEffortShareDisposition(EffortShareDisposition.REVOKED);
+                membershipRepository.save(entity);
+                publishTeamEffortRevoked(entity);
+                log.info("加入期間の共有扱いを明示終了で REVOKED へ上書き: membershipId={}, userId={}, teamId={}",
+                        entity.getId(), entity.getUserId(), entity.getScopeId());
+                return MembershipDto.from(entity, false);
+            }
             throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_ALREADY_LEFT);
         }
 
@@ -187,7 +234,13 @@ public class MembershipService {
         LocalDateTime now = LocalDateTime.now();
         entity.setLeftAt(now);
         entity.setLeaveReason(req.getLeaveReason());
+        // F06.4.1 §8: TEAM の加入期間は終了と同じ TX で共有の扱いを確定する（leaveReason から推測しない）。
+        EffortShareDisposition disposition = dispositionFor(entity, endCause);
+        entity.setEffortShareDisposition(disposition);
         membershipRepository.save(entity);
+        if (disposition == EffortShareDisposition.REVOKED) {
+            publishTeamEffortRevoked(entity);
+        }
         rolePermissionCleanupService.removeMismatched(
                 entity.getUserId(), entity.getScopeId(), entity.getScopeType().name(), null);
 
@@ -250,6 +303,10 @@ public class MembershipService {
      * @param userId      対象ユーザー ID
      * @param scopeType   スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId     スコープ ID
+     * <p>F06.4.1（データ設計 §8）: 本窓口は明示的な加入期間の終了（EXPLICIT_MEMBERSHIP_END）。退会処理の内部経路は
+     * {@link #findActiveMembershipIdForUpdate} で加入期間 ID を得て、endCause=ACCOUNT_WITHDRAWAL の
+     * {@link #leave(Long, MembershipLeaveRequest)} を呼ぶ（leaveReason=REMOVED は通常除名と同じなので推測に使わない）。</p>
+     *
      * @param leaveReason 退会理由
      * @param removedBy   除名を実行した操作者 ID（自主退会・システム処理では null）
      * @return アクティブ membership を退会させた場合 true、対象が無く何もしなかった場合 false
@@ -300,6 +357,32 @@ public class MembershipService {
 
     private void lockUser(Long userId) {
         userRowLockService.lock(userId);
+    }
+
+    /** F06.4.1 §8: 終了する加入期間の共有の扱い。TEAM 以外の所属には付けない。 */
+    private static EffortShareDisposition dispositionFor(MembershipEntity entity, MembershipEndCause endCause) {
+        if (entity.getScopeType() != ScopeType.TEAM) {
+            return null;
+        }
+        return endCause == MembershipEndCause.ACCOUNT_WITHDRAWAL
+                ? EffortShareDisposition.RETAINED_ACCOUNT_WITHDRAWAL
+                : EffortShareDisposition.REVOKED;
+    }
+
+    /** 退会整理だけで終わった TEAM の加入期間を、明示終了が REVOKED へ上書きできるか。 */
+    private static boolean isRevocableRetainedTeamMembership(MembershipEntity entity, MembershipEndCause endCause) {
+        return endCause == MembershipEndCause.EXPLICIT_MEMBERSHIP_END
+                && entity.getScopeType() == ScopeType.TEAM
+                && entity.getEffortShareDisposition() == EffortShareDisposition.RETAINED_ACCOUNT_WITHDRAWAL;
+    }
+
+    /**
+     * 終了 TX の中で失効イベントを発行する。購読側（PR-3b の coordinator）は AFTER_COMMIT で受け、
+     * endedMembershipId に束縛された共有だけを失効させる。ロールバックした TX からは届かない。
+     */
+    private void publishTeamEffortRevoked(MembershipEntity entity) {
+        eventPublisher.publishEvent(new TeamEffortMembershipRevokedEvent(
+                entity.getScopeId(), entity.getUserId(), entity.getId()));
     }
 
     /**
@@ -488,6 +571,57 @@ public class MembershipService {
     }
 
     /**
+     * CMP-261002-1602: 指定ユーザーが指定スコープを最後に脱退した時刻（{@code left_at} の最大値）を返す。
+     *
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「脱退より前に届いた確認通知は、
+     * 脱退後（再加入後も）見せない」を判定するために使う。一度も脱退していなければ空。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その瞬間（{@link Instant}）で返す。
+     * Entity を漏らさない（D-3/D-5 準拠の公開窓口）。</p>
+     *
+     * @param userId    対象ユーザー ID
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @return 最後の脱退時刻（脱退履歴が無ければ空）
+     */
+    public Optional<Instant> findLastLeftAt(Long userId, ScopeType scopeType, Long scopeId) {
+        return membershipRepository.findHistoryByUserAndScope(userId, scopeType, scopeId).stream()
+                .map(MembershipEntity::getLeftAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(leftAt -> leftAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
+    }
+
+    /**
+     * CMP-261002-1602: 指定ユーザーが、指定の瞬間以降に脱退したスコープ（TEAM / ORGANIZATION）を返す。
+     *
+     * <p>確認通知の受信者本人向けの取得・確認（notification ドメイン）が、「受信者行が届いた後に、その確認通知の宛先の
+     * 経路だったスコープを抜けたか」を判定するために使う。{@code since} が null なら脱退履歴のすべて。{@code left_at} は
+     * サーバの壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）なので、その壁時計へ直して比べる（同じ秒は「以降」に含む。
+     * {@link #findLastLeftAt} を使う判定の「届いた時刻が脱退時刻以前なら隠す」と同じ向き）。Entity を漏らさない。</p>
+     *
+     * @param userId 対象ユーザー ID
+     * @param since  この瞬間以降の脱退だけを返す（null なら全履歴）
+     * @return 脱退したスコープ（重複なし）
+     */
+    public List<LeftScope> findScopesLeftSince(Long userId, Instant since) {
+        LocalDateTime from = since == null
+                ? LocalDateTime.of(1970, 1, 1, 0, 0)
+                : LocalDateTime.ofInstant(since, UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return membershipRepository.findScopesLeftSince(userId, from).stream()
+                .map(row -> new LeftScope((ScopeType) row[0], (Long) row[1]))
+                .toList();
+    }
+
+    /**
+     * 脱退したスコープ（{@link #findScopesLeftSince} の結果）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     */
+    public record LeftScope(ScopeType scopeType, Long scopeId) {
+    }
+
+    /**
      * 指定スコープのアクティブなサポーター（{@code role_kind = SUPPORTER} かつ {@code left_at IS NULL}）の人数を返す。
      *
      * <p>CMP-261004-1942: 組織詳細のヘッダ表示（{@code social.supporterCount}）用の集計窓口。
@@ -506,6 +640,16 @@ public class MembershipService {
     @Transactional
     public boolean isActiveMemberForUpdate(Long userId, ScopeType scopeType, Long scopeId) {
         return membershipRepository.findActiveByUserAndScopeForUpdate(userId, scopeType, scopeId).isPresent();
+    }
+
+    /**
+     * F06.4.1（データ設計 §8）: user 行ロック後の終了処理向けに、現在の在籍行 ID を悲観ロック読取で返す。
+     * 退会処理の内部経路が endCause=ACCOUNT_WITHDRAWAL で {@link #leave(Long, MembershipLeaveRequest)} を呼ぶために使う。
+     */
+    @Transactional
+    public Optional<Long> findActiveMembershipIdForUpdate(Long userId, ScopeType scopeType, Long scopeId) {
+        return membershipRepository.findActiveByUserAndScopeForUpdate(userId, scopeType, scopeId)
+                .map(MembershipEntity::getId);
     }
 
     /** authz統合用にactive direct membershipのrole_kindだけを返す。 */
@@ -551,6 +695,81 @@ public class MembershipService {
         return membershipRepository.findAllActiveByScope(scopeType, scopeId).stream()
                 .map(MembershipEntity::getUserId)
                 .toList();
+    }
+
+    /**
+     * F06.4.1: チーム共有資格を一括で判定する（データ設計 §8。内部専用・Controller へ公開しない）。
+     *
+     * <p>呼出元の read TX・REPLICA・先に開いた REPEATABLE READ snapshot を使わず、PRIMARY へ接続する
+     * 独立した新 TX（REQUIRES_NEW・readOnly=false・READ_COMMITTED）で最新の committed 状態を読む。
+     * 1 回の呼び出しの照会数は件数 N に比例させない。資格は「grantMembershipId がその user/team の現在有効な
+     * 直接所属 ID と一致する」ことで、ロール（SUPPORTER を含む）では除外せず、所属していない SYSTEM_ADMIN は資格なし。</p>
+     *
+     * @param queries (teamId, userId, grantMembershipId) の組
+     * @return 照会と同じ組ごとの判定結果
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = false)
+    public List<EffortShareQualification> getEffortShareQualificationsBatch(
+            Collection<EffortShareQualificationQuery> queries) {
+        Objects.requireNonNull(queries, "queries must not be null");
+        if (queries.isEmpty()) {
+            return List.of();
+        }
+        if (queries.size() > MAX_EFFORT_SHARE_QUALIFICATION_BATCH) {
+            // 呼出元は scope/ページ単位の bounded batch で呼ぶ契約（データ設計 §8）。上限超過は呼出元の不具合。
+            throw new IllegalArgumentException("資格 batch の件数が上限を超えています: " + queries.size());
+        }
+        List<Long> grantIds = queries.stream()
+                .map(EffortShareQualificationQuery::grantMembershipId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, MembershipRepository.EffortShareMembershipRow> rows = grantIds.isEmpty()
+                ? Map.of()
+                : membershipRepository.findEffortShareRowsByIds(grantIds).stream()
+                        .collect(Collectors.toMap(MembershipRepository.EffortShareMembershipRow::getId,
+                                Function.identity()));
+        // 加入期間 ID が null の組は照会の有無（rows の実装）によらず行なし＝資格なしとして組み立てる。
+        return queries.stream()
+                .map(q -> judgeEffortShareQualification(q,
+                        q.grantMembershipId() == null ? null : rows.get(q.grantMembershipId())))
+                .toList();
+    }
+
+    /**
+     * F06.4.1: 共有許可に束縛する加入期間 ID（その user/team の現在有効な直接 TEAM 所属の memberships.id）を返す
+     * （データ設計 §8。preview・共有 PUT で token / desired command へ束縛する）。
+     *
+     * <p>{@link #getEffortShareQualificationsBatch} と同じく、呼出元の read TX・REPLICA を使わず PRIMARY の独立した新 TX
+     * （REQUIRES_NEW・READ_COMMITTED）で最新の committed 状態を読む。ロールでは除外しない（SUPPORTER を含む）。
+     * 在籍していなければ empty。</p>
+     *
+     * @param userId 本人
+     * @param teamId チーム ID
+     * @return 現在の加入期間 ID
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = false)
+    public Optional<Long> findActiveEffortGrantMembershipId(Long userId, Long teamId) {
+        return membershipRepository.findActiveByUserAndScope(userId, ScopeType.TEAM, teamId).map(MembershipEntity::getId);
+    }
+
+    /** 資格 batch 1 回あたりの照会件数の上限（呼出元はページ単位で区切る）。 */
+    static final int MAX_EFFORT_SHARE_QUALIFICATION_BATCH = 500;
+
+    /**
+     * 加入期間 ID がその user/team の行であり、かつ現在も在籍中（left_at IS NULL）のときだけ資格あり。
+     * 別人・別チーム・架空の ID は資格なしで、disposition も返さない（ID だけでは許可しない）。
+     * ロール（SUPPORTER・ADMIN 等）では区別せず、SYSTEM_ADMIN でも所属していなければ資格なし。
+     */
+    private static EffortShareQualification judgeEffortShareQualification(
+            EffortShareQualificationQuery q, MembershipRepository.EffortShareMembershipRow row) {
+        boolean sameGrant = row != null
+                && row.getScopeType() == ScopeType.TEAM
+                && Objects.equals(row.getScopeId(), q.teamId())
+                && Objects.equals(row.getUserId(), q.userId());
+        boolean eligible = sameGrant && Boolean.TRUE.equals(row.getActive());
+        EffortShareDisposition disposition = sameGrant ? row.getDisposition() : null;
+        return new EffortShareQualification(q.teamId(), q.userId(), q.grantMembershipId(), eligible, disposition);
     }
 
 }

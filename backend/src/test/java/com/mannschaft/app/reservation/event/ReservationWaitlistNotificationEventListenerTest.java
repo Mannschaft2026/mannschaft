@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.event;
 
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
@@ -62,6 +63,8 @@ class ReservationWaitlistNotificationEventListenerTest {
     private UserLocaleCache userLocaleCache;
     @Mock
     private TeamService teamService;
+    @Mock
+    private TeamTimezoneResolver timezoneResolver;
 
     /** 実プロパティファイル（messages*.properties）を読む実体（i18n の locale 分岐を実データで検証するため）。 */
     private final ReloadableResourceBundleMessageSource messageSource = realMessageSource();
@@ -79,7 +82,7 @@ class ReservationWaitlistNotificationEventListenerTest {
     void setUp() {
         lenient().when(userLocaleCache.getLocale(anyLong())).thenReturn("ja");
         listener = new ReservationWaitlistNotificationEventListener(
-                notifyRunner, deliveryRunner, userLocaleCache, messageSource, CLOCK, teamService);
+                notifyRunner, deliveryRunner, userLocaleCache, messageSource, CLOCK, teamService, timezoneResolver);
         lenient().when(teamService.getSlugById(TEAM_ID)).thenReturn("my-team");
     }
 
@@ -88,7 +91,7 @@ class ReservationWaitlistNotificationEventListenerTest {
     }
 
     private void givenTargets(Target... targets) {
-        given(notifyRunner.findTargets(eq(SLOT_ID), any())).willReturn(new Targets("枠A", List.of(targets)));
+        given(notifyRunner.findTargets(eq(SLOT_ID), any(), any())).willReturn(new Targets("枠A", List.of(targets)));
     }
 
     private void fire() {
@@ -124,6 +127,26 @@ class ReservationWaitlistNotificationEventListenerTest {
         verify(notifyRunner, never()).release(any(), any(), any());
         // AC3: 宛先が 2 人でも slug の解決は 1 回だけ
         verify(teamService, times(1)).getSlugById(TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("枠タイトルが null/空/空白のとき、本文は既定名「ご予約」になり null や空の「」を含まない")
+    void タイトル未設定は既定名() {
+        given(notifyRunner.claim(any(), any(), any())).willReturn(true);
+        given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
+        for (String blank : new String[]{null, "", "   "}) {
+            org.mockito.Mockito.clearInvocations(deliveryRunner);
+            given(notifyRunner.findTargets(eq(SLOT_ID), any(), any()))
+                    .willReturn(new Targets(blank, List.of(target(901L, null))));
+
+            fire();
+
+            ArgumentCaptor<NotificationDeliveryRequest> captor =
+                    ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+            verify(deliveryRunner).sendOne(captor.capture());
+            assertThat(captor.getValue().body()).as("title=[%s]", blank)
+                    .contains("ご予約").doesNotContain("null").doesNotContain("「」");
+        }
     }
 
     @Test
@@ -191,7 +214,7 @@ class ReservationWaitlistNotificationEventListenerTest {
     @Test
     @DisplayName("対象なし（枠が空いていない・WAITING 0 件・全員抑止期限内）は何も送らない")
     void 対象なしは何もしない() {
-        given(notifyRunner.findTargets(eq(SLOT_ID), any())).willReturn(null);
+        given(notifyRunner.findTargets(eq(SLOT_ID), any(), any())).willReturn(null);
 
         fire();
 
@@ -285,7 +308,7 @@ class ReservationWaitlistNotificationEventListenerTest {
     @Test
     @DisplayName("対象取得が例外でも、リスナーは例外を外に出さない")
     void 対象取得の例外を握りつぶさずログのみ() {
-        given(notifyRunner.findTargets(eq(SLOT_ID), any())).willThrow(new RuntimeException("模擬 DB 失敗"));
+        given(notifyRunner.findTargets(eq(SLOT_ID), any(), any())).willThrow(new RuntimeException("模擬 DB 失敗"));
 
         fire();
 

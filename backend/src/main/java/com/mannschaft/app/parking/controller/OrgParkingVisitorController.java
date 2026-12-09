@@ -2,9 +2,11 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
+import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
 import com.mannschaft.app.parking.service.ParkingVisitorRecurringService;
 import com.mannschaft.app.parking.service.ParkingVisitorReservationService;
@@ -27,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織来場者予約+定期テンプレートコントローラー（9+4=13 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/parking")
 @Tag(name = "組織来場者予約", description = "F09.3 組織来場者予約・定期テンプレート管理")
@@ -37,6 +40,7 @@ public class OrgParkingVisitorController {
     private final ParkingVisitorRecurringService recurringService;
     private final ParkingSpaceService spaceService;
     private final ParkingAccessGuard parkingAccessGuard;
+    private final ParkingApplicationAccessPolicy accessPolicy;
 
     private static final String SCOPE_TYPE = ParkingScopeType.ORGANIZATION.name();
 
@@ -47,9 +51,12 @@ public class OrgParkingVisitorController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
-        Page<VisitorReservationResponse> result = reservationService.list(spaceIds, date,
+        // 全件は ADMIN / MANAGE_PARKING 保有者のみ。他は本人分を DB で絞る（CMP-261202-0039。判定は D-3T 回避のため入口）
+        Page<VisitorReservationResponse> result = reservationService.list(spaceIds, userId,
+                accessPolicy.canViewAll(SCOPE_TYPE, organizationId, userId), date,
                 PageRequest.of(page, Math.min(size, 100), Sort.by("reservedDate", "timeFrom")));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -80,8 +87,11 @@ public class OrgParkingVisitorController {
     @Operation(summary = "組織来場者予約詳細")
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> getReservation(
             @PathVariable Long organizationId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
-        VisitorReservationResponse result = reservationService.getDetail(SCOPE_TYPE, organizationId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, userId);
+        // 他人の予約は全件閲覧者以外には不在と同じ 404（CMP-261202-0039）
+        VisitorReservationResponse result = reservationService.getDetail(SCOPE_TYPE, organizationId, id, userId,
+                accessPolicy.canViewAll(SCOPE_TYPE, organizationId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 

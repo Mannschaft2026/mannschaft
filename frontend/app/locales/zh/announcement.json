@@ -19,6 +19,10 @@
     "display_in_announcement_hint": "将在仪表板顶部的显眼位置显示。",
     "pin": "置顶",
     "unpin": "取消置顶",
+    "pin_titled": "置顶“{title}”",
+    "unpin_titled": "取消置顶“{title}”",
+    "remove_titled": "将“{title}”从公告中移除",
+    "pinned_status": "已置顶",
     "priority": {
       "URGENT": "紧急",
       "IMPORTANT": "重要",
@@ -175,6 +179,10 @@
     "target_range_pick_group": "选择分组",
     "preview_loading": "正在确认收件人…",
     "preview_failed": "无法确认收件人",
-    "broadcast_done_title": "公告已发送"
+    "broadcast_done_title": "公告已发送",
+    "feed": {
+      "unavailable": "无法显示此公告列表。它可能不存在，或您没有查看权限。",
+      "load_failed": "加载公告失败"
+    }
   }
 }

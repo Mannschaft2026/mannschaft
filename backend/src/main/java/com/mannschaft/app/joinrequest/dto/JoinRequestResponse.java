@@ -21,6 +21,8 @@ public record JoinRequestResponse(
         Long reviewerUserId,
         Instant reviewedAt,
         String reviewComment,
+        /** 申請者本人が取り消した日時（WITHDRAWN のときのみ。CMP-260909-1033）。 */
+        Instant withdrawnAt,
         Instant createdAt
 ) {
 
@@ -35,6 +37,7 @@ public record JoinRequestResponse(
                 e.getReviewerUserId(),
                 e.getReviewedAt(),
                 e.getReviewComment(),
+                e.getWithdrawnAt(),
                 e.getCreatedAt()
         );
     }

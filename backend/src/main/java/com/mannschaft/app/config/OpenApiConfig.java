@@ -27,7 +27,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.web.bind.annotation.RequestParam;
 
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -116,6 +118,23 @@ public class OpenApiConfig {
         };
     }
 
+    /** LocalTime のクエリ引数について、既存の OpenAPI 形式を維持する。 */
+    @Bean
+    public ParameterCustomizer localTimeQueryParameterCustomizer() {
+        return (parameterModel, methodParameter) -> {
+            if (parameterModel != null
+                    && "query".equals(parameterModel.getIn())
+                    && methodParameter.getParameterType() == LocalTime.class
+                    && methodParameter.hasParameterAnnotation(RequestParam.class)
+                    && parameterModel.getSchema() != null
+                    && "string".equals(parameterModel.getSchema().getType())
+                    && parameterModel.getSchema().getFormat() == null) {
+                parameterModel.getSchema().setFormat("date-time");
+            }
+            return parameterModel;
+        };
+    }
+
     /**
      * servers フィールドを相対パス {@code "/"} に正規化する。
      *
@@ -133,7 +152,7 @@ public class OpenApiConfig {
     }
 
     /**
-     * F02.6 の LOCKED は参照・本文を明示 null にする。nullable は OAS 3.0 専用なので、
+     * F02.6 の LOCKED は参照・本文を明示 null にし、FULL はロック表示 paywall を明示 null にする。nullable は OAS 3.0 専用なので、
      * 3.1 では $ref も含め anyOf[既存スキーマ, {type:null}] で表現する。
      * 当該 Response だけを補い、全体の dialect と既存 DTO は変更しない。
      */
@@ -149,7 +168,7 @@ public class OpenApiConfig {
             Schema sourceType = properties.get("sourceType");
             if (hasAnnouncementPreviewNullBranch(sourceType)) sourceType = (Schema) sourceType.getAnyOf().get(0);
             sourceType.setEnum(List.of("BLOG_POST", "BULLETIN_THREAD"));
-            for (String field : List.of("sourceId", "sourceType", "sourceUrl", "blogPost", "bulletinThread")) {
+            for (String field : List.of("sourceId", "sourceType", "sourceUrl", "blogPost", "bulletinThread", "paywall")) {
                 Schema value = properties.get(field);
                 if (hasAnnouncementPreviewNullBranch(value)) continue;
                 Schema nullValue = new Schema();
@@ -164,6 +183,51 @@ public class OpenApiConfig {
     private boolean hasAnnouncementPreviewNullBranch(Schema<?> schema) {
         return schema.getAnyOf() != null && schema.getAnyOf().stream()
                 .anyMatch(branch -> branch.getTypes() != null && branch.getTypes().contains("null"));
+    }
+
+    /**
+     * 点呼開始候補の null 契約を OpenAPI 3.1 で明示する。
+     *
+     * <p>候補行は常に同じキーを返し、未記録や氏名未解決を null で表す。{@code nullable=true} は
+     * OAS 3.1 の生成 JSON に反映されないため、この DTO 群だけを anyOf に補正する。</p>
+     */
+    @Bean
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public OpenApiCustomizer attendanceStartCandidateSchemaCustomizer() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+            requireProperties(schemas.get("DailyAttendanceStartCandidatesResponse"), "items", "page", "size", "total");
+            requireProperties(schemas.get("PeriodAttendanceStartCandidatesResponse"), "items", "page", "size", "total");
+            requireProperties(schemas.get("DailyStartCandidate"), "studentUserId");
+            requireProperties(schemas.get("PeriodStartCandidate"), "studentUserId");
+            nullableRequiredProperties(schemas.get("DailyStartCandidate"), "displayName", "record");
+            nullableRequiredProperties(schemas.get("PeriodStartCandidate"),
+                    "displayName", "record", "dailyStatus", "previousPeriodStatus");
+        };
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void requireProperties(Schema schema, String... fields) {
+        if (schema == null) return;
+        for (String field : fields) schema.addRequiredItem(field);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void nullableRequiredProperties(Schema schema, String... fields) {
+        if (schema == null || schema.getProperties() == null) return;
+        Map<String, Schema> properties = schema.getProperties();
+        for (String field : fields) {
+            Schema value = properties.get(field);
+            if (value == null) continue;
+            schema.addRequiredItem(field);
+            if (hasAnnouncementPreviewNullBranch(value)) continue;
+            Schema nullValue = new Schema();
+            nullValue.setTypes(Set.of("null"));
+            Schema nullable = new Schema();
+            nullable.setAnyOf(List.of(value, nullValue));
+            properties.put(field, nullable);
+        }
     }
 
     /**

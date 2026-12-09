@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1819",
+  "scope": "app",
+  "implementation": {
+    "pr": 4193,
+    "sha": "49f8b3c2ed54f016b42976de2fefcf4aa234104d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "有効SYSTEM_ADMINが未発行teamId、`0`、`-1`、`Long.MAX_VALUE`のいずれかを指定し妥当bodyをPOSTすると`403 COMMON_002`。リクエスト前後で当該teamIdのシフト行数は増えない",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "論理削除済みチームへのSYSTEM_ADMINの同POSTも`403 COMMON_002`、行数増分0",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "チームロールを持たない SYSTEM_ADMIN は実在する所属・非所属チームの両方で 403 COMMON_002。保存行を増やさない",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "在籍中の ADMIN と MANAGE_SHIFTS 付きの在籍副管理者は作成に成功し、返却値と保存行の teamId が指定先に一致する",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "同チームMEMBER・SUPPORTER・他チームADMIN・どこにも非所属の認証済み利用者は403 COMMON_002、行数増分0。通常権限不足者の実在先/不在先で応答契約を変えない",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "未認証で妥当bodyを同POSTしても既存の認証境界で401となり行数増分0",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "認証済み利用者のquery未指定・空文字は既存MVC境界の400 COMMON_001、文字列`null`は既存teamId解決の404 COMMON_005で、いずれも行数増分0。数値0/負数を新たな@Minで400へ変更しない",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-08",
+      "description": "認可通過後、親存在照会がemptyなら403 COMMON_002で書込Serviceを呼ばない。親照会が例外ならその例外を握りつぶさず伝播し書込Serviceを呼ばない",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftScheduleCreateTeamExistenceFacadeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-09",
+      "description": "現行ゲートで非認可なら親照会0回・書込0回。認可済み主体では親照会1回、親実在ならその後だけ書込1回、親不在なら書込0回",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftScheduleCreateTeamExistenceFacadeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "実在チーム・正当な主体で不正日付範囲を指定した場合は既存の日付エラーと保存0件を維持する。FEATURE_SHIFT_ENABLEDがOFFの場合は既存feature gateがFacade/書込みより先に拒否する",
+      "tests": [
+        {
+          "name": "ShiftScheduleCreateTeamExistenceContractIT（日付・機能ゲートの契約）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleCreateTeamExistenceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "Facadeは非TXのまま、team取得は公開Service窓口だけで行う。Controller→Facade→writeServiceと既存Authz/TX境界が維持される",
+      "tests": [
+        {
+          "name": "AuthzTxFacadeRegistryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzTxFacadeRegistryArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "ユーザー導線で正当ADMINの作成→一覧→詳細が成立し、SYSTEM_ADMIN/通常管理者/一般MEMBER/SUPPORTER/他チーム管理者/非所属のロール横断で許可・拒否がAPI契約と一致する。未認証の直APIと不在teamId改変POSTでも永続行を増やさない",
+      "tests": [
+        {
+          "name": "実機9ケース",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "実機E2E後、異なるpersonaの独立3住民が、コード・操作手順を与えられず目的だけを受けて探索する。作成・一覧・詳細の導線、権限境界、失敗後の再操作を観測し、既存課題/新課題/本件修正へのtriageと各住民の正常閉鎖を記録する",
+      "tests": [
+        {
+          "name": "3ロールの独立探索と再確認",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46226401685
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "不在チームに対するシフト作成の拒否を固定",
+      "test": "ShiftScheduleCreateTeamExistenceContractIT",
+      "redEvidence": "docs/evidence/CMP-261004-1819-evidence.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46226401685"
+    }
+  ]
+}

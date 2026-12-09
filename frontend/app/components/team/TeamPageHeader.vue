@@ -3,6 +3,7 @@ import type { JoinRequestUiStatus } from '~/composables/useJoinRequestApi'
 import type { FollowUiStatus } from '~/composables/useFollowSelfStatus'
 import type { TeamResponse } from '~/types/team'
 import FavoriteToggleButton from '~/components/favorites/FavoriteToggleButton.vue'
+import JoinRequestSelfStatusControl from '~/components/joinRequest/JoinRequestSelfStatusControl.vue'
 
 const emit = defineEmits<{
   back: []
@@ -12,6 +13,8 @@ const emit = defineEmits<{
   retryFollowPermissionSync: []
   applyJoinRequest: []
   retryJoinRequestStatus: []
+  /** 自分の PENDING 参加申請の取消（CMP-260909-1033）。 */
+  withdrawJoinRequest: []
   showCancelConfirm: []
   showLeaveConfirm: []
   iconUpdated: [url: string | null]
@@ -30,10 +33,16 @@ const props = defineProps<{
   followPermissionSyncError: boolean
   joinRequestStatus: JoinRequestUiStatus
   joinRequestLoading: boolean
+  /** 参加申請の取消の送信中か（CMP-260909-1033）。 */
+  joinRequestWithdrawLoading?: boolean
   templateLabel: Record<string, string>
 }>()
 
 const { t } = useI18n()
+const waiverSlug = computed(() => props.team.slug)
+const waiver = useNoShowWaiverHeader('team', waiverSlug, computed(() => props.isAdminOrDeputy))
+const waiverPath = computed(() => `/scopes/TEAM/` + props.team.numericId + '/no-show-waivers')
+
 const route = useRoute()
 // slug 切替中に残る旧ヘッダーの操作を無効化する。
 const archiveSlug = computed(() => route.params.slug === props.team.slug ? props.team.slug : '')
@@ -75,6 +84,9 @@ function toggleOverflowMenu(event: Event) {
 }
 const overflowMenuItems = computed(() => {
   const items: { label: string, icon: string, command: () => void, disabled?: boolean }[] = []
+  if (waiver.allowed.value && props.team.numericId != null) {
+    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value) })
+  }
   if (props.roleName) {
     items.push({
       label: t('market.management.title'),
@@ -92,7 +104,7 @@ const overflowMenuItems = computed(() => {
   if (props.roleName && props.roleName !== 'SUPPORTER') {
     items.push({
       label: t('announcement.broadcast_button_team'),
-      icon: 'pi pi-bullhorn',
+      icon: 'pi pi-megaphone',
       command: () => { showBroadcastWizard.value = true },
     })
   }
@@ -153,10 +165,18 @@ const overflowMenuItems = computed(() => {
       <!-- 右: アクションボタン群 -->
       <div class="flex items-center gap-2 flex-wrap min-w-0 md:flex-1">
         <FavoriteToggleButton
+          v-if="team.numericId != null"
           entity-type="TEAM"
-          :entity-id="String(team.id)"
+          :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden sm:inline-flex rounded border px-3 py-2 text-sm" >
+          {{ $t('recruitment.waiver.title') }}
+        </NuxtLink>
+        <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
+          {{ $t('recruitment.waiver.loadError') }}
+          <button type="button" class="min-h-11 min-w-11" data-testid="waiver-module-retry" @click="waiver.retry">{{ $t('recruitment.waiver.retry') }}</button>
+        </div>
         <Button
           v-if="roleName"
           :label="$t('market.management.title')"
@@ -250,60 +270,14 @@ const overflowMenuItems = computed(() => {
           @click="emit('applySupporter')"
         />
         <template v-if="team.visibility?.visibility === 'PUBLIC' && !roleName">
-          <span
-            v-if="joinRequestStatus === 'PENDING'"
-            class="flex items-center gap-2 text-sm text-orange-500"
-            data-testid="join-request-pending"
-          >
-            <i class="pi pi-clock" />{{ $t('joinRequest.pending') }}
-          </span>
-          <span
-            v-else-if="joinRequestStatus === 'APPROVED'"
-            class="flex items-center gap-2 text-sm text-green-600"
-            data-testid="join-request-approved"
-          >
-            <i class="pi pi-check-circle" />{{ $t('joinRequest.approved') }}
-          </span>
-          <span
-            v-else-if="joinRequestStatus === 'ERROR'"
-            class="flex items-center gap-2 text-sm text-red-500"
-            data-testid="join-request-error"
-          >
-            <i class="pi pi-exclamation-triangle" />{{ $t('joinRequest.fetchError') }}
-            <Button
-              :label="$t('joinRequest.retry')"
-              text
-              size="small"
-              data-testid="join-request-retry-button"
-              @click="emit('retryJoinRequestStatus')"
-            />
-          </span>
-          <!--
-            REJECTED は「再申請不可」を意味しない。BE は既存の PENDING のみを
-            重複扱いし、却下後の新規申請を許可している（JoinRequestService.java）。
-            そのため却下された旨は表示しつつ、申請ボタンは NONE と同様に有効にする
-            （Codex 検分第2巡 P1-1 是正）。
-          -->
-          <template v-else>
-            <span
-              v-if="joinRequestStatus === 'REJECTED'"
-              class="text-xs text-gray-500"
-              data-testid="join-request-rejected"
-            >
-              {{ $t('joinRequest.rejected') }}
-            </span>
-            <Button
-              :label="$t('joinRequest.apply')"
-              icon="pi pi-user-plus"
-              severity="secondary"
-              outlined
-              size="small"
-              data-testid="join-request-apply-button"
-              :disabled="joinRequestStatus !== 'NONE' && joinRequestStatus !== 'REJECTED'"
-              :loading="joinRequestLoading"
-              @click="emit('applyJoinRequest')"
-            />
-          </template>
+          <JoinRequestSelfStatusControl
+            :status="joinRequestStatus"
+            :loading="joinRequestLoading"
+            :withdraw-loading="joinRequestWithdrawLoading"
+            @apply="emit('applyJoinRequest')"
+            @retry="emit('retryJoinRequestStatus')"
+            @withdraw="emit('withdrawJoinRequest')"
+          />
         </template>
         <!-- 低頻度アクション（市場出品導線・チーム内告知・チームから退出）:
              デスクトップ(sm以上)は従来どおりインライン表示 -->
@@ -320,7 +294,7 @@ const overflowMenuItems = computed(() => {
         <Button
           v-if="roleName && roleName !== 'SUPPORTER'"
           :label="$t('announcement.broadcast_button_team')"
-          icon="pi pi-bullhorn"
+          icon="pi pi-megaphone"
           severity="secondary"
           size="small"
           class="hidden sm:inline-flex"

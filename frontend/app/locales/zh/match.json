@@ -252,6 +252,7 @@
           "connecting": "连接中…",
           "reconnecting": "重新连接中…",
           "offline": "离线",
+          "closed": "暂未提供",
           "denied": "无法观战",
           "unauthenticated": "需要登录"
         },
@@ -261,6 +262,10 @@
           "COMPLETED": "已结束",
           "POSTPONED": "延期",
           "CANCELLED": "取消"
+        },
+        "closed": {
+          "title": "该功能目前暂未提供",
+          "detail": "目前无法使用直播功能。"
         },
         "denied": {
           "title": "无法观战此比赛",
@@ -276,7 +281,6 @@
       "member_subtitle": "该成员的球队统计",
       "team_context": "目标球队",
       "unknown_kind": "其他",
-      "forbidden": "你没有权限查看这些统计",
       "metric": {
         "total_matches": "出场",
         "total_minutes": "总出场时间(分)",

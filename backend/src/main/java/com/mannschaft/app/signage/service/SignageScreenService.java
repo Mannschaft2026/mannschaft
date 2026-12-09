@@ -1,6 +1,7 @@
 package com.mannschaft.app.signage.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.signage.SignageErrorCode;
 import com.mannschaft.app.signage.SignageLayout;
@@ -29,6 +30,8 @@ public class SignageScreenService {
 
     private final SignageScreenRepository screenRepository;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身の読み取りは共通の門で非公開チームの上限を課す（F00 §20.3）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // DTO 定義
@@ -119,7 +122,7 @@ public class SignageScreenService {
      * <p><b>認可は呼び出し元の責務</b>。サイネージ端末向けの公開表示経路
      * （{@code SignageDisplayController#getDisplayConfig}）はトークン認証済みで
      * ユーザーコンテキストを持たないため、本メソッドには認可を敷かない。
-     * 認証ユーザー向けの管理画面入口は {@link #getScreenForActor} を使うこと。</p>
+     * 認証ユーザー向けの管理画面入口は {@link SignageScreenReadFacade} を使うこと。</p>
      *
      * @param id 画面ID
      * @return 画面レスポンス
@@ -130,18 +133,15 @@ public class SignageScreenService {
     }
 
     /**
-     * 認証ユーザー向けに指定IDの画面を取得する（メンバーシップ必須）。
-     *
-     * <p>認可根治戦役 Wave7: 認証ユーザー向けの管理画面入口として
-     * {@link AccessControlService#checkMembership} でスコープの会員に限定する。
-     * 兄弟の {@link #createScreen}/{@link #updateScreen} は ADMIN 限定だが、参照は会員であれば
-     * 可とする（読取＝会員・変更＝ADMINの通例）。</p>
+     * 認可前に画面の存在を確認し、自ドメインのscalar scopeだけをTX外へ返す。
      */
-    public SignageScreenResponse getScreenForActor(Long id, Long actor) {
+    public ScreenReadScope resolveManagementReadScope(Long id) {
         SignageScreenEntity entity = findScreenOrThrow(id);
-        accessControlService.checkMembership(actor, entity.getScopeId(), entity.getScopeType());
-        return toResponse(entity);
+        return new ScreenReadScope(entity.getScopeType(), entity.getScopeId());
     }
+
+    /** 画面管理readの認可に必要なscope。 */
+    public record ScreenReadScope(String scopeType, Long scopeId) { }
 
     /**
      * スコープに紐づくアクティブな画面一覧を取得する。
@@ -178,7 +178,7 @@ public class SignageScreenService {
         if ("ORGANIZATION".equals(scopeType)) {
             accessControlService.checkAdminOrAbove(actor, scopeId, scopeType);
         } else {
-            accessControlService.checkMembership(actor, scopeId, scopeType);
+            scopeContentAccessGate.checkScopeContentAccess(actor, scopeId, scopeType);
         }
         return listScreens(scopeType, scopeId);
     }

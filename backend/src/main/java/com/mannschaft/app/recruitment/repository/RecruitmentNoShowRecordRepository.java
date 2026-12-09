@@ -2,6 +2,8 @@ package com.mannschaft.app.recruitment.repository;
 
 import com.mannschaft.app.recruitment.entity.RecruitmentNoShowRecordEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -57,21 +59,106 @@ public interface RecruitmentNoShowRecordRepository extends JpaRepository<Recruit
             """)
     long countConfirmedNoShows(@Param("userId") Long userId, @Param("since") LocalDateTime since);
 
-    /** 募集の論理削除状態に依存せず、発動設定の適用範囲で確定 NO_SHOW を数える。 */
-    @Query(value = """
-            SELECT COUNT(*) FROM recruitment_no_show_records r
-            JOIN recruitment_listings l ON l.id = r.listing_id
-            WHERE r.user_id = :userId AND r.confirmed = TRUE
-              AND r.recorded_at >= DATE_SUB(UTC_TIMESTAMP(6), INTERVAL :periodDays DAY)
+    String CONFIRMED_NOT_EXCLUDED = """
+            r.confirmed = TRUE
               AND (r.dispute_resolution IS NULL OR r.dispute_resolution <> 'REVOKED')
+              AND NOT EXISTS (
+                  SELECT 1 FROM recruitment_no_show_waiver_records w WHERE w.no_show_record_id = r.id)
+            """;
+
+    // 既存の DATETIME 列は UTC で保存する。基準時刻は数値で渡し、JDBC や JVM のタイムゾーンに依存させない。
+    String PENALTY_COUNT_FROM = """
+            FROM recruitment_no_show_records r
+            JOIN recruitment_listings l ON l.id = r.listing_id
+            WHERE r.user_id = :userId AND
+            """ + CONFIRMED_NOT_EXCLUDED + """
+              AND r.recorded_at >= DATE_SUB(TIMESTAMPADD(MICROSECOND, :cutoffMicros, '1970-01-01 00:00:00'), INTERVAL :periodDays DAY)
+              AND r.recorded_at <= TIMESTAMPADD(MICROSECOND, :cutoffMicros, '1970-01-01 00:00:00')
               AND (:allScopes = TRUE OR (l.scope_type = :scopeType AND l.scope_id = :scopeId))
-            """, nativeQuery = true)
+            """;
+
+    String OWN_SCOPE_FROM = """
+            FROM recruitment_no_show_records r
+            JOIN recruitment_listings l ON l.id = r.listing_id
+            WHERE l.scope_type = :scopeType AND l.scope_id = :scopeId
+            """;
+
+    // 有効で現在適用中の制限の集計に含まれる欠席記録だけを候補にする。
+    // ネイティブ SQL の結合で、募集が論理削除されていても集計対象のスコープを特定する。
+    String CONTRIBUTES_TO_ACTIVE_PENALTY = """
+              AND EXISTS (
+                  SELECT 1 FROM recruitment_user_penalties p
+                  JOIN recruitment_penalty_settings s ON s.id = p.triggered_by_setting_id
+                  WHERE p.user_id = r.user_id AND p.penalty_type = 'NO_SHOW'
+                    AND p.lifted_at IS NULL AND p.expires_at > TIMESTAMPADD(MICROSECOND, :cutoffMicros, '1970-01-01 00:00:00') AND s.is_enabled = TRUE
+                    AND r.recorded_at >= DATE_SUB(TIMESTAMPADD(MICROSECOND, :cutoffMicros, '1970-01-01 00:00:00'), INTERVAL s.threshold_period_days DAY)
+                    AND (p.scope_type = 'GLOBAL' OR
+                         (p.scope_type = l.scope_type AND p.scope_id = l.scope_id
+                          AND s.scope_type = l.scope_type AND s.scope_id = l.scope_id)))
+            """;
+
+    String WAIVER_CANDIDATES_FROM = OWN_SCOPE_FROM + " AND " + CONFIRMED_NOT_EXCLUDED + """
+              AND r.recorded_at <= TIMESTAMPADD(MICROSECOND, :cutoffMicros, '1970-01-01 00:00:00')
+            """ + CONTRIBUTES_TO_ACTIVE_PENALTY;
+
+    String WAIVER_RECORD_COLUMNS = """
+            SELECT r.id AS recordId, r.user_id AS userId,
+                TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', r.recorded_at) AS recordedAtMicros
+            """;
+
+    /** 処分の発動と日次再計算では、免除と同じ条件で集計対象の欠席記録を絞る。 */
+    @Query(value = "SELECT COUNT(*) " + PENALTY_COUNT_FROM, nativeQuery = true)
     long countConfirmedNoShowsForPenalty(
             @Param("userId") Long userId,
             @Param("periodDays") int periodDays,
             @Param("allScopes") boolean allScopes,
             @Param("scopeType") String scopeType,
-            @Param("scopeId") Long scopeId);
+            @Param("scopeId") Long scopeId,
+            @Param("cutoffMicros") long cutoffMicros);
+
+    /** 同じ行集合と基準時刻を使い、免除前後を1つの SQL 文で比較する。 */
+    @Query(value = """
+            SELECT COUNT(*) AS beforeCount,
+                COUNT(CASE WHEN r.id IN (:selectedIds) THEN 1 END) AS selectedCount
+            """ + PENALTY_COUNT_FROM, nativeQuery = true)
+    WaiverCounts countForWaiver(
+            @Param("userId") Long userId, @Param("periodDays") int periodDays,
+            @Param("allScopes") boolean allScopes, @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId, @Param("cutoffMicros") long cutoffMicros,
+            @Param("selectedIds") List<Long> selectedIds);
+
+    @Query(value = WAIVER_RECORD_COLUMNS + WAIVER_CANDIDATES_FROM + " ORDER BY r.recorded_at DESC, r.id DESC",
+            countQuery = "SELECT COUNT(*) " + WAIVER_CANDIDATES_FROM, nativeQuery = true)
+    Page<WaiverRecord> findWaiverAnchors(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
+            @Param("cutoffMicros") long cutoffMicros, Pageable page);
+
+    @Query(value = WAIVER_RECORD_COLUMNS + WAIVER_CANDIDATES_FROM + " AND r.user_id = :userId ORDER BY r.id",
+            nativeQuery = true)
+    List<WaiverRecord> findWaiverCandidates(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId, @Param("userId") Long userId,
+            @Param("cutoffMicros") long cutoffMicros);
+
+    @Query(value = WAIVER_RECORD_COLUMNS + OWN_SCOPE_FROM + " AND r.id = :recordId", nativeQuery = true)
+    Optional<WaiverRecord> findOwnWaiverAnchor(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId, @Param("recordId") Long recordId);
+
+    @Query(value = "SELECT COUNT(*) " + OWN_SCOPE_FROM + " AND r.user_id = :userId AND r.id IN (:recordIds)",
+            nativeQuery = true)
+    long countOwnWaiverRecords(
+            @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId, @Param("recordIds") List<Long> recordIds);
+
+    interface WaiverRecord {
+        Long getRecordId();
+        Long getUserId();
+        long getRecordedAtMicros();
+    }
+
+    interface WaiverCounts {
+        long getBeforeCount();
+        long getSelectedCount();
+    }
 
     /** 確定時に元募集のスコープを読む。論理削除・モデレーション非表示も含める。 */
     @Query(value = """
@@ -92,6 +179,7 @@ public interface RecruitmentNoShowRecordRepository extends JpaRepository<Recruit
             SELECT r FROM RecruitmentNoShowRecordEntity r
             WHERE r.confirmed = false
               AND r.recordedAt <= :before
+            ORDER BY r.id
             """)
     List<RecruitmentNoShowRecordEntity> findUnconfirmedBefore(@Param("before") LocalDateTime before);
 

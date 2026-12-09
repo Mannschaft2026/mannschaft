@@ -3,6 +3,7 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
+import com.mannschaft.app.shift.ShiftArchivePolicy;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
@@ -18,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -32,7 +32,6 @@ import java.util.List;
 public class ShiftAutoArchiveBatchService {
 
     private static final int BATCH_SIZE = 100;
-    private static final int ARCHIVE_AFTER_DAYS = 7;
 
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftChangeRequestRepository changeRequestRepository;
@@ -42,7 +41,7 @@ public class ShiftAutoArchiveBatchService {
      * 毎日 AM 3:00（JST）に実行。終了から 7 日超過した PUBLISHED スケジュールをアーカイブする。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_SHIFT_ENABLED",
+            gateKeys = {"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止めても PUBLISHED のまま滞留するだけで既存行は壊れず、再開後の同一バッチが終了 7 日超過という同じ条件で取りこぼしなく拾い直す")
     @BatchEndpoint(name = "shift-auto-archive-daily", description = "終了 7 日経過の PUBLISHED シフトを毎日 03:00 に ARCHIVED へ遷移する")
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Tokyo")
@@ -50,7 +49,8 @@ public class ShiftAutoArchiveBatchService {
     @Transactional
     public void runArchive() {
         log.info("シフト自動アーカイブバッチ開始");
-        LocalDate cutoff = LocalDate.now(ZoneId.of("Asia/Tokyo")).minusDays(ARCHIVE_AFTER_DAYS);
+        // 猶予日数はアーカイブ解除の期限と同じ定数（ShiftArchivePolicy）から導く
+        LocalDate cutoff = ShiftArchivePolicy.archiveCutoff(LocalDate.now(ShiftArchivePolicy.ZONE));
         List<ShiftScheduleEntity> targets = scheduleRepository
                 .findPublishedExpiredBefore(cutoff, PageRequest.of(0, BATCH_SIZE));
 
@@ -71,7 +71,7 @@ public class ShiftAutoArchiveBatchService {
 
                 // Phase 4-γ: ShiftArchivedEvent を発行して紐づく Todo を自動 CANCELLED にする
                 eventPublisher.publishEvent(new ShiftArchivedEvent(
-                        schedule.getId(), schedule.getTeamId(), null));
+                        schedule.getId(), schedule.getTeamId(), null, schedule.getPublicationGeneration()));
                 archived++;
                 log.info("シフト自動アーカイブ: scheduleId={}, endDate={}", schedule.getId(), schedule.getEndDate());
 

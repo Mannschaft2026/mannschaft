@@ -12,8 +12,43 @@
     "board": {
       "title": "Shift Board",
       "memberPool": "Unassigned Members",
+      "remainingHours": "{hours}h left",
+      "noUnassignedMembers": "No unassigned members",
+      "noMatchingMembers": "No members match your search",
       "dragHint": "Drag members to assign",
-      "unassignedSlots": "{count} unassigned slots"
+      "unassignedSlots": "{count} unassigned slots",
+      "backToList": "Back to shift list",
+      "colDateTime": "Date / time",
+      "assignedOfRequired": "{assigned} / {required}",
+      "full": "Full",
+      "addMember": "Add",
+      "addMemberTitle": "Add member",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "No members available to add",
+      "removeAssignment": "Remove {name} from this slot",
+      "fullReason": "Full: cannot add more",
+      "overlapReason": "Overlaps with {slot}, so unavailable",
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Choose a different member or change the slot time.",
+      "overlapConflictNoDetail": "The same member is already assigned to another slot that overlaps in time. Choose a different member or change the slot time.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} overlaps with the slot(s) {slots}. Choose a different member or change the slot time.",
+      "overlapConflictSwapMessage": "The same member is already assigned to another slot that overlaps in time: {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapMessageNamed": "{names} overlaps with the slot(s) {slots}. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictSwapNoDetail": "The same member is already assigned to another slot that overlaps in time. Reject the request, or remove the assignment from the overlapping slot first.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
+    },
+    "breakWarning": {
+      "title": "Some shifts do not have enough break time ({count})",
+      "note": "Under the Labor Standards Act, a break of at least 45 minutes is required when working time exceeds 6 hours, and at least 60 minutes when it exceeds 8 hours. Gaps between slots on the same day count as breaks. This is only a warning; you can still save and publish.",
+      "item": "{name}, {date}: worked {work}, break {rest} (at least {required} required)",
+      "chip": "Break too short: worked {work}, break {rest} (at least {required} required)",
+      "loadError": "Could not load the break check results",
+      "retry": "Retry",
+      "durationHours": "{hours} h",
+      "durationMinutes": "{minutes} min",
+      "durationHoursMinutes": "{hours} h {minutes} min"
     },
     "autoAssign": {
       "button": "Auto Assign",
@@ -31,17 +66,28 @@
       "slotsFilled": "{filled}/{total} slots filled",
       "warnings": "{count} warnings",
       "disabledBadge": "Suspended",
-      "disabledReason": "Auto-assignment is currently suspended. Please build the shift manually."
+      "disabledReason": "Auto-assignment is currently suspended. Please build the shift manually.",
+      "cspV1": "CSP (constraint programming)",
+      "comingSoon": "(coming soon)"
     },
     "visualReview": {
       "title": "Visual Review",
-      "check1": "All slots have an assigned member",
+      "check1": "I checked the proposed members and slots",
       "check2": "No members on absolute rest days are assigned",
       "check3": "No consecutive days constraint violations",
       "check4": "Monthly working hours limit not exceeded",
       "check5": "Member preferences considered as much as possible",
       "note": "Review note (optional)",
-      "submit": "Complete Visual Review"
+      "submit": "Complete Visual Review",
+      "resume": "Visual review is complete. You can confirm the remaining proposals.",
+      "empty": "There are no proposed assignments to review.",
+      "proposals": "Proposed assignments",
+      "submitConfirm": "Review and confirm",
+      "confirmRemaining": "Confirm remaining proposals",
+      "memberId": "Member ID {id}",
+      "slotId": "Slot ID {id}",
+      "changed": "The proposed assignments have changed. Review the updated list.",
+      "versionUnavailable": "The schedule version could not be retrieved. Try confirming again."
     },
     "constraint": {
       "warning": "Work constraint warning",
@@ -50,6 +96,8 @@
     },
     "changeRequest": {
       "title": "Change Request",
+      "typeColumn": "Request type",
+      "empty": "No change requests yet",
       "type": {
         "PRE_CONFIRM_EDIT": "Pre-confirm Edit",
         "INDIVIDUAL_SWAP": "Individual Swap",
@@ -70,7 +118,16 @@
       "reject": "Reject",
       "reviewComment": "Review Comment",
       "openCallLimit": "Open calls are limited to 3 per month",
-      "fetchError": "Failed to fetch change requests"
+      "fetchError": "Failed to fetch change requests",
+      "requester": "Requester",
+      "unknownRequester": "Unknown user",
+      "createSuccess": "Change request submitted",
+      "approveSuccess": "Change request approved",
+      "rejectSuccess": "Change request rejected",
+      "withdrawSuccess": "Change request withdrawn",
+      "closedForNew": "This schedule is already published, so new change requests are no longer accepted.",
+      "reviewedAt": "Reviewed at",
+      "reviewConflict": "This request was updated by someone else first. The list has been reloaded; please check the latest status"
     },
     "pdf": {
       "teamLayout": "Team Schedule PDF",
@@ -83,7 +140,8 @@
       "empty": "No shifts found",
       "fetchError": "Failed to fetch shift information",
       "description": "Submitted requests and their approval status",
-      "scheduleDeleted": "Shift schedule deleted"
+      "scheduleDeleted": "Shift schedule deleted",
+      "adminInput": "Entered by manager"
     },
     "myShift": {
       "confirmedTitle": "Confirmed Shifts",
@@ -109,7 +167,14 @@
       "edit": "Edit",
       "requests": "Requests",
       "workConstraints": "Work Constraints",
-      "teamLoadFailed": "Failed to load team information"
+      "teamLoadFailed": "Failed to load team information",
+      "tabSchedules": "Schedules",
+      "tabSwaps": "Shift swaps",
+      "tabPositions": "Position management",
+      "createDialogTitle": "Create schedule",
+      "createSuccess": "Schedule created",
+      "createFailed": "Failed to create",
+      "titlePlaceholder": "e.g. Week 1 of April 2026"
     },
     "status": {
       "all": "All",
@@ -125,6 +190,7 @@
       "createDialog": "Create New Shift",
       "createSuccess": "Shift created successfully",
       "selectTeam": "Select team",
+      "statusFilterLabel": "Status",
       "fromDate": "From",
       "toDate": "To",
       "noSchedule": "No shifts found",
@@ -135,18 +201,40 @@
       "formStart": "Start date",
       "formEnd": "End date",
       "formDeadline": "Request deadline",
+      "formDeadlineInvalid": "Enter a valid date and time for the request deadline, e.g. 2026/12/31 23:59",
+      "formDateInvalid": "Enter a valid date.",
       "formNote": "Note",
       "formNotePlaceholder": "Optional"
+    },
+    "publishError": {
+      "hourlyRateMissing": {
+        "title": "Cannot publish: hourly rates are missing",
+        "description": "Some assigned members have no valid hourly rate on budget-linked work days. Set their hourly rates, then publish again.",
+        "unknownUser": "User ID {id}",
+        "goSettings": "Open hourly rate settings"
+      },
+      "conflict": {
+        "title": "The shift was changed",
+        "description": "The shift changed while the publication was being checked. Reload the page, review the content, and publish again."
+      },
+      "close": "Close"
     },
     "detail": {
       "tabOverview": "Overview",
       "tabEdit": "Edit",
       "tabRequests": "Requests",
       "tabConstraints": "Constraints",
+      "changeRequestLink": "Change requests",
       "startCollecting": "Start Collecting",
       "startAdjusting": "Start Adjusting",
       "publish": "Publish",
       "archive": "Archive",
+      "unpublish": "Unpublish",
+      "unpublishConfirmHeader": "Unpublish this shift schedule?",
+      "unpublishConfirmMessage": "The schedule will return to \"Adjusting\". Members will no longer see their assignments, and the planned shift budget consumption will be cancelled. Members will be notified again when you publish it after adjusting.",
+      "backToCollecting": "Back to Collecting",
+      "backToCollectingConfirmHeader": "Return to collecting preferences?",
+      "backToCollectingConfirmMessage": "The schedule will return to \"Collecting\". Assignments in progress and submitted preferences will remain as they are. Members will be able to submit and change their preferences again. The submission deadline does not change, so if it has passed, extend it first.",
       "transitionSuccess": "Status changed",
       "saveSuccess": "Saved",
       "deleteTitle": "Delete shift schedule",
@@ -157,7 +245,11 @@
       "colDate": "Date",
       "colSlots": "Slots",
       "editDialogTitle": "Edit Shift",
-      "accessDeniedRedirect": "You do not have permission to view this page"
+      "accessDeniedRedirect": "You do not have permission to view this page",
+      "tabBoard": "Shift board",
+      "tabChangeRequests": "Change requests",
+      "unarchive": "Unarchive",
+      "unarchiveSuccess": "Unarchived the shift schedule"
     },
     "slot": {
       "createTitle": "Create Slot",
@@ -166,7 +258,7 @@
       "bulkCreateSuccess": "Created {count} slots",
       "noSlot": "No slots",
       "noPosition": "No position",
-      "assigned": "Assigned",
+      "assigned": "Assigned headcount",
       "date": "Date",
       "startTime": "Start time",
       "endTime": "End time",
@@ -176,10 +268,21 @@
       "notePlaceholder": "Optional",
       "dayOfWeek": "Day of week",
       "dayOfWeekHint": "Slots will be created only on the selected days of week",
+      "moveDateTitle": "Confirm date change",
+      "moveDateMessage": "This changes the date from {oldDate} to {newDate}. Any requests already submitted for this slot will be moved to the new date as well.",
+      "moveDateAccept": "Move slot and requests",
       "saveSuccess": "Slot saved",
       "deleteSuccess": "Slot deleted",
-      "assignmentMasked": "In adjustment",
-      "assignmentMaskedHint": "Assignments are hidden until the shift is published"
+      "assignmentHidden": "Assignments hidden",
+      "assignmentMaskedHint": "Assignments are hidden until the shift is published",
+      "deleteTitle": "Delete shift slot",
+      "deleteConfirmPlain": "Delete this slot? Any request(s) submitted for it before it is deleted will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmBoth": "Delete this slot? The {requests} request(s) submitted for it, any subsequently submitted request(s) for it before it is deleted, and its {assignments} assignment(s) will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmRequestsOnly": "Delete this slot? The {requests} request(s) submitted for it and any subsequently submitted request(s) for it before it is deleted will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmAssignmentsOnly": "Delete this slot? Its {assignments} assignment(s), and any request(s) submitted for it before it is deleted, will also be deleted. This cannot be undone through normal operations.",
+      "deleteConfirmUnknown": "Delete this slot? Any requests submitted for it and any assignments will also be deleted. This cannot be undone through normal operations.",
+      "editAria": "Edit slot on {date} {time}",
+      "deleteAria": "Delete slot on {date} {time}"
     },
     "requests": {
       "submissionRate": "Submission rate",
@@ -187,7 +290,32 @@
       "matrixTitle": "Preference Matrix",
       "noRequests": "No requests submitted",
       "colUser": "Member",
-      "legend": "Legend"
+      "unknownMember": "Unknown member",
+      "legend": "Legend",
+      "adminInputCount": "Entered by manager",
+      "adminInputBadge": "Entered by manager",
+      "allDay": "All day",
+      "editHint": "Tap a cell to enter, change or delete a member's preference (entries are marked \"Entered by manager\" and the member is notified).",
+      "editUnavailable": "Member preferences can only be entered or changed while the schedule is collecting or adjusting.",
+      "cellLabel": "Preference of {member} for {column}",
+      "cellEmpty": "Not entered",
+      "editDialog": {
+        "titleCreate": "Enter member preference",
+        "titleEdit": "Change member preference",
+        "member": "Member",
+        "column": "Slot",
+        "note": "Note",
+        "notePlaceholder": "Optional (up to 200 characters)",
+        "save": "Save",
+        "delete": "Delete",
+        "cancel": "Cancel",
+        "deleteBack": "Back",
+        "deleteConfirmTitle": "Delete preference",
+        "deleteConfirmMessage": "Delete the preference of {member} for \"{column}\"? The member will be notified.",
+        "lastAdminInput": "Last entered by a manager: {at}",
+        "saved": "Member preference saved",
+        "deleted": "Member preference deleted"
+      }
     },
     "preference": {
       "preferred": "Work preferred",
@@ -255,7 +383,14 @@
       "userId": "User ID",
       "userIdPlaceholder": "Enter user ID",
       "saveSuccess": "Work constraints saved",
-      "deleteSuccess": "Work constraints deleted"
+      "deleteSuccess": "Work constraints deleted",
+      "unknownMember": "Unknown user",
+      "selectMember": "Select a member",
+      "searchMember": "Search by name",
+      "noSelectableMembers": "No members available to add",
+      "membersLoadError": "Could not load the member list",
+      "deleteTitle": "Delete work constraint",
+      "deleteConfirm": "Delete this work constraint?"
     },
     "validation": {
       "atLeastOneConstraint": "Please specify at least one constraint"
@@ -356,7 +491,8 @@
       "errorLoad": "Failed to load data",
       "errorSubmit": "Failed to submit",
       "errorDelete": "Failed to delete",
-      "errorUpdate": "Failed to update"
+      "errorUpdate": "Failed to update",
+      "errorSubmitPartial": "{failed} of {total} preferences failed to submit. Your input is kept. Submit again to send only the remaining ones."
     },
     "view": {
       "monthly": "Monthly View",
@@ -389,11 +525,14 @@
       "confirmSubmit": "Submit with these settings?"
     },
     "entry": {
+      "notStarted": "Preference submission has not started yet.",
       "sectionTitle": "Submit requests / Shift board",
       "bulkRequest": "Submit requests in bulk",
       "board": "Shift board",
+      "edit": "Edit slots",
       "weeklyDefault": "Set weekly defaults",
-      "closed": "Request submission has closed"
+      "closed": "Request submission has closed",
+      "changeRequest": "Change request"
     },
     "submitConfirm": {
       "title": "Submit with this content?",
@@ -417,7 +556,6 @@
       "loadFailed": "Failed to load hourly rates",
       "historyLoadFailed": "Failed to load the hourly rate history",
       "permissionLoadFailed": "Failed to load permissions",
-      "forbidden": "You do not have permission to view this page",
       "noMembers": "No members",
       "dialogTitle": "Hourly rate for {name}",
       "effectiveFromHint": "Applied from the specified date. Past settings are kept as history. Registering again with the same date corrects that day's setting.",
@@ -431,6 +569,79 @@
       "validation": {
         "rateRequired": "Please enter an hourly rate",
         "ratePositive": "Please enter an hourly rate of 1 or more"
+      },
+      "readOnlyNotice": "You can only view hourly rates. Registering or changing them requires the \"Manage shifts\" permission."
+    },
+    "permission": {
+      "noManagePermission": "You can only view shifts because you do not have the \"Manage shifts\" permission. To create or edit them, ask an administrator to add \"Manage shifts\" to you through a permission group.",
+      "noManageRequestsPermission": "You do not have the \"Manage shifts\" permission, so you cannot manage change requests (approve, reject, and so on). You can still submit a change request. To manage them, ask an administrator to add \"Manage shifts\" to you through a permission group.",
+      "adminNotice": "Deputy administrators cannot manage shifts unless a permission group grants them \"Manage shifts\", and can view them only when the shift settings allow it. Create a permission group with \"Target role\" set to \"Deputy admin\", add \"Manage shifts\" to it, and assign it to the deputies who need it.",
+      "adminNoticeLink": "Open permission groups"
+    },
+    "positionManager": {
+      "add": "Add",
+      "displayOrder": "Display order: {order}",
+      "displayOrderLabel": "Display order",
+      "namePlaceholder": "e.g. Cashier",
+      "empty": "No positions yet",
+      "editTitle": "Edit position",
+      "addTitle": "Add position",
+      "saved": "Position saved",
+      "saveFailed": "Failed to save",
+      "deleteConfirm": "Delete this position?"
+    },
+    "scheduleList": {
+      "fetchContext": "Loading schedules",
+      "publishContext": "Publishing shifts",
+      "archived": "Archived",
+      "tooltipPublish": "Publish",
+      "tooltipArchive": "Archive",
+      "archiveContext": "Archiving the schedule"
+    },
+    "runHistory": {
+      "strategy": "Strategy",
+      "startedAt": "Run date/time",
+      "fillRate": "Fill rate",
+      "detailTitle": "Run details",
+      "assignmentsTitle": "Assignments ({count})",
+      "slotId": "Slot ID",
+      "userId": "User ID",
+      "score": "Score"
+    },
+    "requestWizard": {
+      "unsavedNotice": "You have unsent changes. Your preferences are not saved until you submit.",
+      "unsavedBadge": "Unsent",
+      "loadFailed": "Failed to load. Check your connection and try again.",
+      "noSlots": "This schedule has no slots to submit preferences for",
+      "adminInput": "This preference was entered by a shift manager"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Loading shift slots",
+      "impactContext": "Loading the impact count",
+      "publishHeader": "Publish this shift schedule?",
+      "publishMessage": "Publishing notifies all members and creates ToDos for assignees. Notifications already sent and ToDos already created are not undone, even if you unpublish later.",
+      "publishUnderstaffedWarning": "{count} slot(s) are understaffed. Please confirm you want to publish as is.",
+      "publishAccept": "Publish",
+      "archiveHeader": "Archive this shift schedule?",
+      "archiveMessage": "This shift schedule will be archived.",
+      "archiveTodoCancel": "{count} assignee ToDo(s) with upcoming dates will be cancelled.",
+      "archiveTodoNone": "No ToDos will be cancelled.",
+      "archiveUndoNote": "You can unarchive it within 7 days after the period ends.",
+      "archiveAccept": "Archive",
+      "unarchiveHeader": "Unarchive this shift schedule?",
+      "unarchiveMessage": "This shift schedule will return to the published state.",
+      "unarchiveTodoReopen": "{count} assignee ToDo(s) cancelled by the archive will be reopened.",
+      "unarchiveTodoNone": "No ToDos will be reopened.",
+      "unarchiveBudget": "The shift budget will be recorded again.",
+      "unarchiveNoNotice": "Members will not be notified.",
+      "unarchiveAccept": "Unarchive",
+      "unarchiveError": {
+        "periodExpired": "A shift schedule cannot be unarchived more than 7 days after its period ended",
+        "neverPublished": "A shift schedule that was never published cannot be unarchived back to published"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "It cannot be unarchived because more than 7 days have passed since the period ended.",
+        "neverPublished": "It cannot be unarchived because it was never published."
       }
     }
   },
@@ -499,7 +710,7 @@
     },
     "create": {
       "title": "Create a new shift schedule",
-      "body": "Team administrators can create a new shift schedule. Get started by setting a title and a period.",
+      "body": "Team administrators, and deputy administrators who have been given \"Manage shifts\" through a permission group, can create a new shift schedule. Other deputy administrators can only view shifts when an administrator allows it in the shift settings (viewing other members' hourly rates is a separate switch), and cannot create or edit. Get started by setting a title and a period.",
       "steps": {
         "step1": "Click the \"Create\" button at the top right",
         "step2": "Enter the title, start date, and end date (required)",
@@ -520,9 +731,9 @@
     },
     "requests": {
       "title": "Collect and review members' shift preferences",
-      "body": "Once the status is \"Collecting\", members can submit their preferences. In the \"Preferences\" tab on the detail page you can see everyone's status in a matrix.",
+      "body": "Once the status is \"Collecting\", members can submit their preferences. Administrators can see, in the \"Preferences\" tab on the detail page (administrators only), everyone's status in a matrix.",
       "steps": {
-        "step1": "Click the \"Preferences\" tab on the detail page",
+        "step1": "(Administrators only) Click the \"Preferences\" tab on the detail page",
         "step2": "Check the submission rate and the number of members who have not submitted on the summary cards",
         "step3": "Check each member's preference level for each date in the matrix table",
         "step4": "Shown in five levels: \"Wants to work / No preference / Can work if needed / Prefers off / Must be off\""

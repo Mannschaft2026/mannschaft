@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.entity;
 
 import com.mannschaft.app.shift.ShiftPreference;
 import com.mannschaft.app.shift.ShiftRequestDeleteReason;
+import com.mannschaft.app.shift.ShiftRequestInputSource;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -94,9 +95,8 @@ public class ShiftRequestEntity {
      *
      * <ul>
      *   <li>移行前の既存行は {@code slotId} / {@code slotDate} の整合検証を一度も通っていない。</li>
-     *   <li>{@code ShiftSlotService#updateSlot} は枠の {@code slotDate} を書き換えるが
-     *       {@code shift_requests} には触れないため、枠の日付を後から変えると希望側が取り残される
-     *       （射程外の既存欠陥として起票済み）。</li>
+     *   <li>希望の日付追随の導入前には、枠の日付変更で希望側が取り残される経路があった。
+     *       現在は確認後に同一TXで追随させるが、過去の行も含め一意性は日付に依存させない。</li>
      * </ul>
      *
      * <p>一方、日単位の希望（{@code slot_id} が null）は <b>{@code slotDate} で一意</b>でなければならない
@@ -127,6 +127,23 @@ public class ShiftRequestEntity {
     @Column(name = "proxy_input_record_id")
     private Long proxyInputRecordId;
 
+    /**
+     * 誰が入力したか（CMP-261204-2259）。シフト管理者がメンバーの希望を入力・変更すると {@code ADMIN}、
+     * 本人が入力・更新すると {@code SELF}。F14.1 の代理入力（{@link #isProxyInput}）とは別の軸。
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "input_source", nullable = false, length = 20)
+    @Builder.Default
+    private ShiftRequestInputSource inputSource = ShiftRequestInputSource.SELF;
+
+    /** 最後に管理者入力したシフト管理者のユーザー ID（{@code SELF} のときは null）。users への FK は張らない。 */
+    @Column(name = "admin_input_by")
+    private Long adminInputBy;
+
+    /** 最後に管理者入力した瞬間（{@code SELF} のときは null）。起きた1点なので {@link Instant}（datetime 方針）。 */
+    @Column(name = "admin_input_at")
+    private Instant adminInputAt;
+
     @Column(nullable = false)
     private LocalDateTime submittedAt;
 
@@ -154,5 +171,24 @@ public class ShiftRequestEntity {
     public void updatePreference(ShiftPreference preference, String note) {
         this.preference = preference;
         this.note = note;
+    }
+
+    /**
+     * 管理者入力の印を付ける（CMP-261204-2259）。
+     *
+     * @param adminUserId 入力したシフト管理者のユーザー ID
+     * @param at          入力した瞬間
+     */
+    public void markAdminInput(Long adminUserId, Instant at) {
+        this.inputSource = ShiftRequestInputSource.ADMIN;
+        this.adminInputBy = adminUserId;
+        this.adminInputAt = at;
+    }
+
+    /** 本人が入力し直したので、管理者入力の印を外す（CMP-261204-2259）。 */
+    public void markSelfInput() {
+        this.inputSource = ShiftRequestInputSource.SELF;
+        this.adminInputBy = null;
+        this.adminInputAt = null;
     }
 }

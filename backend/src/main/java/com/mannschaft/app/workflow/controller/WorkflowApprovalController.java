@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.ApprovalDecisionRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowApprovalService;
@@ -19,6 +20,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ワークフロー承認コントローラー。承認・却下APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/workflow-requests/{requestId}")
 @Tag(name = "ワークフロー承認", description = "F05.6 承認・却下判断")

@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "Die Berechtigungen konnten nicht geladen werden. Bitte später neu laden",
-      "forbidden": "Nur Mitglieder dieses Teams können Fähigkeiten und Zertifikate nutzen",
       "mineTab": "Meine Fähigkeiten und Zertifikate",
       "categoriesReloadFailed": "Die Kategorien konnten nicht neu geladen werden"
     }
@@ -103,6 +102,7 @@
     },
     "connection": {
       "failed": "Verbindung unterbrochen. Verbindungsversuch läuft…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Du hast keine Berechtigung, diesen Kanal anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -123,6 +123,7 @@
       },
       "card": {
         "pending": "Du hast eine Einladung zu {scope}",
+        "scopeDeleted": "Gelöschtes Team",
         "waiting": "Warten auf Antwort",
         "statusPending": "Ausstehend",
         "join": "Beitreten",
@@ -185,6 +186,7 @@
       "tooltip": "In ein Zimmer einladen",
       "failed": "Einladung fehlgeschlagen",
       "noMembers": "Keine Mitglieder zum Einladen",
+      "candidatesLoadFailed": "Die Liste der einladbaren Mitglieder konnte nicht geladen werden. Bitte versuche es später erneut.",
       "shareQuestion": "Bisherigen Chatverlauf teilen?",
       "share": "Teilen",
       "shareHint": "Bisherige Nachrichten werden in das neue Zimmer übernommen",
@@ -197,6 +199,7 @@
     },
     "activeThreadsEmpty": "Keine aktiven Threads",
     "tabAriaLabel": "Tab {name}",
+    "unnamedChannel": "Unbenannte Gruppe",
     "message": {
       "deleted": "Diese Nachricht wurde gelöscht",
       "unknownSender": "Unbekannt",
@@ -416,11 +419,15 @@
     "delete_timetable": "Löschen",
     "delete_timetable_confirm": "Stundenplan „{name}“ löschen? Dies kann nicht rückgängig gemacht werden.",
     "delete_timetable_success": "Stundenplan gelöscht",
-    "delete_timetable_error": "Stundenplan konnte nicht gelöscht werden"
+    "delete_timetable_error": "Stundenplan konnte nicht gelöscht werden",
+    "create_error_out_of_term": "Der Gültigkeitszeitraum des Stundenplans liegt außerhalb des Semesters. Wählen Sie Daten zwischen Beginn und Ende des Semesters.",
+    "create_error_term_not_found": "Das ausgewählte Semester wurde nicht gefunden. Öffnen Sie die Semesterliste erneut.",
+    "effective_until_before_from": "Das Enddatum darf nicht vor dem Startdatum liegen."
   },
   "error": {
     "server": "Ein Serverfehler ist aufgetreten",
     "server_retry": "Bitte versuchen Sie es später erneut.",
+    "server_multiple": "Es sind {count} Serverfehler aufgetreten",
     "rate_limited": "Zu viele Anfragen",
     "rate_limited_detail": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "rate_limited_retry_after": "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte versuchen Sie es in etwa {seconds} Sekunden erneut.",
@@ -428,8 +435,11 @@
     "unauthorized": "Bitte melden Sie sich an",
     "section_load_failed": "Dieser Abschnitt konnte nicht geladen werden. Bitte neu laden.",
     "unknown": "Ein Fehler ist aufgetreten",
+    "featureDisabled": "Diese Funktion ist derzeit nicht verfügbar",
+    "notFound": "Nicht gefunden",
     "TEAM_001": "Das Team wurde nicht gefunden.",
     "TEAM_006": "Dieses Team kann nicht wiederhergestellt werden, da es nicht gelöscht wurde.",
+    "TODO_090": "Diese Aufgabe wurde seitens des Schichtplans storniert. Ihr Status kann nicht geändert und sie kann nicht wiederhergestellt werden.",
     "COMMON_001": "Die Eingaben sind fehlerhaft",
     "COMMON_002": "Sie haben keine Berechtigung für diese Aktion",
     "COMMON_003": "Von einem anderen Benutzer aktualisiert. Bitte aktualisieren Sie die Seite",
@@ -453,6 +463,10 @@
     "AUTH_010": "Das aktuelle Passwort ist nicht korrekt",
     "AUTH_011": "Es wurde noch kein Passwort festgelegt",
     "AUTH_044": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut",
+    "SURVEY_014": "Sie haben keine Berechtigung, Erinnerungen zu senden",
+    "SURVEY_015": "Es wurde kürzlich eine Erinnerung gesendet, daher ist noch keine weitere möglich",
+    "SURVEY_016": "Das Erinnerungslimit wurde erreicht",
+    "INVALID_SURVEY_STATUS": "Im aktuellen Umfragestatus können keine Erinnerungen gesendet werden",
     "SURVEY_023": "Die Team-Aufschlüsselung kann bei anonymen Umfragen nicht aktiviert werden",
     "SCHEDULE_KEEP_001": "Die Vormerkung wurde nicht gefunden",
     "SCHEDULE_KEEP_002": "Bitte gib einen Titel ein",
@@ -621,6 +635,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "Entwürfe",
+      "count": "{count}/{limit}",
+      "empty": "Noch keine Entwürfe. Ihre Eingaben werden automatisch als Entwurf gespeichert, es bleiben bis zu 10 erhalten.",
+      "new": "Neu schreiben",
+      "untitled": "(Ohne Titel)",
+      "delete": "Löschen",
+      "delete_confirm": "Entwurf „{title}“ löschen? Das lässt sich nicht rückgängig machen.",
+      "delete_header": "Entwurf löschen",
+      "limit_reached": "Es sind höchstens {limit} Entwürfe möglich, daher kann dieser nicht automatisch gespeichert werden. Lösche einen alten Entwurf (deine Eingabe bleibt erhalten).",
+      "conflict": "Dieser Entwurf wurde auf einem anderen Bildschirm geändert. Die automatische Speicherung ist pausiert.",
+      "reload_latest": "Neueste Version laden",
+      "overwrite": "Mit dieser Version überschreiben",
+      "open": "Diesen Entwurf öffnen",
+      "unsaved_header": "Nicht gespeicherte Änderungen",
+      "unsaved_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und wechseln?",
+      "discard_and_switch": "Verwerfen und wechseln",
+      "unsaved_leave_confirm": "Es gibt Änderungen, die nicht gespeichert wurden. Verwerfen und diese Seite verlassen?",
+      "discard_and_leave": "Verwerfen und verlassen",
+      "status_saving": "Wird gespeichert…",
+      "status_saved": "Gespeichert",
+      "status_error": "Speichern nicht möglich. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht.",
+      "save_failed_notice": "Der Entwurf konnte nicht gespeichert werden. Es wird automatisch erneut versucht, sobald die Verbindung wieder steht"
+    },
     "delivery_stopped": "Zustellung gestoppt",
     "templates": "Vorlagen verwalten",
     "template_name": "Vorlagenname",
@@ -736,7 +774,9 @@
     },
     "help": {
       "title": "Bestätigungsbenachrichtigungen",
-      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf."
+      "body": "Wählen Sie eine Empfängergruppe oder den aktuellen Bereich. Die Zustellung läuft asynchron; verfolgen Sie sie im Verlauf.",
+      "draft_title": "Zu Entwürfen",
+      "draft_body": "Ihre Eingaben werden automatisch als Entwurf gespeichert (bis zu 10). Sie können nach dem Schließen der Seite oder auf einem anderen Gerät weiterschreiben. Entwürfe werden 90 Tage nach der letzten Änderung automatisch gelöscht, und ein Entwurf verschwindet, sobald Sie ihn senden."
     },
     "guide": {
       "quickConfirm": {
@@ -748,6 +788,22 @@
         "description": "Für Dokumente mit Stempel oder Umlaufreihenfolge. Für eine kurze Nachricht mit Bestätigung die Schnellbestätigung verwenden.",
         "link": "Schnellbestätigung öffnen"
       }
+    },
+    "receiver": {
+      "page_title": "Bestätigungsmitteilung",
+      "scope": "Absender",
+      "scope_team": "Team",
+      "scope_organization": "Organisation",
+      "deadline_none": "Keine Frist",
+      "confirm_success": "Bestätigt",
+      "confirmed_message": "Bestätigt am {at}",
+      "cancelled_message": "Diese Bestätigungsmitteilung wurde zurückgezogen. Eine Bestätigung ist nicht nötig.",
+      "expired_message": "Die Frist ist abgelaufen, daher kann nicht mehr bestätigt werden.",
+      "completed_message": "Diese Bestätigungsmitteilung ist abgeschlossen.",
+      "related_link": "Zugehörige Seite öffnen",
+      "not_found": "Bestätigungsmitteilung nicht gefunden",
+      "not_found_hint": "Bitte prüfen Sie, ob die URL stimmt. Möglicherweise ist diese Mitteilung für Sie nicht verfügbar.",
+      "load_error": "Die Bestätigungsmitteilung konnte nicht geladen werden"
     }
   },
   "timeline": {
@@ -821,7 +877,10 @@
       "emptyList": "Du hast niemanden ausgeblendet.",
       "unmuteAction": "Wieder anzeigen",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Weitere Beiträge konnten nicht geladen werden",
+    "feedRetry": "Erneut laden",
+    "feedOpenAll": "Gesamte Timeline anzeigen"
   },
   "gallery": {
     "title": "Galerie",
@@ -863,7 +922,6 @@
       "createNew": "Neuer Beitrag",
       "editPost": "Bearbeiten",
       "deletePost": "Löschen",
-      "togglePublish": "Veröffentlichen/Zurückziehen",
       "myPosts": "Meine Beiträge",
       "allPosts": "Alle Beiträge",
       "latestCount": "Neueste {count} / {total} insgesamt",
@@ -875,7 +933,11 @@
       "selfReviewHelp": "Der konfigurierte Zeitraum wird als Überprüfungsfenster vor der Veröffentlichung behandelt",
       "saveSettings": "Einstellungen speichern",
       "loadFailed": "Artikel konnte nicht geladen werden",
+      "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
+      "versionConflict": "Der Beitrag wurde anderswo geändert, daher konnten Ihre Änderungen nicht gespeichert werden. Ihre Eingaben sind weiterhin auf dieser Seite. Das automatische Speichern wurde angehalten.",
+      "versionConflictReload": "Neueste Version laden",
+      "versionConflictReloadConfirm": "Ihre aktuellen Eingaben werden durch die neueste Version ersetzt. Neu laden?",
       "listHeading": "Beiträge",
       "createButton": "Neu erstellen",
       "createDialogTitle": "Neuen Beitrag erstellen",
@@ -895,14 +957,30 @@
       "deleteFailed": "Löschen fehlgeschlagen",
       "publishButton": "Veröffentlichen",
       "unpublishButton": "Zurückziehen",
-      "updatedAt": "Aktualisiert am"
+      "updatedAt": "Aktualisiert am",
+      "unpublished": "Nicht veröffentlicht",
+      "republishButton": "Erneut veröffentlichen",
+      "republishSuccess": "Beitrag erneut veröffentlicht",
+      "status": {
+        "draft": "Entwurf",
+        "published": "Veröffentlicht",
+        "scheduled": "Geplant",
+        "pendingSelfReview": "Wartet auf Selbstprüfung",
+        "pendingReview": "Wartet auf Prüfung",
+        "rejected": "Abgelehnt",
+        "archived": "Archiviert",
+        "unpublished": "Nicht veröffentlicht"
+      }
     },
     "autoSave": {
       "label": "Automatisch speichern",
       "saved": "Automatisch gespeichert",
       "lastSaved": "Automatisch gespeichert um {time}",
       "enabled": "Automatisches Speichern aktiviert",
-      "disabled": "Automatisches Speichern deaktiviert"
+      "disabled": "Automatisches Speichern deaktiviert",
+      "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
+      "suspendedWhileArchived": "Archivierte Artikel werden nicht automatisch gespeichert. Übernehmen Sie Änderungen mit „Speichern“",
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“"
     },
     "tag": {
       "heading": "Tags",
@@ -917,7 +995,13 @@
       "deleteSuccess": "Tag gelöscht",
       "deleteFailed": "Löschen fehlgeschlagen"
     },
-    "pageTitle": "Blog & Ankündigungen"
+    "pageTitle": "Blog & Ankündigungen",
+    "duplicate": {
+      "button": "Duplizieren",
+      "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
+      "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
+      "failed": "Der Beitrag konnte nicht dupliziert werden"
+    }
   },
   "todo": {
     "backToList": "Zurück zur Aufgabenliste",
@@ -1011,6 +1095,7 @@
         "IN_PROGRESS": "In Bearbeitung",
         "COMPLETED": "Abgeschlossen"
       },
+      "cancelled": "Storniert",
       "error": {
         "duplicate": "Eine Bezeichnung mit demselben Namen existiert bereits",
         "limitExceeded": "Du kannst bis zu 20 Bezeichnungen erstellen",
@@ -1028,7 +1113,8 @@
       "confirmBody": "Status von \"{from}\" zu \"{to}\" ändern. Fortfahren?",
       "confirmButton": "Anwenden",
       "cancelButton": "Abbrechen",
-      "success": "Status zu \"{name}\" geändert"
+      "success": "Status zu \"{name}\" geändert",
+      "cancelledNote": "Diese Aufgabe wurde storniert. Ihr Status kann nicht geändert werden."
     },
     "enhancement": {
       "gantt": {
@@ -1190,7 +1276,8 @@
           "step3": "Sobald alles gelesen ist, springt auch das Glockenabzeichen auf 0"
         }
       }
-    }
+    },
+    "settingsTitle": "Benachrichtigungseinstellungen"
   },
   "project": {
     "back_label": "Projektliste",
@@ -1202,6 +1289,7 @@
       "edit_title": "Meilenstein bearbeiten",
       "title_label": "Titel",
       "title_placeholder": "Name des Meilensteins",
+      "title_required": "Bitte geben Sie einen Titel ein.",
       "due_date_label": "Fällig am",
       "add": "Hinzufügen"
     },
@@ -1375,12 +1463,12 @@
     "empty": "Noch keine Einladungslinks",
     "never": "Unbegrenzt gültig",
     "copy": "Einladungs-URL kopieren",
-    "revoke": "Einladungslink widerrufen",
-    "revokeConfirm": "Diesen Einladungslink widerrufen?",
+    "revoke": "Einladungslink deaktivieren",
+    "revokeConfirm": "Diesen Einladungslink deaktivieren?",
     "createSuccess": "Einladungslink erstellt",
     "createError": "Einladungslink konnte nicht erstellt werden",
-    "revokeSuccess": "Einladungslink widerrufen",
-    "revokeError": "Einladungslink konnte nicht widerrufen werden",
+    "revokeSuccess": "Einladungslink deaktiviert",
+    "revokeError": "Einladungslink konnte nicht deaktiviert werden",
     "copied": "Einladungs-URL kopiert",
     "oneDay": "1 Tag",
     "sevenDays": "7 Tage",
@@ -1463,13 +1551,21 @@
     "load_more": "Mehr laden"
   },
   "teamShiftSettings": {
-    "title": "Schichtplanungseinstellungen",
-    "description": "Erinnerungsbenachrichtigungen vor der Einreichungsfrist konfigurieren",
+    "title": "Schichteinstellungen",
+    "description": "Erinnerungen vor der Einreichungsfrist und die Einsicht für stellvertretende Administratoren konfigurieren",
     "reminder48h": "48-Stunden-Erinnerung",
     "reminder24h": "24-Stunden-Erinnerung",
     "reminder12h": "12-Stunden-Erinnerung (demnächst)",
     "atLeastOneRequired": "Bitte aktiviere mindestens eine Erinnerung",
-    "saved": "Einstellungen gespeichert"
+    "saved": "Einstellungen gespeichert",
+    "deputyViewTitle": "Einsicht für stellvertretende Administratoren",
+    "deputyViewDescription": "Legt fest, ob stellvertretende Administratoren, denen keine Berechtigungsgruppe „Schichten verwalten“ erteilt, Schichtinformationen einsehen dürfen. Erstellen, Bearbeiten, Veröffentlichen, Zuweisen und Genehmigen bleiben weiterhin untersagt.",
+    "deputyShiftView": "Einsicht in Schichtinformationen erlauben",
+    "deputyShiftViewHint": "Sichtbar sind unveröffentlichte Schichtpläne, Zuweisungen, Tausch- und Änderungsanträge anderer, Wunschlisten, der PDF-Export für Administratoren und offene Aufgaben im Dashboard.",
+    "deputyHourlyRateView": "Einsicht in Stundenlöhne anderer Mitglieder erlauben",
+    "deputyHourlyRateViewHint": "Die Stundenlöhne anderer Mitglieder sind auf der Seite für Stundenlöhne sichtbar (Erfassen und Ändern bleibt untersagt).",
+    "deputyHourlyRateAdminOnly": "Diese Einstellung können nur Administratoren ändern.",
+    "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
     "pin": "Anheften",
@@ -1646,6 +1742,7 @@
     "ws": {
       "disconnected": "Verbindung verloren",
       "reconnecting": "Verbindung wird wiederhergestellt…",
+      "closed": "Die Echtzeit-Updates wurden gestoppt, weil diese Funktion derzeit nicht verfügbar ist",
       "denied": "Die Echtzeit-Updates wurden gestoppt, weil du keine Berechtigung hast, diese Pinnwand anzuzeigen",
       "unauthenticated": "Deine Anmeldung ist abgelaufen, daher wurden die Echtzeit-Updates gestoppt. Bitte melde dich erneut an"
     },
@@ -1765,7 +1862,9 @@
         "title": "Ebenen",
         "count": "{count} Ebenen",
         "color": "Farbe ändern",
-        "colorAuto": "Auf automatisch zurücksetzen"
+        "colorAuto": "Auf automatisch zurücksetzen",
+        "hiddenCount": "{count} Ebene(n) ausgeblendet. Termine ausgeblendeter Ebenen werden in dieser Liste nicht angezeigt",
+        "showAll": "Alle anzeigen"
       },
       "more": "+{count} weitere",
       "today": "Heute",
@@ -1846,6 +1945,10 @@
     }
   },
   "common": {
+    "timeInputInvalid": "Gib eine gültige Uhrzeit ein.",
+    "dateInputInvalid": "Geben Sie ein gültiges Datum ein.",
+    "dateTimeInputInvalid": "Geben Sie ein gültiges Datum und eine gültige Uhrzeit ein.",
+    "back": "Zurück",
     "cancel": "Abbrechen",
     "search": "Suchen",
     "edit": "Bearbeiten",
@@ -1960,6 +2063,10 @@
       "downloadLabel": "{format} herunterladen ({type})"
     },
     "menu": "Menü",
+    "scopeNotFound": {
+      "title": "Nicht gefunden",
+      "body": "Die gesuchte Seite kann nicht angezeigt werden."
+    },
     "scopeShell": {
       "memberCount": "{count} Mitglied | {count} Mitglieder",
       "supporterCount": "{count} Unterstützer | {count} Unterstützer",
@@ -2346,7 +2453,8 @@
       "action": "Löschen",
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
-    }
+    },
+    "templateLink": "Aktivitätsvorlagen"
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"
@@ -2847,6 +2955,32 @@
     "rejected": "Abgelehnt",
     "fetchError": "Laden fehlgeschlagen",
     "retry": "Erneut versuchen",
+    "withdraw": "Anfrage zurückziehen",
+    "withdrawConfirm": "Diese Beitrittsanfrage zurückziehen?",
+    "withdrawAccept": "Zurückziehen",
+    "withdrawCancel": "Behalten",
+    "withdrawn": "Du hast deine Anfrage zurückgezogen",
+    "withdrawSuccess": "Beitrittsanfrage zurückgezogen",
+    "mine": {
+      "title": "Meine Beitrittsanfragen",
+      "description": "Sieh dir deine Beitrittsanfragen an Teams und Organisationen und ihren Prüfstatus an.",
+      "fetchError": "Deine Beitrittsanfragen konnten nicht geladen werden",
+      "empty": "Du hast noch keine Beitrittsanfragen an Teams oder Organisationen gesendet",
+      "submittedAt": "Angefragt am",
+      "reviewedAt": "Geprüft am",
+      "withdrawnAt": "Zurückgezogen am",
+      "unknownScope": "Name nicht verfügbar, da gelöscht",
+      "scopeType": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organisation"
+      },
+      "status": {
+        "PENDING": "Wartet auf Freigabe",
+        "APPROVED": "Angenommen",
+        "REJECTED": "Abgelehnt",
+        "WITHDRAWN": "Zurückgezogen"
+      }
+    },
     "admin": {
       "pendingTitle": "Beitrittsanfragen, die auf Genehmigung warten",
       "empty": "Es gibt keine Beitrittsanfragen, die auf Genehmigung warten",
@@ -2859,7 +2993,8 @@
       "loadMore": "Mehr laden",
       "loadMoreError": "Weitere Einträge konnten nicht geladen werden",
       "approveSuccess": "Beitrittsanfrage genehmigt",
-      "rejectSuccess": "Beitrittsanfrage abgelehnt"
+      "rejectSuccess": "Beitrittsanfrage abgelehnt",
+      "staleConflict": "Diese Anfrage wurde bereits zurückgezogen oder bearbeitet. Die Liste wurde aktualisiert."
     }
   },
   "myPage": {
@@ -2917,7 +3052,25 @@
       "datetime": "Datum und Uhrzeit",
       "user": "Benutzer",
       "category": "Kategorie",
-      "event": "Ereignis"
+      "event": "Ereignis",
+      "ipAddress": "IP-Adresse",
+      "target": "Ziel"
+    },
+    "filter": {
+      "category": "Kategorie",
+      "from": "Von",
+      "to": "Bis",
+      "apply": "Filter anwenden",
+      "invalidRange": "Das Startdatum muss am oder vor dem Enddatum liegen",
+      "invalidInput": "Bitte überprüfe die Filterbedingungen"
+    },
+    "categoryOption": {
+      "all": "Alle",
+      "AUTH": "Authentifizierung",
+      "MEMBER": "Mitglieder",
+      "CONTENT": "Inhalte",
+      "ADMIN": "Verwaltung",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {
@@ -2952,6 +3105,7 @@
       "empty": "Noch keine Seiten vorhanden",
       "titleLabel": "Titel",
       "slugLabel": "URL-Slug",
+      "slugHint": "Zum Speichern dieser Seite ist ein URL-Slug erforderlich.",
       "yearLabel": "Bezugsjahr",
       "visibilityLabel": "Sichtbarkeit",
       "visibilityPublic": "Öffentlich",
@@ -2979,6 +3133,7 @@
       "title": "Mitgliederliste",
       "add": "Mitglied hinzufügen",
       "edit": "Mitglied bearbeiten",
+      "showInIntroduction": "In der Mitgliedervorstellung anzeigen",
       "empty": "Es sind keine Mitglieder eingetragen",
       "bulkRegister": "Sammelregistrierung",
       "bulkRegisterHelp": "Gib pro Zeile eine Person im Format „Anzeigename,Nummer“ ein (die Nummer ist optional)",
@@ -3018,6 +3173,10 @@
       "forbidden": {
         "title": "Diese Seite ist für dieses Konto nicht verfügbar",
         "message": "Wenn Sie Zugriff benötigen, wenden Sie sich bitte an die Administration."
+      },
+      "featureDisabled": {
+        "title": "Diese Funktion ist derzeit nicht verfügbar",
+        "message": "Diese Funktion ist derzeit nicht verfügbar. Bitte warten Sie, bis sie angeboten wird."
       },
       "notFoundOrForbidden": {
         "title": "Die gesuchten Informationen konnten nicht angezeigt werden",
@@ -3081,7 +3240,11 @@
     "justNow": "Gerade eben",
     "minutesAgo": "vor {count} Minute | vor {count} Minuten",
     "hoursAgo": "vor {count} Stunde | vor {count} Stunden",
-    "daysAgo": "vor {count} Tag | vor {count} Tagen"
+    "daysAgo": "vor {count} Tag | vor {count} Tagen",
+    "soon": "Gleich",
+    "inMinutes": "in {count} Minute | in {count} Minuten",
+    "inHours": "in {count} Stunde | in {count} Stunden",
+    "inDays": "in {count} Tag | in {count} Tagen"
   },
   "error_page": {
     "not_found_title": "Diese Seite wurde nicht gefunden",
@@ -3316,6 +3479,10 @@
     "save_success": "Sichtbarkeit gespeichert",
     "nav": "Navigation"
   },
+  "integrationSettings": {
+    "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
+    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "Link erstellt",
@@ -3332,11 +3499,208 @@
       "not_shown_hint": "Aus Sicherheitsgründen werden erstellte Links nicht erneut angezeigt. Erstellen Sie bei Bedarf einen neuen.",
       "revoked_by_migration": "Wegen einer Sicherheitsverbesserung widerrufen",
       "reissue": "Neu erstellen",
-      "reissue_hint": "Beim Neuerstellen entsteht ein neuer Link, und der alte Link funktioniert nicht mehr.",
+      "links_hint": "Wenn Sie einen Link verlieren, erstellen Sie einen neuen. Deaktivieren Sie nicht mehr benötigte alte Links mit ×.",
       "label_with_id": "Link #{id}",
       "created_at": "Erstellt am",
       "expires_at": "Gültig bis",
       "used_count": "Anzahl der Nutzungen"
+    },
+    "signage": {
+      "section": "Anzeigegeräte-Token",
+      "issue": "Token ausstellen",
+      "device_name": "Gerätename",
+      "device_placeholder": "z. B. Eingangsmonitor",
+      "empty": "Keine Token vorhanden",
+      "issued_title": "Geräte-Token ausgestellt",
+      "no_expiry": "Unbefristet",
+      "inactive": "Widerrufen",
+      "reissue_confirm": "Es wird ein neuer Link ausgestellt und dieses Token widerrufen. Fortfahren?",
+      "revoke_confirm": "Dieses Token widerrufen?",
+      "issue_success": "Token ausgestellt",
+      "issue_failed": "Token konnte nicht ausgestellt werden",
+      "reissue_success": "Token neu ausgestellt",
+      "reissue_failed": "Token konnte nicht neu ausgestellt werden",
+      "revoke_success": "Token widerrufen",
+      "revoke_failed": "Token konnte nicht widerrufen werden",
+      "name_required": "Gerätenamen eingeben",
+      "token_label": "Token zur Einrichtung am Gerät",
+      "reissue_revoke_failed": "Das neue Token wurde ausgestellt, der Widerruf des alten Tokens ist jedoch fehlgeschlagen. Bitte widerrufen Sie es manuell",
+      "allowed_ips_label": "Zulässige IP-Adressen",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "Gib pro Zeile eine IP-Adresse oder einen CIDR-Bereich (IPv4 oder IPv6) ein. Leer lassen, um den Zugriff nicht einzuschränken.",
+      "allowed_ips_invalid": "Bitte IP-Adressen oder CIDR-Bereiche eingeben (z. B. 192.168.1.10, 10.0.0.0/24)",
+      "allowed_ips_list": "Zulässige IPs",
+      "allowed_ips_none": "Keine Einschränkung",
+      "revoke_action": "Token widerrufen"
     }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "Querformat",
+      "portrait": "Hochformat",
+      "standard": "Standard"
+    },
+    "slotType": {
+      "activityHighlight": "Aktivitätshöhepunkte",
+      "ranking": "Rangliste",
+      "freeText": "Freitext",
+      "freeImage": "Freies Bild",
+      "clock": "Uhr",
+      "announcement": "Ankündigungen",
+      "schedule": "Termine",
+      "weather": "Wetter"
+    },
+    "title": "Digitale Beschilderung",
+    "add_screen": "Bildschirm hinzufügen",
+    "empty": "Noch keine Beschilderungsbildschirme",
+    "seconds": "{n} s",
+    "role_load_failed": "Verwaltungsaktionen werden ausgeblendet, da deine Berechtigungen nicht geprüft werden konnten.",
+    "status": {
+      "active": "Aktiv",
+      "inactive": "Inaktiv"
+    },
+    "action": {
+      "manage": "Verwalten",
+      "detail": "Details",
+      "activate": "Aktivieren",
+      "deactivate": "Deaktivieren",
+      "emergency": "Notfall",
+      "edit": "Bearbeiten",
+      "delete": "Löschen"
+    },
+    "detail": {
+      "title": "Bildschirmverwaltung",
+      "view_title": "Bildschirmdetails"
+    },
+    "slots": {
+      "title": "Slots",
+      "add": "Slot hinzufügen",
+      "empty": "Noch keine Slots",
+      "col_type": "Typ",
+      "col_duration": "Anzeigedauer",
+      "col_content_id": "Inhalts-ID",
+      "delete_action": "Slot löschen"
+    },
+    "screen_form": {
+      "create_title": "Beschilderungsbildschirm erstellen",
+      "edit_title": "Beschilderungsbildschirm bearbeiten",
+      "name": "Bildschirmname",
+      "name_placeholder_team": "z. B. Eingangsmonitor",
+      "name_placeholder_org": "z. B. Lobbymonitor",
+      "description": "Beschreibung",
+      "description_placeholder": "Optionale Beschreibung",
+      "layout": "Layout",
+      "duration": "Standard-Anzeigedauer (Sekunden)",
+      "transition": "Übergangseffekt",
+      "cancel": "Abbrechen",
+      "create": "Erstellen",
+      "update": "Aktualisieren"
+    },
+    "slot_form": {
+      "title": "Slot hinzufügen",
+      "type": "Inhaltstyp",
+      "content_source_id": "Inhaltsquellen-ID",
+      "optional_placeholder": "Optional",
+      "duration": "Anzeigedauer (Sekunden)",
+      "display_condition": "Anzeigebedingung",
+      "submit": "Hinzufügen"
+    },
+    "transition": {
+      "none": "Keiner",
+      "fade": "Überblenden",
+      "slide": "Schieben"
+    },
+    "validation": {
+      "name_required": "Bildschirmname ist erforderlich",
+      "name_max": "Bitte höchstens 100 Zeichen eingeben",
+      "description_max": "Bitte höchstens 500 Zeichen eingeben",
+      "number": "Bitte eine Zahl eingeben",
+      "duration_min": "Bitte mindestens 1 Sekunde angeben",
+      "duration_max": "Bitte höchstens 3600 Sekunden angeben"
+    },
+    "toast": {
+      "load_screens_failed": "Beschilderungsbildschirme konnten nicht geladen werden",
+      "load_slots_failed": "Slots konnten nicht geladen werden",
+      "load_tokens_failed": "Token konnten nicht geladen werden",
+      "screen_created": "Beschilderungsbildschirm erstellt",
+      "screen_updated": "Beschilderungsbildschirm aktualisiert",
+      "screen_create_failed": "Bildschirm konnte nicht erstellt werden",
+      "screen_update_failed": "Bildschirm konnte nicht aktualisiert werden",
+      "screen_deleted": "Beschilderungsbildschirm gelöscht",
+      "screen_delete_failed": "Bildschirm konnte nicht gelöscht werden",
+      "screen_activated": "Bildschirm aktiviert",
+      "screen_deactivated": "Bildschirm deaktiviert",
+      "status_failed": "Status konnte nicht aktualisiert werden",
+      "slot_added": "Slot hinzugefügt",
+      "slot_add_failed": "Slot konnte nicht hinzugefügt werden",
+      "slot_deleted": "Slot gelöscht",
+      "slot_delete_failed": "Slot konnte nicht gelöscht werden",
+      "emergency_sent": "Notfallnachricht gesendet",
+      "emergency_failed": "Notfallnachricht konnte nicht gesendet werden"
+    },
+    "confirm": {
+      "delete_screen": "„{name}“ löschen?",
+      "delete_slot": "Diesen Slot löschen?"
+    },
+    "emergency": {
+      "title": "Notfallnachricht senden",
+      "warning": "Die Nachricht wird sofort nach dem Senden auf dem Beschilderungsbildschirm angezeigt.",
+      "message": "Nachricht",
+      "placeholder": "Nachricht für den Notfall eingeben",
+      "send": "Senden"
+    }
+  },
+  "globalSearch": {
+    "header": {
+      "placeholder": "Alles durchsuchen",
+      "open": "Suche öffnen",
+      "suggestions": "Suchvorschläge",
+      "keyword": "Stichwort"
+    },
+    "title": "Suche",
+    "placeholder": "Nach Stichwort suchen (mindestens 2 Zeichen)",
+    "submit": "Suchen",
+    "failed": "Die Suche ist fehlgeschlagen",
+    "tooShort": "Bitte geben Sie mindestens 2 Zeichen ein",
+    "empty": "Keine Suchergebnisse",
+    "didYouMean": "Meinten Sie:",
+    "broaderQuery": "Breitere Suche:",
+    "timedOut": "Bei einigen Typen ist die Suche abgelaufen: {types}",
+    "noLink": "Kein Link vorhanden",
+    "types": {
+      "ALL": "Alle",
+      "POST": "Beiträge",
+      "MESSAGE": "Nachrichten",
+      "THREAD": "Threads",
+      "ARTICLE": "Artikel",
+      "FILE": "Dateien",
+      "USER": "Benutzer",
+      "TEAM": "Teams",
+      "ORGANIZATION": "Organisationen",
+      "ACTIVITY": "Aktivitätsberichte"
+    }
+  },
+  "inviteReissue": {
+    "title": "Anfragen für eine neue Einladung",
+    "description": "Anfragen von Personen, deren Einladung abgelaufen ist. Bei einer erneuten Einladung wird eine neue Einladung (7 Tage gültig) ausgestellt und die Person benachrichtigt.",
+    "empty": "Keine Anfragen für eine neue Einladung",
+    "requested_at": "Angefragt am",
+    "role": "Rolle",
+    "reissue": "Erneut einladen",
+    "decline": "Ablehnen",
+    "decline_confirm_title": "Diese Anfrage ablehnen?",
+    "decline_confirm_message": "Sie lehnen die Anfrage von {name} ab. Die Person wird benachrichtigt.",
+    "reissued": "{name} wurde erneut eingeladen",
+    "already_member": "Die Person ist bereits beigetreten, die Anfrage wurde abgeschlossen",
+    "declined": "Anfrage abgelehnt",
+    "already_handled": "Diese Anfrage wurde bereits bearbeitet. Die Liste wurde aktualisiert",
+    "requester_unavailable": "Die Person kann derzeit nicht beitreten und kann nicht erneut eingeladen werden. Bitte lehnen Sie ab",
+    "activation_failed": "Die neue Einladung konnte nicht aktiviert werden. Bitte versuchen Sie es später erneut",
+    "forbidden": "Sie haben keine Berechtigung, Anfragen für eine neue Einladung zu bearbeiten",
+    "load_error": "Anfragen für eine neue Einladung konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "load_more": "Mehr anzeigen",
+    "reissue_context": "erneut einladen",
+    "decline_context": "Anfrage für eine neue Einladung ablehnen"
   }
 }

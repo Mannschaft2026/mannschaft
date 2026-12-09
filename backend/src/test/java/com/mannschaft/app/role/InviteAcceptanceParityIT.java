@@ -29,13 +29,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
  * CMP-260826-1457 W1 前段: 承諾・辞退の外部挙動パリティ（AC B1・B2・B3・D1・F2・M1）。
+ * F2 は CMP-261107-1833（招待付き新規登録の保留承認方式）で反転した（AC1）。
  *
  * <p>「特性」と付いた試験は現行（main）の外部挙動を固定するもので main でも緑が正しい（承諾は Facade があれば Facade、
  * 無ければ現行 InviteService を呼ぶ）。「red」と付いた試験は新設の claims／Facade を要求し main では落ちる。</p>
@@ -62,7 +62,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
 
     private void expect(Scope scope, Case c, ErrorCode code, HttpStatus override) {
         int before = usedCount(c.token().getId());
-        BusinessException e = business(() -> acceptCompat(c.token().getToken(), c.userId(), c.folderId()));
+        BusinessException e = business(() -> acceptCompat(plaintext(c.token()), c.userId(), c.folderId()));
         assertError(e, code, override);
         assertNoSideEffect(scope, c, before);
     }
@@ -108,8 +108,8 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
                 RoleErrorCode.ROLE_009, HttpStatus.FORBIDDEN);
 
         Long adminRoleId = roleId(scope, "ADMIN", 2);
-        InviteTokenEntity privileged = inTx(() -> tokens.saveAndFlush(token(scope, 0).toBuilder().id(null)
-                .token(UUID.randomUUID().toString()).roleId(adminRoleId).build()));
+        InviteTokenEntity privileged = token(scope, 0);
+        jdbc.update("UPDATE invite_tokens SET role_id = ? WHERE id = ?", adminRoleId, privileged.getId());
         expect(scope, new Case(privileged, user(), null), RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
@@ -140,9 +140,9 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         Scope scope = scope(type);
         Long userId = user();
         InviteTokenEntity first = token(scope, 0);
-        acceptCompat(first.getToken(), userId, null);
+        acceptCompat(plaintext(first), userId, null);
         InviteTokenEntity second = token(scope, 0);
-        BusinessException e = business(() -> acceptCompat(second.getToken(), userId, null));
+        BusinessException e = business(() -> acceptCompat(plaintext(second), userId, null));
         assertError(e, TeamErrorCode.TEAM_003, HttpStatus.CONFLICT);
         assertThat(usedCount(second.getId())).isZero();
         assertThat(claimCountOrZero(second.getId())).isZero();
@@ -208,9 +208,9 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
     void alreadyJoinedWinsOverBadFolder(String type) {
         Scope scope = scope(type);
         Long userId = user();
-        acceptCompat(token(scope, 0).getToken(), userId, null);
+        acceptCompat(plaintext(token(scope, 0)), userId, null);
         InviteTokenEntity second = token(scope, 0);
-        BusinessException e = business(() -> acceptCompat(second.getToken(), userId, Long.MAX_VALUE - 7));
+        BusinessException e = business(() -> acceptCompat(plaintext(second), userId, Long.MAX_VALUE - 7));
         assertError(e, TeamErrorCode.TEAM_003, HttpStatus.CONFLICT);
         assertThat(usedCount(second.getId())).isZero();
     }
@@ -221,12 +221,12 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
     void boundarySuccesses(String type) {
         Scope scope = scope(type);
         InviteTokenEntity nearExpiry = token(scope, 0, LocalDateTime.now().plusSeconds(30), 1, 0, null, null);
-        acceptCompat(nearExpiry.getToken(), user(), null);
+        acceptCompat(plaintext(nearExpiry), user(), null);
         assertThat(usedCount(nearExpiry.getId())).isEqualTo(1);
 
         InviteTokenEntity unlimited = token(scope, 0, null, null, 5, null, null);
-        acceptCompat(unlimited.getToken(), user(), null);
-        acceptCompat(unlimited.getToken(), user(), null);
+        acceptCompat(plaintext(unlimited), user(), null);
+        acceptCompat(plaintext(unlimited), user(), null);
         assertThat(usedCount(unlimited.getId())).isEqualTo(7);
     }
 
@@ -244,7 +244,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         Long folderId = "INVITE".equals(via) ? folder(userId, type) : null;
         List<String> events;
         try (AuditCapture capture = capture(userId)) {
-            acceptCompat(token.getToken(), userId, folderId);
+            acceptCompat(plaintext(token), userId, folderId);
             events = capture.events();
         }
         assertThat(usedCount(token.getId())).isEqualTo(1);
@@ -261,7 +261,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         Scope scope = scope(type);
         Long userId = user();
         InviteTokenEntity token = token(scope, 0, null, 3, 0, null, null);
-        accept(token.getToken(), userId);
+        accept(plaintext(token), userId);
         List<Claim> claims = claims(token.getId());
         assertThat(claims).singleElement().satisfies(c -> {
             assertThat(c.status()).isEqualTo("GRANTED");
@@ -285,7 +285,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         InviteTokenEntity token = token(scope, 0, null, 3, 0, null, null);
         List<String> events;
         try (AuditCapture capture = capture(userId)) {
-            BusinessException e = business(() -> acceptCompat(token.getToken(), userId, null));
+            BusinessException e = business(() -> acceptCompat(plaintext(token), userId, null));
             assertError(e, TeamErrorCode.TEAM_003, HttpStatus.CONFLICT);
             events = capture.events();
         }
@@ -305,20 +305,20 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
     void baselineUsedCount(String type) {
         Scope scope = scope(type);
         InviteTokenEntity belowMax = token(scope, 0, null, 3, 2, null, null);
-        acceptCompat(belowMax.getToken(), user(), null);
+        acceptCompat(plaintext(belowMax), user(), null);
         assertThat(usedCount(belowMax.getId())).isEqualTo(3);
         Long late = user();
-        assertError(business(() -> acceptCompat(belowMax.getToken(), late, null)), RoleErrorCode.ROLE_003, null);
+        assertError(business(() -> acceptCompat(plaintext(belowMax), late, null)), RoleErrorCode.ROLE_003, null);
         assertThat(usedCount(belowMax.getId())).isEqualTo(3);
 
         InviteTokenEntity atMax = token(scope, 0, null, 3, 3, null, null);
         Long atMaxUser = user();
-        assertError(business(() -> acceptCompat(atMax.getToken(), atMaxUser, null)), RoleErrorCode.ROLE_003, null);
+        assertError(business(() -> acceptCompat(plaintext(atMax), atMaxUser, null)), RoleErrorCode.ROLE_003, null);
         assertThat(usedCount(atMax.getId())).isEqualTo(3);
 
         InviteTokenEntity overMax = token(scope, 0, null, 3, 5, null, null);
         Long overMaxUser = user();
-        assertError(business(() -> acceptCompat(overMax.getToken(), overMaxUser, null)), RoleErrorCode.ROLE_003, null);
+        assertError(business(() -> acceptCompat(plaintext(overMax), overMaxUser, null)), RoleErrorCode.ROLE_003, null);
         assertThat(usedCount(overMax.getId())).as("既存超過は減らさないが増やさない").isEqualTo(5);
     }
 
@@ -328,7 +328,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
     void baselineInvariantHoldsWithClaims(String type) {
         Scope scope = scope(type);
         InviteTokenEntity token = token(scope, 0, null, 3, 2, null, null);
-        accept(token.getToken(), user());
+        accept(plaintext(token), user());
         long nonReleased = claims(token.getId()).stream().filter(c -> !"RELEASED".equals(c.status())).count();
         assertThat(usedCount(token.getId())).isEqualTo(2 + (int) nonReleased);
         assertThat(nonReleased).isEqualTo(1);
@@ -349,11 +349,11 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
                 .createdBy(issuer).build()));
 
         Long stranger = user();
-        BusinessException forbidden = business(() -> declineCompat(token.getToken(), stranger));
+        BusinessException forbidden = business(() -> declineCompat(plaintext(token), stranger));
         assertError(forbidden, RoleErrorCode.ROLE_009, HttpStatus.FORBIDDEN);
         assertThat(revokedAt(token.getId())).isNull();
 
-        declineCompat(token.getToken(), target);
+        declineCompat(plaintext(token), target);
         assertThat(revokedAt(token.getId())).isNotNull();
         String event = "TEAM".equals(type) ? "TEAM_MEMBERSHIP_INVITE_DECLINED" : "ORGANIZATION_MEMBERSHIP_INVITE_DECLINED";
         Map<String, Object> audit = awaitAudit(event, target, 1);
@@ -364,7 +364,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
                 .isEqualTo("{\"reason\":\"DECLINED\",\"token_id\":" + token.getId() + "}");
 
         LocalDateTime firstRevocation = revokedAt(token.getId());
-        declineCompat(token.getToken(), target);
+        declineCompat(plaintext(token), target);
         TimeUnit.MILLISECONDS.sleep(1500);
         assertThat(auditCount(event, target)).as("2回目は監査なし").isEqualTo(1);
         assertThat(revokedAt(token.getId())).as("冪等: 失効日時を上書きしない").isEqualTo(firstRevocation);
@@ -392,16 +392,17 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
     }
 
     // ------------------------------------------------------------------
-    // F2: 招待付き登録（特性・別戦役 (d) = CMP-261107-1833）
-    //   現行は登録直後が PENDING_VERIFICATION のため T1 で ROLE_002 となり登録ごと巻き戻る。
-    //   ベータ制限有効時は招待必須なので、招待付き登録が常に失敗する疑い。本 PR は現状を固定するだけで直さない。
-    //   資格方針の見直しは別戦役 CMP-261107-1833 で扱う（この試験はその戦役で意図的に書き換える）。
+    // F2: 招待付き登録（CMP-261107-1833 で反転。AC1）
+    //   旧: 登録直後が PENDING_VERIFICATION のため T1 で ROLE_002 となり登録ごと巻き戻っていた。
+    //   新: 登録時は参加せず、ハッシュだけを持つ保留（registration_pending_invites）を users と同TXで作る。
+    //       参加はログイン後に本人が承認したとき（RegistrationPendingInviteIT）。
     // ------------------------------------------------------------------
 
     @ParameterizedTest
     @ValueSource(strings = {"TEAM", "ORGANIZATION"})
-    @DisplayName("F2 特性（別戦役 (d)・陣立て書 §13）: 有効招待付き登録は ROLE_002 で登録ごと巻き戻る")
-    void registrationWithInviteRollsBackEntirely(String type) {
+    @DisplayName("AC1 F2 反転（CMP-261107-1833）: 有効招待付き登録は 200、users PENDING_VERIFICATION、保留1行（ハッシュのみ）、"
+            + "used_count 0・claims 0・権限/在籍 0、UserRegisteredEvent あり")
+    void registrationWithInviteCreatesPendingInvite(String type) {
         Scope scope = scope(type);
         InviteTokenEntity token = token(scope, 0, null, 3, 0, null, null);
         @SuppressWarnings("unchecked")
@@ -410,7 +411,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         when(ops.increment(anyString())).thenReturn(1L);
         String email = "f2-" + UUID.randomUUID() + "@example.com";
         RegisterRequest req = new RegisterRequest(email, "Passw0rd!Passw0rd", "招待", "登録", "招待登録", "100-0001",
-                "ja", "Asia/Tokyo", token.getToken(), "1990-01-01", true, "2026-01-01");
+                "ja", "Asia/Tokyo", plaintext(token), "1990-01-01", true, "2026-01-01");
 
         AtomicBoolean registeredEvent = new AtomicBoolean();
         ApplicationListener<PayloadApplicationEvent<?>> listener = event -> {
@@ -421,19 +422,34 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         ApplicationEventMulticaster multicaster = context.getBean("applicationEventMulticaster", ApplicationEventMulticaster.class);
         multicaster.addApplicationListener(listener);
         try {
-            assertThatThrownBy(() -> registration.register(req, "203.0.113." + (int) (Math.random() * 200)))
-                    .isInstanceOfSatisfying(BusinessException.class,
-                            e -> assertThat(e.getErrorCode()).isEqualTo(RoleErrorCode.ROLE_002));
+            registration.register(req, "203.0.113." + (int) (Math.random() * 200));
         } finally {
             multicaster.removeApplicationListener(listener);
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Long.class, email))
-                .as("users 行は残らない").isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_verification_tokens t LEFT JOIN users u ON u.id = t.user_id "
-                + "WHERE u.id IS NULL", Long.class)).as("孤児のメール確認トークン行なし").isZero();
-        assertThat(usedCount(token.getId())).isZero();
-        assertThat(claimCountOrZero(token.getId())).isZero();
-        assertThat(registeredEvent).as("UserRegisteredEvent 無し").isFalse();
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        try {
+            assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, userId))
+                    .isEqualTo("PENDING_VERIFICATION");
+            List<Map<String, Object>> pending = jdbc.queryForList(
+                    "SELECT token_hash, scope_type, scope_id, status FROM registration_pending_invites WHERE user_id = ?", userId);
+            assertThat(pending).as("保留は1行").hasSize(1);
+            Map<String, Object> row = pending.get(0);
+            assertThat(row.get("token_hash")).as("ハッシュのみ保存（平文を持たない）")
+                    .isEqualTo(new com.mannschaft.app.common.token.SecretTokenVault().hash(plaintext(token)))
+                    .isNotEqualTo(plaintext(token));
+            assertThat(row.get("scope_type")).isEqualTo(type);
+            assertThat(((Number) row.get("scope_id")).longValue()).isEqualTo(scope.id());
+            assertThat(row.get("status")).isEqualTo("PENDING");
+            assertThat(usedCount(token.getId())).as("登録時は使用回数を進めない").isZero();
+            assertThat(claimCountOrZero(token.getId())).as("登録時は claim を作らない").isZero();
+            assertThat(userRoleCount(userId, scope)).isZero();
+            assertThat(membershipCount(userId, scope)).isZero();
+            assertThat(registeredEvent).as("UserRegisteredEvent あり").isTrue();
+        } finally {
+            jdbc.update("DELETE FROM registration_pending_invites WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM email_verification_tokens WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        }
     }
 
     // ------------------------------------------------------------------

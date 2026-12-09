@@ -81,8 +81,9 @@ public class CorkboardBatchService {
      * {@code auto_archive_at <= now} のカードを {@code is_archived=true} へ更新する。
      * 設計書 §A-4 自動アーカイブバッチ。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。コルクボードの自動アーカイブ・参照切れ検知・論理削除済みカードの物理削除。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は期限を過ぎたコルクボードカードの自動アーカイブが止まる。再開後は毎時の実行が現在の期限条件で対象を拾い直す状態遷移のみで通知を伴わないため、溜まった分は一度の実行で追いつき、過去分の通知が飛ぶことはない")
     @BatchEndpoint(name = "corkboard-auto-archive-hourly", description = "コルクボードカードの自動アーカイブを毎時 0 分に実行する")
     @Scheduled(cron = "0 0 * * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "corkboardAutoArchiveBatch", lockAtMostFor = "PT2H", lockAtLeastFor = "PT0S")
@@ -113,8 +114,9 @@ public class CorkboardBatchService {
      * REFERENCE カードの参照先存在を referenceType 別に IN 句で確認し、
      * 存在しないものを {@code is_ref_deleted=true} に設定する。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。コルクボードの自動アーカイブ・参照切れ検知・論理削除済みカードの物理削除。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中はコルクボードの参照先消失の検知が止まる。毎回すべての参照カードを現在の状態で判定し直す冪等な検知で、再開後の初回実行で追いつく。通知は出さない")
     @BatchEndpoint(name = "corkboard-dead-reference-detect-daily", description = "コルクボード参照カードの参照先消失を毎日 03:00 に検知する")
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "corkboardDeadReferenceDetectBatch", lockAtMostFor = "PT15M", lockAtLeastFor = "PT0S")
@@ -198,7 +200,7 @@ public class CorkboardBatchService {
      * {@code deleted_at < NOW() - 90 days} のカードを物理削除する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。コルクボードの自動アーカイブ・参照切れ検知・論理削除済みカードの物理削除。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+            reason = "消去系のため止めない。論理削除から 90 日を過ぎたコルクボードカードの物理削除であり、止めると削除済みデータの保持期限を超えて残り続ける。通知を伴わず、再開後に追いつく処理でもないため閉鎖中も動かし続ける")
     @BatchEndpoint(name = "corkboard-purge-soft-deleted-daily", description = "90 日以上前に論理削除されたコルクボードカードを毎日 04:00 に物理削除する")
     @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "corkboardPurgeSoftDeletedBatch", lockAtMostFor = "PT15M", lockAtLeastFor = "PT0S")

@@ -1,0 +1,228 @@
+{
+  "effort": {
+    "title": "Registros de esfuerzo",
+    "subtitle": "Guarda registros personales de estudio, ejercicio, peso y más, y revísalos.",
+    "record": "Registro",
+    "review": "Revisión",
+    "template": "Tipo",
+    "recordedOn": "Fecha",
+    "privateNote": "Nota privada",
+    "privateNoteHint": "Solo tú puedes ver la nota privada.",
+    "privateSave": "Guardar solo para mí",
+    "newTitle": "Nuevo registro",
+    "editTitle": "Editar registro",
+    "newRecord": "Cambiar a un registro nuevo",
+    "edit": "Editar",
+    "saved": "Guardado",
+    "savedReconciled": "Ya estaba guardado (se verificó el reenvío)",
+    "deleted": "Eliminado",
+    "status": {
+      "private": "Guardado como registro personal",
+      "pending": "Preparando para compartir",
+      "visible": "Compartido",
+      "failed": "Error al compartir",
+      "revoked": "Retirado",
+      "moderated": "Oculto por un administrador",
+      "revokedMembership": "Se dejó de compartir porque saliste del equipo"
+    },
+    "error": {
+      "required": "{field} es obligatorio",
+      "recordedOnRequired": "Introduce la fecha del registro",
+      "conflict": "Otra edición se guardó antes. Se muestra el contenido guardado más reciente.",
+      "recordedOnInvalid": "Introduce una fecha real de hoy o anterior como fecha del registro",
+      "noContent": "Rellena al menos un campo",
+      "templateRetired": "Esta plantilla está retirada y no se puede compartir de nuevo",
+      "shareUnavailable": "Este registro compartido no se puede modificar ahora. Comprueba el estado más reciente",
+      "interactionDisabled": "No puedes realizar esta acción en la publicación. Para dejar de compartir, usa «Retirar lo compartido» en el registro.",
+      "teamUnavailable": "No se pudo comprobar el estado de lo compartido. Inténtalo de nuevo más tarde.",
+      "shareFailed": "Error al compartir. Tu registro personal está guardado. Inténtalo de nuevo."
+    },
+    "delete": {
+      "header": "Eliminar registro",
+      "message": "Se eliminará este registro. ¿Continuar?",
+      "reject": "Cancelar",
+      "accept": "Eliminar"
+    },
+    "list": {
+      "title": "Registros",
+      "empty": "Aún no hay registros",
+      "more": "Mostrar más"
+    },
+    "period": {
+      "week": "Semana",
+      "month": "Mes",
+      "year": "Año",
+      "custom": "Personalizado",
+      "prev": "Periodo anterior",
+      "next": "Periodo siguiente",
+      "from": "Fecha de inicio",
+      "to": "Fecha de fin",
+      "invalid": "Elige un rango de hasta 366 días, de inicio a fin.",
+      "invalidMissing": "Introduce la fecha de inicio y la de fin.",
+      "invalidOrder": "La fecha de fin debe ser igual o posterior a la de inicio."
+    },
+    "chart": {
+      "kind": "Gráfico",
+      "bar": "Gráfico de barras",
+      "line": "Gráfico de líneas",
+      "pie": "Gráfico circular",
+      "noData": "No hay registros en este periodo",
+      "zeroTotal": "El total es 0, por lo que no se muestra el gráfico circular",
+      "unspecifiedSubject": "Sin asignatura",
+      "notRecorded": "Sin registrar",
+      "category": "Categoría",
+      "value": "Valor",
+      "share": "Proporción",
+      "total": "Total",
+      "period": "Periodo"
+    },
+    "preset": {
+      "study": "Estudio",
+      "exercise": "Ejercicio",
+      "weight": "Peso"
+    },
+    "field": {
+      "subject": "Asignatura",
+      "duration": "Duración",
+      "weight": "Peso",
+      "intensity": "Intensidad",
+      "menu": "Menú"
+    },
+    "unit": {
+      "MINUTE": "min",
+      "KILOGRAM": "kg",
+      "RPE": "RPE"
+    },
+    "templateSettings": {
+      "title": "Indicadores del registro de esfuerzo",
+      "description": "Define el significado, la unidad y la agregación de cada campo para que los miembros puedan compartirlos como registros de esfuerzo personales. Se guarda por separado de la plantilla.",
+      "semanticLabel": "Significado",
+      "unitLabel": "Unidad",
+      "aggregationLabel": "Agregación",
+      "durationField": "Campo usado como duración",
+      "subjectField": "Campo usado como materia",
+      "none": "Ninguno",
+      "noFields": "Esta plantilla no tiene campos.",
+      "loadError": "No se pudo cargar la configuración de indicadores.",
+      "retry": "Reintentar",
+      "conflict": "Otra persona lo actualizó primero. Se cargará la versión más reciente.",
+      "reload": "Cargar la más reciente",
+      "saveError": "No se pudo guardar la configuración de indicadores.",
+      "saved": "Configuración de indicadores guardada.",
+      "save": "Guardar indicadores",
+      "semantic": {
+        "DURATION": "Duración",
+        "WEIGHT": "Peso",
+        "INTENSITY": "Intensidad",
+        "SUBJECT": "Materia",
+        "MENU": "Menú",
+        "NUMBER": "Número",
+        "TEXT": "Texto",
+        "DATE": "Fecha",
+        "DATETIME": "Fecha y hora",
+        "CHECKBOX": "Casilla"
+      },
+      "aggregation": {
+        "NONE": "Sin agregar",
+        "SUM": "Suma",
+        "LATEST": "Último valor"
+      },
+      "seriesNote": "Si cambias la unidad o el significado, los registros se totalizarán como una serie distinta de los anteriores.",
+      "seriesConfirm": {
+        "header": "Se convertirá en otra serie",
+        "message": "Si guardas una unidad o un significado distintos, los registros se totalizarán como una serie distinta de los anteriores. ¿Guardar?",
+        "accept": "Guardar cambios",
+        "reject": "Cancelar"
+      },
+      "discard": {
+        "header": "Descartar cambios",
+        "message": "Hay cambios de indicadores sin guardar. ¿Descartarlos?",
+        "accept": "Descartar",
+        "reject": "Volver"
+      }
+    },
+    "shareSave": "Compartir con un equipo",
+    "sharePreviewSave": "Guardar y revisar lo que se compartirá",
+    "team": "Equipo con el que compartir",
+    "sharedFields": "Campos que se compartirán",
+    "preview": "Revisión antes de compartir",
+    "shareConfirm": "Compartir esto",
+    "shareTarget": "Compartir esto con {team}",
+    "backToInput": "Volver a la entrada",
+    "shareAgain": "Volver a compartir",
+    "share": {
+      "retry": "Reintentar",
+      "revoke": "Retirar lo compartido",
+      "change": "Cambiar el contenido compartido",
+      "changeHint": "No puedes cambiar el equipo. Para compartir con otro equipo, primero anula este uso compartido.",
+      "changeCancel": "Dejar de cambiar",
+      "checking": "Comprobar estado",
+      "pendingHint": "Se está aplicando lo compartido. Si no cambia en un rato, pulsa «Comprobar estado».",
+      "noTeam": "No hay ningún equipo con el que puedas compartir",
+      "deleteGuide": "Para dejar de compartir, usa «Retirar lo compartido» en el registro.",
+      "saveFirst": "Tu registro personal se guarda antes de revisar lo que se compartirá. Se conserva aunque no compartas.",
+      "template": "Plantilla para compartir",
+      "noTemplate": "Este equipo no tiene plantillas disponibles para compartir",
+      "source": "Valor a usar",
+      "sourceNone": "No traspasar (introducir abajo)",
+      "override": "Valor a compartir",
+      "overrideNone": "Ninguno",
+      "selectTeamFirst": "Elige primero un equipo",
+      "loadError": "No se pudo preparar lo compartido. Inténtalo de nuevo más tarde.",
+      "templatesLoadError": "No se pudieron cargar las plantillas",
+      "definitionChanged": "La plantilla ha cambiado. Vuelve a elegir los campos que quieres compartir.",
+      "previewInvalidated": "Has cambiado el registro. Guárdalo y vuelve a revisar el contenido compartido.",
+      "needFields": "Selecciona al menos un campo para compartir",
+      "done": "Se aceptó la solicitud de compartir",
+      "revoked": "Se retiró lo compartido",
+      "noSnapshot": "Guarda el registro para revisar lo que se compartirá",
+      "previewNote": "La nota privada no se comparte.",
+      "revokeConfirm": {
+        "header": "Retirar lo compartido",
+        "message": "Se retirará el registro del equipo. Tu registro personal se conserva. ¿Continuar?",
+        "accept": "Retirar",
+        "reject": "Cancelar"
+      },
+      "snapshotLoadError": "No se pudieron cargar los campos del registro del equipo"
+    },
+    "filter": {
+      "person": "Persona",
+      "from": "Desde",
+      "to": "Hasta",
+      "template": "Plantilla",
+      "allPeople": "Todos",
+      "allTemplates": "Todas",
+      "retired": "(retirada)"
+    },
+    "teamHistory": {
+      "title": "Historial de esfuerzos compartidos",
+      "subtitle": "Registros de esfuerzo compartidos por los miembros del equipo.",
+      "empty": "Todavía no se ha compartido ningún registro",
+      "emptyFiltered": "Ningún registro compartido coincide con los filtros",
+      "error": "No se pudo cargar. Inténtalo de nuevo más tarde.",
+      "more": "Mostrar más",
+      "detail": "Detalles",
+      "link": "Historial de esfuerzos compartidos",
+      "fromTimeline": "Ver en el historial de actividad",
+      "notFound": "No se encontró este registro compartido",
+      "sharedBy": "{name} compartió un registro de esfuerzo",
+      "continueHint": "Aún no se han encontrado registros. Es posible que aparezcan al cargar más."
+    },
+    "moderate": {
+      "action": "Ocultar",
+      "done": "Se ocultó el registro compartido",
+      "confirm": {
+        "header": "Ocultar registro compartido",
+        "message": "Se ocultará del equipo. No volverá aunque su autor lo comparta de nuevo. ¿Continuar?",
+        "accept": "Ocultar",
+        "reject": "Cancelar"
+      }
+    },
+    "discard": {
+      "header": "Descartar cambios",
+      "message": "Hay cambios sin guardar. ¿Descartarlos?",
+      "accept": "Descartar",
+      "reject": "Volver"
+    }
+  }
+}

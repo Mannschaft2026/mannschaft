@@ -55,8 +55,9 @@ public class VillageEventUpcomingNoticeBatchService {
      */
     @BatchEndpoint(name = "village-event-upcoming-notice",
             description = "翌日開催の歳時記/祭/寄合(CONFIRMED)を走査し EVENT_UPCOMING を前日1回だけ投稿・通知する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の行事の開催前告知。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は翌日開催の村の行事の前日告知が止まる。対象は「翌日開催」の行事に限り前日に 1 回だけ投稿する窓なので、再開後に開催済みの行事の告知を遡って出すことはない。止まった間に通過した前日の告知は出ない")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(
             name = "villageEventUpcomingNoticeBatch",

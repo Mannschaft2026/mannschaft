@@ -1,0 +1,79 @@
+{
+  "chartRecord": {
+    "page": {
+      "title": "カルテ管理",
+      "myTitle": "マイカルテ"
+    },
+    "forbidden": {
+      "title": "権限がありません",
+      "message": "カルテは、チームの管理者と、カルテ管理の権限を持つ副管理者が扱えます。必要な場合はチームの管理者に依頼してください。あなたに共有されたカルテはマイカルテで確認できます。",
+      "toMyCharts": "マイカルテを開く"
+    },
+    "list": {
+      "title": "カルテ一覧",
+      "create": "新規カルテ",
+      "empty": "カルテがありません",
+      "pin": "ピン",
+      "pinToggle": "ピン留めを切り替える",
+      "pinned": "ピン留め中",
+      "customer": "顧客名",
+      "visitDate": "来店日",
+      "staff": "担当スタッフ",
+      "chiefComplaint": "主訴"
+    },
+    "fallback": {
+      "customer": "顧客情報なし",
+      "staff": "担当者未設定"
+    },
+    "detail": {
+      "title": "カルテ詳細",
+      "customer": "顧客",
+      "visitDate": "来店日",
+      "staff": "担当",
+      "chiefComplaint": "主訴・要望",
+      "treatmentNote": "施術メモ",
+      "nextRecommendation": "次回への申し送り",
+      "nextVisitRecommendedDate": "次回来店推奨日",
+      "allergyInfo": "アレルギー情報",
+      "shared": "顧客への共有",
+      "sharedYes": "共有中",
+      "sharedNo": "共有していません",
+      "edit": "編集"
+    },
+    "form": {
+      "createTitle": "新規カルテ",
+      "editTitle": "カルテ編集",
+      "customer": "顧客",
+      "customerPlaceholder": "顧客を選択",
+      "customerFixed": "顧客は変更できません",
+      "noCustomers": "選択できる顧客（メンバー）がいません",
+      "staff": "担当スタッフ",
+      "staffPlaceholder": "担当スタッフを選択",
+      "visitDate": "来店日",
+      "visitDateFixed": "来店日は変更できません",
+      "chiefComplaint": "主訴・要望",
+      "treatmentNote": "施術メモ",
+      "nextRecommendation": "次回への申し送り",
+      "nextVisitRecommendedDate": "次回来店推奨日",
+      "allergyInfo": "アレルギー情報",
+      "isSharedToCustomer": "顧客に共有する",
+      "cancel": "キャンセル",
+      "create": "作成",
+      "update": "更新"
+    },
+    "photo": {
+      "title": "ビフォーアフター",
+      "before": "ビフォー",
+      "after": "アフター",
+      "addBefore": "ビフォー追加",
+      "addAfter": "アフター追加",
+      "photos": "写真"
+    },
+    "toast": {
+      "loadFailed": "カルテの取得に失敗しました",
+      "created": "カルテを作成しました",
+      "updated": "カルテを更新しました",
+      "photoUploaded": "写真をアップロードしました"
+    }
+  }
+}

@@ -29,6 +29,8 @@ const { getPosts, createPost, changePublishStatus, deletePost, getTags, createTa
 const { error: showError, success } = useNotification()
 const { relativeTime } = useRelativeTime()
 const authStore = useAuthStore()
+// 複製（CMP-261206-2114）: 編集できる記事（canEditPost）にだけ出す。確認 → 複製 → 新しい下書きの編集画面へ
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 // scopeType が未指定（個人ブログ）の場合は常に作成可能。showCreate=false で明示的に非表示化
 const showCreateButton = computed(
@@ -112,8 +114,21 @@ function isOwnPost(post: BlogPostResponse): boolean {
   return isValidId(authorId) && isValidId(currentUserId) && authorId === currentUserId
 }
 
+/**
+ * 編集入口: 投稿者本人、またはチーム/組織スコープの管理者（canManage）。
+ * 編集画面は編集用取得 API（書込の門: 作者 + スコープ ADMIN）で開くので、管理者も他人の記事を編集できる（CMP-261202-1046）。
+ */
 function canEditPost(post: BlogPostResponse): boolean {
-  return isValidId(post.id) && isOwnPost(post)
+  if (!isValidId(post.id)) return false
+  if (isOwnPost(post)) return true
+  if (!props.canManage) return false
+  // BE の書込判定（canWrite）は記事ごとにチームを先に見る（team_id があればそのチームの ADMIN、無ければ組織の ADMIN）。
+  // canManage は表示中のスコープの管理権限なので、記事が表示中のスコープの判定先であるときだけ編集を出す
+  if (props.scopeType === 'TEAM') return isValidId(post.scope?.teamId)
+  if (props.scopeType === 'ORGANIZATION') {
+    return !isValidId(post.scope?.teamId) && isValidId(post.scope?.organizationId)
+  }
+  return false
 }
 
 /** タイトルは公開記事の閲覧入口。未公開・スコープ不明の記事を編集へ送り込まない。 */
@@ -141,12 +156,26 @@ function canModeratePost(post: BlogPostResponse): boolean {
   return props.canManage || isOwnPost(post)
 }
 
+/**
+ * 公開切替の行き先（CMP-261202-1047）。公開中は「非公開」で UNPUBLISHED（下書きには戻さない。下書きにすると
+ * 管理者の一覧から消えるため）、非公開は「再公開」で PUBLISHED、それ以外は「公開」で PUBLISHED。
+ */
+function publishToggle(post: BlogPostResponse): { status: 'PUBLISHED' | 'UNPUBLISHED', label: string, toast: string } {
+  const current = post.meta?.status
+  if (current === 'PUBLISHED') {
+    return { status: 'UNPUBLISHED', label: t('blog.post.unpublishButton'), toast: t('blog.post.unpublishSuccess') }
+  }
+  if (current === 'UNPUBLISHED') {
+    return { status: 'PUBLISHED', label: t('blog.post.republishButton'), toast: t('blog.post.republishSuccess') }
+  }
+  return { status: 'PUBLISHED', label: t('blog.post.publishButton'), toast: t('blog.post.publishSuccess') }
+}
+
 async function togglePublish(post: BlogPostResponse) {
-  const currentStatus = post.meta?.status
-  const newStatus = currentStatus === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
+  const toggle = publishToggle(post)
   try {
-    await changePublishStatus(post.id, newStatus)
-    success(newStatus === 'PUBLISHED' ? t('blog.post.publishSuccess') : t('blog.post.unpublishSuccess'))
+    await changePublishStatus(post.id, toggle.status)
+    success(toggle.toast)
     await loadPosts()
   } catch {
     showError(t('blog.post.publishStatusFailed'))
@@ -223,6 +252,8 @@ function getStatusClass(status: string): string {
       return 'bg-green-100 text-green-700'
     case 'SCHEDULED':
       return 'bg-blue-100 text-blue-700'
+    case 'UNPUBLISHED':
+      return 'bg-orange-100 text-orange-700'
     default:
       return 'bg-surface-100'
   }
@@ -238,6 +269,8 @@ function getStatusLabel(status: string): string {
       return t('blog.post.scheduled')
     case 'ARCHIVED':
       return t('blog.post.archived')
+    case 'UNPUBLISHED':
+      return t('blog.post.unpublished')
     default:
       return status
   }
@@ -345,10 +378,21 @@ defineExpose({ refresh: loadPosts })
             @click="navigateTo(`/blog/posts/${post.id}/edit`)"
           />
           <Button
-            v-if="canModeratePost(post)"
-            :label="post.meta?.status === 'PUBLISHED' ? $t('blog.post.unpublishButton') : $t('blog.post.publishButton')"
+            v-if="canEditPost(post)"
+            :label="$t('blog.duplicate.button')"
+            icon="pi pi-copy"
             size="small"
-            :severity="post.meta?.status === 'PUBLISHED' ? 'secondary' : 'success'"
+            text
+            class="min-h-11 min-w-11"
+            :loading="duplicatingId === post.id"
+            :data-testid="`blog-post-duplicate-${post.id}`"
+            @click.stop="duplicate(post.id)"
+          />
+          <Button
+            v-if="canModeratePost(post)"
+            :label="publishToggle(post).label"
+            size="small"
+            :severity="publishToggle(post).status === 'UNPUBLISHED' ? 'secondary' : 'success'"
             text
             :data-testid="`blog-post-toggle-publish-${post.id}`"
             @click.stop="togglePublish(post)"

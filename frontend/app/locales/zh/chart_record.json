@@ -1,0 +1,79 @@
+{
+  "chartRecord": {
+    "page": {
+      "title": "病历管理",
+      "myTitle": "我的病历"
+    },
+    "forbidden": {
+      "title": "没有权限",
+      "message": "病历可由团队管理员以及拥有病历管理权限的副管理员处理。如有需要，请联系团队管理员。共享给您的病历可在“我的病历”中查看。",
+      "toMyCharts": "打开我的病历"
+    },
+    "list": {
+      "title": "病历列表",
+      "create": "新建病历",
+      "empty": "暂无病历",
+      "pin": "置顶",
+      "pinToggle": "切换置顶",
+      "pinned": "已置顶",
+      "customer": "客户",
+      "visitDate": "到店日期",
+      "staff": "负责员工",
+      "chiefComplaint": "主诉"
+    },
+    "fallback": {
+      "customer": "无客户信息",
+      "staff": "未指定负责人"
+    },
+    "detail": {
+      "title": "病历详情",
+      "customer": "客户",
+      "visitDate": "到店日期",
+      "staff": "负责人",
+      "chiefComplaint": "主诉/需求",
+      "treatmentNote": "治疗记录",
+      "nextRecommendation": "下次交接事项",
+      "nextVisitRecommendedDate": "建议下次到店日期",
+      "allergyInfo": "过敏信息",
+      "shared": "与客户共享",
+      "sharedYes": "共享中",
+      "sharedNo": "未共享",
+      "edit": "编辑"
+    },
+    "form": {
+      "createTitle": "新建病历",
+      "editTitle": "编辑病历",
+      "customer": "客户",
+      "customerPlaceholder": "选择客户",
+      "customerFixed": "无法更改客户",
+      "noCustomers": "没有可选择的客户（成员）",
+      "staff": "负责员工",
+      "staffPlaceholder": "选择负责员工",
+      "visitDate": "到店日期",
+      "visitDateFixed": "无法更改到店日期",
+      "chiefComplaint": "主诉/需求",
+      "treatmentNote": "治疗记录",
+      "nextRecommendation": "下次交接事项",
+      "nextVisitRecommendedDate": "建议下次到店日期",
+      "allergyInfo": "过敏信息",
+      "isSharedToCustomer": "与客户共享",
+      "cancel": "取消",
+      "create": "创建",
+      "update": "更新"
+    },
+    "photo": {
+      "title": "前后对比",
+      "before": "之前",
+      "after": "之后",
+      "addBefore": "添加之前照片",
+      "addAfter": "添加之后照片",
+      "photos": "照片"
+    },
+    "toast": {
+      "loadFailed": "获取病历失败",
+      "created": "已创建病历",
+      "updated": "已更新病历",
+      "photoUploaded": "照片已上传"
+    }
+  }
+}

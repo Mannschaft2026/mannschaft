@@ -1,0 +1,79 @@
+{
+  "chartRecord": {
+    "page": {
+      "title": "Chart Records",
+      "myTitle": "My Charts"
+    },
+    "forbidden": {
+      "title": "You do not have permission",
+      "message": "Charts can be handled by the team's administrators and by deputy administrators who have the chart management permission. If you need access, ask a team administrator. Charts shared with you are available in My Charts.",
+      "toMyCharts": "Open My Charts"
+    },
+    "list": {
+      "title": "Charts",
+      "create": "New chart",
+      "empty": "No charts yet",
+      "pin": "Pin",
+      "pinToggle": "Toggle pin",
+      "pinned": "Pinned",
+      "customer": "Customer",
+      "visitDate": "Visit date",
+      "staff": "Staff",
+      "chiefComplaint": "Chief complaint"
+    },
+    "fallback": {
+      "customer": "No customer information",
+      "staff": "No staff assigned"
+    },
+    "detail": {
+      "title": "Chart details",
+      "customer": "Customer",
+      "visitDate": "Visit date",
+      "staff": "Staff",
+      "chiefComplaint": "Chief complaint / requests",
+      "treatmentNote": "Treatment notes",
+      "nextRecommendation": "Notes for next visit",
+      "nextVisitRecommendedDate": "Recommended next visit",
+      "allergyInfo": "Allergy information",
+      "shared": "Shared with customer",
+      "sharedYes": "Shared",
+      "sharedNo": "Not shared",
+      "edit": "Edit"
+    },
+    "form": {
+      "createTitle": "New chart",
+      "editTitle": "Edit chart",
+      "customer": "Customer",
+      "customerPlaceholder": "Select a customer",
+      "customerFixed": "The customer cannot be changed",
+      "noCustomers": "There are no customers (members) to choose from",
+      "staff": "Staff",
+      "staffPlaceholder": "Select staff",
+      "visitDate": "Visit date",
+      "visitDateFixed": "The visit date cannot be changed",
+      "chiefComplaint": "Chief complaint / requests",
+      "treatmentNote": "Treatment notes",
+      "nextRecommendation": "Notes for next visit",
+      "nextVisitRecommendedDate": "Recommended next visit",
+      "allergyInfo": "Allergy information",
+      "isSharedToCustomer": "Share with customer",
+      "cancel": "Cancel",
+      "create": "Create",
+      "update": "Update"
+    },
+    "photo": {
+      "title": "Before & after",
+      "before": "Before",
+      "after": "After",
+      "addBefore": "Add before photo",
+      "addAfter": "Add after photo",
+      "photos": "Photos"
+    },
+    "toast": {
+      "loadFailed": "Failed to load charts",
+      "created": "Chart created",
+      "updated": "Chart updated",
+      "photoUploaded": "Photo uploaded"
+    }
+  }
+}

@@ -11,6 +11,7 @@ import java.util.UUID;
 public record RosterPlayerResponse(
         Long id,
         Long userId,
+        /** 表示名。解決できないときは null（"userId=…" の代替文字列は入れない） */
         String displayName,
         Boolean isStarter,
         Integer jerseyNumber,

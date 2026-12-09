@@ -1,4 +1,5 @@
 import { getCurrentScope, onScopeDispose } from 'vue'
+import { usePersonalDashboardWidgetSettings } from '~/composables/usePersonalDashboardWidgetSettings'
 import type { MaybeRefOrGetter, Ref } from 'vue'
 import type { MinRole, ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
 import type { components } from '~/types/generated'
@@ -88,6 +89,8 @@ export const WidgetKeyMap: Record<
   projects: { team: 'TEAM_PROJECT_PROGRESS', organization: 'ORG_PROJECT_PROGRESS' },
   // --- personal スコープ（対象3-B / #1849 で確定した BE WidgetKey） ---
   'dinosaur-ranch': { personal: 'PERSONAL_DINOSAUR_RANCH' },
+  // F06.4.1 個人の頑張り記録
+  'personal-effort': { personal: 'PERSONAL_EFFORT' },
   'event-dismissal-reminder': { personal: 'PERSONAL_EVENT_DISMISSAL_REMINDER' },
   notices: { personal: 'NOTICES' },
   'my-calendar': { personal: 'PERSONAL_CALENDAR' },
@@ -294,7 +297,7 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     label: 'チームのお知らせ',
     labelKey: 'dashboard.widget_labels.team-announcements',
     icon: 'pi pi-users',
-    description: '所属チームからの掲示板・お知らせ',
+    description: '所属チームからのお知らせ',
     descriptionKey: 'dashboard.widget_descriptions.team-announcements',
     scope: ['personal'],
   },
@@ -400,6 +403,16 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     icon: 'pi pi-bookmark-fill',
     description: 'ピン止めしたカードの横断一覧',
     descriptionKey: 'dashboard.widget_descriptions.my-corkboard',
+    scope: ['personal'],
+  },
+  // F06.4.1: 個人の頑張り記録（WidgetPersonalEffort）
+  {
+    key: 'personal-effort',
+    label: '頑張り記録',
+    labelKey: 'dashboard.widget_labels.personal-effort',
+    icon: 'pi pi-chart-line',
+    description: '今日の記録件数と最近の記録',
+    descriptionKey: 'dashboard.widget_descriptions.personal-effort',
     scope: ['personal'],
   },
   // F17.1 §3.12.5: 井戸端ダイジェストウィジェット
@@ -527,7 +540,7 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     key: 'attendance-results',
     label: '出席確認状況',
     labelKey: 'dashboard.widget_labels.attendance-results',
-    icon: 'pi pi-calendar-check',
+    icon: 'pi pi-calendar',
     description: 'イベントごとの出欠状況と個人別回答',
     descriptionKey: 'dashboard.widget_descriptions.attendance-results',
     scope: ['team', 'organization'],
@@ -728,7 +741,9 @@ export function useDashboardWidgets(
     // personal スコープの場合は scopeId=undefined（scope_id=0 相当として BE が識別）。
     const effectiveScopeId = apiScopeType === 'personal' ? undefined : resolvedId
     const dataKey = `dashboard-widgets:${settingsAuth.user?.id ?? 'anonymous'}:${apiScopeType}:${effectiveScopeId ?? '0'}`
-    const { data: serverSettings, status } = useAsyncData(
+    const { data: serverSettings, status } = apiScopeType === 'personal'
+      ? usePersonalDashboardWidgetSettings()
+      : useAsyncData(
       dataKey,
       async () => {
         const res = await api<{ data: WidgetSettingResponse[] }>('/api/v1/dashboard/widgets', {

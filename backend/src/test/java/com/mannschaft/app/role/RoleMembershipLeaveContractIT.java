@@ -18,6 +18,7 @@ import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
@@ -91,12 +92,12 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void setUp() {
         truncateAll();
-        saveRole("SYSTEM_ADMIN", 1, true);
-        adminRoleId = saveRole("ADMIN", 2, false);
-        saveRole("DEPUTY_ADMIN", 3, false);
-        memberRoleId = saveRole("MEMBER", 4, false);
-        saveRole("SUPPORTER", 5, false);
-        saveRole("GUEST", 6, false);
+        saveRole("SYSTEM_ADMIN");
+        adminRoleId = saveRole("ADMIN");
+        saveRole("DEPUTY_ADMIN");
+        memberRoleId = saveRole("MEMBER");
+        saveRole("SUPPORTER");
+        saveRole("GUEST");
     }
 
     /**
@@ -119,23 +120,30 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
         membershipRepository.deleteAll();
         teamRepository.deleteAll();
         organizationRepository.deleteAll();
-        roleRepository.deleteAll();
+        // roles は全 IT 共有の参照表。正準 priority の行は他クラスのためにも残す（deleteAll しない）。
     }
 
     // ───────────────────────────────────────────────────────────────────
     // ヘルパー
     // ───────────────────────────────────────────────────────────────────
 
-    private Long saveRole(String name, int priority, boolean isSystem) {
-        return roleRepository.save(RoleEntity.builder()
-                .name(name).displayName(name).priority(priority).isSystem(isSystem).build()).getId();
+    /** 正準 priority で roles 行を用意し id を返す（既存行も直す。他クラスの行は消さない）。 */
+    private Long saveRole(String name) {
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> RoleSeedSupport.ensureCanonical(em, name));
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :n")
+                .setParameter("n", name).getSingleResult()).longValue();
     }
 
     private Long saveTeam() {
+        return saveTeam(TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+    }
+
+    private Long saveTeam(TeamEntity.Visibility visibility) {
         return teamRepository.save(TeamEntity.builder()
                 .slug("team-" + SEQ.incrementAndGet())
                 .name("契約テスト用チーム")
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
+                .visibility(visibility)
                 .supporterEnabled(true)
                 .build()).getId();
     }
@@ -368,7 +376,9 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC8: user_roles無しのSUPPORTERは会員退会経路を使えない（CMP-261001-0835 でROLE_015/422へ仕様変更）")
         void ac8_bareSupporterCannotUseMemberLeave() {
-            Long teamId = saveTeam();
+            // CMP-261124-0159: 非公開チーム（MEMBERS_AND_ABOVE）にはサポーター在籍を作れない（入口の関所 TEAM_073）。
+            // サポーターが在籍できる公開範囲のチームで、自主退会経路の拒否だけを確かめる。
+            Long teamId = saveTeam(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
             Long user = 9054L;
             enrollBare(user, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
 

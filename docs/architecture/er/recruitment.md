@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 17
+- テーブル数: 19
 - ビュー数: 0
 
 ## ER 図
@@ -67,6 +67,16 @@ erDiagram
         bigint listing_id FK
         bigint user_id "ID参照"
         bigint recorded_by "ID参照"
+    }
+    recruitment_no_show_waiver_records {
+        binary id PK
+        binary waiver_id FK
+        bigint no_show_record_id UK
+    }
+    recruitment_no_show_waivers {
+        binary id PK
+        bigint actor_user_id "ID参照"
+        bigint target_user_id "ID参照"
     }
     recruitment_participant_history {
         bigint id PK
@@ -138,6 +148,9 @@ erDiagram
     recruitment_participants ||--o{ recruitment_no_show_records : "participant_id"
     users |o..o{ recruitment_no_show_records : "ID参照(FKなし) recorded_by"
     users ||..o{ recruitment_no_show_records : "ID参照(FKなし) user_id"
+    recruitment_no_show_waivers ||--o{ recruitment_no_show_waiver_records : "waiver_id"
+    users ||..o{ recruitment_no_show_waivers : "ID参照(FKなし) actor_user_id"
+    users ||..o{ recruitment_no_show_waivers : "ID参照(FKなし) target_user_id"
     recruitment_listings ||--o{ recruitment_participant_history : "listing_id"
     recruitment_participants ||--o{ recruitment_participant_history : "participant_id"
     users |o..o{ recruitment_participant_history : "ID参照(FKなし) changed_by"
@@ -180,6 +193,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `recruitment_cancellation_policies` | `scope_type` | `scope_id` |
 | `recruitment_listing_audience_scopes` | `scope_type` | `scope_id` |
 | `recruitment_listings` | `scope_type` | `scope_id` |
+| `recruitment_no_show_waivers` | `scope_type` | `scope_id` |
 | `recruitment_penalty_settings` | `scope_type` | `scope_id` |
 | `recruitment_subcategories` | `scope_type` | `scope_id` |
 | `recruitment_templates` | `scope_type` | `scope_id` |
@@ -192,6 +206,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `recruitment_cancellation_records` | `payment_id` | 参照先テーブルを特定できない |
 | `recruitment_friend_targets` | `folder_id` | 参照先テーブルを特定できない |
 | `recruitment_listings` | `template_id` | 参照先テーブルを特定できない |
+| `recruitment_no_show_waiver_records` | `no_show_record_id` | 参照先テーブルを特定できない |
 | `recruitment_templates` | `category_id` | 参照先テーブルを特定できない |
 | `recruitment_templates` | `default_cancellation_policy_id` | 参照先テーブルを特定できない |
 | `recruitment_templates` | `subcategory_id` | 参照先テーブルを特定できない |
@@ -365,6 +380,34 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `dispute_resolution` | `enum('UPHELD','REVOKED')` | YES | NULL | 異議申立結果 |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
+### `recruitment_no_show_waiver_records`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `waiver_id` | `binary(16)` | NO | （なし） |  |
+| `no_show_record_id` | `bigint unsigned` | NO | （なし） |  |
+
+### `recruitment_no_show_waivers`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `scope_type` | `enum('TEAM','ORGANIZATION')` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `scope_closure_generation` | `bigint` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `target_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `reason` | `text` | YES | NULL |  |
+| `selected_count` | `int` | NO | （なし） |  |
+| `outcome` | `enum('LIFTED','CONTINUES','LIFTED_WITH_REMAINING_RESTRICTION')` | NO | （なし） |  |
+| `actual_lift` | `tinyint(1)` | NO | （なし） |  |
+| `qualifying_release` | `tinyint(1)` | NO | （なし） |  |
+| `repeat_alert_requested` | `tinyint(1)` | NO | （なし） |  |
+| `prior_qualifying_count` | `int` | NO | （なし） |  |
+| `penalty_evidence` | `json` | NO | （なし） |  |
+
 ### `recruitment_participant_history`
 
 | 列名 | 型 | NULL | 既定値 | コメント |
@@ -487,7 +530,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `expires_at` | `datetime(6)` | NO | （なし） | ペナルティ失効予定日時 |
 | `lifted_at` | `datetime(6)` | YES | NULL | 実際の解除日時（失効ormanual） |
 | `lifted_by` | `bigint unsigned` | YES | NULL | 手動解除実施者ユーザーID |
-| `lift_reason` | `enum('AUTO_EXPIRED','ADMIN_MANUAL','DISPUTE_REVOKED')` | YES | NULL |  |
+| `lift_reason` | `enum('AUTO_EXPIRED','ADMIN_MANUAL','DISPUTE_REVOKED','NO_SHOW_WAIVER')` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `active_scope_key` | `bigint unsigned` | YES | NULL |  |
 | `active_marker` | `tinyint` | YES | NULL |  |

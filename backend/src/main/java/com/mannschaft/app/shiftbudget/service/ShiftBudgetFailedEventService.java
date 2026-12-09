@@ -13,6 +13,8 @@ import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -55,6 +57,7 @@ public class ShiftBudgetFailedEventService {
     private final AuditLogService auditLogService;
     private final ShiftBudgetRetryExecutor retryExecutor;
     private final ObjectMapper objectMapper;
+    private final EntityManager entityManager;
 
     /**
      * 循環依存ガード: FailedEventService → RetryExecutor → ThresholdAlertEvaluationService → FailedEventService
@@ -67,13 +70,15 @@ public class ShiftBudgetFailedEventService {
             AccessControlService accessControlService,
             AuditLogService auditLogService,
             @Lazy ShiftBudgetRetryExecutor retryExecutor,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            EntityManager entityManager) {
         this.repository = repository;
         this.featureService = featureService;
         this.accessControlService = accessControlService;
         this.auditLogService = auditLogService;
         this.retryExecutor = retryExecutor;
         this.objectMapper = objectMapper;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -97,6 +102,23 @@ public class ShiftBudgetFailedEventService {
                                                      Long sourceId,
                                                      Map<String, Object> payload,
                                                      String errorMessage) {
+        return save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    /**
+     * 失敗イベントを呼び出し側の業務 TX の中で記録する（{@link Propagation#MANDATORY}。TX が無ければ例外）。
+     *
+     * <p>業務の変更（例: 締めの Prepare での勤務枠移動による取消）と同時に確定させたい記録に使う。業務 TX がロールバックすれば
+     * 記録も残らない（実際には起きていない変更を通知しない。CMP-260909-2152 r16 P3-4）。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordFailureInCurrentTransaction(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                                  Map<String, Object> payload, String errorMessage) {
+        save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    private ShiftBudgetFailedEventEntity save(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                              Map<String, Object> payload, String errorMessage) {
         String payloadJson;
         try {
             payloadJson = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
@@ -124,8 +146,9 @@ public class ShiftBudgetFailedEventService {
     /**
      * 個別再実行（管理 API、{@code BUDGET_ADMIN} 権限必須）。
      *
-     * <p>EXHAUSTED ステータスでも運用判断による再試行を許容する。
-     * SUCCEEDED / MANUAL_RESOLVED は終端のため {@code FAILED_EVENT_NOT_RETRIABLE} (409) を返す。</p>
+     * <p>対応3種はEXHAUSTEDでも運用判断による再試行を許容する。
+     * 非対応種別・SUCCEEDED・MANUAL_RESOLVEDは、状態を変更せず
+     * {@code FAILED_EVENT_NOT_RETRIABLE} (409) を返す。</p>
      */
     @Transactional
     public FailedEventResponse retry(Long organizationId, Long failedEventId) {
@@ -136,15 +159,17 @@ public class ShiftBudgetFailedEventService {
                 .filter(e -> e.getOrganizationId().equals(organizationId))
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
-        if (entity.getStatus() == ShiftBudgetFailedEventStatus.SUCCEEDED
-                || entity.getStatus() == ShiftBudgetFailedEventStatus.MANUAL_RESOLVED) {
+        if (!ShiftBudgetRetryExecutor.canRetryManually(entity)) {
             throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
 
         Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
         boolean success = retryExecutor.execute(entity);
 
-        ShiftBudgetFailedEventEntity refreshed = repository.findById(failedEventId).orElse(entity);
+        // REQUIRES_NEWのmerge先で更新された監査日時を外側の管理entityへ反映する。
+        // 通常のfind/refreshはRRの古いsnapshotを返し得るため、完了済みの行をcurrent readする。
+        entityManager.refresh(entity, LockModeType.PESSIMISTIC_READ);
+        ShiftBudgetFailedEventEntity refreshed = entity;
 
         auditLogService.record(
                 "FAILED_EVENT_RETRIED",
@@ -173,8 +198,7 @@ public class ShiftBudgetFailedEventService {
         featureService.requireEnabled(organizationId);
         requireBudgetAdmin(organizationId);
 
-        ShiftBudgetFailedEventEntity entity = repository.findById(failedEventId)
-                .filter(e -> e.getOrganizationId().equals(organizationId))
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(failedEventId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
@@ -231,12 +255,7 @@ public class ShiftBudgetFailedEventService {
         if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /** error_message TEXT カラム保護のため最大 4000 文字でカット。 */

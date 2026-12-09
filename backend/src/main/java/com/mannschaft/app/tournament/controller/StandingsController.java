@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.service.TournamentViewAccessGate;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.dto.IndividualRankingResponse;
@@ -15,6 +16,7 @@ import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.tournament.service.RankingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsQueryService;
+import com.mannschaft.app.tournament.service.TeamTournamentHistoryFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,7 @@ import java.util.List;
  * チーム横断集計 {@code getTeamHistory}/{@code getTeamStats}（大会単位 tId を持たない）は、
  * {@code StandingsQueryService} 側で per-tournament 可視性フィルタを掛けて非公開大会の成績漏洩を防ぐ（B-2b）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "順位表・ランキング", description = "F08.7 順位表・ランキング参照")
 @RequiredArgsConstructor
@@ -56,6 +59,7 @@ public class StandingsController {
     private final RankingsCalculationService rankingsCalculationService;
     private final TournamentViewAccessGate tournamentViewAccessGate;
     private final TeamService teamService;
+    private final TeamTournamentHistoryFacade teamTournamentHistoryFacade;
 
     /**
      * 大会 visibility ガード。URL の組織配下の大会であることを確認した上で、認証ユーザー
@@ -129,7 +133,8 @@ public class StandingsController {
         // slug（URL識別子）を内部 BIGINT に解決してからサービスへ渡す（survey resolveScopeId 流儀）。
         // FE ダッシュボードは slug を渡すため Long のままだと型変換で 400 になりウィジェットが空表示になる。
         Long resolvedTeamId = teamService.resolveTeamId(teamId);
-        return ResponseEntity.ok(ApiResponse.of(standingsQueryService.getTeamHistory(resolvedTeamId)));
+        return ResponseEntity.ok(ApiResponse.of(teamTournamentHistoryFacade.attachOrganizationSlugs(
+                standingsQueryService.getTeamHistory(resolvedTeamId))));
     }
 
     @GetMapping("/api/v1/teams/{teamId}/tournament-stats")

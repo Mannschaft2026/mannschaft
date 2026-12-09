@@ -12,6 +12,7 @@ import com.mannschaft.app.cms.dto.SharePostRequest;
 import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
+import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogReactionService;
 import com.mannschaft.app.cms.service.UserBlogSettingsService;
@@ -41,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -62,6 +64,13 @@ class PersonalBlogControllerTest {
     @Mock
     private BlogReactionService reactionService;
 
+    /** スコープ slug の付与はこの単体テストの関心外のため、入力をそのまま返す（付与自体は BlogPostScopeSlugResolverTest・BlogPostScopeSlugIT）。 */
+    @Mock
+    private BlogPostScopeSlugResolver scopeSlugResolver;
+
+    @Mock
+    private com.mannschaft.app.cms.service.BlogShareTargetGuard shareTargetGuard;
+
     @InjectMocks
     private PersonalBlogController controller;
 
@@ -71,6 +80,8 @@ class PersonalBlogControllerTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(scopeSlugResolver.attach(any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(scopeSlugResolver.attachAll(any())).thenAnswer(inv -> inv.getArgument(0));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }
@@ -171,7 +182,7 @@ class PersonalBlogControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
@@ -237,6 +248,7 @@ class PersonalBlogControllerTest {
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
             assertThat(result.getBody().getData().getShareId()).isEqualTo(SHARE_ID);
+            org.mockito.Mockito.verify(shareTargetGuard).assertShareable(USER_ID, 10L, null);
         }
     }
 

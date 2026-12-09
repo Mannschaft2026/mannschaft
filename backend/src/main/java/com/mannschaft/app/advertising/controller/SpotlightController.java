@@ -8,6 +8,7 @@ import com.mannschaft.app.advertising.dto.SpotlightVisitResponse;
 import com.mannschaft.app.advertising.service.SpotlightServingService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p><b>試練（red 先行）</b>: サービス層は骨格（{@link UnsupportedOperationException}）。
  * 本コントローラは配線のみで、認証解決後にサービスへ委譲する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/spotlight")
 @Tag(name = "スポットライト配信", description = "F09.19.2 サービング・計測（中立命名）")

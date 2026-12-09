@@ -9,6 +9,21 @@
         "title": "Failed to check permissions",
         "message": "Because permissions could not be verified, operations and list loading are disabled. Check your connection and try again."
       },
+      "startCandidates": {
+        "loadErrorTitle": "Failed to load the roster",
+        "loadErrorMessage": "Check your connection and try again.",
+        "conflict": "Another user recorded attendance first. The latest records are shown; review them and submit again.",
+        "latestRecord": "Latest saved record",
+        "unrecorded": "Not recorded",
+        "previousPage": "Previous page",
+        "nextPage": "Next page",
+        "page": "Page {page}"
+      },
+      "navigation": {
+        "title": "School attendance",
+        "dailyRollCall": "Start morning roll call",
+        "periodAttendance": "Start period attendance"
+      },
       "status": {
         "ATTENDING": "Present",
         "PARTIAL": "Partial",
@@ -34,12 +49,15 @@
         "arrivalTime": "Arrival Time",
         "leaveTime": "Departure Time",
         "loading": "Loading...",
-        "noStudents": "No students found"
+        "noStudents": "No students found",
+        "unknownStudent": "Unknown student",
+        "unknownStudentWithId": "Unknown student #{id}"
       },
       "period": {
         "title": "Period Attendance",
         "periodNumber": "Period {n}",
         "selectPeriod": "Select period",
+        "lateMinutes": "{minutes} minutes late",
         "submit": "Record Attendance",
         "submitSuccess": "Period attendance recorded",
         "previousStatus": "Previous period",

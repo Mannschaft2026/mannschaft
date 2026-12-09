@@ -24,13 +24,16 @@ const router = useRouter()
 const { t } = useI18n()
 const api = useJobPostingApi()
 const { success, error } = useNotification()
+const { markIfDenied } = useScopeNotFound()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const jobId = computed(() => Number(route.params.jobId))
 
 const job = ref<JobPostingResponse | null>(null)
 const loading = ref(true)
 const submitting = ref(false)
+const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
 
 function emptyForm(): JobPostingFormState {
   return {
@@ -82,8 +85,10 @@ async function load() {
     applyJobToForm(res.data)
   }
   catch (e) {
-    error(t('jobmatching.error.loadFailed'), String(e))
     job.value = null
+    // 見えない求人・不存在（403/404）は共通の「見つかりません」（ScopeNotFound）へ。トーストは出さない（CMP-261127-1118）
+    if (markIfDenied(e)) return
+    error(t('jobmatching.error.loadFailed'), String(e))
   }
   finally {
     loading.value = false
@@ -91,6 +96,7 @@ async function load() {
 }
 
 function validate(): string | null {
+  if (jobFormRef.value?.hasInvalidDateInput()) return t('common.dateTimeInputInvalid')
   const f = form.value
   if (!f.title.trim()) return t('jobmatching.validation.titleRequired')
   if (!f.description.trim()) return t('jobmatching.validation.descriptionRequired')
@@ -152,10 +158,17 @@ function cancel() {
   router.push(`/teams/${teamSlug.value}/jobs/${jobId.value}`)
 }
 
-onMounted(() => load())
+onGateOk(() => load())
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="container mx-auto max-w-3xl p-4">
     <PageHeader :title="t('jobmatching.edit.title')" :back-to="`/teams/${teamSlug}/jobs/${jobId}`" />
     <p class="mb-4 text-sm text-surface-500">
@@ -178,6 +191,7 @@ onMounted(() => load())
 
     <JobPostingForm
       v-else
+      ref="jobFormRef"
       v-model="form"
       :existing="job"
       editing
@@ -200,5 +214,7 @@ onMounted(() => load())
         />
       </template>
     </JobPostingForm>
+  </div>
+    </template>
   </div>
 </template>

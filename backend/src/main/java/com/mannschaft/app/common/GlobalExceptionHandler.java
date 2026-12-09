@@ -7,11 +7,13 @@ import com.mannschaft.app.billing.api.dto.BillingConflictErrorResponse;
 import com.mannschaft.app.billing.api.dto.FeatureNotEntitledErrorResponse;
 import com.mannschaft.app.common.duplicatename.DuplicateNameConfirmationErrorResponse;
 import com.mannschaft.app.common.duplicatename.DuplicateNameConfirmationRequiredException;
+import com.mannschaft.app.common.i18n.ErrorMessageResolver;
 import com.mannschaft.app.errorreport.ErrorReportSeverity;
 import com.mannschaft.app.errorreport.service.ErrorReportNotifier;
 import com.mannschaft.app.errorreport.service.ErrorReportService;
 import com.mannschaft.app.recruitment.RecruitmentPenaltyActiveException;
 import com.mannschaft.app.recruitment.dto.RecruitmentPenaltyActiveErrorResponse;
+import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.exception.MilestoneLockedException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -22,7 +24,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
-import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -43,7 +44,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * グローバル例外ハンドラー。
@@ -53,7 +53,11 @@ import java.util.Set;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    private final MessageSource messageSource;
+    /**
+     * CMP-261113-1507: 文言解決の正本。全ハンドラはここを通して利用者の言語で message を作る
+     * （enum 文言の直使い＝{@code ErrorResponse.of(errorCode)} は使わない）。
+     */
+    private final ErrorMessageResolver errorMessageResolver;
 
     /**
      * F10.6 Phase 10-β-1 — error_reports への記録経路。
@@ -81,7 +85,7 @@ public class GlobalExceptionHandler {
     public GlobalExceptionHandler(MessageSource messageSource,
                                   ObjectProvider<ErrorReportService> errorReportServiceProvider,
                                   ObjectProvider<ErrorReportNotifier> errorReportNotifierProvider) {
-        this.messageSource = messageSource;
+        this.errorMessageResolver = new ErrorMessageResolver(messageSource);
         this.errorReportServiceProvider = errorReportServiceProvider;
         this.errorReportNotifierProvider = errorReportNotifierProvider;
     }
@@ -119,6 +123,12 @@ public class GlobalExceptionHandler {
             Map.entry("DIAGNOSIS_003", HttpStatus.CONFLICT),
             Map.entry("DIAGNOSIS_004", HttpStatus.CONFLICT),
             Map.entry("DIAGNOSIS_005", HttpStatus.SERVICE_UNAVAILABLE),
+            // F06.4.1 個人の頑張り記録: 不在/他人は存在秘匿で 404、状態競合 409、権限 403、基盤障害は 503
+            Map.entry("EFFORT_001", HttpStatus.NOT_FOUND),
+            Map.entry("EFFORT_002", HttpStatus.CONFLICT),
+            Map.entry("EFFORT_003", HttpStatus.FORBIDDEN),
+            Map.entry("EFFORT_004", HttpStatus.SERVICE_UNAVAILABLE),
+            Map.entry("EFFORT_005", HttpStatus.SERVICE_UNAVAILABLE),
             Map.entry("DIAGNOSIS_006", HttpStatus.BAD_REQUEST),
             // 本人操作の受付拒否と非ACTIVE拒否は既存認証エラーへ転用しない。
             Map.entry("RECALLSESSION_001", HttpStatus.CONFLICT),
@@ -229,6 +239,10 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_014", HttpStatus.UNPROCESSABLE_ENTITY), // 自己委譲など不正対象 → 422
             // CMP-261001-0835: 応援者（SUPPORTER）の /me 自主退会はフォロー解除 API への案内のため 422
             Map.entry("ROLE_015", HttpStatus.UNPROCESSABLE_ENTITY),
+            // CMP-261107-1833 PR3: 再招待の受け手側（依頼不在/他スコープ=404・対応済み/競合=409・依頼者が参加不可=409）
+            Map.entry("ROLE_016", HttpStatus.NOT_FOUND),
+            Map.entry("ROLE_017", HttpStatus.CONFLICT),
+            Map.entry("ROLE_018", HttpStatus.CONFLICT),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
@@ -349,6 +363,13 @@ public class GlobalExceptionHandler {
             Map.entry("AUTH_077", HttpStatus.TOO_MANY_REQUESTS), // メールOTP 送信回数上限 → 429
             Map.entry("AUTH_078", HttpStatus.CONFLICT),          // 2FA 有効化済み → 409
             Map.entry("AUTH_079", HttpStatus.CONFLICT),          // 2FA 未有効 → 409
+            // CMP-261107-1833 招待付き新規登録の保留承認
+            Map.entry("AUTH_083", HttpStatus.FORBIDDEN),         // 宛先付き招待で新規登録 → 403
+            Map.entry("AUTH_084", HttpStatus.NOT_FOUND),         // 自分の保留が無い → 404
+            Map.entry("AUTH_085", HttpStatus.CONFLICT),          // 保留の状態不正 → 409
+            Map.entry("AUTH_086", HttpStatus.CONFLICT),          // 保留の参加処理が進行中 → 409
+            Map.entry("AUTH_088", HttpStatus.CONFLICT),          // 保護者招待は同意待ちの本人のみ → 409
+            Map.entry("AUTH_089", HttpStatus.FORBIDDEN),         // 承認者は招待先メールのアカウントのみ → 403
             // F03.3 カレンダー同期: 非メンバーの同期トグルは IDOR 対策で 403 ではなく 404（存在秘匿）
             Map.entry("GCAL_010", HttpStatus.NOT_FOUND),
             // F02.5 行動メモ: IDOR 対策で 403 ではなく 404 を返す
@@ -417,6 +438,8 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_105", HttpStatus.FORBIDDEN),         // FRIEND_INSUFFICIENT_PERMISSION
             Map.entry("SOCIAL_106", HttpStatus.NOT_FOUND),         // FRIEND_RELATION_NOT_FOUND
             Map.entry("SOCIAL_107", HttpStatus.NOT_FOUND),         // FRIEND_VISIBILITY_ADMIN_ONLY（越境の存在秘匿で 404。SOCIAL_106 と同値）
+            Map.entry("SOCIAL_108", HttpStatus.CONFLICT),          // FRIEND_NOWAIT_TIMEOUT
+            Map.entry("SOCIAL_114", HttpStatus.CONFLICT),          // FRIEND_FOLLOW_OPERATION_INVALID
             Map.entry("SOCIAL_109", HttpStatus.FORBIDDEN),         // FRIEND_FEATURE_DISABLED
             // F01.5 フレンドフォルダ
             Map.entry("SOCIAL_110", HttpStatus.NOT_FOUND),         // FRIEND_FOLDER_NOT_FOUND
@@ -495,6 +518,7 @@ public class GlobalExceptionHandler {
             Map.entry("SCHOOL_HOMEROOM_ALREADY_EXISTS", HttpStatus.CONFLICT),
             Map.entry("SCHOOL_DAILY_RECORD_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_DAILY_RECORD_DUPLICATE", HttpStatus.CONFLICT),
+            Map.entry("SCHOOL_INITIAL_ATTENDANCE_SAVE_CONFLICT", HttpStatus.CONFLICT),
             Map.entry("SCHOOL_PERIOD_RECORD_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_FAMILY_NOTICE_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_FAMILY_NOTICE_ALREADY_APPLIED", HttpStatus.CONFLICT),
@@ -650,6 +674,10 @@ public class GlobalExceptionHandler {
             // CMP-261010-1432: 自己審査の禁止は明確な認可拒否 → 403、枠間移動の移動元不一致は状態競合 → 409
             Map.entry("SHIFT_045", HttpStatus.FORBIDDEN),                   // SELF_REVIEW_FORBIDDEN
             Map.entry("SHIFT_046", HttpStatus.CONFLICT),                    // MOVE_SOURCE_NOT_ASSIGNED
+            Map.entry("SHIFT_048", HttpStatus.CONFLICT),                    // REQUEST_DATE_MOVE_CONFIRMATION_REQUIRED
+            // CMP-261203-1211 PR-2: アーカイブ解除の期限切れ・未公開は、シフト表の状態による競合 → 409
+            Map.entry("SHIFT_051", HttpStatus.CONFLICT),                    // UNARCHIVE_PERIOD_EXPIRED
+            Map.entry("SHIFT_052", HttpStatus.CONFLICT),                    // NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE
             // F08.7 シフト予算 (Phase 9-α: 逆算 API)
             Map.entry("SHIFT_BUDGET_001", HttpStatus.SERVICE_UNAVAILABLE),  // FEATURE_DISABLED
             Map.entry("SHIFT_BUDGET_002", HttpStatus.BAD_REQUEST),          // EMPTY_POSITION_LIST
@@ -686,6 +714,15 @@ public class GlobalExceptionHandler {
             // F08.7 シフト予算 (Phase 10-β: 通知失敗リトライ + 失敗イベント管理)
             Map.entry("SHIFT_BUDGET_030", HttpStatus.NOT_FOUND),            // FAILED_EVENT_NOT_FOUND (IDOR 対策で 404)
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
+            // CMP-261021-0657 → CMP-260909-2152: 締め期間が未終了（036 は欠番）
+            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
+            Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
+            Map.entry("SHIFT_BUDGET_034", HttpStatus.CONFLICT),             // CONFIRMED_CONSUMPTIONS_POSTED (CMP-260910-1558)
+            Map.entry("SHIFT_BUDGET_035", HttpStatus.CONFLICT),             // NO_CONFIRMED_CONSUMPTIONS (CMP-260910-1558)
+            // CMP-260909-2152: 組織の締め日と締め期間（036・039 は欠番）
+            Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
+            Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT
+            Map.entry("SHIFT_BUDGET_040", HttpStatus.CONFLICT),             // CLOSE_PERIOD_BOUNDARY_CHANGED (CMP-260909-2152 r18。main の 034 と衝突したため 040 へ繰り上げ)
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -799,6 +836,7 @@ public class GlobalExceptionHandler {
             Map.entry("FILE_SHARING_017", HttpStatus.FORBIDDEN),             // DOWNLOAD_DISABLED（DL 禁止フラグ → 403。閲覧は通し DL URL 発行のみ拒否）
             Map.entry("FILE_SHARING_018", HttpStatus.GONE),                  // LINK_INACTIVE（手動失効した公開リンク → 410 Gone）
             Map.entry("FILE_SHARING_019", HttpStatus.FORBIDDEN),             // LINK_DOWNLOAD_NOT_ALLOWED（DL 未許可リンク → 403）
+            Map.entry("FILE_SHARING_021", HttpStatus.FORBIDDEN),             // LINK_MEMBERS_ONLY_TEAM（CMP-261124-0159 非公開チームのファイルに共有リンクを発行しない → 403）
             // FILE_SHARING_020 (LINK_EXPIRY_INVALID) は Severity.WARN 既定の 400 のまま（発行時バリデーション）
             // 認可監査(Wave6 ロットG): F05.5 ファイル共有の残り未登録分。003(バージョン)/004(権限)/
             // 005(スター)/006(コメント)/008(タグ)は各 Service の findById 直後に認可チェックする実装
@@ -847,6 +885,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_033", HttpStatus.CONFLICT),                      // TODO_ALREADY_LINKED（連携重複 → 409）
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
+            Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
             // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
@@ -908,6 +947,7 @@ public class GlobalExceptionHandler {
             Map.entry("TOUR_048", HttpStatus.CONFLICT),               // ROSTER_DEADLINE_PASSED（締切後ロック・409）
             Map.entry("TOUR_049", HttpStatus.FORBIDDEN),              // ROSTER_MANAGE_FORBIDDEN（主催組織 ADMIN 限定）
             Map.entry("TOUR_050", HttpStatus.NOT_FOUND),              // UNIFORM_SET_NOT_FOUND（IDOR 対策で 404）
+            Map.entry("TOUR_064", HttpStatus.CONFLICT),               // ROSTER_PLAYER_ALREADY_REGISTERED（相手チームが提出済みの選手・409）
             Map.entry("TOUR_051", HttpStatus.NOT_FOUND),              // SUBMISSION_REQ_NOT_FOUND（IDOR 対策で 404）
             Map.entry("TOUR_052", HttpStatus.FORBIDDEN),              // SUBMISSION_REQ_MANAGE_FORBIDDEN
             Map.entry("TOUR_053", HttpStatus.FORBIDDEN),              // SUBMISSION_REQ_VIEW_FORBIDDEN
@@ -1192,10 +1232,11 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_013", HttpStatus.CONFLICT),        // 立替が既に精算済み（重複確認防止・02_api §10 ADVANCE_ALREADY_SETTLED）
             Map.entry("MEMBERSHIP_BILLING_014", HttpStatus.CONFLICT),        // 協会請求の配信で受信者ゼロ（チーム ADMIN 不在・02_api §7 PAYMENT_REQUEST_NO_RECIPIENTS / INVALID_STATUS と分離）
             // F08.9 P5 継続課金（02_api §4）
-            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / IDOR 秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
+            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / 無権原（受益者本人を含む）も不在と完全一致で秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
             Map.entry("MEMBERSHIP_BILLING_016", HttpStatus.CONFLICT),        // 継続課金が ACTIVE でない（スキップ/再開不可・02_api §4.3 SUBSCRIPTION_NOT_ACTIVE）
             Map.entry("MEMBERSHIP_BILLING_017", HttpStatus.CONFLICT),        // 継続課金が既に今月スキップ済み（二重スキップ防止・02_api §4.3 SUBSCRIPTION_ALREADY_SKIPPED）
-            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 継続課金の操作者がサブスク所有者でない（IDOR・03_security §1 SUBSCRIPTION_NOT_AUTHORIZED）
+            // MEMBERSHIP_BILLING_018 は非推奨・未使用（CMP-261203-2305）。継続課金の無権原は不在と完全一致の 015（404）へ統一した。
+            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 非推奨・未使用（互換のため残置・旧 SUBSCRIPTION_NOT_AUTHORIZED）
             Map.entry("MEMBERSHIP_BILLING_019", HttpStatus.CONFLICT),        // 加入対象が継続課金項目でない（02_api §4.1 SUBSCRIPTION_ITEM_NOT_RECURRING）
             Map.entry("MEMBERSHIP_BILLING_020", HttpStatus.CONFLICT),        // 継続課金加入に支払い方法が未保存（SetupIntent 導線へ・02_api §4.1 SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED）
             Map.entry("MEMBERSHIP_BILLING_021", HttpStatus.CONFLICT),        // 同一受益者・項目に有効な継続課金が既存（二重加入防止・02_api §4.1 SUBSCRIPTION_ALREADY_EXISTS）
@@ -1203,6 +1244,8 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_023", HttpStatus.PAYMENT_REQUIRED), // 保存済みカードが off-session 初回課金に使えない（R2-1・02_api §4.1 SUBSCRIPTION_OFF_SESSION_AUTHENTICATION_REQUIRED）
             Map.entry("MEMBERSHIP_BILLING_024", HttpStatus.CONFLICT),        // Idempotency-Key の別要求への再利用
             Map.entry("MEMBERSHIP_BILLING_025", HttpStatus.NOT_FOUND),       // checkout 状態なし/参照権限なし（IDOR 秘匿）
+            Map.entry("MEMBERSHIP_BILLING_026", HttpStatus.CONFLICT),        // 期末解約の予約中のため加入し直し・再開できない（CMP-261203-1520 SUBSCRIPTION_ENDING_AT_PERIOD_END）
+            Map.entry("MEMBERSHIP_BILLING_027", HttpStatus.CONFLICT),        // 利用者の期末解約を処理中（意図が残存）のためスキップ・再開できない（CMP-261203-2043 SUBSCRIPTION_CANCEL_IN_PROGRESS）
             // セキュリティインシデント（GDPR Article 33）
             Map.entry("SEC_INCIDENT_001", HttpStatus.NOT_FOUND),             // SECURITY_INCIDENT_NOT_FOUND（IDOR 対策で 404）
             // F08.10 試合記録・分析（03 §C.4/C.6: 不在/越境/親子不一致は 404、権限不足は 403、検証系は 400）
@@ -1713,18 +1756,14 @@ public class GlobalExceptionHandler {
             Map.entry("BUDGET_009", HttpStatus.NOT_FOUND),               // 取引不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_010", HttpStatus.NOT_FOUND),               // 報告書不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_021", HttpStatus.NOT_FOUND),               // 添付ファイル不在／越境（IDOR 秘匿 → 404）
+            Map.entry("BUDGET_024", HttpStatus.CONFLICT),                // CMP-260909-2152: 期間が未締め
             // 認可根治戦役 Wave3-B9: membership 会員証停止/再開・CheckinLocation は entity 由来 scope 認可。
             Map.entry("MEMBERSHIP_001", HttpStatus.NOT_FOUND),           // 会員証不在（IDOR 秘匿 → 404）
             Map.entry("MEMBERSHIP_019", HttpStatus.NOT_FOUND),           // 拠点不在／越境（IDOR 秘匿 → 404）
             // 認可監査 Wave6 ロットC: F02.1 QR会員証機能の残り未登録分。
-            //  - MEMBERSHIP_002（他人の会員証への getQrToken/regenerateQr アクセス）は
-            //    MemberCardService.java 118-119/153-154行 実測で cardId 直指定＋所有者不一致検知のため、
-            //    兄弟 MEMBERSHIP_001（会員証不在）と同一の存在秘匿 → 404（403 だと「その cardId は
-            //    存在するが他人のもの」と漏らしてしまう）。
             //  - MEMBERSHIP_004（SUPPORTER によるQR再生成拒否）は明確な認可拒否 → 403
             //  - MEMBERSHIP_003/009/010/016/017/018 はいずれも状態競合（非ACTIVE・無効化済み・
             //    二重スキャン・既にSUSPENDED・REVOKED再有効化不可・非SUSPENDED再有効化不可）→ 409
-            Map.entry("MEMBERSHIP_002", HttpStatus.NOT_FOUND),
             Map.entry("MEMBERSHIP_003", HttpStatus.CONFLICT),
             Map.entry("MEMBERSHIP_004", HttpStatus.FORBIDDEN),
             Map.entry("MEMBERSHIP_009", HttpStatus.CONFLICT),
@@ -1767,8 +1806,10 @@ public class GlobalExceptionHandler {
             //    （TODO_073 SYSTEM_LABEL_IMMUTABLE と同じ流儀）
             //  - CMS_022（リアクション不在）/024（チーム不在）/025（組織不在）は not-found → 404
             //    （CMS_024/025 は兄弟 TEAM_001/ORG_001 と揃える）
+            Map.entry("CMS_005", HttpStatus.CONFLICT),                   // DUPLICATE_SLUG（同一スコープの slug 重複）
             Map.entry("CMS_006", HttpStatus.CONFLICT),
             Map.entry("CMS_008", HttpStatus.CONFLICT),
+            Map.entry("CMS_009", HttpStatus.CONFLICT),                   // VERSION_CONFLICT（記事の楽観ロック。PUT・自動保存）
             Map.entry("CMS_010", HttpStatus.CONFLICT),
             Map.entry("CMS_012", HttpStatus.FORBIDDEN),
             Map.entry("CMS_013", HttpStatus.CONFLICT),
@@ -1779,6 +1820,12 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_025", HttpStatus.NOT_FOUND),
             // CMS_026（予約公開待ち記事の共有不可・issue #2616）は記事の状態と操作の競合 → 409
             Map.entry("CMS_026", HttpStatus.CONFLICT),
+            // CMS_027（自動採番 slug の割り当てが同時作成と競合し続けた）は再送で解消する競合 → 409
+            Map.entry("CMS_027", HttpStatus.CONFLICT),
+            // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
+            Map.entry("CMS_028", HttpStatus.SERVICE_UNAVAILABLE),
+            // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_030", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
             // Severity.WARN 既定の 400 のままだと存在有無が漏れる（他ドメイン同様の慣例に合わせて上書き）。
             // CMP-260923-0954 W3b: 他スコープの通知 ID は不在 ID と同一の NOT_FOUND に畳むため、
@@ -1812,6 +1859,8 @@ public class GlobalExceptionHandler {
             Map.entry("TICKET_020", HttpStatus.CONFLICT),
             Map.entry("TICKET_021", HttpStatus.CONFLICT),
             Map.entry("TICKET_022", HttpStatus.CONFLICT),
+            // 陣 A2b: 期限後の消化（ACTIVE のまま期限を過ぎた冊）も状態競合として 409。
+            Map.entry("TICKET_029", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave7: service（F07.1 カスタムフィールド定義・設定、テンプレート）は
             // teamId/organizationId 束縛で fetch した entity 由来スコープで認可する。他スコープの
             // ID を自スコープの scopeId で叩いた場合（BOLA）も同一コードで返す存在秘匿の要のため 404
@@ -1872,10 +1921,10 @@ public class GlobalExceptionHandler {
             // F02.6 お知らせウィジェット §「認可・可視性」: 不在／非帰属／不可視をすべて
             // ANNOUNCE_001 に畳んで存在を秘匿し、権限不足は ANNOUNCE_002 で 403 を返す契約。
             Map.entry("ANNOUNCE_001", HttpStatus.NOT_FOUND),             // 不在・非帰属・不可視を畳んだ存在秘匿 → 404
-            Map.entry("ANNOUNCE_002", HttpStatus.FORBIDDEN),             // 操作権限なし（著者でも ADMIN でもない）→ 403
+            Map.entry("ANNOUNCE_002", HttpStatus.FORBIDDEN),             // 操作権限なし（著者でも ADMIN でもない。お知らせ化は除く）→ 403
             Map.entry("ANNOUNCE_003", HttpStatus.CONFLICT),              // 同一コンテンツの重複登録 → 409
             Map.entry("ANNOUNCE_004", HttpStatus.CONFLICT),              // ピン留め上限（5件）到達 → 409
-            Map.entry("ANNOUNCE_006", HttpStatus.NOT_FOUND),             // 対象コンテンツ不在 → 404
+            Map.entry("ANNOUNCE_006", HttpStatus.NOT_FOUND),             // 対象コンテンツ不在（お知らせ化の元の他スコープ・個人ブログ・作成資格なしも畳む。CMP-261202-1137）→ 404
             Map.entry("ANNOUNCE_008", HttpStatus.NOT_FOUND),             // テンプレート不在 → 404
             Map.entry("ANNOUNCE_009", HttpStatus.FORBIDDEN),             // テンプレート操作権限なし → 403
             Map.entry("ANNOUNCE_010", HttpStatus.CONFLICT),              // テンプレート上限超過 → 409
@@ -1897,6 +1946,10 @@ public class GlobalExceptionHandler {
             Map.entry("TEAM_070", HttpStatus.NOT_FOUND), // F01.2.1 §11 申請・招待・加盟が見つかりません
             Map.entry("TEAM_071", HttpStatus.CONFLICT), // F01.2.1 §11 この申請・招待はすでに処理されています
             Map.entry("TEAM_072", HttpStatus.BAD_REQUEST), // F01.2.1 §11 指定したチームグループは選択できません
+            // CMP-261124-0159 チーム公開範囲によるコンテンツ閲覧上限（F01.2 02）: 非公開チームへのサポーター追加の拒否は 403、
+            // 公開→メンバー限定の変更で外れる確認（confirmSupporterRemoval）が無いときは 409（何も変更しない）
+            Map.entry("TEAM_073", HttpStatus.FORBIDDEN), // メンバー限定のチームにはサポーターを追加できません
+            Map.entry("TEAM_074", HttpStatus.CONFLICT), // 公開範囲をメンバー限定にするには確認が必要です
             Map.entry("BROADCAST_006", HttpStatus.BAD_REQUEST), // F01.2.1 §11 指定したチームグループは選択できません
             Map.entry("BROADCAST_007", HttpStatus.BAD_REQUEST), // F01.2.1 §11 この組織ではチームグループ機能が無効です
             Map.entry("BROADCAST_008", HttpStatus.BAD_REQUEST), // F01.2.1 §11 範囲の指定が正しくありません（開始が終了より後ろです）
@@ -1940,6 +1993,7 @@ public class GlobalExceptionHandler {
             Map.entry("RECRUITMENT_308", HttpStatus.CONFLICT),           // CANCELLATION_FEE_MISMATCH → 409
             // F03.11.1 §10.1: 徴収済み（PAID）への免除は「免除」ではなく「返金」の話であり、状態遷移違反 → 409。
             Map.entry("RECRUITMENT_315", HttpStatus.CONFLICT),           // CANCELLATION_FEE_ALREADY_PAID → 409
+            Map.entry("RECRUITMENT_320", HttpStatus.CONFLICT),           // CANCELLATION_POLICY_IN_USE → 409
             // F03.11 市（募集）ErrorCodeHttpStatusDeclarationGuardTest 是正（ロットA）:
             // 募集本体・テンプレート・NO_SHOW記録・ペナルティの不在（IDOR 秘匿含む）→ 404。
             // 全 throw 元（RecruitmentListingService/RecruitmentParticipantService/
@@ -2202,6 +2256,7 @@ public class GlobalExceptionHandler {
             // 固定しており、既定 WARN=400 のままが正しい。
             Map.entry("SIGNAGE_003", HttpStatus.NOT_FOUND),                 // スロット不在
             Map.entry("SIGNAGE_005", HttpStatus.NOT_FOUND),                 // トークン不在
+            Map.entry("SIGNAGE_009", HttpStatus.FORBIDDEN),                 // CMP-261124-0159 非公開チームの画面へのトークン発行拒否
 
             // スキル・資格管理: 資格不在は404。重複登録・楽観ロック不一致・承認対象外ステータスは
             // 409。SKILL_001 は「カテゴリ不在」「名称重複」「非アクティブカテゴリ」の3意味で割れて
@@ -2283,7 +2338,7 @@ public class GlobalExceptionHandler {
             Map.entry("TOUR_004", HttpStatus.CONFLICT),                  // INVALID_TOURNAMENT_STATUS
             Map.entry("TOUR_009", HttpStatus.CONFLICT),                  // MATCHES_NOT_COMPLETED
             Map.entry("TOUR_011", HttpStatus.CONFLICT),                  // PROMOTION_ALREADY_EXECUTED
-            Map.entry("TOUR_030", HttpStatus.FORBIDDEN),                 // CONTACT_SPACE_VIEW_FORBIDDEN（存在は隠さず権限拒否）
+            Map.entry("TOUR_030", HttpStatus.FORBIDDEN),                 // CONTACT_SPACE_VIEW_FORBIDDEN（欠番: CMP-261116-0726 で不送出・番号は再利用しない）
             Map.entry("TOUR_031", HttpStatus.FORBIDDEN),                 // CONTACT_SPACE_POST_FORBIDDEN
             Map.entry("TOUR_032", HttpStatus.FORBIDDEN),                 // CONTACT_SPACE_VISIBILITY_FORBIDDEN
 
@@ -2469,6 +2524,7 @@ public class GlobalExceptionHandler {
             // F04.6 グローバル検索（SearchErrorCode）の残り未登録分。
             Map.entry("SEARCH_003", HttpStatus.NOT_FOUND),               // SAVED_QUERY_NOT_FOUND
             Map.entry("SEARCH_004", HttpStatus.NOT_FOUND),               // HISTORY_NOT_FOUND
+            Map.entry("SEARCH_005", HttpStatus.CONFLICT),                // MAX_SAVED_QUERIES_EXCEEDED（CMP-261116-0722: 上限10件・11件目は 409）
 
             // F01.5 サポーター申請・管理機能（SupporterErrorCode）の残り未登録分。
             Map.entry("SUPPORTER_001", HttpStatus.CONFLICT),             // 既にサポーター申請済み
@@ -2615,7 +2671,21 @@ public class GlobalExceptionHandler {
             Map.entry("CONFIRMABLE_NOTIFICATION_RECIPIENTS_EMPTY", HttpStatus.CONFLICT),
             Map.entry("CONFIRMABLE_NOTIFICATION_GROUP_NAME_DUPLICATE", HttpStatus.CONFLICT),
             // NC_002（NotificationCreditErrorCode.CREDIT_INSUFFICIENT）と同じ 402 課金ゲートに統一する。
-            Map.entry("CONFIRMABLE_NOTIFICATION_CREDIT_INSUFFICIENT", HttpStatus.PAYMENT_REQUIRED)
+            Map.entry("CONFIRMABLE_NOTIFICATION_CREDIT_INSUFFICIENT", HttpStatus.PAYMENT_REQUIRED),
+            // CMP-261126-1558: 確認通知の下書き。他人・他スコープも不在と同じ 404（存在秘匿）、上限・版競合は 409。
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_NOT_FOUND", HttpStatus.NOT_FOUND),
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_LIMIT_EXCEEDED", HttpStatus.CONFLICT),
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_VERSION_CONFLICT", HttpStatus.CONFLICT),
+            // CMP-261113-1507: F02.7 マイルストーンロック（専用ハンドラ handleMilestoneLocked と同じ 423）。
+            Map.entry("MILESTONE_LOCKED", HttpStatus.LOCKED),
+            // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
+            Map.entry("ADMIN_007", HttpStatus.FORBIDDEN),        // 管理者変身はシステム管理者のみ
+            Map.entry("PROXY_INPUT_005", HttpStatus.UNAUTHORIZED),
+            Map.entry("PROXY_INPUT_006", HttpStatus.FORBIDDEN),
+            Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),
+            Map.entry("PROXY_INPUT_009", HttpStatus.UNAUTHORIZED),
+            Map.entry("PROXY_INPUT_010", HttpStatus.FORBIDDEN),
+            Map.entry("PROXY_INPUT_011", HttpStatus.FORBIDDEN)
     );
 
     /**
@@ -2658,7 +2728,8 @@ public class GlobalExceptionHandler {
                     new ErrorResponse.ErrorDetail(errorCode.getCode(), message, List.of()));
         } else {
             body = new ErrorResponse(
-                    new ErrorResponse.ErrorDetail(errorCode.getCode(), message, ex.getFieldErrors()));
+                    new ErrorResponse.ErrorDetail(errorCode.getCode(), message,
+                            localizeFieldErrors(ex.getFieldErrors())));
         }
         ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
         if (isPrivateSelfInput(request)) response.header(HttpHeaders.CACHE_CONTROL, "no-store");
@@ -2714,6 +2785,46 @@ public class GlobalExceptionHandler {
         BillingConflictErrorResponse body =
                 new BillingConflictErrorResponse(ex.getErrorCode().getCode(), message, ex.getDetails());
         return ResponseEntity.status(resolveHttpStatus(ex.getErrorCode())).body(body);
+    }
+
+    /**
+     * CMP-261115-1821: 公開前の勤務日時給欠落（SHIFT_047・400）。対象者・勤務日を details で返す。
+     */
+    @ExceptionHandler(com.mannschaft.app.shift.ShiftHourlyRateMissingException.class)
+    public ResponseEntity<com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse> handleShiftHourlyRateMissing(
+            com.mannschaft.app.shift.ShiftHourlyRateMissingException ex) {
+        log.warn("ShiftHourlyRateMissingException: missingCount={}", ex.getMissingHourlyRates().size());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
+                new com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getMissingHourlyRates()));
+    }
+
+    /**
+     * CMP-261125-2115: 同じシフト表内で時間が重なる割当（SHIFT_042・409）。重なる相手の枠を
+     * {@code error.details.conflicts} で返す。4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shift.ShiftAssignmentOverlapException.class)
+    public ResponseEntity<com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse> handleShiftAssignmentOverlap(
+            com.mannschaft.app.shift.ShiftAssignmentOverlapException ex) {
+        log.warn("ShiftAssignmentOverlapException: conflictCount={}", ex.getConflicts().size());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getConflicts()));
+    }
+
+    /**
+     * CMP-260910-1607 ③: 確認済みの予算警告への再確認（SHIFT_BUDGET_033・409）。既存の確認者・確認時刻を details で返す。
+     * 4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException.class)
+    public ResponseEntity<com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse>
+            handleBudgetAlertAlreadyAcknowledged(
+                    com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException ex) {
+        log.warn("BudgetAlertAlreadyAcknowledgedException: code={}", ex.getErrorCode().getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()),
+                        ex.getAcknowledgedBy(), ex.getAcknowledgedByName(), ex.getAcknowledgedAt()));
     }
 
     /**
@@ -2787,7 +2898,7 @@ public class GlobalExceptionHandler {
         log.warn("Validation failed: {} field error(s)", fieldErrors.size());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001, fieldErrors));
+                .body(localized(CommonErrorCode.COMMON_001, fieldErrors));
     }
 
     /**
@@ -2800,7 +2911,7 @@ public class GlobalExceptionHandler {
         log.warn("Message not readable: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localized(CommonErrorCode.COMMON_001));
     }
 
     /**
@@ -2819,7 +2930,7 @@ public class GlobalExceptionHandler {
                 .map(GlobalExceptionHandler::toFieldError)
                 .toList();
         log.warn("ConstraintViolationException: {} field error(s)", fieldErrors.size());
-        ErrorResponse body = ErrorResponse.of(CommonErrorCode.COMMON_001, fieldErrors);
+        ErrorResponse body = localized(CommonErrorCode.COMMON_001, fieldErrors);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
@@ -2854,7 +2965,7 @@ public class GlobalExceptionHandler {
         log.warn("HandlerMethodValidationException: {} field error(s)", fieldErrors.size());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001, fieldErrors));
+                .body(localized(CommonErrorCode.COMMON_001, fieldErrors));
     }
 
     /**
@@ -2868,10 +2979,10 @@ public class GlobalExceptionHandler {
         ResponseStatusException rse = findResponseStatusExceptionCause(ex);
         boolean notFound = rse != null && rse.getStatusCode().value() == HttpStatus.NOT_FOUND.value();
 
-        // (2) team/organization のスコープ識別子パス変数に非数値 slug が渡り、解決に失敗したケース。
+        // (2) team/organization の slug 解決を許す @PathVariable に非数値 slug が渡り、解決に失敗したケース。
         //     {@link ScopeSlugIdConverter} は不在 slug で 404 を投げるが、Spring の型変換フォールバック
         //     （既定 Long エディタ）が例外を握り潰して NumberFormatException 化するため、原因連鎖からは
-        //     404 意図が失われる。ここでパス変数名と値から補完し、400 でなく 404 を返す。
+        //     404 意図が失われる。ここでパターン上の位置（許可リスト）と値から補完し、400 でなく 404 を返す。
         if (!notFound && isUnresolvedScopeSlug(ex)) {
             notFound = true;
         }
@@ -2880,30 +2991,30 @@ public class GlobalExceptionHandler {
             log.debug("スコープ識別子の解決失敗（404）: parameter={}, value={}", ex.getName(), ex.getValue());
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
-                    .body(ErrorResponse.of(CommonErrorCode.COMMON_005));
+                    .body(localized(CommonErrorCode.COMMON_005));
         }
         log.warn("Type mismatch: parameter={}, value={}", ex.getName(), ex.getValue());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localized(CommonErrorCode.COMMON_001));
     }
 
-    /** team / organization のスラッグ解決に使うパス変数名。 */
-    private static final Set<String> SCOPE_ID_PATH_VARS = Set.of("organizationId", "orgId", "teamId");
-
     /**
-     * スコープ識別子（team/organization）のパス変数に非数値 slug が渡り、解決不能だったかを判定する。
+     * スコープ識別子（team/organization）の slug を解決できる入口に非数値が渡り、解決不能だったかを判定する。
+     * 入口の判定は {@link com.mannschaft.app.config.ScopeSlugIdConverter#isSlugResolvable} と同じ規則
+     * （パターン上の直前リテラルが teams / organizations の {@code @PathVariable}）。
+     * クエリ・ヘッダ・許可外の非数値は slug 解決の対象外（数値のみ）なので false（400 のまま）。
      * 数値であれば本来変換可能（＝別要因の 400）なので false。
      */
     private boolean isUnresolvedScopeSlug(MethodArgumentTypeMismatchException ex) {
-        if (!SCOPE_ID_PATH_VARS.contains(ex.getName())) {
-            return false;
-        }
         Class<?> required = ex.getRequiredType();
         if (required != Long.class && required != long.class) {
             return false;
         }
         if (!(ex.getValue() instanceof String s)) {
+            return false;
+        }
+        if (!com.mannschaft.app.config.ScopeSlugIdConverter.isSlugResolvable(ex.getParameter())) {
             return false;
         }
         try {
@@ -2937,7 +3048,7 @@ public class GlobalExceptionHandler {
         log.warn("Missing parameter: {}", ex.getParameterName());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localized(CommonErrorCode.COMMON_001));
     }
 
     /**
@@ -2952,7 +3063,7 @@ public class GlobalExceptionHandler {
         log.warn("Missing header: {}", ex.getHeaderName());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localized(CommonErrorCode.COMMON_001));
     }
 
     /**
@@ -2965,7 +3076,7 @@ public class GlobalExceptionHandler {
         log.warn("メソッド不一致: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.METHOD_NOT_ALLOWED)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_004));
+                .body(localized(CommonErrorCode.COMMON_004));
     }
 
     /**
@@ -2983,7 +3094,7 @@ public class GlobalExceptionHandler {
         log.debug("リソース未検出: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_005));
+                .body(localized(CommonErrorCode.COMMON_005));
     }
 
     /**
@@ -2995,7 +3106,7 @@ public class GlobalExceptionHandler {
         log.warn("Optimistic lock conflict: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_003));
+                .body(localized(CommonErrorCode.COMMON_003));
     }
 
     /**
@@ -3005,17 +3116,27 @@ public class GlobalExceptionHandler {
      * {@link MilestoneLockedException} が送出される。レスポンスにはエラーコード
      * {@code MILESTONE_LOCKED} とロック解除条件（前マイルストーンタイトル）を含める。</p>
      */
+    /** マイルストーンロック応答の解除条件（details.unlock_condition）の訳キーと ja 正本。{0}=前マイルストーンのタイトル。 */
+    private static final String MILESTONE_UNLOCK_CONDITION_KEY = "todo.milestone.unlock_condition";
+    private static final String MILESTONE_UNLOCK_CONDITION_JA = "前マイルストーン『{0}』を完了";
+
     @ExceptionHandler(MilestoneLockedException.class)
     public ResponseEntity<ErrorResponse> handleMilestoneLocked(MilestoneLockedException ex) {
         log.warn("MilestoneLockedException: milestoneId={}, lockedBy={}",
                 ex.getMilestoneId(), ex.getLockedByMilestoneTitle());
-        String unlockCondition = "前マイルストーン『" + ex.getLockedByMilestoneTitle() + "』を完了";
+        // CMP-261113-1507: 文言は TodoErrorCode.MILESTONE_LOCKED（ja 正本）と訳 properties から解決する。
+        // ID は MessageFormat の桁区切り（1,234）を避けるため文字列で渡す。
+        String milestoneId = String.valueOf(ex.getMilestoneId());
+        String title = ex.getLockedByMilestoneTitle();
+        String message = resolveMessage(TodoErrorCode.MILESTONE_LOCKED, new Object[] {milestoneId, title});
+        String unlockCondition = errorMessageResolver.resolveKey(MILESTONE_UNLOCK_CONDITION_KEY,
+                MILESTONE_UNLOCK_CONDITION_JA, LocaleContextHolder.getLocale(), title);
         List<ErrorResponse.FieldError> details = List.of(
-                new ErrorResponse.FieldError("milestone_id", String.valueOf(ex.getMilestoneId())),
+                new ErrorResponse.FieldError("milestone_id", milestoneId),
                 new ErrorResponse.FieldError("unlock_condition", unlockCondition)
         );
         ErrorResponse body = new ErrorResponse(
-                new ErrorResponse.ErrorDetail("MILESTONE_LOCKED", ex.getMessage(), details));
+                new ErrorResponse.ErrorDetail(TodoErrorCode.MILESTONE_LOCKED.getCode(), message, details));
         return ResponseEntity.status(HttpStatus.LOCKED).body(body);
     }
 
@@ -3036,13 +3157,13 @@ public class GlobalExceptionHandler {
             log.warn("ゲート更新競合: {}", msg);
             return ResponseEntity
                     .status(HttpStatus.CONFLICT)
-                    .body(ErrorResponse.of(CommonErrorCode.COMMON_003));
+                    .body(localized(CommonErrorCode.COMMON_003));
         }
         log.error("IllegalStateException", ex);
         recordBackendException(ex, request, ErrorReportSeverity.HIGH);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_999));
+                .body(localized(CommonErrorCode.COMMON_999));
     }
 
     /**
@@ -3069,7 +3190,7 @@ public class GlobalExceptionHandler {
         log.debug("Access denied: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.FORBIDDEN)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_002));
+                .body(localized(CommonErrorCode.COMMON_002));
     }
 
     /**
@@ -3103,6 +3224,13 @@ public class GlobalExceptionHandler {
      * {@code ResponseStatusException} を新規に書く際は、reason に内部状態・SQL・内部 ID・
      * 他ユーザーの情報などの機微情報を書かないこと。利用者にそのまま見せてよい文言のみを入れる。
      * 5xx の reason のみ本ハンドラが伏せる。</p>
+     *
+     * <p><b>多言語化（CMP-261113-1507）:</b> reason は実装者が書いた日本語の自由文で訳を持たない。
+     * 利用者の言語が ja 以外（en/de/zh/ko/es）で reason が日本語を含むときは、reason を捨てて
+     * ステータス別の共通コード（{@link #resolveCommonErrorCode}）の訳文を返す（日本語を混ぜない）。
+     * そのため reason にしか無い埋め込み値（上限枚数・Content-Type 等）は ja 以外では失われる。
+     * 根治は各 throw を {@link BusinessException}（訳あり ErrorCode・MessageFormat 引数）へ置き換えること
+     * （throw 箇所 74 件・17 ファイル。後続の戦役で順次移行する）。新規コードで本例外を書かないこと。</p>
      */
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ErrorResponse> handleResponseStatusException(ResponseStatusException ex,
@@ -3115,17 +3243,31 @@ public class GlobalExceptionHandler {
             recordBackendException(ex, request, ErrorReportSeverity.MEDIUM);
             return ResponseEntity.status(status)
                     .headers(ex.getHeaders())
-                    .body(ErrorResponse.of(errorCode));
+                    .body(localized(errorCode));
         }
 
         String reason = ex.getReason();
-        String message = (reason != null && !reason.isBlank()) ? reason : resolveMessage(errorCode);
+        String message = usableReason(reason) ? reason : resolveMessage(errorCode);
         log.warn("ResponseStatusException: status={}, code={}, reason={}",
                 status.value(), errorCode.getCode(), reason);
         return ResponseEntity.status(status)
                 .headers(ex.getHeaders())
                 .body(new ErrorResponse(
                         new ErrorResponse.ErrorDetail(errorCode.getCode(), message, List.of())));
+    }
+
+    /** 日本語（かな・漢字・半角カナ）を含むか。 */
+    private static final java.util.regex.Pattern JAPANESE_TEXT =
+            java.util.regex.Pattern.compile("[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF66-\uFF9F]");
+
+    /**
+     * {@link ResponseStatusException#getReason()} をそのまま利用者へ返してよいか。
+     * 空でなく、かつ「利用者の言語が ja 系」または「reason が日本語を含まない」場合に限る。
+     */
+    private static boolean usableReason(String reason) {
+        if (reason == null || reason.isBlank()) return false;
+        return !ErrorMessageResolver.isTranslated(LocaleContextHolder.getLocale())
+                || !JAPANESE_TEXT.matcher(reason).find();
     }
 
     /**
@@ -3165,7 +3307,7 @@ public class GlobalExceptionHandler {
         recordBackendException(ex, request, ErrorReportSeverity.HIGH);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_999));
+                .body(localized(CommonErrorCode.COMMON_999));
     }
 
     /**
@@ -3211,10 +3353,9 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * ErrorCode から多言語メッセージを解決する。
-     * messages_{locale}.properties のキー形式: error.{ドメイン小文字}.{番号}
-     * 例: TEAM_001 → error.team.001, COMMON_001 → error.common.001
-     * キーが存在しない場合は ErrorCode.getMessage()（日本語）にフォールバック。
+     * ErrorCode から多言語メッセージを解決する（規則の正本は {@link ErrorMessageResolver}）。
+     * ja・未対応言語は enum 文言、en/de/zh/ko/es は {@code messages_{lang}.properties} の
+     * {@code error.{ドメイン小文字}.{番号}}（例: TEAM_001 → error.team.001）。キー欠落・想定外例外は enum 文言へ倒す。
      */
     private String resolveMessage(ErrorCode errorCode) {
         return resolveMessage(errorCode, new Object[0]);
@@ -3222,33 +3363,34 @@ public class GlobalExceptionHandler {
 
     /**
      * プレースホルダへ値を差し込んで文言を解決する（{@link BusinessException#withMessageArgs}）。
-     * 値が空なら従来と同じ固定文言を返す。
+     * 値が空なら MessageFormat を通さず固定文言を返す。
      */
     private String resolveMessage(ErrorCode errorCode, Object[] messageArgs) {
-        String code = errorCode.getCode();
-        // TEAM_001 → "error.team.001" に変換
-        int lastUnderscore = code.lastIndexOf('_');
-        String messageKey;
-        if (lastUnderscore > 0) {
-            String domain = code.substring(0, lastUnderscore).toLowerCase().replace('_', '.');
-            String number = code.substring(lastUnderscore + 1);
-            messageKey = "error." + domain + "." + number;
-        } else {
-            messageKey = "error." + code.toLowerCase();
-        }
+        return errorMessageResolver.resolve(errorCode, messageArgs);
+    }
 
-        try {
-            return messageSource.getMessage(
-                    messageKey,
-                    messageArgs.length == 0 ? null : messageArgs,
-                    LocaleContextHolder.getLocale()
-            );
-        } catch (NoSuchMessageException e) {
-            // properties にキーがない場合は日本語の getMessage() にフォールバック
-            return messageArgs.length == 0
-                    ? errorCode.getMessage()
-                    : java.text.MessageFormat.format(errorCode.getMessage(), messageArgs);
-        }
+    /**
+     * 訳キーを持つフィールドエラー（{@link ErrorResponse.FieldError#ofKey}）の message を利用者の言語へ解決する。
+     * キーを持たないものはそのまま返す。
+     */
+    private List<ErrorResponse.FieldError> localizeFieldErrors(List<ErrorResponse.FieldError> fieldErrors) {
+        java.util.Locale locale = org.springframework.context.i18n.LocaleContextHolder.getLocale();
+        return fieldErrors.stream()
+                .map(fe -> fe.getMessageKey() == null ? fe
+                        : fe.withMessage(errorMessageResolver.resolveKey(
+                                fe.getMessageKey(), fe.getMessage(), locale)))
+                .toList();
+    }
+
+    /** 利用者の言語で message を解決した {@link ErrorResponse}（フィールドエラーなし）。 */
+    private ErrorResponse localized(ErrorCode errorCode) {
+        return localized(errorCode, List.of());
+    }
+
+    /** 利用者の言語で message を解決した {@link ErrorResponse}。 */
+    private ErrorResponse localized(ErrorCode errorCode, List<ErrorResponse.FieldError> fieldErrors) {
+        return new ErrorResponse(new ErrorResponse.ErrorDetail(
+                errorCode.getCode(), resolveMessage(errorCode), fieldErrors));
     }
 
     /**
@@ -3317,7 +3459,7 @@ public class GlobalExceptionHandler {
                 || path.matches("/api/v1/teams/[^/]+/loyalty(?:/.*)?")) return true;
         if (path.matches("/api/v1/me/reflections/entries/[^/]+/recall-sessions")) return true;
         for (String prefix : List.of("/api/v1/me/birth-profile", "/api/v1/me/diagnoses", "/api/v1/me/ranch",
-                "/api/v1/me/reflections/recall-sessions")) {
+                "/api/v1/me/reflections/recall-sessions", "/api/v1/effort-records/me")) {
             if (path.equals(prefix) || path.startsWith(prefix + "/")) return true;
         }
         return false;
@@ -3328,6 +3470,6 @@ public class GlobalExceptionHandler {
         log.warn("本人APIの入力を拒否: classification={}", category);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localized(CommonErrorCode.COMMON_001));
     }
 }

@@ -84,6 +84,21 @@ class GlobalExceptionHandlerTest {
     @InjectMocks
     private GlobalExceptionHandler globalExceptionHandler;
 
+    /**
+     * CMP-261113-1507: 文言は利用者の言語（LocaleContextHolder）で決まる。JVM 既定ロケール（開発機 ja_JP / CI en）に
+     * 結果が左右されないよう、既定は ja（enum 文言が正本）に固定する。訳 properties（MessageSource）を引く経路を
+     * 検証するテストだけ個別に en を置く。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void fixLocaleToJapanese() {
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.JAPANESE);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void resetLocale() {
+        org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+    }
+
     // ========================================
     // handleBusinessException
     // ========================================
@@ -105,6 +120,29 @@ class GlobalExceptionHandlerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
             assertThat(response.getBody()).isNotNull();
             assertThat(response.getBody().getError().getCode()).isEqualTo("COMMON_002");
+        }
+
+        @Test
+        @DisplayName("正常系: CMS_028（記事保存のデッドロック再試行超過）で503 Service Unavailableが返り、CMS_027は409のまま")
+        void handleBusinessException_CMS028_503ServiceUnavailable() {
+            ResponseEntity<ErrorResponse> deadlock = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.POST_WRITE_DEADLOCK));
+            ResponseEntity<ErrorResponse> slug = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.SLUG_AUTO_ASSIGN_CONFLICT));
+
+            assertThat(deadlock.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(deadlock.getBody().getError().getCode()).isEqualTo("CMS_028");
+            assertThat(slug.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        }
+
+        @Test
+        @DisplayName("正常系: CMS_030（公開中・アーカイブ済みの記事への自動保存）で409 Conflictが返る（CMP-261206-0729 AC-10）")
+        void handleBusinessException_CMS030_409Conflict() {
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.AUTO_SAVE_NOT_ALLOWED));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody().getError().getCode()).isEqualTo("CMS_030");
         }
 
         @Test
@@ -621,6 +659,8 @@ class GlobalExceptionHandlerTest {
         @DisplayName("正常系: reason が無い場合は ErrorCode の多言語メッセージにフォールバックする")
         void handleResponseStatusException_reason無し_多言語メッセージ() {
             // Given
+            // 訳 properties を引く経路の検証のため、訳を持つ言語（en）で問い合わせる。
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.ENGLISH);
             when(messageSource.getMessage(eq("error.common.005"), any(), any()))
                     .thenReturn("リソースが見つかりません");
             ResponseStatusException ex = new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -705,7 +745,8 @@ class GlobalExceptionHandlerTest {
                     .build();
 
             // When / Then
-            mockMvc.perform(get("/test-rse"))
+            // CMP-261113-1507: 日本語 reason をそのまま返すのは ja の利用者に限る（standalone MockMvc の既定ロケールは en）。
+            mockMvc.perform(get("/test-rse").locale(java.util.Locale.JAPANESE))
                     .andExpect(status().isUnprocessableEntity())
                     .andExpect(jsonPath("$.error.code").value("COMMON_001"))
                     .andExpect(jsonPath("$.error.message").value("画像の枚数が上限に達しています"));
@@ -729,6 +770,8 @@ class GlobalExceptionHandlerTest {
                 }
             }
 
+            // 訳 properties を引く経路の検証のため、訳を持つ言語（en）で問い合わせる。
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.ENGLISH);
             when(messageSource.getMessage(eq("error.common.005"), any(), any()))
                     .thenReturn("リソースが見つかりません");
 
@@ -987,6 +1030,8 @@ class GlobalExceptionHandlerTest {
             com.mannschaft.app.schedule.ScheduleErrorCode errorCode =
                     com.mannschaft.app.schedule.ScheduleErrorCode.valueOf(errorCodeName);
 
+            // 訳 properties を引く経路の検証のため、訳を持つ言語（en）で問い合わせる。
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.ENGLISH);
             when(messageSource.getMessage(anyString(), any(), any()))
                     .thenThrow(new org.springframework.context.NoSuchMessageException(expectedCode));
 
@@ -1418,7 +1463,8 @@ class GlobalExceptionHandlerTest {
                 com.mannschaft.app.recruitment.RecruitmentErrorCode.TIER_LIMIT_EXCEEDED,
                 com.mannschaft.app.recruitment.RecruitmentErrorCode.TIER_RANGE_OVERLAP,
                 com.mannschaft.app.reservation.ReservationErrorCode.MAX_REMINDERS_EXCEEDED,
-                com.mannschaft.app.search.SearchErrorCode.MAX_SAVED_QUERIES_EXCEEDED,
+                // SearchErrorCode.MAX_SAVED_QUERIES_EXCEEDED（SEARCH_005）は CMP-261116-0722 で
+                // F04.6 改訂（上限10件・11件目は 409）に合わせ 409 へ移したため、ここには含めない。
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.INVALID_RESPONSE_STATUS,
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.INVALID_SCOPE_TYPE,
                 com.mannschaft.app.safetycheck.SafetyCheckErrorCode.BULK_RESPOND_LIMIT_EXCEEDED,

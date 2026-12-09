@@ -30,7 +30,23 @@ const scheduleApiMock = {
   deleteSchedule: vi.fn(),
   deletePersonalSchedule: vi.fn(),
   getMyCalendarLayers: vi.fn(),
+  updateMyCalendarLayer: vi.fn(),
 }
+/**
+ * CMP-260901-1247: チップの表示切替は hidden を PATCH で保存する。応答は「直近のレイヤー一覧の
+ * 該当行に、送った hidden を反映した1件」（実 BE の §4.4 応答と同じ形）を返す。
+ */
+function echoLayerPatch() {
+  scheduleApiMock.updateMyCalendarLayer.mockImplementation(
+    async (scopeType: string, scopeId: number, body: { hidden?: boolean }) => {
+      const latest = await scheduleApiMock.getMyCalendarLayers.mock.results.at(-1)?.value as
+        { data: Array<{ scopeType: string, scopeId: number }> }
+      const row = latest.data.find(l => l.scopeType === scopeType && l.scopeId === scopeId)
+      return { data: { ...row, hidden: body.hidden } }
+    },
+  )
+}
+echoLayerPatch()
 const ganttApiMock = {
   getMyCalendarTodos: vi.fn(),
   getPersonalGanttTodos: vi.fn(),
@@ -418,7 +434,9 @@ describe('pages/calendar.vue: AC-11b 作成先レイヤー非表示時の案内'
     const wrapper = await mountCalendarPage()
     // 「チームB」ラベルのチップは2枚存在する（1枚目=id10, 2枚目=id20。allScopeOptions は
     // layers.value の並び順＝レイヤーAPI応答順をそのまま反映するため、この順序で決め打ちできる）。
-    const chipsFor = (label: string) => wrapper.findAll('button').filter(b => b.text() === label)
+    // CMP-260901-1247 以降はモバイル側にも同じチップ列があるため、デスクトップ側に絞って数える。
+    const chipsFor = (label: string) => wrapper.get('[data-testid="calendar-desktop-layers"]')
+      .findAll('button').filter(b => b.text() === label)
     const chips = chipsFor('チームB')
     expect(chips).toHaveLength(2)
     const [firstTeamChip, secondTeamChip] = chips
@@ -770,4 +788,77 @@ describe('pages/calendar.vue: モバイル予定詳細', () => {
     expect(wrapper.find('[data-testid="mobile-detail-dialog"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="mobile-detail-title"]').text()).toBe('モバイル予定')
   }, 60000)
+})
+
+/**
+ * CMP-260901-1247（実機E2E D1）: スマホ幅（<768px）にもレイヤーチップを出す。
+ *
+ * 背景: レイヤーの非表示はサーバーに保存され端末間で共有される（#5280）。PC で非表示にした
+ * レイヤーは、スマホで開いても非表示のまま一覧から除かれる。以前はモバイル側（md:hidden）に
+ * CalendarLayerChips が無く、予定が黙って消えて「この期間に予定はありません」と出るだけで、
+ * 戻す手段も注記も無かった。モバイル側にもチップ列と「非表示のレイヤーがある」旨の注記・
+ * 「すべて表示」を置くことを検証する。
+ */
+describe('pages/calendar.vue: モバイルのレイヤーチップ（CMP-260901-1247）', () => {
+  const hiddenTeamLayers = [
+    layersFixture[0],
+    { ...layersFixture[1], hidden: true },
+  ]
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    scheduleApiMock.listPersonalSchedules.mockReset().mockResolvedValue(emptyPersonal)
+    scheduleApiMock.getCalendarRange.mockReset().mockResolvedValue({ data: [teamCalendarEntry()] })
+    scheduleApiMock.getMyCalendarLayers.mockReset().mockResolvedValue({ data: hiddenTeamLayers })
+    scheduleApiMock.updateMyCalendarLayer.mockReset()
+    echoLayerPatch()
+    ganttApiMock.getMyCalendarTodos.mockReset().mockResolvedValue(emptyTodos)
+    presetTeamStore()
+  })
+
+  it('モバイル領域にレイヤーチップがあり、サーバー保存の非表示レイヤーは非選択で出る', async () => {
+    const wrapper = await mountCalendarPage()
+    const mobile = wrapper.get('[data-testid="calendar-mobile-layers"]')
+
+    const teamChip = mobile.get('[data-testid="layer-chip-TEAM:1"]')
+    expect(teamChip.attributes('aria-pressed')).toBe('false')
+    expect(mobile.get('[data-testid="layer-chip-PERSONAL:0"]').attributes('aria-pressed')).toBe('true')
+    // タップ対象 44px 以上（Tailwind の min-h-11 = 2.75rem）
+    expect(teamChip.classes()).toContain('min-h-11')
+  })
+
+  it('非表示のレイヤーがあると件数つきの注記が出て、「すべて表示」で全レイヤーを表示に戻し保存する', async () => {
+    const wrapper = await mountCalendarPage()
+
+    const hint = wrapper.get('[data-testid="mobile-hidden-layers-hint"]')
+    expect(hint.text()).toContain('1')
+
+    await wrapper.get('[data-testid="mobile-show-all-layers"]').trigger('click')
+    await flushPromises()
+
+    const mobile = wrapper.get('[data-testid="calendar-mobile-layers"]')
+    expect(mobile.get('[data-testid="layer-chip-TEAM:1"]').attributes('aria-pressed')).toBe('true')
+    expect(scheduleApiMock.updateMyCalendarLayer).toHaveBeenCalledWith('TEAM', 1, { hidden: false })
+    expect(wrapper.find('[data-testid="mobile-hidden-layers-hint"]').exists()).toBe(false)
+  })
+
+  it('モバイルのチップをタップすると表示に切り替わり、hidden=false を保存する', async () => {
+    const wrapper = await mountCalendarPage()
+
+    await wrapper.get('[data-testid="calendar-mobile-layers"]').get('[data-testid="layer-chip-TEAM:1"]').trigger('click')
+    await flushPromises()
+
+    const mobile = wrapper.get('[data-testid="calendar-mobile-layers"]')
+    expect(mobile.get('[data-testid="layer-chip-TEAM:1"]').attributes('aria-pressed')).toBe('true')
+    expect(scheduleApiMock.updateMyCalendarLayer).toHaveBeenCalledWith('TEAM', 1, { hidden: false })
+  })
+
+  it('全レイヤーが表示中なら注記は出さない', async () => {
+    scheduleApiMock.getMyCalendarLayers.mockReset().mockResolvedValue({ data: layersFixture })
+    const wrapper = await mountCalendarPage()
+
+    expect(wrapper.find('[data-testid="calendar-mobile-layers"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mobile-hidden-layers-hint"]').exists()).toBe(false)
+  })
 })

@@ -3,6 +3,7 @@ package com.mannschaft.app.dashboard.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.chat.ChannelType;
+import com.mannschaft.app.chat.ChatGroupDmDerivedName;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
@@ -26,9 +27,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,12 +81,28 @@ public class ChatHubService {
         Map<Long, ChatChannelEntity> channelMap = channels.stream()
                 .collect(Collectors.toMap(c -> c.getId(), Function.identity()));
 
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネル（メンバー行を残したまま外されたサポーター等）を
+        // ハブに出さない。判定は chat ドメインの照会 Service で一括（チャンネル数・チーム数に比例しない）。除外は ID の集合で行い、
+        // 公開側のチーム・DM の扱いは本戦役前と同じ。
+        Set<Long> excludedChannelIds =
+                chatMemberBatchQueryService.findChannelIdsBeyondTeamContentCap(userId, channelMap.keySet());
+        Set<ChatChannelEntity> excludedChannels = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Long excludedId : excludedChannelIds) {
+            ChatChannelEntity excluded = channelMap.get(excludedId);
+            if (excluded != null) {
+                excludedChannels.add(excluded);
+            }
+        }
+        List<ChatChannelEntity> visibleChannels = excludedChannels.isEmpty()
+                ? channels
+                : channels.stream().filter(channel -> !excludedChannels.contains(channel)).toList();
+
         // ── 3. チームチャンネルと DM に振り分け ──────────────────────────────────
-        List<ChatChannelEntity> teamChannelEntities = channels.stream()
+        List<ChatChannelEntity> teamChannelEntities = visibleChannels.stream()
                 .filter(c -> !isDm(c.getChannelType()))
                 .toList();
 
-        List<ChatChannelEntity> dmChannelEntities = channels.stream()
+        List<ChatChannelEntity> dmChannelEntities = visibleChannels.stream()
                 .filter(c -> isDm(c.getChannelType()))
                 .toList();
 
@@ -119,6 +138,11 @@ public class ChatHubService {
                 .filter(item -> FolderItemType.CONTACT.equals(item.getItemType()))
                 .map(ChatContactFolderItemEntity::getItemId)
                 .collect(Collectors.toSet());
+
+        // CMP-261113-0110: 名前なし GROUP_DM の導出名を、チャンネル一覧・詳細と同じ規則で一括解決する
+        //（chat ドメインの照会 Service 経由。チャンネル数に比例する SQL を発行しない）
+        Map<Long, String> derivedNameByChannel = chatMemberBatchQueryService.findGroupDmDerivedNameByChannel(
+                ChatGroupDmDerivedName.targetChannelIds(dmChannelEntities), userId, Map.of());
 
         // パートナー・連絡先ユーザーを 1 クエリで一括取得
         Set<Long> userIdsToResolve = new HashSet<>(dmChannelToPartnerUserId.values());
@@ -186,7 +210,8 @@ public class ChatHubService {
                             isPinned,
                             isMuted,
                             channel.getLastMessageAt(),
-                            preview
+                            preview,
+                            ChatGroupDmDerivedName.groupDmDisplayName(channel, derivedNameByChannel)
                     );
                 })
                 .sorted(Comparator.comparing(DirectMessageItemDto::isPinned).reversed()
@@ -199,10 +224,16 @@ public class ChatHubService {
         // DM チャンネルを userId でマップ化（パートナーユーザーID → チャンネル）
         // userId が連絡先 itemId としてそのまま使われる
         // FolderItemType.CONTACT を想定（アイテムIDはユーザーID）
+        // 同じ相手が複数の DM 系チャンネルの「相手」になりうる（例: 同じ顔ぶれの GROUP_DM が2つ、1対1 DM と GROUP_DM）。
+        // 重複キーで例外（500）にせず、1対1 DM を優先し、残りはチャンネル ID の小さい方を採る（CMP-261113-0110 で顕在化）。
+        Set<Long> groupDmChannelIds = ChatGroupDmDerivedName.groupDmChannelIds(dmChannelEntities);
         Map<Long, ChatChannelEntity> dmByPartnerId = dmChannelToPartnerUserId.entrySet().stream()
+                .sorted(Comparator.comparing((Map.Entry<Long, Long> e) -> groupDmChannelIds.contains(e.getKey()))
+                        .thenComparing(Map.Entry::getKey))
                 .collect(Collectors.toMap(
                         Map.Entry::getValue,
-                        e -> channelMap.get(e.getKey())
+                        e -> channelMap.get(e.getKey()),
+                        (first, second) -> first
                 ));
 
         List<ContactFolderDto> contacts = folders.stream()
@@ -255,7 +286,10 @@ public class ChatHubService {
 
         // ── 8. サマリー算出 ───────────────────────────────────────────────────
         // TODO: totalUnread は未読数集計フェーズで正確な値に置き換える予定。現在はメンバーシップの合計値を使用。
-        int totalUnread = memberships.stream()
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限で除いたチャンネルの未読は件数バッジに含めない。
+        int totalUnread = membershipByChannelId.entrySet().stream()
+                .filter(entry -> !excludedChannelIds.contains(entry.getKey()))
+                .map(Map.Entry::getValue)
                 .mapToInt(ChatChannelMemberEntity::getUnreadCount)
                 .sum();
         int totalDmCount = directMessages.size();

@@ -66,6 +66,18 @@ class AuthzTxFacadeRegistryArchTest {
      * R3 では Facade がここへ届くことを、R4 では tx 本体がここへ届かないことを検査する。
      */
     static final String CHAT_GUARD = "com.mannschaft.app.chat.service.ChatChannelAccessGuard";
+    /**
+     * CMP-260909-2152（シフト予算の締め期間）の認可クラス。組織の実所属＋権限（BUDGET_VIEW／BUDGET_ADMIN）を判定する。
+     * R3 では Facade がここへ届くことを、R4 では tx 本体・段取り役がここへ届かないことを検査する。
+     */
+    static final String SHIFT_BUDGET_POLICY = "com.mannschaft.app.shiftbudget.service.ShiftBudgetScopeAccessPolicy";
+
+    /**
+     * シフト管理の認可クラス（CMP-261125-2114）。ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけに管理操作を許し、
+     * 閲覧は切替で DEPUTY_ADMIN にも許す判定を束ねる。R3 では shift の Facade がここへ届くことを、
+     * R4 では tx 本体がここへ届かない（切替の値・privileged は Facade で解決して引数で渡す）ことを検査する。
+     */
+    static final String SHIFT_GATE = "com.mannschaft.app.shift.service.ShiftManageAccessGate";
 
     private static final String SHIFT = "com.mannschaft.app.shift.";
     private static final String REC = "com.mannschaft.app.recruitment.";
@@ -73,6 +85,8 @@ class AuthzTxFacadeRegistryArchTest {
     private static final String CNF = "com.mannschaft.app.notification.confirmable.";
     private static final String SKL = "com.mannschaft.app.skill.";
     private static final String CHAT = "com.mannschaft.app.chat.";
+    private static final String SBUDGET = "com.mannschaft.app.shiftbudget.";
+    private static final String BUDGET = "com.mannschaft.app.budget.";
 
     /** 登録表の 1 行（Controller#メソッド → 呼ぶべき Facade）。 */
     record Entry(String wave, String controller, String method, String facade) {
@@ -127,6 +141,9 @@ class AuthzTxFacadeRegistryArchTest {
         // W1: シフト希望・ポジション（listMyRequests は @SelfScopedEndpoint で tx 本体の直呼びを許すので対象外）
         add(list, "W1", SHIFT + "controller.ShiftRequestController", SHIFT + "service.ShiftRequestFacade",
                 "listRequests", "submitRequest", "updateRequest", "deleteRequest", "getRequestSummary");
+        // CMP-261204-2259: シフト管理者による希望の管理者入力（同じ Facade で ShiftManageAccessGate の管理者判定を通す）
+        add(list, "2259", SHIFT + "controller.ShiftRequestController", SHIFT + "service.ShiftRequestFacade",
+                "submitAdminInput");
         add(list, "W1", SHIFT + "controller.ShiftPositionController", SHIFT + "service.ShiftPositionFacade",
                 "listPositions", "createPosition", "updatePosition", "deletePosition");
         // W2: 交代・変更依頼・自動割当
@@ -138,6 +155,11 @@ class AuthzTxFacadeRegistryArchTest {
         add(list, "W2", SHIFT + "controller.ShiftAutoAssignController", SHIFT + "service.ShiftAutoAssignFacade",
                 "runAutoAssign", "confirmAutoAssign", "revokeAutoAssign", "getAssignmentRuns", "getAssignmentRunDetail",
                 "confirmVisualReview");
+        // CMP-261125-2114: 勤務制約の個別 upsert（権限判定と対象の在籍検査を tx の外へ。他の勤務制約 EP は旧来どおり Service 内認可）
+        add(list, "2114", SHIFT + "controller.MemberWorkConstraintController",
+                SHIFT + "service.MemberWorkConstraintFacade", "upsertConstraint",
+                // 同 CMP-261125-2114: 一覧・削除・チームデフォルトの upsert/削除も Facade 経由へ移したため登録（件数 +4）
+                "listConstraints", "deleteConstraint", "upsertTeamDefault", "deleteTeamDefault");
         // W3a: 予約詳細
         add(list, "W3a", RSV + "controller.TeamReservationController", RSV + "service.ReservationDetailFacade",
                 "getReservation");
@@ -149,12 +171,12 @@ class AuthzTxFacadeRegistryArchTest {
         // W4: 金銭・制裁
         add(list, "W4", REC + "controller.RecruitmentCancellationRecordController", REC + "service.RecruitmentMoneyFacade",
                 "waive");
-        add(list, "W4", REC + "controller.RecruitmentPenaltyController", REC + "service.RecruitmentMoneyFacade",
-                "liftPenalty");
         add(list, "W4", REC + "controller.RecruitmentListingController", REC + "service.RecruitmentMoneyFacade",
                 "confirmApplication");
         add(list, "W4", REC + "controller.CancellationPolicyController", REC + "service.RecruitmentMoneyFacade",
                 "get", "update", "archive");
+        add(list, "C09", REC + "controller.RecruitmentNoShowWaiverController",
+                REC + "service.RecruitmentNoShowWaiverFacade", "findAnchors", "findCandidates", "preview", "confirm");
         // W5: 募集の書込系・参加者管理・テンプレート
         add(list, "W5", REC + "controller.RecruitmentListingController", REC + "service.RecruitmentListingFacade",
                 "update", "publish", "cancel", "archive", "getDistributionTargets", "setDistributionTargets");
@@ -169,11 +191,15 @@ class AuthzTxFacadeRegistryArchTest {
         // W6a: schedules・slots・remind・PDF
         add(list, "W6a", SHIFT + "controller.ShiftScheduleController", SHIFT + "service.ShiftScheduleFacade",
                 "listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule", "transitionStatus",
-                "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule");
+                "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule",
+                "unarchiveSchedule", "getStatusImpact"); // CMP-261203-1211 PR-2
         add(list, "W6a", SHIFT + "controller.ShiftSlotController", SHIFT + "service.ShiftSlotFacade",
                 "listSlots", "createSlot", "bulkCreateSlots", "updateSlot", "deleteSlot", "patchSlotAssignments",
                 "moveSlotAssignment"); // moveSlotAssignment: CMP-261010-1432 枠間移動
         add(list, "W6a", SHIFT + "controller.ShiftPdfController", SHIFT + "service.ShiftPdfFacade", "exportPdf");
+        // 2155: CMP-260909-2155 労基法34条の休憩不足の警告（閲覧。充足サマリーと同じ認可の作り分け）
+        add(list, "2155", SHIFT + "controller.ShiftBreakWarningController", SHIFT + "service.ShiftBreakWarningFacade",
+                "listBreakWarnings");
         // W7: 資格 API（個別 ID の取得・更新・削除・証明書 URL。CMP-261010-2226）
         add(list, "W7", SKL + "controller.SkillController", SKL + "service.MemberSkillFacade",
                 "getSkill", "updateSkill", "deleteSkill", "getCertificateUrl");
@@ -189,6 +215,13 @@ class AuthzTxFacadeRegistryArchTest {
         // WebSocket の投稿（/app/chat.send）も REST と同じ Facade を通す（経路で認可が抜ける非対称を作らない）
         add(list, "W8", CHAT + "controller.ChatWebSocketController", CHAT + "service.ChatMessageFacade",
                 "handleSendMessage");
+        // CMP2152: シフト予算の締め期間（α）。手動締め・締め日設定・締め期間一覧と未計上勤務。認可は ShiftBudgetScopeAccessPolicy
+        add(list, "CMP2152", SBUDGET + "controller.MonthlyShiftBudgetCloseController",
+                SBUDGET + "service.MonthlyShiftBudgetCloseFacade", "close");
+        add(list, "CMP2152", SBUDGET + "controller.ShiftBudgetClosingSettingController",
+                SBUDGET + "service.ShiftBudgetClosingSettingFacade", "getClosingSetting", "changeClosingDay");
+        add(list, "CMP2152", SBUDGET + "controller.ShiftBudgetClosePeriodController",
+                SBUDGET + "service.ShiftBudgetClosePeriodFacade", "listByAllocation", "listClosePeriodsByOrganization", "uncountedShifts");
         return List.copyOf(list);
     }
 
@@ -203,7 +236,9 @@ class AuthzTxFacadeRegistryArchTest {
 
     private static Map<String, List<TxBody>> txBodies() {
         Map<String, List<TxBody>> map = new LinkedHashMap<>();
-        map.put(SHIFT + "service.ShiftRequestFacade", List.of(cls(SHIFT + "service.ShiftRequestService")));
+        // ShiftRequestAdminInputService は管理者入力（CMP-261204-2259）の tx 本体。認可・監査ログは Facade 側
+        map.put(SHIFT + "service.ShiftRequestFacade", List.of(cls(SHIFT + "service.ShiftRequestService"),
+                cls(SHIFT + "service.ShiftRequestAdminInputService")));
         map.put(SHIFT + "service.ShiftPositionFacade", List.of(cls(SHIFT + "service.ShiftPositionService")));
         map.put(SHIFT + "service.ShiftSwapFacade", List.of(cls(SHIFT + "service.ShiftSwapService")));
         map.put(SHIFT + "service.ShiftChangeRequestFacade", List.of(cls(SHIFT + "service.ShiftChangeRequestService")));
@@ -218,14 +253,22 @@ class AuthzTxFacadeRegistryArchTest {
                 method(REC + "service.RecruitmentPenaltyService"),
                 method(REC + "service.RecruitmentListingService"),
                 method(REC + "service.RecruitmentCancellationPolicyService")));
+        map.put(REC + "service.RecruitmentNoShowWaiverFacade", List.of(
+                cls(REC + "service.RecruitmentNoShowWaiverService")));
         map.put(REC + "service.RecruitmentListingFacade", List.of(
                 method(REC + "service.RecruitmentListingService"),
                 method(REC + "service.RecruitmentParticipantService"),
                 method(REC + "service.RecruitmentTemplateService")));
+        // scope 解決（readOnly・認可なし）に ShiftSlotService#resolveScheduleScope を使うため、それも tx 本体として固定する
+        map.put(SHIFT + "service.ShiftBreakWarningFacade", List.of(
+                cls(SHIFT + "service.ShiftBreakWarningService"),
+                cls(SHIFT + "service.ShiftSlotService")));
         map.put(SHIFT + "service.ShiftScheduleFacade", List.of(
                 cls(SHIFT + "service.ShiftScheduleService"),
                 cls(SHIFT + "service.ShiftPreferenceReminderBatchService")));
         map.put(SHIFT + "service.ShiftSlotFacade", List.of(cls(SHIFT + "service.ShiftSlotService")));
+        // 勤務制約は Facade を経ない EP（一覧・取得・削除・チームデフォルト）の認可が同じクラスに残るため METHOD
+        map.put(SHIFT + "service.MemberWorkConstraintFacade", List.of(method(SHIFT + "service.MemberWorkConstraintService")));
         map.put(SHIFT + "service.ShiftPdfFacade", List.of(
                 cls(SHIFT + "service.ShiftScheduleService"),
                 cls(SHIFT + "service.ShiftPdfService")));
@@ -240,6 +283,21 @@ class AuthzTxFacadeRegistryArchTest {
         map.put(CHAT + "service.ChatMessageFacade", List.of(
                 method(CHAT + "service.ChatMessageService"),
                 method(CHAT + "service.ChatChannelService")));
+        // CMP2152（α）: 段取り役と各段の TX は認可を持たない（認可は Facade が Policy で行う）。機能フラグ・監査も TX の外
+        map.put(SBUDGET + "service.MonthlyShiftBudgetCloseFacade", List.of(
+                cls(SBUDGET + "service.MonthlyShiftBudgetCloseCoordinator"),
+                cls(SBUDGET + "service.ShiftBudgetCloseStageService"),
+                cls(BUDGET + "service.ShiftBudgetMonthlyJournalService"),
+                cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
+                cls(SBUDGET + "ShiftBudgetFeatureService")));
+        map.put(SBUDGET + "service.ShiftBudgetClosingSettingFacade", List.of(
+                cls(SBUDGET + "service.ShiftBudgetClosingSettingService"),
+                cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
+                cls(SBUDGET + "ShiftBudgetFeatureService")));
+        map.put(SBUDGET + "service.ShiftBudgetClosePeriodFacade", List.of(
+                cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
+                cls(SBUDGET + "service.ShiftBudgetUncountedShiftService"),
+                cls(SBUDGET + "ShiftBudgetFeatureService")));
         return map;
     }
 
@@ -255,16 +313,7 @@ class AuthzTxFacadeRegistryArchTest {
      * R6 の許可リスト: 「Facade FQN#メソッド名（ラムダは囲むメソッド名）」→ throw 形を直接呼んでよい理由。
      * 理由が空なら {@link #許可リストと除外表に理由がある()} が落ちる。使われなくなった項目も赤にする（陳腐化の防止）。
      */
-    static final Map<String, String> THROW_FORM_ALLOWLIST = Map.of(
-            SHIFT + "service.ShiftPositionFacade#checkTeamAdminAccess",
-            "teamId 直接指定のポジション一覧・作成は隠蔽対象のリソース ID を持たず、是正前から 403 COMMON_002 のまま（AC-6）。"
-                    + "SYSTEM_ADMIN を先に通したうえで checkAdminOrAbove を使う",
-            SHIFT + "service.ShiftChangeRequestFacade#create",
-            "非メンバーの SYSTEM_ADMIN は是正前どおり 403 COMMON_002 で拒否する（AC-5 改訂）。Gate は冒頭で SYSTEM_ADMIN を"
-                    + "通してしまうため、SYSTEM_ADMIN のときだけ checkMembership で先に弾く",
-            SHIFT + "service.ShiftScheduleFacade#createSchedule",
-            "?teamId= 直接指定のスケジュール作成は隠蔽対象のリソース ID を持たず、越境・不在・権限不足とも 403 COMMON_002 のまま"
-                    + "（ep_tables_w6.md §4-4 の S3）。SYSTEM_ADMIN を先に通したうえで checkAdminOrAbove を使う");
+    static final Map<String, String> THROW_FORM_ALLOWLIST = Map.of();
 
     /**
      * 登録 Facade を呼ぶが登録表に載せない Controller メソッド（「Controller FQN#メソッド名」→ 理由）。理由必須。
@@ -279,7 +328,7 @@ class AuthzTxFacadeRegistryArchTest {
                     + "findOrThrow・estimateFee は認可を持たない参照。W5 の対象外（試算の作り替えは別課題）で、"
                     + "tx 本体の直呼びが残るため R1 に通せない");
 
-    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD), ACCESS_CONTROL,
+    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, SHIFT_BUDGET_POLICY), ACCESS_CONTROL,
             THROW_FORM_ALLOWLIST, UNREGISTERED_FACADE_CALLERS);
 
     private final JavaClasses classes = ProductionClasses.get();
@@ -293,11 +342,24 @@ class AuthzTxFacadeRegistryArchTest {
     void 登録表の件数() {
         Map<String, Long> byWave = ENTRIES.stream()
                 .collect(Collectors.groupingBy(Entry::wave, TreeMap::new, Collectors.counting()));
-        assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.of(
-                "W1", 9L, "W2", 16L, "W3a", 1L, "W3b", 2L, "W4", 6L, "W5", 11L, "W5周辺", 1L, "W6a", 17L, "W7", 4L,
-                "W8", 22L)); // W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(89); // CMP-261010-1432 枠間移動で +1 / CMP-261105-1507 chat で +22
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(89);
+        assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
+                Map.entry("2114", 5L),
+                Map.entry("2259", 1L),
+                Map.entry("2155", 1L),
+                Map.entry("CMP2152", 6L),
+                Map.entry("C09", 4L),
+                Map.entry("W1", 9L),
+                Map.entry("W2", 16L),
+                Map.entry("W3a", 1L),
+                Map.entry("W3b", 2L),
+                Map.entry("W4", 5L),
+                Map.entry("W5", 11L),
+                Map.entry("W5周辺", 1L),
+                Map.entry("W6a", 19L), // CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
+                Map.entry("W7", 4L),
+                Map.entry("W8", 22L))); // 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
+        assertThat(ENTRIES).hasSize(107); // main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(107);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
@@ -557,11 +619,7 @@ class AuthzTxFacadeRegistryArchTest {
             if (!classes.contain(e.controller()) || !classes.contain(e.facade())) {
                 continue;
             }
-            List<TxBody> bodies = rules.txBodiesByFacade().getOrDefault(e.facade(), List.of());
-            Map<String, TxMode> modeByClass = new LinkedHashMap<>();
-            bodies.forEach(b -> modeByClass.put(b.fqn(), b.mode()));
             JavaClass facade = classes.get(e.facade());
-            String facadeDomain = domainRoot(facade.getPackageName());
             Set<JavaMethod> reached = new LinkedHashSet<>();
             for (JavaMethodCall call : callsOfLogical(classes.get(e.controller()), e.method())) {
                 if (!call.getTargetOwner().getName().equals(e.facade())) {
@@ -569,28 +627,46 @@ class AuthzTxFacadeRegistryArchTest {
                 }
                 call.getTarget().resolveMember().ifPresent(fm -> collectCallsFromFacade(facade, fm, reached));
             }
-            boolean anyTxBody = false;
-            for (JavaMethod target : reached) {
-                JavaClass owner = target.getOwner();
-                TxMode mode = modeByClass.get(owner.getName());
-                if (mode == null) {
-                    if (isSameDomainService(owner, facadeDomain)) {
-                        violations.add(e.key() + ": " + e.facade() + " が tx 本体の表に無い同ドメインの "
-                                + target.getFullName() + " を呼んでいる（tx 本体として登録する）");
-                    }
-                    continue;
-                }
-                anyTxBody = true;
-                if (mode == TxMode.METHOD
-                        && reachesAuthorization(owner, target, 3, rules.authzClasses())) {
-                    violations.add(e.key() + ": tx 本体 " + target.getFullName() + " が認可クラスへ届く");
-                }
-            }
-            if (!anyTxBody) {
-                violations.add(e.key() + ": " + e.facade() + " が tx 本体を呼んでいない（検査が空振りする）");
-            }
+            checkR4FacadeTargets(facade, reached, e.key(), rules, violations);
         }
         return violations;
+    }
+
+    static List<String> r4InternalFacadeTxBodiesDoNotReachAuthz(JavaMethod entry, Rules rules) {
+        JavaClass facade = entry.getOwner();
+        Set<JavaMethod> reached = new LinkedHashSet<>();
+        collectCallsFromFacade(facade, entry, reached);
+        List<String> violations = new ArrayList<>();
+        checkR4FacadeTargets(facade, reached, entry.getFullName(), rules, violations);
+        return violations;
+    }
+
+    private static void checkR4FacadeTargets(JavaClass facade, Set<JavaMethod> reached, String entry,
+            Rules rules, List<String> violations) {
+        List<TxBody> bodies = rules.txBodiesByFacade().getOrDefault(facade.getName(), List.of());
+        Map<String, TxMode> modeByClass = new LinkedHashMap<>();
+        bodies.forEach(b -> modeByClass.put(b.fqn(), b.mode()));
+        String facadeDomain = domainRoot(facade.getPackageName());
+        boolean anyTxBody = false;
+        for (JavaMethod target : reached) {
+            JavaClass owner = target.getOwner();
+            TxMode mode = modeByClass.get(owner.getName());
+            if (mode == null) {
+                if (isSameDomainService(owner, facadeDomain)) {
+                    violations.add(entry + ": " + facade.getName() + " が tx 本体の表に無い同ドメインの "
+                            + target.getFullName() + " を呼んでいる（tx 本体として登録する）");
+                }
+                continue;
+            }
+            anyTxBody = true;
+            if (mode == TxMode.METHOD
+                    && reachesAuthorization(owner, target, 3, rules.authzClasses())) {
+                violations.add(entry + ": tx 本体 " + target.getFullName() + " が認可クラスへ届く");
+            }
+        }
+        if (!anyTxBody) {
+            violations.add(entry + ": " + facade.getName() + " が tx 本体を呼んでいない（検査が空振りする）");
+        }
     }
 
     static List<String> r5NoAuthzMarkers(JavaClasses classes, Rules rules) {

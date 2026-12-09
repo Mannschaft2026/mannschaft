@@ -1,13 +1,15 @@
 import type {
-  CommitteeSummary,
+  CommitteeListItem,
   CommitteeDetail,
+  CommitteeDetailView,
   CommitteeMember,
   CommitteeDistributionLog,
+  CommitteeDistributeRequest,
 } from '~/types/committee'
 import type { SpringPage } from '~/types/api'
 import { toPagedResponse } from '~/utils/toPagedResponse'
 
-export type CommitteeListResponse = { data: SpringPage<CommitteeSummary> }
+export type CommitteeListResponse = { data: SpringPage<CommitteeListItem> }
 export type CommitteeDistributionsResponse = { data: SpringPage<CommitteeDistributionLog> }
 
 export function useCommitteeApi() {
@@ -20,19 +22,19 @@ export function useCommitteeApi() {
   }
 
   async function createCommittee(orgId: string, body: Record<string, unknown>) {
-    return api<{ data: CommitteeSummary }>(`/api/v1/organizations/${orgId}/committees`, {
+    return api<{ data: CommitteeDetail }>(`/api/v1/organizations/${orgId}/committees`, {
       method: 'POST',
       body,
     })
   }
 
   async function getCommittee(committeeId: number) {
-    return api<{ data: CommitteeDetail }>(`/api/v1/committees/${committeeId}`)
+    return api<{ data: CommitteeDetailView }>(`/api/v1/committees/${committeeId}`)
   }
 
   async function updateCommittee(committeeId: number, body: Record<string, unknown>) {
     return api<{ data: CommitteeDetail }>(`/api/v1/committees/${committeeId}`, {
-      method: 'PUT',
+      method: 'PATCH',
       body,
     })
   }
@@ -64,6 +66,13 @@ export function useCommitteeApi() {
     return toPagedResponse(res.data)
   }
 
+  async function distribute(committeeId: number, body: CommitteeDistributeRequest) {
+    return api<{ data: CommitteeDistributionLog }>(`/api/v1/committees/${committeeId}/distributions`, {
+      method: 'POST',
+      body,
+    })
+  }
+
   return {
     listCommittees,
     createCommittee,
@@ -74,5 +83,6 @@ export function useCommitteeApi() {
     removeMember,
     leaveCommittee,
     listDistributions,
+    distribute,
   }
 }

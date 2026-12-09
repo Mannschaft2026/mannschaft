@@ -1,12 +1,16 @@
 package com.mannschaft.app.shift.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftPeriodType;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
@@ -87,9 +91,23 @@ public class ShiftScheduleEntity extends BaseEntity {
 
     private Long createdBy;
 
+    /**
+     * 最後に公開した日時。
+     *
+     * <p>不変条件（CMP-260903-0659）: {@code status = PUBLISHED} ならば非 NULL（片方向）。
+     * DB の CHECK 制約 {@code chk_shift_schedules_published_at} と {@link #assertPublicationConsistency()} の
+     * 二重で守る。設定してよい経路は {@link #publish(Long)} だけである。
+     * 公開後に PUBLISHED 以外（ARCHIVED 等）へ移っても値は消さない — ARCHIVED の可視性判定が
+     * 「公開を経たか」の手がかりとして参照するため（{@link #NOT_HIDDEN_JPQL} / {@link #FULLY_VISIBLE_SQL}）。</p>
+     */
     private LocalDateTime publishedAt;
 
     private Long publishedBy;
+
+    /** 公開のたびに進む世代。既存スケジュールは世代 0 として扱う。 */
+    @Column(name = "publication_generation", nullable = false)
+    @Builder.Default
+    private long publicationGeneration = 0L;
 
     @Column(nullable = false)
     @Builder.Default
@@ -169,35 +187,115 @@ public class ShiftScheduleEntity extends BaseEntity {
     }
 
     /**
-     * ステータスを希望収集中に遷移する。
+     * 遷移表（{@link ShiftScheduleStatus#canTransitionTo}）に照らして、現在の状態から遷移してよいかを検査する
+     * （CMP-260910-1812）。
+     *
+     * <p>全ての遷移メソッドの先頭で呼ぶ最後の砦。手動遷移 API は副作用（公開前検証・依頼の取り下げ・イベント）の
+     * 前に同じ表で検査済みだが、バッチ等の別経路が表を迂回して status を書き換えられないようにする。</p>
+     *
+     * @param target 遷移先
+     * @throws BusinessException 遷移表で許可されていない遷移（{@code SHIFT_012}・HTTP 409）
+     */
+    private void requireTransitionTo(ShiftScheduleStatus target) {
+        if (status == null || !status.canTransitionTo(target)) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+    }
+
+    /**
+     * ステータスを希望収集中に遷移する（DRAFT から、または ADJUSTING からの差し戻し。CMP-260910-1812）。
+     *
+     * <p>差し戻しでも status 以外（提出期限・リマインド送信済みの印）は変えない。割当・提出済みの希望は別テーブルで、
+     * ここでは触らない。期限を過ぎていればメンバーは提出できないので、管理者が期限を延ばす（既存の更新 API）。</p>
      */
     public void startCollecting() {
+        requireTransitionTo(ShiftScheduleStatus.COLLECTING);
         this.status = ShiftScheduleStatus.COLLECTING;
     }
 
     /**
-     * ステータスを調整中に遷移する。
+     * ステータスを調整中に遷移する（COLLECTING から、または PUBLISHED からの公開取消）。
+     *
+     * <p>公開取消でも {@code publishedAt} / {@code publishedBy} は消さない（最後に公開した記録として残す）。
+     * 非管理者への可視性は status だけで MASKED に戻る（{@code ShiftScheduleVisibilityPolicy}）。</p>
      */
     public void startAdjusting() {
+        requireTransitionTo(ShiftScheduleStatus.ADJUSTING);
         this.status = ShiftScheduleStatus.ADJUSTING;
     }
 
     /**
      * シフトを公開する。
      *
+     * <p>PUBLISHED への遷移の唯一の経路（CMP-260903-0659）。status・公開日時・公開者を同時に設定し、
+     * {@code status = PUBLISHED ⇒ publishedAt != null} を満たす。</p>
+     *
      * @param userId 公開操作者のユーザーID
      */
     public void publish(Long userId) {
+        requireTransitionTo(ShiftScheduleStatus.PUBLISHED);
+        // ARCHIVED → PUBLISHED は遷移表の上では許可だが、公開日時・公開者を書き換える publish() の経路ではない。
+        // アーカイブ解除は期限・公開履歴の検査を伴う unarchive() だけが行う（CMP-261203-1211 PR-2）。
+        if (status == ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
         this.status = ShiftScheduleStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
         this.publishedBy = userId;
+    }
+
+    /** 親行ロック下で確定した公開世代を反映する。 */
+    public void setPublicationGeneration(long publicationGeneration) {
+        this.publicationGeneration = publicationGeneration;
     }
 
     /**
      * シフトをアーカイブする。
      */
     public void archive() {
+        requireTransitionTo(ShiftScheduleStatus.ARCHIVED);
         this.status = ShiftScheduleStatus.ARCHIVED;
+    }
+
+    /**
+     * アーカイブを解除して PUBLISHED に戻す（CMP-261203-1211 PR-2）。
+     *
+     * <p>公開日時・公開者は最初の公開の記録として残し、書き換えない。戻した公開は新しい公開として扱い、公開世代を +1 する
+     * （予算の再計上が旧世代の取消済み消化と区別できるようにするため。再公開と同じ）。</p>
+     *
+     * <p>期間終了からの期限（{@link com.mannschaft.app.shift.ShiftArchivePolicy}）・時給の検証は、親行ロックの下で
+     * 呼び出し側（{@code ShiftScheduleService#unarchiveSchedule}）が済ませてから呼ぶ。ここでは状態と公開履歴だけを検査する。</p>
+     *
+     * @throws BusinessException ARCHIVED でない（{@code SHIFT_012}・409）、または一度も公開されていない（{@code SHIFT_052}・409）
+     */
+    public void unarchive() {
+        if (status != ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+        if (publishedAt == null) {
+            throw new BusinessException(ShiftErrorCode.NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE);
+        }
+        requireTransitionTo(ShiftScheduleStatus.PUBLISHED);
+        this.status = ShiftScheduleStatus.PUBLISHED;
+        this.publicationGeneration = Math.incrementExact(this.publicationGeneration);
+    }
+
+    /**
+     * 永続化の直前に公開日時の整合を検査する（CMP-260903-0659）。
+     *
+     * <p>{@link #publish(Long)} を経ずに PUBLISHED にされた行（builder での直接指定等）を、
+     * DB の CHECK 制約違反（汎用の SQL 例外）になる前に、原因の分かる例外で止める。
+     * 値を補って通すことはしない（不整合を隠さない）。</p>
+     *
+     * @throws IllegalStateException status が PUBLISHED なのに publishedAt が NULL のとき
+     */
+    @PrePersist
+    @PreUpdate
+    void assertPublicationConsistency() {
+        if (status == ShiftScheduleStatus.PUBLISHED && publishedAt == null) {
+            throw new IllegalStateException(
+                    "PUBLISHED のシフトスケジュールは publishedAt が必須です（publish() を経由すること）: id=" + getId());
+        }
     }
 
     /**

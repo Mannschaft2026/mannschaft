@@ -1,0 +1,55 @@
+# `pages/admin/` FE ガード棚卸し（CMP-261012-2343・CMP-261121-2127）
+
+> 対象: `frontend/app/pages/admin/` 配下の全 42 ページ。
+> 状況: SYSTEM_ADMIN 専用23ページ（CMP-261012-2343）と、スコープ系の残り12ページ（CMP-261121-2127。最低ロールを §3.2 のとおり決定し入口ガード適用）の全42ページに入口ガードがある。
+> 前提: FE ガードは UX（誤遷移の早期遮断）であり認可の最終判断ではない。BE が各 API で必ず認可する。
+> 番人: `frontend/tests/unit/middleware/admin-pages-guard.spec.ts`（全ページの分類漏れと、SYSTEM_ADMIN 専用ページの `system-admin` ミドルウェア欠落を検出する）。
+
+## 1. 調査結果の要旨
+
+- 全 42 ページが `middleware: 'auth'`（ログイン確認のみ）で、ロール判定は無かった。
+- `/system-admin` 配下は CMP-260930-1933 で `['auth', 'system-admin']` に揃っている（前例）。
+- 想定ロールは、各ページが呼ぶ API の BE 認可で決めた。
+  - SYSTEM_ADMIN: `/api/v1/system-admin/**`（`SecurityConfig` の `hasRole("SYSTEM_ADMIN")`）、`/api/v1/admin/{reports,moderation,warning-re-reviews,users}/**`（同 hasRole）、`/api/v1/admin/audit-logs`（`AuditLogQueryService`）、`/api/v1/admin/point-cards/synonyms`（Service 層 `checkSystemAdmin`）。
+  - スコープ ADMIN 系: `AdminFeedbackController` 等（`accessControlService.checkAdminOrAbove`）。
+
+## 2. 是正済み（23 ページ: `['auth', 'system-admin']` を追加）
+
+ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-settings / announcements / appeals / audit-logs / campaigns / feature-flags / maintenance / moderation / module-pricing / modules / organizations / packages / point-card-synonyms / reports / seasonal-wallpapers / storage-plans / tax-settings / templates / users / villages/creation-requests
+
+（villages/creation-requests はページ内にも `isSystemAdmin` 判定があるが、ミドルウェアでも早期遮断する。）
+
+## 3. スコープ ADMIN 系ページ（19 ページ）
+
+入口ガード（権限が無ければ遷移を止める）の有無で分ける。`useShiftBudgetAdminAccess` は導線（ボタン等）の出し分けだけで遷移を止めないため、入口ガードには数えない。
+
+### 3.1 入口ガードあり（スコープ系 19 ページ）と最低ロール
+
+| ページ | 最低ロール | 入口ガード | 根拠 |
+|---|---|---|---|
+| bulletin-categories / line-settings / receipt-settings / receipts / schedule-settings / sns-settings | スコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN')` | 従来どおり |
+| vendors/index | 同上（URL クエリのスコープ） | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | 従来どおり |
+
+### 3.2 CMP-261121-2127 で入口ガードを付けた12ページ（最低ロールの決定）
+
+| ページ | 最低ロール | 入口ガード | 根拠 |
+|---|---|---|---|
+| dashboard | スコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN')` | 03_role_authority_model.md §3.7 |
+| feedbacks | 同上 | `useAdminScopeGuard('DEPUTY_ADMIN')` | §3.7（GET は ADMIN / DEPUTY_ADMIN） |
+| permission-groups | 同上 | `useAdminScopeGuard('DEPUTY_ADMIN')` | §3.7 |
+| member-permissions | **ADMIN のみ** | `useAdminScopeGuard('ADMIN')` | §3.7（`checkScopeAdminOnly`。DEPUTY_ADMIN は不可） |
+| promotions | 開いた時点のスコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | BE の PromotionService は `checkAdminOrAbove`。スコープ入力欄は自由入力のため、入力途中の値ではなく開いた時点（クエリ→選択中スコープ）で判定する |
+| proxy/consents・proxy/records | いずれかの組織の ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('organization')` | BE の ProxyInputConsentService は `checkAdminOrAbove`。ページ内で管理対象の組織を選ぶ設計のため、スコープ切替ではなく所属先で判定 |
+| proxy-desk | NEIGHBORHOOD / CONDO チームの ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('proxy-desk-team')` | 導線の出し分け（useAppNavGroups）と同じ条件 |
+| shift-budget/{alerts,allocations,dashboard,failed-events} | 組織に在籍し **BUDGET_VIEW を持つ**（組織ロールでは判定しない） | `useShiftBudgetViewGuard(useShiftBudgetAdminAccess())` | BE の閲覧系 API（`ShiftBudgetSummaryService#hasOrgPermission`）は在籍＋BUDGET_VIEW。DEPUTY_ADMIN でも BUDGET_VIEW が無ければ BE は 403、MEMBER でも BUDGET_VIEW があれば通る。ロール判定だと BE と食い違うため、導線出し分けと同じ `useShiftBudgetAdminAccess`（権限 API）で判定する。先行リリースでは範囲外（閉鎖予定）だが URL 直打ちを止めるため付ける |
+
+- 個人スコープ（チーム・組織でない）ではガードは何もしない。ページ自身が「対象外」の案内（`PersonalScopeUnsupportedNotice`）を出し、読み込み中のまま固まらせない。
+- 権限不足は `adminConsole.middleware.accessDeniedTitle` / `accessDeniedBody` のトーストを出して `/dashboard` へ戻す（既存の慣習）。所属一覧の取得失敗は権限ありと見なさず同じ扱い（fail closed）。
+- admin API（`/api/v1/admin/feedbacks`・`permission-groups`・`dashboard`・`member-permissions`）は `scopeType`（TEAM / ORGANIZATION）と `scopeId` が必須（欠落は BE が 400）。スコープが決まる画面だけ付けて呼び、決まらない画面（個人スコープ）では呼ばない（CMP-261123-2129）。
+- **判定が通るまで API を呼ばない（ready ゲート）**: ガードは `{ ready }` を返す（判定が通った、または対象外のときだけ true）。ページは本文を `v-if="ready"` で隠し、初回読み込みを `whenAdminGuardReady(ready, load)`（`ready` が true になってから）で走らせ、`load()` の先頭でも `ready` を確認する。onMounted 内で描画後に弾くだけだと、ページの onMounted(load) が判定と並走して権限なしでも admin API に届き、エラートーストも二重に出るため。**route middleware 化は採らない**（スコープが slug を持たない横断ルートの既存ページ全体に波及するため）。先行の7ページ（3.1）は従来の onMounted 方式のまま、別件で段階移行する。実ガードで「権限なし・他テナントでは API が1回も呼ばれない」ことを `tests/unit/pages/admin/admin-guard-before-api.spec.ts` が固定する。
+- 番人 `admin-pages-guard.spec.ts` はページごとの最低ロールを表で持ち、入口ガードの欠落・ロールの緩みを赤で検出する。
+
+## 4. 残課題
+
+1. BE が admin API を実際に守っているかは CMP-261121-2126（PR #5075）で別途確認する。
+2. `permission-groups` ページの作成・更新は BE の `PermissionGroupRequest`（`targetRole`・`permissionIds`）と形が合っていない（本件では一覧・複製・割当・スコープ付与のみ是正）。

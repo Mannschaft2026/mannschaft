@@ -19,6 +19,10 @@
     "display_in_announcement_hint": "Will be displayed prominently at the top of the dashboard.",
     "pin": "Pin",
     "unpin": "Unpin",
+    "pin_titled": "Pin \"{title}\"",
+    "unpin_titled": "Unpin \"{title}\"",
+    "remove_titled": "Remove \"{title}\" from Announcements",
+    "pinned_status": "Pinned",
     "priority": {
       "URGENT": "Urgent",
       "IMPORTANT": "Important",
@@ -175,6 +179,10 @@
     "target_range_pick_group": "Select a group",
     "preview_loading": "Checking recipients…",
     "preview_failed": "Could not check the recipients",
-    "broadcast_done_title": "Announcement sent"
+    "broadcast_done_title": "Announcement sent",
+    "feed": {
+      "unavailable": "These announcements can't be displayed. They may not exist, or you may not have permission to view them.",
+      "load_failed": "Failed to load announcements"
+    }
   }
 }

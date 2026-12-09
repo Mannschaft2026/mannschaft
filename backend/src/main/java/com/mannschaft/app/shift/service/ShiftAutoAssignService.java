@@ -5,9 +5,12 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.AssignmentStrategyType;
+import com.mannschaft.app.shift.ShiftAssignedUserIds;
+import com.mannschaft.app.shift.ShiftAssignmentOverlapException;
 import com.mannschaft.app.shift.ShiftAssignmentRunStatus;
 import com.mannschaft.app.shift.ShiftAssignmentStatus;
 import com.mannschaft.app.shift.ShiftErrorCode;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.assignment.AssignmentContext;
 import com.mannschaft.app.shift.assignment.AssignmentResult;
 import com.mannschaft.app.shift.assignment.ShiftAssignmentStrategy;
@@ -22,6 +25,7 @@ import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
 import com.mannschaft.app.shift.entity.ShiftAssignmentRunEntity;
 import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
+import com.mannschaft.app.shift.event.ShiftAssignmentAddedEvent;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.MemberWorkConstraintRepository;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRepository;
@@ -31,14 +35,19 @@ import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * シフト自動割当サービス。割当アルゴリズムの実行・確定・取消・履歴管理を担当する。
@@ -63,6 +72,9 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ShiftAutoAssignService {
 
+    private static final List<ShiftAssignmentRunStatus> PUBLICATION_RUN_STATUSES = List.of(
+            ShiftAssignmentRunStatus.SUCCEEDED, ShiftAssignmentRunStatus.CONFIRMED, ShiftAssignmentRunStatus.REVOKED);
+
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftSlotRepository slotRepository;
     private final ShiftRequestRepository requestRepository;
@@ -71,6 +83,7 @@ public class ShiftAutoAssignService {
     private final ShiftAssignmentRunRepository assignmentRunRepository;
     private final List<ShiftAssignmentStrategy> strategies;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 自動割当を実行する。
@@ -152,6 +165,7 @@ public class ShiftAutoAssignService {
             // 実行ログを SUCCEEDED に更新
             run.succeed(slots.size(), (int) filledSlots, serializeWarnings(result.warnings()));
             run = assignmentRunRepository.save(run);
+            supersedeUnfinishedRuns(scheduleId, run.getId());
 
             log.info("自動割当完了: runId={}, slotsTotal={}, slotsFilled={}, proposals={}",
                     run.getId(), slots.size(), filledSlots, assignments.size());
@@ -167,6 +181,18 @@ public class ShiftAutoAssignService {
         }
     }
 
+    private void supersedeUnfinishedRuns(Long scheduleId, Long newRunId) {
+        // 親ロック下で新しい結果と一緒に置き換える。手動・反映済みの枠担当は変更しない。
+        List<ShiftAssignmentRunEntity> oldRuns = assignmentRunRepository.findUnfinishedRunsToSupersede(scheduleId, newRunId);
+        if (oldRuns.isEmpty()) {
+            return;
+        }
+        List<Long> oldRunIds = oldRuns.stream().map(ShiftAssignmentRunEntity::getId).toList();
+        assignmentRepository.findAllByRunIdInAndStatus(oldRunIds, ShiftAssignmentStatus.PROPOSED)
+                .forEach(ShiftAssignmentEntity::revoke);
+        oldRuns.forEach(ShiftAssignmentRunEntity::revoke);
+    }
+
     /**
      * 自動割当提案を確定する。
      *
@@ -179,32 +205,69 @@ public class ShiftAutoAssignService {
      */
     @Transactional
     public void confirmAutoAssign(Long scheduleId, ConfirmAutoAssignRequest request) {
-        // 認可は Facade 済み。run を読み直し、パスのスケジュールとの突合・親行の FOR UPDATE をここで行う。
-        ShiftAssignmentRunEntity run = findRunOrThrow(request.runId());
-        lockScheduleOfRun(run, scheduleId);
+        // 親スケジュールを先にロックし、待機中に変わり得る run の状態を現在読み取りする。
+        ShiftScheduleEntity lockedSchedule = scheduleRepository.findByIdForUpdate(scheduleId)
+                .orElseThrow(() -> new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND));
+        ShiftAssignmentRunEntity run = assignmentRunRepository.findByIdForUpdate(request.runId())
+                .orElseThrow(() -> new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND));
+        assertRunBelongsToPathSchedule(run, scheduleId);
 
         if (run.getStatus() != ShiftAssignmentRunStatus.CONFIRMED) {
             throw new BusinessException(ShiftErrorCode.VISUAL_REVIEW_REQUIRED);
         }
 
-        // 指定された割当IDの status を PROPOSED → CONFIRMED に更新
+        // 指定された割当ID のうち、まだ PROPOSED のものだけが今回新たに確定する対象。
+        // 既に CONFIRMED のものは何もしない（再確定は冪等。手動で外した人を JSON へ戻さない: AC-34）。
         List<ShiftAssignmentEntity> assignments = assignmentRepository
                 .findAllByRunId(request.runId()).stream()
                 .filter(a -> request.assignmentIds().contains(a.getId()))
+                .filter(a -> a.getStatus() == ShiftAssignmentStatus.PROPOSED)
                 .toList();
 
-        for (ShiftAssignmentEntity assignment : assignments) {
-            if (assignment.getStatus() != ShiftAssignmentStatus.PROPOSED) {
-                continue;
-            }
-            assignment.confirm();
-        }
-        assignmentRepository.saveAll(assignments);
+        if (!assignments.isEmpty()) {
+            // 重なり判定（CMP-261125-2115 E5）。書き込みの前に全部済ませ、1 件でも重なれば何も保存せず 409。
+            // 親は FOR UPDATE 済み。枠は FOR SHARE の現在読み取りで、slotRepository.findById より前に呼ぶ
+            // （永続化コンテキストに入った枠は FOR SHARE で読み直しても更新されないため）。
+            Map<Long, ShiftSlotEntity> slotById = slotRepository.findByScheduleIdForShare(scheduleId).stream()
+                    .collect(Collectors.toMap(ShiftSlotEntity::getId, Function.identity(), (a, b) -> a));
+            requireNoOverlap(assignments, slotById);
 
-        // 対応するスロットの assignedUserIds を更新
-        updateSlotAssignedUsers(assignments);
+            for (ShiftAssignmentEntity assignment : assignments) {
+                assignment.confirm();
+            }
+            assignmentRepository.saveAll(assignments);
+
+            // 対応するスロットの assignedUserIds を更新（追加のみ。既存の担当は外れないので解除後始末は不要）
+            updateSlotAssignedUsers(assignments, slotById, lockedSchedule, run.getTriggeredBy());
+        }
 
         log.info("自動割当確定: scheduleId={}, runId={}, confirmed={}", scheduleId, request.runId(), assignments.size());
+    }
+
+    /**
+     * 今回確定する提案が、同じシフト表の既存の割当・提案どうしと重ならないことを確かめる。
+     * 重なりがあれば全件の conflicts を付けて {@link ShiftAssignmentOverlapException}（409 SHIFT_042）を投げる。
+     */
+    private void requireNoOverlap(List<ShiftAssignmentEntity> assignments, Map<Long, ShiftSlotEntity> slotById) {
+        ShiftAssignmentOverlapLedger ledger = ShiftAssignmentOverlapLedger.of(List.copyOf(slotById.values()));
+        List<ShiftAssignmentOverlapException.Conflict> all = new ArrayList<>();
+        for (ShiftAssignmentEntity a : assignments.stream()
+                .sorted(Comparator.comparing(ShiftAssignmentEntity::getSlotId)
+                        .thenComparing(ShiftAssignmentEntity::getUserId)).toList()) {
+            ShiftSlotEntity slot = slotById.get(a.getSlotId());
+            if (slot == null || slot.getDeletedAt() != null) {
+                continue;
+            }
+            for (ShiftAssignmentOverlapException.Conflict c : ledger.conflicts(slot, List.of(a.getUserId()), List.of())) {
+                if (!all.contains(c)) {
+                    all.add(c);
+                }
+            }
+            ledger.assign(slot, a.getUserId());
+        }
+        if (!all.isEmpty()) {
+            throw new ShiftAssignmentOverlapException(all);
+        }
     }
 
     /**
@@ -218,8 +281,7 @@ public class ShiftAutoAssignService {
      */
     @Transactional
     public void revokeAutoAssign(Long scheduleId, Long runId) {
-        ShiftAssignmentRunEntity run = findRunOrThrow(runId);
-        lockScheduleOfRun(run, scheduleId);
+        ShiftAssignmentRunEntity run = lockScheduleAndReadRun(scheduleId, runId);
 
         // PROPOSED の割当を全て REVOKED に更新
         List<ShiftAssignmentEntity> proposals = assignmentRepository.findAllByRunId(runId).stream()
@@ -252,7 +314,7 @@ public class ShiftAutoAssignService {
         findScheduleOrThrow(scheduleId);
 
         List<ShiftAssignmentRunEntity> runs = assignmentRunRepository
-                .findAllByScheduleIdOrderByStartedAtDesc(scheduleId);
+                .findAllByScheduleIdOrderByStartedAtDescIdDesc(scheduleId);
         return runs.stream()
                 .map(run -> toRunResponse(run, null, deserializeWarnings(run.getWarningsJson()), deserializeParameters(run.getParametersJson())))
                 .toList();
@@ -270,7 +332,7 @@ public class ShiftAutoAssignService {
      */
     public AssignmentRunResponse getAssignmentRunDetail(Long runId) {
         ShiftAssignmentRunEntity run = findRunOrThrow(runId);
-        // 認可は Facade 済み。認可の後にスケジュールが消えた競合を 404（ASSIGNMENT_RUN_NOT_FOUND）にする。
+        // 認可の後に親が削除された場合も 404 にする。履歴の閲覧ではロックを取らない。
         traceTeamIdOfRunConcealed(run);
 
         List<ShiftAssignmentEntity> assignments = assignmentRepository.findAllByRunId(runId);
@@ -295,9 +357,9 @@ public class ShiftAutoAssignService {
      */
     @Transactional
     public void confirmVisualReview(Long runId, String note, Long userId) {
-        ShiftAssignmentRunEntity run = findRunOrThrow(runId);
-        // 認可は Facade 済み。認可の後にスケジュールが消えた競合を 404（ASSIGNMENT_RUN_NOT_FOUND）にする。
-        traceTeamIdOfRunConcealed(run);
+        Long scheduleId = assignmentRunRepository.findScheduleIdByRunId(runId)
+                .orElseThrow(() -> new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND));
+        ShiftAssignmentRunEntity run = lockScheduleAndReadRun(scheduleId, runId);
 
         if (run.getStatus() != ShiftAssignmentRunStatus.SUCCEEDED) {
             throw new BusinessException(ShiftErrorCode.INVALID_ASSIGNMENT_RUN_STATUS);
@@ -310,8 +372,8 @@ public class ShiftAutoAssignService {
     }
 
     /**
-     * スケジュール公開前に未確認の SUCCEEDED run がないかチェックする。
-     * 存在する場合は VISUAL_REVIEW_REQUIRED 例外をスローする。
+     * スケジュール公開前に、最新の実行結果に未確認・未反映の提案がないかチェックする。
+     * 最新結果が明示的に破棄されたときは、それ以前の提案を復活させない。
      *
      * <p><b>認可を敷かない理由（Wave7）:</b> 本メソッドは公開エンドポイントの入口ではなく、
      * {@code ShiftScheduleService#publish}（当該チームの ADMIN 認可済み）から呼ばれる
@@ -321,11 +383,16 @@ public class ShiftAutoAssignService {
      *
      * @param scheduleId スケジュールID
      */
-    public void assertNoUnreviewedRuns(Long scheduleId) {
+    public void assertAutoAssignReadyForPublication(Long scheduleId) {
         assignmentRunRepository
-                .findTopByScheduleIdAndStatusOrderByStartedAtDesc(scheduleId, ShiftAssignmentRunStatus.SUCCEEDED)
+                .findTopByScheduleIdAndStatusInOrderByStartedAtDescIdDesc(scheduleId, PUBLICATION_RUN_STATUSES)
                 .ifPresent(run -> {
-                    throw new BusinessException(ShiftErrorCode.VISUAL_REVIEW_REQUIRED);
+                    if (run.getStatus() == ShiftAssignmentRunStatus.SUCCEEDED
+                            || (run.getStatus() == ShiftAssignmentRunStatus.CONFIRMED
+                            && assignmentRepository.findFirstByRunIdAndStatus(run.getId(), ShiftAssignmentStatus.PROPOSED)
+                                    .isPresent())) {
+                        throw new BusinessException(ShiftErrorCode.VISUAL_REVIEW_REQUIRED);
+                    }
                 });
     }
 
@@ -359,9 +426,9 @@ public class ShiftAutoAssignService {
      * run 実体から所属チーム ID を解決する。
      *
      * <p>{@code expectedScheduleId} が非 null（パスにスケジュールを持つ確定・破棄）の場合は、run 実体の
-     * scheduleId と突合し、食い違えば存在を秘匿して {@code ASSIGNMENT_RUN_NOT_FOUND}、スケジュールが不在なら
-     * {@code SHIFT_SCHEDULE_NOT_FOUND}。null（パスにスコープを持たない詳細・目視確認）の場合は、
-     * スケジュールが不在でも {@code ASSIGNMENT_RUN_NOT_FOUND}（是正前の応答と同一）。</p>
+     * scheduleId と突合する。食い違い・親スケジュールの不在はいずれも入力runの
+     * {@code ASSIGNMENT_RUN_NOT_FOUND} へ畳む。null（パスにスコープを持たない詳細・目視確認）も
+     * 同じ親生存確認を行い、SYSTEM_ADMINの短絡より前に存在を秘匿する。</p>
      *
      * @param runId              実行ログ ID
      * @param expectedScheduleId パス変数由来のスケジュール ID（突合しない経路は null）
@@ -369,11 +436,10 @@ public class ShiftAutoAssignService {
      */
     public Long resolveRunTeamId(Long runId, Long expectedScheduleId) {
         ShiftAssignmentRunEntity run = findRunOrThrow(runId);
-        if (expectedScheduleId == null) {
-            return traceTeamIdOfRunConcealed(run);
+        if (expectedScheduleId != null) {
+            assertRunBelongsToPathSchedule(run, expectedScheduleId);
         }
-        assertRunBelongsToPathSchedule(run, expectedScheduleId);
-        return findScheduleOrThrow(run.getScheduleId()).getTeamId();
+        return traceTeamIdOfRunConcealed(run);
     }
 
     /**
@@ -387,13 +453,16 @@ public class ShiftAutoAssignService {
     }
 
     /**
-     * 確定・破棄の tx 内: パスのスケジュールとの突合のあと、親スケジュール行を {@code FOR UPDATE} で読み直す
-     * （親削除と子の更新を同じ親行のロックで直列化する）。呼び出しは Facade の認可の<b>後</b>。
+     * Facade の認可後、親ロックを取ってから run を現在読み取りする。
+     * run の状態を親ロック前に実体として読むと、ロック待ちの間に終わった再実行・破棄を見落とす。
      */
-    private void lockScheduleOfRun(ShiftAssignmentRunEntity run, Long expectedScheduleId) {
-        assertRunBelongsToPathSchedule(run, expectedScheduleId);
-        scheduleRepository.findByIdForUpdate(run.getScheduleId())
-                .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+    private ShiftAssignmentRunEntity lockScheduleAndReadRun(Long scheduleId, Long runId) {
+        scheduleRepository.findByIdForUpdate(scheduleId)
+                .orElseThrow(() -> new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND));
+        ShiftAssignmentRunEntity run = assignmentRunRepository.findByIdForUpdate(runId)
+                .orElseThrow(() -> new BusinessException(ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND));
+        assertRunBelongsToPathSchedule(run, scheduleId);
+        return run;
     }
 
     /**
@@ -414,33 +483,54 @@ public class ShiftAutoAssignService {
     }
 
     /**
-     * スロットの assignedUserIds を確定済み割当から再構築して更新する。
+     * 現在の割当JSONを保持し、今回選択された確定済み担当だけを追加する。
      */
-    private void updateSlotAssignedUsers(List<ShiftAssignmentEntity> confirmedAssignments) {
+    private void updateSlotAssignedUsers(List<ShiftAssignmentEntity> confirmedAssignments,
+                                         Map<Long, ShiftSlotEntity> slotById,
+                                         ShiftScheduleEntity schedule, Long actorUserId) {
         // slotId → userId リストを集約
         Map<Long, List<Long>> slotUserMap = confirmedAssignments.stream()
+                .filter(a -> a.getStatus() == ShiftAssignmentStatus.CONFIRMED)
                 .collect(Collectors.groupingBy(
                         ShiftAssignmentEntity::getSlotId,
                         Collectors.mapping(ShiftAssignmentEntity::getUserId, Collectors.toList())));
 
         for (Map.Entry<Long, List<Long>> entry : slotUserMap.entrySet()) {
-            slotRepository.findById(entry.getKey()).ifPresent(slot -> {
-                // 既存の CONFIRMED 割当ユーザーも含めて再構築
-                List<ShiftAssignmentEntity> allConfirmed = assignmentRepository
-                        .findAllBySlotId(slot.getId()).stream()
-                        .filter(a -> a.getStatus() == ShiftAssignmentStatus.CONFIRMED)
-                        .toList();
-                List<Long> userIds = allConfirmed.stream()
-                        .map(ShiftAssignmentEntity::getUserId)
+            Optional.ofNullable(slotById.get(entry.getKey())).ifPresent(slot -> {
+                // 現在の正本はJSON。履歴から再構築すると手動担当が消え、過去担当が復活する。
+                // 既存の順序を先に保持し、今回確定した担当だけを重複なく追加する。
+                List<Long> userIds = Stream.concat(
+                                ShiftAssignedUserIds.parse(slot.getAssignedUserIds()).stream(),
+                                entry.getValue().stream())
                         .distinct()
                         .toList();
 
                 // managed entity を直接ミューテート（toBuilder().build() 行重複バグ回避）。
                 // slot は findById で取得した managed entity なので直接ミューテートで UPDATE になる。
+                List<Long> before = ShiftAssignedUserIds.parse(slot.getAssignedUserIds());
                 slot.updateAssignedUserIds(serializeList(userIds));
                 slotRepository.save(slot);
+                publishAssignmentAdded(schedule, slot.getId(), before, userIds, actorUserId);
             });
         }
+    }
+
+    /**
+     * 公開済み（PUBLISHED）のシフト表で、確定により割当に加わった人がいれば {@link ShiftAssignmentAddedEvent} を発行する
+     * （CMP-261203-1214）。個人 ToDo の作成（または開き直し）と本人への通知は TX のコミット後に走る。
+     * 下書き・調整中のシフト表では発行しない（公開時の {@code ShiftPublishedEvent} が ToDo にする）。
+     */
+    private void publishAssignmentAdded(ShiftScheduleEntity schedule, Long slotId,
+                                        List<Long> before, List<Long> after, Long actorUserId) {
+        if (schedule.getStatus() != ShiftScheduleStatus.PUBLISHED) {
+            return;
+        }
+        List<Long> added = after.stream().filter(id -> !before.contains(id)).distinct().toList();
+        if (added.isEmpty()) {
+            return;
+        }
+        eventPublisher.publishEvent(new ShiftAssignmentAddedEvent(
+                schedule.getId(), schedule.getTeamId(), slotId, added, actorUserId));
     }
 
     private AssignmentRunResponse toRunResponse(

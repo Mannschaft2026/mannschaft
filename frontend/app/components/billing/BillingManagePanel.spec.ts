@@ -202,3 +202,18 @@ describe('BillingManagePanel — 新解約ダイアログへの導線（Codex �
     expect(wrapper.find('[data-testid="cancel-confirm-button"]').exists()).toBe(false)
   })
 })
+
+describe('BillingManagePanel — プラン一覧への導線', () => {
+  it('組織のプラン一覧へ遷移でき、操作領域を確保する', async () => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(null))
+    const wrapper = await mountSuspended(BillingManagePanel, {
+      props: { scopeKind: 'ORG', scopeId: 'test-org', canManage: true },
+    })
+    await flushPromises()
+
+    const link = wrapper.get('a[href^="/billing/plans"]')
+    expect(link.attributes('href')).toContain('scope=organization')
+    expect(link.attributes('href')).toContain('slug=test-org')
+    expect(link.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-11', 'min-w-11']))
+  })
+})

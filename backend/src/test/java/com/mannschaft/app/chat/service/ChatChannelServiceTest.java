@@ -60,6 +60,14 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ChatChannelService 単体テスト")
 class ChatChannelServiceTest {
 
+    /** CMP-261124-0159: 親チーム上限の一括除外は本テストの関心外のため、受け取ったチャンネル群をそのまま返す。 */
+    @org.junit.jupiter.api.BeforeEach
+    void passThroughContentCapFilter() {
+        org.mockito.Mockito.lenient().when(channelAccessGuard.filterContentReadable(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
     @Mock
     private ChatChannelRepository channelRepository;
 

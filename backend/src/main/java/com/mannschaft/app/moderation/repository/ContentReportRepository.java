@@ -6,7 +6,10 @@ import com.mannschaft.app.moderation.entity.ContentReportEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -18,6 +21,11 @@ public interface ContentReportRepository extends JpaRepository<ContentReportEnti
      * ステータス別に通報一覧を取得する。
      */
     List<ContentReportEntity> findByStatusOrderByCreatedAtAsc(ReportStatus status, Pageable pageable);
+
+    /**
+     * スコープを問わずステータス別に通報一覧をページング取得する（システム管理者用）。
+     */
+    Page<ContentReportEntity> findByStatus(ReportStatus status, Pageable pageable);
 
     /**
      * スコープ別・ステータス別に通報一覧をページング取得する。
@@ -61,4 +69,12 @@ public interface ContentReportRepository extends JpaRepository<ContentReportEnti
      * スコープ別・ステータス別の通報数を取得する。
      */
     long countByScopeTypeAndScopeIdAndStatus(String scopeType, Long scopeId, ReportStatus status);
+
+    /**
+     * 対象 ID の集合のうち、通報・モデレーションで非表示（content_hidden）にされているもの（1 回の照会）。
+     */
+    @Query("SELECT DISTINCT r.targetId FROM ContentReportEntity r WHERE r.targetType = :targetType "
+            + "AND r.targetId IN :targetIds AND r.contentHidden = true")
+    List<Long> findHiddenTargetIds(@Param("targetType") ReportTargetType targetType,
+                                   @Param("targetIds") Collection<Long> targetIds);
 }

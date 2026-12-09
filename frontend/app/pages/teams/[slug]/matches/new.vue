@@ -11,7 +11,10 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
+const { invalid: kickoffDateInvalid, listeners: kickoffDateListeners } = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+const kickoffDatePt = { pcInputText: { root: { 'aria-describedby': 'match-kickoff-date-error' } } }
 
 const { createMatch } = useMatchApi()
 const { buildOffsetDateTimeStr } = useDatetime()
@@ -100,11 +103,12 @@ function selectKind(kind: MatchKind): void {
 
 async function submit(): Promise<void> {
   submitError.value = null
-  if (!validate()) return
+  if (kickoffDateInvalid.value || !validate()) return
   if (!await loadOrganizationId() || teamId.value === null || form.kind === null) {
     submitError.value = t('match.org_context.resolve_failed')
     return
   }
+  if (kickoffDateInvalid.value) return
 
   submitting.value = true
   const body: CreateMatchRequest = {
@@ -139,14 +143,21 @@ function cancel(): void {
   void router.push({ path: `/teams/${teamSlug}/matches`, query: orgQuery.value })
 }
 
-onMounted(() => loadOrganizationId())
+onGateOk(() => loadOrganizationId())
 watch(
   () => route.query.org,
-  () => loadOrganizationId(),
+  () => (gateState.value === 'ok' ? loadOrganizationId() : undefined),
 )
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-xl">
     <div class="mb-1 flex items-center gap-3">
       <PageHeader :title="$t('match.create.title')" size="sm" :back-to="orgQuery.org ? `/teams/${teamSlug}/matches?org=${orgQuery.org}` : `/teams/${teamSlug}/matches`" />
@@ -209,14 +220,21 @@ watch(
             />
           </div>
           <div class="flex flex-col gap-1">
-            <label class="text-sm text-surface-600">{{ $t('match.create.kickoff_label') }}</label>
+            <label for="match-kickoff-date" class="text-sm text-surface-600">{{ $t('match.create.kickoff_label') }}</label>
             <DatePicker
               v-model="form.kickoffDate"
+              input-id="match-kickoff-date"
               show-time
               hour-format="24"
               date-format="yy/mm/dd"
               class="w-full"
+              :invalid="kickoffDateInvalid"
+              :pt="kickoffDatePt"
+              v-on="kickoffDateListeners"
             />
+            <small v-if="kickoffDateInvalid" id="match-kickoff-date-error" class="text-red-600" role="alert">
+              {{ t('common.dateTimeInputInvalid') }}
+            </small>
           </div>
           <div class="flex flex-col gap-1">
             <label class="text-sm text-surface-600">{{ $t('match.create.venue_label') }}</label>
@@ -251,5 +269,7 @@ watch(
         {{ submitError }}
       </p>
     </form>
+  </div>
+    </template>
   </div>
 </template>

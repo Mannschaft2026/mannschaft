@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2158",
+  "scope": "app",
+  "implementation": {
+    "pr": 4903,
+    "sha": "174a0694e05b03bfc140f6052adaec31856c0ceb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じ週の再生成が同時に走っても slug 一意制約違反で失敗せず、生存する週次まとめは 1 件だけになる",
+      "tests": [
+        {
+          "name": "同じ週の再生成が同時に走っても一意制約違反で失敗せず、生存する週次まとめは 1 件だけになる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryRegenerateIT.java"
+        },
+        {
+          "name": "slug の生存行一意制約違反はトランザクションごとやり直し、2 回目の結果を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "ロック競合（デッドロック等）はやり直し、上限回数で諦めて伝播させる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一意制約違反以外（NOT NULL・外部キー）や、呼び出し元にトランザクションがある場合はやり直さない",
+      "tests": [
+        {
+          "name": "NOT NULL 違反はやり直さず、そのまま伝播させる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "外部キー違反はやり直さず、そのまま伝播させる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        },
+        {
+          "name": "呼び出し元にトランザクションがあれば、slug 一意制約違反でもやり直さず 1 回だけ実行する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostSystemSummaryReplacerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存記事がある状態での同時差し替えの残り（楽観ロック衝突）は関連行 CMP-261127-2220 の PR #4974 で修正済み",
+      "tests": [
+        {
+          "name": "既存記事がある状態で同じ週の差し替えが同時に走っても楽観ロック衝突で失敗せず、生存する週次まとめは 1 件だけになる（PR #4974）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryRegenerateIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45897584989,
+      "note": "実装PR head 174a069 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 45897585121,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 45897584983,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 45897585073,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 45897584769,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 45897584865,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4903"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2158-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2158-real.md"
+    }
+  },
+  "regressions": []
+}

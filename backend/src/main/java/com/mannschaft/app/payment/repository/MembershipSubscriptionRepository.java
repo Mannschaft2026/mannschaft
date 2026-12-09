@@ -35,6 +35,35 @@ public interface MembershipSubscriptionRepository
     Optional<MembershipSubscriptionEntity> findByStripeSubscriptionIdAndDeletedAtIsNull(String stripeSubscriptionId);
 
     /**
+     * Stripe Subscription ID の会費契約があるか（論理削除を除外）。エンティティを読み込まない所有判定
+     * （CMP-261203-2043・{@code customer.subscription.updated} の振り分け）。同じトランザクションで後から行ロックを
+     * 取って更新する経路の前にエンティティを読み込むと、永続化コンテキストの古い状態が行ロック後も返り lost update になる。
+     */
+    boolean existsByStripeSubscriptionIdAndDeletedAtIsNull(String stripeSubscriptionId);
+
+    /**
+     * Stripe Subscription ID の会費契約の利用者解約の意図だけを読む（論理削除を除外・エンティティを読み込まない）。
+     * {@code customer.subscription.updated} が Stripe を読み直す<b>前</b>に意図を控え、行ロックの後で世代を照合する
+     * ために使う（CMP-261203-2043）。意図が無ければ空。
+     *
+     * <p>JPQL 本体には注記を書かない（HQL パース事故回避・コメントは本 Javadoc に集約する）。</p>
+     */
+    @Query("SELECT s.userCancelIntentId FROM MembershipSubscriptionEntity s "
+            + "WHERE s.stripeSubscriptionId = :stripeSubscriptionId AND s.deletedAt IS NULL")
+    Optional<UUID> findUserCancelIntentIdByStripeSubscriptionId(
+            @Param("stripeSubscriptionId") String stripeSubscriptionId);
+
+    /**
+     * 渡した契約 ID のうち、利用者解約の意図が残るものの ID を返す（日次整合が意図の無い契約で Stripe・DB を
+     * 読まないための絞り込み・CMP-261203-2043）。
+     *
+     * <p>JPQL 本体には注記を書かない（HQL パース事故回避・コメントは本 Javadoc に集約する）。</p>
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id IN :ids AND s.userCancelIntentId IS NOT NULL AND s.deletedAt IS NULL")
+    List<UUID> findIdsWithUserCancelIntent(@Param("ids") Collection<UUID> ids);
+
+    /**
      * Stripe Subscription ID で引き、行を {@code PESSIMISTIC_WRITE} ロックして取得する（Webhook の read-then-write 直列化）。
      *
      * <p>継続課金 Webhook（{@code invoice.paid} の状態遷移＋current_period 更新／{@code invoice.payment_failed}／
@@ -146,4 +175,60 @@ public interface MembershipSubscriptionRepository
      */
     List<MembershipSubscriptionEntity> findByScopeKindAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
             com.mannschaft.app.payment.connect.ScopeKind scopeKind, Long scopeId);
+
+    /**
+     * 受益者の ACTIVE/PAST_DUE 契約の ID（適格喪失の再判定・CMP-261203-1520）。期末解約の予約済みも含める
+     * （払い手退会由来の予約は由来の上書き対象になるため、予約の有無で絞らず Runner が判定する）。
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.beneficiaryUserId = :beneficiaryUserId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "ORDER BY s.id ASC")
+    List<UUID> findEligibilityCandidateIdsByBeneficiary(@Param("beneficiaryUserId") Long beneficiaryUserId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
+
+    /** スコープ（TEAM/ORG）の ACTIVE/PAST_DUE 契約の ID（適格喪失の再判定・CMP-261203-1520）。 */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.scopeKind = :scopeKind AND s.scopeId = :scopeId AND s.status IN :statuses "
+            + "AND s.deletedAt IS NULL ORDER BY s.id ASC")
+    List<UUID> findEligibilityCandidateIdsByScope(
+            @Param("scopeKind") com.mannschaft.app.payment.connect.ScopeKind scopeKind,
+            @Param("scopeId") Long scopeId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
+
+    /**
+     * 日次整合バッチの<b>予約中</b>の契約（期末解約が予約済み、または発行の意図が残っている）の ID を、
+     * {@code afterId < id <= upToId} のキーセットで引く（CMP-261203-1520 再検分 SF-A）。
+     *
+     * <p>予約中の契約は件数の上限と無関係に毎回すべて Stripe の実状態と突き合わせる（翌日までに収束させる）ため、
+     * 未予約の走査（{@link #findUnreservedReconcileCandidateIdsAfter}）とは別に引く。
+     * 利用者の期末解約の意図（{@code user_cancel_intent_id}・CMP-261203-2043）が残る契約もここに含める
+     * （Stripe が予約中なら USER で確定し、予約していないまま期限を過ぎた意図は消す）。</p>
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id > :afterId AND s.id <= :upToId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "AND (s.cancelAtPeriodEnd = true OR s.eligibilityCancelIntentId IS NOT NULL "
+            + "OR s.userCancelIntentId IS NOT NULL) "
+            + "ORDER BY s.id ASC")
+    List<UUID> findReservedReconcileCandidateIds(@Param("afterId") UUID afterId, @Param("upToId") UUID upToId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
+            org.springframework.data.domain.Pageable pageable);
+
+    /**
+     * 日次整合バッチの<b>未予約</b>の契約（期末解約が未予約で、適格喪失・利用者解約のどちらの発行の意図も無い）の ID を
+     * {@code id > :afterId} のキーセットで引く（CMP-261203-1520・利用者解約の意図は CMP-261203-2043）。適格を再判定する対象で、件数の上限とカーソルはこの走査にだけ使う。
+     * {@code afterId} に最小値（全ゼロ UUID）を渡すと先頭から読む。
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.id > :afterId AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "AND (s.cancelAtPeriodEnd IS NULL OR s.cancelAtPeriodEnd = false) "
+            + "AND s.eligibilityCancelIntentId IS NULL AND s.userCancelIntentId IS NULL "
+            + "ORDER BY s.id ASC")
+    List<UUID> findUnreservedReconcileCandidateIdsAfter(@Param("afterId") UUID afterId,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** 受益者×項目の期末解約予約済み契約（期末日を 409 の文言へ載せるため。複数あれば最新）。 */
+    List<MembershipSubscriptionEntity>
+            findByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndCancelAtPeriodEndTrueAndDeletedAtIsNullOrderByCreatedAtDesc(
+            Long beneficiaryUserId, Long paymentItemId, Collection<MembershipSubscriptionStatus> statuses);
 }

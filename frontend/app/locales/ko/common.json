@@ -32,7 +32,6 @@
     },
     "page": {
       "permissionLoadFailed": "권한 정보를 불러오지 못했습니다. 잠시 후 다시 불러오세요",
-      "forbidden": "이 팀의 멤버만 스킬·자격을 이용할 수 있습니다",
       "mineTab": "내 스킬·자격",
       "categoriesReloadFailed": "카테고리를 다시 불러오지 못했습니다"
     }
@@ -103,6 +102,7 @@
     },
     "connection": {
       "failed": "연결이 끊어졌습니다. 재연결을 시도하고 있습니다…",
+      "closed": "이 기능은 현재 제공하지 않아 실시간 업데이트가 중지되었습니다",
       "denied": "이 채널을 볼 권한이 없습니다",
       "unauthenticated": "로그인이 만료되어 실시간 업데이트가 중지되었습니다. 다시 로그인해 주세요"
     },
@@ -123,6 +123,7 @@
       },
       "card": {
         "pending": "{scope} 참가 초대가 도착했습니다",
+        "scopeDeleted": "삭제된 팀",
         "waiting": "상대방의 수락 대기 중",
         "statusPending": "수락 대기",
         "join": "참가하기",
@@ -185,6 +186,7 @@
       "tooltip": "Zimmer에 초대",
       "failed": "초대하지 못했습니다",
       "noMembers": "초대할 수 있는 멤버가 없습니다",
+      "candidatesLoadFailed": "초대할 수 있는 멤버 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
       "shareQuestion": "기존 채팅 내용을 공유할까요?",
       "share": "공유하기",
       "shareHint": "지금까지의 메시지가 새 Zimmer로 이어집니다",
@@ -197,6 +199,7 @@
     },
     "activeThreadsEmpty": "진행 중인 스레드가 없습니다",
     "tabAriaLabel": "{name} 탭",
+    "unnamedChannel": "이름 없는 그룹",
     "message": {
       "deleted": "삭제된 메시지입니다",
       "unknownSender": "알 수 없음",
@@ -416,11 +419,15 @@
     "delete_timetable": "삭제",
     "delete_timetable_confirm": "시간표 \"{name}\"을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "delete_timetable_success": "시간표를 삭제했습니다",
-    "delete_timetable_error": "시간표를 삭제하지 못했습니다"
+    "delete_timetable_error": "시간표를 삭제하지 못했습니다",
+    "create_error_out_of_term": "시간표의 적용 기간이 학기 범위를 벗어났습니다. 학기의 시작일과 종료일 사이로 지정해 주세요.",
+    "create_error_term_not_found": "선택한 학기를 찾을 수 없습니다. 학기 목록을 다시 열어 주세요.",
+    "effective_until_before_from": "적용 종료일은 적용 시작일과 같거나 이후여야 합니다."
   },
   "error": {
     "server": "서버 오류가 발생했습니다",
     "server_retry": "잠시 후 다시 시도해 주세요.",
+    "server_multiple": "서버 오류가 {count}건 발생했습니다",
     "rate_limited": "요청이 너무 많습니다",
     "rate_limited_detail": "짧은 시간에 요청이 너무 많았습니다. 잠시 기다린 후 다시 시도해 주세요.",
     "rate_limited_retry_after": "짧은 시간에 요청이 너무 많았습니다. 약 {seconds}초 후에 다시 시도해 주세요.",
@@ -428,8 +435,11 @@
     "unauthorized": "로그인이 필요합니다",
     "section_load_failed": "이 항목을 불러오지 못했습니다. 새로고침해 주세요.",
     "unknown": "오류가 발생했습니다",
+    "featureDisabled": "현재 이 기능은 제공하지 않습니다",
+    "notFound": "찾을 수 없습니다",
     "TEAM_001": "팀을 찾을 수 없습니다.",
     "TEAM_006": "이 팀은 삭제되지 않았으므로 복원할 수 없습니다.",
+    "TODO_090": "근무표 측에서 취소된 할 일이므로 상태를 변경하거나 복원할 수 없습니다.",
     "COMMON_001": "입력 내용에 오류가 있습니다",
     "COMMON_002": "이 작업을 수행할 권한이 없습니다",
     "COMMON_003": "다른 사용자가 업데이트했습니다. 화면을 새로고침하세요",
@@ -453,6 +463,10 @@
     "AUTH_010": "현재 비밀번호가 올바르지 않습니다",
     "AUTH_011": "아직 비밀번호가 설정되지 않았습니다",
     "AUTH_044": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요",
+    "SURVEY_014": "독촉을 보낼 권한이 없습니다",
+    "SURVEY_015": "최근 독촉을 보냈으므로 아직 다시 보낼 수 없습니다",
+    "SURVEY_016": "독촉 횟수 한도에 도달했습니다",
+    "INVALID_SURVEY_STATUS": "현재 설문 상태에서는 독촉을 보낼 수 없습니다",
     "SURVEY_023": "익명 설문에서는 팀별 내역을 활성화할 수 없습니다",
     "SCHEDULE_KEEP_001": "킵을 찾을 수 없습니다",
     "SCHEDULE_KEEP_002": "제목을 입력해 주세요",
@@ -621,6 +635,30 @@
     }
   },
   "confirmable": {
+    "draft": {
+      "list_title": "임시저장",
+      "count": "{count}/{limit}",
+      "empty": "임시저장이 없습니다. 입력하면 자동으로 임시저장되며 최대 10개까지 보관할 수 있습니다.",
+      "new": "새로 작성",
+      "untitled": "(제목 없음)",
+      "delete": "삭제",
+      "delete_confirm": "임시저장 \"{title}\"을(를) 삭제할까요? 되돌릴 수 없습니다.",
+      "delete_header": "임시저장 삭제",
+      "limit_reached": "임시저장은 최대 {limit}개까지 가능하여 자동 저장할 수 없습니다. 오래된 임시저장을 삭제해 주세요(입력한 내용은 유지됩니다).",
+      "conflict": "이 임시저장이 다른 화면에서 수정되었습니다. 자동 저장을 중지했습니다.",
+      "reload_latest": "최신 내용 불러오기",
+      "overwrite": "이 내용으로 덮어쓰기",
+      "open": "이 임시저장 열기",
+      "unsaved_header": "저장되지 않은 변경 사항",
+      "unsaved_confirm": "저장되지 않은 변경 사항이 있습니다. 버리고 전환하시겠습니까?",
+      "discard_and_switch": "버리고 전환",
+      "unsaved_leave_confirm": "저장되지 않은 변경 사항이 있습니다. 버리고 이 화면을 나가시겠습니까?",
+      "discard_and_leave": "버리고 나가기",
+      "status_saving": "저장 중…",
+      "status_saved": "저장됨",
+      "status_error": "저장하지 못했습니다. 연결이 복구되면 자동으로 다시 시도합니다.",
+      "save_failed_notice": "임시저장을 저장하지 못했습니다. 연결이 복구되면 자동으로 다시 시도합니다"
+    },
     "delivery_stopped": "전송 중지",
     "templates": "템플릿 관리",
     "template_name": "템플릿 이름",
@@ -736,7 +774,9 @@
     },
     "help": {
       "title": "확인 알림 사용 방법",
-      "body": "수신자 그룹 또는 현재 범위를 선택하세요. 전송은 비동기로 진행되며 이력에서 확인할 수 있습니다."
+      "body": "수신자 그룹 또는 현재 범위를 선택하세요. 전송은 비동기로 진행되며 이력에서 확인할 수 있습니다.",
+      "draft_title": "임시저장 안내",
+      "draft_body": "입력하면 자동으로 임시저장됩니다(최대 10개). 화면을 닫은 뒤나 다른 기기에서도 이어서 작성할 수 있습니다. 마지막 수정 후 90일이 지난 임시저장은 자동으로 삭제되며, 전송하면 해당 임시저장은 사라집니다."
     },
     "guide": {
       "quickConfirm": {
@@ -748,6 +788,22 @@
         "description": "문서 날인과 회람 순서를 관리하는 기능입니다. 짧은 안내의 확인만 받으려면 빠른 확인을 사용하세요.",
         "link": "빠른 확인 열기"
       }
+    },
+    "receiver": {
+      "page_title": "확인 알림",
+      "scope": "보낸 곳",
+      "scope_team": "팀",
+      "scope_organization": "조직",
+      "deadline_none": "기한 없음",
+      "confirm_success": "확인했습니다",
+      "confirmed_message": "{at}에 확인했습니다",
+      "cancelled_message": "이 확인 알림은 취소되었습니다. 확인할 필요가 없습니다.",
+      "expired_message": "확인 기한이 지나 확인할 수 없습니다.",
+      "completed_message": "이 확인 알림은 마감되었습니다.",
+      "related_link": "관련 페이지 열기",
+      "not_found": "확인 알림을 찾을 수 없습니다",
+      "not_found_hint": "URL이 올바른지 확인해 주세요. 표시할 수 없는 알림일 수도 있습니다.",
+      "load_error": "확인 알림을 불러오지 못했습니다"
     }
   },
   "timeline": {
@@ -821,7 +877,10 @@
       "emptyList": "숨긴 대상이 없습니다.",
       "unmuteAction": "다시 표시",
       "unknownTarget": "{type}(ID: {id})"
-    }
+    },
+    "feedInterrupted": "다음 게시물을 불러오지 못했습니다",
+    "feedRetry": "다시 불러오기",
+    "feedOpenAll": "타임라인 전체 보기"
   },
   "gallery": {
     "title": "갤러리",
@@ -863,7 +922,6 @@
       "createNew": "새 게시글",
       "editPost": "편집",
       "deletePost": "삭제",
-      "togglePublish": "공개/비공개",
       "myPosts": "내 게시물",
       "allPosts": "모든 게시물",
       "latestCount": "최신 {count}개 / 전체 {total}개",
@@ -875,7 +933,11 @@
       "selfReviewHelp": "설정한 시간대는 게시 전 검토 기간으로 처리됩니다",
       "saveSettings": "설정 저장",
       "loadFailed": "게시글을 불러올 수 없습니다",
+      "notFound": "게시물을 찾을 수 없거나 표시할 수 없습니다",
       "scheduledPublishUnavailable": "예약 발행은 현재 사용할 수 없습니다. 발행하면 게시물이 즉시 공개됩니다.",
+      "versionConflict": "다른 곳에서 글이 수정되어 변경 내용을 저장하지 못했습니다. 입력 중인 내용은 이 화면에 남아 있습니다. 자동 저장을 중지했습니다.",
+      "versionConflictReload": "최신 내용 다시 불러오기",
+      "versionConflictReloadConfirm": "입력 중인 내용이 최신 내용으로 바뀝니다. 다시 불러올까요?",
       "listHeading": "게시글",
       "createButton": "새로 만들기",
       "createDialogTitle": "새 게시글 작성",
@@ -895,14 +957,30 @@
       "deleteFailed": "삭제하지 못했습니다",
       "publishButton": "게시",
       "unpublishButton": "게시 취소",
-      "updatedAt": "수정일"
+      "updatedAt": "수정일",
+      "unpublished": "비공개",
+      "republishButton": "다시 공개",
+      "republishSuccess": "게시물을 다시 공개했습니다",
+      "status": {
+        "draft": "임시 저장",
+        "published": "공개 중",
+        "scheduled": "예약",
+        "pendingSelfReview": "셀프 리뷰 대기",
+        "pendingReview": "리뷰 대기",
+        "rejected": "반려",
+        "archived": "보관",
+        "unpublished": "비공개"
+      }
     },
     "autoSave": {
       "label": "자동 저장",
       "saved": "자동 저장되었습니다",
       "lastSaved": "{time}에 자동 저장됨",
       "enabled": "자동 저장이 활성화되었습니다",
-      "disabled": "자동 저장이 비활성화되었습니다"
+      "disabled": "자동 저장이 비활성화되었습니다",
+      "suspendedWhilePublished": "공개 중인 기사는 자동 저장하지 않습니다. \"저장\"으로 공개 중인 내용을 업데이트합니다(편집 전 내용은 기록에 남습니다)",
+      "suspendedWhileArchived": "보관된 기사는 자동 저장하지 않습니다. 변경 사항은 \"저장\"으로 반영합니다",
+      "suspendedNotice": "이 기사는 공개 중이므로 자동 저장을 중지했습니다. 최신 내용을 다시 불러와 기사 상태를 확인한 뒤 \"저장\"으로 업데이트해 주세요"
     },
     "tag": {
       "heading": "태그",
@@ -917,7 +995,13 @@
       "deleteSuccess": "태그를 삭제했습니다",
       "deleteFailed": "삭제하지 못했습니다"
     },
-    "pageTitle": "블로그·공지"
+    "pageTitle": "블로그·공지",
+    "duplicate": {
+      "button": "복제",
+      "confirm": "이 글을 복제하여 새 초안을 만드시겠습니까? (저장된 내용이 복제됩니다.)",
+      "success": "글을 복제했습니다. 새 초안을 엽니다.",
+      "failed": "글을 복제하지 못했습니다"
+    }
   },
   "todo": {
     "backToList": "할 일 목록으로 돌아가기",
@@ -1011,6 +1095,7 @@
         "IN_PROGRESS": "진행 중",
         "COMPLETED": "완료"
       },
+      "cancelled": "취소됨",
       "error": {
         "duplicate": "같은 이름의 레이블이 이미 존재합니다",
         "limitExceeded": "레이블은 최대 20개까지 만들 수 있습니다",
@@ -1028,7 +1113,8 @@
       "confirmBody": "상태를 「{from}」에서 「{to}」로 변경합니다. 계속하시겠습니까？",
       "confirmButton": "변경하기",
       "cancelButton": "취소",
-      "success": "상태를 「{name}」으로 변경했습니다"
+      "success": "상태를 「{name}」으로 변경했습니다",
+      "cancelledNote": "이 할 일은 취소되었으므로 상태를 변경할 수 없습니다."
     },
     "enhancement": {
       "gantt": {
@@ -1190,7 +1276,8 @@
           "step3": "읽음 처리하면 벨 배지도 0이 됩니다"
         }
       }
-    }
+    },
+    "settingsTitle": "알림 설정"
   },
   "project": {
     "back_label": "프로젝트 목록",
@@ -1202,6 +1289,7 @@
       "edit_title": "마일스톤 편집",
       "title_label": "제목",
       "title_placeholder": "마일스톤 이름",
+      "title_required": "제목을 입력해 주세요.",
       "due_date_label": "마감일",
       "add": "추가"
     },
@@ -1463,13 +1551,21 @@
     "load_more": "더 불러오기"
   },
   "teamShiftSettings": {
-    "title": "시프트 리마인드 설정",
-    "description": "희망 제출 기한 전 리마인드 알림 타이밍을 설정합니다",
+    "title": "시프트 설정",
+    "description": "희망 제출 기한 전 리마인드 알림 타이밍과 부관리자 열람 허용을 설정합니다",
     "reminder48h": "48시간 전 리마인드",
     "reminder24h": "24시간 전 리마인드",
     "reminder12h": "12시간 전 리마인드（추후 대응）",
     "atLeastOneRequired": "적어도 하나의 리마인드를 활성화해 주세요",
-    "saved": "설정이 저장되었습니다"
+    "saved": "설정이 저장되었습니다",
+    "deputyViewTitle": "부관리자 열람 허용",
+    "deputyViewDescription": "권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않은 부관리자에게 시프트 정보 열람을 허용할지 설정합니다. 작성·편집·공개·배정·승인 등의 조작은 허용되지 않습니다.",
+    "deputyShiftView": "시프트 정보 열람 허용",
+    "deputyShiftViewHint": "비공개 시프트표, 배정, 다른 사람의 교대/변경 요청, 희망 목록, 관리자용 PDF 출력, 대시보드의 처리 필요 항목을 볼 수 있습니다.",
+    "deputyHourlyRateView": "다른 멤버의 시급 열람 허용",
+    "deputyHourlyRateViewHint": "시급 설정 화면에서 다른 멤버의 시급을 볼 수 있습니다(등록·변경은 불가).",
+    "deputyHourlyRateAdminOnly": "이 설정은 관리자만 변경할 수 있습니다.",
+    "readOnlyNotice": "이 설정은 관리자와 \"근무 시프트 관리\" 권한을 가진 부관리자가 변경할 수 있습니다. 시급 열람 허용은 관리자만 변경할 수 있습니다."
   },
   "corkboard": {
     "pin": "고정하기",
@@ -1646,6 +1742,7 @@
     "ws": {
       "disconnected": "연결이 끊어졌습니다",
       "reconnecting": "재연결 중…",
+      "closed": "이 기능은 현재 제공하지 않아 실시간 업데이트가 중지되었습니다",
       "denied": "이 보드를 볼 권한이 없어 실시간 업데이트가 중지되었습니다",
       "unauthenticated": "로그인이 만료되어 실시간 업데이트가 중지되었습니다. 다시 로그인해 주세요"
     },
@@ -1765,7 +1862,9 @@
         "title": "레이어",
         "count": "레이어 {count}개",
         "color": "색상 변경",
-        "colorAuto": "자동으로 되돌리기"
+        "colorAuto": "자동으로 되돌리기",
+        "hiddenCount": "숨긴 레이어가 {count}개 있습니다. 숨긴 레이어의 일정은 목록에 표시되지 않습니다",
+        "showAll": "모두 표시"
       },
       "more": "외 {count}건",
       "today": "오늘",
@@ -1846,6 +1945,10 @@
     }
   },
   "common": {
+    "timeInputInvalid": "올바른 시간을 입력해 주세요.",
+    "dateInputInvalid": "유효한 날짜를 입력하세요.",
+    "dateTimeInputInvalid": "유효한 날짜와 시간을 입력하세요.",
+    "back": "뒤로",
     "cancel": "취소",
     "search": "검색",
     "edit": "편집",
@@ -1960,6 +2063,10 @@
       "downloadLabel": "{format} 다운로드（{type}）"
     },
     "menu": "메뉴",
+    "scopeNotFound": {
+      "title": "찾을 수 없습니다",
+      "body": "요청하신 페이지를 표시할 수 없습니다."
+    },
     "scopeShell": {
       "memberCount": "멤버 {count}명",
       "supporterCount": "서포터 {count}명",
@@ -2346,7 +2453,8 @@
       "action": "삭제",
       "confirm": "활동 기록을 삭제합니다. 원래 일정은 삭제되지 않습니다.",
       "success": "활동 기록을 삭제했습니다"
-    }
+    },
+    "templateLink": "활동 템플릿"
   },
   "dashboard": {
     "team_reservation_link": "예약 관리"
@@ -2847,6 +2955,32 @@
     "rejected": "거절되었습니다",
     "fetchError": "불러오지 못했습니다",
     "retry": "다시 시도",
+    "withdraw": "신청 취소",
+    "withdrawConfirm": "이 가입 신청을 취소하시겠습니까?",
+    "withdrawAccept": "취소하기",
+    "withdrawCancel": "유지",
+    "withdrawn": "신청을 취소했습니다",
+    "withdrawSuccess": "가입 신청을 취소했습니다",
+    "mine": {
+      "title": "내 가입 신청",
+      "description": "팀과 조직에 보낸 가입 신청과 심사 상태를 확인할 수 있습니다.",
+      "fetchError": "가입 신청 목록을 불러오지 못했습니다",
+      "empty": "팀이나 조직에 보낸 가입 신청이 없습니다",
+      "submittedAt": "신청 일시",
+      "reviewedAt": "심사 일시",
+      "withdrawnAt": "취소 일시",
+      "unknownScope": "삭제되어 이름을 표시할 수 없습니다",
+      "scopeType": {
+        "TEAM": "팀",
+        "ORGANIZATION": "조직"
+      },
+      "status": {
+        "PENDING": "승인 대기",
+        "APPROVED": "승인됨",
+        "REJECTED": "거절됨",
+        "WITHDRAWN": "취소됨"
+      }
+    },
     "admin": {
       "pendingTitle": "승인 대기 중인 가입 신청",
       "empty": "승인 대기 중인 가입 신청이 없습니다",
@@ -2859,7 +2993,8 @@
       "loadMore": "더 불러오기",
       "loadMoreError": "추가로 불러오지 못했습니다",
       "approveSuccess": "가입 신청을 승인했습니다",
-      "rejectSuccess": "가입 신청을 거절했습니다"
+      "rejectSuccess": "가입 신청을 거절했습니다",
+      "staleConflict": "이 신청은 이미 취소되었거나 처리되었습니다. 목록을 최신 상태로 새로 고쳤습니다."
     }
   },
   "myPage": {
@@ -2917,7 +3052,25 @@
       "datetime": "날짜/시간",
       "user": "사용자",
       "category": "카테고리",
-      "event": "이벤트"
+      "event": "이벤트",
+      "ipAddress": "IP 주소",
+      "target": "대상"
+    },
+    "filter": {
+      "category": "카테고리",
+      "from": "시작일",
+      "to": "종료일",
+      "apply": "필터 적용",
+      "invalidRange": "시작일은 종료일과 같거나 이전이어야 합니다",
+      "invalidInput": "필터 조건을 확인해 주세요"
+    },
+    "categoryOption": {
+      "all": "전체",
+      "AUTH": "인증",
+      "MEMBER": "멤버",
+      "CONTENT": "콘텐츠",
+      "ADMIN": "관리",
+      "SYSTEM": "시스템"
     }
   },
   "memberProfile": {
@@ -2952,6 +3105,7 @@
       "empty": "아직 페이지가 없습니다",
       "titleLabel": "제목",
       "slugLabel": "URL 슬러그",
+      "slugHint": "이 페이지를 저장하려면 URL 슬러그가 필요합니다.",
       "yearLabel": "대상 연도",
       "visibilityLabel": "공개 범위",
       "visibilityPublic": "전체 공개",
@@ -2979,6 +3133,7 @@
       "title": "멤버 목록",
       "add": "멤버 추가",
       "edit": "멤버 편집",
+      "showInIntroduction": "멤버 소개에 표시",
       "empty": "등록된 멤버가 없습니다",
       "bulkRegister": "일괄 등록",
       "bulkRegisterHelp": "한 줄에 한 명씩 ‘표시 이름,번호’ 형식으로 입력해 주세요(번호는 생략 가능)",
@@ -3018,6 +3173,10 @@
       "forbidden": {
         "title": "현재 계정에서는 이 화면을 이용할 수 없습니다",
         "message": "이용이 필요한 경우 관리자에게 확인해 주세요."
+      },
+      "featureDisabled": {
+        "title": "현재 이 기능은 제공하지 않습니다",
+        "message": "이 기능은 현재 제공하지 않습니다. 제공이 시작될 때까지 기다려 주세요."
       },
       "notFoundOrForbidden": {
         "title": "찾으시는 정보를 표시할 수 없습니다",
@@ -3081,7 +3240,11 @@
     "justNow": "방금",
     "minutesAgo": "{count}분 전",
     "hoursAgo": "{count}시간 전",
-    "daysAgo": "{count}일 전"
+    "daysAgo": "{count}일 전",
+    "soon": "곧",
+    "inMinutes": "{count}분 후",
+    "inHours": "{count}시간 후",
+    "inDays": "{count}일 후"
   },
   "error_page": {
     "not_found_title": "페이지를 찾을 수 없습니다",
@@ -3316,6 +3479,10 @@
     "save_success": "표시 설정을 저장했습니다",
     "nav": "길 안내"
   },
+  "integrationSettings": {
+    "lineSubtitle": "LINE Messaging API 연동 설정",
+    "snsSubtitle": "Instagram 및 X 피드 연동 관리"
+  },
   "secret_token": {
     "issued_dialog": {
       "title": "링크를 발급했습니다",
@@ -3332,11 +3499,208 @@
       "not_shown_hint": "보안을 위해 발급된 링크는 다시 표시되지 않습니다. 필요하면 다시 발급해 주세요.",
       "revoked_by_migration": "보안 강화로 인해 만료되었습니다",
       "reissue": "재발급",
-      "reissue_hint": "재발급하면 새 링크가 만들어지고 이전 링크는 사용할 수 없게 됩니다.",
+      "links_hint": "링크를 잃어버렸다면 새로 만들어 다시 발급하세요. 더 이상 필요 없는 이전 링크는 ×로 비활성화하세요.",
       "label_with_id": "링크 #{id}",
       "created_at": "발급 일시",
       "expires_at": "유효 기간",
       "used_count": "사용 횟수"
+    },
+    "signage": {
+      "section": "표시 단말 토큰",
+      "issue": "토큰 발급",
+      "device_name": "단말 이름",
+      "device_placeholder": "예: 현관 모니터",
+      "empty": "토큰이 없습니다",
+      "issued_title": "표시 단말용 토큰을 발급했습니다",
+      "no_expiry": "무기한",
+      "inactive": "무효",
+      "reissue_confirm": "새 링크를 발급하고 이 토큰을 무효로 합니다. 계속하시겠습니까?",
+      "revoke_confirm": "이 토큰을 무효화하시겠습니까?",
+      "issue_success": "토큰을 발급했습니다",
+      "issue_failed": "토큰 발급에 실패했습니다",
+      "reissue_success": "토큰을 재발급했습니다",
+      "reissue_failed": "토큰 재발급에 실패했습니다",
+      "revoke_success": "토큰을 무효화했습니다",
+      "revoke_failed": "토큰 무효화에 실패했습니다",
+      "name_required": "단말 이름을 입력하세요",
+      "token_label": "단말에 설정할 토큰",
+      "reissue_revoke_failed": "새 토큰은 발급되었지만 이전 토큰의 무효화에 실패했습니다. 이전 토큰을 직접 무효화해 주세요",
+      "allowed_ips_label": "허용 IP 주소",
+      "allowed_ips_placeholder": "192.168.1.10\n10.0.0.0/24",
+      "allowed_ips_hint": "한 줄에 하나씩 IP 주소 또는 CIDR(IPv4·IPv6)을 입력합니다. 비워 두면 접속 위치를 제한하지 않습니다.",
+      "allowed_ips_invalid": "IP 주소 또는 CIDR 표기(예: 192.168.1.10, 10.0.0.0/24)로 입력해 주세요",
+      "allowed_ips_list": "허용 IP",
+      "allowed_ips_none": "제한 없음",
+      "revoke_action": "토큰 무효화"
     }
+  },
+  "signage": {
+    "layout": {
+      "landscape": "가로",
+      "portrait": "세로",
+      "standard": "표준"
+    },
+    "slotType": {
+      "activityHighlight": "활동 하이라이트",
+      "ranking": "순위",
+      "freeText": "자유 텍스트",
+      "freeImage": "자유 이미지",
+      "clock": "시계",
+      "announcement": "공지",
+      "schedule": "일정",
+      "weather": "날씨"
+    },
+    "title": "디지털 사이니지",
+    "add_screen": "화면 추가",
+    "empty": "사이니지 화면이 없습니다",
+    "seconds": "{n}초",
+    "role_load_failed": "권한을 확인할 수 없어 관리 작업을 표시하지 않습니다.",
+    "status": {
+      "active": "활성",
+      "inactive": "비활성"
+    },
+    "action": {
+      "manage": "관리",
+      "detail": "상세",
+      "activate": "활성화",
+      "deactivate": "비활성화",
+      "emergency": "긴급",
+      "edit": "편집",
+      "delete": "삭제"
+    },
+    "detail": {
+      "title": "화면 관리",
+      "view_title": "화면 상세"
+    },
+    "slots": {
+      "title": "슬롯",
+      "add": "슬롯 추가",
+      "empty": "슬롯이 없습니다",
+      "col_type": "종류",
+      "col_duration": "표시 시간",
+      "col_content_id": "콘텐츠 ID",
+      "delete_action": "슬롯 삭제"
+    },
+    "screen_form": {
+      "create_title": "사이니지 화면 만들기",
+      "edit_title": "사이니지 화면 편집",
+      "name": "화면 이름",
+      "name_placeholder_team": "예: 입구 모니터",
+      "name_placeholder_org": "예: 로비 모니터",
+      "description": "설명",
+      "description_placeholder": "선택 설명",
+      "layout": "레이아웃",
+      "duration": "기본 표시 시간(초)",
+      "transition": "전환 효과",
+      "cancel": "취소",
+      "create": "만들기",
+      "update": "업데이트"
+    },
+    "slot_form": {
+      "title": "슬롯 추가",
+      "type": "콘텐츠 종류",
+      "content_source_id": "콘텐츠 소스 ID",
+      "optional_placeholder": "선택",
+      "duration": "표시 시간(초)",
+      "display_condition": "표시 조건",
+      "submit": "추가"
+    },
+    "transition": {
+      "none": "없음",
+      "fade": "페이드",
+      "slide": "슬라이드"
+    },
+    "validation": {
+      "name_required": "화면 이름은 필수입니다",
+      "name_max": "100자 이내로 입력해 주세요",
+      "description_max": "500자 이내로 입력해 주세요",
+      "number": "숫자를 입력해 주세요",
+      "duration_min": "1초 이상을 지정해 주세요",
+      "duration_max": "3600초 이내로 지정해 주세요"
+    },
+    "toast": {
+      "load_screens_failed": "사이니지 화면 목록을 불러오지 못했습니다",
+      "load_slots_failed": "슬롯 목록을 불러오지 못했습니다",
+      "load_tokens_failed": "토큰 목록을 불러오지 못했습니다",
+      "screen_created": "사이니지 화면을 만들었습니다",
+      "screen_updated": "사이니지 화면을 업데이트했습니다",
+      "screen_create_failed": "화면을 만들지 못했습니다",
+      "screen_update_failed": "화면을 업데이트하지 못했습니다",
+      "screen_deleted": "사이니지 화면을 삭제했습니다",
+      "screen_delete_failed": "화면을 삭제하지 못했습니다",
+      "screen_activated": "화면을 활성화했습니다",
+      "screen_deactivated": "화면을 비활성화했습니다",
+      "status_failed": "상태를 업데이트하지 못했습니다",
+      "slot_added": "슬롯을 추가했습니다",
+      "slot_add_failed": "슬롯을 추가하지 못했습니다",
+      "slot_deleted": "슬롯을 삭제했습니다",
+      "slot_delete_failed": "슬롯을 삭제하지 못했습니다",
+      "emergency_sent": "긴급 메시지를 보냈습니다",
+      "emergency_failed": "긴급 메시지를 보내지 못했습니다"
+    },
+    "confirm": {
+      "delete_screen": "\"{name}\"을(를) 삭제하시겠습니까?",
+      "delete_slot": "이 슬롯을 삭제하시겠습니까?"
+    },
+    "emergency": {
+      "title": "긴급 메시지 보내기",
+      "warning": "보낸 메시지는 즉시 사이니지 화면에 표시됩니다.",
+      "message": "메시지",
+      "placeholder": "긴급 시 표시할 메시지를 입력해 주세요",
+      "send": "보내기"
+    }
+  },
+  "globalSearch": {
+    "header": {
+      "placeholder": "전체 검색",
+      "open": "검색 열기",
+      "suggestions": "검색 추천",
+      "keyword": "키워드"
+    },
+    "title": "검색",
+    "placeholder": "키워드로 검색 (2자 이상)",
+    "submit": "검색",
+    "failed": "검색에 실패했습니다",
+    "tooShort": "2자 이상 입력해 주세요",
+    "empty": "검색 결과가 없습니다",
+    "didYouMean": "혹시 이것을 찾으셨나요:",
+    "broaderQuery": "더 넓은 검색:",
+    "timedOut": "일부 유형의 검색이 시간 초과되었습니다: {types}",
+    "noLink": "링크가 없습니다",
+    "types": {
+      "ALL": "전체",
+      "POST": "게시물",
+      "MESSAGE": "메시지",
+      "THREAD": "스레드",
+      "ARTICLE": "기사",
+      "FILE": "파일",
+      "USER": "사용자",
+      "TEAM": "팀",
+      "ORGANIZATION": "조직",
+      "ACTIVITY": "활동 기록"
+    }
+  },
+  "inviteReissue": {
+    "title": "재초대 요청",
+    "description": "초대 기간이 만료된 분들의 요청입니다. 재초대하면 새 초대(7일간 유효)가 발급되고 본인에게 알림이 갑니다.",
+    "empty": "재초대 요청이 없습니다",
+    "requested_at": "요청 일시",
+    "role": "참여 역할",
+    "reissue": "재초대",
+    "decline": "거절",
+    "decline_confirm_title": "이 요청을 거절하시겠습니까?",
+    "decline_confirm_message": "{name} 님의 재초대 요청을 거절합니다. 본인에게 알림이 갑니다.",
+    "reissued": "{name} 님을 재초대했습니다",
+    "already_member": "이미 참여한 분이라 요청을 완료했습니다",
+    "declined": "재초대 요청을 거절했습니다",
+    "already_handled": "이미 처리된 요청입니다. 목록을 갱신했습니다",
+    "requester_unavailable": "현재 참여할 수 없는 상태라 재초대할 수 없습니다. 거절해 주세요",
+    "activation_failed": "새 초대를 활성화하지 못했습니다. 잠시 후 다시 시도해 주세요",
+    "forbidden": "재초대 요청을 처리할 권한이 없습니다",
+    "load_error": "재초대 요청을 불러오지 못했습니다",
+    "retry": "다시 시도",
+    "load_more": "더 보기",
+    "reissue_context": "재초대",
+    "decline_context": "재초대 요청 거절"
   }
 }

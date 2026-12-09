@@ -6,6 +6,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.match.MatchCompletedEvent;
+import com.mannschaft.app.match.MatchRecordingStartedEvent;
 import com.mannschaft.app.match.MatchErrorCode;
 import com.mannschaft.app.match.catalog.VolleyballSetRules;
 import com.mannschaft.app.match.catalog.WinMethodCatalog;
@@ -448,6 +449,23 @@ public class MatchService {
     // ─────────────────────────────────────────────
 
     /**
+     * 認可・検証済みの開始記録と同じTXで、予定試合だけを進行中へ移す。
+     * 記録権限とメタ編集権限は異なるため、公開changeStatusの追加認可は課さない。
+     * 監査はAFTER_COMMITへ委譲し、競合で巻き戻された開始の監査を残さない。
+     */
+    @Transactional
+    void startFromTimeline(MatchEntity match, Long actorUserId) {
+        if (match.getStatus() != MatchStatus.SCHEDULED) {
+            return;
+        }
+        match.setStatus(MatchStatus.IN_PROGRESS);
+        matchRepository.save(match);
+        eventPublisher.publishEvent(new MatchRecordingStartedEvent(match.getId(), match.getTeamId(),
+                match.getOrganizationId(), actorUserId, MatchStatus.SCHEDULED, MatchStatus.IN_PROGRESS));
+        eventPublisher.publishEvent(MatchLiveUpdateEvent.statusChanged(match.getId(), MatchStatus.IN_PROGRESS));
+    }
+
+    /**
      * status を遷移する（作成者/記録係/主体チーム ADMIN のみ・03 §C.2）。
      *
      * <ul>
@@ -740,5 +758,21 @@ public class MatchService {
         private final Sport sport;
         private final LocalDateTime from;
         private final LocalDateTime to;
+    }
+
+    /**
+     * チームの試合記録の中身を読めるか（共通の門。CMP-261124-0159）。非公開チームでは正式メンバー以上だけが真。
+     * 試合統計の Controller はコンストラクタ署名が凍結ストアの照合キーに含まれ門を注入できないため、本メソッドを経由する。
+     */
+    public boolean canReadTeamMatchContent(Long userId, Long teamId) {
+        return matchAccessService.canListTeamMatches(userId, teamId);
+    }
+
+    /**
+     * 記録主体チームのうち、閲覧者が親チーム上限を越えるチームの ID（共通の門の一括版。CMP-261124-0159）。
+     * 試合統計の集計で、詳細（{@code MatchVisibilityResolver}）が拒否する試合を集計・ページングの前に除くために使う。
+     */
+    public java.util.Set<Long> findOwningTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        return matchAccessService.findTeamIdsBeyondContentCap(userId, teamIds);
     }
 }

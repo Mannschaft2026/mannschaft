@@ -8,6 +8,7 @@ import com.mannschaft.app.role.dto.InviteClaimTicket;
 import com.mannschaft.app.role.dto.InviteDeclineResult;
 import com.mannschaft.app.role.dto.InviteLocator;
 import com.mannschaft.app.role.dto.InviteScopeRef;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.role.service.InviteAcceptanceFacade;
 import com.mannschaft.app.role.service.InviteAcceptanceWriter;
 import com.mannschaft.app.role.service.MembershipGrantService;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.http.HttpStatus;
@@ -61,11 +63,13 @@ class InviteAcceptanceFacadeTest {
     @Mock private InviteFolderPlacementService placementService;
     @Mock private MembershipGrantService membershipGrantService;
     @Mock private AuditLogService auditLogService;
+    @Spy private SecretTokenVault vault = new SecretTokenVault();
 
     @InjectMocks
     private InviteAcceptanceFacade facade;
 
     private static final String TOKEN = "token-1";
+    private static final String HASH = new SecretTokenVault().hash(TOKEN);
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 10L;
     private static final Long FOLDER_ID = 77L;
@@ -78,7 +82,7 @@ class InviteAcceptanceFacadeTest {
 
     private void claimable() {
         active();
-        given(writer.inspectScope(new InviteLocator.ByToken(TOKEN)))
+        given(writer.inspectScope(new InviteLocator.ByTokenHash(HASH)))
                 .willReturn(Optional.of(new InviteScopeRef("TEAM", TEAM_ID)));
         given(writer.claim(any(), eq(USER_ID), anyBoolean(), any())).willReturn(TICKET);
     }
@@ -110,13 +114,35 @@ class InviteAcceptanceFacadeTest {
             InOrder order = inOrder(userRowLockService, writer, teamInviteQueryService, membershipGrantService,
                     placementService);
             order.verify(userRowLockService).lock(USER_ID);
-            order.verify(writer).inspectScope(new InviteLocator.ByToken(TOKEN));
+            order.verify(writer).inspectScope(new InviteLocator.ByTokenHash(HASH));
             order.verify(teamInviteQueryService).isBlocked(TEAM_ID, USER_ID);
-            order.verify(writer).claim(new InviteLocator.ByToken(TOKEN), USER_ID, false, null);
+            order.verify(writer).claim(new InviteLocator.ByTokenHash(HASH), USER_ID, false, null);
             order.verify(membershipGrantService).grantRole("TEAM", TEAM_ID, USER_ID, 3L, 2L, "INVITE_TOKEN");
             order.verify(writer).recordJoined(CLAIM_ID);
             order.verify(placementService).place(USER_ID, null, "TEAM", TEAM_ID);
             verify(writer, never()).releaseClaim(any());
+        }
+
+        @Test
+        @DisplayName("ID 入口もトークン入口と同じ手順で、ById の locator を使う")
+        void ID入口は同じ手順() {
+            active();
+            given(writer.inspectScope(new InviteLocator.ById(100L)))
+                    .willReturn(Optional.of(new InviteScopeRef("TEAM", TEAM_ID)));
+            given(writer.claim(any(), eq(USER_ID), anyBoolean(), any())).willReturn(TICKET);
+            given(placementService.checkInviteFolder(USER_ID, FOLDER_ID, "TEAM")).willReturn(InviteFolderCheck.OK);
+            given(membershipGrantService.grantRole("TEAM", TEAM_ID, USER_ID, 3L, 2L, "INVITE_TOKEN"))
+                    .willReturn(GrantOutcome.GRANTED);
+
+            facade.acceptInvitationById(100L, USER_ID, FOLDER_ID);
+
+            InOrder order = inOrder(userRowLockService, writer, membershipGrantService, placementService);
+            order.verify(userRowLockService).lock(USER_ID);
+            order.verify(writer).inspectScope(new InviteLocator.ById(100L));
+            order.verify(writer).claim(eq(new InviteLocator.ById(100L)), eq(USER_ID), anyBoolean(), any());
+            order.verify(membershipGrantService).grantRole("TEAM", TEAM_ID, USER_ID, 3L, 2L, "INVITE_TOKEN");
+            order.verify(writer).recordJoined(CLAIM_ID);
+            order.verify(placementService).place(USER_ID, FOLDER_ID, "TEAM", TEAM_ID);
         }
 
         @Test
@@ -179,6 +205,21 @@ class InviteAcceptanceFacadeTest {
                     });
             verify(writer).releaseClaim(CLAIM_ID);
             verify(writer, never()).recordJoined(any());
+            verifyNoInteractions(placementService);
+        }
+
+        @Test
+        @DisplayName("ALREADY_JOINED で claim に付与印あり（再開した保留承認がこの claim で付与済み）→ 戻さず確定して 409")
+        void ALREADY_JOINEDで付与印ありは確定() {
+            claimable();
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willReturn(GrantOutcome.ALREADY_JOINED);
+            given(writer.releaseClaim(CLAIM_ID)).willReturn(InviteAcceptanceWriter.ReleaseOutcome.GRANT_COMMITTED);
+
+            assertThatThrownBy(() -> facade.joinByInvite(TOKEN, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_003));
+            verify(writer).recordJoined(CLAIM_ID);
             verifyNoInteractions(placementService);
         }
 
@@ -252,13 +293,134 @@ class InviteAcceptanceFacadeTest {
     }
 
     @Nested
+    @DisplayName("joinByInviteTokenHash（保留承認の入口。CMP-261107-1833 §9-3・§9-4）")
+    class JoinByHash {
+
+        private final InviteClaimTicket resumed = new InviteClaimTicket(CLAIM_ID, 100L, "TEAM", TEAM_ID, 3L, 2L, true);
+
+        private void claimableByHash(InviteClaimTicket ticket) {
+            active();
+            given(writer.inspectScope(new InviteLocator.ByTokenHash(HASH)))
+                    .willReturn(Optional.of(new InviteScopeRef("TEAM", TEAM_ID)));
+            given(writer.claimOrResume(any(), eq(USER_ID), anyBoolean(), isNull())).willReturn(ticket);
+        }
+
+        @Test
+        @DisplayName("P2: 新規 claim で ALREADY_JOINED、claim に付与印なし（別経路の参加）→ 解放して 409 TEAM_003。確定も配置もしない")
+        void 新規claimのALREADY_JOINEDで付与印なしは解放() {
+            claimableByHash(TICKET);
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willReturn(GrantOutcome.ALREADY_JOINED);
+            given(writer.releaseClaim(CLAIM_ID)).willReturn(InviteAcceptanceWriter.ReleaseOutcome.RELEASED);
+
+            assertThatThrownBy(() -> facade.joinByInviteTokenHash(HASH, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> {
+                        assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_003);
+                        assertThat(e.getHttpStatusOverride()).isEqualTo(HttpStatus.CONFLICT);
+                    });
+            verify(writer).releaseClaim(CLAIM_ID);
+            verify(writer, never()).recordJoined(any());
+            verifyNoInteractions(placementService);
+        }
+
+        @Test
+        @DisplayName("P2: 再開した claim でも付与印が無ければ ALREADY_JOINED は別経路の参加として解放し 409 TEAM_003")
+        void 再開claimのALREADY_JOINEDで付与印なしは解放() {
+            claimableByHash(resumed);
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willReturn(GrantOutcome.ALREADY_JOINED);
+            given(writer.releaseClaim(CLAIM_ID)).willReturn(InviteAcceptanceWriter.ReleaseOutcome.RELEASED);
+
+            assertThatThrownBy(() -> facade.joinByInviteTokenHash(HASH, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_003));
+            verify(writer).releaseClaim(CLAIM_ID);
+            verify(writer, never()).recordJoined(any());
+            verifyNoInteractions(placementService);
+        }
+
+        @Test
+        @DisplayName("P1: ALREADY_JOINED で claim に付与印あり（別 attempt がこの claim で付与済み）→ 戻さず確定し 409 TEAM_003")
+        void ALREADY_JOINEDで付与印ありは確定() {
+            claimableByHash(TICKET);
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willReturn(GrantOutcome.ALREADY_JOINED);
+            given(writer.releaseClaim(CLAIM_ID)).willReturn(InviteAcceptanceWriter.ReleaseOutcome.GRANT_COMMITTED);
+
+            assertThatThrownBy(() -> facade.joinByInviteTokenHash(HASH, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_003));
+            verify(writer).recordJoined(CLAIM_ID);
+            verifyNoInteractions(placementService);
+        }
+
+        @Test
+        @DisplayName("Codex P2（旧データ）: ALREADY_JOINED で claim が付与されたか不明な旧データ → 戻さず確定し 409 TEAM_003")
+        void ALREADY_JOINEDで旧データは確定() {
+            claimableByHash(resumed);
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willReturn(GrantOutcome.ALREADY_JOINED);
+            given(writer.releaseClaim(CLAIM_ID)).willReturn(InviteAcceptanceWriter.ReleaseOutcome.GRANT_UNKNOWN);
+
+            assertThatThrownBy(() -> facade.joinByInviteTokenHash(HASH, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_003));
+            verify(writer).recordJoined(CLAIM_ID);
+            verifyNoInteractions(placementService);
+        }
+
+        @Test
+        @DisplayName("P1: 再開した claim の付与がコミット済み（grantCommitted）→ T7 を行わず確定と配置だけ行う")
+        void 付与コミット済みの再開はT7なしで確定() {
+            claimableByHash(new InviteClaimTicket(CLAIM_ID, 100L, "TEAM", TEAM_ID, 3L, 2L, true, true));
+
+            facade.joinByInviteTokenHash(HASH, USER_ID);
+
+            verifyNoInteractions(membershipGrantService);
+            verify(writer, never()).releaseClaim(any());
+            InOrder order = inOrder(writer, placementService);
+            order.verify(writer).recordJoined(CLAIM_ID);
+            order.verify(placementService).place(USER_ID, null, "TEAM", TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("新規 claim で T7 の業務例外（ロールバック完了）は従来どおり解放して再送する")
+        void 新規claimの業務例外は解放() {
+            claimableByHash(TICKET);
+            BusinessException original = new BusinessException(RoleErrorCode.ROLE_002);
+            given(membershipGrantService.grantRole(anyString(), anyLong(), anyLong(), anyLong(), anyLong(), anyString()))
+                    .willThrow(original);
+
+            assertThatThrownBy(() -> facade.joinByInviteTokenHash(HASH, USER_ID)).isSameAs(original);
+            verify(writer).releaseClaim(CLAIM_ID);
+            verify(writer, never()).recordJoined(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("settleOrphanClaim（在籍済みでの残 claim の片付け）")
+    class SettleOrphan {
+
+        @Test
+        @DisplayName("Writer の片付け（付与印で確定または解放）に委ね、失敗しても例外を出さない")
+        void 片付けを委ねる() {
+            given(writer.settleOrphanClaim(new InviteLocator.ByTokenHash(HASH), USER_ID))
+                    .willThrow(new IllegalStateException("片付け失敗"));
+
+            facade.settleOrphanClaim(HASH, USER_ID);
+
+            verify(writer).settleOrphanClaim(new InviteLocator.ByTokenHash(HASH), USER_ID);
+        }
+    }
+
+    @Nested
     @DisplayName("declineInvite")
     class Decline {
 
         @Test
         @DisplayName("新規に辞退したときだけ audit_logs に DECLINED を記録する")
         void 新規辞退は監査を記録() {
-            given(writer.decline(new InviteLocator.ByToken(TOKEN), USER_ID))
+            given(writer.decline(new InviteLocator.ByTokenHash(HASH), USER_ID))
                     .willReturn(new InviteDeclineResult(true, 100L, USER_ID, TEAM_ID, null));
 
             facade.declineInvite(TOKEN, USER_ID);
@@ -279,6 +441,20 @@ class InviteAcceptanceFacadeTest {
             verify(auditLogService).record(eq("ORGANIZATION_MEMBERSHIP_INVITE_DECLINED"), eq(USER_ID), eq(USER_ID),
                     isNull(), eq(20L), isNull(), isNull(), isNull(),
                     eq("{\"token_id\":101,\"reason\":\"DECLINED\"}"));
+        }
+
+        @Test
+        @DisplayName("ID 入口は ById の locator で辞退する（ハッシュ化しない）")
+        void ID入口の辞退() {
+            given(writer.decline(new InviteLocator.ById(100L), USER_ID))
+                    .willReturn(new InviteDeclineResult(true, 100L, USER_ID, TEAM_ID, null));
+
+            facade.declineInvitationById(100L, USER_ID);
+
+            verify(writer).decline(new InviteLocator.ById(100L), USER_ID);
+            verify(auditLogService).record(eq("TEAM_MEMBERSHIP_INVITE_DECLINED"), eq(USER_ID), eq(USER_ID),
+                    eq(TEAM_ID), isNull(), isNull(), isNull(), isNull(),
+                    eq("{\"token_id\":100,\"reason\":\"DECLINED\"}"));
         }
 
         @Test

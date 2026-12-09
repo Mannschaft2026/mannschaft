@@ -16,6 +16,8 @@ import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftScheduleFacade;
+import com.mannschaft.app.shift.service.ShiftScheduleService;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.shiftbudget.dto.AllocationCreateRequest;
 import com.mannschaft.app.shiftbudget.dto.RequiredSlotsRequest;
@@ -39,12 +41,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -79,9 +83,12 @@ import static org.awaitility.Awaitility.await;
  *
  * <p>クラスに {@code @Transactional} を付けない。消化の記録・取消は AFTER_COMMIT + 非同期で走り、
  * 並行テストは別スレッド・別トランザクションを要するため。</p>
+ *
+ * <p>CMP-260910-1811: 個別のフラグ上書きを使わず、共通テストプロファイル由来の
+ * 実 {@link ShiftBudgetProperties} が有効であることを fixture 作成前に確認する。
+ * 割当・消化・認可・競合の試験は、その同じ実 Bean 設定で走る。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("F01.2.1 3-C シフト予算の複数親対応（実DB）")
 class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
 
@@ -89,6 +96,10 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     private static final LocalDate JUL_31 = LocalDate.of(2026, 7, 31);
     private static final BigDecimal AMOUNT = new BigDecimal("8000.00");
 
+    @Autowired
+    private ShiftBudgetProperties shiftBudgetProperties;
+    @Autowired
+    private Environment environment;
     @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
@@ -110,6 +121,13 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftScheduleRepository scheduleRepository;
     @Autowired
+    private ShiftScheduleService scheduleService;
+    @Autowired
+    private ShiftScheduleFacade scheduleFacade;
+    @Autowired
+    @Qualifier("event-pool")
+    private ThreadPoolTaskExecutor eventExecutor;
+    @Autowired
     private ShiftSlotRepository slotRepository;
     @Autowired
     private ShiftHourlyRateRepository hourlyRateRepository;
@@ -119,6 +137,8 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     private FeatureFlagRepository featureFlagRepository;
     @Autowired
     private CacheManager cacheManager;
+    @Autowired
+    private ShiftBudgetFeatureService featureService;
 
     @PersistenceContext
     private EntityManager em;
@@ -131,6 +151,15 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("個別上書きなしで共通 test YAML の予算機能フラグが実 Bean に届く")
+                .isTrue();
+        assertThat(shiftBudgetProperties.isMonthlyCloseCronEnabled())
+                .as("月次締めの定期起動は無効のまま検査する").isFalse();
+        assertThat(environment.getProperty("feature.shift-budget.retry-batch-enabled", Boolean.class))
+                .as("失敗イベント再試行の定期起動は無効のまま検査する").isFalse();
+        assertThat(environment.getProperty("mannschaft.line.signature-verify.mode"))
+                .as("LINE の test 用モードは文字列 off として解決される").isEqualTo("off");
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         String nonce = nonce();
         transactionTemplate.executeWithoutResult(tx -> {
@@ -280,6 +309,74 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         assertThat(consumedAmount(allocX)).isPositive();
     }
 
+    @Test
+    @DisplayName("AC05/10 X有効/Y無効で再公開しても旧Yの消化・実額・監査を変えない")
+    void 無効な旧計上先は再公開で取り消さない() {
+        Fixture f = seedPublishedShift(false);
+        transactionTemplate.executeWithoutResult(tx -> scheduleRepository.findById(f.scheduleId()).orElseThrow()
+                .startAdjusting());
+        Long allocY = seedAllocation(orgY, teamT);
+        jdbcTemplate.update("UPDATE shift_budget_allocations SET period_end = ? WHERE id = ?", JUL_1, allocY);
+        setAuth(teamAdminId);
+        assertThat(featureService.isEnabled(orgY)).isTrue();
+        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", teamAdminId);
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() -> assertThat(consumptionCount(allocY)).isEqualTo(1));
+        await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
+                && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
+        Long oldY = jdbcTemplate.queryForObject("SELECT id FROM shift_budget_consumptions WHERE allocation_id = ?",
+                Long.class, allocY);
+        assertThat(jdbcTemplate.queryForObject("SELECT publication_generation FROM shift_budget_consumptions WHERE id = ?",
+                Long.class, oldY)).isEqualTo(1L);
+        assertThat(consumedAmount(allocY)).isEqualByComparingTo(AMOUNT);
+        Long allocX = seedAllocation(orgX, teamT);
+        jdbcTemplate.update("UPDATE shift_budget_allocations SET period_start = ? WHERE id = ?",
+                JUL_1.plusDays(1), allocX);
+        setShiftBudgetFlag(orgY, false);
+        setShiftBudgetFlag(orgX, true);
+        assertThat(featureService.isEnabled(orgY)).as("実計上後の組織Yは現在OFF").isFalse();
+        assertThat(featureService.isEnabled(orgX)).as("現在の計上先XはON").isTrue();
+        assertThat(allocationRepository.findOrganizationIdsWithTeamAllocationContaining(teamT, JUL_1))
+                .containsExactly(orgY);
+        assertThat(allocationRepository.findOrganizationIdsWithTeamAllocationContaining(teamT, JUL_1.plusDays(1)))
+                .containsExactly(orgX);
+        transactionTemplate.executeWithoutResult(tx -> {
+            slotRepository.findById(f.slotId()).orElseThrow().updateAssignedUserIds("[]");
+            slotRepository.save(ShiftSlotEntity.builder().scheduleId(f.scheduleId())
+                    .slotDate(JUL_1.plusDays(1)).startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0))
+                    .requiredCount(1).assignedUserIds("[" + sysAdminId + "]").build());
+        });
+        var oldYBefore = jdbcTemplate.queryForMap("SELECT * FROM shift_budget_consumptions WHERE id = ?", oldY);
+        int oldYAudits = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? "
+                + "AND event_type LIKE 'SHIFT_BUDGET_CONSUMPTION_%'", Integer.class, orgY);
+        assertThat(oldYAudits).as("初回Y計上の実成功監査").isEqualTo(1);
+        // 公開取消（PUBLISHED→ADJUSTING）を、親ロックと取消イベントで再現する。
+        transactionTemplate.executeWithoutResult(tx -> {
+            var schedule = scheduleRepository.findByIdForUpdate(f.scheduleId()).orElseThrow();
+            schedule.startAdjusting();
+            eventPublisher.publishEvent(new com.mannschaft.app.shift.event.ShiftScheduleClosedEvent(
+                    f.scheduleId(), teamT, sysAdminId,
+                    com.mannschaft.app.shift.event.ShiftScheduleCloseReason.UNPUBLISHED,
+                    schedule.getPublicationGeneration()));
+        });
+        await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
+                && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
+        scheduleFacade.transitionStatus(f.scheduleId(), "PUBLISHED", teamAdminId);
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() -> assertThat(consumptionCount(allocX)).isEqualTo(1));
+        await().atMost(20, TimeUnit.SECONDS).until(() -> eventExecutor.getActiveCount() == 0
+                && eventExecutor.getThreadPoolExecutor().getQueue().isEmpty());
+
+        assertThat(jdbcTemplate.queryForMap("SELECT * FROM shift_budget_consumptions WHERE id = ?", oldY))
+                .as("フラグOFFの旧Yは状態・取消日時・理由・額を含む全列不変").isEqualTo(oldYBefore);
+        assertThat(consumedAmount(allocY)).isEqualByComparingTo(AMOUNT);
+        assertThat(consumedAmount(allocX)).isEqualByComparingTo(AMOUNT);
+        assertThat(jdbcTemplate.queryForObject("SELECT publication_generation FROM shift_budget_consumptions "
+                + "WHERE allocation_id = ? AND status = 'PLANNED'", Long.class, allocX)).isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? "
+                + "AND event_type LIKE 'SHIFT_BUDGET_CONSUMPTION_%'", Integer.class, orgY)).isEqualTo(oldYAudits);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM shift_budget_failed_events WHERE organization_id = ?",
+                Integer.class, orgY)).isZero();
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // AC-G125: 取消・照合バッチは計上時の組織を使う
     // ═══════════════════════════════════════════════════════════════
@@ -288,7 +385,9 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-G125 アーカイブ取消は再解決せず、計上時の割当の組織 X で取り消し・監査記録する（Y のフラグ OFF でも）")
     void 取消は計上時の組織で行う() {
         setShiftBudgetFlag(orgY, false);
-        Fixture f = seedPublishedShift(false);
+        // CMP-260909-2152 α: 取消 TX は消化時点のスケジュール状態を正本として読む（設計 §4.5）。ShiftArchivedEvent を流す以上、
+        // 実際の流れと同じくスケジュール行は ARCHIVED でなければならない（PUBLISHED のままでは整合取消に回り、担当者の消化は残る）。
+        Fixture f = seedPublishedShift(true);
         Long allocX = seedAllocation(orgX, teamT);
         Long consumptionId = seedConsumption(allocX, f);
 
@@ -306,7 +405,8 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-G125 T が X を脱退した後でも、取消は計上時の X で行われる")
     void 脱退後でも計上時の組織で取り消す() {
-        Fixture f = seedPublishedShift(false);
+        // アーカイブイベントを流すので、スケジュール行も ARCHIVED（上の試験と同じ理由。CMP-260909-2152 α §4.5）
+        Fixture f = seedPublishedShift(true);
         Long allocX = seedAllocation(orgX, teamT);
         Long consumptionId = seedConsumption(allocX, f);
         jdbcTemplate.update("DELETE FROM team_org_memberships WHERE team_id = ? AND organization_id = ?",
@@ -459,7 +559,7 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     private Long seedConsumption(Long allocationId, Fixture f) {
         return transactionTemplate.execute(tx -> {
             ShiftBudgetConsumptionEntity c = consumptionRepository.save(
-                    ShiftBudgetConsumptionEntity.builder()
+                    ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15))
                             .allocationId(allocationId)
                             .shiftId(f.scheduleId)
                             .slotId(f.slotId)

@@ -13,7 +13,7 @@ const categories = computed<SidebarCategory[]>(() => [
     icon: 'pi pi-home',
     items: [
       { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', moduleSlug: null, requiredRole: 'MEMBER' },
-      { labelKey: 'teamSidebar.item.announcements', icon: 'pi pi-bullhorn', path: 'announcements', moduleSlug: null, requiredRole: 'MEMBER' },
+      { labelKey: 'teamSidebar.item.announcements', icon: 'pi pi-megaphone', path: 'announcements', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.chat', icon: 'pi pi-comments', path: 'chat', moduleSlug: 'chat', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.bulletin', icon: 'pi pi-clipboard', path: 'bulletin', moduleSlug: 'bulletin', requiredRole: 'MEMBER' },
     ],
@@ -58,7 +58,7 @@ const categories = computed<SidebarCategory[]>(() => [
       // CMP-261012-0313: 資格画面（/teams/*/skills）は FEATURE_SKILL_RESUME_ENABLED のゲート対象。
       // ゲートが閉じている間は導線を出さない（GATE_ROUTE_MAP と同じ gate_key）。
       { labelKey: 'teamSidebar.item.skills', icon: 'pi pi-star', path: 'skills', moduleSlug: 'member_intro', requiredRole: 'MEMBER', gateKey: 'FEATURE_SKILL_RESUME_ENABLED' },
-      { labelKey: 'teamSidebar.item.circulation', icon: 'pi pi-envelope', path: 'circulation', moduleSlug: 'circulation', requiredRole: 'MEMBER' },
+      { labelKey: 'teamSidebar.item.circulation', icon: 'pi pi-envelope', path: 'circulation', moduleSlug: 'circular', requiredRole: 'MEMBER' },
       // クイック確認（F04.9）は日常の連絡手段として回覧板の隣に置く。
       // 既存URLと checkAdminOrAbove に合わせた権限は後方互換のため維持する。
       { labelKey: 'teamSidebar.item.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
@@ -103,6 +103,10 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.incidents', icon: 'pi pi-exclamation-triangle', path: 'incidents', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.equipment', icon: 'pi pi-cog', path: 'equipment', moduleSlug: 'equipment', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.parking', icon: 'pi pi-car', path: 'parking', moduleSlug: 'parking', requiredRole: 'MEMBER' },
+      // CMP-261127-1814 ALIC-7: /teams/{slug}/signage への入口（従来は URL 直打ちでしか辿り着けなかった）。
+      // 画面作成・トークン発行は BE の checkAdminOrAbove（ADMIN/DEPUTY_ADMIN）のため DEPUTY_ADMIN。
+      // OPTIONAL モジュール digital_signage（機能設定で ON/OFF）と、route 側の機能ゲートに揃える。
+      { labelKey: 'teamSidebar.item.signage', icon: 'pi pi-desktop', path: 'signage', moduleSlug: 'digital_signage', requiredRole: 'DEPUTY_ADMIN', gateKey: 'FEATURE_PROMOTION_ENABLED' },
       // CMP-260909-1141 Phase 3: 業者マスタ（/admin/vendors）は repair_longterm_plan（修繕長期計画）
       // モジュールが持つ相見積もりカンバンで使う業者台帳。スコープをクエリで受け取る実装のため
       // absolutePath にクエリを付けて渡す（BaseSidebar が itemLinkTo() でそのまま使う）。
@@ -131,10 +135,12 @@ const categories = computed<SidebarCategory[]>(() => [
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'teamSidebar.item.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
       { labelKey: 'teamSidebar.item.memberPermissions', icon: 'pi pi-user-edit', path: '', absolutePath: '/admin/member-permissions', moduleSlug: null, requiredRole: 'ADMIN' },
-      { labelKey: 'teamSidebar.item.settings', icon: 'pi pi-sliders-h', path: 'settings/shift', moduleSlug: null, requiredRole: 'ADMIN' },
+      { labelKey: 'teamSidebar.item.shiftSettings', icon: 'pi pi-sliders-h', path: 'settings/shift', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-manage' },
       // CMP-260910-1555: 時給を登録する入口が画面に無く、シフトを公開しても予算の消化額が
-      // 0 円のままになっていたため新設。金銭情報なので ADMIN 限定。
-      { labelKey: 'teamSidebar.item.hourlyRate', icon: 'pi pi-yen', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'ADMIN' },
+      // 0 円のままになっていたため新設。金銭情報なので閲覧は ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・
+      // 時給閲覧切替が ON の DEPUTY_ADMIN に限る（CMP-261125-2114）。見られない人には導線を出さない
+      // （BaseSidebar が access で判定。URL 直打ちは hourly-rate.vue が「見つかりません」にする）。
+      { labelKey: 'teamSidebar.item.hourlyRate', icon: 'pi pi-wallet', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-hourly-rate' },
       { labelKey: 'teamSidebar.item.faqSettings', icon: 'pi pi-question-circle', path: 'settings/faq-settings', moduleSlug: null, requiredRole: 'ADMIN' },
 
       // F20.1: 課金・プラン管理（閲覧はメンバー可・操作はADMIN限定。ナビはメンバー以上に表示）

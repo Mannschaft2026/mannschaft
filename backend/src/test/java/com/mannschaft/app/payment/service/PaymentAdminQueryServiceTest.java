@@ -24,8 +24,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * F10.1.1 / P1: {@link PaymentAdminQueryService} 単体テスト。
@@ -65,6 +67,25 @@ class PaymentAdminQueryServiceTest {
     }
 
     @Test
+    @DisplayName("未収請求0件 → プレビューと表示名の取得を省略して空集計を返す")
+    void 未収請求ゼロ件はプレビューを取得しない() {
+        given(paymentRequestRepository.countByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
+                eq(ScopeKind.ORG), eq(ORG_ID), anyCollection())).willReturn(0L);
+        // 修正前も空ページを返し、null参照ではなく不要なクエリ呼び出しを検出する。
+        lenient().when(paymentRequestRepository.findByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
+                any(), any(), anyCollection(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
+        PendingAggregate result = service.unsettledForOrg(ORG_ID, ORG_SLUG, 3);
+
+        assertThat(result.pendingCount()).isZero();
+        assertThat(result.items()).isEmpty();
+        verify(paymentRequestRepository, never())
+                .findByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
+                        any(), any(), anyCollection(), any());
+        verifyNoInteractions(nameResolverService);
+    }
+
+    @Test
     @DisplayName("PROCESSING は未収集合に含め、期限超過集合には含めない")
     void processingIsIncludedInUnsettledSet() {
         given(paymentRequestRepository.countByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
@@ -81,7 +102,7 @@ class PaymentAdminQueryServiceTest {
     }
 
     @Test
-    @DisplayName("preview_size>0 → ORG + StatusIn でプレビュー取得・発行者名バルク解決・detail_route は id を含む個別遷移先")
+    @DisplayName("preview_size>0 → ORG + StatusIn でプレビュー取得・発行者名バルク解決・detail_route は一覧で対象請求を開く")
     void countAndPreview() {
         given(paymentRequestRepository.countByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
                 eq(ScopeKind.ORG), eq(ORG_ID), anyCollection())).willReturn(1L);
@@ -101,9 +122,9 @@ class PaymentAdminQueryServiceTest {
         PendingAggregate.Item item = result.items().get(0);
         assertThat(item.title()).isEqualTo("年会費請求");
         assertThat(item.requestedBy()).isEqualTo("経理担当");
-        // id は主キー(UUID)の文字列・detail_route は id を含む個別遷移先（§3.1 / §3.3）
+        // id は主キー(UUID)の文字列。既存の請求一覧で対象請求を指定する。
         assertThat(item.id()).isEqualTo(pid.toString());
-        assertThat(item.detailRoute()).isEqualTo("/organizations/dev-org/admin/payments/" + pid);
+        assertThat(item.detailRoute()).isEqualTo("/organizations/dev-org/payment-requests?requestId=" + pid);
     }
 
     // ──────────────────────────────────────────────────────────────

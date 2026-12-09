@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, ref } from 'vue'
 import Widget from './WidgetAnnouncements.vue'
 import { toAnnouncementItem } from '~/utils/announcementAdapter'
@@ -14,13 +15,16 @@ vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captur
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: vi.fn() }) }))
 vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
-  state: ref('CLOSED'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }) }))
 const Card = defineComponent({ template: '<div><slot name="header"/><slot /></div>' })
 const Item = defineComponent({ props: ['item'], emits: ['click'], template: '<button @click="$emit(\'click\', item, $event.currentTarget)">{{ item.title }}</button>' })
 let wrapper: VueWrapper | undefined
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  setActivePinia(createPinia())
+})
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 function render() {
   wrapper = mount(Widget, { props: { scopeType: 'TEAM', scopeId: '2', initialItems: [toAnnouncementItem({

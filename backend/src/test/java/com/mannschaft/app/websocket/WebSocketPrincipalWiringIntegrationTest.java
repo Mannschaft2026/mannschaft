@@ -43,11 +43,11 @@ import java.lang.reflect.Type;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -235,20 +235,18 @@ class WebSocketPrincipalWiringIntegrationTest {
         StompSession session = connect(null, null);
         assertThat(session.isConnected()).as("匿名でも CONNECT は成立する（匿名接続許容）").isTrue();
 
-        String probeDestination = "/topic/principal-probe/" + UUID.randomUUID();
-        session.subscribe(probeDestination, new StompSessionHandlerAdapter() { });
-        SubscribeObservation observed = SubscribeEventRecorder.await(probeDestination, Duration.ofSeconds(30));
+        String probeId = subscribeProbe(session);
+        SubscribeObservation observed = SubscribeEventRecorder.await(probeId, Duration.ofSeconds(30));
 
         assertThat(observed).as("SUBSCRIBE がサーバに届くこと").isNotNull();
         assertThat(observed.principalName()).as("匿名セッションに Principal は無い").isNull();
         assertThat(observed.sessionUserId()).as("匿名セッションに session userId は無い").isNull();
     }
 
-    /** 任意の /topic を SUBSCRIBE し、サーバ側で観測した Principal 名と session userId が同一ソースであることを検証する。 */
+    /** 観測用の購読を SUBSCRIBE し、サーバ側で観測した Principal 名と session userId が同一ソースであることを検証する。 */
     private void assertSubscribeSeesSameSource(StompSession session, long expectedUserId) throws InterruptedException {
-        String probeDestination = "/topic/principal-probe/" + UUID.randomUUID();
-        session.subscribe(probeDestination, new StompSessionHandlerAdapter() { });
-        SubscribeObservation observed = SubscribeEventRecorder.await(probeDestination, Duration.ofSeconds(30));
+        String probeId = subscribeProbe(session);
+        SubscribeObservation observed = SubscribeEventRecorder.await(probeId, Duration.ofSeconds(30));
 
         assertThat(observed).as("SUBSCRIBE がサーバに届くこと").isNotNull();
         assertThat(observed.sessionUserId())
@@ -282,6 +280,25 @@ class WebSocketPrincipalWiringIntegrationTest {
         assertThat(inbox.poll(10, TimeUnit.SECONDS)).as("Cookie 認証セッションへユーザー宛通知が届く").isNotNull();
     }
 
+    /**
+     * 観測用の購読を張り、その購読 ID を返す。購読先は宛先ポリシー（websocket_external_broker_valkey.md §2.7）の
+     * 許可リスト内で、先行リリースの範囲内で必ず残り購読認可を要しないユーザー宛通知（匿名でも購読できる）。
+     * 観測は一意な購読 ID で引き当てる。
+     */
+    private static String subscribeProbe(StompSession session) {
+        String probeId = PROBE_ID_PREFIX + PROBE_IDS.incrementAndGet();
+        StompHeaders headers = new StompHeaders();
+        headers.setDestination("/user/queue/notifications");
+        headers.setId(probeId);
+        session.subscribe(headers, new StompSessionHandlerAdapter() { });
+        return probeId;
+    }
+
+    /** 観測用購読 ID のプレフィックス。 */
+    private static final String PROBE_ID_PREFIX = "principal-probe-";
+
+    private static final AtomicLong PROBE_IDS = new AtomicLong();
+
     /** サーバ側 SUBSCRIBE 時点の Principal 名と session 属性 userId。 */
     record SubscribeObservation(String principalName, Object sessionUserId) { }
 
@@ -298,26 +315,26 @@ class WebSocketPrincipalWiringIntegrationTest {
         @EventListener
         public void onSubscribe(SessionSubscribeEvent event) {
             SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.wrap(event.getMessage());
-            String destination = accessor.getDestination();
-            if (destination == null || !destination.startsWith("/topic/principal-probe/")) {
+            String subscriptionId = accessor.getSubscriptionId();
+            if (subscriptionId == null || !subscriptionId.startsWith(PROBE_ID_PREFIX)) {
                 return;
             }
             Map<String, Object> attrs = accessor.getSessionAttributes();
             Object sessionUserId = attrs == null ? null : attrs.get("userId");
             String principalName = event.getUser() == null ? null : event.getUser().getName();
-            OBSERVED.put(destination, new SubscribeObservation(principalName, sessionUserId));
+            OBSERVED.put(subscriptionId, new SubscribeObservation(principalName, sessionUserId));
         }
 
-        static SubscribeObservation await(String destination, Duration timeout) throws InterruptedException {
+        static SubscribeObservation await(String subscriptionId, Duration timeout) throws InterruptedException {
             long deadline = System.currentTimeMillis() + timeout.toMillis();
             while (System.currentTimeMillis() < deadline) {
-                SubscribeObservation observation = OBSERVED.get(destination);
+                SubscribeObservation observation = OBSERVED.get(subscriptionId);
                 if (observation != null) {
                     return observation;
                 }
                 Thread.sleep(50);
             }
-            return OBSERVED.get(destination);
+            return OBSERVED.get(subscriptionId);
         }
     }
 

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, ref } from 'vue'
 import Widget from './WidgetAnnouncements.vue'
 import type { AnnouncementFeedItem } from '~/types/announcement'
@@ -24,7 +25,7 @@ vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captur
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError }) }))
 vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
-  state: ref('CLOSED'), preview: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
+  state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
 }) }))
 
@@ -38,7 +39,10 @@ const stubs = { DashboardWidgetCard: Card, AnnouncementItem: Item, Button, NuxtL
   DashboardErrorState: true, DashboardEmptyState: true, AnnouncementDetailModal: true }
 
 let wrapper: VueWrapper | undefined
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  setActivePinia(createPinia())
+})
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
 interface RawItem { id: number, scopeType: 'TEAM' | 'ORGANIZATION', scopeId: number, isPinned?: boolean, isRead?: boolean }
