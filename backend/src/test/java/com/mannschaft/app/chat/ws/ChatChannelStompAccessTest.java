@@ -9,6 +9,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -48,5 +52,21 @@ class ChatChannelStompAccessTest {
     void 閲覧不可() {
         when(chatChannelAccessGuard.canViewChannel(5L, 88L)).thenReturn(false);
         assertThat(access.decide(5L, 88L)).isEqualTo(ChatChannelStompAccess.Decision.DENIED);
+    }
+
+    @Test
+    @DisplayName("A3-5: 閲覧できるが範囲外チャンネルが閉鎖中なら CLOSED（購読は FEATURE_DISABLED で拒否される）")
+    void 閉鎖中は閲覧できる人にCLOSED() {
+        when(chatChannelAccessGuard.canViewChannel(5L, 77L)).thenReturn(true);
+        when(chatChannelAccessGuard.isClosedForViewer(5L, 77L)).thenReturn(true);
+        assertThat(access.decide(5L, 77L)).isEqualTo(ChatChannelStompAccess.Decision.CLOSED);
+    }
+
+    @Test
+    @DisplayName("A3-5: 閲覧できない人には閉鎖中でも CLOSED ではなく DENIED（実在を漏らさない）")
+    void 閉鎖中でも見えない人はDENIED() {
+        when(chatChannelAccessGuard.canViewChannel(5L, 88L)).thenReturn(false);
+        assertThat(access.decide(5L, 88L)).isEqualTo(ChatChannelStompAccess.Decision.DENIED);
+        verify(chatChannelAccessGuard, never()).isClosedForViewer(anyLong(), any());
     }
 }

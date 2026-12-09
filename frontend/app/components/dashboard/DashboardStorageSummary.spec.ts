@@ -153,4 +153,37 @@ describe('DashboardStorageSummary', () => {
     await card.trigger('click')
     expect(navigateTo).toHaveBeenCalledWith('/settings/storage')
   })
+  describe('CMP-261006-0903 チーム名・組織名のカードはそのスコープの画面へ遷移する', () => {
+    it('チームのカードは /settings/storage ではなくチーム画面へ遷移する', async () => {
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL'), usage('TEAM'), usage('ORGANIZATION')])
+      const wrapper = await mountSummary()
+      await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
+      expect(navigateTo).toHaveBeenCalledTimes(1)
+      expect(navigateTo).toHaveBeenCalledWith('/teams/team-a')
+    })
+
+    it('組織のカードは組織画面へ遷移する', async () => {
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL'), usage('TEAM'), usage('ORGANIZATION')])
+      const wrapper = await mountSummary()
+      await wrapper.get('[data-testid="storage-card-2"]').trigger('click')
+      expect(navigateTo).toHaveBeenCalledWith('/organizations/org-a')
+    })
+
+    it('slug が無いときは数値 ID でスコープ画面へ遷移する（/settings/storage へは倒さない）', async () => {
+      getMyStorageUsage.mockResolvedValue([usage('TEAM', { slug: null, scopeId: 42 })])
+      dashboardStore.selectedTeamId = '42'
+      const wrapper = await mountSummary()
+      await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
+      expect(navigateTo).toHaveBeenCalledWith('/teams/42')
+    })
+
+    it('個人のカードと、スコープ未選択のカードは従来どおり /settings/storage へ遷移する', async () => {
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL')])
+      const wrapper = await mountSummary()
+      await wrapper.get('[data-testid="storage-card-0"]').trigger('click')
+      await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
+      expect(navigateTo).toHaveBeenNthCalledWith(1, '/settings/storage')
+      expect(navigateTo).toHaveBeenNthCalledWith(2, '/settings/storage')
+    })
+  })
 })

@@ -157,6 +157,10 @@ public abstract class AbstractMySqlIntegrationTest {
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        // ドライバ層の束縛値の捕捉（BoundSqlCapture）は接続 URL ではなくドライバのプロパティで渡す
+        // （URL を変えると getMetaData().getURL() を MYSQL.getJdbcUrl() と比べる試験が崩れるため）。全コンテキストで同一登録。
+        registry.add("spring.datasource.hikari.data-source-properties.queryInterceptors",
+                BoundSqlCapture.class::getName);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
         FakeOAuthProviders.registerProperties(registry);

@@ -7,6 +7,7 @@ import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
+import com.mannschaft.app.parking.service.ParkingSubleasePaymentAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSubleaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,6 +36,7 @@ public class TeamParkingSubleaseController {
     private final ParkingSubleaseService subleaseService;
     private final ParkingSpaceService spaceService;
     private final ParkingAccessGuard parkingAccessGuard;
+    private final ParkingSubleasePaymentAccessPolicy subleasePaymentAccessPolicy;
 
     private static final String SCOPE_TYPE = ParkingScopeType.TEAM.name();
 
@@ -101,6 +103,8 @@ public class TeamParkingSubleaseController {
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody ApplySubleaseRequest request) {
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        // 申込に使う車両は申込者本人のもの（他人・存在しない・削除済みは 404 PARKING_002 で区別しない。CMP-261124-2329）
+        parkingAccessGuard.requireOwnedVehicle(SecurityUtils.getCurrentUserId(), request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         SubleaseApplicationResponse result = subleaseService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
@@ -133,9 +137,12 @@ public class TeamParkingSubleaseController {
             @PathVariable Long teamId, @PathVariable Long id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
+        // CMP-261202-0040: 決済明細は提供者・借り手・ADMIN のみ（当事者照合は Service）。ADMIN 判定は tx の外で行う。
+        boolean scopeAdmin = subleasePaymentAccessPolicy.isScopeAdmin(SCOPE_TYPE, teamId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
-        Page<SubleasePaymentResponse> result = subleaseService.getPayments(spaceIds, id,
+        Page<SubleasePaymentResponse> result = subleaseService.getPayments(spaceIds, id, userId, scopeAdmin,
                 PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt")));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());

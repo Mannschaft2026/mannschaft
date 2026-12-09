@@ -1,6 +1,6 @@
 package com.mannschaft.app.knowledgebase.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -33,7 +33,7 @@ public class KbFavoriteController {
 
     private final KbFavoriteService kbFavoriteService;
     private final KnowledgeBaseMapper mapper;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * お気に入りページ一覧を取得する。
@@ -44,7 +44,7 @@ public class KbFavoriteController {
     @GetMapping("/teams/{teamId}/knowledge-base/favorites")
     public ApiResponse<List<KbPageSummaryResponse>> getFavorites(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
 
         List<KbPageSummaryResponse> result = kbFavoriteService
                 .getFavorites(userId, SCOPE_TYPE, teamId)
@@ -66,7 +66,7 @@ public class KbFavoriteController {
     public ApiResponse<Void> addFavorite(@PathVariable Long teamId,
                                           @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         kbFavoriteService.addFavorite(pageId, userId);
         return ApiResponse.of(null);
@@ -83,7 +83,7 @@ public class KbFavoriteController {
     public void removeFavorite(@PathVariable Long teamId,
                                @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         kbFavoriteService.removeFavorite(pageId, userId);
     }

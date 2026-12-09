@@ -877,7 +877,10 @@
       "emptyList": "You have not hidden anyone.",
       "unmuteAction": "Show again",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Could not load more posts",
+    "feedRetry": "Try again",
+    "feedOpenAll": "View the full timeline"
   },
   "gallery": {
     "title": "Gallery",
@@ -933,6 +936,8 @@
       "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
       "versionConflict": "This post was updated elsewhere, so your changes could not be saved. What you typed is still on this screen. Auto-save has been stopped.",
+      "saveFailed": "Could not save. What you typed is still on this screen. Please wait a moment and click \"Save\" again.",
+      "saveInvalid": "Could not save because some of the content cannot be accepted (title up to 200 characters, body up to 50,000 characters). What you typed is still on this screen.",
       "versionConflictReload": "Reload the latest version",
       "versionConflictReloadConfirm": "What you are typing will be replaced with the latest version. Reload?",
       "listHeading": "Posts",
@@ -977,7 +982,9 @@
       "disabled": "Auto-save disabled",
       "suspendedWhilePublished": "Published articles are not auto-saved. Use Save to update the published content (the previous version is kept in the history)",
       "suspendedWhileArchived": "Archived articles are not auto-saved. Use Save to apply your changes",
-      "suspendedNotice": "This article is published, so auto-save has been stopped. Reload the latest content to check the article status, then use Save to update it"
+      "suspendedNotice": "This article is published, so auto-save has been stopped. Reload the latest content to check the article status, then use Save to update it",
+      "failed": "Auto-save failed. What you typed is still on this screen. Please wait a moment and click \"Save\".",
+      "failedInvalid": "Auto-save failed because some of the content cannot be accepted (title up to 200 characters, body up to 50,000 characters). What you typed is still on this screen."
     },
     "tag": {
       "heading": "Tags",
@@ -992,7 +999,13 @@
       "deleteSuccess": "Tag deleted",
       "deleteFailed": "Failed to delete"
     },
-    "pageTitle": "Blog & Announcements"
+    "pageTitle": "Blog & Announcements",
+    "duplicate": {
+      "button": "Duplicate",
+      "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
+      "success": "Post duplicated. Opening the new draft.",
+      "failed": "Failed to duplicate the post"
+    }
   },
   "todo": {
     "backToList": "Back to TODO list",
@@ -3043,7 +3056,25 @@
       "datetime": "Date & time",
       "user": "User",
       "category": "Category",
-      "event": "Event"
+      "event": "Event",
+      "ipAddress": "IP address",
+      "target": "Target"
+    },
+    "filter": {
+      "category": "Category",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply filter",
+      "invalidRange": "The start date must be on or before the end date",
+      "invalidInput": "Please check the filter conditions"
+    },
+    "categoryOption": {
+      "all": "All",
+      "AUTH": "Authentication",
+      "MEMBER": "Members",
+      "CONTENT": "Content",
+      "ADMIN": "Administration",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {

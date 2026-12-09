@@ -85,7 +85,8 @@ class ShiftScheduleSlotTxFacadeArchTest {
         Map<String, Map<String, String>> map = new LinkedHashMap<>();
         Map<String, String> schedule = new LinkedHashMap<>();
         for (String m : List.of("listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule",
-                "transitionStatus", "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule")) {
+                "transitionStatus", "getScheduleSummary", "remindUnsubmitted", "duplicateSchedule",
+                "unarchiveSchedule", "getStatusImpact")) { // CMP-261203-1211 PR-2
             schedule.put(m, SCHEDULE_FACADE);
         }
         map.put(SCHEDULE_CONTROLLER, schedule);
@@ -151,7 +152,7 @@ class ShiftScheduleSlotTxFacadeArchTest {
             total += entry.getValue().size();
         }
         // schedules 9 本・slots 6 本・PDF 1 本（ep_tables_w6.md §3.1）。
-        assertThat(total).as("W6a の対象 Controller メソッドの本数").isEqualTo(17); // CMP-261010-1432 枠間移動で +1
+        assertThat(total).as("W6a の対象 Controller メソッドの本数").isEqualTo(19); // CMP-261010-1432 枠間移動で +1 / CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
     }
 
     // ═════════════════════════════════════════════════════════════════════
