@@ -16414,13 +16414,13 @@ export interface paths {
         };
         /**
          * 公開投稿コメント一覧取得（未ログイン公開）
-         * @description 未ログインでも実行可能。public_visible=true かつ visibility=PUBLIC かつ status=PUBLISHED の BlogPost のコメント一覧を返す。 対象投稿が存在しないか非公開の場合は 404。
+         * @description 未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。
          */
         get: operations["getComments"];
         put?: never;
         /**
          * 公開投稿コメント投稿（ログイン必須）
-         * @description ログイン済みユーザーのみ実行可能。 対象投稿が存在しないか非公開の場合は 404（PUBLIC_008）。 未ログインの場合は 401。
+         * @description ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。
          */
         post: operations["postComment"];
         delete?: never;
@@ -47720,6 +47720,23 @@ export interface paths {
         };
         /** マイカルテ一覧 */
         get: operations["listMyCharts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charts/me/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** マイカルテ詳細 */
+        get: operations["getMyChart"];
         put?: never;
         post?: never;
         delete?: never;
@@ -86680,13 +86697,13 @@ export interface components {
             data?: components["schemas"]["InboxSummaryResponse"];
         };
         InboxSummaryResponse: {
-            byPriority?: {
+            byPriority: {
                 [key: string]: number;
             };
-            bySourceType?: {
+            bySourceType: {
                 [key: string]: number;
             };
-            byState?: {
+            byState: {
                 [key: string]: number;
             };
         };
@@ -87683,6 +87700,36 @@ export interface components {
         };
         ApiResponseListFolderItemResponse: {
             data?: components["schemas"]["FolderItemResponse"][];
+        };
+        ApiResponseMyChartDetailResponse: {
+            data?: components["schemas"]["MyChartDetailResponse"];
+        };
+        MyChartDetailResponse: {
+            allergyInfo?: string;
+            chiefComplaint?: string;
+            /** Format: int64 */
+            customerUserId?: number;
+            /** Format: int64 */
+            id?: number;
+            nextRecommendation?: string;
+            /** Format: date */
+            nextVisitRecommendedDate?: string;
+            photos?: components["schemas"]["MyChartPhotoResponse"][];
+            staffDisplayName?: string;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+            treatmentNote?: string;
+            /** Format: date */
+            visitDate?: string;
+        };
+        MyChartPhotoResponse: {
+            /** Format: int64 */
+            id?: number;
+            photoType?: string;
+            signedUrl?: string;
+            /** Format: date-time */
+            signedUrlExpiresAt?: string;
         };
         ApiResponseListBulletinAttachmentResponse: {
             data?: components["schemas"]["BulletinAttachmentResponse"][];
@@ -178890,6 +178937,37 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseChartRecordSummaryResponse"];
+                };
+            };
+        };
+    };
+    getMyChart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
+                };
+            };
+            /** @description 本人に共有されたカルテが無い */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMyChartDetailResponse"];
                 };
             };
         };
