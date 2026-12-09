@@ -86,6 +86,10 @@ class ParticipantContactSpaceFacadeTest {
     @Mock
     private TournamentContactSpaceAccessGate gate;
 
+    /** 親チーム上限の共通の門（CMP-261124-0159 PR-W9）。canAccessScopeContent・isBeyondTeamContentCap・isSystemAdmin の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private ParticipantContactSpaceFacade facade;
 

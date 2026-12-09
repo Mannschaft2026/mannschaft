@@ -1,6 +1,7 @@
 package com.mannschaft.app.tournament.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.tournament.ContactSpaceKind;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
@@ -46,6 +47,8 @@ public class ParticipantContactSpaceFacade {
     private final TournamentParticipantRepository participantRepository;
     private final TournamentContactSpaceRepository contactSpaceRepository;
     private final TournamentContactSpaceAccessGate accessGate;
+    /** チーム文脈の連絡スペースに親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 参加者向けに、自チームの文脈で見られる連絡スペースを解決する。
@@ -57,7 +60,10 @@ public class ParticipantContactSpaceFacade {
      */
     public ParticipantContactSpacesResponse listForParticipant(String teamSlug, Long tournamentId, Long userId) {
         // 手順2: slug 解決（例外を投げない Optional 版。不在・アーカイブ済み・PROVISIONED は空）
-        Optional<Long> teamId = teamService.resolveFollowableTeamId(teamSlug);
+        // 非公開チーム（MEMBERS_AND_ABOVE）で正式メンバー未満（在籍サポーター等）の者は、チーム不在と同一の TOUR_029 にする
+        // （参加判定・スペースの問い合わせへ進ませない。存在確認より先に判定するので不在との応答差も出ない）。
+        Optional<Long> teamId = teamService.resolveFollowableTeamId(teamSlug)
+                .filter(id -> !scopeContentAccessGate.isBeyondTeamContentCap(userId, id, "TEAM"));
         // 手順3: 参加判定（native 1 本）。チーム文脈での部門の絞り込み（P19）はここで決まる
         List<ParticipantContactDivisionRow> rows = teamId
                 .map(id -> participantRepository.findParticipantContactDivisions(id, tournamentId, userId))

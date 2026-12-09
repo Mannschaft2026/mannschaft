@@ -3,6 +3,7 @@ package com.mannschaft.app.event.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.entity.EventEntity;
@@ -36,6 +37,8 @@ public class EventScopeAccessGuard {
 
     private final EventService eventService;
     private final AccessControlService accessControlService;
+    /** 閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9。非公開チームでは正式メンバー以上だけが読める）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * イベント詳細取得の認可を検証し、検証済みイベントを返す。
@@ -56,9 +59,11 @@ public class EventScopeAccessGuard {
      * @throws BusinessException 帰属不一致（EVENT_NOT_FOUND / 404）・非メンバー（COMMON_002 / 403）
      */
     public EventEntity requireScopeMember(Long userId, EventScopeType scopeType, Long scopeId, Long eventId) {
+        // 閲覧上限（非所属・親チーム上限越え）の拒否は、イベントの存在確認より先に判定する。
+        // 拒否された者に、eventId の実在（不在の 404 と存在する場合の 403 の差）を判別させない（CMP-261124-0159 PR-W9）。
+        assertMember(userId, scopeType, scopeId);
         EventEntity event = eventService.findEventOrThrow(eventId);
         assertEventBelongsToScope(event, scopeType, scopeId);
-        assertMember(userId, scopeType, scopeId);
         return event;
     }
 
@@ -151,7 +156,7 @@ public class EventScopeAccessGuard {
         if (accessControlService.isSystemAdmin(userId)) {
             return true;
         }
-        return accessControlService.isMember(userId, event.getScopeId(), event.getScopeType().name());
+        return scopeContentAccessGate.canAccessScopeContent(userId, event.getScopeId(), event.getScopeType().name());
     }
 
     /**
@@ -186,7 +191,7 @@ public class EventScopeAccessGuard {
         if (userId != null && accessControlService.isSystemAdmin(userId)) {
             return;
         }
-        if (userId == null || !accessControlService.isMember(userId, scopeId, scopeType.name())) {
+        if (userId == null || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
