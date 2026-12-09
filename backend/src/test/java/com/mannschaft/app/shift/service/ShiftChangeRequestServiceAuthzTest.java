@@ -230,13 +230,14 @@ class ShiftChangeRequestServiceAuthzTest {
     void get_依頼者本人はOK() {
         given(changeRequestRepository.findById(REQUEST_ID))
                 .willReturn(Optional.of(requestedBy(MEMBER_ID)));
-        given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+        // 認可用のチームは論理削除済みの親からも引ける専用の経路（findTeamIdIncludingDeleted）で解決する
+        given(scheduleRepository.findTeamIdIncludingDeleted(SCHEDULE_ID)).willReturn(Optional.of(TEAM_ID));
 
         service.get(REQUEST_ID, MEMBER_ID);
 
         // 本人一致でも、非公開チームの上限を AND するためチームを解決する（公開側のチームでは結果は従来と同一）
-        verify(scheduleRepository).findById(SCHEDULE_ID);
+        verify(scheduleRepository).findTeamIdIncludingDeleted(SCHEDULE_ID);
+        verify(scheduleRepository, never()).findById(any());
     }
 
     @Test
@@ -432,6 +433,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void withdraw_本人かつSYSTEM_ADMINは取り下げられる() {
         ShiftChangeRequestEntity entity = requestedBy(REVIEWER_ID);
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+        given(scheduleRepository.findTeamIdIncludingDeleted(SCHEDULE_ID)).willReturn(Optional.of(TEAM_ID));
 
         service.withdraw(REQUEST_ID, REVIEWER_ID);
 
