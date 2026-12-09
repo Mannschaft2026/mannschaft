@@ -175,16 +175,21 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     private static final Set<String> OWNER_ONLY_ROUTES = Set.of("R-reservation-5", "R-reservation-15");
 
     @Test
-    @DisplayName("所有者限定の R-reservation-5・15: 別人のサポーターは公開チームでも従来どおり 404（本人判定は変わらない）")
-    void 所有者限定の経路は別人のサポーターに公開チームでも404() throws Exception {
+    @DisplayName("所有者限定の R-reservation-5・15: 別人のサポーターは公開チームでも本戦役前（origin/main）と同じ応答（グループ=404 RESERVATION_040、詳細=在籍者として 403 RESERVATION_021）")
+    void 所有者限定の経路は別人のサポーターに公開チームでも従来どおり() throws Exception {
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
-        for (ScopeContentMatrixTable.Route r : List.of(
-                route("/api/v1/teams/{teamId}/reservations/" + reservationId),
-                route("/api/v1/teams/{teamId}/reservation-groups/" + groupId))) {
-            Response supporter = perform(r, Actor.SUPPORTER);
-            Response outsider = perform(r, Actor.OUTSIDER);
-            assertThat(supporter.status()).as("別人のサポーター %s: %s", r.path(), supporter).isEqualTo(404);
-            assertThat(sameAsOutsider(supporter, outsider)).as("部外者と同一 %s", r.path()).isTrue();
+        ScopeContentMatrixTable.Route group = route("/api/v1/teams/{teamId}/reservation-groups/" + groupId);
+        ScopeContentMatrixTable.Route detail = route("/api/v1/teams/{teamId}/reservations/" + reservationId);
+        // 予約グループ: origin/main の assertOwnerOrAdmin は「本人でも管理者でもなければ在籍を問わず 404」（存在秘匿）
+        Response groupSupporter = perform(group, Actor.SUPPORTER);
+        assertThat(groupSupporter.status()).as("グループ 別人のサポーター: %s", groupSupporter).isEqualTo(404);
+        assertThat(sameAsOutsider(groupSupporter, perform(group, Actor.OUTSIDER))).as("グループは部外者と同一").isTrue();
+        // 予約詳細: origin/main の denyDetailView は「在籍者・SYSTEM_ADMIN は 403 RESERVATION_021、非在籍は 404」
+        Response detailSupporter = perform(detail, Actor.SUPPORTER);
+        assertThat(detailSupporter.status()).as("詳細 別人のサポーター（在籍者）: %s", detailSupporter).isEqualTo(403);
+        assertThat(detailSupporter.code()).isEqualTo("RESERVATION_021");
+        assertThat(perform(detail, Actor.OUTSIDER).status()).as("詳細 部外者は 404").isEqualTo(404);
+        for (ScopeContentMatrixTable.Route r : List.of(group, detail)) {
             assertThat(perform(r, Actor.MEMBER).status()).as("本人（MEMBER）は 200 %s", r.path()).isEqualTo(200);
         }
     }
