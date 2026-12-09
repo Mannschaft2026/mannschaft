@@ -82,7 +82,8 @@ public class ShiftScheduleFacade {
      */
     public List<ShiftScheduleResponse> listSchedules(Long teamId, LocalDate from, LocalDate to, Long userId) {
         // ?teamId= 直接指定のため越境・権限不足とも 403。SYSTEM_ADMIN を特別扱いしない（§3.6）。
-        if (!accessControlService.isMember(userId, teamId, TEAM)
+        // 在籍の判定は共通の門（在籍 かつ 親チーム上限の内側。CMP-261124-0159 PR-W5）。
+        if (!manageGate.canAccessContent(userId, teamId)
                 || accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

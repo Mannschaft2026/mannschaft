@@ -195,7 +195,7 @@ erDiagram
 | `blog_post_id` | `bigint unsigned` | NO | （なし） |  |
 | `revision_number` | `int unsigned` | NO | （なし） |  |
 | `title` | `varchar(200)` | NO | （なし） |  |
-| `body` | `text` | NO | （なし） |  |
+| `body` | `mediumtext` | NO | （なし） |  |
 | `editor_id` | `bigint unsigned` | YES | NULL |  |
 | `change_summary` | `varchar(200)` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
@@ -244,7 +244,7 @@ erDiagram
 | `author_real_name_snapshot` | `varchar(100)` | YES | NULL |  |
 | `title` | `varchar(200)` | NO | （なし） |  |
 | `slug` | `varchar(200)` | NO | （なし） |  |
-| `body` | `text` | NO | （なし） |  |
+| `body` | `mediumtext` | NO | （なし） |  |
 | `excerpt` | `varchar(500)` | YES | NULL |  |
 | `cover_image_url` | `varchar(500)` | YES | NULL |  |
 | `post_type` | `varchar(15)` | NO | `BLOG` |  |

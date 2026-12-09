@@ -67,7 +67,8 @@ public class BlogPostEntity extends BaseEntity {
             columnDefinition = "TINYINT GENERATED ALWAYS AS (IF(deleted_at IS NULL, 1, NULL)) VIRTUAL")
     private Integer activeUniqueKey;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    /** 本文。入力上限 50000 字を和文（3 バイト/字）でも収めるため MEDIUMTEXT（CMP-261208-0559）。 */
+    @Column(nullable = false, columnDefinition = "MEDIUMTEXT")
     private String body;
 
     @Column(length = 500)

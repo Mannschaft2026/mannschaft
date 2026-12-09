@@ -21,6 +21,7 @@ const swaps = ref<SwapRequestResponse[]>([])
 const loading = ref(true)
 /** 取得失敗を握りつぶさず保持する。空表示と失敗を利用者が区別できるようにする */
 const loadFailed = ref(false)
+const { markIfDenied } = useScopeNotFound()
 
 const currentUserId = computed<number | null>(() => authStore.currentUser?.id ?? null)
 
@@ -75,6 +76,8 @@ async function load() {
   } catch (e) {
     // 握りつぶさない。「0件」と「取得失敗」を同じ空表示に潰すと不具合が恒久的に隠れる
     swaps.value = []
+    // 非在籍・権限なし（403/404）は共通の「見つかりません」へ。トーストも再試行も出さない（CMP-261010-1814）
+    if (markIfDenied(e)) return
     loadFailed.value = true
     notification.error(t('shift.swap.list.loadFailed'))
     console.error('[ShiftSwapList] 交換リクエスト取得に失敗', e)

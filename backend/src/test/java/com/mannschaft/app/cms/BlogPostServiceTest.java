@@ -980,6 +980,9 @@ class BlogPostServiceTest {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
             ReflectionTestUtils.setField(original, "socialProfileId", 77L);
+            // CMP-261202-1736: 複製元が発行済みのプレビュートークンを持っていても、複製へは引き継がない
+            ReflectionTestUtils.setField(original, "previewTokenHash", "a".repeat(64));
+            ReflectionTestUtils.setField(original, "previewTokenExpiresAt", java.time.LocalDateTime.of(2026, 12, 31, 0, 0));
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
             given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
@@ -998,6 +1001,8 @@ class BlogPostServiceTest {
             assertThat(captor.getValue().getTitle()).isEqualTo("テスト記事（コピー）");
             assertThat(captor.getValue().getSocialProfileId()).as("名義を引き継ぐ").isEqualTo(77L);
             assertThat(captor.getValue().getStatus()).isEqualTo(PostStatus.DRAFT);
+            assertThat(captor.getValue().getPreviewTokenHash()).as("プレビュートークンは引き継がない").isNull();
+            assertThat(captor.getValue().getPreviewTokenExpiresAt()).isNull();
         }
     }
 

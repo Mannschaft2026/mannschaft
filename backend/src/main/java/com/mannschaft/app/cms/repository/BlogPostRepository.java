@@ -5,6 +5,7 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.visibility.BlogPostVisibilityProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -227,6 +228,38 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             + "AND bp.publicVisible = true "
             + "ORDER BY bp.publishedAt DESC, bp.id DESC")
     Page<BlogPostEntity> findPublicPostsByOrganizationId(
+            @Param("organizationId") Long organizationId, Pageable pageable);
+
+    /**
+     * 公開ページの記事一覧で titleHidden の有料記事を除くための走査用（CMP-261125-2120）。
+     *
+     * <p>絞り込みと並びは {@link #findPublicPostsByTeamId(Long, Pageable)} と同じ。件数（count）の問い合わせを
+     * 発行しないよう {@link Slice} で返す（除外後の件数は呼び出し側が数える）。</p>
+     *
+     * @param teamId   対象チーム ID
+     * @param pageable 走査の位置と件数
+     * @return 公開記事の断片（次の有無だけを持つ）
+     */
+    @Query("SELECT bp FROM BlogPostEntity bp "
+            + "WHERE bp.teamId = :teamId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "ORDER BY bp.publishedAt DESC, bp.id DESC")
+    Slice<BlogPostEntity> scanPublicPostsByTeamId(@Param("teamId") Long teamId, Pageable pageable);
+
+    /**
+     * 組織版の走査用。
+     *
+     * @see #scanPublicPostsByTeamId(Long, Pageable)
+     */
+    @Query("SELECT bp FROM BlogPostEntity bp "
+            + "WHERE bp.organizationId = :organizationId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "ORDER BY bp.publishedAt DESC, bp.id DESC")
+    Slice<BlogPostEntity> scanPublicPostsByOrganizationId(
             @Param("organizationId") Long organizationId, Pageable pageable);
 
     /**

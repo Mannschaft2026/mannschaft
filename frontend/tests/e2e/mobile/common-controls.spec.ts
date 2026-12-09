@@ -73,6 +73,10 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/organizations/ui-fixture/me/permissions': { roleName: 'ADMIN', permissions: [], scopeAdmin: true },
       '/api/v1/teams/ui-fixture/feature-display-policies': defaultFeatureDisplayPolicies('T'),
       '/api/v1/organizations/ui-fixture/feature-display-policies': defaultFeatureDisplayPolicies('O'),
+      '/api/v1/organizations/ui-fixture/member-subtab-visibility': { subtabs: [
+        { subtabKey: 'member_list', minRole: 'MEMBER' },
+        { subtabKey: 'member_profiles', minRole: 'MEMBER' },
+      ] },
       '/api/v1/dashboard/team/ui-fixture/widget-visibility': { widgets: [] },
       '/api/v1/dashboard/organization/ui-fixture/widget-visibility': { widgets: [] },
       '/api/v1/teams/ui-fixture/modules': [],
