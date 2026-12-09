@@ -74,7 +74,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
         ConfirmableNotificationEntity n = mock(ConfirmableNotificationEntity.class);
         given(n.getId()).willReturn(id);
         given(notificationRepository.findByStatus(ConfirmableNotificationStatus.ACTIVE)).willReturn(List.of(n));
-        given(reminderRunner.evaluateSenderAlert(id)).willReturn(Optional.empty());
+        given(reminderRunner.evaluateSenderAlert(eq(id), any(LocalDateTime.class))).willReturn(Optional.empty());
     }
 
     @Test
@@ -150,7 +150,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
 
         givenActiveNotification(100L);
         given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(List.of());
-        given(reminderRunner.evaluateSenderAlert(100L)).willReturn(Optional.of(new SenderAlertContext(
+        given(reminderRunner.evaluateSenderAlert(eq(100L), any(LocalDateTime.class))).willReturn(Optional.of(new SenderAlertContext(
                 7L, 100L, "テスト確認通知", 50, 80, NotificationScopeType.TEAM, 10L, null)));
         NotificationEntity inserted = NotificationEntity.builder().id(99L).userId(7L).build();
         given(reminderRunner.commitSenderAlert(any(), any(), any()))

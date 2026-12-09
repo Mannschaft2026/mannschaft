@@ -47,6 +47,18 @@ export function isAnnouncementGoneError(error: unknown): boolean {
 }
 
 /**
+ * 一覧取得の 404（見えないスコープ）かどうかを判定する（CMP-261206-1822）。
+ *
+ * BE の一覧 API はスコープの門で、不在・準備中・論理削除・アーカイブ・公開範囲外のチーム／組織を
+ * すべて不在 slug と同じ 404（{@code COMMON_005}）に畳む。再試行しても結果は変わらないので、
+ * 通信失敗（再試行できる）とは区別して「表示できません」状態にする。
+ */
+function isNotFoundError(error: unknown): boolean {
+  const fetchError = error as { statusCode?: number; response?: { status?: number } }
+  return fetchError?.statusCode === 404 || fetchError?.response?.status === 404
+}
+
+/**
  * 流量制限（429 Too Many Requests）のエラーかどうかを判定する。
  *
  * BE の `AbstractRateLimitFilter` は 429 + `Retry-After` + `X-RateLimit-*` を返し、
@@ -106,6 +118,11 @@ export function useAnnouncementFeed(scopeType: AnnouncementScopeType, scopeId: s
   const meta = ref<AnnouncementFeedMeta | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  /**
+   * 一覧 API が 404（見えないスコープ。CMP-261206-1822）を返したとき true。
+   * 再試行しても変わらないので、呼び出し側は再試行つきのエラー表示ではなく「表示できません」を出す。
+   */
+  const unavailable = ref(false)
   // 一覧の配信対象判定がpreviewに追随するまで、不可視と確定したカードを再挿入しない。
   const unavailableIds = new Set<number>()
 
@@ -167,9 +184,20 @@ export function useAnnouncementFeed(scopeType: AnnouncementScopeType, scopeId: s
       }
       const goneUnread = items.filter(item => unavailableIds.has(item.id) && !item.isRead).length
       meta.value = { ...payload.meta, unreadCount: Math.max(0, payload.meta.unreadCount - goneUnread) }
+      unavailable.value = false
     }
-    catch {
-      error.value = 'お知らせの取得に失敗しました'
+    catch (e) {
+      if (isNotFoundError(e)) {
+        // 見えないスコープ（CMP-261206-1822）: 手元の一覧・未読数を捨て、「表示できません」状態にする
+        unavailable.value = true
+        feed.value = []
+        meta.value = null
+        error.value = t('announcement.feed.unavailable')
+      }
+      else {
+        unavailable.value = false
+        error.value = t('announcement.feed.load_failed')
+      }
     }
     finally {
       loading.value = false
@@ -394,6 +422,7 @@ export function useAnnouncementFeed(scopeType: AnnouncementScopeType, scopeId: s
     meta,
     loading,
     error,
+    unavailable,
     fetchFeed,
     createAnnouncement,
     deleteAnnouncement,

@@ -1,5 +1,6 @@
 package com.mannschaft.app.postal;
 
+import com.mannschaft.app.auth.controller.PostalCodePolicyController;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.common.security.AccessGuard;

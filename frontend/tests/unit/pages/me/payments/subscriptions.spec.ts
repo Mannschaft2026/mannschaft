@@ -21,15 +21,26 @@ import { defineComponent, h, nextTick } from 'vue'
  *            受益者視点の一覧を引かない（BE は payer_user_id で絞るため、子の一覧に保護者 P の契約は入らない）
  *   BOP-002: 子のログイン（BE の応答が空）では空表示になり、解約・スキップ・再開の操作ボタンが1つも出ない
  *   BOP-003: BOP-002 の検出方法の対照（払い手本人の契約なら操作ボタンが見つかる）
+ *
+ * CMP-261203-2043（アリシゼーション欠陥1）: 解約の DB 確定が失敗（5xx）しても Stripe は受け付け済みのことがある。
+ *   UCI-001: 解約が 5xx → 「失敗」のトーストを重ねず（5xx は useApi が 1 枚出す）、行に「受け付けた可能性」の案内を出し一覧を読み直す
+ *   UCI-002: 解約が通信失敗（status なし）も同じ案内（useApi はトーストを出さないので行の案内が唯一の表示）
+ *   UCI-003: 読み直した一覧で期末解約予約が確認できたら案内を消し、通常の予約表示にする
+ *   UCI-004: 解約の 4xx（409 016 など）は従来どおり actionError のトーストを 1 回だけ出し、案内は出さない
+ *   UCI-005: skip が 409 MEMBERSHIP_BILLING_027 → 解約手続き中の文言（汎用 actionError に潰さない）
+ *   UCI-006: resume が 409 MEMBERSHIP_BILLING_027 → 解約手続き中の文言
+ *   UCI-007: skip・resume の 5xx は画面側でトーストを重ねない（useApi の 1 枚だけ）
  */
 
 const mockList = vi.fn()
 const mockResume = vi.fn()
+const mockCancel = vi.fn()
+const mockSkip = vi.fn()
 vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
   useMembershipSubscriptionApi: () => ({
     listMySubscriptions: mockList,
-    cancelSubscription: vi.fn(),
-    skipSubscription: vi.fn(),
+    cancelSubscription: mockCancel,
+    skipSubscription: mockSkip,
     resumeSubscription: mockResume,
     subscribe: vi.fn(),
     createSetupIntent: vi.fn(),
@@ -94,16 +105,26 @@ interface PageVm {
   confirmAction: () => Promise<void>
 }
 
-async function doResume(wrapper: Awaited<ReturnType<typeof mountPage>>, sub: unknown) {
+async function doAction(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  action: 'cancel' | 'skip' | 'resume',
+  sub: unknown,
+) {
   const vm = wrapper.vm as unknown as PageVm
-  vm.openDialog('resume', sub)
+  vm.openDialog(action, sub)
   await vm.confirmAction()
   await flush()
+}
+
+async function doResume(wrapper: Awaited<ReturnType<typeof mountPage>>, sub: unknown) {
+  await doAction(wrapper, 'resume', sub)
 }
 
 beforeEach(() => {
   mockList.mockReset()
   mockResume.mockReset()
+  mockCancel.mockReset()
+  mockSkip.mockReset()
   notificationError.mockReset()
   notificationSuccess.mockReset()
 })
@@ -228,10 +249,10 @@ describe('pages/me/payments/subscriptions.vue（適格喪失・resume ゲート�
     expect(text).not.toContain('Your membership')
   })
 
-  it('ELG-009: resume のその他の失敗（500）は actionError', async () => {
+  it('ELG-009: resume のその他の失敗（通信失敗）は actionError', async () => {
     const sub = item({ skipUntil: '2027-01-25' })
     const wrapper = await mountPage([sub])
-    mockResume.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
+    mockResume.mockRejectedValue(new TypeError('fetch failed'))
     await doResume(wrapper, sub)
     expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('Operation failed'))
   })
@@ -259,5 +280,78 @@ describe('pages/me/payments/subscriptions.vue（受益者本人には保護者�
     const wrapper = await mountPage([item()])
     expect(wrapper.findAll('.pi-pause').length).toBeGreaterThan(0)
     expect(wrapper.findAll('.pi-times').length).toBeGreaterThan(0)
+  })
+})
+
+describe('pages/me/payments/subscriptions.vue（解約の DB 確定失敗と解約手続き中・CMP-261203-2043）', () => {
+  const UNCERTAIN = '[data-testid="subscription-cancel-uncertain"]'
+
+  it('UCI-001: 解約が 5xx → トーストを重ねず、行に「受け付けた可能性」の案内を出して一覧を読み直す', async () => {
+    const sub = item()
+    const wrapper = await mountPage([sub])
+    mockCancel.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
+    await doAction(wrapper, 'cancel', sub)
+    expect(notificationError).not.toHaveBeenCalled()
+    expect(notificationSuccess).not.toHaveBeenCalled()
+    expect(mockList).toHaveBeenCalledTimes(2)
+    expect(wrapper.find(UNCERTAIN).exists()).toBe(true)
+    expect(wrapper.find(UNCERTAIN).text()).toContain('may have been accepted')
+  })
+
+  it('UCI-002: 解約が通信失敗（status なし）でも同じ案内を出す', async () => {
+    const sub = item()
+    const wrapper = await mountPage([sub])
+    mockCancel.mockRejectedValue(new TypeError('fetch failed'))
+    await doAction(wrapper, 'cancel', sub)
+    expect(notificationError).not.toHaveBeenCalled()
+    expect(wrapper.find(UNCERTAIN).exists()).toBe(true)
+  })
+
+  it('UCI-003: 読み直した一覧で期末解約予約が確認できたら案内を消し、通常の予約表示にする', async () => {
+    const sub = item()
+    const wrapper = await mountPage([sub])
+    mockCancel.mockRejectedValue({ statusCode: 502 })
+    mockList.mockResolvedValue({ data: [item({ cancelAtPeriodEnd: true, cancelReason: 'USER' })] })
+    await doAction(wrapper, 'cancel', sub)
+    expect(wrapper.find(UNCERTAIN).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscription-ending-user"]').exists()).toBe(true)
+  })
+
+  it('UCI-004: 解約の 4xx は従来どおり actionError を 1 回だけ出し、案内は出さない', async () => {
+    const sub = item()
+    const wrapper = await mountPage([sub])
+    mockCancel.mockRejectedValue({ statusCode: 409, data: { error: { code: 'MEMBERSHIP_BILLING_016' } } })
+    await doAction(wrapper, 'cancel', sub)
+    expect(notificationError).toHaveBeenCalledTimes(1)
+    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('Operation failed'))
+    expect(wrapper.find(UNCERTAIN).exists()).toBe(false)
+  })
+
+  it('UCI-005: skip が 409 MEMBERSHIP_BILLING_027 → 解約手続き中の文言を 1 回だけ出す', async () => {
+    const sub = item()
+    const wrapper = await mountPage([sub])
+    mockSkip.mockRejectedValue({ statusCode: 409, data: { error: { code: 'MEMBERSHIP_BILLING_027' } } })
+    await doAction(wrapper, 'skip', sub)
+    expect(notificationError).toHaveBeenCalledTimes(1)
+    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('being cancelled'))
+  })
+
+  it('UCI-006: resume が 409 MEMBERSHIP_BILLING_027 → 解約手続き中の文言を 1 回だけ出す', async () => {
+    const sub = item({ skipUntil: '2027-01-25' })
+    const wrapper = await mountPage([sub])
+    mockResume.mockRejectedValue({ statusCode: 409, data: { error: { code: 'MEMBERSHIP_BILLING_027' } } })
+    await doResume(wrapper, sub)
+    expect(notificationError).toHaveBeenCalledTimes(1)
+    expect(notificationError).toHaveBeenCalledWith(expect.stringContaining('being cancelled'))
+  })
+
+  it('UCI-007: skip・resume の 5xx は画面側でトーストを重ねない（useApi の 1 枚だけ）', async () => {
+    const sub = item({ skipUntil: '2027-01-25' })
+    const wrapper = await mountPage([sub])
+    mockSkip.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
+    mockResume.mockRejectedValue({ statusCode: 503 })
+    await doAction(wrapper, 'skip', sub)
+    await doResume(wrapper, sub)
+    expect(notificationError).not.toHaveBeenCalled()
   })
 })

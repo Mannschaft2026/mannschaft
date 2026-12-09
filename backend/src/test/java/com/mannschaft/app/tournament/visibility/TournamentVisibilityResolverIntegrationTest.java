@@ -262,6 +262,102 @@ class TournamentVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(sysAdmin).containsExactly(t1);
     }
 
+    // =========================================================================
+    // PARTICIPANTS_ONLY（CUSTOM 軸）— 集合版 SQL（findTournamentIdsWithActiveMemberOfAnyParticipantTeam）の実 MySQL 検証
+    // =========================================================================
+
+    private Long insertDivision(Long tournamentId, String name) {
+        em.createNativeQuery(
+                "INSERT INTO tournament_divisions (tournament_id, name, level, promotion_slots, "
+                        + "relegation_slots, playoff_promotion_slots, sort_order, created_at, updated_at) "
+                        + "VALUES (:tid, :name, 1, 0, 0, 0, 0, NOW(), NOW())")
+                .setParameter("tid", tournamentId)
+                .setParameter("name", name)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM tournament_divisions WHERE name = :name")
+                .setParameter("name", name)
+                .getSingleResult()).longValue();
+    }
+
+    private void insertParticipant(Long divisionId, Long teamId, String status) {
+        em.createNativeQuery(
+                "INSERT INTO tournament_participants (division_id, team_id, status, joined_at) "
+                        + "VALUES (:d, :t, :st, NOW())")
+                .setParameter("d", divisionId)
+                .setParameter("t", teamId)
+                .setParameter("st", status)
+                .executeUpdate();
+    }
+
+    private void insertTeamMembership(Long userId, Long teamId, String roleKind, boolean left) {
+        em.createNativeQuery(
+                "INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, left_at, "
+                        + "created_at, updated_at) "
+                        + "VALUES (:u, 'TEAM', :t, :rk, NOW(), " + (left ? "NOW()" : "NULL") + ", NOW(), NOW())")
+                .setParameter("u", userId)
+                .setParameter("t", teamId)
+                .setParameter("rk", roleKind)
+                .executeUpdate();
+    }
+
+    @Test
+    @DisplayName("PARTICIPANTS_ONLY: 参加チームの active member・SUPPORTER は可視、left 済み・別チーム・status 非対象・匿名は不可視")
+    void participantsOnly_set_query_matrix_on_real_mysql() {
+        Long userActive = insertUser("po.active@example.com", "参加", "一");
+        Long userSupporter = insertUser("po.supporter@example.com", "参加", "二");
+        Long userLeft = insertUser("po.left@example.com", "脱退", "三");
+        Long userOtherTeam = insertUser("po.other@example.com", "別", "四");
+        Long userWithdrawnTeam = insertUser("po.withdrawn@example.com", "撤退", "五");
+        long teamIn = 880_001L;
+        long teamOther = 880_002L;
+        long teamWithdrawn = 880_003L;
+
+        Long tn = insertTournament("tn-po-main", memberUserId, "OPEN", "PARTICIPANTS_ONLY");
+        Long div = insertDivision(tn, "po-div-main");
+        insertParticipant(div, teamIn, "REGISTERED");
+        insertParticipant(div, teamWithdrawn, "WITHDRAWN");
+        insertTeamMembership(userActive, teamIn, "MEMBER", false);
+        insertTeamMembership(userSupporter, teamIn, "SUPPORTER", false);
+        insertTeamMembership(userLeft, teamIn, "MEMBER", true);
+        insertTeamMembership(userOtherTeam, teamOther, "MEMBER", false);
+        insertTeamMembership(userWithdrawnTeam, teamWithdrawn, "MEMBER", false);
+        em.flush();
+        em.clear();
+
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userActive)).containsExactly(tn);
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userSupporter)).containsExactly(tn);
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userLeft)).isEmpty();
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userOtherTeam)).isEmpty();
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userWithdrawnTeam)).isEmpty();
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), null)).isEmpty();
+        // 所属の無い SystemAdmin は参加チーム外の利用者と同じく不可視（基底の高速パスは戦役 Z-A PR4 で撤去。§3.6）
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), sysAdminUserId))
+                .as("§3.6: 所属の無い SYSTEM_ADMIN は別チームの利用者と同一")
+                .isEqualTo(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userOtherTeam))
+                .isEmpty();
+        assertThat(checker.canView(ReferenceType.TOURNAMENT, tn, sysAdminUserId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("PARTICIPANTS_ONLY 複数大会: 集合版が大会ごとに正しく振り分ける（戻り型の Long 正規化の実機確認）")
+    void participantsOnly_batch_over_multiple_tournaments() {
+        Long user = insertUser("po.multi@example.com", "複数", "六");
+        long teamA = 880_011L;
+        long teamB = 880_012L;
+        Long t1 = insertTournament("tn-po-multi-1", memberUserId, "OPEN", "PARTICIPANTS_ONLY");
+        Long t2 = insertTournament("tn-po-multi-2", memberUserId, "OPEN", "PARTICIPANTS_ONLY");
+        Long t3 = insertTournament("tn-po-multi-3", memberUserId, "OPEN", "PARTICIPANTS_ONLY");
+        insertParticipant(insertDivision(t1, "po-multi-div-1"), teamA, "ACTIVE");
+        insertParticipant(insertDivision(t2, "po-multi-div-2"), teamB, "REGISTERED");
+        insertParticipant(insertDivision(t3, "po-multi-div-3"), teamB, "REGISTERED");
+        insertTeamMembership(user, teamA, "MEMBER", false);
+        em.flush();
+        em.clear();
+
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(t1, t2, t3), user))
+                .containsExactly(t1);
+    }
+
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {
         // 冪等化: roles はグローバル参照テーブルのため、既存なら再利用し二重INSERTしない
         // （同一 name の重複INSERTは roles の UNIQUE 制約違反になる。INSERT IGNORE は

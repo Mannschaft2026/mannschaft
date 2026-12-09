@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * F00 Phase C — {@link ReferenceType#TOURNAMENT} 用 {@link AbstractContentVisibilityResolver} 実装。
@@ -38,7 +40,7 @@ import java.util.List;
  *
  * <p>本クラスは抽象基底のテンプレートメソッドを差し替えるだけで完結し、
  * {@code canView} / {@code filterAccessible} / {@code decide} の各パイプラインや
- * SystemAdmin 高速パス（§15 D-13）／親 ORG 連鎖ガード（§11.6）／監査ログ（§11.4）／
+ * 親 ORG 連鎖ガード（§11.6）／監査ログ（§11.4）／
  * メトリクス（§9.4）の責務は {@link AbstractContentVisibilityResolver} に委譲される。
  *
  * <p><strong>{@code @Transactional} 厳禁</strong>: ArchUnit ルール
@@ -99,8 +101,8 @@ public class TournamentVisibilityResolver
      * 「参加チーム関係者＝応援者を含む内輪」に合致するため、敢えてロール制限を入れない（_AND_ABOVE ラダーの
      * MEMBERS_AND_ABOVE が応援者を除外するのとは別軸の、大会専用 CUSTOM 軸である点に注意）。</p>
      *
-     * <p>未認証（{@code viewerUserId == null}）は不可視（fail-closed）。SystemAdmin は基底側の
-     * 高速パスで本メソッドに到達しないため考慮不要。</p>
+     * <p>未認証（{@code viewerUserId == null}）は不可視（fail-closed）。SystemAdmin も一般利用者と同じ判定を通る
+     * （基底の高速パスは戦役 Z-A PR4 で撤去。docs/security/03 §3.6）。</p>
      *
      * @param row          判定対象の Projection（{@code id()} が tournament_id）
      * @param viewerUserId 閲覧者 user_id（{@code null} 可）
@@ -115,5 +117,57 @@ public class TournamentVisibilityResolver
         }
         return participantRepository
                 .countActiveMemberOfAnyParticipantTeam(row.id(), viewerUserId) > 0;
+    }
+
+    /**
+     * 一括判定用の CUSTOM 先読み。基底が snapshot 構築後・行判定ループの前に 1 回だけ呼ぶ（F00 §4.6: 行判定は DB アクセスなし）。
+     *
+     * <p>未認証・CUSTOM 行 0 件では照会しない（SystemAdmin も一般利用者と同じく照会する。戦役 Z-A PR4）。それ以外は
+     * 閲覧者が参加チームのアクティブメンバーである大会 ID 集合を 1 SQL で取得する。戻り値の ID 型は JDBC 依存のため
+     * {@link Number#longValue()} で Long に正規化する（fail-closed で見えなくなるのを防ぐ）。</p>
+     */
+    @Override
+    protected Object prepareAdditionalAxisContext(
+            List<TournamentVisibilityProjection> rows, Long viewerUserId, UserScopeRoleSnapshot snapshot) {
+        if (viewerUserId == null || rows == null) {
+            return null;
+        }
+        Set<Long> customIds = new HashSet<>();
+        for (TournamentVisibilityProjection row : rows) {
+            // 基底の status ガード（visibleByStatus / DRAFT・SCHEDULED は可視性評価を省略 / ARCHIVED は著者とスコープ管理者のみ）で
+            // 可視性評価へ進むのは PUBLISHED 相当だけ。それ以外の CUSTOM 行は照会しない（F00 §4.6）。
+            if (row != null && row.id() != null
+                    && toContentStatus(row) == ContentStatus.PUBLISHED
+                    && TournamentVisibilityMapper.toStandard(row.tournamentVisibility()) == StandardVisibility.CUSTOM) {
+                customIds.add(row.id());
+            }
+        }
+        if (customIds.isEmpty()) {
+            return null;
+        }
+        Set<Long> memberTournamentIds = new HashSet<>();
+        for (Number n : participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+                customIds, viewerUserId)) {
+            memberTournamentIds.add(n.longValue());
+        }
+        return new ParticipantTournamentIds(memberTournamentIds);
+    }
+
+    @Override
+    protected boolean evaluateCustom(
+            TournamentVisibilityProjection row, Long viewerUserId, UserScopeRoleSnapshot snapshot,
+            Object additionalAxisContext) {
+        if (viewerUserId == null || row == null || row.id() == null) {
+            return false;
+        }
+        if (additionalAxisContext instanceof ParticipantTournamentIds lookup) {
+            return lookup.ids().contains(row.id());
+        }
+        // コンテキスト無し（単発経路など）は単件判定へフォールバック（同一条件）
+        return evaluateCustom(row, viewerUserId, snapshot);
+    }
+
+    /** 閲覧者が参加チームのアクティブメンバーである大会 ID 集合（呼び出しごとのローカル値）。 */
+    private record ParticipantTournamentIds(Set<Long> ids) {
     }
 }

@@ -52,13 +52,15 @@ class ChartMyListN1IT extends AbstractMySqlIntegrationTest {
                     .teamId(TEAM_ID).customerUserId(userId)
                     .visitDate(LocalDate.of(2026, 1, 1).plusDays(i))
                     .isSharedToCustomer(true).build());
-            // 偶数番目は写真2枚、奇数番目は写真0枚
+            // 偶数番目は共有済みの写真2枚＋共有していない写真1枚、奇数番目は写真0枚。
+            // CMP-261205-2113 AC-12: マイカルテの写真件数は共有済みだけを数える（共有していない1枚は数えない）
             if (i % 2 == 0) {
-                for (int p = 0; p < 2; p++) {
+                for (int p = 0; p < 3; p++) {
                     photoRepository.save(ChartPhotoEntity.builder()
                             .chartRecordId(r.getId()).photoType("BEFORE")
                             .s3Key("k/" + userId + "/" + i + "/" + p)
                             .originalFilename("f.jpg").fileSizeBytes(1).contentType("image/jpeg")
+                            .isSharedToCustomer(p < 2)
                             .sortOrder(p).build());
                 }
             }
