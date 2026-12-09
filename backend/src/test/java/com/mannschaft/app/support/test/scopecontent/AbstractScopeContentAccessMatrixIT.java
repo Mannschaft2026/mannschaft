@@ -291,6 +291,30 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         return tests.stream();
     }
 
+    /** 経路が要求する追加ヘッダ等（例: テナント組織の {@code X-Organization-Id}）を派生クラスが足すフック。既定は何もしない。 */
+    protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder, Route route) {
+        return builder;
+    }
+
+    /**
+     * IDOR 検査: 自チームの URL で別チーム（他スコープ）のデータ ID を引いた応答が、不在の ID を引いた応答と
+     * status・error.code・error.message まで一致し、かつ拒否であること（URL のスコープで認可して ID だけで取得する経路の検出）。
+     */
+    protected void assertOtherScopeIdIsConcealed(String pathTemplate, String paramName, String otherScopeId, Actor actor)
+            throws Exception {
+        Route present = new Route("idor", "GET", pathTemplate, Map.of(paramName, otherScopeId), java.util.Map.of());
+        Route absent = new Route("idor", "GET", pathTemplate, Map.of(paramName, absentIdOf(otherScopeId)), java.util.Map.of());
+        Response other = perform(present, actor);
+        Response missing = perform(absent, actor);
+        assertThat(isRejection(missing)).as("不在 ID の応答は拒否: %s", missing).isTrue();
+        assertThat(sameAsOutsider(other, missing)).as("別スコープの ID は不在と同一応答: other=%s missing=%s", other, missing)
+                .isTrue();
+    }
+
+    private static String absentIdOf(String id) {
+        return id.contains("-") ? java.util.UUID.randomUUID().toString() : "999999999";
+    }
+
     protected Response perform(Route route, Actor actor) throws Exception {
         return performAs(route, actor == null ? null : fixture.user(actor));
     }
@@ -310,6 +334,7 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         if (userId != null) {
             builder = builder.with(user(String.valueOf(userId)));
         }
+        builder = customizeRequest(builder, route);
         MvcResult result = mvc.perform(builder).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         String code = null;
