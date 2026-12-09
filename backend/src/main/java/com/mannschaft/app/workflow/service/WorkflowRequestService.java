@@ -92,13 +92,21 @@ public class WorkflowRequestService {
      * @return 申請レスポンスのページ
      */
     public Page<WorkflowRequestResponse> listMyRequests(Long currentUserId, String status, Pageable pageable) {
+        // 申請の入力値・承認者情報はチームの中身。申請者本人でも、親チーム上限（非公開チームの正式メンバー以上）を越える
+        // チームの申請は返さない。母集団（チーム ID）を 1 本で引き、上限判定は一括（チーム数・件数に比例しない）で、
+        // ページング・総件数の前に除外する（CMP-261124-0159 PR-W8）。
+        List<Long> teamIds = requestRepository.findTeamScopeIdsByRequestedBy(currentUserId);
+        java.util.Set<Long> excluded = new java.util.LinkedHashSet<>(
+                scopeContentAccessGate.findTeamIdsBeyondContentCap(currentUserId, teamIds));
+        if (excluded.isEmpty()) {
+            excluded.add(-1L); // IN 句に空集合を渡せないための番兵（存在しないチーム ID）
+        }
         Page<WorkflowRequestEntity> page;
         if (status != null) {
             WorkflowStatus workflowStatus = WorkflowStatus.valueOf(status);
-            page = requestRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(
-                    currentUserId, workflowStatus, pageable);
+            page = requestRepository.findMineByStatusExcludingTeams(currentUserId, workflowStatus, excluded, pageable);
         } else {
-            page = requestRepository.findByRequestedByOrderByCreatedAtDesc(currentUserId, pageable);
+            page = requestRepository.findMineExcludingTeams(currentUserId, excluded, pageable);
         }
         return page.map(this::buildRequestResponse);
     }
@@ -203,6 +211,7 @@ public class WorkflowRequestService {
     public WorkflowRequestResponse updateRequest(String scopeType, Long scopeId, Long requestId,
                                                   Long actorUserId, UpdateWorkflowRequestRequest request) {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
+        checkContentCap(actorUserId, entity);
         checkOwnerOrAdminOnEntityScope(actorUserId, entity);
 
         if (entity.getStatus() != WorkflowStatus.DRAFT) {
@@ -235,6 +244,7 @@ public class WorkflowRequestService {
     public WorkflowRequestResponse submitRequestAsUser(String scopeType, Long scopeId, Long requestId,
                                                        Long actorUserId) {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
+        checkContentCap(actorUserId, entity);
         checkOwnerOrAdminOnEntityScope(actorUserId, entity);
         return submitRequest(scopeType, scopeId, requestId);
     }
@@ -302,6 +312,7 @@ public class WorkflowRequestService {
     public WorkflowRequestResponse withdrawRequest(String scopeType, Long scopeId, Long requestId,
                                                    Long actorUserId) {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
+        checkContentCap(actorUserId, entity);
         checkOwnerOrAdminOnEntityScope(actorUserId, entity);
 
         if (!entity.isWithdrawable()) {
@@ -368,6 +379,17 @@ public class WorkflowRequestService {
             return;
         }
         throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
+    }
+
+    /**
+     * 変更後の申請詳細を返す書き込みの入口で、親チーム上限を越える利用者を状態変更の前に拒否する
+     * （申請者本人・ADMIN の高速パスにも掛ける）。拒否は非所属者の書き込みと同一の 403（COMMON_002）。
+     */
+    private void checkContentCap(Long actorUserId, WorkflowRequestEntity entity) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, entity.getScopeId(),
+                WorkflowScopes.canonical(entity.getScopeType()))) {
+            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
     }
 
     /**

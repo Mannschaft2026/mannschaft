@@ -135,11 +135,15 @@ public class TimetableService {
      * 取得後に entity 由来の teamId で {@code checkMembership} する。</p>
      */
     public TimetableEntity getById(Long timetableId, Long teamId, Long actorUserId) {
-        // 閲覧上限（親チームの公開範囲）は存在確認より先に判定する。上限で拒否された利用者に、不在 ID との応答の差で
-        // 時間割の存在を悟らせない（部外者と同一応答）。findByIdAndTeamId は teamId 込みなので、取得後の entity.teamId は path と一致する。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
-        return timetableRepository.findByIdAndTeamId(timetableId, teamId)
+        // 親チームの上限（非公開チーム）に該当する利用者だけは、存在確認より先に拒否する。不在 ID との応答の差で
+        // 時間割の存在を悟らせない（部外者と同一応答）。公開チームでは従来の判定順（不在は 404、在籍判定は取得後）を保つ。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
+        TimetableEntity entity = timetableRepository.findByIdAndTeamId(timetableId, teamId)
                 .orElseThrow(() -> new BusinessException(TimetableErrorCode.TIMETABLE_NOT_FOUND));
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        return entity;
     }
 
     /**
