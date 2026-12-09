@@ -246,15 +246,16 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
     }
 
     @Test
-    @DisplayName("CANCELLED 文書: ARCHIVED 扱いで所属中の作成者は閲覧可・受信者と所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（§3.6）")
-    void cancelled_visible_to_author_in_scope_only() {
+    @DisplayName("CANCELLED 文書: 公開済みと同じ受信者 ACL（作成者・あて先は可、非あて先と所属の無い SYSTEM_ADMIN は不可。§3.6）— CMP-261206-0222")
+    void cancelled_uses_recipient_acl() {
         Long docId = saveDocument("中止", authorUserId, CirculationStatus.CANCELLED);
         saveRecipient(docId, recipientUserId, 0);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).as("所属中の作成者は ARCHIVED 扱いでも閲覧可").isTrue();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, nonRecipientUserId)).isFalse();
     }
 
     @Test

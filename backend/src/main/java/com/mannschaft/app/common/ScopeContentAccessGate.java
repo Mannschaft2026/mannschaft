@@ -1,6 +1,5 @@
 package com.mannschaft.app.common;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -45,13 +44,26 @@ import java.util.stream.Collectors;
  * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
  */
 @Component
-@RequiredArgsConstructor
 public class ScopeContentAccessGate {
 
     private static final String TEAM = "TEAM";
 
     private final AccessControlService accessControlService;
     private final MembersOnlyTeamQuery membersOnlyTeamQuery;
+    private final TeamRecipientAccessQuery teamRecipientAccessQuery;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery) {
+        this.accessControlService = accessControlService;
+        this.membersOnlyTeamQuery = membersOnlyTeamQuery;
+        this.teamRecipientAccessQuery = teamRecipientAccessQuery;
+    }
+
+    /** 宛先の一括判定（{@link #filterAccessibleUserIdsInTeam}）を使わない構成（単体テスト等）用。 */
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery) {
+        this(accessControlService, membersOnlyTeamQuery, null);
+    }
 
     /**
      * 中身の読み取りを要求する。違反時は {@link AccessControlService#checkMembership} の非所属拒否と同一の
@@ -59,6 +71,21 @@ public class ScopeContentAccessGate {
      */
     public void checkScopeContentAccess(Long userId, Long scopeId, String scopeType) {
         if (!canAccessScopeContent(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * 組織配下ツリー（応答母集団）まで含めた読み取りの要求（アンケートの一覧・詳細・集計など、組織発コンテンツの入口用）。
+     * 在籍の判定は {@link AccessControlService#checkMembershipOrDescendant(Long, Long, String, boolean)} と同一で、
+     * TEAM の非公開チームでは正式メンバー以上であることを AND する（親チーム上限。ORGANIZATION は上限の対象外）。
+     * 違反時は 403（COMMON_002。非所属拒否と同一）。
+     */
+    public void checkScopeContentAccessOrDescendant(Long userId, Long scopeId, String scopeType,
+                                                    boolean includeSupporters) {
+        accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, includeSupporters);
+        // SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）
+        if (!accessControlService.isSystemAdmin(userId) && isBeyondTeamContentCap(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
@@ -114,6 +141,50 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContent} の
+     * ユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
+     *
+     * <p>結果は常に {@link #canAccessScopeContent} と一致する（在籍・正規メンバー行・ACTIVE な管理者ロールの条件を同じにし、
+     * 照会は人数・区分の混在に依存せず最大 3 本）。</p>
+     */
+    public Set<Long> filterAccessibleUserIdsInTeam(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        // 在籍（left_at IS NULL。単体の isMember と同じ）と、正規メンバー行の有無を 1 照会で取る
+        Map<Long, Boolean> members = teamRecipientAccessQuery.findCurrentMembers(teamId, ids);
+        if (members.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> nonRegular = members.entrySet().stream().filter(en -> !en.getValue()).map(Map.Entry::getKey).toList();
+        boolean capped = !nonRegular.isEmpty()
+                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId);
+        // 非公開チームでは、正規メンバー行を持たない在籍者は ACTIVE な ADMIN / DEPUTY_ADMIN ロールを持つときだけ通す
+        // （単体の isRegularMemberOrAbove と同じ条件）。ロールと利用者状態は 1 照会でまとめて取る。
+        Set<Long> admins = capped ? teamRecipientAccessQuery.findActiveExplicitAdmins(teamId, nonRegular) : Set.of();
+        Set<Long> result = new LinkedHashSet<>();
+        for (Long id : ids) {
+            Boolean regular = members.get(id);
+            if (regular != null && (!capped || regular || admins.contains(id))) {
+                result.add(id);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 親チーム上限を越えるか。ただし SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）として false。
+     * 作成者・結果閲覧者・管理者ロールの成功経路に上限を AND する入口（アンケート結果など）用。
+     */
+    public boolean isBeyondTeamContentCapUnlessSystemAdmin(Long userId, Long scopeId, String scopeType) {
+        return isBeyondTeamContentCap(userId, scopeId, scopeType) && !accessControlService.isSystemAdmin(userId);
+    }
+
+    /**
      * 中身を返さない書き込み用の在籍確認。判定は {@link AccessControlService#checkMembership} と同一
      * （呼び出し箇所の意図を明示し、番人で読み取りと区別するための別名。F00 §20.5.1）。
      * 不変条件（非公開チームにサポーター・ゲストが在籍しない）に依拠する。
@@ -130,6 +201,11 @@ public class ScopeContentAccessGate {
         return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
     }
 
+    /** 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。 */
+    public boolean isScopeAdmin(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isAdmin(userId, scopeId, scopeType);
+    }
+
     /**
      * ADMIN、または指定 permission を持つ DEPUTY_ADMIN か
      * （{@link AccessControlService#hasAdminOrPermissionInScope} への委譲。判定は同一）。
@@ -140,12 +216,64 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * SYSTEM_ADMIN か（{@link AccessControlService#isSystemAdmin} への委譲。判定は同一。CMP-261124-0159 PR-D4）。
+     *
+     * <p>門の判定自体は SYSTEM_ADMIN を特別扱いしない。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
+     * （チャットの閲覧・試合詳細と統計）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
+     * 読み取りの {@code @Transactional} 入口から role の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。</p>
+     */
+    public boolean isSystemAdmin(Long userId) {
+        return userId != null && accessControlService.isSystemAdmin(userId);
+    }
+
+    /**
      * 閲覧者が ADMIN / DEPUTY_ADMIN を持つスコープ ID の集合
      * （{@link AccessControlService#findAdminOrAboveScopeIds} への委譲。判定は同一）。
      * 複数スコープの横断で下書きを見せる管理権限を一括で絞り込む照会用（CMP-261126-2258）。
      */
     public Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType) {
         return accessControlService.findAdminOrAboveScopeIds(userId, scopeType);
+    }
+
+    /**
+     * 複数チームのうち、閲覧者が親チーム上限を越えるチーム ID（{@link #isBeyondTeamContentCap} の一括版。CMP-261124-0159 PR-D4）。
+     *
+     * <p>非公開チーム（{@code MEMBERS_AND_ABOVE}）で、閲覧者がそのチームの正式メンバー以上（在籍が MEMBER、または在籍したうえで
+     * ADMIN / DEPUTY_ADMIN）でないものだけを返す。公開側のチーム・非公開チームの正式メンバー以上は含めない。
+     * {@link #filterAccessibleTeamIds} と異なり在籍の有無で絞らないため、ダッシュボードやチャンネル一覧のように
+     * 「所属・参加の母集団から上限を越えるものだけを除く」用途に使う（公開側のチームの結果を本戦役前と変えない）。</p>
+     *
+     * <p>問い合わせは非公開チームの判定 1 本と、非公開チームがあるときだけ在籍資格の一括取得（既存
+     * {@link AccessControlService#getTeamMembershipStates} の 2 本）。チーム数・件数に比例しない。在籍資格の投影は archive 済みの
+     * 在籍を除くため、単体版より上限を越える側（閲覧不可側）に倒れる。</p>
+     */
+    public Set<Long> findTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
+        if (teamIds == null || teamIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> distinct = teamIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> membersOnly = membersOnlyTeamQuery.findMembersOnlyTeamIds(distinct);
+        if (membersOnly.isEmpty()) {
+            return Set.of();
+        }
+        if (userId == null) {
+            return new LinkedHashSet<>(membersOnly);
+        }
+        List<AccessControlService.TeamUserKey> keys = membersOnly.stream()
+                .map(teamId -> new AccessControlService.TeamUserKey(teamId, userId)).toList();
+        Map<AccessControlService.TeamUserKey, AccessControlService.TeamMembershipState> states =
+                accessControlService.getTeamMembershipStates(keys);
+        Set<Long> beyond = new LinkedHashSet<>();
+        for (AccessControlService.TeamUserKey key : keys) {
+            AccessControlService.TeamMembershipState state = states.get(key);
+            if (state == null || !state.active() || !state.regularMemberOrAbove()) {
+                beyond.add(key.teamId());
+            }
+        }
+        return beyond;
     }
 
     /**

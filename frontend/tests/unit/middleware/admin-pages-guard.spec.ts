@@ -69,6 +69,7 @@ const GUARDED_MIN_ROLE: Record<string, 'DEPUTY_ADMIN' | 'ADMIN' | 'BUDGET_VIEW' 
   'shift-budget/allocations.vue': 'BUDGET_VIEW',
   'shift-budget/dashboard.vue': 'BUDGET_VIEW',
   'shift-budget/failed-events.vue': 'BUDGET_VIEW',
+  'shift-budget/settings.vue': 'BUDGET_VIEW',
 }
 
 /**
@@ -92,6 +93,7 @@ const READY_GATED_PAGES = [
   'shift-budget/allocations.vue',
   'shift-budget/dashboard.vue',
   'shift-budget/failed-events.vue',
+  'shift-budget/settings.vue',
 ]
 
 const SCOPE_ADMIN_PAGES = Object.keys(GUARDED_MIN_ROLE)

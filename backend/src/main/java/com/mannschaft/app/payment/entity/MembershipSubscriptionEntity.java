@@ -188,6 +188,14 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
     @Column(name = "eligibility_cancel_intent_id", columnDefinition = "BINARY(16)")
     private UUID eligibilityCancelIntentId;
 
+    /**
+     * 利用者（払い手本人・後見保護者）の期末解約を Stripe へ発行する意図（{@code user_cancel_intent_id}・CMP-261203-2043）。
+     * 発行の<b>前</b>に永続化し、DB 確定（USER の予約の反映）で NULL へ戻す。Stripe の冪等キー {@code sub-cancel-{意図}} の
+     * 世代にもなる（再試行は同じ意図を使い回して同じキーで収束する）。UUIDv7 なので作成時刻を内包する。
+     */
+    @Column(name = "user_cancel_intent_id", columnDefinition = "BINARY(16)")
+    private UUID userCancelIntentId;
+
     /** CANCELLED 遷移日時。 */
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
@@ -350,6 +358,19 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
     /** 発行の意図を消す（DB 確定、または適格に戻って Stripe を揃えたあと）。 */
     public void clearEligibilityCancelIntent() {
         this.eligibilityCancelIntentId = null;
+    }
+
+    /** 利用者の期末解約を Stripe へ発行する意図を記録する（発行の前に永続化する・CMP-261203-2043）。 */
+    public void recordUserCancelIntent(UUID intentId) {
+        if (intentId == null) {
+            throw new IllegalArgumentException("意図の ID は必須です");
+        }
+        this.userCancelIntentId = intentId;
+    }
+
+    /** 利用者の期末解約の意図を消す（DB 確定、または Stripe が予約しないまま期限を過ぎたとき）。 */
+    public void clearUserCancelIntent() {
+        this.userCancelIntentId = null;
     }
 
     /**

@@ -39,7 +39,7 @@ PR 側ゲート（受付の `pull_request` → `workflow_run`）は `merge_group
 }
 ```
 
-実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
+実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する（main 側の故障に巻き込まれた失敗だけは、`implementation.baseFailureWaivers` の宣言と機械照合で許容しうる。下記「main 側の故障に巻き込まれた失敗の許容」）。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
 
 ### checkの世代規則
 
@@ -56,6 +56,37 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 - `merge_group` のCI成功を実装PRの証拠に代えることはしない。merge_group のrunは合成コミット（`gh-readonly-queue/...`）に付き、実装PRとの対応はブランチ名の慣習でしか取れず、キュー内の先行PRも含みうるため、APIで確実に対応づけられない。
 - commit statusは `created_at <= mergedAt` のものだけを使い、contextごとに最新を採る。
 - 候補が0件なら拒否する。
+
+### main 側の故障に巻き込まれた失敗の許容（CMP-261207-0917）
+
+上の規則では、実装PRのマージ時点の世代のcheckに failure が1つでもあると、マージ後に開始した再実行は無視されるため、完了は永久に拒否される。main 自体が壊れていた時間帯（PR 単独ではそれぞれ緑の2 PRが合わさって main が赤になった等）にPR自身のcheckが巻き込まれて落ちた場合に限り、証拠JSONに例外を宣言し、ゲートが機械照合できたものだけを許容する。実例: #5392 の head の `PR 軽量検査`（run 47699815180）は、FE ページ棚卸し #5407 と #5176 の合成で壊れた main に巻き込まれて failure になり、同じ時間帯に `ledger-bot/fold` の run 47698510189 も同じステップで落ち、#5440 で main が直った。完了証拠 #5448 はこのため拒否され続けた。
+
+```json
+"implementation": {
+  "pr": 5392,
+  "sha": "080a9702aeb461ad818338548bc0197aae940d77",
+  "baseFailureWaivers": [
+    {
+      "check": "PR 軽量検査",
+      "failedRunId": 47699815180,
+      "baseEvidenceRunIds": [47698510189],
+      "fixPr": 5440,
+      "reason": "main の FE ページ棚卸し不整合（#5407 と #5176 の合成）に巻き込まれた。#5440 で修正済み"
+    }
+  ]
+}
+```
+
+- 形（`validateEvidence` が検査）: 1件以上の配列。`check` は空でない文字列で配列内で重複しない。`failedRunId`・`fixPr` は正の整数。`baseEvidenceRunIds` は重複の無い正の整数の1件以上の配列で、`failedRunId` を含まない。`reason` は空でない。
+- 照合（Task-List PR Gate が宣言のある実装PRについてだけ `actions.getWorkflowRun`・`actions.listJobsForWorkflowRun`（`filter: 'latest'`）・`pulls.get` で取得し、trusted validator の `verifyBaseFailureWaivers` で照合する）。すべて満たさなければ拒否する。
+  1. `failedRunId` の run が同一リポジトリ・実装PRの head SHA の `conclusion=failure` で、`check` と同名のジョブがちょうど1つ failure し、そのジョブに失敗ステップが1つ以上ある。run の開始は実装PRのマージ以前（マージ時点の世代）。
+  2. `baseEvidenceRunIds` の少なくとも1件が、同一リポジトリ・同じ `workflow_id` の `conclusion=failure` の run で、実装PRとは別のブランチ（`head_branch` も head SHA も異なり、`pull_requests` に実装PRを含まない）であり、開始が失敗 run の開始の前後6時間以内かつ修正PRのマージより前である。6時間の根拠: 許容するのは「数分で終わる検査が同じ時間帯に main 由来で一斉に落ちた」場合で、実例では故障の検知（20:34Z）から修正（21:52Z）まで約1.3時間だった。気づかれず数時間残ることも見込んで1作業時間帯を覆う6時間を上限とし（`BASE_FAILURE_WAIVER_WINDOW_MS`）、それより離れた失敗は同じ原因とみなさない。
+  3. `fixPr` が同一リポジトリで merged、`merged_at` が失敗 run の開始より後（失敗時点で main は壊れていて、後で直された）。実装PR自身は指定できない。
+  4. `check` と同名のジョブの失敗ステップ名の集合が、失敗 run と比較 run で一致する。
+- 照合できた宣言だけが `summarizeImplementationChecks` の `waivedFailures`（`{check, failedRunId, checkSuiteId}`）になり、check 名が同じで、かつ失敗 run と同じ check suite（`check_suite.id` = run の `check_suite_id`）に属する `conclusion=failure` の check run だけを `waived` に置き換える。同名でも別の run の failure、`cancelled`・`timed_out` などは置き換えない。宣言していない check の失敗は従来どおり拒否する。
+- `validateEvidence` は `waived` を、証拠JSONが `baseFailureWaivers` を宣言している場合に限って受け付ける。従来どおり成功checkが別に1つ以上必要である。
+- run・ジョブ・修正PRの取得が404・権限不足・APIエラーになった場合は、従来どおり成功扱いにせずゲートを失敗させる。
+- 使ってよいのは、main 側の故障に巻き込まれた場合だけである。PR自身の変更が原因の失敗、原因が特定できない失敗、修正PRが無い失敗には使わない（PR を直して緑にする）。宣言の妥当性（理由が事実か）は検分で確認する。根治として、`PR 軽量検査` は merge queue（`merge_group`）でも走るようにした（`docs/development/ci_required_check_paths_filter_trap.md` の「PR 軽量検査の merge queue 対応」）。
 
 あわせて `pulls.get` の `changed_files` と `pulls.listFiles` で取得した件数が一致しなければ拒否する（listFilesの上限で一覧が欠けたままscopeを推定しない）。
 

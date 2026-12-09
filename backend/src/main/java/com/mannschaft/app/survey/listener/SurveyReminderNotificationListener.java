@@ -4,6 +4,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationHelper;
+import com.mannschaft.app.survey.SurveyNotificationLinks;
 import com.mannschaft.app.survey.SurveyNotificationType;
 import com.mannschaft.app.survey.event.SurveyReminderNotificationEvent;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,8 @@ public class SurveyReminderNotificationListener {
 
     private final NotificationHelper notificationHelper;
     private final MessageSource messageSource;
+    /** 通知の遷移先に載せるスコープ slug の解決（CMP-261206-0224）。 */
+    private final com.mannschaft.app.common.NameResolverService nameResolverService;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "アンケートの督促・締切延長通知は対応する gate_key が無く停止条件を宣言できない。"
@@ -63,7 +66,7 @@ public class SurveyReminderNotificationListener {
                     event.surveyId(),
                     notifScope,
                     event.scopeId(),
-                    "/surveys/" + event.surveyId(),
+                    SurveyNotificationLinks.detail(nameResolverService, event.surveyId(), event.scopeType(), event.scopeId()),
                     event.actorId(),
                     (userId, locale) -> buildMessage(event, locale));
         } catch (Exception e) {
