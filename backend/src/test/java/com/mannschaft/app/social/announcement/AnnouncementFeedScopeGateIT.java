@@ -58,8 +58,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 404 はすべて COMMON_005「リソースが見つかりません」で、不在 slug・不在数値 ID の応答と status・error.code・
  * error.message が完全一致すること（絶対値と等価比較の両方で固定する）。</p>
  *
- * <p>200 の内容（チーム）: U1 は PUBLIC のみ、U2s は PUBLIC＋SUPPORTERS_AND_ABOVE、U2 以上は 3 種すべて。
+ * <p>200 の内容（チーム）: U1 は PUBLIC のみ、U2s は PUBLIC＋SUPPORTERS_AND_ABOVE、U2・U3 は 3 種すべて。
  * 課金ゲートの titleHidden（HIDDEN）付き告知は全員の一覧から除外する（現行どおり）。</p>
+ *
+ * <p>戦役 Z-A PR4（docs/security/03 §3.6）: 可視性判定の SYSTEM_ADMIN 短絡を撤去したため、非所属の SYSTEM_ADMIN（U4）は
+ * 非所属（U1）と同じ扱い（見えないスコープは不在と同一の 404、見えるスコープは U1 と同じ一覧）になる。{@link #assertMatrix} は
+ * U4 の応答が U1 の応答と status・本文まで完全一致することも確かめる。アーカイブ済みのスコープは、PR4 のマスター決定
+ * （2026-11-27）どおりスコープの DEPUTY_ADMIN 以上（U3）だけが見られる。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -75,9 +80,12 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
 
     private static final String[] ALL_404 = {"404", "404", "404", "404", "404"};
     private static final String[] ALL_200 = {"200", "200", "200", "200", "200"};
-    private static final String[] ONLY_SYSADMIN = {"404", "404", "404", "404", "200"};
-    private static final String[] AFFILIATED = {"404", "200", "200", "200", "200"};
-    private static final String[] MEMBERS_UP = {"404", "404", "200", "200", "200"};
+    /** アーカイブ済みスコープ: スコープの DEPUTY_ADMIN 以上（U3）だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] SCOPE_ADMIN_ONLY = {"404", "404", "404", "200", "404"};
+    /** 所属者だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] AFFILIATED = {"404", "200", "200", "200", "404"};
+    /** MEMBER 以上だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] MEMBERS_UP = {"404", "404", "200", "200", "404"};
 
     private static final String PUB = "PUBLIC";
     private static final String SUP = "SUPPORTERS_AND_ABOVE";
@@ -129,33 +137,33 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("[T1] ACTIVE・PUBLIC のチーム: U1〜U4 は 200（U1=PUBLIC のみ／U2s=+SUPPORTERS／U2 以上=全部／HIDDEN は全員除外）。数値 ID と slug で同じ")
+    @DisplayName("[T1] ACTIVE・PUBLIC のチーム: U1〜U4 は 200（U1=PUBLIC のみ／U2s=+SUPPORTERS／U2・U3=全部／非所属の SYSTEM_ADMIN の U4 は U1 と同一＝§3.6／HIDDEN は全員除外）。数値 ID と slug で同じ")
     void t1_公開チーム() throws Exception {
         assertMatrix(scopedTeam("PUBLIC", "ACTIVE", false, false), ALL_200);
     }
 
     @Test
-    @DisplayName("[T2] GUESTS_AND_ABOVE のチーム: U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T2] GUESTS_AND_ABOVE のチーム: U1 は 404（不在と同一）、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void t2_ゲスト以上のチーム() throws Exception {
         assertMatrix(scopedTeam("GUESTS_AND_ABOVE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[T3] SUPPORTERS_AND_ABOVE のチーム: U1 は 404（不在と同一）、U2s 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T3] SUPPORTERS_AND_ABOVE のチーム: U1 は 404（不在と同一）、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void t3_サポーター以上のチーム() throws Exception {
         assertMatrix(scopedTeam("SUPPORTERS_AND_ABOVE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[T4] MEMBERS_AND_ABOVE のチーム: U1・U2s は 404（不在と同一）、U2 以上は 200。数値 ID と slug で同じ")
+    @DisplayName("[T4] MEMBERS_AND_ABOVE のチーム: U1・U2s は 404（不在と同一）、所属する U2 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void t4_メンバー以上のチーム() throws Exception {
         assertMatrix(scopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false), MEMBERS_UP);
     }
 
     @Test
-    @DisplayName("[T5] アーカイブ済み（PUBLIC）のチーム: U1〜U3 は 404（不在と同一）、U4（SYSTEM_ADMIN）だけ 200。数値 ID と slug で同じ")
+    @DisplayName("[T5] アーカイブ済み（PUBLIC）のチーム: チーム ADMIN の U3 だけ 200、U1・U2s・U2 は 404（不在と同一）、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void t5_アーカイブ済みチーム() throws Exception {
-        assertMatrix(scopedTeam("PUBLIC", "ACTIVE", true, false), ONLY_SYSADMIN);
+        assertMatrix(scopedTeam("PUBLIC", "ACTIVE", true, false), SCOPE_ADMIN_ONLY);
     }
 
     @Test
@@ -209,21 +217,21 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("[O1] ACTIVE・PUBLIC の組織: U1〜U4 は 200。数値 ID と slug で同じ")
+    @DisplayName("[O1] ACTIVE・PUBLIC の組織: U1〜U4 は 200（非所属の SYSTEM_ADMIN の U4 は U1 と同一＝§3.6）。数値 ID と slug で同じ")
     void o1_公開組織() throws Exception {
         assertMatrix(scopedOrg("PUBLIC", "ACTIVE", false, false), ALL_200);
     }
 
     @Test
-    @DisplayName("[O2] PRIVATE の組織: U1 は 404（不在と同一）、組織に所属する U2s/U2/U3 と U4 は 200。数値 ID と slug で同じ")
+    @DisplayName("[O2] PRIVATE の組織: U1 は 404（不在と同一）、組織に所属する U2s/U2/U3 は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void o2_非公開組織() throws Exception {
         assertMatrix(scopedOrg("PRIVATE", "ACTIVE", false, false), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[O3] アーカイブ済みの組織: U1〜U3 は 404（不在と同一）、U4 だけ 200。数値 ID と slug で同じ")
+    @DisplayName("[O3] アーカイブ済みの組織: 組織 ADMIN の U3 だけ 200、U1・U2s・U2 は 404（不在と同一）、非所属の SYSTEM_ADMIN の U4 は U1 と同一（§3.6）。数値 ID と slug で同じ")
     void o3_アーカイブ済み組織() throws Exception {
-        assertMatrix(scopedOrg("PUBLIC", "ACTIVE", true, false), ONLY_SYSADMIN);
+        assertMatrix(scopedOrg("PUBLIC", "ACTIVE", true, false), SCOPE_ADMIN_ONLY);
     }
 
     @Test
@@ -355,7 +363,10 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
         assertThat(failures).isEmpty();
     }
 
-    /** U1〜U4（数値 ID・slug）を判定し、食い違いをまとめて報告する（U0 は {@link AnnouncementFeedUnauthenticatedIT}）。 */
+    /**
+     * U1〜U4（数値 ID・slug）を判定し、食い違いをまとめて報告する（U0 は {@link AnnouncementFeedUnauthenticatedIT}）。
+     * あわせて、非所属の SYSTEM_ADMIN（U4）の応答が非所属（U1）の応答と status・本文まで完全一致することを確かめる（§3.6）。
+     */
     private void assertMatrix(Scope scope, String[] expected) throws Exception {
         Long[] viewers = {u1, u2s, u2, u3, u4};
         List<String> failures = new ArrayList<>();
@@ -385,6 +396,15 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
                 } else if (!byId.equals(listed)) {
                     failures.add(label + ": 数値 ID の一覧 " + byId + " と slug の一覧 " + listed + " が異なる");
                 }
+            }
+        }
+        for (String path : paths(scope)) {
+            MockHttpServletResponse outsider = perform(get(path).param("limit", "50"), u1);
+            MockHttpServletResponse sysAdmin = perform(get(path).param("limit", "50"), u4);
+            if (sysAdmin.getStatus() != outsider.getStatus()
+                    || !sysAdmin.getContentAsString().equals(outsider.getContentAsString())) {
+                failures.add("U4 " + path + ": U1（非所属）の応答と完全一致しない（§3.6）: U4=" + sysAdmin.getStatus() + " "
+                        + sysAdmin.getContentAsString() + " U1=" + outsider.getStatus() + " " + outsider.getContentAsString());
             }
         }
         assertThat(failures)
@@ -438,10 +458,13 @@ class AnnouncementFeedScopeGateIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    /** ロールごとに一覧に出るべき告知（HIDDEN は全員除外）。 */
+    /** ロールごとに一覧に出るべき告知（HIDDEN は全員除外。非所属の SYSTEM_ADMIN の U4 は非所属の U1 と同じ＝§3.6）。 */
     private static Set<Long> expectedFeeds(Scope scope, String role) {
         Set<Long> want = new TreeSet<>();
         want.add(scope.feeds().get(PUB));
+        if ("U4".equals(role)) {
+            return want;
+        }
         if (!"U1".equals(role)) {
             want.add(scope.feeds().get(SUP));
         }
