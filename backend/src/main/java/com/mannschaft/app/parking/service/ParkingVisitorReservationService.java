@@ -37,7 +37,8 @@ import java.util.Set;
  * これまで {@code findById} でテナント串刺し取得していた（来場者氏名・ナンバープレートPIIが
  * 他スコープから閲覧/操作可能なBOLA）。対象の {@link ParkingVisitorReservationEntity#getSpaceId()}
  * から区画を scope 込みで fetch し、entity 由来の scopeType/scopeId で認可する。
- * 閲覧は checkMembership、承認/拒否/チェックイン/完了は checkAdminOrAbove、
+ * 閲覧（一覧・詳細）は Controller の requireScopeMember と閲覧範囲（CMP-261202-0039: ADMIN / MANAGE_PARKING 保有者は全件、
+ * それ以外は本人分のみ）、承認/拒否/チェックイン/完了は checkAdminOrAbove、
  * cancel のみ予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
  */
 @Slf4j
@@ -59,26 +60,51 @@ public class ParkingVisitorReservationService {
 
     /**
      * 予約一覧をページング取得する。
+     *
+     * <p>CMP-261202-0039: 全件を閲覧できるのは ADMIN または MANAGE_PARKING 保有者のみ（F09.3）。
+     * 判定は D-3T 回避のため入口で {@link ParkingApplicationAccessPolicy#canViewAll} が行い、結果を {@code viewAll} で受ける。
+     * それ以外（一般メンバー・権限なし DEPUTY_ADMIN 等）は DB で予約者本人（reserved_by）に絞るため、
+     * {@code meta.total}/{@code totalPages} も絞り込み後の件数になる（他人の予約数が漏れない）。
+     * 呼び出し側（Controller）は事前にスコープ所属（{@code requireScopeMember}）を検証すること。</p>
+     *
+     * @param spaceIds 対象スコープの区画 ID
+     * @param currentUserId 操作ユーザー（本人絞り込みに使う）
+     * @param viewAll 全件閲覧可か（false は本人分のみ）
+     * @param date 予約日（未指定は null）
      */
-    public Page<VisitorReservationResponse> list(List<Long> spaceIds, LocalDate date, Pageable pageable) {
+    public Page<VisitorReservationResponse> list(List<Long> spaceIds, Long currentUserId, boolean viewAll,
+                                                 LocalDate date, Pageable pageable) {
         if (spaceIds.isEmpty()) {
             return Page.empty(pageable);
         }
         Page<ParkingVisitorReservationEntity> page;
-        if (date != null) {
-            page = reservationRepository.findBySpaceIdInAndReservedDate(spaceIds, date, pageable);
+        if (viewAll) {
+            page = date != null
+                    ? reservationRepository.findBySpaceIdInAndReservedDate(spaceIds, date, pageable)
+                    : reservationRepository.findBySpaceIdIn(spaceIds, pageable);
         } else {
-            page = reservationRepository.findBySpaceIdIn(spaceIds, pageable);
+            page = date != null
+                    ? reservationRepository.findBySpaceIdInAndReservedDateAndReservedBy(spaceIds, date, currentUserId, pageable)
+                    : reservationRepository.findBySpaceIdInAndReservedBy(spaceIds, currentUserId, pageable);
         }
         return page.map(parkingMapper::toVisitorReservationResponse);
     }
 
     /**
      * 予約詳細を取得する。
+     *
+     * <p>CMP-261202-0039: 全件閲覧できない利用者（{@code viewAll=false}）が他人の予約を引いた場合は、
+     * 存在しない ID と同じ {@code VISITOR_RESERVATION_NOT_FOUND}（404）を返す（存在秘匿）。
+     * スコープ所属は呼び出し側（Controller）の {@code requireScopeMember} が検証済みであること。</p>
+     *
+     * @param viewAll 全件閲覧可か（{@link ParkingApplicationAccessPolicy#canViewAll} の結果）
      */
-    public VisitorReservationResponse getDetail(String scopeType, Long scopeId, Long id, Long currentUserId) {
+    public VisitorReservationResponse getDetail(String scopeType, Long scopeId, Long id, Long currentUserId,
+                                                boolean viewAll) {
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        if (!viewAll && !entity.getReservedBy().equals(currentUserId)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_RESERVATION_NOT_FOUND);
+        }
         return parkingMapper.toVisitorReservationResponse(entity);
     }
 

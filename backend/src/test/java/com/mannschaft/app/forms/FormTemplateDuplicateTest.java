@@ -37,6 +37,8 @@ class FormTemplateDuplicateTest {
     @Mock private FormMapper formMapper;
     @Mock private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private FormTemplateService templateService;
 

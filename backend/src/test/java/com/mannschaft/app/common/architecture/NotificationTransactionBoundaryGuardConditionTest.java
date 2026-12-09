@@ -357,12 +357,12 @@ class NotificationTransactionBoundaryGuardConditionTest {
         }
 
         @Test
-        @DisplayName("監査済み例外クラスと配送層基盤は走査結果に現れない")
+        @DisplayName("自身のみ対象外の通知サービスと配送層基盤は走査結果に現れない")
         void 監査済み例外と配送層は対象外() {
-            for (String fqcn : NotificationTransactionBoundaryGuardTest.AUDITED_EXCEPTIONS) {
+            for (String fqcn : NotificationTransactionBoundaryGuardTest.SELF_EXEMPT_NOTIFICATION_SERVICES) {
                 assertThat(NotificationTransactionBoundaryGuardTest.scanSource(fqcn,
                         "@Transactional public void x(Long id) { helper.notify(id); }"))
-                        .as("監査済み例外 %s は通知自体が業務目的であり、契約の対象外", fqcn)
+                        .as("自身のみ対象外の通知サービス %s は通知自体が業務目的であり、本体は契約の対象外", fqcn)
                         .isEmpty();
             }
             for (String fqcn : NotificationTransactionBoundaryGuardTest.DELIVERY_INFRASTRUCTURE) {
