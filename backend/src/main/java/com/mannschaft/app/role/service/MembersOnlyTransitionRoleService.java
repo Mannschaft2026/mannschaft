@@ -10,7 +10,6 @@ import com.mannschaft.app.role.repository.UserRoleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -32,7 +31,7 @@ import java.util.Set;
  * </ul>
  *
  * <p>このクラスは role ドメインの Repository だけを使う。呼び出し元（team ドメインの
- * {@code TeamVisibilityTransitionFacade}）のトランザクションに参加し、単独では動かない。</p>
+ * {@code TeamVisibilityTransitionFacade}）のトランザクションに参加する（{@code REQUIRED}。D-3P-1 により他ドメインから {@code MANDATORY} を呼ばない）。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -72,7 +71,7 @@ public class MembersOnlyTransitionRoleService {
      * @param removedSupporterIds 同じトランザクションで在籍を終えたサポーターの user_id（パーミッショングループ割当の掃除に使う）
      * @return 外したゲストの user_id と失効させた SUPPORTER 招待トークン数
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     public Result cleanUpForMembersOnlyTransition(Long teamId, Collection<Long> removedSupporterIds) {
         Long guestRoleId = roleRepository.findByName(GUEST_ROLE).map(RoleEntity::getId).orElse(null);
         List<Long> guestUserIds = guestRoleId == null

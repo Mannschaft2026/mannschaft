@@ -6,7 +6,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -43,7 +42,7 @@ public class MembersOnlyTransitionSupporterService {
      *
      * @return 却下した申請数
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     public int rejectPendingApplications(Long teamId) {
         int rejected = applicationRepository.updateStatusByScope(TEAM_SCOPE, teamId,
                 SupporterApplicationStatus.PENDING, SupporterApplicationStatus.REJECTED, LocalDateTime.now(wallClock));

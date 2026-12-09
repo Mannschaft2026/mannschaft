@@ -12,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -30,7 +29,7 @@ import java.util.List;
  *
  * <p>このクラスは membership ドメインの Repository だけを使う（他ドメインの Repository に触れない）。
  * 呼び出し元（team ドメインの {@code TeamVisibilityTransitionFacade}）のトランザクションに参加し、
- * 単独では動かない（{@link Propagation#MANDATORY}）。</p>
+ * 単独で呼ばれた場合も自分のトランザクションで完結する（{@code REQUIRED}。D-3P-1 により他ドメインから {@code MANDATORY} を呼ばない）。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -61,7 +60,7 @@ public class MembersOnlyTransitionMembershipService {
      * @param teamId チーム ID
      * @return 外したサポーターの user_id（在籍 ID の昇順）。いなければ空
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     public List<Long> endActiveSupporters(Long teamId) {
         List<Object[]> rows = membershipRepository.lockActiveIdAndUserIdByScopeAndRoleKind(
                 ScopeType.TEAM.name(), teamId, RoleKind.SUPPORTER.name());
