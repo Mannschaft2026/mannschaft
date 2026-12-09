@@ -150,6 +150,6 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [_unmapped](_unmapped.md) | 11 | 8 |
 
 - ドメイン数（`_unmapped` を除く）: 114
-- テーブル合計: 857（`flyway_schema_history` を除く）
+- テーブル合計: 858（`flyway_schema_history` を除く）
 - ビュー合計: 8
 - Entity 未紐付け（`_unmapped.md`）: テーブル 11 件 / ビュー 8 件
