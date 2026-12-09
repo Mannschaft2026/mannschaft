@@ -154,10 +154,15 @@ public class EffortRecordOwnerService {
         return share != null && share.state() != null && EffortShareTxService.ACTIVE.contains(share.state());
     }
 
+    /**
+     * 加入期間の終了で失効した実効 state（REVOKED）。理由コードは owner 行の非同期反映（{@code revokeForEndedMembership}）と
+     * 同じ {@link EffortShareTxService#MEMBERSHIP_ENDED} にし、反映待ちの間も本人取消と区別できるようにする。
+     */
     private static EffortOwnerRecordResponse revoked(EffortOwnerRecordResponse item) {
         EffortOwnerShare s = item.share();
         EffortOwnerShare effective = new EffortOwnerShare(s.id(), s.teamId(), EffortShareState.REVOKED, s.version(),
-                s.sourceVersion(), s.grantMembershipId(), s.selectedFieldKeys(), s.lastErrorCode(), s.updatedAt());
+                s.sourceVersion(), s.grantMembershipId(), s.selectedFieldKeys(), EffortShareTxService.MEMBERSHIP_ENDED,
+                s.updatedAt());
         return new EffortOwnerRecordResponse(item.id(), item.version(), item.contentRevision(), item.recordedOn(),
                 item.recordTimezone(), item.definition(), item.values(), item.privateNote(), effective, item.createdAt(),
                 item.updatedAt());

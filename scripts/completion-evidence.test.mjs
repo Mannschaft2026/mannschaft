@@ -410,6 +410,23 @@ test('AC-2d: #5003 と同じ種類の変更（台帳パスだけの .gitattribut
 // 現行のリポジトリ名と、移管前（2026-11-21 に kenta-0420/mannschaft から移管）に記録された旧名。
 const REPOSITORY_NAMES = ['Mannschaft2026/mannschaft', 'kenta-0420/mannschaft'];
 
+// HEAD の tree のファイル一覧。-z で NUL 区切りにし、core.quotepath による日本語パスの "\346..." 引用化を避ける（改行入りパスにも堅い）。
+function listHeadFiles(repoRoot) {
+  const tree = spawnSync('git', ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(tree.status, 0, tree.stderr);
+  return new Set(tree.stdout.split('\0').filter(Boolean));
+}
+
+test('AC-3c: 日本語パスを参照する証拠が head の存在確認を通る（core.quotepath に依存しない）', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const headFiles = listHeadFiles(repoRoot);
+  const japanese = '.claude/commands/出陣.md';
+  assert.ok(headFiles.has(japanese), `${japanese} が ls-tree に素のパスで現れること`);
+  assert.ok(![...headFiles].some(p => p.startsWith('"')), '引用符付きパスが混ざらないこと');
+  const withRef = { ...evidence, acceptanceCriteria: [{ id: 'AC-1', description: '検査する', tests: [{ name: 'unit', evidence: japanese }] }] };
+  assert.doesNotThrow(() => validateEvidence(withRef, 'CMP-260101-0101', { fileExists: ref => headFiles.has(ref) || ref === 'scripts/check.mjs' }));
+});
+
 test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、既存docs/evidence全件は新validatorを通る', () => {
   const appPassed = { ...evidence, scope: 'app', stages: { review: passed, real: passed, exploratory: passed } };
   assert.doesNotThrow(() => validateEvidence(appPassed, 'CMP-260101-0101', withFiles(TEST_ONLY_3841)));
@@ -420,9 +437,7 @@ test('AC-3: test-onlyのPRはapp申告なら通り、tooling申告は拒否、�
   const jsonFiles = readdirSync(evidenceDir).filter(name => /^CMP-.*\.json$/.test(name));
   assert.ok(jsonFiles.length > 0);
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-  const tree = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  assert.equal(tree.status, 0, tree.stderr);
-  const headFiles = new Set(tree.stdout.split('\n').filter(Boolean));
+  const headFiles = listHeadFiles(repoRoot);
   for (const name of jsonFiles) {
     const item = JSON.parse(readFileSync(new URL(name, evidenceDir), 'utf8'));
     const cmpId = name.replace(/\.json$/, '');

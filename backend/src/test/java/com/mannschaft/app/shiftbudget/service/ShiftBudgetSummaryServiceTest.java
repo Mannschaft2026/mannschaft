@@ -19,7 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -73,11 +72,14 @@ class ShiftBudgetSummaryServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
     private ShiftBudgetSummaryService service;
 
     @BeforeEach
     void setUpSecurity() {
+        // 在籍の判定は共通の門（ORGANIZATION スコープでは isMember と同一）。実物を AccessControlService のモックの上に組む。
+        service = new ShiftBudgetSummaryService(allocationRepository, consumptionRepository, todoBudgetLinkRepository,
+                alertRepository, featureService, accessControlService,
+                new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }
@@ -92,12 +94,8 @@ class ShiftBudgetSummaryServiceTest {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         // BUDGET_VIEW チェック → true、BUDGET_ADMIN チェック → false の2回呼ばれる
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        // BUDGET_VIEW: 例外を投げない、BUDGET_ADMIN: 例外を投げる
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
-                .when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(false);
         // alerts 実集計の戻り（デフォルトで空）
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
                 .thenReturn(Collections.emptyList());
@@ -107,10 +105,8 @@ class ShiftBudgetSummaryServiceTest {
     private void givenBudgetAdmin() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(true);
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
                 .thenReturn(Collections.emptyList());
     }
