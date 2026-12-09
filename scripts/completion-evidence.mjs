@@ -230,7 +230,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
 }
 
 /**
- * main 側の故障に巻き込まれた失敗の許容で、失敗 run と比較 run の開始時刻の差の上限（CMP-261207-0917）。
+ * main 側の故障に巻き込まれた失敗の許容で、失敗 run と比較 run の作成時刻（created_at。CMP-261210-0003）の差の上限（CMP-261207-0917）。
  * 根拠: 許容の対象は「数分で終わる検査が、同じ時間帯に main 由来で一斉に落ちた」場合である。実例（#5392）では
  * main の故障が検知（20:34Z の ledger-bot/fold）から修正（#5440、21:52Z）まで約1.3時間続いた。故障が気づかれず
  * 数時間残ることも見込み、1作業時間帯を覆う6時間を上限とする。これより離れた失敗は同じ原因と見なす根拠が弱い。
@@ -273,8 +273,14 @@ function failedJobSignature(run, check) {
  * 照合できたものだけを {check, failedRunId, checkSuiteId} の配列で返し、summarizeImplementationChecks の waivedFailures に渡す。
  * 取得できなかった run・PR（404・権限不足・APIエラーで未格納）や条件の欠落は例外にする（成功扱いにしない）。
  *
- * runs: runId → { id, repository, workflowId, headSha, headBranch, event, status, conclusion, startedAt, checkSuiteId, pullRequests: number[], jobs: [{ name, conclusion, steps: [{ name, conclusion }] }] }
+ * runs: runId → { id, repository, workflowId, headSha, headBranch, event, status, conclusion, createdAt, startedAt, checkSuiteId, pullRequests: number[], jobs: [{ name, conclusion, steps: [{ name, conclusion }] }] }
  * pulls: PR番号 → { number, repository, merged, mergedAt }
+ *
+ * 時刻の照合はすべて run の作成時刻（createdAt＝API の created_at＝第1試行の開始）で行う（CMP-261210-0003）。
+ * startedAt（API の run_started_at）は最新試行の開始で、再実行のたびに進む。pull_request の再実行は元のマージ ref、
+ * push の再実行は同じ head SHA を使うため、run が検査したコード（どの時点の main を含むか）は作成時に決まり、再実行では変わらない。
+ * 最新試行の開始で比べると、修正PRのマージ後に再実行した失敗 run（修正を含まないまま再び落ちる）を「修正後に開始」と誤って拒み、
+ * 逆に昔作られた run を失敗 run の近くで再実行しただけで±窓に入れてしまう。createdAt が欠落・不正なら照合しない（startedAt で代用しない）。
  */
 export function verifyBaseFailureWaivers({ waivers, repository, implementation, runs, pulls } = {}) {
   validateBaseFailureWaiversShape(waivers);
@@ -285,10 +291,10 @@ export function verifyBaseFailureWaivers({ waivers, repository, implementation, 
   const verified = [];
   for (const waiver of waivers) {
     const label = `baseFailureWaivers（${waiver.check}）`;
-    // (1) 失敗 run: 同一repo・実装head SHA・failure・当該check名のジョブが failure・マージ時点の世代（マージ前に開始）
+    // (1) 失敗 run: 同一repo・実装head SHA・failure・当該check名のジョブが failure・マージ時点の世代（マージ前に作成）
     const failed = lookup(runs, waiver.failedRunId);
     if (!failed) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の run を取得できません`);
-    const failedStart = Date.parse(failed.startedAt ?? '');
+    const failedCreated = Date.parse(failed.createdAt ?? '');
     const failedSteps = failedJobSignature(failed, waiver.check);
     if (failed.id !== undefined && failed.id !== waiver.failedRunId
       || !isSameRepository(failed.repository, repository)
@@ -296,36 +302,36 @@ export function verifyBaseFailureWaivers({ waivers, repository, implementation, 
       || failed.conclusion !== 'failure'
       || failedSteps === null
       || !isPositiveInteger(failed.checkSuiteId) || !isPositiveInteger(failed.workflowId)
-      || Number.isNaN(failedStart) || failedStart > mergedTime) {
-      throw new Error(`${label}: failedRunId ${waiver.failedRunId} が同一repo・実装head SHA・当該check名のジョブの failure（マージ前に開始）ではありません`);
+      || Number.isNaN(failedCreated) || failedCreated > mergedTime) {
+      throw new Error(`${label}: failedRunId ${waiver.failedRunId} が同一repo・実装head SHA・当該check名のジョブの failure（マージ前に作成）ではありません`);
     }
     if (failedSteps.length === 0) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の当該ジョブに失敗ステップが無く、失敗箇所を照合できません`);
-    // (3) 修正PR: 同一repo・merged・merge 時刻が失敗 run の開始より後（失敗時点で main は壊れていて、後で直された）
+    // (3) 修正PR: 同一repo・merged・merge 時刻が失敗 run の作成より後（失敗 run が検査した main は壊れていて、後で直された）
     if (waiver.fixPr === implementation.pr) throw new Error(`${label}: fixPr に実装PR自身は指定できません`);
     const fix = lookup(pulls, waiver.fixPr);
     const fixMerged = Date.parse(fix?.mergedAt ?? '');
-    if (!fix || !isSameRepository(fix.repository, repository) || fix.merged !== true || Number.isNaN(fixMerged) || fixMerged <= failedStart) {
-      throw new Error(`${label}: fixPr #${waiver.fixPr} が同一repoで、失敗 run の開始より後に merged されていません`);
+    if (!fix || !isSameRepository(fix.repository, repository) || fix.merged !== true || Number.isNaN(fixMerged) || fixMerged <= failedCreated) {
+      throw new Error(`${label}: fixPr #${waiver.fixPr} が同一repoで、失敗 run の作成より後に merged されていません`);
     }
-    // (2)(4) 比較 run: 同じ workflow・実装PR以外・failure・±窓内・修正PRのマージ前に開始・失敗ジョブ/ステップ名が一致。1件以上で足りる
+    // (2)(4) 比較 run: 同じ workflow・実装PR以外・failure・作成時刻が±窓内かつ修正PRのマージ前・失敗ジョブ/ステップ名が一致。1件以上で足りる
     const key = JSON.stringify(failedSteps);
     let matched = false;
     for (const runId of waiver.baseEvidenceRunIds) {
       const run = lookup(runs, runId);
       if (!run) throw new Error(`${label}: baseEvidenceRunIds の run ${runId} を取得できません`);
-      const start = Date.parse(run.startedAt ?? '');
+      const created = Date.parse(run.createdAt ?? '');
       const steps = failedJobSignature(run, waiver.check);
       if (run.id !== undefined && run.id !== runId) continue;
       if (!isSameRepository(run.repository, repository) || run.workflowId !== failed.workflowId) continue;
       if (run.conclusion !== 'failure' || steps === null || JSON.stringify(steps) !== key) continue;
       if (run.headSha === implementation.sha || run.headBranch === implementation.headBranch) continue;
       if (Array.isArray(run.pullRequests) && run.pullRequests.includes(implementation.pr)) continue;
-      if (Number.isNaN(start) || Math.abs(start - failedStart) > BASE_FAILURE_WAIVER_WINDOW_MS || start >= fixMerged) continue;
+      if (Number.isNaN(created) || Math.abs(created - failedCreated) > BASE_FAILURE_WAIVER_WINDOW_MS || created >= fixMerged) continue;
       matched = true;
       break;
     }
     if (!matched) {
-      throw new Error(`${label}: baseEvidenceRunIds に、同じ workflow・実装PR以外のブランチで、失敗 run の前後${BASE_FAILURE_WAIVER_WINDOW_MS / 3600000}時間以内かつ修正PRのマージ前に開始し、同じジョブ・ステップで failure した run がありません`);
+      throw new Error(`${label}: baseEvidenceRunIds に、同じ workflow・実装PR以外のブランチで、失敗 run の作成の前後${BASE_FAILURE_WAIVER_WINDOW_MS / 3600000}時間以内かつ修正PRのマージ前に作成され、同じジョブ・ステップで failure した run がありません`);
     }
     verified.push({ check: waiver.check, failedRunId: waiver.failedRunId, checkSuiteId: failed.checkSuiteId });
   }
