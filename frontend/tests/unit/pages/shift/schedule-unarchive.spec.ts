@@ -225,3 +225,51 @@ describe('公開とアーカイブも共通の確認を通る（CMP-261203-1212�
     expect(notifySuccess).not.toHaveBeenCalled()
   })
 })
+
+describe('状態の競合（409 SHIFT_012）では最新の状態を読み直す（ALIC-2）', () => {
+  const conflict = { statusCode: 409, data: { error: { code: 'SHIFT_012' } } }
+
+  it('アーカイブが SHIFT_012 で失敗したら、エラーを見せたうえで詳細を読み直し、表示が最新になる', async () => {
+    confirmArchive.mockResolvedValue(true)
+    transitionStatus.mockRejectedValue(conflict)
+    const wrapper = await mountPage(scheduleOf('PUBLISHED'))
+    expect(getSchedule).toHaveBeenCalledTimes(1)
+    getSchedule.mockResolvedValue(scheduleOf('ARCHIVED'))
+
+    await wrapper.get('[data-testid="shift-transition-ARCHIVED"]').trigger('click')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+
+    expect(handleApiError).toHaveBeenCalledWith(conflict)
+    expect(getSchedule).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="shift-transition-ARCHIVED"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="shift-unarchive"]').exists()).toBe(true)
+  })
+
+  it('アーカイブ解除が SHIFT_012 で失敗したら、エラーを見せたうえで詳細を読み直し、表示が最新になる', async () => {
+    confirmUnarchive.mockResolvedValue(true)
+    unarchiveSchedule.mockRejectedValue(conflict)
+    const wrapper = await mountPage(scheduleOf('ARCHIVED'))
+    expect(getSchedule).toHaveBeenCalledTimes(1)
+    getSchedule.mockResolvedValue(scheduleOf('PUBLISHED'))
+
+    await wrapper.get('[data-testid="shift-unarchive"]').trigger('click')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+
+    expect(handleApiError).toHaveBeenCalledWith(conflict)
+    expect(getSchedule).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="shift-unarchive"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="shift-transition-ARCHIVED"]').exists()).toBe(true)
+  })
+
+  it('競合以外のエラー（500）では読み直さない', async () => {
+    confirmArchive.mockResolvedValue(true)
+    transitionStatus.mockRejectedValue({ statusCode: 500 })
+    const wrapper = await mountPage(scheduleOf('PUBLISHED'))
+
+    await wrapper.get('[data-testid="shift-transition-ARCHIVED"]').trigger('click')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+
+    expect(handleApiError).toHaveBeenCalled()
+    expect(getSchedule).toHaveBeenCalledTimes(1)
+  })
+})

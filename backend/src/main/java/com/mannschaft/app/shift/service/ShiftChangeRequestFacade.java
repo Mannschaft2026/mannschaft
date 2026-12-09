@@ -98,9 +98,9 @@ public class ShiftChangeRequestFacade {
      */
     public ChangeRequestResponse get(Long id, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
-        if (!head.requestedBy().equals(userId)
+        if (!isOwnerWithinCap(head, userId)
                 && !manageGate.canView(userId, resolveTeamIdOrConceal(head))) {
-            // 越境は存在秘匿（未存在と同一応答）
+            // 越境は存在秘匿（未存在と同一応答）。上限を越える依頼者本人も同じ応答（AC-0159-94）。
             throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
         }
         return withRequesterName(changeRequestService.get(id, userId));
@@ -144,6 +144,11 @@ public class ShiftChangeRequestFacade {
      */
     public void withdraw(Long id, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
+        if (head.requestedBy().equals(userId) && !isOwnerWithinCap(head, userId)) {
+            // 親チーム上限を越える本人（非公開チームで MEMBER 未満になった元依頼者。user_roles に管理者ロールだけ残る人を含む）は、
+            // 所属者向けの 403 ではなく不在と同一応答にする（AC-0159-94）。
+            throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+        }
         if (!head.requestedBy().equals(userId)) {
             // 本人でなければ取下げ不可。所属者（SYSTEM_ADMIN は特別扱いしない）には ACCESS_DENIED、越境は不在と同一応答。
             Long teamId = resolveTeamIdOrConceal(head);
@@ -171,6 +176,22 @@ public class ShiftChangeRequestFacade {
             }
             throw e;
         }
+    }
+
+    /**
+     * 依頼者本人として通してよいか（本人であり、かつ親チーム上限の内側）。本人の成功経路にも上限を AND する
+     * （CMP-261124-0159 AC-0159-94。非公開チームで MEMBER 未満になった元依頼者・在籍を失った依頼者は本人として通さない）。
+     * 親スケジュールが消えている本人は従来の診断を残すため、上限を判定できないものとして本人のまま通す。
+     */
+    private boolean isOwnerWithinCap(ShiftChangeRequestService.ChangeRequestHead head, Long userId) {
+        if (!head.requestedBy().equals(userId)) {
+            return false;
+        }
+        // 親が論理削除済みでも変更依頼は残るため、認可用のチームは論理削除済みの親からも解決する。
+        // 親が本当に存在しない場合だけ上限を判定できず、従来の診断を残して本人のまま通す。
+        return changeRequestService.resolveAuthzTeamId(head.scheduleId())
+                .map(teamId -> !manageGate.isBeyondContentCap(userId, teamId))
+                .orElse(true);
     }
 
     /**
