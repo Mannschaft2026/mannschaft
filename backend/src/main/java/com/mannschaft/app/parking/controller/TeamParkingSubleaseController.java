@@ -139,10 +139,10 @@ public class TeamParkingSubleaseController {
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
-        // CMP-261202-0040: 決済明細は提供者・借り手・ADMIN のみ（当事者照合は Service）。ADMIN 判定は tx の外で行う。
-        boolean scopeAdmin = subleasePaymentAccessPolicy.isScopeAdmin(SCOPE_TYPE, teamId, userId);
+        // CMP-261202-0040: 決済明細は提供者・借り手・ADMIN・MANAGE_PARKING を持つ DEPUTY_ADMIN のみ（当事者照合は Service）。管理者判定は tx の外で行う。
+        boolean scopeManager = subleasePaymentAccessPolicy.canViewAsManager(SCOPE_TYPE, teamId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
-        Page<SubleasePaymentResponse> result = subleaseService.getPayments(spaceIds, id, userId, scopeAdmin,
+        Page<SubleasePaymentResponse> result = subleaseService.getPayments(spaceIds, id, userId, scopeManager,
                 PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt")));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
