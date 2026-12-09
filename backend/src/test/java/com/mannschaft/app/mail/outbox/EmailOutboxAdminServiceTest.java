@@ -1,5 +1,7 @@
 package com.mannschaft.app.mail.outbox;
 
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneDeserializer;
+import java.time.Clock;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.dto.EmailOutboxDetailResponse;
 import com.mannschaft.app.admin.dto.EmailOutboxMetricsResponse;
@@ -53,6 +55,14 @@ class EmailOutboxAdminServiceTest {
     private AuditLogService auditLogService;
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
+
+    /** CMP-261021-1341: next_attempt_at の基準時刻を固定する壁時計（実時刻から離した値）。 */
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
+
+    @Spy
+    private Clock wallClock = Clock.fixed(
+            FIXED_NOW.atZone(LocalDateTimeTimezoneDeserializer.SERVER_ZONE).toInstant(),
+            LocalDateTimeTimezoneDeserializer.SERVER_ZONE);
 
     @InjectMocks
     private EmailOutboxAdminServiceImpl service;
@@ -184,6 +194,8 @@ class EmailOutboxAdminServiceTest {
         service.retryDeadLetter(TEST_ID, OPERATOR_ID, IP, UA);
 
         assertThat(entity.getStatus()).isEqualTo(EmailOutboxStatus.PENDING.name());
+        // CMP-261021-1341: 再キュー時の次回試行時刻は注入した wallClock の現在時刻
+        assertThat(entity.getNextAttemptAt()).isEqualTo(FIXED_NOW);
         verify(outboxRepository).save(entity);
         verify(auditLogService).record(
                 eq("SYSTEM_ADMIN_EMAIL_OUTBOX_RETRIED"),
