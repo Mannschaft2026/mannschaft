@@ -64,6 +64,31 @@ nightly と deploy の上限は上記の既存値を維持する。
   重複実行はしない。同 step 群は `gradlew -p build-logic test`（`ShardAssignment` / `ShardBalanceGuard` / `CompiledTestClassScanner` の単体テスト）と
   `python3 -m unittest scripts/test_regen_shard_weights.py` も実行する。
 
+### Spring テストコンテキスト構成を考慮した割り当て（CMP-261108-1103）
+
+`backend/src/test/resources/shard-context-groups.properties` があると、`assignShards` は**同じ Spring テストコンテキスト構成の
+クラスを同じ shard に寄せる**（無ければ上の従来どおりクラス単位の LPT）。
+
+- **なぜ**: `:test` の時間の約 7 割はコンテキストの読み込み（1 回 約 1 分）。クラス単位の LPT は同じ構成のクラスを複数 shard に
+  散らすので、同じ構成を shard ごとに読み直していた（2026-12-08 nightly: 構成 331 種に対し (shard, 構成) の組 443、読み込み延べ 655 回）。
+  また重み表の値には「その run でたまたま最初にその構成を使ったクラス」に読み込み時間が乗っているため、割り当てが変わると
+  読み込みの乗る位置も変わり、重みの合計を均しても実時間は均されなかった（同 run の shard 実時間 48〜81 分）。
+- **塊の重さ**: Σ（クラスの重み − そのクラスで観測した読み込み秒 `load.<FQCN>`、0 未満は 0）＋ 構成の読み込み 1 回分 `cost.<構成キー>`。
+  構成キーの無いクラス（Spring 非使用・ネストごとに構成が違う・未計測）は 1 クラス 1 塊。
+- **大きな構成の分割**: 塊の正味が 1 shard の目安（全体 / shard 数）の `GROUP_CHUNK_FRACTION`（0.5）を超える構成（全 IT 共通の基底など）は、
+  塊を複数に分けて（塊の中も LPT）複数 shard へ配る。
+- **LPT**: 塊を重い順（同じ重みは塊内の最小 FQCN 昇順）に、その時点で合計が最小の shard（同じなら index の小さい方）へ置く。
+  shard の合計は `predictedShardSeconds` と同じ数え方（同じ shard に同じ構成が既にあれば読み込みは足さない）。
+  `verifyShardCoverage` のログと番人の予測 max/avg 比もこの関数で求める。
+- **限界**: shard 内では `forkEvery`（180 クラス/ワーカー）ごとに JVM を作り直すため、同じ構成でも JVM の数だけ読み直す
+  （全 IT 共通の構成は shard あたり 7〜12 回）。割り当てではこれは減らない。
+- **再生成**: `regen-shard-weights.sh` の最後で `scripts/regen-shard-context-groups.py` が**同じ run** の各 shard ジョブのログの
+  `[ci-ctx]` 行から作り直す（単独でも `cd backend && GITHUB_REPOSITORY=owner/repo python3 scripts/regen-shard-context-groups.py`。
+  既定で重み表ヘッダーの `run=` を使う）。重み表と対応表の run が違うと `scripts/test_regen_shard_context_groups.py`
+  （`WeightsAndGroupsSameRunTest`、CI の detect が実行）が赤になる。
+- 単体テスト: `build-logic/src/test/kotlin/ShardContextGroupsTest.kt`（従来経路との一致・寄せる・大きな構成の分割・決定性・
+  予測秒・不正値の拒否・実データで (shard, 構成) の組が減り偏り比が上限内）。
+
 ### 番人（重み表の鮮度と shard 偏り）
 
 `verifyShardCoverage` は上の取りこぼし検査に続けて `ShardBalanceGuard`（`build-logic`）を呼び、違反でタスクを失敗させる。
