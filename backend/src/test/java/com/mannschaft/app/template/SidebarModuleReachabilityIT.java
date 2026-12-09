@@ -81,6 +81,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String inverted = base.replace("filter(module => module.isEnabled)", "filter(module => !module.isEnabled)");
         assertThat(inverted).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyModuleLoading(inverted)).isInstanceOf(AssertionError.class);
+        // メンバーでない人だけを取得前に抜ける門を反転すると検出されること
+        String guardInverted = base.replace("if (!isMember.value) {\n      loadState.value = 'loaded'",
+                "if (isMember.value) {\n      loadState.value = 'loaded'");
+        assertThat(guardInverted).isNotEqualTo(base);
+        assertThatThrownBy(() -> verifyModuleLoading(guardInverted)).isInstanceOf(AssertionError.class);
         verifyModuleVisibility(base);
         String reversedCheck = base.replace("!enabledSlugs.value.has(item.moduleSlug)", "enabledSlugs.value.has(item.moduleSlug)");
         assertThat(reversedCheck).isNotEqualTo(base);
@@ -146,9 +151,13 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 "item.gateKey !== undefined",
                 "item.access === 'scope-admin'", "item.access === 'shift-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
-                "roleName.value === 'SYSTEM_ADMIN'",
                 "!isMember.value", "item.moduleSlug !== null", "props.memberLensActive",
                 "item.requiredRole === 'DEPUTY_ADMIN'", "item.requiredRole === 'ADMIN'");
+        // 戦役 Z-A PR5: 表示判定に SYSTEM_ADMIN の素通し枝を置かない（運営アカウントも実ロールで判定し、
+        // 所属が無ければ MEMBER 以上の項目は出さない。docs/security/03 §3.6）。素通し枝が戻れば
+        // モジュール無効・ロール不足の項目にも導線が出るため、モデルの前提が崩れる。
+        assertThat(body).as("表示判定に SYSTEM_ADMIN の素通し枝を置かない")
+                .doesNotContain("=== 'SYSTEM_ADMIN'").doesNotContain("!== 'SYSTEM_ADMIN'");
         int position = 0;
         for (String branch : orderedBranches) {
             int next = body.indexOf(branch, position);
@@ -175,7 +184,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
 
     private void verifyModuleLoading(String source) {
         String compact = source.replaceAll("\\s+", " ");
-        assertThat(compact).contains("if (roleName.value !== 'SYSTEM_ADMIN' || props.memberLensActive)",
+        // メンバーでない人（未所属・SUPPORTER・GUEST・所属の無い運営アカウント）は項目を出さないため、モジュールを取らずに抜ける。
+        // メンバーは実ロールどおりモジュール有効状態で絞る（戦役 Z-A PR5。旧 SYSTEM_ADMIN の取得省略は撤去）。
+        assertThat(compact).contains("if (!isMember.value) { loadState.value = 'loaded' return }",
                 "props.scopeType === 'organization' ? await getOrganizationModules(props.scopeId) : (await getTeamModules(props.scopeId)).data",
                 "modules.filter(module => module.isEnabled).map(module => module.moduleSlug)");
     }
