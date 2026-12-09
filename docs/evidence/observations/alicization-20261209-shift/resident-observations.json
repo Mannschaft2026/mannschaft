@@ -1,0 +1,45 @@
+{
+ "schemaVersion": 1,
+ "registrationSource": "アリシゼーションテスト",
+ "trusted": false,
+ "status": "observed-unverified",
+ "sourceHead": "a3678fd8d",
+ "note": "証跡の画像は scratchpad（非公開・揮発）にあり、コミットしない。いずれも本戦役（CMP-261203-1211 ほか）の差分外の未実証の気づき。確定した欠陥 ALIC-1〜3 は #5575 で修正済みで、ここには含めない。探索の全体は docs/evidence/CMP-261203-1211-exploratory.md。",
+ "runs": [
+  {
+   "runId": "alicization-cmp1211-20261209",
+   "date": "2026-12-09",
+   "scope": "シフト表のアーカイブ解除・確認ダイアログ・公開通知のリンク先",
+   "observations": [
+    {
+     "id": "ALIC-CMP1211-R1-20261209-I001",
+     "originalObservationId": "shift-schedule-stepper-no-archive-step",
+     "persona": "シフト管理権限付きの副管理者×素直（desktop）",
+     "title": "ステッパーにアーカイブの段が無い",
+     "detail": "詳細画面のステッパーは「下書き→希望収集中→調整中→確定済み」の4段で、アーカイブ済み・解除後の表の位置が分からない。CMP-261203-1215 の使い方とステッパーの段数の不一致に近い。"
+    },
+    {
+     "id": "ALIC-CMP1211-R4-20261209-I001",
+     "originalObservationId": "shift-published-notification-no-schedule-name",
+     "persona": "スマホ片手×表示崩れ（担当メンバー、390x844/360x800）",
+     "title": "公開通知の本文からどのシフト表か分からない",
+     "detail": "「シフトが公開されました」の本文が「シフトスケジュールが確定・公開されました。内容を確認してください。」だけで、チーム名・シフト表名・期間が無い。"
+    },
+    {
+     "id": "ALIC-CMP1211-R4-20261209-I002",
+     "originalObservationId": "dashboard-tap-targets-under-44",
+     "persona": "スマホ片手×表示崩れ（担当メンバー、390x844/360x800）",
+     "title": "ダッシュボードに 44px 未満のタップ領域が残る",
+     "detail": "390x844・360x800 で、お知らせの見出しリンク 120x28、タブ「すべて」「要対応」「運営お知らせ」「未分類」の高さ 28、通知リンクの高さ 20 を測った。既存の気づき ALIC-CMP2258-R3-20261205-I002 の再観測。"
+    },
+    {
+     "id": "ALIC-CMP1211-R4-20261209-I003",
+     "originalObservationId": "my-shift-card-title-truncated",
+     "persona": "スマホ片手×表示崩れ（担当メンバー、390x844/360x800）",
+     "title": "マイシフトのカードでチーム名・枠名が切れる",
+     "detail": "360 幅の「今後の確定シフト」のカードで「探索チームA…・受付AL…」と省略され、枠名が読めない。"
+    }
+   ]
+  }
+ ]
+}
