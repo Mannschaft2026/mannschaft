@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-0559",
+  "scope": "app",
+  "implementation": {
+    "pr": 5502,
+    "sha": "daa5726ee03e62ac8bd68ec9668df862bb929d3e",
+    "note": "sha は実装 PR #5502 の head。main 上の squash commit は af2e14f283e488f3a87e543d91d66f25b2919cac",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 47941423360,
+        "baseEvidenceRunIds": [
+          48011358449,
+          48010489642
+        ],
+        "fixPr": 5508,
+        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で落ちた（「許可されない脆弱性: high @mapbox/node-pre-gyp」。同じ時間帯の別ブランチ feature/CMP-261125-2120-blog-id-oracle・feature/cmp-261205-2113-chart-authz の run も同じステップ・同じ理由で失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR #5508（2026-12-08T08:39:50Z に main へマージ）で修正。注意: 失敗 run は 2026-12-07T23:08Z に作られた run の 3 回目の再実行（run_started_at 2026-12-08T08:44:49Z）で、再実行は元の merge ref を使うため #5508 を含まない。run_started_at が #5508 のマージより後なので、ゲートの「修正 PR は失敗 run の開始より後にマージ」の照合は通らない見込み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "V289 で blog_posts.body・blog_post_revisions.body を MEDIUMTEXT（NOT NULL・utf8mb4_0900_ai_ci のまま、FULLTEXT 索引も保つ）へ広げ、エンティティの columnDefinition も揃える",
+      "tests": [
+        {
+          "name": "CMP-261208-0559: blog_posts.body / blog_post_revisions.body が MEDIUMTEXT で和文 50000 字を保存できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        },
+        {
+          "name": "実機: 空の DB へ Flyway 全適用後、本文 2 列が mediumtext・utf8mb4_0900_ai_ci・NOT NULL",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "和文 50000 字の本文で、作成（POST）・PUT・自動保存・リビジョン保存（公開中の PUT・復元）が成功し、全文が保存される。境界（21845・21846・50000 字）を実 MySQL で固定する",
+      "tests": [
+        {
+          "name": "作成（POST）: 和文 50000 字・21846 字は 201 で全文が保存され、50001 字は 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostLargeBodyIT.java"
+        },
+        {
+          "name": "自動保存（PATCH auto-save）: 下書きへ和文 50000 字は 200 で全文が保存され、50001 字は 400 で本文は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostLargeBodyIT.java"
+        },
+        {
+          "name": "更新（PUT）とリビジョン保存: 公開記事へ和文 50000 字の PUT は 200、続く PUT で 50000 字の公開版がリビジョンに残り、50001 字は 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostLargeBodyIT.java"
+        },
+        {
+          "name": "実機（画面）U1: 編集画面で和文 50000 字を保存 → DB と完全一致・開き直しても欠けない。実機（API）J1〜J5: 21845/21846/50000 字の作成・PUT・自動保存・リビジョン保存と復元・複製・絵文字",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "50000 字を超える本文は従来どおり 400 で、本文は変わらない",
+      "tests": [
+        {
+          "name": "作成（POST）: 和文 50000 字・21846 字は 201 で全文が保存され、50001 字は 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostLargeBodyIT.java"
+        },
+        {
+          "name": "実機（API）J1・J2・J5: 50001 字の作成・PUT・自動保存は 400、本文は変わらない",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "編集画面は保存（PUT）・自動保存の失敗を画面内（blog-save-failed）に出し、次の成功か読み込み直しまで出し続ける。4xx は saveInvalid / failedInvalid、5xx・通信失敗は saveFailed / failed。入力中の内容は残る",
+      "tests": [
+        {
+          "name": "500 は画面内に「自動保存に失敗」を出す。5xx のトーストは useApi に任せ、画面からは出さない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "400（本文の字数超過など）は入力内容の問題として出し分ける",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "通信自体の失敗も知らせる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "次の自動保存が成功したら表示を消す",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "次の保存が成功したら表示を消す",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "409（競合）は従来どおり競合として扱い、保存失敗の表示は出さない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "実機（画面）U2・U3・U3b・U4・U5・U6: 超過の 400、PUT 500（模擬と実 BE）、通信断、自動保存の 400・503 の画面内表示と入力の保持、成功で表示が消える",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "手動保存のトーストは 4xx と通信失敗のときだけ画面から出す。5xx は useApi の集約トーストだけで、1 操作で 2 枚にしない。自動保存はトーストを出さない",
+      "tests": [
+        {
+          "name": "500 は画面内に「保存に失敗」を出し、画面からのトーストは出さない（useApi の 5xx トーストと二重にしない）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "400 は画面内の表示とトーストの両方で、入力内容の問題として知らせる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "通信自体の失敗は、画面内の表示とトーストで知らせる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.save-failure.spec.ts"
+        },
+        {
+          "name": "実機（画面）U2・U3・U3b・U4・U5: トーストの枚数と文言",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "保存失敗の文言 4 キーが 6 言語に揃い、上限の字数（50,000）を含み、ja 以外に仮名が残らない",
+      "tests": [
+        {
+          "name": "${lang}/common.json に保存失敗の文言が非空文字列で揃い、字数の上限（50,000）を含む",
+          "evidence": "frontend/tests/unit/i18n/blog-save-failure-locale-parity.spec.ts"
+        },
+        {
+          "name": "${lang} の保存失敗の文言にかなが残っていない",
+          "evidence": "frontend/tests/unit/i18n/blog-save-failure-locale-parity.spec.ts"
+        },
+        {
+          "name": "アリシゼーション A6: en の利用者に英語の文言が出る",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "仕様 F06.1 の列定義を MEDIUMTEXT に改め、E-R 図を再生成する。実機E2E・アリシゼーションを行う",
+      "tests": [
+        {
+          "name": "仕様: F06.1 の blog_posts.body・blog_post_revisions.body の列定義",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "E-R 図: cms ドメイン",
+          "evidence": "docs/architecture/er/cms.md"
+        },
+        {
+          "name": "実機E2E・アリシゼーション記録",
+          "evidence": "docs/evidence/CMP-261208-0559-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47941423486,
+      "note": "実装PR head daa5726 に対する Backend — CI (PR Check) が success（BlogPostLargeBodyIT・FlywayFromScratchMigrationTest を含む）"
+    },
+    {
+      "runId": 47941423328,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 47941423184,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47941423325,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47941423236,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 47941423439,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 47941423380,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5502"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-0559-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-0559-real.md"
+    }
+  },
+  "regressions": []
+}
