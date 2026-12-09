@@ -251,6 +251,8 @@ const { enabled: autoAssignEnabled } = useFeatureFlag('FEATURE_SHIFT_AUTO_ASSIGN
 
 const shiftApi = useShiftApi()
 const teamApi = useTeamApi()
+// 非在籍・権限なし（403/404）は親シェルの共通「見つかりません」へ（CMP-261010-1814）
+const { markIfDenied } = useScopeNotFound()
 const { t } = useI18n()
 const { handleApiError } = useErrorHandler()
 const { conflictMessage, dropOverlapMessage } = useShiftOverlapMessage()
@@ -400,6 +402,7 @@ async function initialize(): Promise<void> {
     // 取得失敗表示に切り替える。BE の文言はトーストに出さず（実在の示唆を避ける）記録だけ残す。
     scheduleError.value = error
     captureQuiet(error, { context: 'ShiftBoard: シフト表取得' })
+    markIfDenied(error)
     return
   } finally {
     scheduleLoading.value = false
@@ -426,6 +429,7 @@ async function initialize(): Promise<void> {
   } catch (error) {
     scheduleError.value = error
     captureQuiet(error, { context: 'ShiftBoard: ボード構成データ取得' })
+    markIfDenied(error)
   } finally {
     scheduleLoading.value = false
   }

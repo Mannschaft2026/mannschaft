@@ -1,5 +1,6 @@
 import type { GlobalNavItem, SidebarGroup } from '~/types/nav'
 import { NAV_GROUP_LABEL_KEYS, NAV_GROUP_ORDER, resolveNavGroup } from '~/constants/navGroups'
+import { matchGateKey } from '~/constants/featureGates'
 
 /**
  * サイドバー化 Phase1: navSettingsStore.visibleFeatures ＋ 固定/条件付き項目を
@@ -14,6 +15,12 @@ import { NAV_GROUP_LABEL_KEYS, NAV_GROUP_ORDER, resolveNavGroup } from '~/consta
  * fetchSummary() をポーリング済み）を 'inbox' キーの項目に結線する。追加のポーリングは発生しない。
  * チャット未読・TODO残数は、全ページ共通で参照できるグローバルなカウント源が現状存在しない
  * （chatStore/todoStore とも特定ページ限定のフェッチのみ）ため、Phase2 では未結線のまま据え置く。
+ *
+ * 機能ゲート（CMP-261014-1425）: リンク先が `GATE_ROUTE_MAP` のガード対象で、そのフラグが ON でない
+ * （OFF・未取得）項目は出さない。route 層の feature-gate ミドルウェアが同じ判定で弾くため、
+ * 押すと理由も分からず戻される導線を作らない（SYSTEM_ADMIN も同様に弾かれるので例外にしない）。
+ * nav_features は BE のマスタ由来で gate_key を項目に持たないため、マイページ（pages/my/index.vue）と同じく
+ * パスから `matchGateKey()` で解決する（gate_key をここに手書きすると片方だけ直される事故が起きる）。
  */
 export function useAppNavGroups() {
   const navSettingsStore = useNavSettingsStore()
@@ -22,6 +29,13 @@ export function useAppNavGroups() {
   const authStore = useAuthStore()
   const syncStore = useSyncStore()
   const inboxStore = useInboxStore()
+  const featureFlagStore = useFeatureFlagStore()
+
+  /** リンク先が機能ゲートの対象外か、対象ならフラグが ON のときだけ true（未取得は false = fail-closed）。 */
+  function isGateOpen(path: string): boolean {
+    const gateKey = matchGateKey(path)
+    return gateKey === null || featureFlagStore.isEnabled(gateKey)
+  }
 
   /** NEIGHBORHOOD/CONDO テンプレートかつ DEPUTY_ADMIN 以上のチームが1つでもあれば表示 */
   const showProxyDeskNav = computed(
@@ -58,6 +72,8 @@ export function useAppNavGroups() {
     })
     list.push({ key: 'member-qr', labelKey: 'loyalty.memberQr.title', icon: 'pi pi-qrcode', path: '/my/member-qr' })
     list.push({ key: 'team-point-requests', labelKey: 'loyalty.requests.title', icon: 'pi pi-ticket', path: '/my/team-point-requests' })
+    // F06.4.1 個人の頑張り記録（PR-4 で導線を有効化）。
+    list.push({ key: 'effort-records', labelKey: 'effort.title', icon: 'pi pi-chart-line', path: '/my/effort-records' })
 
     // ナビ設定ストアの表示項目（BE 側で表示順ソート済み。配列順をそのまま尊重する）
     for (const feature of navSettingsStore.visibleFeatures) {
@@ -121,7 +137,7 @@ export function useAppNavGroups() {
       })
     }
 
-    return list
+    return list.filter(item => isGateOpen(item.path))
   })
 
   /** グループ見出し順に振り分け。空グループは出力から除外する */

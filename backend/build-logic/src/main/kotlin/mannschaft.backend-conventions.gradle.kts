@@ -120,6 +120,9 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:mysql")
+    // 試験用のドライバ層の問い合わせ割り込み（support.test.BoundSqlCapture）が Connector/J の QueryInterceptor を
+    // 実装するため、コンパイルクラスパスにも乗せる（実行時は runtimeOnly で既に存在する同じ成果物。追加取得なし）。
+    testCompileOnly("com.mysql:mysql-connector-j")
     // [test-jvm-heap] 計測用 LauncherSessionListener（TestJvmHeapLoggingLauncherSessionListener）が
     // org.junit.platform.launcher.LauncherSessionListener を実装するため、testRuntimeOnly から
     // testImplementation へ変更しコンパイルクラスパスにも乗せる（実行時の挙動は変わらない。

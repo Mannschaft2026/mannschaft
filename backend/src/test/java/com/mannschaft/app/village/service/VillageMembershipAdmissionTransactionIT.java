@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.persistence.probe.UnsignedIdProbeRepository;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.village.VillageErrorCode;
 import com.mannschaft.app.village.dto.JoinRequestReviewRequest;
 import com.mannschaft.app.village.dto.MembershipBanRequest;
@@ -193,6 +194,7 @@ class VillageMembershipAdmissionTransactionIT {
 
     @Autowired private VillageMembershipService memberships;
     @Autowired private VillageSubjectAuthorizationGuard subjectGuard;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** 上限を下げた状態の試験だけで値を差し替える（各試験の後に自動で戻る）。 */
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private VillageParticipationLimitProvider limitProvider;
@@ -768,9 +770,11 @@ class VillageMembershipAdmissionTransactionIT {
         Fixture fixture = prepare(Writer.FREE);
         long attacker = newUser();
 
-        assertThatThrownBy(() -> memberships.join(fixture.villageId(), attacker,
-                new MembershipJoinRequest(VillageSubjectType.USER, fixture.subjectId()),
-                subjectGuard.judge(attacker, VillageSubjectType.USER, fixture.subjectId())))
+        assertThatThrownBy(() -> PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(attacker, fixture.subjectId())),
+                () -> memberships.join(fixture.villageId(), attacker,
+                        new MembershipJoinRequest(VillageSubjectType.USER, fixture.subjectId()),
+                        subjectGuard.judge(attacker, VillageSubjectType.USER, fixture.subjectId()))))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(VillageErrorCode.REPRESENT_FORBIDDEN));
 
@@ -960,7 +964,18 @@ class VillageMembershipAdmissionTransactionIT {
                 invitationId, token, creationId, slug);
     }
 
+    /**
+     * 入村の入口を Controller と同じ二段で呼ぶ（戦役 Z-A PR2）。運営アカウントの判定は取引の外で
+     * {@link PlatformAccountAffiliationPolicy#judge} し、{@link PlatformAccountAffiliationPolicy#callJudged} の範囲で
+     * 取引の入口を呼ぶ（各 Controller と同じ。判定の対象は所属する本人＝主体）。判定結果が無いまま Service を直に呼ぶと、
+     * 取引の中の判定が判定漏れとして IllegalStateException で止まる。
+     */
     private UUID invoke(Fixture fixture) {
+        return PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(fixture.subjectId())), () -> invokeJudged(fixture));
+    }
+
+    private UUID invokeJudged(Fixture fixture) {
         return switch (fixture.writer()) {
             case FREE -> {
                 memberships.join(fixture.villageId(), fixture.subjectId(),

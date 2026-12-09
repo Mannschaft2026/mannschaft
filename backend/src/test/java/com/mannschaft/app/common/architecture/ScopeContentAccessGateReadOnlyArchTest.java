@@ -90,6 +90,12 @@ class ScopeContentAccessGateReadOnlyArchTest {
     @ArchTest
     static final ArchRule gate_should_be_read_only_authorization_port = readOnlyGateRule(GATE_CLASS_NAME);
 
+    /** 範囲外の閉鎖判定の門も D-3T の境界（{@code AUTHORIZATION_BOUNDARIES}）なので、同じ読み取り専用の前提を課す。 */
+    static final String EXTENDED_SCOPE_GATE_CLASS_NAME = "com.mannschaft.app.common.featuregate.ExtendedScopeGate";
+
+    @ArchTest
+    static final ArchRule extended_scope_gate_should_be_read_only = readOnlyGateRule(EXTENDED_SCOPE_GATE_CLASS_NAME);
+
     /**
      * 門 {@code gateClassName} が読み取り専用であることを求める規則。自己検査も同じ規則を DSL 経由で評価する。
      *

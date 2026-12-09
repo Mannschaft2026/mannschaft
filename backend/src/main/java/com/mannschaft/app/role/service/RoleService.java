@@ -80,6 +80,7 @@ public class RoleService {
 
     private final UserRowLockService userRowLockService;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     /**
@@ -189,6 +190,8 @@ public class RoleService {
     @Transactional
     public void assignRole(Long scopeId, String scopeType, Long targetUserId, Long roleId, Long grantedBy) {
         lockUsers(grantedBy, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         // ロール存在確認
         RoleEntity assignedRole = roleRepository.findById(roleId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
@@ -308,6 +311,8 @@ public class RoleService {
     public void changeRole(Long scopeId, String scopeType, Long targetUserId,
                            RoleChangeRequest req, Long changedBy) {
         lockUsers(changedBy, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, changedBy);
 
@@ -882,6 +887,8 @@ public class RoleService {
     @Transactional
     public void transferOwnership(Long scopeId, String scopeType, Long currentUserId, Long targetUserId) {
         Map<Long, UserState> lockedUserStates = userRowLockService.lockAll(currentUserId, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         if (currentUserId.equals(targetUserId)) {
             throw new BusinessException(RoleErrorCode.ROLE_001);
         }
@@ -1029,7 +1036,10 @@ public class RoleService {
         req.setRoleKind(RoleKind.MEMBER);
         req.setInvitedBy(invitedBy);
         req.setSource(source);
-        membershipService.join(req);
+        // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
+        // role の取引の中なので、ここで判定してから呼ぶ。
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)), () -> membershipService.join(req));
     }
 
     /**

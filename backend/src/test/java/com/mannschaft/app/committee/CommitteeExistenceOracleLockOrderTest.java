@@ -126,6 +126,8 @@ class CommitteeExistenceOracleLockOrderTest {
     private final SecretTokenVault vault = new SecretTokenVault();
 
     @Mock private NameResolverService nameResolverService;
+    /** 運営アカウントの判定は本物の Policy に user_roles のモック（未設定は「運営でない」）を差して通す。 */
+    @Mock private com.mannschaft.app.role.repository.UserRoleRepository userRoleRepository;
 
     private CommitteeController committeeController;
     private CommitteeInvitationController invitationController;
@@ -137,8 +139,10 @@ class CommitteeExistenceOracleLockOrderTest {
         CommitteeAccessGuard guard = new CommitteeAccessGuard(committeeMemberRepository, committeeRepository,
                 committeeInvitationRepository, accessControlService,
                 new ScopeContentAccessGate(accessControlService, mock(MembersOnlyTeamQuery.class)));
+        com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy affiliationPolicy =
+                new com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy(userRoleRepository);
         CommitteeService committeeService = new CommitteeService(committeeRepository, committeeMemberRepository,
-                accessControlService, userRowLockService, guard);
+                accessControlService, userRowLockService, guard, affiliationPolicy);
         CommitteeInvitationService invitationService = new CommitteeInvitationService(committeeRepository,
                 committeeMemberRepository, committeeInvitationRepository, accessControlService, userRowLockService,
                 vault, guard);
@@ -148,7 +152,7 @@ class CommitteeExistenceOracleLockOrderTest {
         CommitteeMinutesService minutesService = new CommitteeMinutesService(committeeRepository,
                 activityResultRepository, new ObjectMapper(), guard);
         committeeController = new CommitteeController(committeeService, guard, nameResolverService);
-        invitationController = new CommitteeInvitationController(invitationService, guard, nameResolverService);
+        invitationController = new CommitteeInvitationController(invitationService, affiliationPolicy, guard, nameResolverService);
         distributionController = new CommitteeDistributionController(distributionService, guard, new ObjectMapper());
         minutesController = new CommitteeMinutesController(minutesService, guard);
 
@@ -333,6 +337,30 @@ class CommitteeExistenceOracleLockOrderTest {
             assertNotFound(() -> committeeController.leaveCommittee(HIDDEN_COMMITTEE_ID),
                     CommitteeErrorCode.NOT_FOUND);
             assertNoCommitteeLockNorMemberWrite();
+        }
+
+        @Test
+        @DisplayName("N4: 不可視・非存在の委員会への招集状送付は、運営アカウントが宛先でも404で、運営アカウント判定（user_roles）に触れない")
+        void N4_招集状送付は認可が先で運営アカウント判定に触れない() {
+            com.mannschaft.app.committee.dto.CommitteeInviteRequest request =
+                    new com.mannschaft.app.committee.dto.CommitteeInviteRequest();
+            request.setInviteeUserIds(List.of(INVITEE_ID, 9_999L));
+
+            // 他テナント（不可視）
+            loginAs(OUTSIDER_ID);
+            assertNotFound(() -> invitationController.sendInvitations(COMMITTEE_ID, request),
+                    CommitteeErrorCode.NOT_FOUND);
+            // 組織の一般メンバーで HIDDEN の委員会の非委員（不可視）
+            loginAs(HIDDEN_NON_MEMBER_ID);
+            assertNotFound(() -> invitationController.sendInvitations(HIDDEN_COMMITTEE_ID, request),
+                    CommitteeErrorCode.NOT_FOUND);
+            // 非存在の委員会
+            loginAs(CHAIR_ID);
+            assertNotFound(() -> invitationController.sendInvitations(COMMITTEE_ID + 12_345, request),
+                    CommitteeErrorCode.NOT_FOUND);
+
+            verifyNoInteractions(userRoleRepository);
+            verify(committeeInvitationRepository, never()).save(any());
         }
 
         @Test

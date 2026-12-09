@@ -87,6 +87,8 @@ class SurveyServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private UserRoleRepository userRoleRepository;
 
@@ -873,8 +875,8 @@ class SurveyServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                        .when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
 
                 assertThatThrownBy(() -> surveyService.listSurveys(
                         SCOPE_TYPE, SCOPE_ID, null,
@@ -895,8 +897,8 @@ class SurveyServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                        .when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
 
                 assertThatThrownBy(() -> surveyService.getSurveyDetail(SCOPE_TYPE, SCOPE_ID, SURVEY_ID))
                         .isInstanceOf(BusinessException.class)
@@ -915,8 +917,8 @@ class SurveyServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                        .when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
 
                 assertThatThrownBy(() -> surveyService.getStats(SCOPE_TYPE, SCOPE_ID))
                         .isInstanceOf(BusinessException.class)
@@ -934,8 +936,8 @@ class SurveyServiceTest {
         void 一覧_メンバーは通過しゲートがincludeSupportersTrueで呼ばれる() {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                doNothing().when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                doNothing().when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
                 given(surveyRepository.findVisibleByScope(
                         eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
@@ -945,8 +947,8 @@ class SurveyServiceTest {
                         org.springframework.data.domain.Pageable.unpaged());
 
                 assertThat(result).isNotNull();
-                verify(accessControlService)
-                        .checkMembershipOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
+                verify(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
             }
         }
 
@@ -955,8 +957,8 @@ class SurveyServiceTest {
         void 詳細_メンバーは通過しゲートが呼ばれる() {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                doNothing().when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                doNothing().when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
                 SurveyEntity entity = createDraftSurvey();
                 ReflectionTestUtils.setField(entity, "id", SURVEY_ID);
                 given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
@@ -966,8 +968,8 @@ class SurveyServiceTest {
                         .willReturn(Collections.emptyList());
 
                 assertThat(surveyService.getSurveyDetail(SCOPE_TYPE, SCOPE_ID, SURVEY_ID)).isNotNull();
-                verify(accessControlService)
-                        .checkMembershipOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
+                verify(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
             }
         }
 
@@ -976,14 +978,14 @@ class SurveyServiceTest {
         void 集計_メンバーは通過しゲートが呼ばれる() {
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                doNothing().when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
+                doNothing().when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE), eq(true));
 
                 SurveyStatsResponse result = surveyService.getStats(SCOPE_TYPE, SCOPE_ID);
 
                 assertThat(result).isNotNull();
-                verify(accessControlService)
-                        .checkMembershipOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
+                verify(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(USER_ID, SCOPE_ID, SCOPE_TYPE, true);
             }
         }
 
@@ -993,8 +995,8 @@ class SurveyServiceTest {
             String orgScopeType = "ORGANIZATION";
             try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                doNothing().when(accessControlService)
-                        .checkMembershipOrDescendant(anyLong(), eq(SCOPE_ID), eq(orgScopeType), eq(true));
+                doNothing().when(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(anyLong(), eq(SCOPE_ID), eq(orgScopeType), eq(true));
                 given(surveyRepository.findVisibleByScope(
                         eq(orgScopeType), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                         .willReturn(org.springframework.data.domain.Page.empty());
@@ -1004,8 +1006,8 @@ class SurveyServiceTest {
 
                 // 配下再帰の実判定は AccessControlService の責務。ここでは同一 API を
                 // includeSupporters=true で通していることを verify で担保する。
-                verify(accessControlService)
-                        .checkMembershipOrDescendant(USER_ID, SCOPE_ID, orgScopeType, true);
+                verify(scopeContentAccessGate)
+                        .checkScopeContentAccessOrDescendant(USER_ID, SCOPE_ID, orgScopeType, true);
             }
         }
     }

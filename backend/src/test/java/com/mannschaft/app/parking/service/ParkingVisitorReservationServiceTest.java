@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.parking.ParkingMapper;
@@ -40,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -64,6 +66,9 @@ class ParkingVisitorReservationServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private Clock wallClock;
@@ -164,7 +169,7 @@ class ParkingVisitorReservationServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
 
             // When
-            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(List.of(), null, pageable);
+            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(List.of(), USER_ID, true, null, pageable);
 
             // Then
             assertThat(result).isEmpty();
@@ -181,7 +186,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, RESERVED_DATE, pageable);
+            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, USER_ID, true, RESERVED_DATE, pageable);
 
             // Then
             assertThat(result.getContent()).hasSize(1);
@@ -198,10 +203,46 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, null, pageable);
+            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, USER_ID, true, null, pageable);
 
             // Then
             assertThat(result.getContent()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("正常系: 全件閲覧不可なら日付指定なしでも本人分だけを DB で取得する（CMP-261202-0039）")
+        void list_本人限定_日付指定なし() {
+            // Given
+            Pageable pageable = PageRequest.of(0, 10);
+            List<Long> spaceIds = List.of(SPACE_ID);
+            given(reservationRepository.findBySpaceIdInAndReservedBy(spaceIds, USER_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of(createPendingReservation())));
+            given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
+
+            // When
+            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, USER_ID, false, null, pageable);
+
+            // Then
+            assertThat(result.getContent()).hasSize(1);
+            verify(reservationRepository, never()).findBySpaceIdIn(any(), any());
+        }
+
+        @Test
+        @DisplayName("正常系: 全件閲覧不可なら日付指定ありでも本人分だけを DB で取得する（CMP-261202-0039）")
+        void list_本人限定_日付指定あり() {
+            // Given
+            Pageable pageable = PageRequest.of(0, 10);
+            List<Long> spaceIds = List.of(SPACE_ID);
+            given(reservationRepository.findBySpaceIdInAndReservedDateAndReservedBy(spaceIds, RESERVED_DATE, USER_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of(createPendingReservation())));
+            given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
+
+            // When
+            Page<VisitorReservationResponse> result = parkingVisitorReservationService.list(spaceIds, USER_ID, false, RESERVED_DATE, pageable);
+
+            // Then
+            assertThat(result.getContent()).hasSize(1);
+            verify(reservationRepository, never()).findBySpaceIdInAndReservedDate(any(), any(), any());
         }
     }
 
@@ -224,7 +265,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID);
+            parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, true);
 
             // Then
             verify(reservationRepository).findById(RESERVATION_ID);
@@ -237,10 +278,43 @@ class ParkingVisitorReservationServiceTest {
             given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_006"));
+        }
+
+        @Test
+        @DisplayName("異常系: 全件閲覧不可の利用者が他人の予約を引くと不在と同じPARKING_006例外（CMP-261202-0039）")
+        void getDetail_他人の予約_本人限定_PARKING006例外() {
+            // Given
+            given(reservationRepository.findById(RESERVATION_ID))
+                    .willReturn(Optional.of(createPendingReservation())); // reservedBy=USER_ID
+            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(createSpaceInScope()));
+
+            // When / Then
+            assertThatThrownBy(() -> parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, 999L, false))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("PARKING_006"));
+        }
+
+        @Test
+        @DisplayName("正常系: 全件閲覧不可でも本人の予約は取得できる（CMP-261202-0039）")
+        void getDetail_本人の予約_本人限定_取得() {
+            // Given
+            given(reservationRepository.findById(RESERVATION_ID))
+                    .willReturn(Optional.of(createPendingReservation())); // reservedBy=USER_ID
+            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(createSpaceInScope()));
+            given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
+
+            // When
+            parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false);
+
+            // Then
+            verify(parkingMapper).toVisitorReservationResponse(any());
         }
 
         @Test
@@ -253,7 +327,7 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.getDetail(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_006"));
@@ -479,7 +553,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID);
+            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CONFIRMED);
@@ -496,7 +570,7 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.of(createSpaceInScope()));
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_023"));
@@ -509,7 +583,7 @@ class ParkingVisitorReservationServiceTest {
             given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_006"));
@@ -536,7 +610,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由");
+            parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由", true);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.REJECTED);
@@ -553,7 +627,7 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.of(createSpaceInScope()));
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由"))
+            assertThatThrownBy(() -> parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由", true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_023"));
@@ -580,7 +654,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID);
+            parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, true);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CHECKED_IN);
@@ -596,7 +670,7 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.of(createSpaceInScope()));
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_023"));
@@ -623,7 +697,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID);
+            parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, true);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.COMPLETED);
@@ -639,10 +713,38 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.of(createSpaceInScope()));
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID))
+            assertThatThrownBy(() -> parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_023"));
+        }
+    }
+
+    // ========================================
+    // 操作権限（CMP-261209-0439）
+    // ========================================
+
+    @Nested
+    @DisplayName("承認・却下・チェックイン・完了の操作権限")
+    class ManagePermission {
+
+        @Test
+        @DisplayName("異常系: canManage=false なら予約を引く前に COMMON_002 で拒否し、状態を変えない")
+        void canManageなしは4操作ともCOMMON002() {
+            List<org.junit.jupiter.api.function.Executable> calls = List.of(
+                    () -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, false),
+                    () -> parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由", false),
+                    () -> parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, false),
+                    () -> parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, false));
+
+            for (org.junit.jupiter.api.function.Executable call : calls) {
+                assertThatThrownBy(call::execute)
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                                .isEqualTo("COMMON_002"));
+            }
+            verify(reservationRepository, never()).findById(any());
+            verify(reservationRepository, never()).save(any());
         }
     }
 

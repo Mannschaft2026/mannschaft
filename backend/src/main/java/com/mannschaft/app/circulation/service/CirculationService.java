@@ -194,7 +194,7 @@ public class CirculationService {
      *
      * <p>横スワイプ・ダッシュボードの統合「要対応」集計（{@code ScopeActionRequiredFacade}）から
      * 呼ばれる読み取り専用メソッド。<b>per-scope 認可をこのメソッド内で必ず通す</b>
-     * （{@link AccessControlService#checkMembership}）。非所属ユーザーは
+     * （{@link ScopeContentAccessGate#checkScopeContentAccess}）。非所属ユーザーは
      * {@code COMMON_002} で弾かれる（集計バイパス禁止・02 §3.4）。</p>
      *
      * <p>未確認件数のカウントとアイテム取得を一度の SQL（JOIN）で行い N+1 を回避する。
@@ -208,7 +208,7 @@ public class CirculationService {
      */
     public UnconfirmedCirculations getUnconfirmedForUserInScope(
             String scopeType, Long scopeId, Long userId, int limit) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
         List<CirculationDocumentEntity> all =
                 recipientRepository.findUnconfirmedDocumentsForUserInScope(scopeType, scopeId, userId);
         List<CirculationDocumentEntity> items = all.size() > limit ? all.subList(0, limit) : all;
@@ -295,7 +295,7 @@ public class CirculationService {
         // （呼び出し前に checkAdminOrAbove 済）のような正規の管理者駆動フローを誤って COMMON_002 で
         // 締め出しかねないため、member or admin の broaden 判定とする。
         // Bean 不在のテスト構成では accessControlService が null 注入されガードはスキップされる。
-        if (!accessControlService.isMember(userId, scopeId, scopeType)
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)
                 && !accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
                 && !accessControlService.isSystemAdmin(userId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);

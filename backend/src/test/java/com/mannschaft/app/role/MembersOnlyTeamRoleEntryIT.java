@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.service.MembershipGrantService;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
@@ -44,6 +45,7 @@ class MembersOnlyTeamRoleEntryIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private RoleService roleService;
     @Autowired private MembershipService membershipService;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private MembershipGrantService membershipGrantService;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -189,12 +191,12 @@ class MembersOnlyTeamRoleEntryIT extends AbstractMySqlIntegrationTest {
         Long outsider = user(Actor.OUTSIDER);
         MembershipCreateRequest supporter = joinRequest(outsider, RoleKind.SUPPORTER);
 
-        BusinessException e = business(() -> tx.executeWithoutResult(t -> membershipService.join(supporter)));
+        BusinessException e = business(() -> judgedJoin(supporter));
 
         assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
         assertThat(snapshot(outsider).get("memberships")).isEmpty();
 
-        tx.executeWithoutResult(t -> membershipService.join(joinRequest(outsider, RoleKind.MEMBER)));
+        judgedJoin(joinRequest(outsider, RoleKind.MEMBER));
         assertThat(snapshot(outsider).get("memberships")).containsExactly("MEMBER");
     }
 
@@ -214,9 +216,19 @@ class MembersOnlyTeamRoleEntryIT extends AbstractMySqlIntegrationTest {
         setVisibility("SUPPORTERS_AND_ABOVE");
         Long outsider = user(Actor.OUTSIDER);
 
-        tx.executeWithoutResult(t -> membershipService.join(joinRequest(outsider, RoleKind.SUPPORTER)));
+        judgedJoin(joinRequest(outsider, RoleKind.SUPPORTER));
 
         assertThat(snapshot(outsider).get("memberships")).containsExactly("SUPPORTER");
+    }
+
+    /**
+     * 関所 join を本番の呼び出し元と同じ形で呼ぶ: 運営アカウントの判定（戦役 Z-A PR2）を取引の外で済ませ、
+     * その範囲で取引を開いて join する（PlatformAccountAffiliationPolicy の二段の使い方）。
+     */
+    private void judgedJoin(MembershipCreateRequest req) {
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(java.util.List.of(req.getUserId())),
+                () -> tx.executeWithoutResult(t -> membershipService.join(req)));
     }
 
     private MembershipCreateRequest joinRequest(Long userId, RoleKind roleKind) {

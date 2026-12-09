@@ -205,6 +205,7 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         verify(announcementTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
         verify(emailTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
         verify(pushTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.anyLong());
+        verify(pushTripwire, never()).requestDelivery(Mockito.any(), Mockito.any(), Mockito.anyLong());
     }
 
     @Test

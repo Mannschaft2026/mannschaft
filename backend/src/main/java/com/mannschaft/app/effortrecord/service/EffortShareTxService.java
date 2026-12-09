@@ -55,6 +55,11 @@ public class EffortShareTxService {
     public static final Duration RETRY_AFTER_PENDING = Duration.ofSeconds(60);
     /** 同期失敗の記録に使う一般化したコード（内部の例外内容を本人へ返さない）。 */
     public static final String SYNC_FAILED = "EFFORT_SHARE_SYNC_FAILED";
+    /**
+     * 加入期間の終了（自己脱退・管理者による所属解除）で失効した共有の理由コード。本人取消（コードなし）と区別して、
+     * 本人の記録画面に「チームを抜けたため共有は終了しました」を併記させる（親設計 §4.2 の観測点・API 契約の OwnerShare.lastErrorCode）。
+     */
+    public static final String MEMBERSHIP_ENDED = "EFFORT_SHARE_MEMBERSHIP_ENDED";
 
     private final EffortRecordRepository records;
     private final EffortTeamShareRepository teamShares;
@@ -365,12 +370,14 @@ public class EffortShareTxService {
     @Transactional
     public boolean revokeForEndedMembership(UUID recordId, UUID shareId, Long grantMembershipId) {
         return entityManager.createNativeQuery("UPDATE effort_records SET share_state = 'REVOKED', "
+                        + "last_error_code = ?4, "
                         + "share_updated_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6) "
                         + "WHERE id = UNHEX(REPLACE(?1, '-', '')) AND share_id = UNHEX(REPLACE(?2, '-', '')) "
                         + "AND grant_membership_id = ?3 AND share_state IN ('PENDING', 'VISIBLE', 'FAILED')")
                 .setParameter(1, recordId.toString())
                 .setParameter(2, shareId.toString())
                 .setParameter(3, grantMembershipId)
+                .setParameter(4, MEMBERSHIP_ENDED)
                 .executeUpdate() > 0;
     }
 

@@ -94,18 +94,22 @@ public class TodoService {
      * ソート種別文字列から {@link Sort} を構築する。
      *
      * <ul>
-     *   <li>{@code "PRIORITY"} — 優先度降順 → 期限昇順 → 作成日降順</li>
-     *   <li>それ以外（{@code "RECENT"} / {@code null} / 不正値）— 作成日降順（新着順・既定）</li>
+     *   <li>{@code "PRIORITY"} — 優先度降順 → 期限昇順 → 作成日降順 → id 降順</li>
+     *   <li>それ以外（{@code "RECENT"} / {@code null} / 不正値）— 作成日降順 → id 降順（新着順・既定）</li>
      * </ul>
      */
     private Sort buildSort(String sortType) {
+        // 末尾の id は一意な二次キー。作成日時などが同値の行（CSV 取込などで同一秒に大量作成された行）が
+        // ページ間で重複・欠落しないよう、並びを全順序にする（CMP-261021-0661）。
+        Sort tieBreaker = Sort.by(Sort.Order.desc("id"));
         if ("PRIORITY".equals(sortType)) {
             return Sort.by(Sort.Order.desc("priority"))
                     .and(Sort.by(Sort.Order.asc("dueDate")))
-                    .and(Sort.by(Sort.Order.desc("createdAt")));
+                    .and(Sort.by(Sort.Order.desc("createdAt")))
+                    .and(tieBreaker);
         }
         // RECENT（既定）: 作成新着順
-        return Sort.by(Sort.Order.desc("createdAt"));
+        return Sort.by(Sort.Order.desc("createdAt")).and(tieBreaker);
     }
 
     /**

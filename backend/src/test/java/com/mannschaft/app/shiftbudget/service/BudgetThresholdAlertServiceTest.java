@@ -77,7 +77,8 @@ class BudgetThresholdAlertServiceTest {
     void setUp() {
         service = new BudgetThresholdAlertService(
                 alertRepository, allocationRepository, featureService,
-                accessControlService, auditLogService);
+                accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(
+                        accessControlService, teamIds -> java.util.Set.of()), auditLogService);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));

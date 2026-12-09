@@ -68,6 +68,8 @@ class MembershipGrantServiceTest {
     @Mock
     private InviteTokenRepository inviteTokenRepository;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 

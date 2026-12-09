@@ -27,6 +27,7 @@ import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -57,7 +58,12 @@ public class ChartSettingsService {
     private final ChartRecordRepository recordRepository;
     private final ChartRecordTemplateRepository recordTemplateRepository;
     private final ChartMapper chartMapper;
+    /** 設定の書き込み（ADMIN / DEPUTY_ADMIN）。ADMIN だけに絞るのは別課題（CMP-261205-2113 M-4）。 */
     private final AccessControlService accessControlService;
+    /** 設定の読み取り（チームの中身を読める人）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 経過グラフ（顧客のカルテの中身）は管理者だけ（CMP-261205-2113）。 */
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -70,7 +76,8 @@ public class ChartSettingsService {
      * セクション設定を取得する。
      */
     public List<SectionSettingResponse> getSectionSettings(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return getSectionSettingsInternal(teamId);
     }
 
@@ -114,7 +121,8 @@ public class ChartSettingsService {
      * カスタムフィールド一覧を取得する。
      */
     public List<CustomFieldResponse> listCustomFields(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartCustomFieldEntity> fields = customFieldRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toCustomFieldResponseList(fields);
     }
@@ -192,7 +200,8 @@ public class ChartSettingsService {
      */
     public ProgressResponse getProgressData(Long teamId, Long customerUserId, Long actorUserId,
                                              String fieldIdsParam, LocalDate visitDateFrom, LocalDate visitDateTo) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // CMP-261205-2113: 経過グラフは顧客のカルテの中身なので管理者だけ（customerUserId が自分でも MEMBER は 403）
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
 
         // NUMBER型カスタムフィールドを取得
         List<ChartCustomFieldEntity> numberFields;
@@ -250,7 +259,8 @@ public class ChartSettingsService {
      * カルテテンプレート一覧を取得する。
      */
     public List<RecordTemplateResponse> listRecordTemplates(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // 設定（カルテの中身ではない）は従来どおりチームの中身を読める人に見せる。判定は共通の門を通す
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<ChartRecordTemplateEntity> templates = recordTemplateRepository.findByTeamIdOrderBySortOrder(teamId);
         return chartMapper.toRecordTemplateResponseList(templates);
     }

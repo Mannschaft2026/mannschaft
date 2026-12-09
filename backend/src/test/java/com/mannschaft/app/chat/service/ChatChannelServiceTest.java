@@ -117,6 +117,11 @@ class ChatChannelServiceTest {
     @Mock
     private ChatChannelAccessGuard channelAccessGuard;
 
+    @Mock
+
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
+
+
     @InjectMocks
     private ChatChannelService chatChannelService;
 

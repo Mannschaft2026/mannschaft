@@ -173,11 +173,16 @@ async function handleConfirmRecovery() {
             redirect: typeof route.query.redirect === 'string' ? route.query.redirect : undefined,
           },
         }"
-        class="text-primary hover:underline"
+        class="inline-flex min-h-11 items-center text-primary hover:underline"
+        data-testid="mfa-recovery-use-code-link"
       >
         {{ t('auth.mfa.recovery.use_code') }}
       </NuxtLink>
-      <NuxtLink to="/login" class="text-primary hover:underline">
+      <NuxtLink
+        to="/login"
+        class="inline-flex min-h-11 items-center text-primary hover:underline"
+        data-testid="mfa-recovery-back-to-login-link"
+      >
         {{ t('auth.mfa.back_to_login') }}
       </NuxtLink>
     </div>

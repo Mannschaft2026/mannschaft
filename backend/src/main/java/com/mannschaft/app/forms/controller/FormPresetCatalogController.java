@@ -1,6 +1,6 @@
 package com.mannschaft.app.forms.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -40,7 +40,7 @@ import java.util.List;
 public class FormPresetCatalogController {
 
     private final FormPresetService presetService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * スコープ視点でのプリセット一覧を取得する。
@@ -59,7 +59,7 @@ public class FormPresetCatalogController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @RequestParam(required = false) String category) {
-        accessControlService.checkMembership(
+        scopeContentAccessGate.checkScopeContentAccess(
                 SecurityUtils.getCurrentUserId(), scopeId, FormScopes.canonical(scopeType));
         List<FormPresetResponse> presets = presetService.listPresets(category);
         return ResponseEntity.ok(ApiResponse.of(presets));

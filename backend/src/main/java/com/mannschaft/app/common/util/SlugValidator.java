@@ -52,6 +52,10 @@ public final class SlugValidator {
      * {@code /organizations/search} 等）や、一般的に URL 衝突しやすい語を禁止する。
      * slug は {@code /teams/{slug}} / {@code /organizations/{slug}} の動的セグメントに
      * 入るため、これらの語を slug として許すと固定ルートに食われて到達不能になる。</p>
+     *
+     * <p>フロントエンドは同じ集合を {@code frontend/app/utils/reservedSlug.ts} に持ち、公開ページ等で
+     * 予約語 slug を取得前に 404 とする（CMP-261010-1813）。ここを変えたら FE 側も揃えること
+     * （{@code frontend/app/utils/reservedSlug.spec.ts} が不一致を検出する）。</p>
      */
     public static final Set<String> RESERVED_SLUGS = Set.of(
             // 共通 / 一般的に危険な語

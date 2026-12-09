@@ -27,6 +27,8 @@ public class TimelineBookmarkService {
 
     private final TimelineBookmarkRepository bookmarkRepository;
     private final TimelineMapper timelineMapper;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）の投稿へのブックマークを一覧から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
     /**
      * 認可根治 Wave7: 対象投稿が呼び出し元から可視であることを検証する（投稿本体と同一の正準判定）。
      * ブックマーク自体は呼び出し元本人のデータのみを操作する自己スコープ操作だが、
@@ -90,7 +92,10 @@ public class TimelineBookmarkService {
      */
     public List<BookmarkResponse> getBookmarks(Long userId, int size) {
         int bookmarkSize = size > 0 ? size : DEFAULT_BOOKMARK_SIZE;
-        return timelineMapper.toBookmarkResponseList(
-                bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, bookmarkSize)));
+        // 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）の投稿へのブックマークを一覧から外す
+        PageRequest page = PageRequest.of(0, bookmarkSize);
+        return timelineMapper.toBookmarkResponseList(extendedScopeTypeGuard.shouldExcludeOutOfScope()
+                ? bookmarkRepository.findByUserIdExcludingVillagePosts(userId, page)
+                : bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId, page));
     }
 }

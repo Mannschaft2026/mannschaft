@@ -20,6 +20,8 @@ export const RUN = Date.now().toString(36)
 const MYSQL_CONTAINER = process.env.N1P1_MYSQL_CONTAINER || 'mannschaft-mysql'
 const MYSQL_DATABASE = process.env.N1P1_MYSQL_DATABASE || 'mannschaft'
 const VALKEY_CONTAINER = process.env.N1P1_VALKEY_CONTAINER || 'mannschaft-valkey'
+// 検証 BE が Valkey の別 DB 番号（spring.data.redis.database）を使う場合に合わせる。未指定は既定の DB 0。
+const VALKEY_DB = process.env.N1P1_VALKEY_DB
 
 /** 指定された（既定は共有開発）DB に SQL を流す。結果はタブ区切り・ヘッダなし。 */
 export function sql(statement: string): string {
@@ -34,7 +36,7 @@ export function sql(statement: string): string {
 }
 
 function valkeyDel(key: string): void {
-  const args = ['exec', VALKEY_CONTAINER, 'valkey-cli', 'DEL', key]
+  const args = ['exec', VALKEY_CONTAINER, 'valkey-cli', ...(VALKEY_DB ? ['-n', VALKEY_DB] : []), 'DEL', key]
   if (process.platform === 'win32') execFileSync('wsl.exe', ['-e', 'docker', ...args], { stdio: 'pipe', timeout: 60_000 })
   else execFileSync('docker', args, { stdio: 'pipe', timeout: 60_000 })
 }

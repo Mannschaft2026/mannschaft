@@ -1,6 +1,7 @@
 package com.mannschaft.app.property.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -56,6 +57,8 @@ public class VendorController {
 
     private final VendorService vendorService;
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================================
     // 一覧 / 検索
@@ -188,7 +191,7 @@ public class VendorController {
         if ("ORGANIZATION".equals(scopeType)) {
             accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
         } else {
-            accessControlService.checkMembership(userId, scopeId, scopeType);
+            scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
         }
     }
 

@@ -252,7 +252,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("authorId（作成者）指定でも不可視の記録は出ない（可視な同一作成者の記録だけが出る）")
         void authorId指定でも不可視は出ない() throws Exception {
             Long foreign = privateTeam("AF-" + kw);
-            Long mine = privateTeam("AM-" + kw);
+            Long mine = supportersTeam("AM-" + kw);
             Long author = viewer("au-author");
             teamMember(author, foreign);
             teamMember(author, mine);
@@ -304,7 +304,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-X1(ACTIVITY): X で ADMIN・Y で SUPPORTER の利用者に、Y の MEMBERS_ONLY 記録は出ず、X の同等記録は出る（スコープごとのロールで判定し和集合で判定しない）")
         void AC_X1_ACTIVITY_スコープごとのロールで判定() throws Exception {
             Long teamX = privateTeam("X1X-" + kw);
-            Long teamY = privateTeam("X1Y-" + kw);
+            Long teamY = supportersTeam("X1Y-" + kw);
             Long me = viewer("x1-me");
             teamMember(me, teamX);
             teamAdmin(me, teamX);
@@ -326,7 +326,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-V1: 可視レベルの全段（ActivityVisibility の列挙すべて）をロール別に固定する。PUBLIC は ADMIN / DEPUTY_ADMIN / MEMBER / SUPPORTER、MEMBERS_ONLY は SUPPORTER を除く。GUEST のみ・非所属には何も出ない")
         void AC_V1_可視レベルの全段をロール別に固定() throws Exception {
-            Long team = privateTeam("V1-" + kw);
+            Long team = supportersTeam("V1-" + kw);
             Roles r = rolesIn(team);
             Long guest = viewer("v1-guest");
             teamGuest(guest, team);
@@ -376,7 +376,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-V1: DRAFT は作成者本人・ADMIN・MEMBER の誰にも結果・件数ともに出ない（PUBLIC / MEMBERS_ONLY のどちらの DRAFT も）。同じスコープの公開済みは出る")
         void AC_V1_DRAFTは誰にも出ない() throws Exception {
-            Long team = privateTeam("DR-" + kw);
+            Long team = supportersTeam("DR-" + kw);
             Roles r = rolesIn(team);
             Set<Long> drafts = new HashSet<>();
             for (ActivityVisibility v : ActivityVisibility.values()) {
@@ -497,7 +497,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-V2: 自動生成の DRAFT（実績未公開）は、元予定が可視でも作成者本人・ADMIN・MEMBER の誰にも出ない")
         void AC_V2_自動生成のDRAFTは出ない() throws Exception {
-            Long team = privateTeam("V2D-" + kw);
+            Long team = supportersTeam("V2D-" + kw);
             Roles r = rolesIn(team);
             Long source = teamSchedule(team, r.admin(), MinViewRole.ANYONE);
             Long draft = inTxActivity(ActivityResultEntity.builder().scopeType(ActivityScopeType.TEAM).scopeId(team)
@@ -670,7 +670,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-A6(ACTIVITY): 不可視の記録（他チーム・内輪(SUPPORTER視点)・DRAFT・削除・COMMITTEE・元予定不可視の自動生成）を足しても件数は変わらず、meta.total と typeCounts.ACTIVITY が一致する")
         void AC_A6_ACTIVITY_不可視を足しても件数不変() throws Exception {
             Long foreign = privateTeam("A6F-" + kw);
-            Long mine = privateTeam("A6M-" + kw);
+            Long mine = supportersTeam("A6M-" + kw);
             Long myOrg = privateOrg("A6O-" + kw);
             Long me = viewer("a6-me");
             teamSupporter(me, mine);
@@ -768,7 +768,7 @@ class GlobalSearchActivityVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-C11(ACTIVITY): FULLTEXT BOOLEAN 演算子や % _ \\ を含めても 500 にならず、不可視は混ざらない")
         void AC_C11_ACTIVITY_演算子でも500にならない(String op) throws Exception {
             Long foreign = privateTeam("C11F-" + kw);
-            Long mine = privateTeam("C11M-" + kw);
+            Long mine = supportersTeam("C11M-" + kw);
             Long stranger = viewer("c11-stranger");
             teamMember(stranger, foreign);
             teamMember(stranger, mine);

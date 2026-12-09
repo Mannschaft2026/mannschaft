@@ -1,5 +1,7 @@
 package com.mannschaft.app.supporter.service;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -76,6 +78,8 @@ class SupporterServiceTest {
     @Mock
     private ProvisioningGate provisioningGate;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
@@ -102,7 +106,7 @@ class SupporterServiceTest {
             // MembershipService.join() は MembershipDto を返すが、戻り値は使わないので null で OK
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
-            ApiResponse<FollowStatusResponse> resp = service.follow(10L, "TEAM", 20L);
+            ApiResponse<FollowStatusResponse> resp = judged(general(10L), () -> service.follow(10L, "TEAM", 20L));
 
             assertThat(resp.getData().status()).isEqualTo("APPROVED");
 
@@ -129,7 +133,7 @@ class SupporterServiceTest {
             given(applicationRepository.save(any(SupporterApplicationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
-            ApiResponse<FollowStatusResponse> resp = service.follow(10L, "TEAM", 20L);
+            ApiResponse<FollowStatusResponse> resp = judged(general(10L), () -> service.follow(10L, "TEAM", 20L));
 
             assertThat(resp.getData().status()).isEqualTo("PENDING");
             verify(membershipService, never()).join(any());
@@ -141,7 +145,7 @@ class SupporterServiceTest {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L))
                     .willReturn(true);
 
-            assertThatThrownBy(() -> service.follow(10L, "TEAM", 20L))
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", SupporterErrorCode.SUPPORTER_002);
             verify(membershipService, never()).join(any());
@@ -157,7 +161,7 @@ class SupporterServiceTest {
             given(applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
                     "TEAM", 20L, 10L, SupporterApplicationStatus.PENDING)).willReturn(true);
 
-            assertThatThrownBy(() -> service.follow(10L, "TEAM", 20L))
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", SupporterErrorCode.SUPPORTER_001);
         }
@@ -427,7 +431,7 @@ class SupporterServiceTest {
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(true)));
 
-            service.follow(10L, "TEAM", 20L);
+            judged(general(10L), () -> service.follow(10L, "TEAM", 20L));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
             order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);

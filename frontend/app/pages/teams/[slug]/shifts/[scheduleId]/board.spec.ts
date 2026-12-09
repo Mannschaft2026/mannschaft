@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   removeUser: vi.fn(),
   moveUser: vi.fn(),
   findDropConflict: vi.fn(),
+  markIfDenied: vi.fn(),
 }))
 const params = reactive({ slug: 'team-a', scheduleId: '425' })
 const autoAssignEnabled = ref(false)
@@ -80,6 +81,7 @@ mockNuxtImport('useShiftOverlapMessage', () => () => ({
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: mocks.captureQuiet }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied }))
 
 function httpError(status: number): Error & { statusCode: number } {
   return Object.assign(new Error(`HTTP ${status}`), { statusCode: status })
@@ -186,6 +188,8 @@ describe('シフトボード: シフト表の取得失敗（所属外の直打�
     await flushPromises()
     expect(wrapper!.get('[data-testid="shift-board-load-error"]').text()).toBe(notFoundText)
     expect(wrapper!.find('[data-testid="page-loading"]').exists()).toBe(false)
+    // 403/404 は親シェルの共通「見つかりません」へも渡す（CMP-261010-1814）
+    expect(mocks.markIfDenied).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }))
   })
 
   it('通信・サーバー障害では再試行を出し、再試行で成功すればボードを描画する', async () => {

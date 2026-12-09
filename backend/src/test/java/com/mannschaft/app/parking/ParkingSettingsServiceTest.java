@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.parking.dto.ParkingSettingsResponse;
 import com.mannschaft.app.parking.dto.UpdateSettingsRequest;
 import com.mannschaft.app.parking.entity.ParkingSettingsEntity;
@@ -28,6 +29,9 @@ class ParkingSettingsServiceTest {
     @Mock private ParkingSettingsRepository settingsRepository;
     @Mock private ParkingMapper parkingMapper;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ParkingSettingsService service;
 
     private static final Long USER_ID = 100L;

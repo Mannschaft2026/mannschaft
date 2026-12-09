@@ -764,6 +764,26 @@ class ShiftScheduleServiceTest {
             verify(scheduleRepository, never()).save(any());
             org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, eventPublisher, shiftMapper);
         }
+
+        /**
+         * CMP-261004-1820: 未定義の status 文字列は 500 ではなく入力エラー（COMMON_001・field=status）にする。
+         * 変換は親ロック取得より前に行い、DB・イベント・公開確認へ一切触れない。
+         */
+        @ParameterizedTest(name = "status=\"{0}\" は COMMON_001 field=status")
+        @org.junit.jupiter.params.provider.NullSource
+        @org.junit.jupiter.params.provider.ValueSource(strings = {
+                "INVALID", "", " ", "published", "COLLECTING ", " COLLECTING", "1", "COLLECTING,ADJUSTING"})
+        void 未定義statusは入力エラーで副作用なし(String status) {
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, status, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex -> {
+                        assertThat(ex.getErrorCode()).isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);
+                        assertThat(ex.getFieldErrors()).singleElement()
+                                .satisfies(fe -> assertThat(fe.getField()).isEqualTo("status"));
+                    });
+
+            org.mockito.Mockito.verifyNoInteractions(scheduleRepository, autoAssignService, changeRequestRepository,
+                    eventPublisher, shiftMapper, hourlyRateVerifier);
+        }
     }
 
     // ========================================

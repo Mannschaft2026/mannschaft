@@ -18,11 +18,12 @@ const mocks = vi.hoisted(() => ({
   markDenied: vi.fn(),
   setHourlyRate: vi.fn(),
   markIfDenied: vi.fn(() => false),
+  notifyError: vi.fn(),
 }))
 const perm = { canViewHourlyRate: ref(true), canManageShift: ref(true) }
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {} }))
-mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markDenied: mocks.markDenied, markIfDenied: mocks.markIfDenied }))
 mockNuxtImport('useShiftPermission', () => () => ({ ...perm, loadPermissions: mocks.loadPermissions }))
@@ -52,6 +53,7 @@ async function mountPage(showDialog = false) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.markIfDenied.mockReturnValue(false)
   perm.canViewHourlyRate.value = true
   perm.canManageShift.value = true
   mocks.loadPermissions.mockResolvedValue({ ok: true })
@@ -90,6 +92,33 @@ describe('時給設定画面の権限による出し分け', () => {
     mocks.loadPermissions.mockResolvedValue({ ok: false, error: new Error('x') })
     await mountPage()
     expect(mocks.loadAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('CMP-261010-1814 取得失敗時の表示を他画面の共通「見つかりません」と揃える', () => {
+  it('チーム詳細の取得が 403/404 なら共通の「見つかりません」へ渡し、トーストを出さない', async () => {
+    const error = Object.assign(new Error('denied'), { statusCode: 403 })
+    mocks.getTeam.mockRejectedValue(error)
+    mocks.markIfDenied.mockReturnValue(true)
+    await mountPage()
+    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    expect(mocks.loadAll).not.toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('権限の取得が 403/404 でも共通の「見つかりません」へ渡し、トーストを出さない', async () => {
+    const error = Object.assign(new Error('denied'), { statusCode: 404 })
+    mocks.loadPermissions.mockResolvedValue({ ok: false, error })
+    mocks.markIfDenied.mockReturnValue(true)
+    await mountPage()
+    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('5xx は「見つかりません」にせずトーストで知らせる', async () => {
+    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500 }))
+    await mountPage()
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
   })
 })
 

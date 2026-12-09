@@ -46,6 +46,7 @@ public class MembershipInviteTokenIssuer {
     private final AuditLogService auditLogService;
     private final SecretTokenVault vault;
     private final DomainEventPublisher eventPublisher;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final RoleRepository roleRepository;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
@@ -57,6 +58,8 @@ public class MembershipInviteTokenIssuer {
      */
     @Transactional
     public MembershipInviteIssuedToken issue(MembershipInviteTokenCommand command) {
+        // 運営アカウント（SYSTEM_ADMIN）宛ての招待は作らない（戦役 Z-A PR2。発行側の検査をすり抜けても止める）。
+        platformAccountAffiliationPolicy.assertAffiliatable(command.targetUserId());
         requireSupporterInviteAllowed(command.scopeType(), command.scopeId(), command.roleId());
         var builder = InviteTokenEntity.builder()
                 .tokenHash(vault.issueBase64Url().hash())
@@ -87,6 +90,8 @@ public class MembershipInviteTokenIssuer {
      */
     @Transactional
     public StagedInviteToken stageForReissue(MembershipInviteTokenCommand command) {
+        // 運営アカウント（SYSTEM_ADMIN）宛ての招待は作らない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(command.targetUserId());
         requireSupporterInviteAllowed(command.scopeType(), command.scopeId(), command.roleId());
         String tokenHash = vault.issueBase64Url().hash();
         var builder = InviteTokenEntity.builder()

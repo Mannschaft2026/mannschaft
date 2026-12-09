@@ -63,6 +63,7 @@ class TeamControllerTest {
     private static final String TEAM_SLUG = "test-team";
 
     @Mock private TeamService teamService;
+    @Mock private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Mock private TeamRestoreService teamRestoreService;
     @Mock private com.mannschaft.app.team.service.TeamOrgSummaryService teamOrgSummaryService;
     @Mock private RoleService roleService;

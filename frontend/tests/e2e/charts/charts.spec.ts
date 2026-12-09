@@ -7,7 +7,7 @@ import type { components } from '../../../app/types/generated'
 /**
  * F07.4 カルテ — Playwright E2E テスト（API 境界のみモック）
  *
- * テストID: CHART-001 〜 CHART-006
+ * テストID: CHART-001 〜 CHART-008
  *
  * 仕様書: docs/features/F07.4_chart.md
  *
@@ -220,6 +220,61 @@ test.describe('CHART-001〜006: F07.4 カルテ', () => {
     await expect(page.getByRole('heading', { name: 'マイカルテ' })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('担当者未設定')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('肩こり・首の張り')).toBeVisible()
+  })
+
+  test('CHART-007: MEMBER にはチームのカルテ一覧 API を呼ばずに「権限がありません」を出し、マイカルテへ案内する（CMP-261205-2113 AC-16）', async ({ page }) => {
+    const listCalls: string[] = []
+    await mockChartApis(page)
+    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, route =>
+      json(route, { data: { roleName: 'MEMBER', permissions: [] } }))
+    page.on('request', (req) => {
+      if (new RegExp(`/api/v1/teams/${TEAM_ID}/charts(\\?.*)?$`).test(req.url())) listCalls.push(req.url())
+    })
+    await page.goto(`/teams/${TEAM_ID}/charts`)
+    await waitForHydration(page)
+
+    await expect(page.getByTestId('chart-forbidden')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('chart-forbidden')).toContainText('権限がありません')
+    await expect(page.getByTestId('chart-list-create')).toHaveCount(0)
+    await page.getByTestId('chart-forbidden-my-charts').click()
+    await expect(page).toHaveURL(/\/my\/charts$/)
+    expect(listCalls).toEqual([])
+  })
+
+  test('CHART-008: マイカルテの詳細は /api/v1/charts/me/{id} で取り、チームのカルテ詳細 API は呼ばない（CMP-261205-2113 AC-15）', async ({ page }) => {
+    const teamDetailCalls: string[] = []
+    await page.route('**/api/v1/**', route => json(route, { data: [], meta: { total: 0 } }))
+    await page.route(/\/api\/v1\/charts\/me(\?.*)?$/, route =>
+      json(route, {
+        data: [MOCK_SUMMARY],
+        meta: { page: 0, size: 20, total: 1, totalPages: 1 },
+      } satisfies Schemas['PagedResponseChartRecordSummaryResponse']),
+    )
+    await page.route(`**/api/v1/charts/me/${CHART_ID}`, route =>
+      json(route, {
+        data: {
+          id: CHART_ID,
+          teamId: TEAM_ID,
+          customerUserId: 2,
+          visitDate: '2026-04-10',
+          staffDisplayName: '山田スタッフ',
+          chiefComplaint: '肩こり・首の張り',
+          treatmentNote: '本人向けの施術メモ',
+          allergyInfo: 'ラテックス',
+          photos: [{ id: 5, photoType: 'AFTER', signedUrl: 'https://cdn.example.test/shared.png' }],
+        },
+      } satisfies Schemas['ApiResponseMyChartDetailResponse']),
+    )
+    page.on('request', (req) => {
+      if (/\/api\/v1\/teams\/[^/]+\/charts\/\d+/.test(req.url())) teamDetailCalls.push(req.url())
+    })
+
+    await page.goto('/my/charts')
+    await waitForHydration(page)
+    await page.getByTestId(`my-chart-${CHART_ID}`).click()
+    await expect(page.getByText('本人向けの施術メモ')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('ラテックス')).toBeVisible()
+    expect(teamDetailCalls).toEqual([])
   })
 
   test('CHART-006: モバイル幅 375px でページが横にはみ出さない（AC-17）', async ({ page }) => {

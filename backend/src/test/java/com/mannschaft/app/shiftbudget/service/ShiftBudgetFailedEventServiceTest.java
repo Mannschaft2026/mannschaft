@@ -100,8 +100,9 @@ class ShiftBudgetFailedEventServiceTest {
     @BeforeEach
     void setUp() {
         service = new ShiftBudgetFailedEventService(
-                repository, featureService, accessControlService, auditLogService,
-                retryExecutor, new ObjectMapper(), entityManager);
+                repository, featureService, accessControlService,
+                new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()),
+                auditLogService, retryExecutor, new ObjectMapper(), entityManager);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));

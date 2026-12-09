@@ -150,7 +150,9 @@ public class AnnouncementFeedController {
     @Operation(
             summary = "コンテンツをお知らせ化",
             description = "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。"
-                    + "著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。")
+                    + "著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・"
+                    + "個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。"
+                    + "重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。")
     public ResponseEntity<ApiResponse<AnnouncementFeedItemDto>> createAnnouncement(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateAnnouncementRequestDto request) {
@@ -160,6 +162,7 @@ public class AnnouncementFeedController {
 
         // 元コンテンツが公開状態でなければ不在と同じ ANNOUNCE_006（下書き等のタイトルを漏らさない。N9）。
         // スコープ・個人ブログ判定（Service 内の Resolver）より前に行い、存在オラクルを作らない。
+        // 以降のスコープ不一致・個人ブログ・作成資格なしも同じ ANNOUNCE_006 で返る（CMP-261202-1137）。
         publicationGuard.assertPublished(sourceType, request.getSourceId());
 
         var entity = announcementFeedService.createAnnouncement(

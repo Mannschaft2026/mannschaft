@@ -68,6 +68,7 @@ class MembershipPositionScopeBodyParityTest {
     @Mock private UserRowLockService userRowLockService;
     @Mock private AdminRoleMutationLockService adminRoleMutationLockService;
     @Mock private EntityManager entityManager;
+    @org.mockito.Mock com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 

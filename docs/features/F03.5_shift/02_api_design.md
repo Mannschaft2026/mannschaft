@@ -13,7 +13,7 @@
 | GET | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール詳細取得 |
 | PATCH | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール更新（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール削除（論理削除） |
-| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
+| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。遷移先はクエリパラメータ `status` で指定（旧 PATCH `/status` + PATCH `/publish` を統合。リクエストボディの `target_status` は使わない）。**ARCHIVED → PUBLISHED は本 API では行えず（409 `SHIFT_012`）、専用の `POST /schedules/{id}/unarchive` で行う**（期限・公開履歴の検査を迂回させないため） |
 | POST | `/api/v1/shifts/schedules/{id}/unarchive` | 必要 | アーカイブ解除（ARCHIVED → PUBLISHED。期間終了から7日以内・公開履歴ありのときだけ。ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN。他チームは 404 `SHIFT_001`、権限不足は 403、ARCHIVED でない 409 `SHIFT_012`、期限切れ 409 `SHIFT_051`、一度も公開されていない 409 `SHIFT_052`、時給の検証落ち 400 `SHIFT_047`。公開通知は出さない。正本は 03_business_logic.md「アーカイブ解除」）（CMP-261203-1211 PR-2） |
 | GET | `/api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE\|UNARCHIVE` | 必要 | アーカイブ／アーカイブ解除の影響件数（ToDo の取消件数・再開件数。実行時と同じ述語で数える。権限は解除と同じ。状態に合わない action は 409 `SHIFT_012`、不正な action は 400 `COMMON_001`）（CMP-261203-1211 PR-2） |
 | GET | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット一覧取得 |
@@ -369,6 +369,8 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 `SUCCEEDED`・`CONFIRMED`・`REVOKED` の実行履歴から開始日時が最新の実行を選ぶ。同時刻は ID が大きい実行を選ぶ。目視未確認の `SUCCEEDED`、または割当が未反映の `PROPOSED` を持つ `CONFIRMED` では、`409 SHIFT_025`（`VISUAL_REVIEW_REQUIRED`）を返す。この場合は枠・公開状態を変更せず、公開イベントも発行しない。
 
 最新の実行が `REVOKED`、または `PROPOSED` が残っていない `CONFIRMED` であれば、このガードを通過する。該当する実行がない場合も通過する。失敗した `FAILED` と実行中の `RUNNING` は選択の対象外とする。
+
+> ※ 旧設計は `PATCH /status` + `PATCH /publish` の 2 本。Phase 2 で `POST /transition` 1 本に統合し、クエリパラメータ `status`（`POST /schedules/{id}/transition?status=PUBLISHED` 等）で遷移先を指定する方式に変更した（`target_status` というボディ項目は存在しない）。以降のサブセクションの `PATCH /status` 等の記述は旧設計の参考情報として残す。なお ARCHIVED → PUBLISHED（アーカイブ解除）はこの API では行えず、専用の `POST /schedules/{id}/unarchive` を使う（下記）。
 
 **公開時の時給必須ガード（CMP-261115-1821）**
 

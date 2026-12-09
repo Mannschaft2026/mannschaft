@@ -93,6 +93,8 @@ class CirculationServicePhase11Test {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock private StorageAccessService storageAccessService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
 
@@ -109,6 +111,9 @@ class CirculationServicePhase11Test {
     void injectOptionalFields() {
         ReflectionTestUtils.setField(circulationService, "auditLogService", auditLogService);
         org.mockito.Mockito.lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembership(
                 anyLong(), anyLong(), anyString());
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembershipOrDescendant(

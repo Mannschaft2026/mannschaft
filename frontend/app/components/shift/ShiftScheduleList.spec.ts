@@ -8,6 +8,10 @@ import jaShift from '~/locales/ja/shift.json'
 
 const mockListSchedules = vi.fn()
 const mockRemindUnsubmitted = vi.fn()
+const mockTransitionStatus = vi.fn()
+const mockGetStatusImpact = vi.fn()
+const mockListSlots = vi.fn()
+const mockHandleApiError = vi.fn()
 const mockNotifySuccess = vi.fn()
 const mockNotifyInfo = vi.fn()
 const mockNotifyError = vi.fn()
@@ -17,7 +21,10 @@ let confirmAcceptCallback: (() => void | Promise<void>) | null = null
 mockNuxtImport('useShiftApi', () => () => ({
   listSchedules: mockListSchedules,
   remindUnsubmitted: mockRemindUnsubmitted,
+  transitionStatus: mockTransitionStatus,
+  getStatusImpact: mockGetStatusImpact,
 }))
+mockNuxtImport('useShiftSlotApi', () => () => ({ listSlots: mockListSlots }))
 mockNuxtImport('useNotification', () => () => ({
   success: mockNotifySuccess,
   info: mockNotifyInfo,
@@ -29,7 +36,7 @@ mockNuxtImport('useConfirm', () => () => ({
   },
 }))
 mockNuxtImport('navigateTo', () => mockNavigateTo)
-mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mockHandleApiError }))
 
 function schedule(status = 'COLLECTING'): ShiftScheduleResponse {
   return {
@@ -64,6 +71,10 @@ async function mountList(canManage: boolean, schedules = [schedule()]) {
 beforeEach(() => {
   mockListSchedules.mockReset()
   mockRemindUnsubmitted.mockReset()
+  mockTransitionStatus.mockReset()
+  mockGetStatusImpact.mockReset()
+  mockListSlots.mockReset()
+  mockHandleApiError.mockReset()
   mockNotifySuccess.mockReset()
   mockNotifyInfo.mockReset()
   mockNotifyError.mockReset()
@@ -258,5 +269,110 @@ describe('CMP-260910-1605: チーム画面の一覧から枠編集への導線',
   it('編集権限なしでは編集導線を表示しない', async () => {
     const wrapper = await mountList(false)
     expect(wrapper.find('[data-testid="shift-edit-399"]').exists()).toBe(false)
+  })
+})
+
+describe('ShiftScheduleList CMP-261010-1814 一覧取得の 403/404', () => {
+  async function mountRejected(statusCode: number) {
+    mockListSchedules.mockRejectedValue(Object.assign(new Error('x'), { statusCode }))
+    const wrapper = await mountSuspended(ShiftScheduleList, {
+      props: { teamId: 12, teamSlug: 'team-12', canManage: false, canManageBoard: false },
+      global: {
+        plugins: [createI18n<[typeof jaShift], 'ja', false>({ legacy: false, locale: 'ja', fallbackLocale: false, messages: { ja: jaShift } })],
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    return wrapper
+  }
+
+  beforeEach(() => {
+    mockHandleApiError.mockReset()
+    useScopeNotFound().reset()
+  })
+
+  it.each([403, 404])('%i は共通の「見つかりません」へ渡し、トーストと再試行を出さない', async (statusCode) => {
+    const wrapper = await mountRejected(statusCode)
+    expect(useScopeNotFound().notFound.value).toBe(true)
+    expect(mockHandleApiError).not.toHaveBeenCalled()
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('5xx は従来どおりエラー通知と再試行を出し、「見つかりません」にはしない', async () => {
+    const wrapper = await mountRejected(500)
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(mockHandleApiError).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('button').exists()).toBe(true)
+  })
+})
+
+/**
+ * CMP-261203-1211 / 1212: 一覧の公開・アーカイブも詳細画面と同じ確認を通り、失敗は利用者に見せる。
+ * テスト環境の表示言語は en。
+ */
+describe('公開・アーカイブの確認とエラー表示', () => {
+  const tooltipPublishIcon = '.pi-send'
+  const archiveIcon = '.pi-box'
+
+  /** 確認ダイアログの承認。承認後の遷移・再読込（非同期）が終わるまで待つ。 */
+  async function acceptConfirm() {
+    confirmAcceptCallback?.()
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+
+  async function clickAndSettle(wrapper: Awaited<ReturnType<typeof mountList>>, selector: string) {
+    await wrapper.get(selector).trigger('click')
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+
+  it('アーカイブは影響件数の確認を出し、承認するまで遷移 API を呼ばない', async () => {
+    mockGetStatusImpact.mockResolvedValue({ action: 'ARCHIVE', todoCancelCount: 2, todoReopenCount: 0 })
+    mockTransitionStatus.mockResolvedValue(schedule('ARCHIVED'))
+    const wrapper = await mountList(true, [schedule('PUBLISHED')])
+
+    await clickAndSettle(wrapper, archiveIcon)
+
+    expect(mockGetStatusImpact).toHaveBeenCalledWith(399, 'ARCHIVE')
+    expect(mockTransitionStatus).not.toHaveBeenCalled()
+    await acceptConfirm()
+    expect(mockTransitionStatus).toHaveBeenCalledWith(399, 'ARCHIVED')
+    expect(mockNotifySuccess).toHaveBeenCalled()
+  })
+
+  it('アーカイブの遷移 API が失敗したらエラーを見せる（握りつぶさない）', async () => {
+    const error = { statusCode: 409, data: { error: { code: 'SHIFT_012' } } }
+    mockGetStatusImpact.mockResolvedValue({ action: 'ARCHIVE', todoCancelCount: 0, todoReopenCount: 0 })
+    mockTransitionStatus.mockRejectedValue(error)
+    const wrapper = await mountList(true, [schedule('PUBLISHED')])
+
+    await clickAndSettle(wrapper, archiveIcon)
+    await acceptConfirm()
+
+    expect(mockHandleApiError).toHaveBeenCalledWith(error, expect.any(String))
+    expect(mockNotifySuccess).not.toHaveBeenCalled()
+  })
+
+  it('影響件数の取得に失敗したら確認を出さず、エラーを見せる', async () => {
+    const error = new Error('boom')
+    mockGetStatusImpact.mockRejectedValue(error)
+    const wrapper = await mountList(true, [schedule('PUBLISHED')])
+
+    await clickAndSettle(wrapper, archiveIcon)
+
+    expect(confirmAcceptCallback).toBeNull()
+    expect(mockHandleApiError).toHaveBeenCalledWith(error, expect.any(String))
+    expect(mockTransitionStatus).not.toHaveBeenCalled()
+  })
+
+  it('公開は枠を取得して確認（定員割れの警告つき）を出し、承認で遷移する', async () => {
+    mockListSlots.mockResolvedValue([])
+    mockTransitionStatus.mockResolvedValue(schedule('PUBLISHED'))
+    const wrapper = await mountList(true, [schedule('ADJUSTING')])
+
+    await clickAndSettle(wrapper, tooltipPublishIcon)
+
+    expect(mockListSlots).toHaveBeenCalledWith(399)
+    expect(mockTransitionStatus).not.toHaveBeenCalled()
+    await acceptConfirm()
+    expect(mockTransitionStatus).toHaveBeenCalledWith(399, 'PUBLISHED')
   })
 })

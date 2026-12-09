@@ -16,6 +16,10 @@
  *   PATCH  /api/v1/teams/{teamId}/charts/{id}/share      { isSharedToCustomer }
  *   POST   /api/v1/teams/{teamId}/charts/{id}/photos     multipart（file・photo_type・note・is_shared_to_customer）
  *   GET    /api/v1/charts/me                             listMyCharts
+ *   GET    /api/v1/charts/me/{id}                        getMyChart（MyChartDetailResponse。顧客本人・共有済みのみ）
+ *
+ * チームのカルテ API（/api/v1/teams/{teamId}/charts/**）はチームの管理者（ADMIN、または MANAGE_CHARTS を持つ
+ * DEPUTY_ADMIN）専用（CMP-261205-2113）。顧客本人のマイカルテは /api/v1/charts/me 系だけを使う。
  */
 import type { components } from '~/types/generated'
 
@@ -35,6 +39,15 @@ export type UpdateChartRecordRequest = Schemas['UpdateChartRecordRequest']
 export type PinChartRequest = Schemas['PinChartRequest']
 /** カルテ複製リクエスト */
 export type CopyChartRequest = Schemas['CopyChartRequest']
+/**
+ * マイカルテ詳細（顧客本人向け。CMP-261205-2113 M-3）。薬剤レシピ・身体チャート・カスタム項目・ピン・version・
+ * 担当者 ID・セクション設定は持たない。写真は顧客へ共有済みのものだけ
+ */
+export type MyChartDetail = Schemas['MyChartDetailResponse']
+/** マイカルテの写真（共有済みのみ。元のファイル名・メモは持たない） */
+export type MyChartPhoto = Schemas['MyChartPhotoResponse']
+/** マイカルテ詳細の応答本体 */
+export type MyChartDetailApiResponse = Schemas['ApiResponseMyChartDetailResponse']
 /** ページング付きカルテ一覧 */
 export type ChartRecordPage = Schemas['PagedResponseChartRecordSummaryResponse']
 /** カルテ詳細の応答本体 */

@@ -2,7 +2,7 @@
 import type { BlogPostResponse, BlogSeries, BlogTag } from '~/types/cms'
 import type { GateCheckResponse } from '~/types/payment'
 import { parseBlogUserId } from '~/utils/blogPostReadQuery'
-import { isScopeNotFound } from '~/utils/loadError'
+import { getApiErrorCode, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
@@ -85,6 +85,15 @@ async function handleToggleMitayo() {
       },
     }
   } catch (error) {
+    // 表示中にスコープのアーカイブ・非公開化や有料ゲートの変更で記事が読めなくなると、BE は記事の不在と同一の
+    // 404 CMS_001 を返す（CMP-261125-2120）。記事を出したままトーストを重ねず、記事詳細の「見つからない」表示へ切り替える。
+    if (getApiErrorCode(error) === 'CMS_001') {
+      postSequence++
+      post.value = null
+      gateResult.value = null
+      notFound.value = true
+      return
+    }
     handleError(error)
   } finally {
     mitayoLoading.value = false

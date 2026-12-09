@@ -36,6 +36,8 @@ public class BulletinReadFacade {
     private final BulletinAnnouncementPreviewReader announcementPreviewReader;
     /** 大会/ディビジョン連絡スペースの閲覧判定（tx 外・存在秘匿つき。CMP-261116-0726）。 */
     private final BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
+    /** 範囲外スコープ（村・大会）のスレッドを閉鎖中に塞ぐ（陣 A3-5。閲覧判定の後・tx 外）。 */
+    private final BulletinThreadScopeGate threadScopeGate;
 
     public ThreadResponse getThread(ScopeType type, Long scopeId, Long threadId, Long viewer) {
         var metadata = threadService.getReadMetadata(threadId);
@@ -110,6 +112,8 @@ public class BulletinReadFacade {
                                           BulletinErrorCode notFound) {
         tournamentScopeAccessGuard.checkScopeViewConcealed(
                 ScopeType.valueOf(metadata.scopeType()), metadata.scopeId(), viewer, notFound);
+        // 閉鎖中の範囲外スコープ（村・大会）は、見える人にだけ 403 FEATURE_GATE_001（陣 A3-5）
+        threadScopeGate.requireOpenForViewer(metadata.threadId(), viewer);
     }
 
     private void assertReadable(BulletinThreadService.PreviewMetadata metadata, Long viewer) {

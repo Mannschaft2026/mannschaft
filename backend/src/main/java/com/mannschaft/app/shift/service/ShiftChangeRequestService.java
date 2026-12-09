@@ -277,6 +277,14 @@ public class ShiftChangeRequestService {
     }
 
     /**
+     * 本人経路の親チーム上限の判定用に、スケジュールの所属チーム ID を論理削除済みでも解決する。
+     * 親が本当に存在しない場合だけ empty（呼び出し側は従来の診断を残す）。
+     */
+    public java.util.Optional<Long> resolveAuthzTeamId(Long scheduleId) {
+        return scheduleRepository.findTeamIdIncludingDeleted(scheduleId);
+    }
+
+    /**
      * 指定された枠が当該スケジュールに属することを検証する（BOLA 封鎖）。
      *
      * <p>{@code slotId} は任意項目（NULL = スケジュール全体への依頼）のため、NULL は素通し。

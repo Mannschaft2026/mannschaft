@@ -277,7 +277,8 @@ class SubscriptionInterceptorErrorCodeTest {
             ChatChannelAccessGuard guard = new ChatChannelAccessGuard(chatChannelRepository, chatChannelMemberRepository,
                     mock(AccessControlService.class), mock(com.mannschaft.app.common.ScopeContentAccessGate.class),
                     mock(TournamentContactSpaceAccessGate.class),
-                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class));
+                    mock(EventScopeAccessGuard.class), mock(PostingIdentityService.class),
+                    mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
             return new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(guard));
         }
     }

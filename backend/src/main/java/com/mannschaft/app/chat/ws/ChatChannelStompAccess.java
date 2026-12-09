@@ -33,7 +33,9 @@ public class ChatChannelStompAccess {
         /** 未認証。 */
         UNAUTHENTICATED,
         /** 閲覧できない（不在・削除済みを含む）。 */
-        DENIED
+        DENIED,
+        /** 閲覧できるが、範囲外のチャンネル種別が閉鎖中（先行リリース・陣 A3-5）。見える人にだけ返す。 */
+        CLOSED
     }
 
     /**
@@ -47,6 +49,10 @@ public class ChatChannelStompAccess {
         if (userId == null) {
             return Decision.UNAUTHENTICATED;
         }
-        return chatChannelAccessGuard.canViewChannel(channelId, userId) ? Decision.ALLOWED : Decision.DENIED;
+        if (!chatChannelAccessGuard.canViewChannel(channelId, userId)) {
+            return Decision.DENIED;
+        }
+        // 閲覧できる人にだけ閉鎖を知らせる（閲覧できない人には従来どおり DENIED。実在を漏らさない）
+        return chatChannelAccessGuard.isClosedForViewer(channelId, userId) ? Decision.CLOSED : Decision.ALLOWED;
     }
 }

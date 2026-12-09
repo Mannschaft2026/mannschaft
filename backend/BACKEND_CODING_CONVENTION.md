@@ -148,6 +148,7 @@ Service メソッド内でビジネスルールを検証し、違反時は `Busi
 - **グループバリデーション（`groups`）は使わない**。Create / Update で DTO を分離するため不要（`.claudecode.md` §19 参照）。
 - **`GlobalExceptionHandler` は `@RequestBody` の `MethodArgumentNotValidException` に加え、`@RequestParam` / `@PathVariable` の `@Min` / `@Max` 等（Spring 6.1 以降の `HandlerMethodValidationException`）でも 400 `COMMON_001` + `fieldErrors` を返す**。パラメータ検証の違反を 500 や `fieldErrors` 空にしないこと（CMP-261001-0630 で追加。F03.13 の `periodNumber` 1〜15 等）。
 - **ページング引数（`page` / `size` / `limit` / `cursor`）は `common.paging.PageRequests` で検証・組み立てる**（CMP-261204-1815。契約の正本は `.claudecode.md` §12）。生の `PageRequest.of` / `Pageable.ofSize` / `page * size` の手計算は 500（`IllegalArgumentException`・OFFSET 桁あふれ）の元なので新規に書かない（番人 `PageRequestConstructionGuardTest`）。所属・権限の確認を先に済ませ、その後で呼ぶ。HTTP 由来の enum クエリは `EnumInputParser` で変換し、`Enum.valueOf` を直接使わない。`IllegalArgumentException` を一律 400 にする対処はしない。
+- **ページング取得の並び順は一意な二次キー `id` で終える**（CMP-261021-0661。正本は `.claudecode.md` §12）。`ORDER BY created_at DESC` だけだと同一秒に作成された行がページ間で重複・欠落する。`@Query` は `ORDER BY x.createdAt DESC, x.id DESC`、派生クエリは `...OrderByCreatedAtDescIdDesc`、`Sort` は末尾に `Sort.Order.desc("id")`（番人 `PagingTieBreakerGuardTest`）。
 - 本人の出生情報・診断・恐竜への命名など、私的入力の非露出契約を持つ経路では、入力由来の違反メッセージや `fieldErrors` を返さず、既存の `privateInputRejected` による固定400と `Cache-Control: no-store` を返す。一般の入力検証では上記のフィールド別応答を維持する。
 
 ### Request DTO にコンストラクタを 2 本目以降足すときは `@JsonCreator` 必須（番人 D-7）

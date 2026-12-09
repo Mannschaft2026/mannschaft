@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChartRecordDetail, ChartRecordSummary } from '~/types/chart'
+import type { ChartRecordSummary, MyChartDetail, MyChartPhoto } from '~/types/chart'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -12,7 +12,7 @@ const { formatCalendarDay } = useDatetime()
 const charts = ref<ChartRecordSummary[]>([])
 const totalRecords = ref(0)
 const loading = ref(true)
-const selectedChart = ref<ChartRecordDetail | null>(null)
+const selectedChart = ref<MyChartDetail | null>(null)
 const showDetail = ref(false)
 
 async function loadData(page = 0) {
@@ -28,14 +28,25 @@ async function loadData(page = 0) {
   }
 }
 
+/**
+ * 詳細は本人向けの API（/api/v1/charts/me/{id}）で取る（CMP-261205-2113 AC-15）。
+ * チームのカルテ詳細 API は管理者専用。チームへの在籍は問わないので teamId が無くても開ける（M-6）
+ */
 async function handleSelect(chart: ChartRecordSummary) {
-  if (chart.id == null || chart.teamId == null) return
+  if (chart.id == null) return
   try {
-    selectedChart.value = (await chartApi.get(String(chart.teamId), chart.id)).data ?? null
+    selectedChart.value = (await chartApi.getMyChart(chart.id)).data ?? null
     showDetail.value = selectedChart.value !== null
   } catch (e) {
     handleApiError(e)
   }
+}
+
+/** 写真の代替テキスト。本人向けの写真はスタッフのメモを持たないので、写真の種別を出す */
+function photoAlt(photo: MyChartPhoto): string {
+  if (photo.photoType === 'BEFORE') return t('chartRecord.photo.before')
+  if (photo.photoType === 'AFTER') return t('chartRecord.photo.after')
+  return t('chartRecord.photo.photos')
 }
 
 onMounted(() => loadData())
@@ -98,6 +109,10 @@ onMounted(() => loadData())
             <p class="text-sm text-surface-500">{{ t('chartRecord.detail.nextVisitRecommendedDate') }}</p>
             <p>{{ formatCalendarDay(selectedChart.nextVisitRecommendedDate) }}</p>
           </div>
+          <div v-if="selectedChart.allergyInfo">
+            <p class="text-sm text-surface-500">{{ t('chartRecord.detail.allergyInfo') }}</p>
+            <p class="whitespace-pre-wrap break-words">{{ selectedChart.allergyInfo }}</p>
+          </div>
           <div v-if="(selectedChart.photos ?? []).length > 0">
             <p class="text-sm text-surface-500">{{ t('chartRecord.photo.photos') }}</p>
             <div class="mt-2 grid grid-cols-3 gap-2">
@@ -105,7 +120,7 @@ onMounted(() => loadData())
                 v-for="p in selectedChart.photos ?? []"
                 :key="p.id"
                 :src="p.signedUrl"
-                :alt="p.note ?? ''"
+                :alt="photoAlt(p)"
                 class="h-24 w-full rounded-lg object-cover"
               >
             </div>

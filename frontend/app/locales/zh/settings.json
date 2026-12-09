@@ -247,6 +247,8 @@
           "saved_check": "我已将备用码保存在安全的地方"
         },
         "reauth": {
+          "show_password": "显示密码",
+          "hide_password": "隐藏密码",
           "disable_title": "停用双重认证",
           "regenerate_title": "重新生成备用码",
           "disable_description": "为确认您的身份，请填写以下全部信息。",

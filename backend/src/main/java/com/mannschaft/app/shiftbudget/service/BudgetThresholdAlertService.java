@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -46,6 +47,7 @@ public class BudgetThresholdAlertService {
     private final ShiftBudgetAllocationRepository allocationRepository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
 
     /**
@@ -146,7 +148,7 @@ public class BudgetThresholdAlertService {
     }
 
     private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
-        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
         return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);

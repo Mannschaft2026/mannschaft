@@ -52,7 +52,7 @@ public class SurveyAccessGuard {
     /**
      * アンケートを新規作成できるかを検証する。
      *
-     * <p>当該スコープの会員であること（{@link AccessControlService#checkMembership}）を要求し、
+     * <p>当該スコープの会員であること（{@link ScopeContentAccessGate#checkMembershipForWrite}）を要求し、
      * 応援者（SUPPORTER）は作成対象から除外する（設計書 F05.4「SUPPORTER は作成不可」）。</p>
      *
      * @param userId    操作ユーザー ID
@@ -61,7 +61,7 @@ public class SurveyAccessGuard {
      * @throws BusinessException 非会員または応援者の場合（COMMON_002 / 403）
      */
     public void checkCanCreate(Long userId, String scopeType, Long scopeId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType);
         if (accessControlService.isSupporter(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

@@ -113,7 +113,8 @@ class ShiftBudgetEndToEndIntegrationTest {
     void setUp() throws Exception {
         summaryService = new ShiftBudgetSummaryService(
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository,
-                alertRepository, featureService, accessControlService);
+                alertRepository, featureService, accessControlService,
+                new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
 
         allocation = ShiftBudgetAllocationEntity.builder()
                 .organizationId(ORG_ID).teamId(TEAM_ID)

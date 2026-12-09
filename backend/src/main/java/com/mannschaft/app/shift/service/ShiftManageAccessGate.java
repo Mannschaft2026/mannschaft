@@ -221,6 +221,33 @@ public class ShiftManageAccessGate {
         }
     }
 
+    /**
+     * 中身（シフト・勤務制約・時給など）を読める在籍者か（在籍中で、かつ親チーム上限の内側）。例外を投げない。
+     * 共通の門 {@link ScopeContentAccessGate#canAccessScopeContent} への委譲で、SYSTEM_ADMIN を特別扱いしない
+     * （CMP-261124-0159 PR-W5。各クラスが {@code isMember} を直接呼ばず本メソッドを通す）。
+     */
+    public boolean canAccessContent(Long userId, Long teamId) {
+        return isEnrolledWithinCap(userId, teamId);
+    }
+
+    /**
+     * 中身を読める在籍者であることを要求する。違反は 403 {@code COMMON_002}
+     * （従来の {@code checkMembership} の非所属拒否と同一）。
+     */
+    public void requireContentAccess(Long userId, Long teamId) {
+        if (!isEnrolledWithinCap(userId, teamId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * 親チーム上限を越えるか（非公開チームで正式メンバー以上でない。在籍の有無は問わない）。
+     * 所有者・依頼者本人の成功経路に上限を AND するための判定（AC-0159-94）。
+     */
+    public boolean isBeyondContentCap(Long userId, Long teamId) {
+        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM);
+    }
+
     /** ADMIN / DEPUTY_ADMIN で、かつ在籍中か（退会済みでロールだけ残った管理者は含めない）。 */
     private boolean isActiveAdminOrAbove(Long userId, Long teamId) {
         return accessControlService.isAdminOrAbove(userId, teamId, TEAM)

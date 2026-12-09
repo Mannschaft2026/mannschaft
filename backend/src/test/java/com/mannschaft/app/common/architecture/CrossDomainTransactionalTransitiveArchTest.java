@@ -108,7 +108,12 @@ class CrossDomainTransactionalTransitiveArchTest {
      * 境界の定義による付け替えである（{@code docs/architecture/archunit_freeze_history.md}）。</p>
      */
     static final Set<String> AUTHORIZATION_BOUNDARIES = Set.of(
-        "com.mannschaft.app.common.ScopeContentAccessGate");
+        "com.mannschaft.app.common.ScopeContentAccessGate",
+        // 先行リリース（CMP-261201-2347 陣 A3）で範囲内の Service が「範囲外が閉じているか」を問う読み取り専用の門。
+        // 中身は FeatureFlagService#isEnabled（readOnly + キャッシュ）1 本で、admin の FeatureFlagRepository へ届く。
+        // 展開を止めないと、門を呼ぶ範囲内の @Transactional 入口が全部 admin の Repository への見かけの越境違反になる。
+        // 読み取り専用であることは ScopeContentAccessGateReadOnlyArchTest#extended_scope_gate_should_be_read_only が保証する。
+        "com.mannschaft.app.common.featuregate.ExtendedScopeGate");
 
     @ArchTest
     static final ArchRule transactional_entries_should_not_reach_other_domain_repositories =

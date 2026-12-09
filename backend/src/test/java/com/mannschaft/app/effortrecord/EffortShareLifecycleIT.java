@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
 import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.effortrecord.service.EffortShareMaintenanceService;
+import com.mannschaft.app.effortrecord.service.EffortShareTxService;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.membership.event.TeamEffortMembershipRevokedEvent;
 import com.mannschaft.app.moderation.dto.CreateReportRequest;
@@ -73,6 +74,8 @@ class EffortShareLifecycleIT extends EffortTeamShareItSupport {
 
         JsonNode revoked = revoke(w.owner(), visible);
         assertThat(revoked.path("share").path("state").asText()).isEqualTo("REVOKED");
+        assertThat(revoked.path("share").path("lastErrorCode").isNull() || revoked.path("share").path("lastErrorCode").isMissingNode())
+                .as("本人取消は脱退の理由コードを付けない（本人取消と脱退を画面で区別する）").isTrue();
         assertThat(shareVersion(revoked)).isEqualTo(shareVersion(visible) + 1);
         assertThat(listedShareIds(w.viewer(), w.team())).isEmpty();
         expectError(teamDetail(w.viewer(), w.team(), sid), 404, "EFFORT_001");
@@ -90,6 +93,10 @@ class EffortShareLifecycleIT extends EffortTeamShareItSupport {
         JsonNode visible = shareVisible(w, teamRecord(w.owner(), w, "30", "腕立て", null), "時間");
         expect(leaveTeamApi(w.owner(), w.team()), 204);
         JsonNode current = ownerRecord(w.owner(), id(visible));
+        assertThat(current.path("share").path("state").asText()).isEqualTo("REVOKED");
+        assertThat(current.path("share").path("lastErrorCode").asText())
+                .as("脱退で失効した共有は owner GET で理由コード MEMBERSHIP_ENDED を返す（§4.2 の補足表示）")
+                .isEqualTo(EffortShareTxService.MEMBERSHIP_ENDED);
         JsonNode revoked = expect(deleteShare(w.owner(), id(current), version(current), shareVersion(current),
                 UUID.randomUUID().toString()), 200).path("data");
         assertThat(revoked.path("share").path("state").asText()).isEqualTo("REVOKED");
@@ -142,8 +149,10 @@ class EffortShareLifecycleIT extends EffortTeamShareItSupport {
         assertThat(m2).isNotEqualTo(m1);
 
         JsonNode current = ownerRecord(w.owner(), id(first));
+        await().atMost(Duration.ofSeconds(10)).until(() -> EffortShareTxService.MEMBERSHIP_ENDED.equals(ownerRow(id(first)).get("lastErrorCode")));
         JsonNode reshared = shareVisible(w, current, "時間");
         String sid = shareId(reshared);
+        assertThat(ownerRow(id(first)).get("lastErrorCode")).as("再共有で脱退の理由コードは消える").isNull();
         assertThat(teamShareRow(sid).get("grantMembershipId")).isEqualTo(m2);
         Long postId = effortPostId(sid);
 
@@ -291,6 +300,8 @@ class EffortShareLifecycleIT extends EffortTeamShareItSupport {
         assertThat(reconciled).isGreaterThanOrEqualTo(1);
         assertThat(teamShareRow(shareId(leaverShare)).get("state")).isEqualTo("REVOKED");
         assertThat(ownerRow(id(leaverShare)).get("shareState")).isEqualTo("REVOKED");
+        assertThat(ownerRow(id(leaverShare)).get("lastErrorCode")).as("保守コマンドの失効も脱退の理由コードを残す")
+                .isEqualTo(EffortShareTxService.MEMBERSHIP_ENDED);
         assertThat(count("SELECT COUNT(*) FROM timeline_effort_sources WHERE share_uuid = UNHEX(REPLACE(?1, '-', '')) "
                 + "AND is_revoked = TRUE", shareId(leaverShare))).isEqualTo(1);
         assertThat(teamShareRow(shareId(stayerShare)).get("state")).as("別の加入期間の共有には触れない").isEqualTo("VISIBLE");

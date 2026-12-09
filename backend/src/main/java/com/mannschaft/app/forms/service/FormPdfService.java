@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
@@ -77,6 +78,7 @@ public class FormPdfService {
     private final StorageAccessService storageAccessService;
     private final AuditLogService auditLogService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 提出済みフォームの PDF を生成し R2/S3 にアップロードする。
@@ -242,6 +244,11 @@ public class FormPdfService {
             FormSubmissionEntity submission, FormTemplateEntity template, Long userId,
             String scopeType, Long scopeId) {
         if (userId == null) {
+            throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
+        }
+        // 親チーム上限（F00 §20.4・AC-0159-22）: 提出者本人・テンプレート作成者の成功経路にも上限を AND する。
+        // 非公開チームの MEMBER 未満には、権限なし（提出者でも作成者でも管理者でもない者）と同一の応答を返す。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, FormScopes.canonical(scopeType))) {
             throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
         }
         boolean isSubmitter = userId.equals(submission.getSubmittedBy());

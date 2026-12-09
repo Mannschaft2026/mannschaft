@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-0909",
+  "scope": "app",
+  "implementation": {
+    "pr": 5357,
+    "sha": "0f17f55f01459aa838c4371c367eb9ead9197471",
+    "note": "シフト表のアーカイブ解除の戦役 CMP-261203-1211 の PR-1 で、本行の移設を取り込んだ"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト表のアーカイブ時の ToDo 取消を、shift ドメインの ShiftArchivedTodoCancelService（ToDo の Repository・Entity に直接触れていた）から ToDo ドメインの ShiftScheduleTodoArchiveService へ移し、shift 側（ShiftArchivedToTodoCancelListener）はシフト表 ID の値だけを渡す。取り消すのはシフト表がいまも ARCHIVED のときだけ",
+      "tests": [
+        { "name": "ShiftScheduleTodoArchiveServiceTest「cancelForArchivedSchedule」", "evidence": "backend/src/test/java/com/mannschaft/app/todo/service/ShiftScheduleTodoArchiveServiceTest.java" },
+        { "name": "ShiftTodoCancelReasonContractIT「アーカイブ: OPEN / IN_PROGRESS は CANCELLED・理由 SHIFT_ARCHIVED…」「…ARCHIVED でない（PUBLISHED に戻っている）なら 0 件」（実DB）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTodoCancelReasonContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ArchTest の凍結行が減る: D-3T の凍結ストア（296295dd…）から 100 行、D-1・D-3・D-5 とあわせて 169 行を削除し、追加は 0 行。番人 ShiftTodoCreationBoundaryArchTest の例外を削除し、shift から todo.repository / todo.entity への参照を例外なしで禁止する",
+      "tests": [
+        { "name": "ShiftTodoCreationBoundaryArchTest（例外なし）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/architecture/ShiftTodoCreationBoundaryArchTest.java" },
+        { "name": "D-3T 凍結ストア（PR #5357 で 100 行削除・追加 0）", "evidence": "backend/src/test/resources/archunit_store/296295dd-06cf-4f7b-bf82-315ba12ff501" },
+        { "name": "凍結ストアの差分（削除のみ）", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5357/files" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機（実 BE・実 FE・実 MySQL・モックなし）: 移設後も、アーカイブで担当者の ToDo が理由 SHIFT_ARCHIVED で取り消され、解除で開き直る。アリシゼーションでも ADMIN が影響件数を見てアーカイブ・解除を繰り返した",
+      "tests": [
+        { "name": "実機E2E シナリオ 2（アーカイブで ToDo が SHIFT_ARCHIVED で取消）・5（解除で開き直り）（PR #5572）", "evidence": "frontend/tests/e2e/real/cmp-261203-1211-shift-campaign.real.spec.ts" },
+        { "name": "実機E2E 結果（8 件全 PASS）", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+        { "name": "アリシゼーション r2（ADMIN）", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47539339294, "note": "実装 PR #5357 head 0f17f55 に対する Backend — CI (PR Check) が success（archUnitTest を含む）" },
+    { "runId": 47539339371, "note": "PR #5357: PR 軽量検査 success" },
+    { "runId": 47539339308, "note": "PR #5357: ER Diagram Drift Check success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5357" },
+    "real": { "status": "passed", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+  },
+  "regressions": []
+}

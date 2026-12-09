@@ -233,3 +233,27 @@ describe('ShiftSwapList.vue', () => {
     })
   })
 })
+
+describe('ShiftSwapList.vue CMP-261010-1814 一覧取得の 403/404', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useScopeNotFound().reset()
+  })
+
+  it.each([403, 404])('%i は共通の「見つかりません」へ渡し、トーストと再試行を出さない', async (statusCode) => {
+    mockListSwapRequests.mockRejectedValue(Object.assign(new Error('denied'), { statusCode }))
+    const wrapper = await mountSuspended(ShiftSwapList, { props: { teamId: 100, canManage: false } })
+    await flush()
+    expect(useScopeNotFound().notFound.value).toBe(true)
+    expect(mockNotifyError).not.toHaveBeenCalled()
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('5xx は従来どおりトーストを出し、「見つかりません」にはしない', async () => {
+    mockListSwapRequests.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500 }))
+    await mountSuspended(ShiftSwapList, { props: { teamId: 100, canManage: false } })
+    await flush()
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(mockNotifyError).toHaveBeenCalledTimes(1)
+  })
+})

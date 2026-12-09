@@ -18,6 +18,7 @@ import type {
   ChartRecordTemplate,
   ChartSectionSettings,
   ChartCustomerProgress,
+  MyChartDetailApiResponse,
 } from '~/types/chart'
 
 export function useChartApi() {
@@ -65,6 +66,14 @@ export function useChartApi() {
     if (params?.size != null) query.set('size', String(params.size))
     const qs = query.toString()
     return api<ChartRecordPage>(`/api/v1/charts/me${qs ? `?${qs}` : ''}`)
+  }
+
+  /**
+   * マイカルテ詳細（顧客本人・共有済みのみ。CMP-261205-2113 AC-15）。
+   * チームのカルテ詳細 API は管理者専用なので、顧客本人はこちらを使う（チームへの在籍は問わない）
+   */
+  async function getMyChart(chartId: number) {
+    return api<MyChartDetailApiResponse>(`/api/v1/charts/me/${chartId}`)
   }
 
   // === Customer Charts ===
@@ -259,6 +268,7 @@ export function useChartApi() {
     update,
     remove,
     listMyCharts,
+    getMyChart,
     getCustomerCharts,
     getCustomerProgress,
     updateBodyMarks,

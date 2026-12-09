@@ -4,6 +4,11 @@
       "title": "Gestión de fichas",
       "myTitle": "Mis fichas"
     },
+    "forbidden": {
+      "title": "No tienes permiso",
+      "message": "Las fichas pueden gestionarlas los administradores del equipo y los administradores adjuntos con el permiso de gestión de fichas. Si lo necesitas, pídeselo a un administrador del equipo. Las fichas compartidas contigo están en Mis fichas.",
+      "toMyCharts": "Abrir Mis fichas"
+    },
     "list": {
       "title": "Lista de fichas",
       "create": "Nueva ficha",
