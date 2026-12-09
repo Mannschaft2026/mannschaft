@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.dto.ResidentDocumentResponse;
 import com.mannschaft.app.resident.dto.UploadDocumentRequest;
@@ -37,6 +38,9 @@ class ResidentDocumentServiceTest {
     @Mock private DwellingUnitRepository dwellingUnitRepository;
     @Mock private ResidentMapper residentMapper;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ResidentDocumentService service;
 
     private static ResidentRegistryEntity residentOf(Long dwellingUnitId) {

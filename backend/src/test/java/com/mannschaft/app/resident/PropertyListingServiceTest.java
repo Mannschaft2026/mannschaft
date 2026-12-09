@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.dto.CreateInquiryRequest;
 import com.mannschaft.app.resident.dto.InquiryResponse;
@@ -39,6 +40,9 @@ class PropertyListingServiceTest {
     @Mock private DwellingUnitRepository dwellingUnitRepository;
     @Mock private ResidentMapper residentMapper;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     @InjectMocks private PropertyListingService service;
 
