@@ -408,6 +408,32 @@ public class PaymentGateService {
     }
 
     /**
+     * 指定スコープ（チームか組織のどちらか一方）に、未課金者からコンテンツを隠しうるゲートが 1 件でもあるかを返す
+     * （支払い状態は評価しない。1 本の問い合わせ）。
+     *
+     * <p>隠しうるゲートとは {@code is_title_hidden=true} のゲートと、{@link #checkAccessBatch(String, Collection, Long, Map)}
+     * が不整合として HIDDEN にする論理削除済み・寄付の課金項目を指すゲートである。これが無いスコープでは、
+     * 一括判定はどのコンテンツも HIDDEN にしない（ゲートの課金項目は作成時にコンテンツと同じスコープに限られ
+     * {@code PAYMENT_ITEM_SCOPE_MISMATCH}、課金項目は物理削除できない {@code fk_cpg_payment_item ON DELETE RESTRICT}）。
+     * 公開一覧（cms {@code BlogPostPublicListReader}）が、隠す記事の無いスコープで記事の走査と一括判定を省くための早期判定に使う。</p>
+     *
+     * @param contentType    コンテンツ種別（{@link ContentGateType}）
+     * @param teamId         チーム ID（組織を指定するときは null）
+     * @param organizationId 組織 ID（チームを指定するときは null）
+     * @return 隠しうるゲートが 1 件以上あれば true
+     * @throws IllegalArgumentException チームと組織のどちらか一方だけを指定していない場合
+     */
+    public boolean hasHidingGateInScope(String contentType, Long teamId, Long organizationId) {
+        if ((teamId == null) == (organizationId == null)) {
+            throw new IllegalArgumentException("teamId と organizationId のどちらか一方だけを指定すること");
+        }
+        long count = teamId != null
+                ? contentPaymentGateRepository.countHidingGatesOfTeam(contentType, teamId)
+                : contentPaymentGateRepository.countHidingGatesOfOrganization(contentType, organizationId);
+        return count > 0;
+    }
+
+    /**
      * 指定コンテンツにペイウォールゲートが 1 件以上設定されているかを返す。
      *
      * <p>{@link #checkAccess} が予期せぬ例外で判定不能に陥った際の <b>fail-closed 判定</b>
