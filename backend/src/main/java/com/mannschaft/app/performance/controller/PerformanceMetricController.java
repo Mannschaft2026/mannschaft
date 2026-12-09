@@ -88,7 +88,7 @@ public class PerformanceMetricController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateMetricRequest request) {
-        rejectBeyondCap(teamId);
+        rejectBeyondCapAsNotFound(teamId);
         MetricResponse response = metricService.updateMetric(teamId, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -102,7 +102,7 @@ public class PerformanceMetricController {
     public ResponseEntity<Void> deactivateMetric(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        rejectBeyondCap(teamId);
+        rejectBeyondCapAsNotFound(teamId);
         metricService.deactivateMetric(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
@@ -147,6 +147,16 @@ public class PerformanceMetricController {
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM);
         List<LinkableFieldResponse> fields = metricService.listLinkableFields(teamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(fields));
+    }
+
+    /**
+     * 指標を検索する更新・無効化では、上限による拒否を「対象の指標が無い」応答（404 METRIC_NOT_FOUND）に揃える
+     * （従来は不在なら 404。非公開チームだけ 403 にすると、応答の差でそのチームの存在が判別できてしまう）。
+     */
+    private void rejectBeyondCapAsNotFound(Long teamId) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
+            throw new BusinessException(com.mannschaft.app.performance.PerformanceErrorCode.METRIC_NOT_FOUND);
+        }
     }
 
     /**

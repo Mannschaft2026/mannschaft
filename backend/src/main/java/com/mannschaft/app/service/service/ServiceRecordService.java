@@ -180,7 +180,14 @@ public class ServiceRecordService {
                                                CreateServiceRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
         requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
+        return createRecordAuthorized(teamId, request);
+    }
 
+    /**
+     * 認可済みの入口（単件作成・一括作成）から呼ぶ作成処理。認可は入口で 1 回だけ行い、ここでは行わない
+     * （一括作成のループから件数分の認可・上限判定を走らせない）。
+     */
+    private ServiceRecordResponse createRecordAuthorized(Long teamId, CreateServiceRecordRequest request) {
         ServiceRecordStatus recordStatus = request.getStatus() != null
                 ? EnumInputParser.parse(ServiceRecordStatus.class, request.getStatus(), "status")
                 : ServiceRecordStatus.DRAFT;
@@ -868,7 +875,7 @@ public class ServiceRecordService {
                                                        List<CreateServiceRecordRequest> records) {
         List<BulkCreateResponse.BulkRecordEntry> entries = new ArrayList<>();
         for (CreateServiceRecordRequest req : records) {
-            ServiceRecordResponse response = createRecord(teamId, currentUserId, req);
+            ServiceRecordResponse response = createRecordAuthorized(teamId, req);
             entries.add(BulkCreateResponse.BulkRecordEntry.builder()
                     .id(response.getId())
                     .title(response.getTitle())
@@ -889,7 +896,7 @@ public class ServiceRecordService {
 
         for (int i = 0; i < records.size(); i++) {
             try {
-                ServiceRecordResponse response = createRecord(teamId, currentUserId, records.get(i));
+                ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
                 results.add(BulkCreateResponse.BulkResultEntry.builder()
                         .index(i)
                         .status("SUCCESS")

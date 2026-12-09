@@ -252,6 +252,11 @@ public class PerformanceStatsService {
             }
         }
 
+        // 対象チームが無ければ（上限で全て除かれた場合を含む）、名前解決・集計の前に空で返す
+        if (teamIds.isEmpty()) {
+            return List.of();
+        }
+
         // チーム名を一括解決
         Map<Long, String> teamNameMap = nameResolverService.resolveTeamNames(
                 teamIds.stream().collect(Collectors.toSet()));

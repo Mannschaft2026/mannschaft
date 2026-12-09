@@ -49,6 +49,7 @@ class PerformanceScopeContentGateTest {
     @InjectMocks private PerformanceExportService exportService;
     @InjectMocks private PerformanceRecordService recordService;
     @Mock private MembershipScopeQueryService membershipScopeQueryService;
+    @Mock private com.mannschaft.app.common.NameResolverService nameResolverService;
 
     @BeforeEach
     void gateDenies() {
@@ -104,6 +105,7 @@ class PerformanceScopeContentGateTest {
         when(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, java.util.List.of(TEAM_ID)))
                 .thenReturn(java.util.Set.of(TEAM_ID));
         assertThat(statsService.getMyPerformance(USER_ID, null, null, null)).isEmpty();
+        verifyNoInteractions(nameResolverService);
         verifyNoInteractions(recordRepository, metricService);
     }
 
@@ -144,5 +146,28 @@ class PerformanceScopeContentGateTest {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
         verifyNoInteractions(recordRepository, metricService);
+    }
+
+    @Test
+    @DisplayName("指標の更新・無効化: 上限による拒否は不在の指標と同じ 404 METRIC_NOT_FOUND（応答の差でチームの存在を判別させない）")
+    void metricUpdateBeyondCapLooksLikeNotFound() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        String.valueOf(USER_ID), "n/a", java.util.List.of()));
+        try {
+            assertThatThrownBy(() -> metricController.updateMetric(TEAM_ID, 5L, null))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(PerformanceErrorCode.METRIC_NOT_FOUND));
+            assertThatThrownBy(() -> metricController.deactivateMetric(TEAM_ID, 5L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(PerformanceErrorCode.METRIC_NOT_FOUND));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(metricService);
     }
 }
