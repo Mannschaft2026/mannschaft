@@ -7,6 +7,8 @@ import com.mannschaft.app.event.repository.EventRsvpResponseRepository;
 import com.mannschaft.app.family.CareCategory;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import org.junit.jupiter.api.DisplayName;
+import org.springframework.context.ApplicationEventPublisher;
+import com.mannschaft.app.event.event.EventCareNotificationTriggerEvent;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +46,7 @@ class CareAbsentAlertBatchServiceTest {
     private CareLinkService careLinkService;
 
     @Mock
-    private CareEventNotificationService careEventNotificationService;
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private CareAbsentAlertBatchService batchService;
@@ -61,7 +63,7 @@ class CareAbsentAlertBatchServiceTest {
     class RunNoContactCheck {
 
         @Test
-        @DisplayName("正常_対象者に通知送信: 進行中イベント・ATTENDING・未チェックイン・遅刻連絡なし・isUnderCare=true → sendNoContactCheck が呼ばれること")
+        @DisplayName("正常_対象者に通知送信: 進行中イベント・ATTENDING・未チェックイン・遅刻連絡なし・isUnderCare=true → NO_CONTACT_CHECK のイベントが publish されること")
         void 正常_対象者に通知送信() {
             // Arrange
             EventRsvpResponseEntity rsvp = buildRsvp(EVENT_ID, USER_ID);
@@ -82,11 +84,13 @@ class CareAbsentAlertBatchServiceTest {
             batchService.runNoContactCheck();
 
             // Assert
-            verify(careEventNotificationService).sendNoContactCheck(USER_ID, EVENT_ID);
+            // CMP-261002-1603: バッチTX内では送信せず、AFTER_COMMIT の配送リスナー向けイベントを publish するだけ
+            verify(eventPublisher).publishEvent(new EventCareNotificationTriggerEvent(
+                    EVENT_ID, EventCareNotificationTriggerEvent.Kind.NO_CONTACT_CHECK, List.of(USER_ID)));
         }
 
         @Test
-        @DisplayName("チェックイン済みはスキップ: チェックイン済み → sendNoContactCheck が呼ばれないこと")
+        @DisplayName("チェックイン済みはスキップ: チェックイン済み → イベントが publish されないこと")
         void チェックイン済みはスキップ() {
             // Arrange
             EventRsvpResponseEntity rsvp = buildRsvp(EVENT_ID, USER_ID);
@@ -104,11 +108,11 @@ class CareAbsentAlertBatchServiceTest {
             batchService.runNoContactCheck();
 
             // Assert: sendNoContactCheck は呼ばれないこと
-            verify(careEventNotificationService, never()).sendNoContactCheck(anyLong(), anyLong());
+            verify(eventPublisher, never()).publishEvent(any());
         }
 
         @Test
-        @DisplayName("事前欠席連絡済みはスキップ: advanceAbsenceReason 設定済み → sendNoContactCheck が呼ばれないこと")
+        @DisplayName("事前欠席連絡済みはスキップ: advanceAbsenceReason 設定済み → イベントが publish されないこと")
         void 事前欠席連絡済みはスキップ() {
             // Arrange: Phase8 §15 — 事前欠席連絡済みのケア対象者は NO_CONTACT_CHECK 対象外
             EventRsvpResponseEntity rsvp = buildRsvpWithAdvanceAbsence(EVENT_ID, USER_ID, "SICK");
@@ -125,7 +129,7 @@ class CareAbsentAlertBatchServiceTest {
             batchService.runNoContactCheck();
 
             // Assert: sendNoContactCheck は呼ばれないこと
-            verify(careEventNotificationService, never()).sendNoContactCheck(anyLong(), anyLong());
+            verify(eventPublisher, never()).publishEvent(any());
         }
     }
 
@@ -138,7 +142,7 @@ class CareAbsentAlertBatchServiceTest {
     class RunAbsentAlertCheck {
 
         @Test
-        @DisplayName("正常_対象者に通知送信: absent_alert_minutes 経過 → sendAbsentAlert が呼ばれること")
+        @DisplayName("正常_対象者に通知送信: absent_alert_minutes 経過 → ABSENT_ALERT のイベントが publish されること")
         void 正常_対象者に通知送信() {
             // Arrange
             EventRsvpResponseEntity rsvp = buildRsvp(EVENT_ID, USER_ID);
@@ -159,11 +163,12 @@ class CareAbsentAlertBatchServiceTest {
             batchService.runAbsentAlertCheck();
 
             // Assert
-            verify(careEventNotificationService).sendAbsentAlert(USER_ID, EVENT_ID);
+            verify(eventPublisher).publishEvent(new EventCareNotificationTriggerEvent(
+                    EVENT_ID, EventCareNotificationTriggerEvent.Kind.ABSENT_ALERT, List.of(USER_ID)));
         }
 
         @Test
-        @DisplayName("事前欠席連絡済みはスキップ: advanceAbsenceReason 設定済み → sendAbsentAlert が呼ばれないこと")
+        @DisplayName("事前欠席連絡済みはスキップ: advanceAbsenceReason 設定済み → イベントが publish されないこと")
         void 事前欠席連絡済みはスキップ() {
             // Arrange: Phase8 §15 — 事前欠席連絡済みのケア対象者は ABSENT_ALERT 対象外
             EventRsvpResponseEntity rsvp = buildRsvpWithAdvanceAbsence(EVENT_ID, USER_ID, "SICK");
@@ -179,7 +184,7 @@ class CareAbsentAlertBatchServiceTest {
             batchService.runAbsentAlertCheck();
 
             // Assert: sendAbsentAlert は呼ばれないこと
-            verify(careEventNotificationService, never()).sendAbsentAlert(anyLong(), anyLong());
+            verify(eventPublisher, never()).publishEvent(any());
         }
     }
 
