@@ -150,7 +150,9 @@ public class ScopeActionRequiredFacade {
         accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, true);
         // CMP-261124-0159（AC-0159-23）: 非公開チームの「要対応」は正式メンバー以上にだけ見せる。上限を越える在籍者
         // （是正前のサポーター等）への拒否は、入口の所属検証が部外者に返すのと同一の 403（COMMON_002）にする。
-        if ("TEAM".equals(scopeType) && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // 閲覧者本人の読み取り（区分 (a)）: 入口の所属検証を通過した SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・PR-SA）
+        if ("TEAM".equals(scopeType)
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
 

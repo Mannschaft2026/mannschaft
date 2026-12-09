@@ -99,6 +99,7 @@ public class ShiftManageAccessGate {
      * 管理操作の判定へ進み、拒否なら越境と同じ {@code notFoundCode}。本人の現在の在籍そのものは従来どおり問わない。</p>
      */
     public void requireOwnerOrManageOrConceal(Long userId, Long teamId, Long ownerId, ErrorCode notFoundCode) {
+        // 区分 (b): シフトは SYSTEM_ADMIN の上限免除をしない（離脱した提出者は SYSTEM_ADMIN でも本人として通さない。PR-SA）
         if (ownerId != null && Objects.equals(ownerId, userId)
                 && !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
             return;
@@ -228,11 +229,12 @@ public class ShiftManageAccessGate {
     }
 
     /**
-     * 在籍中で、かつ親チーム上限の内側か（共通の門 {@link ScopeContentAccessGate#canAccessScopeContent}）。
-     * 非公開チームでは MEMBER 以上の在籍者だけが真。公開側のチームでは在籍と同一。
+     * 在籍中で、かつ親チーム上限の内側か（共通の門 {@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}）。
+     * 非公開チームでは MEMBER 以上の在籍者だけが真。公開側のチームでは在籍と同一。シフトはプラットフォーム権限の短絡を
+     * 認めないため、SYSTEM_ADMIN の上限免除をしない区分 (b) を使う（CMP-261124-0159 PR-SA・F03.5 04_security_operations）。
      */
     private boolean isEnrolledWithinCap(Long userId, Long teamId) {
-        return scopeContentAccessGate.canAccessScopeContent(userId, teamId, TEAM);
+        return scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, teamId, TEAM);
     }
 
     private BusinessException denial(Long userId, Long teamId, ErrorCode notFoundCode) {

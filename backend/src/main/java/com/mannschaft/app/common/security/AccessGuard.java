@@ -156,7 +156,7 @@ public class AccessGuard {
      */
     private boolean withinContentCapForRead(Long userId, Long scopeId, String scopeType) {
         return !com.mannschaft.app.common.ReadRequestContext.isReadRequest()
-                || !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
+                || !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
     }
 
     /**

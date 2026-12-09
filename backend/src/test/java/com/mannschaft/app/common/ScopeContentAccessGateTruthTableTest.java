@@ -183,13 +183,15 @@ class ScopeContentAccessGateTruthTableTest {
 
     @ParameterizedTest(name = "AC-0159-94 前提 {0} × {1}")
     @MethodSource("allCombinations")
-    @DisplayName("isBeyondTeamContentCap: 非公開チームで MEMBER 未満だけ true（在籍の有無は問わない。SYSTEM_ADMIN は上限の対象外）")
+    @DisplayName("isBeyondTeamContentCap: 非公開チームで MEMBER 未満だけ true（在籍の有無は問わない。SYSTEM_ADMIN の免除は UnlessSystemAdmin 版だけ）")
     void 上限越えの判定(TeamLevel level, Viewer viewer) {
         teamIs(level);
-        // CMP-261124-0159 PR-SA: SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6）。読めるかどうかは従来の在籍確認で決まる。
-        boolean expected = level == TeamLevel.MEMBERS_AND_ABOVE && !CAN_READ_MEMBERS_ONLY.contains(viewer)
-                && viewer != Viewer.SYSTEM_ADMIN;
+        boolean expected = level == TeamLevel.MEMBERS_AND_ABOVE && !CAN_READ_MEMBERS_ONLY.contains(viewer);
+        // 区分 (b): SYSTEM_ADMIN も免除しない（本人以外の資格判定・シフト・トークン経路用）
         assertThat(gate.isBeyondTeamContentCap(viewer.userId, TEAM_ID, "TEAM")).isEqualTo(expected);
+        // 区分 (a): 閲覧者本人の読み取りでは SYSTEM_ADMIN を免除する（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+        assertThat(gate.isBeyondTeamContentCapUnlessSystemAdmin(viewer.userId, TEAM_ID, "TEAM"))
+                .isEqualTo(expected && viewer != Viewer.SYSTEM_ADMIN);
     }
 
     @Nested

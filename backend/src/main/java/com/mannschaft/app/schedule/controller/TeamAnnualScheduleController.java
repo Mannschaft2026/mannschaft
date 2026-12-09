@@ -165,7 +165,7 @@ public class TeamAnnualScheduleController {
         accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
         // CMP-261124-0159 PR-SA: 非公開チームでは在籍を失ってロールだけ残った元管理者に運用管理情報を返さない
         // （checkAdminOrAbove と同一の 403 COMMON_002。SYSTEM_ADMIN の兼任は上限の対象外）
-        if (scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM")) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(currentUserId, teamId, "TEAM")) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         }
         List<ScheduleAnnualCopyLogEntity> logs = annualCopyService.getCopyLogs(teamId, true);

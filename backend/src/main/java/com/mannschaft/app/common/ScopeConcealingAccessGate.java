@@ -188,7 +188,7 @@ public class ScopeConcealingAccessGate {
     private boolean isAdminWithinTeamContentCap(Long userId, Long scopeId, String scopeType) {
         return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
                 && (!ReadRequestContext.isReadRequest()
-                        || !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType));
+                        || !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType));
     }
 
     private BusinessException denial(Long userId, Long scopeId, String scopeType,

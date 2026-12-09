@@ -80,7 +80,27 @@ class ScopeContentAccessGateSystemAdminRuleTest {
         when(accessControlService.isSystemAdmin(USER)).thenReturn(true);
 
         assertThat(gate().canAccessScopeContent(USER, TEAM, "TEAM")).isTrue();
-        assertThat(gate().isBeyondTeamContentCap(USER, TEAM, "TEAM")).isFalse();
+        assertThat(gate().isBeyondTeamContentCapUnlessSystemAdmin(USER, TEAM, "TEAM")).isFalse();
+        // 区分 (b)（本人以外の資格判定・シフト・トークン経路）は免除しない（Codex 指摘の是正）
+        assertThat(gate().isBeyondTeamContentCap(USER, TEAM, "TEAM")).isTrue();
+        assertThat(gate().canAccessScopeContentWithoutExemption(USER, TEAM, "TEAM")).isFalse();
+    }
+
+    @Test
+    @DisplayName("横断の管理権限照会は候補チーム数によらず公開範囲の照会を 1 本にまとめる（Codex 指摘 3）")
+    void 横断の管理権限照会は上限を一括判定する() {
+        java.util.List<Long> teams = java.util.List.of(11L, 12L, 13L, 14L);
+        when(accessControlService.findAdminOrAboveScopeIds(USER, "TEAM")).thenReturn(Set.of(11L, 12L, 13L, 14L));
+        when(accessControlService.hasAdminOrPermissionInScope(org.mockito.ArgumentMatchers.eq(USER),
+                anyLong(), org.mockito.ArgumentMatchers.eq("TEAM"), org.mockito.ArgumentMatchers.eq("MANAGE_SURVEYS")))
+                .thenReturn(true);
+        when(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).thenReturn(Set.of(12L));
+        when(accessControlService.getTeamMembershipStates(anyCollection())).thenReturn(Map.of());
+
+        assertThat(gate().filterScopeAdminOrPermissionScopeIds(USER, "TEAM", teams, "MANAGE_SURVEYS"))
+                .containsExactly(11L, 13L, 14L);
+        verify(membersOnlyTeamQuery, times(1)).findMembersOnlyTeamIds(anyCollection());
+        verify(accessControlService, never()).isRegularMemberOrAbove(anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

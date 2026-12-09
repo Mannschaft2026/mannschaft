@@ -49,6 +49,7 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
     @Autowired private AccessGuard accessGuard;
     @Autowired private ScopeConcealingAccessGate concealingGate;
     @Autowired private ContentVisibilityChecker checker;
+    @Autowired private com.mannschaft.app.shift.service.ShiftManageAccessGate shiftManageAccessGate;
     @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
 
@@ -198,6 +199,52 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
         }
 
         @Test
+        @DisplayName("V-PR-SA-A7: 横断の管理候補（掲示板の横断検索・未読集計）は上限を一括判定し、候補チーム数で照会が増えない")
+        void 横断の管理候補は上限を一括判定する() {
+            List<Long> extraTeams = new java.util.ArrayList<>();
+            tx.executeWithoutResult(t -> {
+                for (int i = 0; i < 3; i++) {
+                    String suffix = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+                    Long team = com.mannschaft.app.support.test.TeamOrgFixtureHelper.insertTeam(em,
+                            "上限横断" + suffix, "c59sa-" + suffix);
+                    ScopeContentFixture.setTeamVisibility(em, team, i == 0 ? "PUBLIC" : "MEMBERS_AND_ABOVE");
+                    MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", team, null);
+                    extraTeams.add(team);
+                }
+            });
+            try {
+                List<Long> two = List.of(fixture.teamId, extraTeams.get(0));
+                List<Long> all = new java.util.ArrayList<>(two);
+                all.addAll(extraTeams.subList(1, 3));
+                List<Long> ids;
+                long capQueriesTwo;
+                long capQueriesAll;
+                try (com.mannschaft.app.common.visibility.perf.SqlIntentCounter.CurrentThreadCapture capture =
+                             com.mannschaft.app.common.visibility.perf.SqlIntentCounter.captureCurrentThread()) {
+                    com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(gate, roleOnlyAdmin,
+                            com.mannschaft.app.bulletin.ScopeType.TEAM, two);
+                    capQueriesTwo = capture.capturedSqls().stream().filter(s -> s.contains("MEMBERS_AND_ABOVE")).count();
+                }
+                try (com.mannschaft.app.common.visibility.perf.SqlIntentCounter.CurrentThreadCapture capture =
+                             com.mannschaft.app.common.visibility.perf.SqlIntentCounter.captureCurrentThread()) {
+                    ids = com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate.manageScopeIds(gate, roleOnlyAdmin,
+                            com.mannschaft.app.bulletin.ScopeType.TEAM, all);
+                    capQueriesAll = capture.capturedSqls().stream().filter(s -> s.contains("MEMBERS_AND_ABOVE")).count();
+                }
+                // 非公開チームのロール残存は管理候補から外れ、公開チームだけが残る
+                assertThat(ids).containsExactly(extraTeams.get(0));
+                assertThat(capQueriesAll).isEqualTo(1L).isEqualTo(capQueriesTwo);
+            } finally {
+                tx.executeWithoutResult(t -> {
+                    em.createNativeQuery("DELETE FROM user_roles WHERE team_id IN (:ids)").setParameter("ids", extraTeams)
+                            .executeUpdate();
+                    em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)").setParameter("ids", extraTeams)
+                            .executeUpdate();
+                });
+            }
+        }
+
+        @Test
         @DisplayName("V-PR-SA-A5: 公開側のチームでは本戦役前と同一（ロールだけで管理者として通る）")
         void 公開チームは従来どおり() {
             for (String visibility : List.of("SUPPORTERS_AND_ABOVE", "PUBLIC")) {
@@ -250,17 +297,37 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("V-PR-SA-B4: 宛先の一括判定は単体判定と一致し、サポーター在籍の SYSTEM_ADMIN を含め非在籍の SYSTEM_ADMIN を含めない")
+        @DisplayName("V-PR-SA-B4: 宛先（本人以外）の一括判定は免除なしの単体判定と一致し、SYSTEM_ADMIN でも上限を免除しない")
         void 宛先の一括判定() {
             List<Long> all = new java.util.ArrayList<>(fixture.users.values());
             all.addAll(extras);
             Set<Long> accessible = gate.filterAccessibleUserIdsInTeam(fixture.teamId, all);
             for (Long userId : all) {
                 assertThat(accessible.contains(userId)).as("userId=%d", userId)
-                        .isEqualTo(gate.canAccessScopeContent(userId, fixture.teamId, "TEAM"));
+                        .isEqualTo(gate.canAccessScopeContentWithoutExemption(userId, fixture.teamId, "TEAM"));
             }
-            assertThat(accessible).contains(systemAdminSupporter)
-                    .doesNotContain(fixture.user(Actor.SYSTEM_ADMIN), roleOnlyAdmin, fixture.user(Actor.SUPPORTER));
+            assertThat(accessible).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.MEMBER))
+                    .doesNotContain(systemAdminSupporter, fixture.user(Actor.SYSTEM_ADMIN), roleOnlyAdmin,
+                            fixture.user(Actor.SUPPORTER));
+            // 閲覧者本人の読み取り（区分 (a)）ではサポーター在籍の SYSTEM_ADMIN の従来の許可を回復する
+            assertThat(gate.canAccessScopeContent(systemAdminSupporter, fixture.teamId, "TEAM")).isTrue();
+        }
+
+        @Test
+        @DisplayName("V-PR-SA-B5: シフトの本人操作は SYSTEM_ADMIN でも上限を免除しない（離脱した提出者は部外者と同一の不在応答）")
+        void シフトの本人操作は免除しない() {
+            ErrorCode outsider = shiftOwnerDenial(fixture.user(Actor.OUTSIDER));
+            assertThat(outsider).isEqualTo(CommonErrorCode.COMMON_005);
+            assertThat(shiftOwnerDenial(fixture.user(Actor.SYSTEM_ADMIN))).isEqualTo(outsider);
+            assertThat(shiftOwnerDenial(systemAdminSupporter)).isEqualTo(outsider);
+            assertThat(shiftOwnerDenial(fixture.user(Actor.MEMBER))).isNull();
+        }
+
+        private ErrorCode shiftOwnerDenial(Long userId) {
+            BusinessException e = catchThrowableOfType(BusinessException.class,
+                    () -> shiftManageAccessGate.requireOwnerOrManageOrConceal(userId, fixture.teamId, userId,
+                            CommonErrorCode.COMMON_005));
+            return e == null ? null : e.getErrorCode();
         }
     }
 }

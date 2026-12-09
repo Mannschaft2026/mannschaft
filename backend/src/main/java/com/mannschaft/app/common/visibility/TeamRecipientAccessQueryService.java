@@ -65,26 +65,6 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
         return rows.stream().map(row -> ((Number) row).longValue()).collect(Collectors.toUnmodifiableSet());
     }
 
-    @Override
-    public Set<Long> findActiveExplicitAdminsOrSystemAdmins(Long teamId, Collection<Long> userIds) {
-        List<Long> ids = normalize(teamId, userIds);
-        if (ids.isEmpty()) {
-            return Set.of();
-        }
-        List<?> rows = entityManager.createNativeQuery(
-                        "SELECT DISTINCT ur.user_id FROM user_roles ur"
-                                + " JOIN roles r ON r.id = ur.role_id"
-                                + " JOIN users u ON u.id = ur.user_id"
-                                + " WHERE ur.user_id IN (:ids) AND u.deleted_at IS NULL AND u.status = 'ACTIVE'"
-                                + " AND ((ur.team_id = :teamId AND ur.organization_id IS NULL"
-                                + " AND r.name IN ('ADMIN', 'DEPUTY_ADMIN'))"
-                                + " OR (ur.team_id IS NULL AND ur.organization_id IS NULL AND r.name = 'SYSTEM_ADMIN'))")
-                .setParameter("teamId", teamId)
-                .setParameter("ids", ids)
-                .getResultList();
-        return rows.stream().map(row -> ((Number) row).longValue()).collect(Collectors.toUnmodifiableSet());
-    }
-
     private static List<Long> normalize(Long teamId, Collection<Long> userIds) {
         if (teamId == null || userIds == null || userIds.isEmpty()) {
             return List.of();
