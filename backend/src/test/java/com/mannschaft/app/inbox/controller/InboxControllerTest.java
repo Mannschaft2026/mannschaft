@@ -64,6 +64,9 @@ import com.mannschaft.app.common.security.AccessGuard;
  * （サービス本体の未実装は MockitoBean で吸収されるため契約は検証可能）。</p>
  */
 @WebMvcTest(InboxController.class)
+@org.springframework.context.annotation.Import({
+        com.mannschaft.app.inbox.service.InboxAccessGuard.class,
+        com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class})
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("InboxController 契約テスト")
 class InboxControllerTest {
@@ -88,9 +91,22 @@ class InboxControllerTest {
     @MockitoBean
     private InboxBulkService bulkService;
 
-    /** 閉鎖中の範囲外スコープの門（陣 A3-5b）。契約テストでは常に通す */
+    /*
+     * 閉鎖中の範囲外スコープの門（陣 A3-5b）。InboxAccessGuard / ExtendedScopeTypeGuard は認可型なので mock せず
+     * 実体を @Import し（CMP-261111-0508 番人: 認可型 override の追加禁止）、その下の非認可の依存だけを mock する。
+     * ExtendedScopeGate の mock は isClosed()=false（開放中）を返すので、門は照会せずに通す。
+     */
     @MockitoBean
-    private com.mannschaft.app.inbox.service.InboxAccessGuard inboxAccessGuard;
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
+    @MockitoBean
+    private com.mannschaft.app.notification.service.NotificationExtendedScopeGate notificationExtendedScopeGate;
+
+    @MockitoBean
+    private com.mannschaft.app.inbox.repository.NotificationLabelRepository notificationLabelRepository;
+
+    @MockitoBean
+    private com.mannschaft.app.inbox.service.InboxItemVisibilityChecker inboxItemVisibilityChecker;
 
     // JwtAuthenticationFilter 依存解決用
     @MockitoBean

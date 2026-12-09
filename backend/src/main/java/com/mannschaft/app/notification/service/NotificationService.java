@@ -101,8 +101,8 @@ public class NotificationService {
         } else {
             // 閉鎖中は範囲外スコープ（委員会）の通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
             page = isRead == null
-                    ? notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDesc(userId, closed, pageable)
-                    : notificationRepository.findByUserIdAndIsReadAndScopeTypeNotInOrderByCreatedAtDesc(
+                    ? notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(userId, closed, pageable)
+                    : notificationRepository.findByUserIdAndIsReadAndScopeTypeNotInOrderByCreatedAtDescIdDesc(
                             userId, isRead, closed, pageable);
         }
         return enrichConfirmationStates(userId, page.map(notificationMapper::toNotificationResponse), pageable);

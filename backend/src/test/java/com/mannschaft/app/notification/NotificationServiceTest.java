@@ -711,7 +711,7 @@ class NotificationServiceTest {
         void 一覧系は委員会を除く() {
             Pageable pageable = PageRequest.of(0, 20);
             given(extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class)).willReturn(closed);
-            given(notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDesc(USER_ID, closed, pageable))
+            given(notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(USER_ID, closed, pageable))
                     .willReturn(Page.empty(pageable));
             given(notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(USER_ID, closed)).willReturn(2L);
             given(notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(USER_ID, closed)).willReturn(2);
