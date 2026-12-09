@@ -20,6 +20,18 @@ import java.util.Optional;
  */
 public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEntity, Long> {
 
+    /**
+     * スケジュールの所属チーム ID を、論理削除済みでも解決する（本人経路の親チーム上限の判定用。CMP-261124-0159 PR-W5）。
+     * 通常の読み取りは論理削除を隠すが、親が消えても子（変更依頼）は残るため、認可用のチームは別に引く。
+     */
+    @Query(value = "SELECT team_id FROM shift_schedules WHERE id = :id", nativeQuery = true)
+    Optional<Long> findTeamIdIncludingDeleted(@Param("id") Long id);
+
+    /** 枠 ID から所属チーム ID を、論理削除済みの枠・親でも解決する（交代の本人経路の上限判定用）。 */
+    @Query(value = "SELECT s.team_id FROM shift_slots sl JOIN shift_schedules s ON s.id = sl.schedule_id "
+            + "WHERE sl.id = :slotId", nativeQuery = true)
+    Optional<Long> findTeamIdBySlotIdIncludingDeleted(@Param("slotId") Long slotId);
+
     /** 親削除と子の作成・更新を同じ親行のロックで直列化する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ShiftScheduleEntity s WHERE s.id = :id")

@@ -72,10 +72,10 @@ public class EventService {
         if (status != null) {
             // HTTP 由来の値。未定義値は 400 COMMON_001（認可は controller の @PreAuthorize で済んでいる）
             EventStatus eventStatus = EnumInputParser.parse(EventStatus.class, status, "status");
-            page = eventRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+            page = eventRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, eventStatus, pageable);
         } else {
-            page = eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+            page = eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, pageable);
         }
         return page.map(eventMapper::toEventResponse);
@@ -342,7 +342,7 @@ public class EventService {
         long total = draft + published + completed + cancelled;
 
         // スコープ配下全イベントの登録・チェックイン数を集計
-        Page<EventEntity> allEvents = eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+        Page<EventEntity> allEvents = eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
                 scopeType, scopeId, org.springframework.data.domain.PageRequest.of(0, 10000));
         long totalRegistrations = 0;
         long approvedRegistrations = 0;

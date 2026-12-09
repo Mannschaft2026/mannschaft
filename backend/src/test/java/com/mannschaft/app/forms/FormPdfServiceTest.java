@@ -55,6 +55,8 @@ class FormPdfServiceTest {
     @Mock private AuditLogService auditLogService;
     @Mock private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private FormPdfService formPdfService;
 

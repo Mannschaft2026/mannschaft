@@ -164,7 +164,7 @@ const overflowMenuItems = computed(() => {
         />
         <!-- F01.2.1: チームとして加盟を申請（表示は BE の eligibility に従う） -->
         <TeamAffiliationApplyButton :org-slug="orgId" />
-        <NuxtLink v-if="waiver.allowed.value && org.numericId != null" :to="waiverPath" class="hidden sm:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && org.numericId != null" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -178,7 +178,7 @@ const overflowMenuItems = computed(() => {
           severity="secondary"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           data-testid="organization-market-link"
           @click="navigateTo(`/organizations/${orgId}/market`)"
         />
@@ -283,7 +283,7 @@ const overflowMenuItems = computed(() => {
           severity="secondary"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           @click="navigateTo(`/organizations/${orgId}/recruitment-listings/new`)"
         />
         <!-- F02.8 告知ウィザード：MEMBER以上に表示 -->
@@ -293,7 +293,7 @@ const overflowMenuItems = computed(() => {
           icon="pi pi-megaphone"
           severity="secondary"
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           @click="showBroadcastWizard = true"
         />
         <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。 -->
@@ -304,13 +304,13 @@ const overflowMenuItems = computed(() => {
           severity="danger"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           data-testid="org-leave-button"
           @click="emit('showLeaveConfirm')"
         />
 
         <!-- モバイル(<sm): 低頻度アクションを「⋯」オーバーフローメニューへ格納 -->
-        <div v-if="overflowMenuItems.length > 0" class="sm:hidden">
+        <div v-if="overflowMenuItems.length > 0" class="md:hidden">
           <Button
             icon="pi pi-ellipsis-v"
             text
