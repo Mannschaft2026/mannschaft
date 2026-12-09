@@ -17,6 +17,9 @@ export function useBlogDuplicate() {
   const duplicatingId = ref<number | null>(null)
 
   async function runDuplicate(postId: number): Promise<void> {
+    // 確認ダイアログの承認ボタンをダブルクリックすると accept が 2 回呼ばれる（CMP-261208-1636）。
+    // 複製中は 2 回目を捨て、同じ記事の複製が二重に作られるのを防ぐ
+    if (duplicatingId.value !== null) return
     duplicatingId.value = postId
     let newId: number
     try {

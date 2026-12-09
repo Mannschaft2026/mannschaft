@@ -11,6 +11,9 @@ import MemberTable from '~/components/MemberTable.vue'
  *   MTP-03 既定（false）では出さない（組織側・権限のない者の既存表示を壊さない）
  */
 
+const profileMocks = vi.hoisted(() => ({ listPages: vi.fn(), getPage: vi.fn(), getMember: vi.fn(), listMembers: vi.fn() }))
+vi.mock('~/composables/useMemberProfileApi', () => ({ useMemberProfileApi: () => profileMocks }))
+
 const apiMock = vi.fn()
 vi.mock('~/composables/useApi', () => ({ useApi: () => apiMock }))
 vi.mock('~/composables/returnStayPlan/useReturnStayPlanApi', () => ({
@@ -39,8 +42,102 @@ async function mountTable(extra: Record<string, unknown> = {}) {
 
 describe('MemberTable — 権限グループ', () => {
   beforeEach(() => {
+    Object.values(profileMocks).forEach(mock => mock.mockReset())
     apiMock.mockReset()
     apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
+  })
+
+  it('公開中のメイン紹介に本人IDで一致する行だけ詳細を開ける', async () => {
+    const main = { id: 5, teamId: 1, organizationId: null, pageType: 'MAIN', status: 'PUBLISHED' }
+    profileMocks.listPages.mockResolvedValue({ data: [main], meta: { totalPages: 1 } })
+    profileMocks.getPage.mockResolvedValue(main)
+    profileMocks.listMembers.mockResolvedValue({ data: [
+      { id: 91, teamPageId: 5, userId: 11, displayName: '同姓', isVisible: true, bio: '紹介本文' },
+      { id: 92, teamPageId: 5, userId: 12, displayName: '佐藤', isVisible: false },
+      { id: 93, teamPageId: 5, userId: null, displayName: '佐藤', isVisible: true },
+    ], meta: { totalPages: 1 } })
+    profileMocks.getMember.mockResolvedValue({ id: 91, teamPageId: 5, userId: 11, displayName: '同姓', isVisible: true, bio: '紹介本文' })
+    const w = await mountTable({ profileScopeId: 1 })
+    expect(w.find('[data-testid="member-profile-open-11"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-profile-open-12"]').exists()).toBe(false)
+    await w.get('[data-testid="member-profile-open-11"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('紹介本文')
+  })
+
+  it('下書き・別スコープ・年度ページを名簿の紹介として使わない', async () => {
+    const base = { id: 5, teamId: 1, organizationId: null, pageType: 'MAIN', status: 'DRAFT' }
+    profileMocks.listPages.mockResolvedValue({ data: [base, { ...base, id: 6, status: 'PUBLISHED', teamId: 2 }, { ...base, id: 7, status: 'PUBLISHED', pageType: 'YEARLY' }], meta: { totalPages: 1 } })
+    const w = await mountTable({ profileScopeId: 1 })
+    expect(w.find('[data-testid="member-profile-open-11"]').exists()).toBe(false)
+    expect(profileMocks.getPage).not.toHaveBeenCalled()
+  })
+
+  it('メインとプロフィールの後続ページも検索し、詳細を開く前に公開状態を再確認する', async () => {
+    const main = { id: 5, teamId: 1, organizationId: null, pageType: 'MAIN', status: 'PUBLISHED' }
+    profileMocks.listPages.mockImplementation(async ({ page }: { page: number }) => page === 0
+      ? { data: [], meta: { totalPages: 2 } } : { data: [main], meta: { totalPages: 2 } })
+    profileMocks.getPage.mockResolvedValueOnce(main).mockResolvedValueOnce({ ...main, status: 'DRAFT' })
+    profileMocks.listMembers.mockImplementation(async (_id: number, page: number) => page === 0
+      ? { data: [], meta: { totalPages: 2 } }
+      : { data: [{ id: 91, teamPageId: 5, userId: 11, displayName: '田中', isVisible: true }], meta: { totalPages: 2 } })
+    profileMocks.getMember.mockResolvedValue({ id: 91, teamPageId: 5, userId: 11, isVisible: true })
+    const w = await mountTable({ profileScopeId: 1 })
+    expect(w.find('[data-testid="member-profile-open-11"]').exists()).toBe(true)
+    await w.get('[data-testid="member-profile-open-11"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="member-profile-detail"]')).toBeNull()
+  })
+
+  it('後から選択した本人を優先し、古い詳細応答で上書きしない', async () => {
+    const main = { id: 5, teamId: 1, organizationId: null, pageType: 'MAIN', status: 'PUBLISHED' }
+    const first = { id: 91, teamPageId: 5, userId: 11, displayName: '一人目', isVisible: true }
+    const second = { id: 92, teamPageId: 5, userId: 12, displayName: '二人目', isVisible: true }
+    profileMocks.listPages.mockResolvedValue({ data: [main], meta: { totalPages: 1 } })
+    profileMocks.getPage.mockResolvedValue(main)
+    profileMocks.listMembers.mockResolvedValue({ data: [first, second], meta: { totalPages: 1 } })
+    let finishFirst!: (value: typeof first) => void
+    profileMocks.getMember.mockImplementation((id: number) => id === 91
+      ? new Promise(resolve => { finishFirst = resolve }) : Promise.resolve(second))
+    const w = await mountTable({ profileScopeId: 1 })
+    await w.get('[data-testid="member-profile-open-11"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="member-profile-open-12"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="member-profile-detail"]')?.textContent).toContain('二人目')
+    finishFirst(first)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="member-profile-detail"]')?.textContent).toContain('二人目')
+  })
+
+  it.each([403, 500])('紹介APIの %i は権限拒否と障害を区別する', async (status) => {
+    profileMocks.listPages.mockRejectedValue({ statusCode: status })
+    const w = await mountTable({ profileScopeId: 1 })
+    expect(w.find('[data-testid="member-profile-open-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-profile-load-error"]').exists()).toBe(status === 500)
+  })
+
+  it('詳細を閉じた後は、保留中の別の詳細応答で再表示しない', async () => {
+    const main = { id: 5, teamId: 1, organizationId: null, pageType: 'MAIN', status: 'PUBLISHED' }
+    const first = { id: 91, teamPageId: 5, userId: 11, displayName: '一人目', isVisible: true }
+    const second = { id: 92, teamPageId: 5, userId: 12, displayName: '二人目', isVisible: true }
+    profileMocks.listPages.mockResolvedValue({ data: [main], meta: { totalPages: 1 } })
+    profileMocks.getPage.mockResolvedValue(main)
+    profileMocks.listMembers.mockResolvedValue({ data: [first, second], meta: { totalPages: 1 } })
+    let finishSecond!: (value: typeof second) => void
+    profileMocks.getMember.mockImplementation((id: number) => id === 92
+      ? new Promise(resolve => { finishSecond = resolve }) : Promise.resolve(first))
+    const w = await mountTable({ profileScopeId: 1 })
+    await w.get('[data-testid="member-profile-open-11"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="member-profile-open-12"]').trigger('click')
+    await flushPromises()
+    const dialog = w.findComponent({ name: 'MemberProfileDetailDialog' })
+    dialog.vm.$emit('update:visible', false)
+    await flushPromises()
+    finishSecond(second)
+    await flushPromises()
+    expect(dialog.props('visible')).toBe(false)
   })
 
   it('MTP-01/02: ボタンが出て、押すと現在の割当つきで発火', async () => {
