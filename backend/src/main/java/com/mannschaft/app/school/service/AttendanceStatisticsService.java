@@ -112,8 +112,9 @@ public class AttendanceStatisticsService {
      * 生徒・保護者向け期間別出欠集計を取得する。
      *
      * <p>認可: 呼び出し元は自分自身の {@code studentUserId} のみを渡す（{@code /me} 系 EP）。
-     * リポジトリ引きが {@code (studentUserId, teamId)} の複合キーで、閲覧者本人の記録しか
-     * 返らないため自己スコープで閉じている。</p>
+     * 日次・時限別ともリポジトリ引きが {@code (studentUserId, teamId)} の複合キーで、閲覧者本人の
+     * 指定クラスの記録しか返らないため自己スコープで閉じている。時限別内訳も teamId で絞り、
+     * 兼籍生徒の別クラスの時限記録を混ぜない（CMP-261004-1823）。</p>
      *
      * @param studentUserId 生徒のユーザーID
      * @param teamId        クラスチームID
@@ -144,7 +145,7 @@ public class AttendanceStatisticsService {
                 : BigDecimal.valueOf(presentDays * 100.0 / totalSchoolDays)
                         .setScale(2, RoundingMode.HALF_UP);
 
-        List<SubjectAttendanceBreakdown> subjectBreakdown = buildSubjectBreakdown(studentUserId, from, to);
+        List<SubjectAttendanceBreakdown> subjectBreakdown = buildSubjectBreakdown(studentUserId, teamId, from, to);
 
         return StudentTermStatisticsResponse.builder()
                 .studentUserId(studentUserId)
@@ -251,11 +252,11 @@ public class AttendanceStatisticsService {
     }
 
     private List<SubjectAttendanceBreakdown> buildSubjectBreakdown(
-            Long studentUserId, LocalDate from, LocalDate to) {
+            Long studentUserId, Long teamId, LocalDate from, LocalDate to) {
 
         List<PeriodAttendanceRecordEntity> periodRecords =
-                periodRepo.findByStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
-                        studentUserId, from, to);
+                periodRepo.findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+                        teamId, studentUserId, from, to);
 
         if (periodRecords.isEmpty()) {
             return List.of();

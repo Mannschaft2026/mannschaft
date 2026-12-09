@@ -877,7 +877,10 @@
       "emptyList": "No has ocultado a nadie.",
       "unmuteAction": "Volver a mostrar",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "No se pudieron cargar más publicaciones",
+    "feedRetry": "Volver a intentarlo",
+    "feedOpenAll": "Ver la cronología completa"
   },
   "gallery": {
     "title": "Galería",
@@ -992,7 +995,13 @@
       "deleteSuccess": "Etiqueta eliminada",
       "deleteFailed": "No se pudo eliminar"
     },
-    "pageTitle": "Blog y anuncios"
+    "pageTitle": "Blog y anuncios",
+    "duplicate": {
+      "button": "Duplicar",
+      "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
+      "success": "Entrada duplicada. Abriendo el nuevo borrador.",
+      "failed": "No se pudo duplicar la entrada"
+    }
   },
   "todo": {
     "backToList": "Volver a la lista de tareas",
@@ -3043,7 +3052,25 @@
       "datetime": "Fecha y hora",
       "user": "Usuario",
       "category": "Categoría",
-      "event": "Evento"
+      "event": "Evento",
+      "ipAddress": "Dirección IP",
+      "target": "Objetivo"
+    },
+    "filter": {
+      "category": "Categoría",
+      "from": "Desde",
+      "to": "Hasta",
+      "apply": "Aplicar filtro",
+      "invalidRange": "La fecha de inicio debe ser igual o anterior a la fecha de fin",
+      "invalidInput": "Revisa las condiciones del filtro"
+    },
+    "categoryOption": {
+      "all": "Todas",
+      "AUTH": "Autenticación",
+      "MEMBER": "Miembros",
+      "CONTENT": "Contenido",
+      "ADMIN": "Administración",
+      "SYSTEM": "Sistema"
     }
   },
   "memberProfile": {

@@ -233,7 +233,9 @@
       "editDialogTitle": "근무 편집",
       "accessDeniedRedirect": "이 페이지를 볼 권한이 없습니다",
       "tabBoard": "근무 보드",
-      "tabChangeRequests": "변경 요청"
+      "tabChangeRequests": "변경 요청",
+      "unarchive": "보관 해제",
+      "unarchiveSuccess": "보관을 해제했습니다"
     },
     "slot": {
       "createTitle": "슬롯 생성",
@@ -591,11 +593,10 @@
     "scheduleList": {
       "fetchContext": "근무표 불러오기",
       "publishContext": "근무 공개",
-      "publishConfirmMessage": "이 근무표를 공개하시겠습니까? 멤버에게 알림이 전송됩니다.",
-      "publishConfirmHeader": "근무 공개 확인",
-      "publishAccept": "공개하기",
       "archived": "보관했습니다",
-      "tooltipPublish": "공개"
+      "tooltipPublish": "공개",
+      "tooltipArchive": "보관",
+      "archiveContext": "근무표 보관"
     },
     "runHistory": {
       "strategy": "전략",
@@ -613,6 +614,35 @@
       "loadFailed": "불러오지 못했습니다. 통신 상태를 확인하고 다시 시도해 주세요.",
       "noSlots": "이 스케줄에는 희망을 제출할 수 있는 슬롯이 없습니다",
       "adminInput": "이 희망은 근무 관리자가 입력했습니다"
+    },
+    "transitionConfirm": {
+      "slotsContext": "근무 시간대 불러오기",
+      "impactContext": "영향 건수 불러오기",
+      "publishHeader": "근무표를 확정 공개하시겠습니까?",
+      "publishMessage": "확정 공개하면 모든 멤버에게 알림이 전송되고 담당자의 할 일이 생성됩니다. 이미 전송된 알림과 생성된 할 일은 공개를 취소해도 되돌려지지 않습니다.",
+      "publishUnderstaffedWarning": "인원이 부족한 시간대가 {count}건 있습니다. 이대로 공개해도 되는지 확인해 주세요.",
+      "publishAccept": "공개",
+      "archiveHeader": "이 근무표를 보관하시겠습니까?",
+      "archiveMessage": "이 근무표를 보관합니다.",
+      "archiveTodoCancel": "아직 날짜가 남은 담당자의 할 일 {count}건이 취소됩니다.",
+      "archiveTodoNone": "취소되는 할 일은 없습니다.",
+      "archiveUndoNote": "기간 종료 후 7일 이내에는 보관을 해제할 수 있습니다.",
+      "archiveAccept": "보관",
+      "unarchiveHeader": "보관을 해제하시겠습니까?",
+      "unarchiveMessage": "이 근무표를 공개 중 상태로 되돌립니다.",
+      "unarchiveTodoReopen": "보관으로 취소된 담당자의 할 일 중 {count}건이 다시 열립니다.",
+      "unarchiveTodoNone": "다시 열리는 할 일은 없습니다.",
+      "unarchiveBudget": "근무 예산이 다시 계상됩니다.",
+      "unarchiveNoNotice": "멤버에게 알림은 전송되지 않습니다.",
+      "unarchiveAccept": "해제",
+      "unarchiveError": {
+        "periodExpired": "기간 종료 후 7일이 지난 근무표는 보관을 해제할 수 없습니다",
+        "neverPublished": "한 번도 공개된 적 없는 근무표는 보관을 해제해 공개로 되돌릴 수 없습니다"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "기간 종료 후 7일이 지나 보관을 해제할 수 없습니다.",
+        "neverPublished": "한 번도 공개된 적이 없어 보관을 해제할 수 없습니다."
+      }
     }
   },
   "my_shift_guide": {
