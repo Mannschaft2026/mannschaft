@@ -134,11 +134,14 @@ public class ShiftSwapFacade {
      */
     public void cancelSwapRequest(Long swapId, Long userId) {
         ShiftSwapService.SwapScope scope = swapService.resolveCancelScope(swapId, userId);
-        if (!userId.equals(scope.requesterId()) || manageGate.isBeyondContentCap(userId, scope.teamId())) {
-            // 申請者本人の成功経路にも親チーム上限を AND する（AC-0159-94）。上限を越える本人は管理操作の判定へ進み、
-            // 拒否なら越境と同じ不在応答（所属を問わない従来の本人キャンセルは、上限の内側でだけ維持する）。
+        if (!userId.equals(scope.requesterId())) {
             manageGate.requireOwnerOrManageOrConceal(
                     userId, scope.teamId(), scope.requesterId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        } else if (scope.teamId() != null && manageGate.isBeyondContentCap(userId, scope.teamId())
+                && !manageGate.canManage(userId, scope.teamId())) {
+            // 申請者本人の成功経路にも親チーム上限を AND する（AC-0159-94）。上限を越える本人は、管理操作の資格もなければ
+            // 残存ロールの所属者向け 403 にもせず、不在と同一の 404（変更依頼の取下げと同じ扱い）。
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
         swapService.cancelSwapRequest(swapId, userId);
     }
