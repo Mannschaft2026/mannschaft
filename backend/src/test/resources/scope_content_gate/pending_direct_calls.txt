@@ -20,15 +20,6 @@ com.mannschaft.app.budget.service.BudgetTransactionService#requireMemberOrConcea
 ## bulletin
 
 ## chart
-com.mannschaft.app.chart.service.ChartFormulaService#listFormulas
-com.mannschaft.app.chart.service.ChartIntakeFormService#getIntakeForms
-com.mannschaft.app.chart.service.ChartRecordService#getChart
-com.mannschaft.app.chart.service.ChartRecordService#listCharts
-com.mannschaft.app.chart.service.ChartRecordService#listCustomerCharts
-com.mannschaft.app.chart.service.ChartSettingsService#getProgressData
-com.mannschaft.app.chart.service.ChartSettingsService#getSectionSettings
-com.mannschaft.app.chart.service.ChartSettingsService#listCustomFields
-com.mannschaft.app.chart.service.ChartSettingsService#listRecordTemplates
 
 ## chat
 
@@ -198,7 +189,6 @@ com.mannschaft.app.parking.service.ParkingSpaceService#getPriceHistory
 com.mannschaft.app.parking.service.ParkingSpaceService#getStats
 com.mannschaft.app.parking.service.ParkingSpaceService#list
 com.mannschaft.app.parking.service.ParkingSpaceService#listVacant
-com.mannschaft.app.parking.service.ParkingVisitorReservationService#getDetail
 
 ## payment
 com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements

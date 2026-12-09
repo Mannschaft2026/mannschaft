@@ -271,7 +271,7 @@ class SelfScopedEndpointScopeInputGuardTest {
                     Set.of("RequestParam:teamId"),
                     Set.of("chart.repository.ChartRecordRepository#findByCustomerUserIdAndTeamIdAndIsSharedToCustomerTrueOrderByVisitDateDesc",
                             "chart.repository.ChartRecordRepository#findByCustomerUserIdAndIsSharedToCustomerTrueOrderByVisitDateDesc",
-                            "chart.repository.ChartPhotoRepository#countGroupedByChartRecordIds"),
+                            "chart.repository.ChartPhotoRepository#countSharedGroupedByChartRecordIds"),
                     "検索キーが (customerUserId=認証主体, 共有済み) で、teamId は絞り込みに足すだけ。他人のカルテ・共有されていないカルテは返らない",
                     APPROVED_0925,
                     List.of("ChartMyScopeContractIT#list_withUnrelatedTeamId_returnsNothing",
