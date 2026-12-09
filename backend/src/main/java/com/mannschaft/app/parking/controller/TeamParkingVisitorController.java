@@ -70,7 +70,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> createReservation(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateVisitorReservationRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorReservationResponse result = reservationService.create(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
@@ -151,7 +151,7 @@ public class TeamParkingVisitorController {
     @DeleteMapping("/visitor-reservations/{id}")
     @Operation(summary = "チーム来場者予約キャンセル")
     public ResponseEntity<Void> cancelReservation(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         reservationService.cancel(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
@@ -171,7 +171,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorRecurringResponse>> createRecurring(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateVisitorRecurringRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorRecurringResponse result = recurringService.create(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
@@ -181,7 +181,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorRecurringResponse>> updateRecurring(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody UpdateVisitorRecurringRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorRecurringResponse result = recurringService.update(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, id, request);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
@@ -189,7 +189,7 @@ public class TeamParkingVisitorController {
     @DeleteMapping("/visitor-recurring/{id}")
     @Operation(summary = "チーム定期予約テンプレート削除")
     public ResponseEntity<Void> deleteRecurring(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         recurringService.delete(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, id);
         return ResponseEntity.noContent().build();
     }

@@ -1,3 +1,5 @@
+import { isReservedSlug } from '~/utils/reservedSlug'
+
 /**
  * ルート（URL）を正本として {@code useScopeStore} の現在スコープを同期する。
  *
@@ -34,16 +36,14 @@ export interface ParsedScopeRoute {
  * スコープ種別と slug を返す。それ以外は null。
  *
  * <p>{@code /teams}（ハブ）や {@code /teams/search}（検索ページ）は
- * 個別スコープではないので null を返す。</p>
+ * 個別スコープではないので null を返す。予約語の判定は BE と共有の isReservedSlug（utils/reservedSlug.ts）。</p>
  */
-const RESERVED_SLUGS = new Set(['search', 'new'])
-
 export function parseScopeRoute(path: string): ParsedScopeRoute | null {
   const pathname = path.split('?')[0]?.split('#')[0] ?? ''
   const segments = pathname.split('/').filter(Boolean)
   const head = segments[0]
   const slug = segments[1]
-  if (!slug || RESERVED_SLUGS.has(slug)) return null
+  if (!slug || isReservedSlug(slug)) return null
   if (head === 'teams') return { scopeType: 'team', slug }
   if (head === 'organizations') return { scopeType: 'organization', slug }
   return null

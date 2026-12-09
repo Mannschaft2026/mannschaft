@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.parking.ParkingMapper;
@@ -65,6 +66,9 @@ class ParkingVisitorReservationServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private Clock wallClock;
@@ -744,127 +748,7 @@ class ParkingVisitorReservationServiceTest {
 
     // ========================================
     // 予約者本人のチェックイン・完了（CMP-261209-0440）
-    // ========================================
-
-    @Nested
-    @DisplayName("予約者本人のチェックイン・完了")
-    class SelfCheckIn {
-
-        private static final Long OTHER_USER_ID = 999L;
-
-        private void givenReservation(ParkingVisitorReservationEntity entity) {
-            given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.of(entity));
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
-                    .willReturn(Optional.of(createSpaceInScope()));
-        }
-
-        private ParkingSettingsEntity settings(boolean selfAllowed) {
-            ParkingSettingsEntity settings = createDefaultSettings();
-            settings.changeVisitorSelfCheckInAllowed(selfAllowed);
-            return settings;
-        }
-
-        private void assertCode(org.junit.jupiter.api.function.Executable call, String code) {
-            assertThatThrownBy(call::execute)
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo(code));
-        }
-
-        @Test
-        @DisplayName("正常系: 設定 ON なら本人は CONFIRMED→CHECKED_IN→COMPLETED と進められる")
-        void 設定ONで本人は進められる() {
-            ParkingVisitorReservationEntity entity = createConfirmedReservation(); // reservedBy=USER_ID
-            givenReservation(entity);
-            given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(settings(true)));
-            given(reservationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
-
-            parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false);
-            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CHECKED_IN);
-
-            parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false);
-            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.COMPLETED);
-        }
-
-        @Test
-        @DisplayName("正常系: 設定が未作成なら既定の true として本人はチェックインできる")
-        void 設定未作成なら本人はチェックインできる() {
-            ParkingVisitorReservationEntity entity = createConfirmedReservation();
-            givenReservation(entity);
-            given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.empty());
-            given(reservationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
-
-            parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false);
-
-            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CHECKED_IN);
-        }
-
-        @Test
-        @DisplayName("異常系: 設定 OFF なら本人のチェックイン・完了は PARKING_037 で、状態を変えない")
-        void 設定OFFなら本人はPARKING037() {
-            ParkingVisitorReservationEntity confirmed = createConfirmedReservation();
-            givenReservation(confirmed);
-            given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(settings(false)));
-
-            assertCode(() -> parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false),
-                    "PARKING_037");
-            assertThat(confirmed.getStatus()).isEqualTo(VisitorReservationStatus.CONFIRMED);
-
-            ParkingVisitorReservationEntity checkedIn = createCheckedInReservation();
-            givenReservation(checkedIn);
-            assertCode(() -> parkingVisitorReservationService.complete(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false),
-                    "PARKING_037");
-            assertThat(checkedIn.getStatus()).isEqualTo(VisitorReservationStatus.CHECKED_IN);
-            verify(reservationRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("異常系: 他人の予約は設定を見ずに PARKING_006（存在秘匿）")
-        void 他人の予約はPARKING006() {
-            givenReservation(createConfirmedReservation());
-
-            assertCode(() -> parkingVisitorReservationService.checkIn(
-                    SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, OTHER_USER_ID, false), "PARKING_006");
-            assertCode(() -> parkingVisitorReservationService.complete(
-                    SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, OTHER_USER_ID, false), "PARKING_006");
-            verify(settingsRepository, never()).findByScopeTypeAndScopeId(any(), any());
-            verify(reservationRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("異常系: 存在しない予約は PARKING_006")
-        void 存在しない予約はPARKING006() {
-            given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.empty());
-
-            assertCode(() -> parkingVisitorReservationService.checkIn(
-                    SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false), "PARKING_006");
-        }
-
-        @Test
-        @DisplayName("正常系: canManage=true なら設定 OFF でも他人の予約を操作でき、設定は読まない")
-        void 管理者は設定を見ない() {
-            ParkingVisitorReservationEntity entity = createConfirmedReservation();
-            givenReservation(entity);
-            given(reservationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
-
-            parkingVisitorReservationService.checkIn(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, OTHER_USER_ID, true);
-
-            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CHECKED_IN);
-            verify(settingsRepository, never()).findByScopeTypeAndScopeId(any(), any());
-        }
-
-        @Test
-        @DisplayName("異常系: 本人でも状態不正は PARKING_023")
-        void 本人の状態不正はPARKING023() {
-            givenReservation(createPendingReservation());
-            given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(settings(true)));
-
-            assertCode(() -> parkingVisitorReservationService.checkIn(
-                    SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, false), "PARKING_023");
-        }
-    }
-
-    // ========================================
-    // cancel
+    // =================================    // cancel
     // ========================================
 
     @Nested

@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,10 +51,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParkingAccessGuard {
 
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     private final RegisteredVehicleService vehicleService;
 
     /**
-     * 指定スコープ（organizationId / teamId）のメンバーであることを要求する（read・自己申請系の入口）。
+     * 指定スコープ（organizationId / teamId）のメンバーであることを要求する（read の入口）。非公開チーム（MEMBERS_AND_ABOVE）では
+     * 正式メンバー以上に限る（共通の門 {@code checkScopeContentAccess}。CMP-261124-0159）。
      * 非メンバーは 403（COMMON_002）。
      *
      * @param scopeType {@code "ORGANIZATION"} または {@code "TEAM"}
@@ -61,7 +66,15 @@ public class ParkingAccessGuard {
      * @param userId    操作ユーザー ID
      */
     public void requireScopeMember(String scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 指定スコープのメンバーであることを要求する（中身を返さない書き込み・自己申請系の入口。CMP-261124-0159）。
+     * 判定は従来の在籍確認と同一（共通の門の {@code checkMembershipForWrite}）。
+     */
+    public void requireScopeMemberForWrite(String scopeType, Long scopeId, Long userId) {
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType);
     }
 
     /**

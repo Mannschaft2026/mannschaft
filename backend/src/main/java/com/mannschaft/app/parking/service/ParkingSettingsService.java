@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.parking.ParkingMapper;
 import com.mannschaft.app.parking.dto.ParkingSettingsResponse;
 import com.mannschaft.app.parking.dto.UpdateSettingsRequest;
@@ -26,11 +27,13 @@ public class ParkingSettingsService {
     private final ParkingMapper parkingMapper;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * 設定を取得する。存在しない場合はデフォルト値で作成する。
      */
     public ParkingSettingsResponse getSettings(String scopeType, Long scopeId, Long currentUserId) {
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
         ParkingSettingsEntity entity = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
                 .orElseGet(() -> ParkingSettingsEntity.builder()
                         .scopeType(scopeType)

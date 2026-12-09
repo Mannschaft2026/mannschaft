@@ -20,21 +20,10 @@ com.mannschaft.app.budget.service.BudgetTransactionService#requireMemberOrConcea
 ## bulletin
 
 ## chart
-com.mannschaft.app.chart.service.ChartFormulaService#listFormulas
-com.mannschaft.app.chart.service.ChartIntakeFormService#getIntakeForms
-com.mannschaft.app.chart.service.ChartRecordService#getChart
-com.mannschaft.app.chart.service.ChartRecordService#listCharts
-com.mannschaft.app.chart.service.ChartRecordService#listCustomerCharts
-com.mannschaft.app.chart.service.ChartSettingsService#getProgressData
-com.mannschaft.app.chart.service.ChartSettingsService#getSectionSettings
-com.mannschaft.app.chart.service.ChartSettingsService#listCustomFields
-com.mannschaft.app.chart.service.ChartSettingsService#listRecordTemplates
 
 ## chat
 
 ## circulation
-com.mannschaft.app.circulation.service.CirculationService#createDocument
-com.mannschaft.app.circulation.service.CirculationService#getUnconfirmedForUserInScope
 
 ## cms
 
@@ -51,7 +40,6 @@ com.mannschaft.app.common.security.AccessGuard#isScopeMember
 
 ## directmail
 com.mannschaft.app.directmail.service.DirectMailService#checkReadAccess
-com.mannschaft.app.directmail.service.DirectMailTemplateService#checkReadAccess
 
 ## disclosure
 com.mannschaft.app.disclosure.service.DisclosureExportService#getExport
@@ -122,12 +110,6 @@ com.mannschaft.app.family.service.WallpaperService#getAvailableWallpapers
 ## filesharing
 
 ## forms
-com.mannschaft.app.forms.controller.FormPresetCatalogController#listCatalog
-com.mannschaft.app.forms.service.FormSubmissionService#createSubmission
-com.mannschaft.app.forms.service.FormSubmissionService#getSubmission
-com.mannschaft.app.forms.service.FormSubmissionService#listMySubmissions
-com.mannschaft.app.forms.service.FormTemplateService#getTemplate
-com.mannschaft.app.forms.service.FormTemplateService#listTemplates
 
 ## gallery
 
@@ -154,32 +136,8 @@ com.mannschaft.app.jobmatching.policy.JobPolicy#canApply
 com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 
 ## knowledgebase
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#addFavorite
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#getFavorites
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#removeFavorite
-com.mannschaft.app.knowledgebase.controller.KbPageController#archivePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#createPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#deletePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPageTree
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPinnedPages
-com.mannschaft.app.knowledgebase.controller.KbPageController#getRecentPages
-com.mannschaft.app.knowledgebase.controller.KbPageController#movePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#publishPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#updatePage
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#getRevision
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#getRevisions
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#restoreRevision
-com.mannschaft.app.knowledgebase.controller.KbSearchController#getUploadUrl
-com.mannschaft.app.knowledgebase.controller.KbSearchController#search
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#createTemplate
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#deleteTemplate
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#getTemplates
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#updateTemplate
 
 ## line
-com.mannschaft.app.line.service.SnsFeedConfigService#findAll
-com.mannschaft.app.line.service.SnsFeedConfigService#preview
 
 ## match
 com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserStats
@@ -205,22 +163,8 @@ com.mannschaft.app.membership.service.CheckinLocationService#getLocations
 com.mannschaft.app.membership.service.MemberCardService#requireMemberOrConceal
 
 ## notification
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#list
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationSettingsController#getSettings
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController#list
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController#list
-com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#denial
-com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#requireMember
 
 ## parking
-com.mannschaft.app.parking.service.ParkingAccessGuard#requireScopeMember
-com.mannschaft.app.parking.service.ParkingSettingsService#getSettings
-com.mannschaft.app.parking.service.ParkingSpaceService#getDetail
-com.mannschaft.app.parking.service.ParkingSpaceService#getHistory
-com.mannschaft.app.parking.service.ParkingSpaceService#getPriceHistory
-com.mannschaft.app.parking.service.ParkingSpaceService#getStats
-com.mannschaft.app.parking.service.ParkingSpaceService#list
-com.mannschaft.app.parking.service.ParkingSpaceService#listVacant
 
 ## payment
 com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements
@@ -242,23 +186,12 @@ com.mannschaft.app.performance.service.PerformanceStatsService#getSchedulePerfor
 com.mannschaft.app.performance.service.PerformanceStatsService#getTeamStats
 
 ## promotion
-com.mannschaft.app.promotion.service.CouponService#get
-com.mannschaft.app.promotion.service.CouponService#list
 com.mannschaft.app.promotion.service.PromotionService#estimateAudience
 com.mannschaft.app.promotion.service.PromotionService#get
 com.mannschaft.app.promotion.service.PromotionService#getStats
 com.mannschaft.app.promotion.service.PromotionService#list
-com.mannschaft.app.promotion.service.SegmentPresetService#list
 
 ## property
-com.mannschaft.app.property.controller.PropertyWorkPackageController#categorySuggestions
-com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList
-com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle
-com.mannschaft.app.property.controller.PropertyWorkPackageController#gantt
-com.mannschaft.app.property.controller.PropertyWorkPackageController#getPackage
-com.mannschaft.app.property.controller.PropertyWorkPackageController#listPackages
-com.mannschaft.app.property.controller.PropertyWorkPackageController#timeline
-com.mannschaft.app.property.controller.VendorController#checkReadAccess
 
 ## proxyvote
 com.mannschaft.app.proxyvote.service.ProxyDelegationService#cancelDelegation
@@ -294,18 +227,6 @@ com.mannschaft.app.recruitment.service.RecruitmentSubcategoryService#listByScope
 com.mannschaft.app.recruitment.service.RecruitmentTemplateService#listByScope
 
 ## repairplan
-com.mannschaft.app.repairplan.controller.RepairPlanDashboardController#getDashboard
-com.mannschaft.app.repairplan.controller.RepairPlanQuoteKanbanController#checkReadAccess
-com.mannschaft.app.repairplan.controller.RepairPlanTimelineController#getTimeline
-com.mannschaft.app.repairplan.service.BoardHandoverPackService#getDownloadUrl
-com.mannschaft.app.repairplan.service.BoardHandoverPackService#listPacks
-com.mannschaft.app.repairplan.service.RepairPlanItemService#get
-com.mannschaft.app.repairplan.service.RepairPlanItemService#list
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#getScenario
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#listScenarios
-com.mannschaft.app.repairplan.service.RepairPlanScenarioService#simulate
-com.mannschaft.app.repairplan.service.TeamMemberTermService#getTerm
-com.mannschaft.app.repairplan.service.TeamMemberTermService#listTerms
 
 ## reservation
 com.mannschaft.app.reservation.service.ReservationDetailFacade#denyDetailView
@@ -313,18 +234,6 @@ com.mannschaft.app.reservation.service.ReservationSlotTemplateService#validateSt
 com.mannschaft.app.reservation.service.ReservationViewAccessGuard#assertCanView
 
 ## resident
-com.mannschaft.app.resident.service.DwellingUnitService#getByOrganization
-com.mannschaft.app.resident.service.DwellingUnitService#getByTeam
-com.mannschaft.app.resident.service.DwellingUnitService#listByOrganization
-com.mannschaft.app.resident.service.DwellingUnitService#listByTeam
-com.mannschaft.app.resident.service.PropertyListingService#createInquiry
-com.mannschaft.app.resident.service.PropertyListingService#getByOrganization
-com.mannschaft.app.resident.service.PropertyListingService#getByTeam
-com.mannschaft.app.resident.service.PropertyListingService#listByOrganization
-com.mannschaft.app.resident.service.PropertyListingService#listByTeam
-com.mannschaft.app.resident.service.PropertyListingService#listInquiries
-com.mannschaft.app.resident.service.ResidentDocumentService#listByResident
-com.mannschaft.app.resident.service.ResidentRegistryService#listByUnit
 
 ## role
 
@@ -360,24 +269,8 @@ com.mannschaft.app.service.service.ServiceRecordTemplateService#listOrgTemplates
 com.mannschaft.app.service.service.ServiceRecordTemplateService#listTeamTemplates
 
 ## shift
-com.mannschaft.app.shift.service.MemberWorkConstraintService#getConstraint
-com.mannschaft.app.shift.service.MemberWorkConstraintService#getTeamDefault
-com.mannschaft.app.shift.service.ShiftAvailabilityService#checkTeamAccess
-com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer#checkHourlyRateAccess
-com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer#checkHourlyRateWriteAccess
-com.mannschaft.app.shift.service.ShiftPdfFacade#authorize
-com.mannschaft.app.shift.service.ShiftPositionFacade#checkTeamMemberAccess
-com.mannschaft.app.shift.service.ShiftScheduleFacade#listSchedules
-com.mannschaft.app.shift.service.ShiftSwapFacade#checkListAccessAndIsPrivileged
-com.mannschaft.app.shift.service.ShiftSwapFacade#resolveSwapRequest
 
 ## shiftbudget
-com.mannschaft.app.shiftbudget.controller.ShiftBudgetSummaryController#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.BudgetThresholdAlertService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService#hasOrgPermission
-com.mannschaft.app.shiftbudget.service.TodoBudgetLinkService#requireBudgetView
 
 ## signage
 
@@ -391,7 +284,6 @@ com.mannschaft.app.social.service.TeamFriendQueryService#listFriends
 com.mannschaft.app.social.service.TeamFriendViewAccessGuard#canSeeFrom
 
 ## survey
-com.mannschaft.app.survey.service.SurveyAccessGuard#checkCanCreate
 
 ## team
 com.mannschaft.app.team.controller.TeamShiftSettingsController#getSettings
@@ -423,17 +315,6 @@ com.mannschaft.app.timetable.service.TimetableTermService#getOrganizationTerms
 com.mannschaft.app.timetable.service.TimetableTermService#getTeamTerms
 
 ## todo
-com.mannschaft.app.todo.controller.MilestoneGateController#validateTeamProjectAccess
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateOrgMembership
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateOrgProjectAccess
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateTeamMembership
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateTeamProjectAccess
-com.mannschaft.app.todo.security.TodoAccessGuard#requireScopeMember
-com.mannschaft.app.todo.security.TodoAccessGuard#verifyScopeAndMembership
-com.mannschaft.app.todo.service.TodoCommentService#verifyScopeAndMembership
-com.mannschaft.app.todo.service.TodoHandoffService#handoff
-com.mannschaft.app.todo.service.TodoHandoffService#listHistory
-com.mannschaft.app.todo.service.TodoStatusLabelService#validateScopeAccess
 
 ## tournament
 com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
