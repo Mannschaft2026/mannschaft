@@ -135,7 +135,7 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("V-PR-SA-A2: @PreAuthorize の管理者判定（isScopeAdmin / isScopeStrictAdmin / hasScopePermission）はロール残存を通さない")
+        @DisplayName("V-PR-SA-A2: 読み取りの @PreAuthorize の管理者判定（isScopeAdmin / isScopeStrictAdmin）はロール残存を通さない")
         void PreAuthorizeの管理者判定() {
             assertThat(accessGuard.isScopeAdmin(auth(roleOnlyAdmin), fixture.teamId, "TEAM")).isFalse();
             assertThat(accessGuard.isScopeAdmin(auth(roleOnlyDeputy), fixture.teamId, "TEAM")).isFalse();
@@ -150,7 +150,7 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("V-PR-SA-A3: 秘匿ゲートの管理者短絡はロール残存を通さず、拒否は部外者と同一（不在と同一コード）")
+        @DisplayName("V-PR-SA-A3: 読み取りの秘匿ゲートの管理者短絡はロール残存を通さず、拒否は部外者と同一（不在と同一コード）")
         void 秘匿ゲートの管理者短絡() {
             ErrorCode outsider = concealDenial(fixture.user(Actor.OUTSIDER));
             assertThat(outsider).isEqualTo(CommonErrorCode.COMMON_005);
@@ -167,6 +167,34 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
             assertThat(gate.hasScopeAdminOrPermission(roleOnlyAdmin, fixture.teamId, "TEAM", "MANAGE_SURVEYS"))
                     .isFalse();
             assertThat(gate.isScopeAdminOrAbove(fixture.user(Actor.ADMIN), fixture.teamId, "TEAM")).isTrue();
+        }
+
+        @Test
+        @DisplayName("V-PR-SA-A6: 書き込みの要求（POST 等）の管理者判定は本戦役前と同一（在籍の無いロールも管理者として通る既存契約）")
+        void 書き込みの管理者判定は従来どおり() {
+            for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+                org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                        new org.springframework.web.context.request.ServletRequestAttributes(
+                                new org.springframework.mock.web.MockHttpServletRequest(method, "/api/v1/teams")));
+                try {
+                    assertThat(accessGuard.isScopeAdmin(auth(roleOnlyAdmin), fixture.teamId, "TEAM")).as(method).isTrue();
+                    assertThat(accessGuard.isScopeStrictAdmin(auth(roleOnlyAdmin), fixture.teamId, "TEAM")).as(method)
+                            .isTrue();
+                    assertThat(concealDenial(roleOnlyAdmin)).as(method).isNull();
+                } finally {
+                    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+                }
+            }
+            // 読み取りの要求（GET）では上限を課す
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(
+                            new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/teams")));
+            try {
+                assertThat(accessGuard.isScopeAdmin(auth(roleOnlyAdmin), fixture.teamId, "TEAM")).isFalse();
+                assertThat(concealDenial(roleOnlyAdmin)).isEqualTo(CommonErrorCode.COMMON_005);
+            } finally {
+                org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            }
         }
 
         @Test

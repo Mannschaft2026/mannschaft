@@ -212,8 +212,8 @@ public class MembershipBatchQueryService {
     }
 
     /**
-     * direct の TEAM のうち、{@code user_roles} の権限ロール（{@code roleByScope} に入った user_roles 由来の行）はあるが、
-     * 在籍（{@code memberships} の離脱していない行）が無いチームの ID を返す（CMP-261124-0159 PR-SA）。
+     * direct の TEAM のうち、{@code user_roles} の ADMIN / DEPUTY_ADMIN（{@code roleByScope} に入った user_roles 由来の行）は
+     * あるが、在籍（{@code memberships} の離脱していない行）が無いチームの ID を返す（CMP-261124-0159 PR-SA）。
      *
      * <p>{@link #applyDirectMembershipRoleKinds} で在籍ロールをマージする<b>前</b>の {@code roleByScope} を渡すこと。</p>
      */
@@ -222,7 +222,8 @@ public class MembershipBatchQueryService {
         Set<Long> roleTeams = new HashSet<>();
         for (Map.Entry<ScopeKey, String> e : userRoleByScope.entrySet()) {
             ScopeKey s = e.getKey();
-            if ("TEAM".equals(s.scopeType()) && s.scopeId() != null && directScopes.contains(s)) {
+            if ("TEAM".equals(s.scopeType()) && s.scopeId() != null && directScopes.contains(s)
+                    && ("ADMIN".equals(e.getValue()) || "DEPUTY_ADMIN".equals(e.getValue()))) {
                 roleTeams.add(s.scopeId());
             }
         }

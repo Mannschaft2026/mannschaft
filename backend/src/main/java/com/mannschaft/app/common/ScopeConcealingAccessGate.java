@@ -40,9 +40,9 @@ import java.util.function.BooleanSupplier;
  * <p>所属チームが非公開チーム（{@code MEMBERS_AND_ABOVE}）でスコープのロールが MEMBER 未満なら、所有者一致・
  * 呼び出し側の許可条件・在籍メンバーの<b>成功経路でも</b>不在と同一の {@code notFoundCode} に倒す
  * （{@link ScopeContentAccessGate#isBeyondTeamContentCap}）。拒否経路でもそうした在籍者を越境と同じ扱いにする。
- * SYSTEM_ADMIN の短絡は変えない。ADMIN/DEPUTY_ADMIN の短絡は、非公開チームでは在籍がある場合だけ効かせる
- * （在籍を失って {@code user_roles} のロールだけが残った元管理者は越境と同じく不在と同一応答。CMP-261124-0159 PR-SA）。
- * 公開側のチームでは本戦役前と同一。</p>
+ * SYSTEM_ADMIN の短絡は変えない。ADMIN/DEPUTY_ADMIN の短絡は、読み取りの要求（{@link ReadRequestContext}）では非公開チームで
+ * 在籍がある場合だけ効かせる（在籍を失って {@code user_roles} のロールだけが残った元管理者は越境と同じく不在と同一応答。
+ * CMP-261124-0159 PR-SA・F00 §20.2 規則 9）。書き込みの要求・公開側のチームでは本戦役前と同一。</p>
  *
  * <p>許可主体はエンドポイントごとに違う（C2: 判定順を全 EP に一律適用しない）。例えばメンバー操作
  * （{@link #requireMemberOrConceal}）では user_roles のみの ADMIN は<b>許可しない</b>が、所属者として 403 を返す。
@@ -180,14 +180,15 @@ public class ScopeConcealingAccessGate {
     }
 
     /**
-     * ADMIN / DEPUTY_ADMIN の短絡（CMP-261124-0159 PR-SA）。TEAM の非公開チームでは在籍を伴う場合だけ真
+     * ADMIN / DEPUTY_ADMIN の短絡（CMP-261124-0159 PR-SA）。読み取りの要求で TEAM の非公開チームなら在籍を伴う場合だけ真
      * （在籍を失って {@code user_roles} のロールだけが残った元管理者は親チーム上限を越えるため管理者扱いしない）。
-     * 公開側のチーム・TEAM 以外では {@link AccessControlService#isAdminOrAbove} と同一。上限の照会は管理者ロールが
-     * あるときだけ撃つ（許可経路以外の照会本数を増やさない）。
+     * 書き込みの要求・公開側のチーム・TEAM 以外では {@link AccessControlService#isAdminOrAbove} と同一。上限の照会は
+     * 管理者ロールがあるときだけ撃つ（許可経路以外の照会本数を増やさない）。
      */
     private boolean isAdminWithinTeamContentCap(Long userId, Long scopeId, String scopeType) {
         return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
-                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
+                && (!ReadRequestContext.isReadRequest()
+                        || !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType));
     }
 
     private BusinessException denial(Long userId, Long scopeId, String scopeType,
