@@ -95,20 +95,21 @@ AFTER_COMMIT + @Async("event-pool") の通知配送リスナー
 
 **とくに `@Async` の自己呼び出しは失効する。** `@Async` を付けた `protected` / `private` メソッドを**同一クラス内から無修飾で呼ぶ**と Spring プロキシを経ないため、`@Async` も `@Transactional` 境界も効かず、呼び出し元のトランザクション内で同期実行される。「`@Async` が付いているから安全」という判断は、呼び出しがプロキシを経るかを確認するまで成立しない。別 Bean へ切り出すこと（金型: `NotificationCreditMonthlyResetBatch` → `NotificationCreditResetRunner` / `NotificationCreditAlertSender`）。
 
-**監査済み例外（契約の適用対象外）** — 通知の作成・確定こそがユースケースの本体であり、業務TXと通知を同時に巻き戻すことが正しい振る舞いの経路。番人はこれらを違反として挙げない:
+**クラス粒度の監査済み例外は廃止した（CMP-261002-1603）** — かつて番人の `AUDITED_EXCEPTIONS` は `social.service.FriendNotificationService` / `advertising.campaign.service.AdPushChannelService` / `family.service.CareEventNotificationService` をクラス単位で免除し、その呼び出し元（`CareAbsentAlertBatchService#processNoContactCheck` / `#processAbsentAlertCheck`、`AdCampaignDeliveryDispatcher#deliverChannel`）の業務TX内同期通知まで沈黙させていた。廃止後の扱い:
 
-- `social.service.FriendNotificationService`
-- `advertising.campaign.service.AdPushChannelService`
-- `family.service.CareEventNotificationService`
+- `FriendNotificationService` — 業務TXでは `FriendNotificationSendEvent` を publish するだけにし、`FriendNotificationSendListener`（AFTER_COMMIT + `@Async("event-pool")`）が受信者ごとに `NotificationDeliveryRunner#sendOne` を呼ぶ
+- `CareAbsentAlertBatchService` — バッチTXでは `EventCareNotificationTriggerEvent`（`NO_CONTACT_CHECK` / `ABSENT_ALERT`）を publish するだけにし、`EventCareNotificationTriggerListener` がコミット後に送る
+- `AdCampaignDeliveryDispatcher` — 配信TXでは `AdPushChannelService#requestDelivery` が `AdPushDeliveryRequestedEvent` を publish するだけにし、`AdPushDeliveryListener` がコミット後に `deliver` を呼ぶ
+- `AdPushChannelService` / `CareEventNotificationService` 自身 — 通知行とドメインログ（`ad_push_deliveries` / `event_care_notification_logs`。通知IDを保持）を1つのTXで原子的に書く必要があるため、下記「自身のみ対象外」へ移した（呼び出し元は引き続き判定される）
 
-**自身のみ対象外の通知サービス（呼び出し元は判定する。CMP-260930-1932）** — 上のクラス粒度の免除は、そのクラスへ委譲する全呼び出し元まで沈黙させる副作用を持つ（下記「免除はクラス単位にしてはならない」）。`notification.confirmable.service.ConfirmableNotificationService` はこの副作用で自動キャンセル・市の最終認証の業務TX内同期送信を見逃していたため、自身の本体だけを対象外にするリストへ移した（番人: `SELF_EXEMPT_NOTIFICATION_SERVICES`）。業務TXから同期 `send` / `sendFromSource` を呼ぶ呼び出し元は `TX_NOTIFY_VIA_DELEGATE` として挙がり、許されるのは「業務TXと通知が原子的に巻き戻るのが正しい」と監査したメソッドだけである（番人: `AUDITED_ROLLBACK_COUPLED_CALLERS`。メソッド粒度・委譲先限定・キーのドリフトを機械検査）:
+**自身のみ対象外の通知サービス（呼び出し元は判定する。CMP-260930-1932 / CMP-261002-1603）** — クラス粒度の免除は、そのクラスへ委譲する全呼び出し元まで沈黙させる副作用を持つ（下記「免除はクラス単位にしてはならない」）。対象は `notification.confirmable.service.ConfirmableNotificationService` / `advertising.campaign.service.AdPushChannelService` / `family.service.CareEventNotificationService`。`ConfirmableNotificationService` はこの副作用で自動キャンセル・市の最終認証の業務TX内同期送信を見逃していたため、自身の本体だけを対象外にするリストへ移した（番人: `SELF_EXEMPT_NOTIFICATION_SERVICES`）。業務TXから同期 `send` / `sendFromSource` を呼ぶ呼び出し元は `TX_NOTIFY_VIA_DELEGATE` として挙がり、許されるのは「業務TXと通知が原子的に巻き戻るのが正しい」と監査したメソッドだけである（番人: `AUDITED_ROLLBACK_COUPLED_CALLERS`。メソッド粒度・委譲先限定・キーのドリフトを機械検査）:
 
 - `committee.service.CommitteeDistributionService#distribute`（伝達ログが確認通知IDを保持する。通知だけ失敗して伝達ログが残ると「伝達済みなのに届いていない」記録になる）
 - `payment.service.PaymentRequestService#send`（依頼の送付と確認通知IDの保持が一体）
 
 自動・システム通知（自動キャンセル・ペナルティ・最終認証など）は AFTER_COMMIT + `@Async` のリスナーから `ConfirmableNotificationService` を直接呼ぶ（金型: `RecruitmentAutoCancelledNotificationListener` / `MarketFinalizeConfirmationListener`）。
 
-**監査済み例外（メソッド粒度・基準が上とは異なる）** — 上のクラス粒度の免除は「業務TXと通知を**同時にロールバックさせることが正しい**」経路だが、こちらは逆に**業務TXと通知を意図的に切り離す**経路である。共通するのは「通知の作成・確定こそがユースケースの本体で、業務コミットを待つ対象が存在しない」ことだけなので、リストを分けてある（番人: `AUDITED_EXCEPTION_METHODS`）:
+**監査済み例外（メソッド粒度・基準が上とは異なる）** — 上の `AUDITED_ROLLBACK_COUPLED_CALLERS` は「業務TXと通知を**同時にロールバックさせることが正しい**」経路だが、こちらは逆に**業務TXと通知を意図的に切り離す**経路である。共通するのは「通知の作成・確定こそがユースケースの本体で、業務コミットを待つ対象が存在しない」ことだけなので、リストを分けてある（番人: `AUDITED_EXCEPTION_METHODS`）:
 
 - `shiftbudget.service.ShiftBudgetNotificationResendService#resend`（Issue #2990 L13。`NOTIFICATION_SEND` 失敗イベントの再送。運用者が管理 API / リトライバッチから「あの通知をもう一度送れ」と命じる経路であり、同期 API `ShiftBudgetFailedEventService#retry` の応答として結果を返す契約のため `AFTER_COMMIT` へは移せない）
 

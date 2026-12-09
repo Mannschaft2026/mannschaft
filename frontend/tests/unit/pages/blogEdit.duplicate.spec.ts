@@ -21,9 +21,13 @@ mockNuxtImport('useNotification', () => () => ({
 }))
 mockNuxtImport('navigateTo', () => external.navigate)
 // 確認は PrimeVue の useConfirm（ネイティブ confirm() は規約で禁止）。external.confirm が真なら「複製」を押した扱いで accept を呼ぶ
+// acceptTimes は承認ボタンの押下回数（ダブルクリックは 2。CMP-261208-1636）
+const dialog = vi.hoisted(() => ({ acceptTimes: 1 }))
 mockNuxtImport('useConfirm', () => () => ({
   require: (options: { message?: string, accept?: () => unknown }) => {
-    if (external.confirm(options.message)) return options.accept?.()
+    if (!external.confirm(options.message)) return
+    for (let i = 1; i < dialog.acceptTimes; i++) void options.accept?.()
+    return options.accept?.()
   },
 }))
 
@@ -43,6 +47,7 @@ const stubs = {
 const wrappers: VueWrapper[] = []
 
 beforeEach(() => {
+  dialog.acceptTimes = 1
   postStatus = 'DRAFT'
   duplicateFails = false
   duplicateError = new TypeError('Failed to fetch')
@@ -103,6 +108,17 @@ describe('編集画面の「複製」（CMP-261206-2114）', () => {
     expect(external.confirm).toHaveBeenCalledWith('blog.duplicate.confirm')
     expect(duplicateCalls()).toEqual([[`/api/v1/blog/posts/${POST_ID}/duplicate`, { method: 'POST' }]])
     expect(external.success).toHaveBeenCalledWith('blog.duplicate.success')
+    expect(external.navigate).toHaveBeenCalledWith(`/blog/posts/${NEW_ID}/edit`)
+  })
+
+  it('確認の承認ボタンをダブルクリックしても（accept が 2 回呼ばれても）複製は 1 回だけ（CMP-261208-1636）', async () => {
+    dialog.acceptTimes = 2
+    const wrapper = await mountEdit()
+    await wrapper.get('[data-testid="blog-duplicate-button"]').trigger('click')
+    await flushPromises()
+
+    expect(duplicateCalls()).toHaveLength(1)
+    expect(external.navigate).toHaveBeenCalledTimes(1)
     expect(external.navigate).toHaveBeenCalledWith(`/blog/posts/${NEW_ID}/edit`)
   })
 
