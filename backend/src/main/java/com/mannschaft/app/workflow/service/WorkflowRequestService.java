@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
@@ -49,6 +50,8 @@ public class WorkflowRequestService {
     private final WorkflowTemplateService templateService;
     private final WorkflowMapper workflowMapper;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * スコープ内の申請一覧をページング取得する。
@@ -65,7 +68,7 @@ public class WorkflowRequestService {
      */
     public Page<WorkflowRequestResponse> listRequests(String scopeType, Long scopeId, Long actorUserId,
                                                       String status, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
         Page<WorkflowRequestEntity> page;
         if (status != null) {
             WorkflowStatus workflowStatus = WorkflowStatus.valueOf(status);
@@ -135,7 +138,7 @@ public class WorkflowRequestService {
     @Transactional
     public WorkflowRequestResponse createRequestAsUser(String scopeType, Long scopeId, Long actorUserId,
                                                        CreateWorkflowRequestRequest request) {
-        accessControlService.checkMembership(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
         return createRequest(scopeType, scopeId, actorUserId, request);
     }
 
@@ -353,12 +356,15 @@ public class WorkflowRequestService {
      * memberships 系統の isMember と両方を見る。</p>
      */
     private void checkRequestVisibility(WorkflowRequestEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getRequestedBy())) {
+        String canonicalScope = WorkflowScopes.canonical(entity.getScopeType());
+        if (scopeContentAccessGate.canAccessScopeContent(actorUserId, entity.getScopeId(), canonicalScope)) {
             return;
         }
-        String canonicalScope = WorkflowScopes.canonical(entity.getScopeType());
-        if (accessControlService.isMember(actorUserId, entity.getScopeId(), canonicalScope)
-                || accessControlService.isAdminOrAbove(actorUserId, entity.getScopeId(), canonicalScope)) {
+        // 申請者本人・ADMIN の「高速パス」にも親チーム上限を AND する（在籍を失い user_roles に ADMIN だけ残った人や、
+        // 退会後の申請者に、非公開チームの申請を読ませない。CMP-261124-0159 PR-W8）。
+        boolean requester = actorUserId != null && actorUserId.equals(entity.getRequestedBy());
+        if ((requester || scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, entity.getScopeId(), canonicalScope))
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, entity.getScopeId(), canonicalScope)) {
             return;
         }
         throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
