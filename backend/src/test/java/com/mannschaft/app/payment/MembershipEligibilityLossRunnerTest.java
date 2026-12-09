@@ -112,6 +112,28 @@ class MembershipEligibilityLossRunnerTest {
     }
 
     @Test
+    @DisplayName("CMP-261203-2043 検分 minor: 取り消しの間に利用者の解約が Stripe へ発行中（意図あり・DB は未予約）なら true を送り直す")
+    void 取り消しの間に利用者解約の意図があればtrueを送り直す() {
+        EvaluationContext context = new EvaluationContext(Set.of());
+        UUID id = UUID.randomUUID();
+        UUID intent = UUID.randomUUID();
+        Snapshot before = snapshot(id, 1L, false, null, intent, false);
+        Snapshot afterRevert = new Snapshot(id, 1L, ScopeKind.TEAM, 50L, false, null, "sub_" + id, intent, false,
+                UUID.randomUUID());
+        when(txService.snapshot(id)).thenReturn(Optional.of(before), Optional.of(afterRevert));
+        when(teamService.findTeamSummary(50L)).thenReturn(Optional.of(new TeamService.TeamSummary("t", false)));
+        when(settingService.isMemberOnly(50L, null)).thenReturn(true);
+        when(eligibilityGate.isBeneficiaryEligible(anyLong(), eq(50L), isNull(), eq(true))).thenReturn(true);
+
+        assertThat(runner.process(id, context)).isEqualTo(Outcome.ELIGIBLE);
+
+        verify(stripePaymentProvider).revertSubscriptionCancelAtPeriodEnd(eq("sub_" + id), anyString());
+        verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq("sub_" + id),
+                org.mockito.ArgumentMatchers.startsWith("sub-elig-reassert-"));
+        verify(txService).clearIntent(id, intent);
+    }
+
+    @Test
     @DisplayName("S1: 意図が残っていても DB が払い手退会由来で予約済みなら Stripe は戻さない（意図だけ消す）")
     void 払い手退会の予約は戻さない() {
         EvaluationContext context = new EvaluationContext(Set.of());

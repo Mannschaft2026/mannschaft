@@ -878,7 +878,10 @@
       "emptyList": "Du hast niemanden ausgeblendet.",
       "unmuteAction": "Wieder anzeigen",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Weitere Beiträge konnten nicht geladen werden",
+    "feedRetry": "Erneut laden",
+    "feedOpenAll": "Gesamte Timeline anzeigen"
   },
   "gallery": {
     "title": "Galerie",
@@ -975,7 +978,10 @@
       "saved": "Automatisch gespeichert",
       "lastSaved": "Automatisch gespeichert um {time}",
       "enabled": "Automatisches Speichern aktiviert",
-      "disabled": "Automatisches Speichern deaktiviert"
+      "disabled": "Automatisches Speichern deaktiviert",
+      "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
+      "suspendedWhileArchived": "Archivierte Artikel werden nicht automatisch gespeichert. Übernehmen Sie Änderungen mit „Speichern“",
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“"
     },
     "tag": {
       "heading": "Tags",
@@ -990,7 +996,13 @@
       "deleteSuccess": "Tag gelöscht",
       "deleteFailed": "Löschen fehlgeschlagen"
     },
-    "pageTitle": "Blog & Ankündigungen"
+    "pageTitle": "Blog & Ankündigungen",
+    "duplicate": {
+      "button": "Duplizieren",
+      "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
+      "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
+      "failed": "Der Beitrag konnte nicht dupliziert werden"
+    }
   },
   "todo": {
     "backToList": "Zurück zur Aufgabenliste",
@@ -3041,7 +3053,25 @@
       "datetime": "Datum und Uhrzeit",
       "user": "Benutzer",
       "category": "Kategorie",
-      "event": "Ereignis"
+      "event": "Ereignis",
+      "ipAddress": "IP-Adresse",
+      "target": "Ziel"
+    },
+    "filter": {
+      "category": "Kategorie",
+      "from": "Von",
+      "to": "Bis",
+      "apply": "Filter anwenden",
+      "invalidRange": "Das Startdatum muss am oder vor dem Enddatum liegen",
+      "invalidInput": "Bitte überprüfe die Filterbedingungen"
+    },
+    "categoryOption": {
+      "all": "Alle",
+      "AUTH": "Authentifizierung",
+      "MEMBER": "Mitglieder",
+      "CONTENT": "Inhalte",
+      "ADMIN": "Verwaltung",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {
