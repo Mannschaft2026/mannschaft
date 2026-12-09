@@ -4,6 +4,8 @@ import com.mannschaft.app.organization.dto.OrgTeamSummaryResponse;
 import com.mannschaft.app.organization.teamgroup.dto.OrgTeamGroupListResponse;
 import com.mannschaft.app.organization.teamgroup.dto.OrgTeamGroupResponse;
 import com.mannschaft.app.schedule.dto.AttendanceTeamBreakdownResponse;
+import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
+import org.mockito.Mockito;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +13,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -36,6 +39,27 @@ class OrgChildTeamAggregateSchemaTest {
                 .containsExactlyInAnyOrder("teamId", "teamName", "attending", "partial", "absent", "undecided");
         assertThat(componentsOf(AttendanceTeamBreakdownResponse.TeamBreakdownCounts.class))
                 .containsExactlyInAnyOrder("attending", "partial", "absent", "undecided");
+    }
+
+    @Test
+    @DisplayName("V-0159-109-1: 出欠チーム別内訳の CSV（実際の出力）はヘッダー 6 列（チーム名・件数 5 列）で、各行も同じ 6 列（人名・回答本文の列を持たない）")
+    void 出欠チーム別内訳CSVは件数のみ() {
+        ScheduleAttendanceService service = Mockito.mock(ScheduleAttendanceService.class, Mockito.CALLS_REAL_METHODS);
+        AttendanceTeamBreakdownResponse breakdown = new AttendanceTeamBreakdownResponse(10L,
+                new AttendanceTeamBreakdownResponse.TeamBreakdownCounts(3, 1, 1, 2),
+                List.of(new AttendanceTeamBreakdownResponse.TeamBreakdownItem(1L, "非公開チーム", 2, 1, 0, 1),
+                        new AttendanceTeamBreakdownResponse.TeamBreakdownItem(null, null, 1, 0, 1, 1)));
+        Mockito.doReturn(breakdown).when(service).getAttendanceTeamBreakdown(10L);
+
+        String csv = service.exportAttendanceTeamBreakdownCsv(10L).replace("\uFEFF", "");
+        List<String> rows = csv.lines().toList();
+
+        assertThat(rows.get(0)).isEqualTo("チーム名,出席,一部参加,欠席,未回答,合計");
+        assertThat(rows).hasSize(4);
+        assertThat(rows.get(1)).isEqualTo("非公開チーム,2,1,0,1,4");
+        assertThat(rows.get(2)).isEqualTo("チーム未所属（組織直接メンバー）,1,0,1,1,3");
+        assertThat(rows.get(3)).isEqualTo("合計,3,1,1,2,7");
+        assertThat(rows).allSatisfy(row -> assertThat(row.split(",", -1)).hasSize(6));
     }
 
     @Test

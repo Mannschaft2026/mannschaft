@@ -1,6 +1,6 @@
 # CMP-261124-0159 PR-W10 social（お知らせ・告知テンプレート・フレンド）。権限あり=既存の認可どおり、権限なし=部外者と同一応答。
 # フレンド管理（MANAGE_FRIEND_TEAMS）は ADMIN の既定付与だけを用意する（副管理者・メンバーは既存どおり 403）。
-# お知らせ本文プレビューは不在のお知らせ ID で叩き、許可側（不在で 404 ANNOUNCE_001）と上限越え（存在確認より前に同一の 404）が一致することを固定する。
+# お知らせ本文プレビューは実在するお知らせ（非公開チームの掲示板スレッドが元）で叩く。正式メンバー以上は読め、上限越えは不在 ID と同一の 404（IT の個別検査）。
 package: social
 routes:
   - id: R-social-1
@@ -12,11 +12,12 @@ routes:
       MEMBER: ALLOW
   - id: R-social-2
     method: GET
-    path: /api/v1/teams/{teamId}/announcements/999999999/preview
+    path: /api/v1/teams/{teamId}/announcements/{feedId}/preview
+    params: { feedId: "@feed" }
     expect:
-      ADMIN: STATUS:404
-      DEPUTY_ADMIN: STATUS:404
-      MEMBER: STATUS:404
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
   - id: R-social-3
     method: GET
     path: /api/v1/teams/{teamId}/announcement-templates

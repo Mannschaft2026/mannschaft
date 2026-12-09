@@ -37,7 +37,7 @@ V-0159-22-1	AC-0159-22	フォーム（テンプレート一覧・提出一覧・
 V-0159-97-1	AC-0159-97	告知範囲テンプレートの TEAM 一覧（R-social-3）が Matrix 表に載り、非公開チームの権限なし・他テナントは部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-97-2	AC-0159-97	TEAM・ORGANIZATION とも共通の門で判定し、ORGANIZATION のテンプレート一覧は本戦役前と同一（門は組織で checkMembership と同一判定）	PR-W10	AnnouncementRangeTemplateServiceScopeGateTest#チームも組織も共通の門で判定する	実装済み
 V-0159-97-3	AC-0159-97	ロールだけ残った元管理者・非在籍の親組織 ADMIN も告知範囲テンプレート一覧で部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み
-V-0159-109-1	AC-0159-109	組織予定の出欠チーム別内訳（集計・CSV）は件数とチーム名だけを返す（応答スキーマで固定）	PR-W10	OrgChildTeamAggregateSchemaTest#出欠チーム別内訳は件数のみ	実装済み
+V-0159-109-1	AC-0159-109	組織予定の出欠チーム別内訳（集計の応答スキーマ・CSV の実際の出力の列）は件数とチーム名だけを返す	PR-W10	OrgChildTeamAggregateSchemaTest#出欠チーム別内訳CSVは件数のみ	実装済み
 V-0159-109-2	AC-0159-109	組織のチームグループ一覧は所属チーム数・未分類数だけを返す（応答スキーマで固定）	PR-W10	OrgChildTeamAggregateSchemaTest#チームグループ一覧は件数のみ	実装済み
 V-0159-109-3	AC-0159-109	組織の所属チーム一覧はチームの構成情報だけを返す（応答スキーマで固定）	PR-W10	OrgChildTeamAggregateSchemaTest#所属チーム一覧は構成情報のみ	実装済み
 V-0159-109-4	AC-0159-109	非在籍の親組織 ADMIN はチームの中身の経路で部外者と同一応答（ロールだけ残った元管理者も同じ）	PR-W10	TeamScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み
