@@ -26,8 +26,8 @@ public class ParkingApplicationAccessPolicy {
     private final ProxyInputContext proxyInputContext;
 
     /**
-     * 申請を全件閲覧できるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
-     * それ以外は本人分のみ閲覧できる。
+     * 申請・来場者予約を全件閲覧できるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
+     * それ以外は本人分のみ閲覧できる（来場者予約は CMP-261202-0039 で同じ判定に揃えた）。
      */
     public boolean canViewAll(String scopeType, Long scopeId, Long userId) {
         return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, MANAGE_PARKING);
