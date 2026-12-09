@@ -14,7 +14,7 @@ import java.util.Objects;
  * <p>読めるのは、<b>スコープの中身を読める</b>（{@link #canReadScope}）うえで、文書単位の条件（{@link #canRead}）の
  * いずれかを満たす者。</p>
  *
- * <p><b>スコープの中身を読める</b>: SYSTEM_ADMIN、またはスコープの在籍者（組織は配下チームの所属者・サポーターを含む）で、
+ * <p><b>スコープの中身を読める</b>: スコープの在籍者（組織は配下チームの所属者・サポーターを含む）で、
  * 非公開チームの MEMBER 未満でない（親チーム上限 {@link ScopeContentAccessGate#isBeyondTeamContentCap}）こと。
  * あて先でも退団者・非公開チームのサポーターは読めない。スコープ単位の判定なので、一覧では入口で 1 回だけ評価する
  * （読めなければ一覧そのものを拒否）。判定は他ドメインの照会を伴うため、{@code @Transactional} の外
@@ -25,14 +25,17 @@ import java.util.Objects;
  *   <li>文書のスコープの<b>管理権限者</b>（ADMIN / DEPUTY_ADMIN。{@link CirculationDraftVisibility#canManageDrafts}）。
  *       あて先でなくても、下書きを含む全状態を読める</li>
  *   <li><b>作成者</b>本人（下書きを含む）</li>
- *   <li>下書き以外で、<b>あて先</b>（{@code circulation_recipients} に登録された者）または SYSTEM_ADMIN
+ *   <li>下書き以外で、<b>あて先</b>（{@code circulation_recipients} に登録された者）
  *       （可視性基盤 {@link com.mannschaft.app.circulation.visibility.CirculationDocumentVisibilityResolver} の判定）</li>
  * </ol>
  *
  * <p>一覧（{@code CirculationDocumentRepository#findReadableByScope} ほか）の WHERE 句は、この定義を SQL に写したもので、
- * 管理権限は {@link #canManage}、SYSTEM_ADMIN は同じ照会を閲覧者×スコープで 1 回だけ評価してクエリへ渡す。
+ * 管理権限は {@link #canManage} を閲覧者×スコープで 1 回だけ評価してクエリへ渡す。
  * 詳細・受信者一覧・コメント（一覧・投稿）・添付一覧は {@link #canRead} で判定し、読めない相手には
  * その EP の「存在しない ID」と同一の応答を返す（呼び出し側の責務）。</p>
+ *
+ * <p>SYSTEM_ADMIN は特別扱いしない（戦役 Z-A PR4 で一覧・詳細とも素通しを撤去）。所属の無い SYSTEM_ADMIN は
+ * 部外者と同一の応答になる（docs/security/03 §3.6）。</p>
  *
  * <p>押印は読取とは別の規則（当該文書のあて先本人のみ。{@link CirculationAccessGuard#requireRecipientSelf}）で、
  * 管理権限者でも読めることは押印できる根拠にならない。</p>
@@ -52,9 +55,6 @@ public final class CirculationReadAccess {
                                        Long viewerUserId, String scopeType, Long scopeId) {
         if (viewerUserId == null || scopeId == null) {
             return false;
-        }
-        if (accessControlService.isSystemAdmin(viewerUserId)) {
-            return true;
         }
         return accessControlService.isMemberOrDescendant(viewerUserId, scopeId, scopeType, true)
                 && !accessGate.isBeyondTeamContentCap(viewerUserId, scopeId, scopeType);
@@ -76,7 +76,7 @@ public final class CirculationReadAccess {
      * @param document     対象文書（{@code null} は読めない）
      * @param viewerUserId 閲覧者（{@code null} = 未認証は読めない）
      * @param accessGate   管理権限の照会（共通の門）
-     * @param checker      可視性基盤（作成者・あて先・SYSTEM_ADMIN の判定）
+     * @param checker      可視性基盤（作成者・あて先の判定）
      * @return 読めるなら true
      */
     public static boolean canRead(CirculationDocumentEntity document, Long viewerUserId,

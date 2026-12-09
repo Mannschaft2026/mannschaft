@@ -330,8 +330,12 @@ class TournamentVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userOtherTeam)).isEmpty();
         assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userWithdrawnTeam)).isEmpty();
         assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), null)).isEmpty();
-        // SystemAdmin は参加関係なく可視（基底の高速パス）
-        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), sysAdminUserId)).containsExactly(tn);
+        // 所属の無い SystemAdmin は参加チーム外の利用者と同じく不可視（基底の高速パスは戦役 Z-A PR4 で撤去。§3.6）
+        assertThat(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), sysAdminUserId))
+                .as("§3.6: 所属の無い SYSTEM_ADMIN は別チームの利用者と同一")
+                .isEqualTo(checker.filterAccessible(ReferenceType.TOURNAMENT, List.of(tn), userOtherTeam))
+                .isEmpty();
+        assertThat(checker.canView(ReferenceType.TOURNAMENT, tn, sysAdminUserId)).isFalse();
     }
 
     @Test

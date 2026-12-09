@@ -106,3 +106,7 @@ PR4(PR3持越)	team	backend/src/test/java/com/mannschaft/app/team/TeamRestoreSec
 #   FileAttachmentVisibilityResolverTest・ScheduleVisibilityResolverTest・EventVisibilityResolverTest・RecruitmentListingVisibilityResolverTest・AnnouncementFeed のペイウォール。
 # fixture の補正（期待値反転に伴う最小限）: ペイウォール 3 件（BlogPost・AnnouncementFeed・PublicPostQuery）は SYSTEM_ADMIN 単独も課金結果に従うため、未払いの課金応答をスタブ。
 #   AbstractContentVisibilityResolverTest#inactiveParentOrg は早期 return 撤去後の実サービスと同じく SystemAdmin の snapshot に停止親 ORG 情報を載せた。
+# main 取り込み（2026-12-09）で追加の反転: main #5392（CMP-261206-0222）の CirculationReadScopeConsistencyIT AC-9（SYSTEM_ADMIN 兼任メンバーが下書き以外を読める）を、同じ立場の一般メンバー（非あて先）と一覧・詳細・付随 API の完全一致へ反転。
+#   併せて回覧の直書き素通し（CirculationReadAccess#canReadScope・CirculationService#listDocuments の systemAdmin 引数）を撤去（詳細の可視性基盤の素通し撤去と一覧の範囲を揃えるため）。
+#   CirculationDocumentVisibilityResolverIntegrationTest の CANCELLED は main の写像（PUBLISHED 扱い・受信者 ACL）を採り、所属の無い SYSTEM_ADMIN のみ不可視へ反転。
+#   main #5355 の TournamentVisibilityResolver#prepareAdditionalAxisContext の snapshot.isSystemAdmin() 除外も撤去（基底の高速パス撤去後は一括判定の先読みと単体判定が食い違うため）。

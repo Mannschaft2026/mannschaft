@@ -285,6 +285,27 @@ class TournamentVisibilityResolverTest {
         }
 
         @Test
+        @DisplayName("SystemAdmin も一括判定の先読みを一般利用者と同じく通る（参加チーム所属の大会だけ可視・集合版 1 回・単件 count なし。戦役 Z-A PR4）")
+        void system_admin_uses_same_batch_prefetch() {
+            TournamentVisibilityProjection p1 = projection(1L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p2 = projection(2L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p1, p2));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L));
+
+            assertThat(resolver.filterAccessible(List.of(1L, 2L), 5L)).containsExactly(1L);
+            verify(participantRepository, times(1))
+                    .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L));
+            verify(participantRepository, never())
+                    .countActiveMemberOfAnyParticipantTeam(any(), any());
+        }
+
+        @Test
         @DisplayName("AC-8: CUSTOM 行が無ければ集合版クエリも打たない")
         void noCustomRows_noQuery() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
