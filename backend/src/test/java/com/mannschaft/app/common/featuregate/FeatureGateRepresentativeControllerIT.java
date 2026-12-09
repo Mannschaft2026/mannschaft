@@ -111,6 +111,9 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
         doReturn(true).when(accessGuard)
                 .isScopeMember(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
+        // CMP-261124-0159: 翻訳設定の在籍確認は共通の門（ScopeContentAccessGate → isMember）を通る。本試験は機能ゲートの検証のため、
+        // checkMembership と同じく在籍確認を通す（チーム 1 は非公開チームとして存在しないため親チーム上限は掛からない）。
+        doReturn(true).when(accessControlService).isMember(anyLong(), anyLong(), any());
         doNothing().when(repairPlanModuleGuard).requireEnabled(any(), anyLong());
     }
 
