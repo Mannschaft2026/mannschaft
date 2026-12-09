@@ -4,14 +4,18 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
+import com.mannschaft.app.organization.dto.ChildOrganizationResponse;
 import com.mannschaft.app.organization.dto.OrganizationSummaryResponse;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
+import com.mannschaft.app.organization.service.OrgTeamMembershipView;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.team.dto.TeamSummaryResponse;
 import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
+import com.mannschaft.app.team.service.TeamOrgMembershipSummary;
 import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -113,6 +117,50 @@ class ScopeMemberCountConsistencyIT extends AbstractMySqlIntegrationTest {
                         tuple(emptyOrganization.getSlug(), 0));
     }
 
+    @Test
+    @DisplayName("双方向の加盟一覧は加盟先の直属人数を表示する")
+    void affiliationListsUseTheSameDirectCount() {
+        seed(ScopeType.TEAM, team.getId(), persistTeam("other").getId());
+        seed(ScopeType.ORGANIZATION, organization.getId(), persistOrganization("other-org").getId());
+        affiliate(team, organization);
+        affiliate(emptyTeam, organization);
+        affiliate(team, emptyOrganization);
+        flushClear();
+
+        assertThat(teamService.getOrganizations(team.getId()))
+                .extracting(TeamOrgMembershipSummary::slug, TeamOrgMembershipSummary::memberCount)
+                .containsExactlyInAnyOrder(tuple(organization.getSlug(), ACTIVE_COUNT),
+                        tuple(emptyOrganization.getSlug(), 0));
+        assertThat(organizationService.getTeams(organization.getId()))
+                .extracting(OrgTeamMembershipView::slug, OrgTeamMembershipView::memberCount)
+                .containsExactlyInAnyOrder(tuple(team.getSlug(), ACTIVE_COUNT),
+                        tuple(emptyTeam.getSlug(), 0));
+    }
+
+    @Test
+    @DisplayName("組織階層一覧は親の人数を合算せず子ごとの直属人数を表示する")
+    void childOrganizationsKeepTheirOwnCounts() {
+        var withMembers = persistOrganization("child", keyword, organization.getId());
+        var emptyChild = persistOrganization("empty-child", keyword, organization.getId());
+        seed(ScopeType.ORGANIZATION, withMembers.getId(), organization.getId());
+        Long requesterId = activeUser();
+        flushClear();
+
+        assertThat(organizationService.getChildren(organization.getId(), requesterId, null, 10).getData())
+                .extracting(ChildOrganizationResponse::getSlug, ChildOrganizationResponse::getMemberCount)
+                .containsExactlyInAnyOrder(tuple(withMembers.getSlug(), ACTIVE_COUNT),
+                        tuple(emptyChild.getSlug(), 0));
+    }
+
+    private void affiliate(TeamEntity team, OrganizationEntity org) {
+        em.persist(TeamOrgMembershipEntity.builder()
+                .teamId(team.getId())
+                .organizationId(org.getId())
+                .status(TeamOrgMembershipEntity.Status.ACTIVE)
+                .invitedAt(LocalDateTime.now())
+                .build());
+    }
+
     private void seed(ScopeType scope, Long scopeId, Long otherId) {
         // 対象の5人: 一般2名、応援者1名、役職のみ1名、在籍と役職の両方を持つ1名。
         Long adminRole = roleId("ADMIN");
@@ -163,10 +211,15 @@ class ScopeMemberCountConsistencyIT extends AbstractMySqlIntegrationTest {
     }
 
     private OrganizationEntity persistOrganization(String suffix, String namePrefix) {
+        return persistOrganization(suffix, namePrefix, null);
+    }
+
+    private OrganizationEntity persistOrganization(String suffix, String namePrefix, Long parentId) {
         OrganizationEntity result = OrganizationEntity.builder()
                 .slug(keyword + "-" + suffix)
                 .name(namePrefix + "-" + suffix)
                 .orgType(OrganizationEntity.OrgType.OTHER)
+                .parentOrganizationId(parentId)
                 .visibility(OrganizationEntity.Visibility.PUBLIC)
                 .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE)
                 .supporterEnabled(true)

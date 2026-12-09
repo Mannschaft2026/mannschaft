@@ -1,11 +1,13 @@
 package com.mannschaft.app.team.repository;
 
+import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +19,9 @@ import java.util.Set;
  * チーム−組織所属リポジトリ。
  */
 public interface TeamOrgMembershipRepository extends JpaRepository<TeamOrgMembershipEntity, Long> {
+
+    @Query(value = ScopeMemberCountSql.ORGANIZATION, nativeQuery = true)
+    List<Object[]> countLiveOrganizationMembersByScopeIds(@Param("scopeIds") Collection<Long> scopeIds);
 
     Optional<TeamOrgMembershipEntity> findByTeamIdAndOrganizationId(Long teamId, Long organizationId);
 

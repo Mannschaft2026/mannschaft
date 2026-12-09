@@ -1,5 +1,6 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -219,6 +220,9 @@ public class OrganizationHierarchyService {
                 ? String.valueOf(page.get(page.size() - 1).getId())
                 : null;
 
+        var childIds = page.stream().map(OrganizationEntity::getId).toList();
+        var memberCounts = childIds.isEmpty() ? Map.<Long, Long>of()
+                : ScopeMemberCountSql.toCountMap(organizationRepository.countLiveMembersByScopeIds(childIds));
         List<ChildOrganizationResponse> data = page.stream()
                 .map(child -> ChildOrganizationResponse.builder()
                         .id(child.getId())
@@ -228,7 +232,7 @@ public class OrganizationHierarchyService {
                         // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決
                         .iconUrl(mediaUrlResolver.resolve(child.getIconUrl()))
                         .visibility(child.getVisibility().name())
-                        .memberCount((int) userRoleRepository.countByOrganizationId(child.getId()))
+                        .memberCount(memberCounts.getOrDefault(child.getId(), 0L).intValue())
                         .archived(child.getArchivedAt() != null)
                         .build())
                 .toList();

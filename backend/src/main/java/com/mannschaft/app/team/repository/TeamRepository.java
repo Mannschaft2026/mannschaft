@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.repository;
 
+import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.common.ScopeClosureState;
 
 import com.mannschaft.app.team.entity.TeamEntity;
@@ -24,6 +25,9 @@ import java.util.stream.Collectors;
  */
 public interface TeamRepository
         extends JpaRepository<TeamEntity, Long>, JpaSpecificationExecutor<TeamEntity> {
+
+    @Query(value = ScopeMemberCountSql.TEAM, nativeQuery = true)
+    List<Object[]> countLiveMembersByScopeIds(@Param("scopeIds") Collection<Long> scopeIds);
 
     /** フォロー先として公開できる概要を、閲覧者に依存せず一括取得する。 */
     @Query("""

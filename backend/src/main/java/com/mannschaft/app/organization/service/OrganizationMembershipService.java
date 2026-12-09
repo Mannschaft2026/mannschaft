@@ -1,5 +1,6 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -155,10 +156,8 @@ public class OrganizationMembershipService {
         List<Long> teamIds = memberships.stream().map(TeamOrgMembershipEntity::getTeamId).toList();
         Map<Long, TeamEntity> teams = new HashMap<>();
         teamRepository.findAllById(teamIds).forEach(t -> teams.put(t.getId(), t));
-        Map<Long, Long> memberCounts = new HashMap<>();
-        for (Object[] row : userRoleRepository.countGroupByTeamIdIn(teamIds)) {
-            memberCounts.put((Long) row[0], (Long) row[1]);
-        }
+        Map<Long, Long> memberCounts = ScopeMemberCountSql.toCountMap(
+                organizationRepository.countLiveAffiliatedTeamMembersByScopeIds(teamIds));
 
         List<OrgTeamMembershipView> result = new ArrayList<>(memberships.size());
         for (TeamOrgMembershipEntity m : memberships) {
