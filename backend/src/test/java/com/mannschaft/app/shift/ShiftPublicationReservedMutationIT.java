@@ -61,7 +61,7 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
                 """, Integer.class);
         if (exists != null && exists == 0) {
             new ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/V288.20261208044200__create_shift_publication_reservations.sql"))
+                    "db/migration/V290.20261208044200__create_shift_publication_reservations.sql"))
                     .execute(dataSource);
         }
     }
