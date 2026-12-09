@@ -278,6 +278,7 @@ com/mannschaft/app/social/announcement/OrgAnnouncementFeedQueryService.java	"SYS
 com/mannschaft/app/social/announcement/audience/BroadcastAudienceResolver.java	isSystemAdmin( @ pushEnabled	1
 com/mannschaft/app/social/announcement/controller/AnnouncementFeedOrgController.java	isSystemAdmin( @ canViewTargetAudience	1
 com/mannschaft/app/social/announcement/visibility/AnnouncementFeedVisibilityResolver.java	isSystemAdmin( @ isScopeAdmin	2
+com/mannschaft/app/survey/interceptor/SurveyProxyResponseAuthorizationInterceptor.java	isSystemAdmin( @ preHandle	1
 com/mannschaft/app/team/controller/TeamController.java	checkSystemAdmin( @ restoreTeam	1
 com/mannschaft/app/team/controller/TeamController.java	isSystemAdmin( @ getOrganizations	1
 com/mannschaft/app/team/repository/TeamRepository.java	findDeletedTeamsForSystemAdmin( @ -	1
