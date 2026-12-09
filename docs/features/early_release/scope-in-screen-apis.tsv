@@ -70,6 +70,7 @@ DELETE	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 PATCH	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/login/begin	in	auth	AuthWebAuthnController		1
 POST	/api/v1/auth/webauthn/login/complete	in	auth	AuthWebAuthnController		1
+POST	/api/v1/auth/webauthn/reauthenticate-begin	in	auth	AuthWebAuthnController		1
 POST	/api/v1/auth/webauthn/register/begin	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/register/complete	in	auth	AuthWebAuthnController		2
 GET	/api/v1/me/guardianship/children/{childUserId}/announcements	in	auth	GuardianChildViewController		1
@@ -491,6 +492,7 @@ POST	/api/v1/teams/{teamId}/broadcast	in	social	AnnouncementBroadcastController	
 GET	/api/v1/teams/{teamId}/friends/incoming	in	social	TeamFriendIncomingFollowController		4
 GET	/api/v1/teams/{teamId}/friends/pending	in	social	TeamFriendPendingFollowController		4
 PUT	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
+POST	/api/v1/system-admin/support-access/grants/{id}/sessions/end	in	supportaccess	SystemAdminSupportAccessController		2
 POST	/api/v1/surveys/{surveyId}/remind	in	survey	SurveyResultController		1
 POST	/api/v1/surveys/{surveyId}/responses	in	survey	SurveyResponseController		1
 GET	/api/v1/surveys/{surveyId}/responses/me	in	survey	SurveyResponseController		5
