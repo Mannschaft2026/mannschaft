@@ -584,4 +584,13 @@ public interface TeamRepository
      */
     List<TeamEntity> findBySlugInAndDeletedAtIsNullAndLifecycleStatus(
             java.util.Collection<String> slugs, TeamEntity.LifecycleStatus lifecycleStatus);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 一括退出した人数ぶん {@code member_count} を減らす（UPDATE 1 本）。
+     * 1 件ずつの退出では {@code TeamMemberCountListener} が REMOVED ごとに 1 ずつ減らす処理の一括版。
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE teams SET member_count = GREATEST(member_count - :count, 0) "
+            + "WHERE id = :teamId AND deleted_at IS NULL", nativeQuery = true)
+    int decrementMemberCountBy(@Param("teamId") Long teamId, @Param("count") int count);
 }

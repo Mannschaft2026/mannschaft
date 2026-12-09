@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.service;
 
+import com.mannschaft.app.chat.service.MembersOnlyTransitionChatService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
@@ -59,6 +60,7 @@ public class TeamVisibilityTransitionFacade {
     private final MembersOnlyTransitionMembershipService membershipTransition;
     private final MembersOnlyTransitionRoleService roleTransition;
     private final MembersOnlyTransitionSupporterService supporterTransition;
+    private final MembersOnlyTransitionChatService chatTransition;
     private final SharedFileLinkService sharedFileLinkService;
     private final SignageAccessTokenService signageAccessTokenService;
     private final ApplicationEventPublisher eventPublisher;
@@ -136,6 +138,12 @@ public class TeamVisibilityTransitionFacade {
         List<Long> removedGuests = List.of();
         if (toMembersOnly) {
             removedSupporters = membershipTransition.endActiveSupporters(teamId);
+            // 1 件ずつの退出なら同期で行う後始末のうち、遅れて届くと再加入と取り違えるものは同じトランザクションで確定する:
+            // チーム系チャンネルの参加行（旧在籍由来）と在籍数。コミット後の再発行イベントはこの 2 つを重ねて処理しない
+            int revokedChatMemberships = chatTransition.revokeTeamChannelMemberships(teamId, removedSupporters);
+            if (!removedSupporters.isEmpty()) {
+                teamRepository.decrementMemberCountBy(teamId, removedSupporters.size());
+            }
             MembersOnlyTransitionRoleService.Result role =
                     roleTransition.cleanUpForMembersOnlyTransition(teamId, removedSupporters);
             removedGuests = role.removedGuestUserIds();
@@ -145,9 +153,9 @@ public class TeamVisibilityTransitionFacade {
             transition = new TeamResponse.TeamVisibilityTransitionDto(removedSupporters.size(), removedGuests.size(),
                     rejectedApplications, role.revokedSupporterInviteTokens());
             log.info("チームをメンバー限定へ変更: teamId={}, actor={}, supporters={}, guests={}, applications={}, "
-                            + "supporterTokens={}, sharedLinks={}, signageTokens={}", teamId, actorUserId,
+                            + "supporterTokens={}, sharedLinks={}, signageTokens={}, chatMemberships={}", teamId, actorUserId,
                     removedSupporters.size(), removedGuests.size(), rejectedApplications,
-                    role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens);
+                    role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens, revokedChatMemberships);
         }
 
         TeamResponse body = withFlushedVersion(teamId, teamService.updateTeam(teamId, req).getData());

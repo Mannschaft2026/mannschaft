@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.service;
 
+import com.mannschaft.app.chat.service.MembersOnlyTransitionChatService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.filesharing.service.SharedFileLinkService;
@@ -51,6 +52,7 @@ class TeamVisibilityTransitionFacadeTest {
     @Mock private MembersOnlyTransitionMembershipService membershipTransition;
     @Mock private MembersOnlyTransitionRoleService roleTransition;
     @Mock private MembersOnlyTransitionSupporterService supporterTransition;
+    @Mock private MembersOnlyTransitionChatService chatTransition;
     @Mock private SharedFileLinkService sharedFileLinkService;
     @Mock private SignageAccessTokenService signageAccessTokenService;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -124,6 +126,8 @@ class TeamVisibilityTransitionFacadeTest {
         assertThat(body.getVisibilityTransition())
                 .isEqualTo(new TeamResponse.TeamVisibilityTransitionDto(3, 1, 2, 1));
         verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
+        verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(21L, 22L, 23L));
+        verify(teamRepository).decrementMemberCountBy(TEAM_ID, 3);
         verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher, times(1)).publishEvent(events.capture());

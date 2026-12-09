@@ -2,6 +2,11 @@ package com.mannschaft.app.team;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.chat.ChannelType;
+import com.mannschaft.app.chat.entity.ChatChannelEntity;
+import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
+import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
+import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
@@ -102,6 +107,8 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SignageAccessTokenRepository signageTokenRepository;
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private MembershipsBulkEndedEventAdapter bulkEndedAdapter;
+    @Autowired private ChatChannelRepository chatChannelRepository;
+    @Autowired private ChatChannelMemberRepository chatChannelMemberRepository;
     @Autowired private com.mannschaft.app.notification.event.TeamMembersOnlyTransitionNotificationListener notificationListener;
     @Autowired private MeterRegistry meterRegistry;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
@@ -120,6 +127,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     private Long otherTeamLinkId;
     private final List<Long> teamSignageTokenIds = new ArrayList<>();
     private Long otherTeamSignageTokenId;
+    private final List<Long> chatChannels = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -160,6 +168,10 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
             List<Long> users = new ArrayList<>(fixture.users.values());
             users.addAll(extraUsers);
             tx.executeWithoutResult(t -> {
+                for (Long channel : chatChannels) {
+                    jdbc.update("DELETE FROM chat_channel_members WHERE channel_id = ?", channel);
+                    jdbc.update("DELETE FROM chat_channels WHERE id = ?", channel);
+                }
                 for (Long teamId : teams) {
                     jdbc.update("DELETE FROM shared_file_links WHERE file_id IN (SELECT f.id FROM shared_files f "
                             + "JOIN shared_folders d ON d.id = f.folder_id WHERE d.team_id = ?)", teamId);
@@ -490,25 +502,42 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     // ───────── 一括退出の後始末（アダプタ） ─────────
 
     @Test
-    @DisplayName("AC-0159-53: 一括退出の後始末は、退出後に再加入した利用者の後始末をしない・認可キャッシュ世代を人数分進めない")
-    void 一括退出の後始末は再加入者を除き世代を重ねて進めない() throws Exception {
-        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
-                Actor.ADMIN).status()).isEqualTo(200);
-        awaitEventPoolIdle();
+    @DisplayName("AC-0159-53: 旧在籍由来のチーム系チャンネル参加と在籍数は退出と同じトランザクションで確定し、遅れた後始末は再加入後の参加行・人数を変えず認可キャッシュ世代も進めない")
+    void 一括退出の後始末は再加入と取り違えない() throws Exception {
         Long rejoined = supporters.get(0);
         Long gone = supporters.get(1);
+        Long channel = tx.execute(t -> chatChannelRepository.saveAndFlush(ChatChannelEntity.builder()
+                .channelType(ChannelType.TEAM_PRIVATE).teamId(fixture.teamId).name("非公開化試練の招待制チャンネル")
+                .isPrivate(true).createdBy(fixture.user(Actor.ADMIN)).build()).getId());
+        chatChannels.add(channel);
+        for (Long userId : List.of(rejoined, gone)) {
+            tx.executeWithoutResult(t -> chatChannelMemberRepository.saveAndFlush(ChatChannelMemberEntity.builder()
+                    .channelId(channel).userId(userId).build()));
+        }
+        jdbc.update("UPDATE teams SET member_count = 10 WHERE id = ?", fixture.teamId);
+
+        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
+                Actor.ADMIN).status()).isEqualTo(200);
+
+        assertThat(chatMemberships(channel)).as("旧在籍由来の招待制チャンネル参加は退出と同時に消える").isEmpty();
+        assertThat(memberCount()).as("在籍数は退出と同じトランザクションで 3 人ぶん減る").isEqualTo(7);
+        awaitEventPoolIdle();
+        assertThat(memberCount()).as("非同期の後始末で重ねて減らさない").isEqualTo(7);
+
+        // 遅れた後始末より前に 1 人が再加入し、招待制チャンネルへ再招待された状態を作る（再加入の ASSIGNED で +1 相当）
         List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
         for (Long userId : List.of(rejoined, gone)) {
             ended.add(new MembershipsBulkEndedEvent.EndedMembership(userId, jdbc.queryForObject(
                     "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? "
                             + "AND left_at IS NOT NULL", Long.class, userId, fixture.teamId)));
         }
-        // 公開へ戻し、1 人だけ（遅延した後始末より前に）再加入した状態を作る
         tx.executeWithoutResult(t -> {
             ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE");
             MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, fixture.teamId, RoleKind.SUPPORTER);
         });
-        jdbc.update("UPDATE teams SET member_count = 10 WHERE id = ?", fixture.teamId);
+        tx.executeWithoutResult(t -> chatChannelMemberRepository.saveAndFlush(ChatChannelMemberEntity.builder()
+                .channelId(channel).userId(rejoined).build()));
+        jdbc.update("UPDATE teams SET member_count = 8 WHERE id = ?", fixture.teamId);
         MembershipsBulkEndedEventAdapter target = AopTestUtils.getUltimateTargetObject(bulkEndedAdapter);
 
         List<String> sqls;
@@ -518,14 +547,23 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
             sqls = capture.capturedSqls();
         }
 
-        assertThat(jdbc.queryForObject("SELECT member_count FROM teams WHERE id = ?", Integer.class, fixture.teamId))
-                .as("再加入していない 1 人ぶんだけ在籍数の後始末が走る（再加入者の REMOVED は渡さない）").isEqualTo(9);
+        assertThat(chatMemberships(channel)).as("再加入後に付いた参加行は残る").containsExactly(rejoined);
+        assertThat(memberCount()).as("遅れた後始末は在籍数を変えない").isEqualTo(8);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, rejoined, fixture.teamId))
                 .as("再加入後の在籍はそのまま").isEqualTo(1);
         assertThat(sqls.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT)
                 .contains("role_permission_cache_generations")).count())
                 .as("認可キャッシュ世代は発行元で確定済みなので後始末では 0 本").isZero();
+    }
+
+    private List<Long> chatMemberships(Long channelId) {
+        return jdbc.queryForList("SELECT user_id FROM chat_channel_members WHERE channel_id = ? ORDER BY user_id",
+                Long.class, channelId);
+    }
+
+    private int memberCount() {
+        return jdbc.queryForObject("SELECT member_count FROM teams WHERE id = ?", Integer.class, fixture.teamId);
     }
 
     // ───────── AC-0159-61（BE） ─────────

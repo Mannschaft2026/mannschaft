@@ -15,7 +15,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class RolePermissionCacheMembershipListenerBulkTest {
 
     @Test
-    @DisplayName("permissionCacheGenerationAdvanced=true の REMOVED は世代更新を予約しない（トランザクション同期にも触れない）")
+    @DisplayName("appliedInIssuingTransaction=true の REMOVED は世代更新を予約しない（トランザクション同期にも触れない）")
     void 確定済みの世代は進めない() {
         RolePermissionCacheGenerationService generations = mock(RolePermissionCacheGenerationService.class);
         RolePermissionCacheMembershipListener listener = new RolePermissionCacheMembershipListener(generations);
@@ -26,6 +26,6 @@ class RolePermissionCacheMembershipListenerBulkTest {
 
         verifyNoInteractions(generations);
         assertThat(new MembershipChangedEvent(1L, "TEAM", 10L, MembershipChangedEvent.ChangeType.REMOVED)
-                .permissionCacheGenerationAdvanced()).as("通常の所属変更は従来どおり世代を進める").isFalse();
+                .appliedInIssuingTransaction()).as("通常の所属変更は従来どおり世代を進める").isFalse();
     }
 }

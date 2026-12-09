@@ -67,6 +67,11 @@ public class TeamMemberCountListener {
         if (!SCOPE_TYPE_TEAM.equals(event.scopeType())) {
             return; // ORGANIZATION スコープは対象外
         }
+        if (event.appliedInIssuingTransaction()) {
+            // 一括退出の再発行（CMP-261124-0159）: 減算は退出と同じトランザクションで人数分まとめて確定済み
+            //（再加入の有無にかかわらず旧在籍の終了を反映する。ここで重ねて減らさない）
+            return;
+        }
 
         try {
             switch (event.changeType()) {

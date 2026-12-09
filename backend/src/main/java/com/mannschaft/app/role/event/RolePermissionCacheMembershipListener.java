@@ -23,7 +23,7 @@ public class RolePermissionCacheMembershipListener {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onMembershipChanged(MembershipChangedEvent event) {
-        if (event.permissionCacheGenerationAdvanced()) {
+        if (event.appliedInIssuingTransaction()) {
             // 一括退出の再発行（CMP-261124-0159）: 世代は発行元のトランザクションで 1 回だけ進めて確定済み
             return;
         }

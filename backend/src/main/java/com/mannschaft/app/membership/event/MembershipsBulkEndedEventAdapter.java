@@ -28,6 +28,16 @@ import java.util.Set;
  * を発行する。既存の後始末リスナー（チャンネルメンバー・権限キャッシュ・サポーター数・ダッシュボードのキャッシュ無効化ほか）は
  * 変更せず、そのまま同じ処理を行う。発行元のトランザクションの中では人数分のイベントを発行しない。</p>
  *
+ * <p><b>同期で行う後始末と遅延の扱い（購読者の点検。CMP-261124-0159）</b>: 1 件ずつの退出で同期に行う後始末のうち、
+ * 遅れて届くと退出後の再加入・再招待と取り違えるものは、発行元（{@code TeamVisibilityTransitionFacade}）が退出と同じ
+ * トランザクションで集合演算で確定し、ここで再発行するイベントには {@link MembershipChangedEvent#appliedInIssuingTransaction()}
+ * を立てて重ねて処理させない: 認可キャッシュ世代（{@code RolePermissionCacheMembershipListener}）、チーム系チャンネルの参加行
+ * （{@code ChatMembershipRevokeListener}。旧在籍由来の招待制チャンネルの参加も必ず消え、再加入後の参加行は残る）、在籍数
+ * （{@code TeamMemberCountListener}。再加入の有無にかかわらず旧在籍の終了を反映）。そのほかの購読者（ダッシュボード・
+ * チーム詳細のキャッシュ無効化、支払い資格、個人時間割、行事・予定の代理、Google カレンダー連携、確認通知、マイスコープフォルダ。
+ * 組織スコープ専用の委員会・組織詳細は対象外）は利用者とスコープの今の状態に対する後始末なので、退出後に再加入した利用者には
+ * 渡さない（再加入後の状態を消さない）。終了した加入期間に束縛された {@link TeamEffortMembershipRevokedEvent} は常に渡す。</p>
+ *
  * <p>閲覧の拒否は後始末の完了を待たない: 外した利用者の在籍はコミットの時点で終わっており、チームの中身は
  * F00 §20 の親チーム上限で既に拒否される。後始末の 1 区切りが失敗しても他の区切りは続け、失敗は ERROR で残す
  * （区切り単位でロールバックされ、日次の補正バッチ・次の操作で収束する既存の後始末と同じ扱い）。</p>
@@ -88,8 +98,8 @@ public class MembershipsBulkEndedEventAdapter {
 
     /**
      * {@code MembershipService#leave} が 1 件の退出で発行するのと同じイベントを発行する（監査イベントは SUPPORTER 対象外で発行しない）。
-     * 認可キャッシュ世代は発行元のトランザクションで 1 回だけ進めて確定済みなので、{@link MembershipChangedEvent} には
-     * その旨を載せて人数分の世代更新をさせない。
+     * 発行元のトランザクションで確定済みの後始末（認可キャッシュ世代 1 回・チーム系チャンネルの参加行・在籍数）は
+     * {@link MembershipChangedEvent#appliedInIssuingTransaction()} を立てて重ねて処理させない。
      */
     private void publishLeaveEvents(MembershipsBulkEndedEvent event, MembershipsBulkEndedEvent.EndedMembership m,
                                     boolean rejoined) {
