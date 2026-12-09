@@ -4,6 +4,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.event.entity.EventRsvpResponseEntity;
+import com.mannschaft.app.event.event.EventCareNotificationTriggerEvent;
 import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventRepository;
 import com.mannschaft.app.event.repository.EventRsvpResponseRepository;
@@ -11,12 +12,15 @@ import com.mannschaft.app.family.CareCategory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -35,6 +39,18 @@ import java.util.stream.Collectors;
  * カットオフ時刻を遅刻分だけ後ろにずらし、実際の想定到着時刻を基準にアラートを送信する。</p>
  *
  * <p>{@code care.absent-alert.enabled=false} でテスト時に無効化できる。</p>
+ *
+ * <h2>通知はバッチTXのコミット後（CMP-261002-1603）</h2>
+ * <p>是正前はバッチ全体の {@code @Transactional} の内側から {@code CareEventNotificationService} の
+ * 送信メソッドを同期で呼んでおり、通知と冪等ログがバッチ1回ぶん丸ごと1トランザクションに載っていた。
+ * 1件の失敗で rollback-only が立つと、その回に送った全アラートの冪等ログが巻き戻る一方で
+ * 非同期の配信（Push / WebSocket）は既に走っているため、次の回（3分後）に同じ通知が再送されていた。
+ * 是正後は送信対象をイベントごとに集めて {@link EventCareNotificationTriggerEvent}
+ * （{@code NO_CONTACT_CHECK} / {@code ABSENT_ALERT}）を publish するだけに留め、実送信は
+ * {@code EventCareNotificationTriggerListener}（{@code AFTER_COMMIT}）がケア対象者1人ずつ
+ * {@code CareEventNotificationService} を呼んで行う（ケア対象者ごとに独立したトランザクション）。
+ * 冪等チェックは {@code CareEventNotificationService} が送信と同じトランザクションで行うため、
+ * AFTER_COMMIT へ移しても二重送信は起きない。</p>
  */
 @Slf4j
 @Service
@@ -82,7 +98,8 @@ public class CareAbsentAlertBatchService {
     private final EventRsvpResponseRepository rsvpResponseRepository;
     private final EventCheckinRepository eventCheckinRepository;
     private final CareLinkService careLinkService;
-    private final CareEventNotificationService careEventNotificationService;
+    /** CMP-261002-1603: 通知はバッチTXのコミット後に配送リスナーが送る（ここでは publish だけ）。 */
+    private final ApplicationEventPublisher eventPublisher;
 
     // =========================================================
     // スケジュールバッチ（3分間隔）
@@ -98,7 +115,8 @@ public class CareAbsentAlertBatchService {
      * カットオフを遅刻分だけ後ろにずらす（例: MINOR・10分ベース・遅刻30分申告 → 開始40分後に通知）。
      * N+1 防止のため、イベントのアクティブ RSVP をメモリマップに一括キャッシュする。</p>
      *
-     * <p>冪等チェックは {@link CareEventNotificationService#sendNoContactCheck} に委譲する。</p>
+     * <p>送信対象は {@link EventCareNotificationTriggerEvent} として publish し、冪等チェックと送信は
+     * コミット後の配送リスナーから呼ばれる {@link CareEventNotificationService} が行う。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
@@ -127,15 +145,20 @@ public class CareAbsentAlertBatchService {
                 rsvpResponseRepository.findByEventIdInAndResponse(activeEventIds, RESPONSE_ATTENDING);
         Map<String, EventRsvpResponseEntity> rsvpMap = buildRsvpMap(allCandidates);
 
+        Map<Long, List<Long>> targetsByEvent = new LinkedHashMap<>();
         for (EventRsvpResponseEntity rsvp : allCandidates) {
             try {
-                processNoContactCheck(rsvp, now, rsvpMap);
+                AlertTarget target = processNoContactCheck(rsvp, now, rsvpMap);
+                if (target != null) {
+                    targetsByEvent.computeIfAbsent(target.eventId(), k -> new ArrayList<>()).add(target.userId());
+                }
             } catch (Exception e) {
                 log.warn("NO_CONTACT_CHECK 処理中にエラー: eventId={}, userId={}, error={}",
                         rsvp.getEventId(), rsvp.getUserId(), e.getMessage(), e);
             }
         }
-        log.debug("NO_CONTACT_CHECK バッチ完了: 候補件数={}", allCandidates.size());
+        publishTriggers(EventCareNotificationTriggerEvent.Kind.NO_CONTACT_CHECK, targetsByEvent);
+        log.debug("NO_CONTACT_CHECK バッチ完了: 候補件数={}, 送信対象イベント数={}", allCandidates.size(), targetsByEvent.size());
     }
 
     /**
@@ -148,7 +171,8 @@ public class CareAbsentAlertBatchService {
      * カットオフを遅刻分だけ後ろにずらす。
      * N+1 防止のため、イベントのアクティブ RSVP をメモリマップに一括キャッシュする。</p>
      *
-     * <p>冪等チェックは {@link CareEventNotificationService#sendAbsentAlert} に委譲する。</p>
+     * <p>送信対象は {@link EventCareNotificationTriggerEvent} として publish し、冪等チェックと送信は
+     * コミット後の配送リスナーから呼ばれる {@link CareEventNotificationService} が行う。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
             gateKeys = {"FEATURE_FAMILY_CARE_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
@@ -175,15 +199,20 @@ public class CareAbsentAlertBatchService {
                 rsvpResponseRepository.findByEventIdInAndResponse(activeEventIds, RESPONSE_ATTENDING);
         Map<String, EventRsvpResponseEntity> rsvpMap = buildRsvpMap(allCandidates);
 
+        Map<Long, List<Long>> targetsByEvent = new LinkedHashMap<>();
         for (EventRsvpResponseEntity rsvp : allCandidates) {
             try {
-                processAbsentAlertCheck(rsvp, now, rsvpMap);
+                AlertTarget target = processAbsentAlertCheck(rsvp, now, rsvpMap);
+                if (target != null) {
+                    targetsByEvent.computeIfAbsent(target.eventId(), k -> new ArrayList<>()).add(target.userId());
+                }
             } catch (Exception e) {
                 log.warn("ABSENT_ALERT 処理中にエラー: eventId={}, userId={}, error={}",
                         rsvp.getEventId(), rsvp.getUserId(), e.getMessage(), e);
             }
         }
-        log.debug("ABSENT_ALERT バッチ完了: 候補件数={}", allCandidates.size());
+        publishTriggers(EventCareNotificationTriggerEvent.Kind.ABSENT_ALERT, targetsByEvent);
+        log.debug("ABSENT_ALERT バッチ完了: 候補件数={}, 送信対象イベント数={}", allCandidates.size(), targetsByEvent.size());
     }
 
     // =========================================================
@@ -191,7 +220,7 @@ public class CareAbsentAlertBatchService {
     // =========================================================
 
     /**
-     * 1件の RSVP に対して NO_CONTACT_CHECK の送信判定を行う。
+     * 1件の RSVP が NO_CONTACT_CHECK の送信対象かを判定する。
      *
      * <p>Phase8 §15 遅刻連絡対応:
      * expectedArrivalMinutesLate が設定されている場合は、ソフト確認のカットオフを
@@ -200,21 +229,22 @@ public class CareAbsentAlertBatchService {
      * @param rsvp    RSVP回答エンティティ
      * @param now     現在日時
      * @param rsvpMap イベントIDとユーザーIDをキーにした RSVP マップ（N+1 防止用）
+     * @return 送信対象ならその宛先、対象外なら {@code null}
      */
-    private void processNoContactCheck(EventRsvpResponseEntity rsvp,
+    private AlertTarget processNoContactCheck(EventRsvpResponseEntity rsvp,
                                         LocalDateTime now,
                                         Map<String, EventRsvpResponseEntity> rsvpMap) {
         Long userId = rsvp.getUserId();
         Long eventId = rsvp.getEventId();
 
         // ケア対象者でなければスキップ
-        if (!careLinkService.isUnderCare(userId)) return;
+        if (!careLinkService.isUnderCare(userId)) return null;
 
         // チェックイン済みならスキップ
-        if (eventCheckinRepository.existsByEventIdAndUserId(eventId, userId)) return;
+        if (eventCheckinRepository.existsByEventIdAndUserId(eventId, userId)) return null;
 
         // Phase8 §15: 事前欠席連絡済みは無断不着扱いしない（既に欠席意思が示されているため）
-        if (rsvp.getAdvanceAbsenceReason() != null) return;
+        if (rsvp.getAdvanceAbsenceReason() != null) return null;
 
         // カテゴリ別タイミング判定
         CareCategory category = resolveCategory(userId);
@@ -225,18 +255,18 @@ public class CareAbsentAlertBatchService {
         int effectiveMinutes = softMinutes + lateOffset;
         LocalDateTime requiredCutoff = now.minusMinutes(effectiveMinutes);
 
-        if (!isEventStartedBefore(eventId, requiredCutoff, now)) return;
+        if (!isEventStartedBefore(eventId, requiredCutoff, now)) return null;
 
         if (lateOffset > 0) {
             log.debug("NO_CONTACT_CHECK（遅刻オフセット適用）: eventId={}, userId={}, base={}分, offset={}分, effective={}分",
                     eventId, userId, softMinutes, lateOffset, effectiveMinutes);
         }
 
-        careEventNotificationService.sendNoContactCheck(userId, eventId);
+        return new AlertTarget(eventId, userId);
     }
 
     /**
-     * 1件の RSVP に対して ABSENT_ALERT の送信判定を行う。
+     * 1件の RSVP が ABSENT_ALERT の送信対象かを判定する。
      *
      * <p>Phase8 §15 遅刻連絡対応:
      * expectedArrivalMinutesLate が設定されている場合は、正式アラートのカットオフを
@@ -245,19 +275,20 @@ public class CareAbsentAlertBatchService {
      * @param rsvp    RSVP回答エンティティ
      * @param now     現在日時
      * @param rsvpMap イベントIDとユーザーIDをキーにした RSVP マップ（N+1 防止用）
+     * @return 送信対象ならその宛先、対象外なら {@code null}
      */
-    private void processAbsentAlertCheck(EventRsvpResponseEntity rsvp,
+    private AlertTarget processAbsentAlertCheck(EventRsvpResponseEntity rsvp,
                                           LocalDateTime now,
                                           Map<String, EventRsvpResponseEntity> rsvpMap) {
         Long userId = rsvp.getUserId();
         Long eventId = rsvp.getEventId();
 
-        if (!careLinkService.isUnderCare(userId)) return;
+        if (!careLinkService.isUnderCare(userId)) return null;
 
-        if (eventCheckinRepository.existsByEventIdAndUserId(eventId, userId)) return;
+        if (eventCheckinRepository.existsByEventIdAndUserId(eventId, userId)) return null;
 
         // Phase8 §15: 事前欠席連絡済みは無断不着アラート対象外
-        if (rsvp.getAdvanceAbsenceReason() != null) return;
+        if (rsvp.getAdvanceAbsenceReason() != null) return null;
 
         CareCategory category = resolveCategory(userId);
         int alertMinutes = ABSENT_ALERT_MINUTES.getOrDefault(category, MIN_ABSENT_ALERT_MINUTES);
@@ -267,14 +298,27 @@ public class CareAbsentAlertBatchService {
         int effectiveMinutes = alertMinutes + lateOffset;
         LocalDateTime requiredCutoff = now.minusMinutes(effectiveMinutes);
 
-        if (!isEventStartedBefore(eventId, requiredCutoff, now)) return;
+        if (!isEventStartedBefore(eventId, requiredCutoff, now)) return null;
 
         if (lateOffset > 0) {
             log.debug("ABSENT_ALERT（遅刻オフセット適用）: eventId={}, userId={}, base={}分, offset={}分, effective={}分",
                     eventId, userId, alertMinutes, lateOffset, effectiveMinutes);
         }
 
-        careEventNotificationService.sendAbsentAlert(userId, eventId);
+        return new AlertTarget(eventId, userId);
+    }
+
+    /** 送信対象（イベントIDとケア対象者のユーザーID）。 */
+    private record AlertTarget(Long eventId, Long userId) {
+    }
+
+    /**
+     * 送信対象をイベントごとに {@link EventCareNotificationTriggerEvent} として publish する。
+     * 配送リスナーはバッチTXのコミット後（{@code AFTER_COMMIT}）に動く。
+     */
+    private void publishTriggers(EventCareNotificationTriggerEvent.Kind kind, Map<Long, List<Long>> targetsByEvent) {
+        targetsByEvent.forEach((eventId, userIds) ->
+                eventPublisher.publishEvent(new EventCareNotificationTriggerEvent(eventId, kind, List.copyOf(userIds))));
     }
 
     /**
