@@ -306,6 +306,10 @@ def emit(d):
         o.append(f"| `pages/{dname}/` | `{pk}` | {basis} |")
     o.append("")
     o.append("判定保留（件数に含めない）: " + ", ".join(f"`pages/{x}/`（{b}）" for x, b in d["fe_unknown"]) + "\n")
+    # (f) 範囲内画面が叩く範囲外 API（陣 A3-0）。抽出は extract_screen_api_deps.py（循環を避けて遅延 import）
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import extract_screen_api_deps as deps
+    o.append(deps.emit_section(deps.analyze()))
     o.append("(e) は A0 のディレクトリ名からの写像で、保留を含む。ページ単位の判定の正本は (g)（陣 A4-0）。\n")
     o += d["pages_md"]
     o.append("## 全体合計\n")

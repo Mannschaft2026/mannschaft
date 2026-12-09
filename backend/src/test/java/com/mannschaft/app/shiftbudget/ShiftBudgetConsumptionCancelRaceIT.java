@@ -324,7 +324,11 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
 
     private record WaitSnapshot(int waitingTransactions, List<String> locks) { }
 
-    /** 当fixtureの割当PK/消化2PKのPRIMARY RECORD待機だけを取り出す。 */
+    /**
+     * 当fixtureの割当PK/消化2PK/親スケジュールPKのPRIMARY RECORD待機だけを取り出す。
+     * 取消は最初に親スケジュール行を FOR UPDATE で取る（CMP-260909-2152 α とのロック順統一）ため、後続の取消TXは
+     * 親PKで待つ。どちらで待っても「2つの取消TXが同時に進行中」という前提は同じ。
+     */
     private WaitSnapshot cancellationWaits(Connection observer, long blockerConnectionId) throws SQLException {
         try (var query = observer.prepareStatement("""
                 SELECT w.REQUESTING_ENGINE_TRANSACTION_ID AS requesting_tx,
@@ -338,13 +342,15 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
                 WHERE l.OBJECT_SCHEMA = ? AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_TYPE = 'RECORD'
                  AND request_thread.PROCESSLIST_ID <> ?
                  AND ((l.OBJECT_NAME = 'shift_budget_allocations' AND l.LOCK_DATA = ?)
-                  OR (l.OBJECT_NAME = 'shift_budget_consumptions' AND l.LOCK_DATA IN (?, ?)))
+                  OR (l.OBJECT_NAME = 'shift_budget_consumptions' AND l.LOCK_DATA IN (?, ?))
+                  OR (l.OBJECT_NAME = 'shift_schedules' AND l.LOCK_DATA = ?))
                 """)) {
             query.setString(1, MYSQL.getDatabaseName());
             query.setLong(2, blockerConnectionId);
             query.setString(3, fixture.allocationId().toString());
             query.setString(4, fixture.targetIds().getFirst().toString());
             query.setString(5, fixture.targetIds().getLast().toString());
+            query.setString(6, fixture.shiftId().toString());
             var transactions = new HashSet<String>();
             var locks = new java.util.ArrayList<String>();
             try (var rows = query.executeQuery()) {

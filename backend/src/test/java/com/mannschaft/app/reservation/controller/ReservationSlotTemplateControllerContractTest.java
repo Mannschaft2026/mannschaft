@@ -113,7 +113,7 @@ class ReservationSlotTemplateControllerContractTest {
 
         @Bean
         AccessGuard accessGuard(AccessControlService accessControlService) {
-            return new AccessGuard(accessControlService);
+            return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（AuthorizationIntegrationTest と同一） ──

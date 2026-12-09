@@ -107,7 +107,7 @@ class ReservationRecurringBlockedTimeControllerContractTest {
 
         @Bean
         AccessGuard accessGuard(AccessControlService accessControlService) {
-            return new AccessGuard(accessControlService);
+            return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
         @Bean

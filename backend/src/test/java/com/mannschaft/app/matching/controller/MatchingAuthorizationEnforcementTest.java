@@ -166,7 +166,7 @@ class MatchingAuthorizationEnforcementTest {
         /** SpEL {@code @accessGuard.isScopeAdmin(...)} / {@code isScopeMember(...)} 解決用の実 AccessGuard（判定は mock へ委譲）。 */
         @Bean
         AccessGuard accessGuard(AccessControlService accessControlService) {
-            return new AccessGuard(accessControlService);
+            return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（ReservationAuthorizationEnforcementTest と同一） ──

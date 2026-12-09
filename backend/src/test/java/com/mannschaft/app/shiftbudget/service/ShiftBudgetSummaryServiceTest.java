@@ -92,12 +92,8 @@ class ShiftBudgetSummaryServiceTest {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         // BUDGET_VIEW チェック → true、BUDGET_ADMIN チェック → false の2回呼ばれる
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        // BUDGET_VIEW: 例外を投げない、BUDGET_ADMIN: 例外を投げる
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
-                .when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(false);
         // alerts 実集計の戻り（デフォルトで空）
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
                 .thenReturn(Collections.emptyList());
@@ -107,10 +103,8 @@ class ShiftBudgetSummaryServiceTest {
     private void givenBudgetAdmin() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
-        lenient().doNothing().when(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        lenient().when(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(true);
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
                 .thenReturn(Collections.emptyList());
     }
@@ -136,7 +130,7 @@ class ShiftBudgetSummaryServiceTest {
     private ShiftBudgetConsumptionEntity consumptionWith(Long userId, BigDecimal amount,
                                                           BigDecimal hours,
                                                           ShiftBudgetConsumptionStatus status) {
-        return ShiftBudgetConsumptionEntity.builder()
+        return ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15))
                 .allocationId(ALLOCATION_ID)
                 .shiftId(700L)
                 .slotId(800L)

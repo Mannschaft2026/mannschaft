@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261013-0822",
+  "scope": "app",
+  "implementation": {
+    "pr": 5246,
+    "sha": "f23b7c904500b23560cd1b380db91f2b283e7912"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "正規モジュール circular が有効なとき、チーム管理者と一般部員に既存の回覧一覧へのリンクを表示し、一覧へ到達できる。",
+      "tests": [
+        {
+          "name": "回覧導線: ADMIN・MEMBER の circular=true と回覧一覧への到達",
+          "evidence": "frontend/app/components/BaseSidebar.spec.ts"
+        },
+        {
+          "name": "実機: 通常ADMIN・MEMBERでチームメニューから回覧一覧へ",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "モジュール無効時はチーム管理者と一般部員に表示せず、サポーター非表示とシステム管理者の既存表示を維持する。",
+      "tests": [
+        {
+          "name": "回覧導線: ADMIN・MEMBER の circular=false、SUPPORTER、SYSTEM_ADMIN",
+          "evidence": "frontend/app/components/BaseSidebar.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存のサイドバー順序・組織側導線と回覧APIの閲覧境界を維持する。",
+      "tests": [
+        {
+          "name": "CN-SIDEBAR-001〜004",
+          "evidence": "frontend/tests/unit/pages/confirmable-notifications-settings.spec.ts"
+        },
+        {
+          "name": "実機: 他チームADMIN・非所属の直URLを拒否",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47595120414
+    },
+    {
+      "runId": 47595120466
+    },
+    {
+      "runId": 47595120473
+    },
+    {
+      "runId": 47595120458
+    },
+    {
+      "runId": 47595120416
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246/files"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧モジュール参照により、回覧を有効にしたチームで管理者と一般部員のメニューに回覧導線が出ない。",
+      "test": "BaseSidebar 回覧導線: ADMIN・MEMBER の circular=true",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5246",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47595120458"
+    }
+  ]
+}

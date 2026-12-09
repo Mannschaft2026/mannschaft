@@ -5,7 +5,6 @@ import com.mannschaft.app.admin.entity.PlatformAnnouncementEntity;
 import com.mannschaft.app.admin.repository.PlatformAnnouncementRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
-import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
@@ -112,6 +111,12 @@ public class DashboardService {
     private final TimelinePostRepository timelinePostRepository;
     private final BulletinUnreadQueryService bulletinUnreadQueryService;
     private final BulletinReadStatusRepository bulletinReadStatusRepository;
+    /**
+     * 未使用（CMP-261124-0159 でチャットの未読件数を chat ドメインの照会 Service 経由の集計へ移した）。ただしコンストラクタの
+     * 引数並びが凍結ストア（D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が新規違反として再計上されるため
+     * 残している（{@code ChatChannelService#accessControlService} と同じ扱い）。凍結ストアの棚卸しで外すこと。
+     */
+    @SuppressWarnings("unused")
     private final ChatChannelMemberRepository chatChannelMemberRepository;
     private final PlatformAnnouncementRepository platformAnnouncementRepository;
     private final UserRoleRepository userRoleRepository;
@@ -204,11 +209,7 @@ public class DashboardService {
         long overdueCount = incompleteTodos.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
                 .count();
-        List<Map<String, Object>> todoItems = incompleteTodos.stream()
-                .limit(DASHBOARD_ITEM_LIMIT)
-                .map(this::toTodoMap)
-                .toList();
-        builder.personalTodo(Map.of("items", todoItems, "overdue_count", overdueCount, "total_incomplete", (long) incompleteTodos.size()));
+        builder.personalTodo(personalTodoSummary(userId, incompleteTodos, overdueCount));
 
         // platform_announcements 連携: 有効な告知を取得
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -295,16 +296,26 @@ public class DashboardService {
             }
         }
         // チャット: ユーザーが参加しているチャンネルの未読数合計。
-        List<ChatChannelMemberEntity> chatMemberships = chatChannelMemberRepository.findByUserId(userId);
-        long totalUnreadChat = chatMemberships.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネルの未読は件数バッジに含めない
+        //（chat ドメインの照会 Service で一括判定。チャンネル数・チーム数に比例しない）。
+        long totalUnreadChat = countUnreadChatExcludingBeyondTeamContentCap(userId);
         return Map.of(
                 "bulletin_threads", List.of(),
                 "chat_channels", List.of(),
                 "total_unread_bulletin", totalUnreadBulletin,
                 "total_unread_chat", totalUnreadChat
         );
+    }
+
+    /**
+     * 参加チャンネルの未読数の合計（件数バッジ）。親チーム上限を越えるチーム系チャンネルの未読は含めない
+     * （CMP-261124-0159・AC-0159-23。個人ダッシュボードの一括取得と {@code GET /dashboard/unread-threads} が共有する）。
+     *
+     * @param userId 閲覧者
+     * @return 未読数の合計
+     */
+    public long countUnreadChatExcludingBeyondTeamContentCap(Long userId) {
+        return scopeWidgetSummaryService.sumUnreadChatCount(userId);
     }
 
     /**
@@ -402,11 +413,33 @@ public class DashboardService {
         long overdueCount = incompleteTodos.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
                 .count();
-        List<Map<String, Object>> todoItems = incompleteTodos.stream()
-                .limit(DASHBOARD_ITEM_LIMIT)
+        return personalTodoSummary(userId, incompleteTodos, overdueCount);
+    }
+
+    /**
+     * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
+     *
+     * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
+     * 表示・件数に含めない。除くべき TODO の ID と期限超過件数は todo ドメインの照会 Service が ID・期限だけの投影で
+     * 1 回だけ判定する（本文を再取得しない）。表示用の変換は除外と件数制限の後に、表示する分だけ行う（遅延評価）。</p>
+     */
+    private Map<String, Object> personalTodoSummary(Long userId, List<?> incompleteTodos, long overdueCount) {
+        @SuppressWarnings("unchecked")
+        List<TodoEntity> todos = (List<TodoEntity>) incompleteTodos;
+        com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion excluded =
+                incompleteTodos.isEmpty()
+                        ? com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE
+                        : java.util.Objects.requireNonNullElse(scopeActionRequiredFacade.findPersonalTodoExclusion(
+                                userId, LocalDate.now(TimezoneContextHolder.get())),
+                                com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE);
+        List<Map<String, Object>> todoItems = todos.stream()
                 .map(this::toTodoMap)
+                .filter(todo -> excluded.todoIds().isEmpty() || !excluded.todoIds().contains((Long) todo.get("id")))
+                .limit(DASHBOARD_ITEM_LIMIT)
                 .toList();
-        return Map.of("items", todoItems, "overdue_count", overdueCount, "total_incomplete", (long) incompleteTodos.size());
+        return Map.of("items", todoItems,
+                "overdue_count", Math.max(0L, overdueCount - excluded.overdueCount()),
+                "total_incomplete", Math.max(0L, (long) incompleteTodos.size() - excluded.todoIds().size()));
     }
 
     /**
@@ -417,7 +450,9 @@ public class DashboardService {
      * @param statsPeriod 統計期間（TODAY / WEEK / MONTH）
      */
     public TeamDashboardResponse getTeamDashboard(Long userId, Long teamId, String statsPeriod) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        // CMP-261124-0159（AC-0159-23）: チームダッシュボードはチームの中身。非公開チームでは正式メンバー以上だけが読める
+        //（共通の門。拒否は checkMembership の部外者拒否と同一の 403 COMMON_002）。
+        scopeActionRequiredFacade.checkScopeContentAccess(userId, teamId, "TEAM");
         boolean isAdmin = accessControlService.isAdminOrAbove(userId, teamId, "TEAM");
 
         // F02.2.1: 閲覧者ロール解決と可視性マップ取得（管理者バイパスにも対応）
@@ -511,11 +546,9 @@ public class DashboardService {
             }
         }
 
-        // チャットチャンネル未読(チーム内)
-        List<ChatChannelMemberEntity> chatMembers = chatChannelMemberRepository.findByUserId(userId);
-        long unreadChatCount = chatMembers.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // チャットチャンネル未読（閲覧者の参加チャンネル全体の件数バッジ）。CMP-261124-0159（AC-0159-23）: 親チーム上限を越える
+        // チーム系チャンネル（他の非公開チームのものを含む）の未読は含めない（個人ダッシュボードと同じ集計）。
+        long unreadChatCount = countUnreadChatExcludingBeyondTeamContentCap(userId);
 
         // platform_announcements
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -645,7 +678,8 @@ public class DashboardService {
      * @param statsPeriod 統計期間（TODAY / WEEK / MONTH）
      */
     public OrgDashboardResponse getOrgDashboard(Long userId, Long orgId, String statsPeriod) {
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        // CMP-261124-0159: 組織スコープの門は checkMembership と同一の判定（挙動不変。直呼びを門の名前へ書き分ける）
+        scopeActionRequiredFacade.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
         boolean isAdmin = accessControlService.isAdminOrAbove(userId, orgId, "ORGANIZATION");
 
         // F02.2.1: 閲覧者ロール解決と可視性マップ取得

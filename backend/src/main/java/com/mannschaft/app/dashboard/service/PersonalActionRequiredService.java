@@ -1,6 +1,7 @@
 package com.mannschaft.app.dashboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.config.AsyncConfig;
@@ -67,6 +68,8 @@ public class PersonalActionRequiredService {
     }
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 親チーム上限（非公開チームの要対応は正式メンバー以上にだけ見せる）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ScopeActionRequiredFacade scopeActionRequiredFacade;
     /** チームの slug / name バルク解決用（D-1: Entity 直接参照禁止のため Service 経由）。 */
     private final TeamService teamService;
@@ -81,7 +84,10 @@ public class PersonalActionRequiredService {
      */
     public PersonalActionRequiredResponse getPersonalActionRequired(Long userId) {
         // 所属チーム・組織の ID 一覧を取得する（user_roles ∪ memberships の和集合）
-        Set<Long> teamIds = accessControlService.findAffiliatedScopeIds(userId, "TEAM");
+        // CMP-261124-0159（AC-0159-23）: 非公開チームで正式メンバー以上でないチームの「要対応」は出さない（件数にも含めない）。
+        // チーム ID をまとめて共通の門で 1 回だけ判定する（所属チーム数に比例しない。公開側のチームは本戦役前と同じ）。
+        Set<Long> teamIds = new java.util.LinkedHashSet<>(accessControlService.findAffiliatedScopeIds(userId, "TEAM"));
+        teamIds.removeAll(scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds));
         Set<Long> orgIds = accessControlService.findAffiliatedScopeIds(userId, "ORGANIZATION");
 
         // スコープメタ情報（slug/name）をバルク取得する（N+1 回避）
