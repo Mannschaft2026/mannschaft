@@ -274,6 +274,7 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             WHERE p.userId = :targetUserId
               AND p.parentId IS NULL
               AND p.status = com.mannschaft.app.timeline.PostStatus.PUBLISHED
+              AND (:excludeVillage = false OR p.scopeType <> com.mannschaft.app.timeline.PostScopeType.VILLAGE)
               AND (
                 p.userId = :callerUserId
                 OR p.scopeType = com.mannschaft.app.timeline.PostScopeType.PUBLIC
@@ -298,6 +299,7 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("ancestorOrgIdsNear") List<Long> ancestorOrgIdsNear,
             @Param("ancestorOrgIdsFar") List<Long> ancestorOrgIdsFar,
             @Param("villageIds") List<UUID> villageIds,
+            @Param("excludeVillage") boolean excludeVillage,
             Pageable pageable);
 
     /**

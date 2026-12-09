@@ -439,6 +439,7 @@
     "notFound": "未找到",
     "TEAM_001": "未找到此团队。",
     "TEAM_006": "此团队尚未删除，无法恢复。",
+    "MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN": "运营账号不能加入团队、组织、委员会或村，也不能关注或支持它们。",
     "TODO_090": "该待办事项已因排班调整被取消，无法更改状态或恢复。",
     "COMMON_001": "输入内容有误",
     "COMMON_002": "您没有执行此操作的权限",
@@ -3150,6 +3151,12 @@
       "customFieldsError": "加载自定义项目失败",
       "optionsInvalidFormat": "选项数据的格式不正确",
       "optionsLoadFailed": "加载选项数据失败"
+    },
+    "detail": {
+      "open": "查看介绍",
+      "title": "成员介绍",
+      "retry": "重试",
+      "fieldsError": "无法读取自定义字段"
     }
   },
   "memberPermissions": {
