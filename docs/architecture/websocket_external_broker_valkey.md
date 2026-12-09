@@ -281,6 +281,16 @@ SUBSCRIBE 認可インターセプタが存在するのは現状 **2 destination
 
 ---
 
+### 2.8 チームの公開範囲を中身の閲覧上限にする — 既存購読の受信資格の失効（CMP-261124-0159 PR-WS）
+
+購読認可（§2.6・§2.7）は SUBSCRIBE の時点だけなので、非公開化・除名・退会・ロール変更・チャンネルメンバー行の削除の後も、成立済みの購読へ本文が届き続けていた。設計の正本は F00 §20.5.5。本書では relay（§4）との関係と運用だけを書く。
+
+- **構成**: inbound の最後段に購読台帳 `StompSubscriptionLedger`、outbound に送出ガード `TeamContentOutboundGuardInterceptor`（閉鎖・サイネージ配送の後）。チームに帰属しうる宛先（チャット本文・`/events`・コルクボード・試合速報・臨時休業確認）への MESSAGE を、購読者の受信資格（メモ・失効キーの世代）で送る直前に確かめる。
+- **relay との関係**: 他ノード発の配信も、受信ノードの SimpleBroker から自ノードの outbound を通るため、受信ノードの送出ガードが判定する。失効キーの世代は relay 有効時に Valkey（`mannschaft:ws:access-gen:{key}`。`MGET`／`MSET`）に置き、全ノードが同じ世代を見る。既存購読の再認可は Valkey Pub/Sub（`mannschaft:ws:access-revoke`）で他ノードへ配る（自ノード発は無視）。
+- **fail-closed（relay の fail-open とは逆）**: relay の publish 失敗はローカル配信を続ける（§8.1）が、送出ガードは世代を読めなければ**送らない**。したがって Valkey 不通の間は、relay 有効の全ノードで**チームに帰属しうる宛先の配信が止まる**（本人宛て通知・村ロビー・サイネージは対象外）。世代を上げられない（コミット前・後の更新が失敗した）ときは発行元の処理を止めず、そのノードのメモを全て捨てて ERROR ログを残す。
+- **監視**: メトリクス `mannschaft.websocket.team_content_guard.dropped`（タグ `reason`: `unbound`＝台帳に無い購読・`denied`＝受信資格なし・`generation-unavailable`＝世代を読めない）。`generation-unavailable` の増加は Valkey 不通（または遅延）を示す。ログ「WebSocket 受信資格の世代番号を上げられない」（ERROR）・「WebSocket 既存購読の再認可に失敗」（ERROR）・「WebSocket 失効通知を配れない」（WARN）。
+- **復旧手順**: (1) Valkey の疎通を戻す（relay 自体は Lettuce の再接続で自動復旧・§8.1）。(2) 復旧後は追加の操作なしに配信が再開する（次のフレームで世代を読み、メモの世代と違えば DB で再判定する。Valkey が値を失っていても世代が初期値に変わるだけで再判定が 1 回増えるだけ）。(3) 不通の間に行われた除名・非公開化は、世代を上げ損ねても有効期限 60 秒でメモが失効し、再判定で落ちる。- **試験**: 単一ノードの実 STOMP（`TeamContentWebSocketRevocationIT`）と、§7.1.2 の 2 コンテキスト試験に「ノード A で除名 → ノード B の購読へ 0 件（B の失効通知を欠落させても）」（`WebSocketRelayMultiNodeIntegrationTest`）を足した。
+
 ## 3. 決定事項サマリ（マスター御裁可済み）
 
 1. **A 案採用**（SimpleBroker 維持 + Valkey Pub/Sub ファンアウト）。B 案（複雑度過剰）・C 案（新規インフラ費が方針矛盾）は却下。

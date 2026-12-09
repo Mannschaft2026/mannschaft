@@ -34,3 +34,19 @@ V-0159-17-1	AC-0159-17	回覧（一覧・詳細・集計）の閲覧上限: 受�
 V-0159-19-1	AC-0159-19	ナレッジベース（ページ一覧・詳細・版・検索・お気に入り・テンプレート）の閲覧上限	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-20-1	AC-0159-20	TODO・プロジェクト（一覧・詳細・コメント・メモ・引き継ぎ履歴・ゲート）の閲覧上限	PR-D3	TodoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-22-1	AC-0159-22	フォーム（テンプレート一覧・提出一覧・提出詳細・CSV・PDF）の閲覧上限	PR-D3	FormsScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-37-1	AC-0159-37	非公開化のコミット直後から、外したサポーターの既存購読（チャット・コルクボード）へ MESSAGE が 0 件。MEMBER は全件受信	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	実装済み
+V-0159-37-2	AC-0159-37	既存購読の再認可を 10 秒遅らせても非公開化以後の MESSAGE は 0 件（送出ガード）	PR-WS	TeamContentWebSocketRevocationIT#再認可が遅れても届かない	実装済み
+V-0159-37-3	AC-0159-37	非公開チームのまま、除名・自主退会・チャンネルメンバー行の削除の直後から当人へ 0 件	PR-WS	TeamContentWebSocketRevocationIT#除名退会メンバー行削除の直後から届かない	実装済み
+V-0159-37-4	AC-0159-37	非公開化の後、外したサポーターの新たな SUBSCRIBE は拒否	PR-WS	TeamContentWebSocketRevocationIT#非公開化の後の新規購読は拒否	実装済み
+V-0159-37-5	AC-0159-37	受信資格を失った購読者には世代が上がった直後のフレームから送らず、その購読を外す	PR-WS	TeamContentOutboundGuardInterceptorTest#資格を失った購読者には送らない	実装済み
+V-0159-37-6	AC-0159-37	台帳に無い購読（記録前・解除済み）への配送は落とす	PR-WS	TeamContentOutboundGuardInterceptorTest#台帳に無い購読には送らない	実装済み
+V-0159-37-7	AC-0159-37	メモの有効期限（60 秒）を過ぎたら再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#有効期限で再判定する	実装済み
+V-0159-37-8	AC-0159-37	失効キーに依存する全購読（匿名を含む）を宛先ごとに一括で再認可し、資格の無い購読だけを外す	PR-WS	StompAccessRevokerTest#資格の無い購読だけを外す	実装済み
+V-0159-95-1	AC-0159-95	二ノード（Valkey relay 有効）で、ノード A の除名コミット以後、ノード B の除名された MEMBER へ 0 件（失効通知の欠落でも）。残る MEMBER は全件受信	PR-WS	WebSocketRelayMultiNodeIntegrationTest#他ノードでの除名の直後から届かない	実装済み
+V-0159-95-3	AC-0159-95	世代番号を読めない（Valkey 不通）ときは送らない（fail-closed）	PR-WS	TeamContentOutboundGuardInterceptorTest#世代を読めなければ送らない	実装済み
+V-0159-95-4	AC-0159-95	失効通知が欠落しても台帳を変えず、送出ガードの世代照合に任せる	PR-WS	StompAccessRevokerTest#欠落時は何もしない	実装済み
+V-0159-96-1	AC-0159-96	メモ命中時はフレーム 1,000 回で判定（DB）0 回・世代の照合は 1 フレーム 1 回	PR-WS	TeamContentOutboundGuardInterceptorTest#メモ命中時は判定を引かない	実装済み
+V-0159-96-2	AC-0159-96	世代不一致時の再判定は 1 セッション × 宛先あたり 1 回	PR-WS	TeamContentOutboundGuardInterceptorTest#世代不一致の再判定は購読ごとに1回	実装済み
+V-0159-100-1	AC-0159-100	在籍を残したまま組織ボード B の共有先から外すと B は 0 件・再購読拒否、チームのボード C は受信継続	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	実装済み
+V-0159-100-2	AC-0159-100	公開チームでロールを下げた直後から、ロール限定の宛先の受信が 0 件	PR-WS	TeamContentWebSocketRevocationIT#ロール変更の直後から届かない	実装済み
+V-0159-100-3	AC-0159-100	解除は購読単位で、失効キーに依存しない同じ利用者の別の宛先は外さない	PR-WS	StompAccessRevokerTest#別の宛先は受信を続ける	実装済み

@@ -1,0 +1,236 @@
+package com.mannschaft.app.websocket.access;
+
+import com.mannschaft.app.common.websocket.StompDestinationAuthorizer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
+import org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler;
+import org.springframework.messaging.support.MessageBuilder;
+
+import java.time.Duration;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 送出ガード {@link TeamContentOutboundGuardInterceptor} の単体試験（CMP-261124-0159 PR-WS・AC-0159-95・AC-0159-96）。
+ *
+ * <p>判定器・世代番号は数えるだけの偽物にして、メモ命中時の問い合わせ回数（DB に当たる判定の回数・世代の読み出し回数）、
+ * 世代不一致時の再判定の回数、世代を読めないときの fail-closed、台帳に無い購読の遮断を確かめる。</p>
+ */
+@DisplayName("PR-WS 送出ガード（メモ・世代番号・fail-closed）")
+class TeamContentOutboundGuardInterceptorTest {
+
+    private static final String DEST = "/topic/channels/10";
+    private static final String OTHER_DEST = "/topic/channels/20";
+
+    private final CountingAuthorizer authorizer = new CountingAuthorizer();
+    private final CountingStore store = new CountingStore();
+    private final AtomicLong clock = new AtomicLong(1_000_000_000L);
+    private StompSubscriptionLedger ledger;
+    private TeamContentOutboundGuardInterceptor guard;
+
+    @BeforeEach
+    void setUp() {
+        ledger = new StompSubscriptionLedger(List.of(authorizer));
+        ObjectProvider<SimpleBrokerMessageHandler> noBroker =
+                new StaticListableBeanFactory().getBeanProvider(SimpleBrokerMessageHandler.class);
+        ObjectProvider<StompRevocationDelayHook> noHook =
+                new StaticListableBeanFactory().getBeanProvider(StompRevocationDelayHook.class);
+        StompAccessRevoker revoker = new StompAccessRevoker(ledger, noBroker, noHook);
+        guard = new TeamContentOutboundGuardInterceptor(ledger, store, revoker,
+                new StaticListableBeanFactory().getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class),
+                clock::get, Duration.ofSeconds(60));
+    }
+
+    @Test
+    @DisplayName("V-0159-96-1: メモ命中時はフレーム 1,000 回で判定（DB）0 回・世代の照合は 1 フレーム 1 回")
+    void メモ命中時は判定を引かない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+
+        int delivered = 0;
+        for (int i = 0; i < 1000; i++) {
+            if (guard.preSend(frame("s1", "sub-1", DEST), null) != null) {
+                delivered++;
+            }
+        }
+
+        assertThat(delivered).isEqualTo(1000);
+        assertThat(authorizer.permitsCalls.get()).as("最初の 1 回だけ判定し、以後はメモ").isEqualTo(1);
+        assertThat(store.currentCalls.get()).as("世代の照合は 1 フレーム 1 回以内").isEqualTo(1000);
+    }
+
+    @Test
+    @DisplayName("V-0159-96-2: 世代不一致時の再判定は 1 セッション × 宛先あたり 1 回")
+    void 世代不一致の再判定は購読ごとに1回() {
+        authorizer.allowed.addAll(Set.of(1L, 2L));
+        subscribe("s1", "sub-1", DEST, 1L);
+        subscribe("s2", "sub-2", DEST, 2L);
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        guard.preSend(frame("s2", "sub-2", DEST), null);
+        assertThat(authorizer.permitsCalls.get()).isEqualTo(2);
+
+        store.bump(Set.of("TEAM:1"));
+        for (int i = 0; i < 100; i++) {
+            guard.preSend(frame("s1", "sub-1", DEST), null);
+            guard.preSend(frame("s2", "sub-2", DEST), null);
+        }
+
+        assertThat(authorizer.permitsCalls.get()).as("世代が変わった後は各セッション × 宛先で 1 回だけ再判定").isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("V-0159-95-3: 世代を読めない（Valkey 不通）ときは送らない（fail-closed）")
+    void 世代を読めなければ送らない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
+
+        store.unavailable = true;
+
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-37-5: 受信資格を失った購読者には、世代が上がった直後のフレームから送らず、その購読を外す。資格のある購読者には送る")
+    void 資格を失った購読者には送らない() {
+        authorizer.allowed.addAll(Set.of(1L, 2L));
+        subscribe("s1", "sub-1", DEST, 1L);
+        subscribe("s2", "sub-2", DEST, 2L);
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        guard.preSend(frame("s2", "sub-2", DEST), null);
+
+        authorizer.allowed.remove(2L);
+        store.bump(Set.of("TEAM:1"));
+
+        assertThat(guard.preSend(frame("s2", "sub-2", DEST), null)).isNull();
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
+        assertThat(ledger.binding("s2", "sub-2", DEST)).as("外した購読は台帳から消える").isEmpty();
+        assertThat(guard.preSend(frame("s2", "sub-2", DEST), null)).as("外した後の配送も落とす").isNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-37-6: 台帳に無い購読（記録前・解除済み・購読 ID の取り違え）への配送は落とす")
+    void 台帳に無い購読には送らない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+
+        assertThat(guard.preSend(frame("s1", "sub-x", DEST), null)).isNull();
+        assertThat(guard.preSend(frame("s1", "sub-1", OTHER_DEST), null)).isNull();
+        assertThat(authorizer.permitsCalls.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("V-0159-37-7: メモの有効期限（60 秒）を過ぎたら再判定する")
+    void 有効期限で再判定する() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        clock.addAndGet(Duration.ofSeconds(59).toNanos());
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        assertThat(authorizer.permitsCalls.get()).isEqualTo(1);
+
+        clock.addAndGet(Duration.ofSeconds(2).toNanos());
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+
+        assertThat(authorizer.permitsCalls.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("チームに帰属しない宛先（本人宛て通知など）は判定しない")
+    void 対象外の宛先は素通し() {
+        Message<?> message = frame("s1", "sub-1", "/user/queue/notifications-user1");
+        assertThat(guard.preSend(message, null)).isSameAs(message);
+        assertThat(store.currentCalls.get()).isZero();
+    }
+
+    private void subscribe(String sessionId, String subscriptionId, String destination, Long userId) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.SUBSCRIBE);
+        accessor.setSessionId(sessionId);
+        accessor.setSubscriptionId(subscriptionId);
+        accessor.setDestination(destination);
+        Map<String, Object> attributes = new HashMap<>();
+        if (userId != null) {
+            attributes.put("userId", userId);
+        }
+        accessor.setSessionAttributes(attributes);
+        ledger.preSend(MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders()), null);
+    }
+
+    private static Message<?> frame(String sessionId, String subscriptionId, String destination) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setSessionId(sessionId);
+        accessor.setSubscriptionId(subscriptionId);
+        accessor.setDestination(destination);
+        return MessageBuilder.createMessage("body".getBytes(), accessor.getMessageHeaders());
+    }
+
+    /** 宛先 /topic/channels/{n} を受け持ち、許可した利用者だけを通す数える判定器。 */
+    static final class CountingAuthorizer implements StompDestinationAuthorizer {
+        final Set<Long> allowed = ConcurrentHashMap.newKeySet();
+        final AtomicInteger permitsCalls = new AtomicInteger();
+        final AtomicInteger filterCalls = new AtomicInteger();
+
+        @Override
+        public boolean handles(String destination) {
+            return destination != null && destination.matches("^/topic/channels/\\d+$");
+        }
+
+        @Override
+        public Set<String> invalidationKeys(String destination) {
+            return Set.of("TEAM:1", "CHANNEL:" + destination.substring(destination.lastIndexOf('/') + 1));
+        }
+
+        @Override
+        public boolean permits(Long userId, String destination) {
+            permitsCalls.incrementAndGet();
+            return userId != null && allowed.contains(userId);
+        }
+
+        @Override
+        public Set<Long> filterPermitted(String destination, Collection<Long> userIds) {
+            filterCalls.incrementAndGet();
+            Set<Long> permitted = new java.util.HashSet<>();
+            for (Long userId : userIds) {
+                if (userId != null && allowed.contains(userId)) {
+                    permitted.add(userId);
+                }
+            }
+            return permitted;
+        }
+    }
+
+    /** 読み出し回数を数え、不通も模せる世代番号。 */
+    static final class CountingStore implements StompAccessGenerationStore {
+        final LocalStompAccessGenerationStore delegate = new LocalStompAccessGenerationStore();
+        final AtomicInteger currentCalls = new AtomicInteger();
+        volatile boolean unavailable;
+
+        @Override
+        public List<String> current(List<String> keys) {
+            currentCalls.incrementAndGet();
+            if (unavailable) {
+                throw new IllegalStateException("Valkey 不通");
+            }
+            return delegate.current(keys);
+        }
+
+        @Override
+        public void bump(Collection<String> keys) {
+            delegate.bump(keys);
+        }
+    }
+}

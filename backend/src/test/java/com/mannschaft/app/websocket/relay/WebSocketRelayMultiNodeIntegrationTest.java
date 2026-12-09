@@ -13,7 +13,12 @@ import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
 import com.mannschaft.app.signage.repository.SignageScreenRepository;
+import com.mannschaft.app.membership.domain.LeaveReason;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.websocket.TestStompRevocationDelayHook;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -252,6 +257,93 @@ class WebSocketRelayMultiNodeIntegrationTest {
         assertThat(nodeBPort)
                 .as("ノード A とノード B が別ポート＝別ノードであること（同一ノードだと relay を通らず偽陰性の緑になる・§7.4.2）")
                 .isNotEqualTo(nodeAPort);
+    }
+
+    @Autowired MembershipService membershipService;
+
+    /**
+     * CMP-261124-0159 PR-WS（AC-0159-95）: ノード A で除名をコミットした後、ノード B に購読中の除名された MEMBER へは、
+     * どちらのノード発の配信も届かない。ノード B の既存購読の再認可（Valkey の失効通知）を欠落させても、送出ガードが
+     * Valkey の世代番号を照合して旧許可を使わない。残る MEMBER は両ノード発を全件受信する。
+     */
+    @Test
+    @DisplayName("V-0159-95-1: ノード A で除名をコミットした時刻以後、ノード B の除名された MEMBER へ MESSAGE が 0 件（失効通知の欠落でも）。残る MEMBER は全件受信")
+    void 他ノードでの除名の直後から届かない() throws Exception {
+        long stays = 90_601L;
+        long removed = 90_602L;
+        Long[] team = new Long[1];
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            MembershipTestHelper.insertActiveUser(em, stays);
+            MembershipTestHelper.insertActiveUser(em, removed);
+            team[0] = TeamOrgFixtureHelper.insertTeam(em, "PR-WS二ノード", "prws-2n-" + UUID.randomUUID().toString().substring(0, 20));
+            em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                    .setParameter("id", team[0]).executeUpdate();
+            MembershipTestHelper.insertMembership(em, stays, ScopeType.TEAM, team[0], RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, removed, ScopeType.TEAM, team[0], RoleKind.MEMBER);
+        });
+        ChatChannelEntity channel = chatChannels.save(ChatChannelEntity.builder()
+                .channelType(ChannelType.TEAM_PRIVATE).teamId(team[0])
+                .name("prws-2n-" + UUID.randomUUID()).isPrivate(true).createdBy(stays).build());
+        broadcastChannelId = channel.getId();
+        for (long user : new long[] {stays, removed}) {
+            chatMembers.save(ChatChannelMemberEntity.builder()
+                    .channelId(broadcastChannelId).userId(user).role(ChannelMemberRole.MEMBER).build());
+        }
+        String destination = "/topic/channels/" + broadcastChannelId;
+        TestStompRevocationDelayHook hookB = nodeBContext.getBean(TestStompRevocationDelayHook.class);
+        SimpleBrokerMessageHandler brokerB = nodeBContext.getBean(SimpleBrokerMessageHandler.class);
+        SimpMessagingTemplate templateB = nodeBContext.getBean(SimpMessagingTemplate.class);
+        hookB.skip(true);
+        try {
+            BlockingQueue<Object> staysInbox = new LinkedBlockingQueue<>();
+            BlockingQueue<Object> removedInbox = new LinkedBlockingQueue<>();
+            subscribeOn(brokerB, connect(nodeBPort, authTokenService.issueAccessToken(stays, List.of("USER"))),
+                    destination, staysInbox);
+            subscribeOn(brokerB, connect(nodeBPort, authTokenService.issueAccessToken(removed, List.of("USER"))),
+                    destination, removedInbox);
+            templateB.convertAndSend(destination, Map.of("type", "WARM_UP"));
+            assertThat(staysInbox.poll(10, TimeUnit.SECONDS)).as("前提: 購読が成立している").isNotNull();
+            assertThat(removedInbox.poll(10, TimeUnit.SECONDS)).as("前提: 除名の前は受信する").isNotNull();
+
+            membershipService.leaveByUserAndScope(removed, ScopeType.TEAM, team[0], LeaveReason.REMOVED, null);
+            for (int i = 0; i < 3; i++) {
+                templateA.convertAndSend(destination, Map.of("type", "MESSAGE_CREATED", "node", "A", "seq", i));
+                templateB.convertAndSend(destination, Map.of("type", "MESSAGE_CREATED", "node", "B", "seq", i));
+            }
+
+            int received = 0;
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (received < 6 && System.nanoTime() < deadline) {
+                if (staysInbox.poll(100, TimeUnit.MILLISECONDS) != null) {
+                    received++;
+                }
+            }
+            assertThat(received).as("残る MEMBER は両ノード発を全件受信").isEqualTo(6);
+            Thread.sleep(2_000);
+            assertThat(removedInbox).as("除名された MEMBER へはノード B でも 0 件（失効通知の欠落でも世代照合で止まる）").isEmpty();
+        } finally {
+            hookB.reset();
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:a, :b)")
+                        .setParameter("a", stays).setParameter("b", removed).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", team[0]).executeUpdate();
+            });
+        }
+    }
+
+    /** 購読し、指定ノードのブローカーの購読表に載るまで待つ。 */
+    private void subscribeOn(SimpleBrokerMessageHandler nodeBroker, StompSession session, String destination,
+                             BlockingQueue<Object> inbox) {
+        String subscriptionId = UUID.randomUUID().toString();
+        StompHeaders headers = new StompHeaders();
+        headers.setId(subscriptionId);
+        headers.setDestination(destination);
+        session.subscribe(headers, frameHandler(inbox));
+        var probe = MessageBuilder.withPayload(new byte[0])
+                .setHeader(SimpMessageHeaderAccessor.MESSAGE_TYPE_HEADER, SimpMessageType.MESSAGE)
+                .setHeader(SimpMessageHeaderAccessor.DESTINATION_HEADER, destination).build();
+        await().atMost(Duration.ofSeconds(10)).until(() -> nodeBroker.getSubscriptionRegistry().findSubscriptions(probe)
+                .values().stream().anyMatch(ids -> ids.contains(subscriptionId)));
     }
 
     @Test

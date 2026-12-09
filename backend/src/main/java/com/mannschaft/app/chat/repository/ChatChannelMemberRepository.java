@@ -76,6 +76,11 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     boolean existsByChannelIdAndUserId(Long channelId, Long userId);
 
     /**
+     * チャンネルのメンバー行のうち、指定した利用者のもの（STOMP の既存購読の再認可の一括判定用。CMP-261124-0159 PR-WS）。
+     */
+    List<ChatChannelMemberEntity> findByChannelIdAndUserIdIn(Long channelId, Collection<Long> userIds);
+
+    /**
      * チャンネルのメンバー数を取得する。
      */
     long countByChannelId(Long channelId);

@@ -121,6 +121,89 @@ public class ChatChannelAccessGuard {
                 .orElse(false);
     }
 
+    /**
+     * STOMP 経路（購読認可・送出直前の判定・既存購読の再認可）でチャンネルを閲覧できるか（CMP-261124-0159 PR-WS）。
+     *
+     * <p>述語は {@link #canViewChannel(long, Long)} と同じだが、チーム系チャンネルの親チーム上限で SYSTEM_ADMIN を
+     * <b>免除しない</b>（F00 §20.2 の (b)。HTTP 要求の外の WebSocket は書き込みと読み取りを判別できないため、
+     * 免除が効く側に入れない）。チャンネル不在・論理削除済みは {@code false}。</p>
+     *
+     * @param channelId 対象チャンネル ID
+     * @param userId    閲覧ユーザー ID（未ログインは null）
+     * @return 閲覧できれば {@code true}
+     */
+    public boolean canViewChannelOverStomp(long channelId, Long userId) {
+        return channelRepository.findById(channelId)
+                .filter(channel -> channel.getDeletedAt() == null)
+                .map(channel -> canViewChannel(channel, userId, false))
+                .orElse(false);
+    }
+
+    /**
+     * {@link #canViewChannelOverStomp} の利用者複数版（既存購読の再認可用。CMP-261124-0159 PR-WS）。
+     *
+     * <p>メンバーシップ管理種別は、メンバー行の一括取得 1 本と、非公開チームのチャンネルなら公開範囲の判定 1 本と
+     * 正式メンバー以上の一括判定（{@link ScopeContentAccessGate#filterAccessibleUserIdsInTeam}）で求める（利用者数に比例しない。
+     * 一括判定は単体の上限判定より閲覧不可側に倒れる）。メンバー行で判定しない横断スペース（大会・村ロビー・イベント）は
+     * 利用者ごとに判定する（件数はこのノードでその宛先を購読している利用者の数）。</p>
+     *
+     * @param channelId 対象チャンネル ID
+     * @param userIds   利用者 ID（未ログインの null を含みうる）
+     * @return 閲覧できる利用者 ID
+     */
+    public Set<Long> filterStompViewers(long channelId, java.util.Collection<Long> userIds) {
+        Set<Long> distinct = new java.util.HashSet<>(userIds);
+        ChatChannelEntity channel = channelRepository.findById(channelId)
+                .filter(c -> c.getDeletedAt() == null).orElse(null);
+        if (channel == null || distinct.isEmpty()) {
+            return Set.of();
+        }
+        if (tournamentScopeOf(channel) != null || !channel.getChannelType().isMembershipGated()) {
+            Set<Long> permitted = new java.util.HashSet<>();
+            for (Long userId : distinct) {
+                if (canViewChannel(channel, userId, false)) {
+                    permitted.add(userId);
+                }
+            }
+            return permitted;
+        }
+        List<Long> ids = distinct.stream().filter(Objects::nonNull).toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> withRow = memberRepository.findByChannelIdAndUserIdIn(channel.getId(), ids).stream()
+                .map(ChatChannelMemberEntity::getUserId)
+                .collect(java.util.stream.Collectors.toSet());
+        // 利用者を渡さない上限判定は「非公開チームか」だけを問う（teams の主キーの問い合わせ 1 本）
+        if (withRow.isEmpty() || channel.getTeamId() == null
+                || !scopeContentAccessGate.isBeyondTeamContentCap(null, channel.getTeamId(), "TEAM")) {
+            return withRow;
+        }
+        Set<Long> accessible = scopeContentAccessGate.filterAccessibleUserIdsInTeam(channel.getTeamId(), withRow);
+        return withRow.stream().filter(accessible::contains).collect(java.util.stream.Collectors.toSet());
+    }
+
+    /**
+     * チャンネルの帰属スコープ（STOMP の失効キー用。CMP-261124-0159 PR-WS）。不在・論理削除済みは空。
+     *
+     * @param channelId 対象チャンネル ID
+     * @return 帰属スコープ
+     */
+    public java.util.Optional<ChannelScope> findChannelScope(long channelId) {
+        return channelRepository.findById(channelId)
+                .filter(channel -> channel.getDeletedAt() == null)
+                .map(channel -> new ChannelScope(channel.getTeamId(), channel.getOrganizationId()));
+    }
+
+    /**
+     * チャンネルの帰属スコープ。
+     *
+     * @param teamId         帰属チーム（無ければ null）
+     * @param organizationId 帰属組織（無ければ null）
+     */
+    public record ChannelScope(Long teamId, Long organizationId) {
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 閲覧・投稿（種別ごとの正準判定へ委譲）
     // ═════════════════════════════════════════════════════════════════════
@@ -200,6 +283,13 @@ public class ChatChannelAccessGuard {
      * </ul>
      */
     boolean canViewChannel(ChatChannelEntity channel, Long userId) {
+        return canViewChannel(channel, userId, true);
+    }
+
+    /**
+     * 閲覧認可の述語本体。{@code exemptSystemAdmin} が偽なら、親チーム上限で SYSTEM_ADMIN を免除しない（STOMP 経路）。
+     */
+    private boolean canViewChannel(ChatChannelEntity channel, Long userId, boolean exemptSystemAdmin) {
         ContactSpaceScopeType scope = tournamentScopeOf(channel);
         if (scope != null) {
             return tournamentContactSpaceAccessGate.canView(
@@ -208,7 +298,7 @@ public class ChatChannelAccessGuard {
         ChannelType type = channel.getChannelType();
         if (type.isMembershipGated()) {
             return userId != null && memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)
-                    && !isBeyondTeamContentCap(channel, userId);
+                    && !isBeyondTeamContentCap(channel, userId, exemptSystemAdmin);
         }
         boolean allowed = switch (type) {
             case VILLAGE_LOBBY -> channel.getVillageId() != null
@@ -220,7 +310,7 @@ public class ChatChannelAccessGuard {
         };
         // CMP-261124-0159: チームに帰属する横断スペース（チームイベントのチャット等。team_id を持つ）にも、種別ごとの既存の
         // 認可に親チーム上限を AND する（一覧・詳細・メッセージ・STOMP 購読で判定を揃える）
-        return allowed && !isBeyondTeamContentCap(channel, userId);
+        return allowed && !isBeyondTeamContentCap(channel, userId, exemptSystemAdmin);
     }
 
     /**
@@ -406,6 +496,15 @@ public class ChatChannelAccessGuard {
      * チーム系チャンネル（{@code team_id} を持つ）で、閲覧者が親チーム上限を越えるか（CMP-261124-0159）。
      * 公開側のチーム・チームを持たないチャンネルでは false（挙動不変）。
      */
+    private boolean isBeyondTeamContentCap(ChatChannelEntity channel, Long userId, boolean exemptSystemAdmin) {
+        if (exemptSystemAdmin) {
+            return isBeyondTeamContentCap(channel, userId);
+        }
+        // STOMP 経路（CMP-261124-0159 PR-WS）: SYSTEM_ADMIN も免除しない
+        return channel.getTeamId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, channel.getTeamId(), "TEAM");
+    }
+
     private boolean isBeyondTeamContentCap(ChatChannelEntity channel, Long userId) {
         // 種別を問わず team_id を持つチャンネルに課す。SYSTEM_ADMIN は既存の閲覧の結果を変えない（F00 §20.2 規則 6・
         // AC-0159-07。上限を越える判定が出たときだけ照会する）
