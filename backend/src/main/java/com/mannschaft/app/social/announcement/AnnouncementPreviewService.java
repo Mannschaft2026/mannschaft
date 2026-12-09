@@ -49,8 +49,9 @@ public class AnnouncementPreviewService {
     public AnnouncementPreviewResponse preview(AnnouncementScopeType type, Long scopeId, Long feedId, Long viewer) {
         // CMP-261124-0159: チームのお知らせ本文はチームの中身。非公開チームの正式メンバー以上でない者は、お知らせの存在を確かめる前に
         // 不在のお知らせと同一の 404（ANNOUNCE_001）にする（存在を判別させない。元コンテンツ側の再検証より前に閉じる）。
+        // SYSTEM_ADMIN は従来どおり（F00 §20.2 規則 6。判定は共通の門の UnlessSystemAdmin に委ね、独自の判定は持たない）。
         if (type == AnnouncementScopeType.TEAM
-                && scopeContentAccessGate.isBeyondTeamContentCap(viewer, scopeId, "TEAM")) {
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(viewer, scopeId, "TEAM")) {
             throw notFound();
         }
         var feed = feedRepository.findById(feedId).orElseThrow(AnnouncementPreviewService::notFound);
