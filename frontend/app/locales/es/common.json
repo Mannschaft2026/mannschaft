@@ -877,7 +877,10 @@
       "emptyList": "No has ocultado a nadie.",
       "unmuteAction": "Volver a mostrar",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "No se pudieron cargar más publicaciones",
+    "feedRetry": "Volver a intentarlo",
+    "feedOpenAll": "Ver la cronología completa"
   },
   "gallery": {
     "title": "Galería",
@@ -933,6 +936,8 @@
       "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
       "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
+      "saveFailed": "No se pudo guardar. Lo que escribió sigue en esta pantalla. Espere un momento y vuelva a pulsar \"Guardar\".",
+      "saveInvalid": "No se pudo guardar porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla.",
       "versionConflictReload": "Recargar la última versión",
       "versionConflictReloadConfirm": "Lo que está escribiendo se reemplazará por la última versión. ¿Recargar?",
       "listHeading": "Artículos",
@@ -977,7 +982,9 @@
       "disabled": "Guardado automático desactivado",
       "suspendedWhilePublished": "Los artículos publicados no se guardan automáticamente. Use Guardar para actualizar el contenido publicado (la versión anterior se conserva en el historial)",
       "suspendedWhileArchived": "Los artículos archivados no se guardan automáticamente. Use Guardar para aplicar los cambios",
-      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo"
+      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo",
+      "failed": "El guardado automático falló. Lo que escribió sigue en esta pantalla. Espere un momento y pulse \"Guardar\".",
+      "failedInvalid": "El guardado automático falló porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla."
     },
     "tag": {
       "heading": "Etiquetas",
@@ -2294,8 +2301,6 @@
     "purchaseCancelled": "Compra cancelada",
     "checkoutFailed": "Error al crear la sesión de pago",
     "noHistory": "Sin historial de compras",
-    "gracePeriodAlert": "Saldo insuficiente: período de gracia activo",
-    "gracePeriodDescription": "El período de gracia termina: {endsAt}. El exceso de {debt} mensajes se compensará el 1 del próximo mes.",
     "table": {
       "paidAt": "Fecha de pago",
       "packageName": "Nombre del paquete",
@@ -2309,6 +2314,24 @@
       "paid": "Pagado",
       "cancelled": "Cancelado",
       "refunded": "Reembolsado"
+    },
+    "quota": {
+      "panelTitle": "Créditos de notificación (cuota gratuita)",
+      "loadFailed": "No se pudo obtener el saldo de créditos de notificación. Inténtalo de nuevo más tarde.",
+      "remaining": "Cuota gratuita restante este mes: {remaining} mensajes (límite {quota})",
+      "nearLimitTitle": "Te acercas al límite de la cuota gratuita de este mes",
+      "nearLimitBody": "Al agotar la cuota gratuita ({quota} mensajes al mes), el envío que la supere (que consume créditos) se detendrá tras un período de gracia de 72 horas. La cuota gratuita se restablece el día 1 del mes siguiente.",
+      "nearLimitBodyPurchasable": "Al agotar la cuota gratuita ({quota} mensajes al mes), el envío que la supere (que consume créditos) se detendrá tras un período de gracia de 72 horas. Compra créditos para seguir enviando.",
+      "reachedTitle": "Se ha agotado la cuota gratuita de este mes",
+      "reachedBody": "Con el próximo envío comienza un período de gracia de 72 horas, tras el cual se detendrá el envío que supere la cuota gratuita (que consume créditos). La cuota gratuita se restablece el día 1 del mes siguiente.",
+      "reachedBodyPurchasable": "Con el próximo envío comienza un período de gracia de 72 horas, tras el cual se detendrá el envío que supere la cuota gratuita (que consume créditos). Compra créditos para seguir enviando.",
+      "creditsInUse": "La cuota gratuita se ha agotado y los envíos consumen tu saldo de créditos",
+      "graceTitle": "Período de gracia activo (el envío que supere la cuota se detiene tras 72 horas)",
+      "graceBody": "El período de gracia termina el {endsAt} y se detendrá el envío que supere la cuota gratuita (que consume créditos). La cuota gratuita se restablece y el envío se reanuda el día 1 del mes siguiente.",
+      "graceBodyPurchasable": "El período de gracia termina el {endsAt} y se detendrá el envío que supere la cuota gratuita (que consume créditos). Compra créditos para seguir enviando.",
+      "blockedTitle": "El envío que supera la cuota gratuita está detenido",
+      "blockedBody": "Se agotaron la cuota gratuita de este mes y el período de gracia de 72 horas, por lo que el envío que supera la cuota (que consume créditos) está detenido. La cuota gratuita se restablece y el envío se reanuda el día 1 del mes siguiente.",
+      "blockedBodyPurchasable": "Se agotaron la cuota gratuita de este mes y el período de gracia de 72 horas, por lo que el envío que supera la cuota (que consume créditos) está detenido. Compra créditos para reanudar el envío."
     }
   },
   "share": {
@@ -3049,7 +3072,25 @@
       "datetime": "Fecha y hora",
       "user": "Usuario",
       "category": "Categoría",
-      "event": "Evento"
+      "event": "Evento",
+      "ipAddress": "Dirección IP",
+      "target": "Objetivo"
+    },
+    "filter": {
+      "category": "Categoría",
+      "from": "Desde",
+      "to": "Hasta",
+      "apply": "Aplicar filtro",
+      "invalidRange": "La fecha de inicio debe ser igual o anterior a la fecha de fin",
+      "invalidInput": "Revisa las condiciones del filtro"
+    },
+    "categoryOption": {
+      "all": "Todas",
+      "AUTH": "Autenticación",
+      "MEMBER": "Miembros",
+      "CONTENT": "Contenido",
+      "ADMIN": "Administración",
+      "SYSTEM": "Sistema"
     }
   },
   "memberProfile": {

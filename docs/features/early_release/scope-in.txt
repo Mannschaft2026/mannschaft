@@ -83,3 +83,6 @@ matching/controller/MasterDataController.java
 family/controller/CareLinkController.java
 family/controller/PublicCareLinkController.java
 family/controller/TeamCareOverrideController.java
+
+# --- Controller 単位の例外（陣 A3-2: 決済無効＝無料扱い。範囲内のブログ・お知らせ画面が叩くペイウォール判定）---
+payment/controller/ContentGateCheckController.java

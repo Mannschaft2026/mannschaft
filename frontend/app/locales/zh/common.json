@@ -877,7 +877,10 @@
       "emptyList": "没有已隐藏的对象。",
       "unmuteAction": "恢复显示",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "无法加载后续帖子",
+    "feedRetry": "重新加载",
+    "feedOpenAll": "查看完整时间线"
   },
   "gallery": {
     "title": "相册",
@@ -933,6 +936,8 @@
       "notFound": "未找到该帖子或无法显示",
       "scheduledPublishUnavailable": "定时发布目前不可用。发布后文章将立即公开。",
       "versionConflict": "文章已在其他地方被更新，因此无法保存您的修改。您输入的内容仍保留在此页面。自动保存已停止。",
+      "saveFailed": "保存失败。您输入的内容仍保留在此页面。请稍后再次点击“保存”。",
+      "saveInvalid": "部分输入内容无法保存，因此保存失败（标题最多200字，正文最多50,000字）。您输入的内容仍保留在此页面。",
       "versionConflictReload": "重新加载最新版本",
       "versionConflictReloadConfirm": "您正在输入的内容将被最新版本替换。是否重新加载？",
       "listHeading": "文章",
@@ -977,7 +982,9 @@
       "disabled": "已禁用自动保存",
       "suspendedWhilePublished": "已发布的文章不会自动保存。请使用“保存”更新已发布的内容（编辑前的内容会保留在历史记录中）",
       "suspendedWhileArchived": "已归档的文章不会自动保存。请使用“保存”应用更改",
-      "suspendedNotice": "该文章已发布，因此已停止自动保存。请重新加载最新内容以确认文章状态，然后使用“保存”进行更新"
+      "suspendedNotice": "该文章已发布，因此已停止自动保存。请重新加载最新内容以确认文章状态，然后使用“保存”进行更新",
+      "failed": "自动保存失败。您输入的内容仍保留在此页面。请稍后点击“保存”。",
+      "failedInvalid": "部分输入内容无法保存，因此自动保存失败（标题最多200字，正文最多50,000字）。您输入的内容仍保留在此页面。"
     },
     "tag": {
       "heading": "标签",
@@ -2294,8 +2301,6 @@
     "purchaseCancelled": "购买已取消",
     "checkoutFailed": "创建结账会话失败",
     "noHistory": "暂无购买记录",
-    "gracePeriodAlert": "余额不足：宽限期中",
-    "gracePeriodDescription": "宽限期结束：{endsAt}。超额 {debt} 条将在下月1日抵扣。",
     "table": {
       "paidAt": "付款日期",
       "packageName": "套餐名称",
@@ -2309,6 +2314,24 @@
       "paid": "已付款",
       "cancelled": "已取消",
       "refunded": "已退款"
+    },
+    "quota": {
+      "panelTitle": "通知额度（免费额度）",
+      "loadFailed": "无法获取通知额度余量，请稍后重试。",
+      "remaining": "本月免费额度剩余：{remaining} 条（上限 {quota} 条）",
+      "nearLimitTitle": "本月免费额度即将用完",
+      "nearLimitBody": "免费额度（每月 {quota} 条）用完后，72 小时宽限期结束后将停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复。",
+      "nearLimitBodyPurchasable": "免费额度（每月 {quota} 条）用完后，72 小时宽限期结束后将停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "reachedTitle": "本月免费额度已用完",
+      "reachedBody": "下次发送时开始 72 小时宽限期，之后将停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复。",
+      "reachedBodyPurchasable": "下次发送时开始 72 小时宽限期，之后将停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "creditsInUse": "本月免费额度已用完，正在消耗额度余额",
+      "graceTitle": "宽限期中（72 小时后停止超出部分的发送）",
+      "graceBody": "宽限期将于 {endsAt} 结束，届时停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "graceBodyPurchasable": "宽限期将于 {endsAt} 结束，届时停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "blockedTitle": "已停止超出部分的发送",
+      "blockedBody": "本月免费额度和 72 小时宽限期已用完，已停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "blockedBodyPurchasable": "本月免费额度和 72 小时宽限期已用完，已停止超出部分（消耗额度）的发送。购买额度即可恢复发送。"
     }
   },
   "share": {
@@ -3049,7 +3072,25 @@
       "datetime": "日期时间",
       "user": "用户",
       "category": "类别",
-      "event": "事件"
+      "event": "事件",
+      "ipAddress": "IP 地址",
+      "target": "对象"
+    },
+    "filter": {
+      "category": "类别",
+      "from": "开始日期",
+      "to": "结束日期",
+      "apply": "应用筛选",
+      "invalidRange": "开始日期必须早于或等于结束日期",
+      "invalidInput": "请检查筛选条件"
+    },
+    "categoryOption": {
+      "all": "全部",
+      "AUTH": "认证",
+      "MEMBER": "成员",
+      "CONTENT": "内容",
+      "ADMIN": "管理",
+      "SYSTEM": "系统"
     }
   },
   "memberProfile": {

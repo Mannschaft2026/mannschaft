@@ -56,9 +56,64 @@ CAMP_RULES = [
     ({"payment", "billing", "receipt"}, None, None, "A3-2", "決済無効＝無料扱い"),
     (None, None, "WIDGET_ONLY", "A3-3", "ダッシュボードの範囲外ウィジェット非表示（ウィジェット経由でだけ叩く）"),
     ({"event"}, r"^/api/v1/public/", None, "A3-4", "公開ページの events 閉鎖"),
-    (None, r"/(follow|follows|followers|supporters?)(/|$)", None, "A3-4", "follow/supporter 閉鎖"),
+    # follow/supporter は陣 A3-4 で BE を閉鎖済み（scope-in-method-closures.txt）。閉鎖後に画面が叩き続ける分は A4（既定）が外す。
 ]
 DEFAULT_CAMP = ("A4", "画面側の導線・要素の非表示")
+
+# 範囲内 Controller のメソッド単位の閉鎖（陣 A3-2 で新設）。正本は scope-in-method-closures.txt（番人
+# EarlyReleaseClosureGuardTest (b)(h) が実ファイルと完全一致で照合する）。載っているメソッドの API は閉鎖側（scope=out）。
+METHOD_CLOSURES_FILE = os.path.join(ROOT, "docs/features/early_release/scope-in-method-closures.txt")
+
+
+def read_method_closures(path=METHOD_CLOSURES_FILE):
+    """scope-in-method-closures.txt を読む（1 行 1 要素「パス#メソッド名」。空白以降は理由、# 行はコメント）。"""
+    out = set()
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            out.add(line.split()[0])
+    return out
+
+
+METHOD_CLOSURES = read_method_closures()
+
+# 範囲内ディレクトリにあるが、画面の機能そのものが範囲外のもの（陣 A3-2 で新設）。ディレクトリ写像・ルート語の
+# 規則で拾えないものだけを、理由つきで個別に載せる（A4 で閉じる側。本節・巡回の対象外）。
+OUT_SCREENS = {
+    "pages/me/recruitment-payments.vue":
+        "募集（recruitment）の謝礼決済の受取・返金管理（F22.1）。FE の GATE_ROUTE_MAP でも FEATURE_RECRUITMENT_ENABLED に束縛済み",
+}
+
+# 範囲内画面が「閉鎖キーが開いているときだけ」呼ぶ API（陣 A3-2 で新設）。静的抽出は条件分岐を見ないため、
+# (画面, メソッド, BE のパス) を理由つきで載せ、範囲内画面→範囲外 API の集計から外す。載せる画面は閉鎖判定の
+# composable（useExtendedScope）を使っていなければならない（使っていなければ抽出を止める）。閉鎖中に呼ばないことは
+# 画面の vitest が固める。
+CLOSURE_GUARDED_CALLS = {
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "GET", "/api/v1/notification-credits/packages"):
+        "閉鎖中は購入カードを出さずパッケージ一覧を呼ばない（notification-credits.spec.ts）",
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
+     "/api/v1/organizations/{orgId}/notification-credits/checkout"):
+        "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+}
+CLOSURE_GUARD_MARK = "useExtendedScope("
+
+# 範囲外ウィジェットの部品表（陣 A3-3）。範囲外の機能に属するダッシュボードウィジェットは、ここで遅延読み込み
+# （`import('~/components/...vue')`）にまとめ、`DashboardExtendedScopeWidget` 経由で、BE のウィジェット一覧
+# （閉鎖中は範囲外キーを載せない）に載ったときだけ描画する。範囲内画面からは静的に到達しないので本抽出の到達にも
+# 入らないが、黙って消えないよう別掲し（inventory.md (f) の「BE のウィジェット一覧で閉鎖中は描画しない部品」）、
+# 範囲内画面から静的に到達していないことを test_screen_api_deps.py で確かめる。
+GATED_WIDGET_REGISTRY = "utils/extendedScopeWidgets.ts"
+GATED_WIDGET_RE = re.compile(r"""['"]?([\w-]+)['"]?\s*:\s*defineAsyncComponent\(\s*\(\)\s*=>\s*import\(\s*['"]~/([^'"]+\.vue)['"]\s*\)""")
+
+
+def gated_widgets():
+    """部品表の (FE ウィジェットキー, FE の絶対パス) の一覧。"""
+    path = os.path.join(FE, GATED_WIDGET_REGISTRY)
+    if not os.path.isfile(path):
+        return []
+    return [(m.group(1), os.path.join(FE, m.group(2))) for m in GATED_WIDGET_RE.finditer(rd(path))]
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
@@ -347,6 +402,72 @@ def expand(v, bases, depth=0):
     return out or None
 
 
+TERNARY_BINDING_RE = (r"\b(?:const|let|var)\s+%s\s*(?::[^=]{0,80})?=\s*(?:computed\(\s*\(\)\s*=>\s*)?"
+                      r"[^;\n?]*\?\s*'([^'\\]+)'\s*:\s*'([^'\\]+)'")
+FIRST_VAR_RE = re.compile(r"^(/api/v1/)\x00([^\x01]*)\x01(.*)$", re.S)
+
+
+def narrow_first_var(v, src):
+    """/api/v1/ 直後の先頭セグメントが ${ident}（ident は同じファイルの `const ident = 条件 ? 'a' : 'b'`）なら、
+    a・b の 2 通りに展開する（例: MemberTable.vue の `base`＝teams / organizations）。展開できなければそのまま 1 件。
+
+    展開しないと先頭セグメントが何にでも合う変数になり、同じ形のパス（`/{x}/{id}/members`）を持つ別パッケージの
+    Controller（committee の `/committees/{id}/members` 等）まで「範囲内画面が叩く」と過大に拾う（陣 A3-1）。"""
+    m = FIRST_VAR_RE.match(v)
+    if not m:
+        return [v]
+    mm = re.match(r"([A-Za-z_$][\w$]*)(?:\.value)?$", m.group(2).strip())
+    if not mm:
+        return [v]
+    # 関数ごとに同じ束縛を書き直すファイルがあるので、同名の束縛を全部数え、全部が三項式で同じ 2 値のときだけ採る。
+    # 三項式でない束縛が 1 つでも混ざる（別の関数で `const base = props.base` 等）・値が食い違うときは展開しない（過大検出の側）。
+    ident = re.escape(mm.group(1))
+    declared = len(re.findall(r"\b(?:const|let|var)\s+%s\b" % ident, src.text))
+    ternaries = re.findall(TERNARY_BINDING_RE % ident, src.text)
+    if declared == 0 or len(ternaries) != declared or len(set(ternaries)) != 1:
+        return [v]
+    binds = [ternaries[0]]
+    return [m.group(1) + lit + m.group(3) for lit in binds[0]]
+
+
+ALT_BINDING_RE = re.compile(r"\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]{0,80})?=\s*([^\n;]*)")
+
+
+def alt_bindings(src):
+    """関数内で三項演算子の文字列に束縛された名前（const base = c ? `team/${slug}` : `organization/${slug}`）。
+    {(所属関数, 名前): [候補の文字列, ...]} を返す。パスの途中の ${base} を候補ごとに展開するために使う
+    （展開しないと 1 セグメントの変数扱いになり、BE の 2 セグメント（team/{teamSlug}）と照合できない）。"""
+    out = {}
+    for m in ALT_BINDING_RE.finditer(src.masked):
+        es, ee = m.start(2), m.end(2)
+        q = src.masked.find("?", es, ee)
+        if q < 0:
+            continue
+        alts = [(s, e, v) for (s, e, v) in src.lits if q < s and e <= ee]
+        if len(alts) != 2:
+            continue
+        # 候補の間と前後は空白と ':' だけ（ネストした三項や関数呼び出しは扱わない）
+        gaps = src.masked[q + 1:alts[0][0]] + src.masked[alts[0][1]:alts[1][0]] + src.masked[alts[1][1]:ee]
+        if gaps.replace(":", "").strip():
+            continue
+        if any("/api/v1" in v for _, _, v in alts):
+            continue
+        out[(src.owner_of(m.start()), m.group(1))] = [v for _, _, v in alts]
+    return out
+
+
+def expand_inner(v, owner, alts, depth=0):
+    """パスの途中の ${X} を、同じ関数内の三項束縛（alt_bindings）の候補ごとに展開する。"""
+    for m in re.finditer(r"\x00([A-Za-z_$][\w$]*)\x01", v):
+        key = (owner, m.group(1))
+        if key in alts and depth < 3:
+            out = []
+            for a in alts[key]:
+                out += expand_inner(v[:m.start()] + a + v[m.end():], owner, alts, depth + 1)
+            return out
+    return [v]
+
+
 def normalize(v):
     """'/api/v1/teams/\\x00id\\x01/x?y' → セグメントごとの正規表現片のタプル。"""
     v = v.split("?", 1)[0].split("#", 1)[0]
@@ -389,6 +510,7 @@ def be_endpoints():
         body = text[m.start():]
         for mm in inv.MAP_RE.finditer(body):
             kind = mm.group(1)
+            closed_method = f"{rel}#{mapped_method_name(body, mm.end())}" in METHOD_CLOSURES
             args = mm.group(3) or ""
             if kind == "Request":
                 mt = re.findall(r"RequestMethod\.(\w+)", args)
@@ -402,8 +524,22 @@ def be_endpoints():
                     for meth in methods:
                         eps.append(dict(method=meth, path=full, segs=tuple(x for x in full.split("/") if x), pkg=pkg,
                                         rel=rel, cls=os.path.basename(rel)[:-5],
-                                        in_scope=(rel in SCOPE_CONTROLLER_EXCEPTIONS or pkg in SCOPE_IN)))
+                                        in_scope=(not closed_method
+                                                  and (rel in SCOPE_CONTROLLER_EXCEPTIONS or pkg in SCOPE_IN)),
+                                        closed_method=closed_method))
     return eps
+
+
+ANNOT_RE = re.compile(r"@[\w.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?")
+METHOD_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+
+
+def mapped_method_name(body, start):
+    """*Mapping 注釈の直後から、注釈を除いて最初の「名前(」をメソッド名とする（宣言の { か ; まで）。"""
+    rest = ANNOT_RE.sub(" ", body[start:start + 4000])
+    cut = min([i for i in (rest.find("{"), rest.find(";")) if i >= 0] or [len(rest)])
+    m = METHOD_NAME_RE.search(rest[:cut])
+    return m.group(1) if m else ""
 
 
 def is_path(s):
@@ -564,6 +700,7 @@ def analyze():
     unresolved = 0
     for p, s in files.items():
         bases = literal_bases(s)
+        alts = alt_bindings(s)
         bound = set()
         for vs in bases.values():
             bound |= vs
@@ -574,6 +711,7 @@ def analyze():
             if cands is None:
                 unresolved += 1
                 continue
+            cands = [x for c in cands for x in narrow_first_var(c, s)]
             # 束縛そのもの（const BASE = '/api/v1/x'）は、それが呼び出しにも使われる場合だけ数える
             is_binding = v in bound and re.search(r"(=|return|=>)\s*(computed\(\s*\(\)\s*=>\s*)?$",
                                                     s.masked[max(0, st - 80):st]) is not None
@@ -589,6 +727,7 @@ def analyze():
                                             pre, re.S):
                 method = "GET"
             owner = s.owner_of(st)
+            cands = [x for c in cands for x in expand_inner(c, owner, alts)]
             for c in cands:
                 segs = normalize(c)
                 hits = match_endpoints(segs, method, eps_by_len)
@@ -609,9 +748,10 @@ def analyze():
     shell += [os.path.join(FE, "middleware", f) for f in os.listdir(os.path.join(FE, "middleware"))
               if f.endswith(".global.ts")]
 
-    def reach(entry, skip_widgets=False):
+    def reach(entry, skip_widgets=False, seen_out=None):
         """entry から到達する API 呼び出し。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
-        Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。"""
+        Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。
+        seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。"""
         vue_seen, ts_seen = set(), set()
         names = set()
         stack = [entry]
@@ -624,6 +764,9 @@ def analyze():
             names |= s.idents
             for t in s.tags:
                 pas = t if "-" not in t else "".join(x[:1].upper() + x[1:] for x in t.split("-"))
+                # Nuxt の遅延読み込み接頭辞（<LazyFoo> は Foo と同じ部品。辿らないと Lazy 配下の依存が見えない）
+                if pas not in comp_by_name and pas.startswith("Lazy") and pas[4:] in comp_by_name:
+                    pas = pas[4:]
                 if pas in comp_by_name:
                     if skip_widgets and is_widget(comp_by_name[pas]):
                         continue
@@ -671,6 +814,8 @@ def analyze():
                         names |= new
                         changed = True
                     want |= (ids & fn_names) - inc
+        if seen_out is not None:
+            seen_out |= vue_seen
         calls = []
         for p in vue_seen:
             calls += [(p, c) for c in files[p].api_calls]
@@ -689,12 +834,14 @@ def analyze():
         return parts[0] if len(parts) > 1 else None
 
     results = []  # (screen_rel, scope_class, calls)
+    in_static_vue = set()  # 範囲内画面・共通シェルから静的に届く .vue
     for sp in sorted(screens):
         rel = os.path.relpath(sp, FE_PAGES).replace(os.sep, "/")
         d = page_dir(rel)
         if d == "e2e":
             continue
-        calls = reach(sp)
+        seen = set()
+        calls = reach(sp, seen_out=seen)
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         hit_eps = [ep for _, c in calls for ep in c[3]]
         has_in = any(ep["in_scope"] for ep in hit_eps)
@@ -703,7 +850,9 @@ def analyze():
         static = [x[:-4] if x.endswith(".vue") else x for x in rel.split("/")[1 if d else 0:]]
         static = [norm_word(x) for x in static if x and not x.startswith("[") and x != "index.vue" and x != "index"]
         a4 = page_v.get(route_pattern(rel))
-        if a4 == "out":
+        if "pages/" + rel in OUT_SCREENS:
+            cls = "out-named"  # 範囲内ディレクトリにあるが機能が範囲外（OUT_SCREENS に理由つきで個別に載せる。A4-0 の正本より先に当てる）
+        elif a4 == "out":
             cls = "out-page"  # A4-0 のページ棚卸しで範囲外（A4-1 がルートごと閉じる）
         elif a4 == "in":
             cls = "in"  # A4-0 のページ棚卸しで範囲内
@@ -716,25 +865,58 @@ def analyze():
         else:
             cls = "in"
         results.append(("pages/" + rel, cls, calls, direct))
+        if cls == "in":
+            in_static_vue.update(seen)
     for sp in shell:
-        calls = reach(sp)
+        calls = reach(sp, seen_out=in_static_vue)
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         results.append((os.path.relpath(sp, FE).replace(os.sep, "/"), "in", calls, direct))
 
+    for rel in OUT_SCREENS:
+        if not os.path.isfile(os.path.join(FE, "pages", rel[len("pages/"):])):
+            raise SystemExit(f"OUT_SCREENS の画面が実在しない: {rel}")
+    for (screen, _, _) in CLOSURE_GUARDED_CALLS:
+        sp = os.path.join(FE, screen)
+        if not os.path.isfile(sp) or CLOSURE_GUARD_MARK not in rd(sp):
+            raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
+
     # 範囲内画面 → API の集計
     api = {}  # (method, path) -> dict
+    guarded_hits = set()
     for screen, cls, calls, direct in results:
         if cls != "in":
             continue
         for src_path, (owner, segs, method, hits) in calls:
             for ep in hits:
                 key = (ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+                if (screen,) + key in CLOSURE_GUARDED_CALLS:
+                    guarded_hits.add((screen,) + key)
+                    continue
                 a = api.setdefault(key, dict(ep=ep, screens=set(), sources=set(), direct_screens=set()))
                 a["screens"].add(screen)
                 a["sources"].add(files[src_path].rel)
                 if (ep["method"], ep["path"]) in direct:
                     a["direct_screens"].add(screen)
-    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files))
+    # 部品表の部品（BE のウィジェット一覧で閉鎖中は描画しない）。部品から届く範囲外 API と、範囲内画面から静的に
+    # 届いていないか（届いていれば部品表の意味が無い＝閉鎖中も読み込まれ得る）を記録する。
+    # 範囲内パッケージの API でも、範囲内画面から静的に届かず部品からだけ届くもの（例: 管理者レンズの単品 API。
+    # BE は閉鎖中 403 を返す）を only に記録する（閉鎖中は叩かなくなる API として別掲する）。
+    gated = []
+    for key, comp in gated_widgets():
+        out_eps, only_eps = {}, {}
+        for _, (owner, segs, method, hits) in reach(comp):
+            for ep in hits:
+                k = (ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+                if not ep["in_scope"]:
+                    out_eps[k] = ep["pkg"]
+                elif k not in api:
+                    only_eps[k] = ep["pkg"]
+        gated.append(dict(key=key, comp=os.path.relpath(comp, FE).replace(os.sep, "/"), out=out_eps, only=only_eps,
+                          static=comp in in_static_vue))
+    stale = set(CLOSURE_GUARDED_CALLS) - guarded_hits
+    if stale:
+        raise SystemExit(f"CLOSURE_GUARDED_CALLS に、画面から呼ばれなくなった行がある（消すこと）: {sorted(stale)}")
+    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files), gated=gated)
 
 
 def annex_of(ep):
@@ -791,21 +973,28 @@ def emit_section(d):
     n_out_api = sum(1 for _, c, _, _ in results if c == "out-api")
     n_out_route = sum(1 for _, c, _, _ in results if c == "out-route")
     n_out_page = sum(1 for _, c, _, _ in results if c == "out-page")
+    n_out_named = sum(1 for _, c, _, _ in results if c == "out-named")
     camps = {}
     for r in rows:
         camps[r["camp"]] = camps.get(r["camp"], 0) + 1
     o = []
     o.append("## (f) 範囲内画面が叩く範囲外 API（陣 A3-0）\n")
     o.append("抽出: [`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)（本節は `extract_inventory.py` が呼んで出す）。"
-             "画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import）→ "
+             "画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import。`<LazyFoo>` は `Foo`）→ "
              "composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ "
-             "API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の束縛で展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。\n")
+             "API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の三項束縛（`const base = c ? 'teams' : 'organizations'`）で、途中の `${base}` は同じ関数内の三項の文字列"
+             "（`c ? `team/${slug}` : `organization/${slug}``）で候補ごとに展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。\n")
     o.append("- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。"
              "(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。"
              f"範囲内画面 {n_in}。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 {n_out_page}、"
              f"要判断のページのうち (e) の範囲外ディレクトリの画面 {n_out_dir}、"
              f"ルートの語が範囲外の機能を指す画面 {n_out_route}（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、"
-             f"範囲外 API だけを叩く画面 {n_out_api}。精密な画面棚卸しは A4-0。")
+             f"範囲外 API だけを叩く画面 {n_out_api}、範囲内ディレクトリにあるが機能が範囲外の画面 {n_out_named}"
+             "（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。")
+    o.append("- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）"
+             "に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API"
+             "（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: "
+             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"
@@ -832,6 +1021,25 @@ def emit_section(d):
         so = ", ".join(f"`{x}`" for x in r["sources"][:2]) + (" ほか" if len(r["sources"]) > 2 else "")
         o.append(f"| {r['camp']} | {r['annex']} | {r['method']} | `{r['path']}` | `{r['pkg']}`（{r['cls']}） | {len(r['screens'])} | {sc} | {so} |")
     o.append("")
+    gated = d.get("gated", [])
+    if gated:
+        o.append("### BE のウィジェット一覧で閉鎖中は描画しない部品（陣 A3-3）\n")
+        o.append(f"部品表 [`frontend/app/{GATED_WIDGET_REGISTRY}`](../../../frontend/app/{GATED_WIDGET_REGISTRY}) の範囲外ウィジェット。"
+                 "BE は閉鎖中これらをウィジェット一覧（`GET /api/v1/dashboard/widgets`）から外し（`WidgetKey#isExtendedScope`）、"
+                 "FE は一覧に載ったときだけ `DashboardExtendedScopeWidget` で遅延読み込みして描画する。範囲内画面からは静的に到達しないので"
+                 "上の表には出ないが、開けば下の範囲外 API を叩く（閉鎖中は部品の読み込みも API 呼び出しも起きない）。"
+                 "管理者レンズの範囲外カード（キーは BE の `WidgetKey`）も同じ部品表に載り、`useAdminLensWidgetAvailability` で一覧に従う。"
+                 "「部品からだけ届く範囲内 API」は範囲内パッケージ（`dashboard` 等）にあるが範囲内画面から静的に届かない API"
+                 "（管理者レンズの単品 API は閉鎖中 403 `FEATURE_GATE_001`）。"
+                 "範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
+        o.append("| ウィジェット（FE キー／管理者レンズは BE キー） | 部品 | 範囲外 API 数 | パッケージ | 部品からだけ届く範囲内 API | 範囲内画面から静的に到達 |")
+        o.append("|---|---|---:|---|---|---|")
+        for g in gated:
+            pk = sorted(set(g["out"].values()))
+            only = ", ".join(f"`{m} {p}`" for m, p in sorted(g["only"]))
+            o.append(f"| `{g['key']}` | `{g['comp']}` | {len(g['out'])} | {', '.join(f'`{x}`' for x in pk) or '—'} | {only or '—'} | "
+                     f"{'**到達する（要修正）**' if g['static'] else 'しない'} |")
+        o.append("")
     return "\n".join(o)
 
 
