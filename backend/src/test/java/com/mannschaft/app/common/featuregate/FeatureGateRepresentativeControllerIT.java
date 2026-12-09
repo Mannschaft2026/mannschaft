@@ -110,6 +110,9 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
     void setUp() {
         doReturn(true).when(accessGuard)
                 .isScopeMember(any(Authentication.class), anyLong(), eq("TEAM"));
+        // CMP-261124-0159 PR-W9: マッチングの自チーム一覧の @PreAuthorize は親チーム上限つきの判定へ移った
+        doReturn(true).when(accessGuard)
+                .canAccessScopeContentOrSystemAdmin(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
         doNothing().when(repairPlanModuleGuard).requireEnabled(any(), anyLong());
     }

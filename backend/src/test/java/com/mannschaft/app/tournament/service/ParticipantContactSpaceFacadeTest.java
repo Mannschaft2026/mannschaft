@@ -102,7 +102,17 @@ class ParticipantContactSpaceFacadeTest {
     }
 
     private static ParticipantContactDivisionRow row(Long divisionId, String divisionName, String tournamentName) {
+        return row(divisionId, divisionName, tournamentName, "SUPPORTERS_AND_ABOVE");
+    }
+
+    private static ParticipantContactDivisionRow row(Long divisionId, String divisionName, String tournamentName,
+                                                     String teamVisibility) {
         return new ParticipantContactDivisionRow() {
+            @Override
+            public String getTeamVisibility() {
+                return teamVisibility;
+            }
+
             @Override
             public Long getDivisionId() {
                 return divisionId;
@@ -302,6 +312,40 @@ class ParticipantContactSpaceFacadeTest {
             verify(participantRepository, times(1)).findParticipantContactDivisions(TEAM_ID, TOURNAMENT_ID, USER_ID);
             verify(participantRepository, never()).countActiveMemberOfDivisionParticipantTeam(anyLong(), any());
             verify(gate, never()).requireViewResolvingLevel(any(), anyLong(), any(), any(), any());
+        }
+    }
+
+    // ====================================================================
+    // CMP-261124-0159 PR-W9: 親チーム上限
+    // ====================================================================
+
+    @Nested
+    @DisplayName("PR-W9 親チーム上限")
+    class ParentTeamCap {
+
+        @Test
+        @DisplayName("公開側のチームでは門の問い合わせを足さない（クエリ本数を増やさない）")
+        void 公開チームでは門を引かない() {
+            givenParticipating(List.of(row(D1, "1部", "大会", "SUPPORTERS_AND_ABOVE")));
+            given(contactSpaceRepository.findForTournamentAndDivisions(eq(TOURNAMENT_ID), anyCollection()))
+                    .willReturn(List.of());
+            given(gate.resolveLevelsForSpaces(eq(USER_ID), eq(TOURNAMENT_ID), anyCollection()))
+                    .willReturn(java.util.Map.of());
+
+            facade.listForParticipant(SLUG, TOURNAMENT_ID, USER_ID);
+
+            verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("非公開チームで上限越え（在籍サポーター等）は参加なしと同一の TOUR_029。スペースの問い合わせへ進まない")
+        void 非公開チームの上限越えはTOUR_029() {
+            givenParticipating(List.of(row(D1, "1部", "大会", "MEMBERS_AND_ABOVE")));
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> facade.listForParticipant(SLUG, TOURNAMENT_ID, USER_ID))
+                    .satisfies(ParticipantContactSpaceFacadeTest::assertNotFound);
+            verify(contactSpaceRepository, never()).findForTournamentAndDivisions(any(), any());
         }
     }
 
