@@ -279,6 +279,11 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
             assertThat(gate.filterAccessibleTeamIds(systemAdminSupporter, List.of(fixture.teamId)))
                     .containsExactly(fixture.teamId);
             assertThat(gate.findTeamIdsBeyondContentCap(systemAdminSupporter, List.of(fixture.teamId))).isEmpty();
+            // 区分 (b) の一括版（担当行など在籍を保証しない母集団）は免除しない。非在籍の SYSTEM_ADMIN も同じ
+            assertThat(gate.findTeamIdsBeyondContentCapWithoutExemption(systemAdminSupporter, List.of(fixture.teamId)))
+                    .containsExactly(fixture.teamId);
+            assertThat(gate.findTeamIdsBeyondContentCapWithoutExemption(fixture.user(Actor.SYSTEM_ADMIN),
+                    List.of(fixture.teamId))).containsExactly(fixture.teamId);
         }
 
         @Test

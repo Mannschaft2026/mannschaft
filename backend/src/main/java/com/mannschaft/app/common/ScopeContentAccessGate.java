@@ -329,6 +329,39 @@ public class ScopeContentAccessGate {
      * 在籍を除くため、単体版より上限を越える側（閲覧不可側）に倒れる。</p>
      */
     public Set<Long> findTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
+        Set<Long> beyond = computeTeamIdsBeyondContentCap(userId, teamIds);
+        // 閲覧者本人の一括読み取り（区分 (a)）: SYSTEM_ADMIN は上限の対象外
+        // （F00 §20.2 規則 6・CMP-261124-0159 PR-SA。照会は上限越えがあるときだけ 1 本）
+        if (!beyond.isEmpty() && exemptsSystemAdmin(userId)) {
+            return Set.of();
+        }
+        return beyond;
+    }
+
+    /**
+     * {@link #findTeamIdsBeyondContentCap} の区分 (b)（SYSTEM_ADMIN の免除なし。CMP-261124-0159 PR-SA）。
+     *
+     * <p>母集団が現在の在籍を保証しない一括判定（担当行・参加行など、チームを離脱しても残る行から集めたチーム）に使う。
+     * 例: 個人ダッシュボードの「自分の TODO」（担当行は在籍を保証しない。SYSTEM_ADMIN でも離脱したチームの TODO を出さない）。</p>
+     */
+    public Set<Long> findTeamIdsBeyondContentCapWithoutExemption(Long userId, Collection<Long> teamIds) {
+        return computeTeamIdsBeyondContentCap(userId, teamIds);
+    }
+
+    /**
+     * 中身を返す読み取り相当の POST（例: 提出済みフォームの PDF 生成）用の区分 (a)（CMP-261124-0159 PR-SA）。
+     *
+     * <p>{@link #isBeyondTeamContentCapUnlessSystemAdmin} は HTTP の書き込みの要求では免除しないが、要求のメソッドだけが
+     * POST で、実体は既存の認可（提出者本人・作成者・管理者など）を通過した閲覧者本人の読み取りである経路は、呼び出し側が
+     * 区分を明示して本メソッドを使う（要求のメソッドの判定に頼らない）。呼び出し側の既存の認可は免除しないため、書き込み権限は
+     * 広がらない。</p>
+     */
+    public boolean isBeyondTeamContentCapUnlessSystemAdminForContentRead(Long userId, Long scopeId, String scopeType) {
+        return isBeyondTeamContentCap(userId, scopeId, scopeType)
+                && (userId == null || !accessControlService.isSystemAdmin(userId));
+    }
+
+    private Set<Long> computeTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
         if (teamIds == null || teamIds.isEmpty()) {
             return Set.of();
         }
@@ -353,11 +386,6 @@ public class ScopeContentAccessGate {
             if (state == null || !state.active() || !state.regularMemberOrAbove()) {
                 beyond.add(key.teamId());
             }
-        }
-        // 閲覧者本人の一括読み取り（区分 (a)。呼び出し元はすべて閲覧者本人の所属・参加の母集団）: SYSTEM_ADMIN は上限の対象外
-        // （F00 §20.2 規則 6・CMP-261124-0159 PR-SA。照会は上限越えがあるときだけ 1 本）
-        if (!beyond.isEmpty() && exemptsSystemAdmin(userId)) {
-            return Set.of();
         }
         return beyond;
     }
