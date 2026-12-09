@@ -183,10 +183,12 @@ class ScopeContentAccessGateTruthTableTest {
 
     @ParameterizedTest(name = "AC-0159-94 前提 {0} × {1}")
     @MethodSource("allCombinations")
-    @DisplayName("isBeyondTeamContentCap: 非公開チームで MEMBER 未満だけ true（在籍の有無は問わない）")
+    @DisplayName("isBeyondTeamContentCap: 非公開チームで MEMBER 未満だけ true（在籍の有無は問わない。SYSTEM_ADMIN は上限の対象外）")
     void 上限越えの判定(TeamLevel level, Viewer viewer) {
         teamIs(level);
-        boolean expected = level == TeamLevel.MEMBERS_AND_ABOVE && !CAN_READ_MEMBERS_ONLY.contains(viewer);
+        // CMP-261124-0159 PR-SA: SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6）。読めるかどうかは従来の在籍確認で決まる。
+        boolean expected = level == TeamLevel.MEMBERS_AND_ABOVE && !CAN_READ_MEMBERS_ONLY.contains(viewer)
+                && viewer != Viewer.SYSTEM_ADMIN;
         assertThat(gate.isBeyondTeamContentCap(viewer.userId, TEAM_ID, "TEAM")).isEqualTo(expected);
     }
 
