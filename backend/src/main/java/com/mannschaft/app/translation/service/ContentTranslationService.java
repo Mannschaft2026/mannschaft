@@ -245,7 +245,7 @@ public class ContentTranslationService {
             Long createdBy, CreateTranslationRequest req) {
 
         // 閉鎖中は範囲外の原文種別（ナレッジベース）の翻訳を作らせない（陣 A3-5b）
-        extendedScopeTypeGuard.requireInScope(req.getContentType());
+        extendedScopeTypeGuard.requireContentTypeInScope(req.getContentType());
 
         // 言語有効チェック
         validateLanguageEnabled(req.getScopeType(), req.getScopeId(), req.getLanguage());
@@ -312,7 +312,7 @@ public class ContentTranslationService {
     public ApiResponse<ContentTranslationResponse> getTranslationForContent(
             String scopeType, Long scopeId, String contentType, Long contentId, String language) {
 
-        extendedScopeTypeGuard.requireInScope(contentType);
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         ContentTranslationEntity entity =
                 contentTranslationRepository
                         .findBySourceTypeAndSourceIdAndLanguageAndScopeTypeAndScopeIdAndDeletedAtIsNull(
@@ -334,7 +334,7 @@ public class ContentTranslationService {
     public ApiResponse<List<TranslationSummaryResponse>> listTranslationsForContent(
             String scopeType, Long scopeId, String contentType, Long contentId) {
 
-        extendedScopeTypeGuard.requireInScope(contentType);
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         List<ContentTranslationEntity> entities =
                 contentTranslationRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(
                         contentType, contentId, scopeType, scopeId);
@@ -473,7 +473,7 @@ public class ContentTranslationService {
      * @return 更新件数
      */
     public int markAsStale(String scopeType, Long scopeId, String contentType, Long contentId) {
-        extendedScopeTypeGuard.requireInScope(contentType);
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         return contentTranslationStatusService.markAsStale(scopeType, scopeId, contentType, contentId);
     }
 
@@ -514,17 +514,11 @@ public class ContentTranslationService {
     // ========================================
 
     /**
-     * IDとスコープで翻訳コンテンツを取得する。見つからない、またはscope不一致（BOLA越境）の場合は
-     * 同一コード（TRANSLATION_002）で例外をスローし存在を秘匿する。
-     *
-     * @param id        翻訳コンテンツID
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープID
-     * @return 翻訳コンテンツエンティティ
+     * 閉鎖中の範囲外の原文種別（ナレッジベース）の名前（正規化済み: 大文字・アンダースコア）。開放中は空（陣 A3-5b）。
+     * 一覧・集計の除外条件は保存値を同じ正規化にかけて比較する（表記揺れの行も外すため）。
      */
-    /** 閉鎖中の範囲外の原文種別（ナレッジベース）の名前。開放中は空（陣 A3-5b）。 */
     private List<String> closedSourceTypes() {
-        return extendedScopeTypeGuard.closedConstantsOf(TranslationSourceType.class).stream()
+        return extendedScopeTypeGuard.closedContentTypesOf(TranslationSourceType.class).stream()
                 .map(Enum::name)
                 .toList();
     }
@@ -535,10 +529,19 @@ public class ContentTranslationService {
      */
     private ContentTranslationEntity findInScopeOrThrow(Long id, String scopeType, Long scopeId) {
         ContentTranslationEntity entity = findOrThrow(id, scopeType, scopeId);
-        extendedScopeTypeGuard.requireInScope(entity.getSourceType());
+        extendedScopeTypeGuard.requireContentTypeInScope(entity.getSourceType());
         return entity;
     }
 
+    /**
+     * IDとスコープで翻訳コンテンツを取得する。見つからない、またはscope不一致（BOLA越境）の場合は
+     * 同一コード（TRANSLATION_002）で例外をスローし存在を秘匿する。
+     *
+     * @param id        翻訳コンテンツID
+     * @param scopeType スコープ種別
+     * @param scopeId   スコープID
+     * @return 翻訳コンテンツエンティティ
+     */
     public ContentTranslationEntity findOrThrow(Long id, String scopeType, Long scopeId) {
         return contentTranslationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(id, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(TranslationErrorCode.TRANSLATION_002));

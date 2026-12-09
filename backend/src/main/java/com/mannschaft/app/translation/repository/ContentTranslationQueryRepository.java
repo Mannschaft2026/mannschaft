@@ -90,7 +90,7 @@ public class ContentTranslationQueryRepository {
      * {@link #countByStatusGrouped(String, Long)} から、指定の原文種別（閉鎖中の範囲外。ナレッジベース等）を除いて集計する
      * （陣 A3-5b）。空なら除外しない。
      *
-     * @param excludedSourceTypes 除外する原文種別
+     * @param excludedSourceTypes 除外する原文種別（正規化済み: 大文字・アンダースコア）
      */
     public Map<String, Long> countByStatusGrouped(String scopeType, Long scopeId, List<String> excludedSourceTypes) {
         StringBuilder sql = new StringBuilder("""
@@ -102,7 +102,8 @@ public class ContentTranslationQueryRepository {
                 """);
         List<Object> args = new java.util.ArrayList<>(List.of(scopeType, scopeId));
         if (!excludedSourceTypes.isEmpty()) {
-            sql.append("  AND source_type NOT IN (")
+            // 保存値の表記揺れ（小文字・ハイフン・前後空白）も除外できるよう、ExtendedScopeTypeGuard#normalize と同じ正規化で比べる
+            sql.append("  AND UPPER(REPLACE(TRIM(source_type), '-', '_')) NOT IN (")
                     .append(String.join(",", java.util.Collections.nCopies(excludedSourceTypes.size(), "?")))
                     .append(")\n");
             args.addAll(excludedSourceTypes);

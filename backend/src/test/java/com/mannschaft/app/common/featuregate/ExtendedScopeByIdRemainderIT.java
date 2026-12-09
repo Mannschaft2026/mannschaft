@@ -79,6 +79,9 @@ class ExtendedScopeByIdRemainderIT extends AbstractMySqlIntegrationTest {
     private static final long KB_SOURCE_ID = 926_127_001L;
     private static final long BLOG_SOURCE_ID = 926_127_002L;
     private static final long KB_NEW_SOURCE_ID = 926_127_003L;
+    /** 原文種別の表記揺れ（小文字・ハイフン・前後空白）で保存されたナレッジベースの翻訳。 */
+    private static final long KB_VARIANT_SOURCE_ID = 926_127_004L;
+    private static final long KB_VARIANT2_SOURCE_ID = 926_127_005L;
 
     private static Fixture fixture;
 
@@ -119,7 +122,9 @@ class ExtendedScopeByIdRemainderIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM confirmable_notification_recipients WHERE user_id IN (" + ids + ")");
         jdbc.update("DELETE FROM confirmable_notifications WHERE title LIKE '" + MARK + "%'");
         jdbc.update("DELETE FROM content_translations WHERE source_id IN ("
-                + KB_SOURCE_ID + "," + BLOG_SOURCE_ID + "," + KB_NEW_SOURCE_ID + ")");
+                + KB_SOURCE_ID + "," + BLOG_SOURCE_ID + "," + KB_NEW_SOURCE_ID + ","
+                + KB_VARIANT_SOURCE_ID + "," + KB_VARIANT2_SOURCE_ID + ")");
+        jdbc.update("DELETE FROM translation_assignments WHERE user_id IN (" + ids + ")");
         jdbc.update("DELETE FROM translation_configs WHERE scope_type = 'TEAM' AND scope_id IN "
                 + "(SELECT t.id FROM (SELECT id FROM teams WHERE slug LIKE '" + SLUG_PREFIX + "%') t)");
         jdbc.update("DELETE FROM user_roles WHERE user_id IN (" + ids + ")");
@@ -271,6 +276,32 @@ class ExtendedScopeByIdRemainderIT extends AbstractMySqlIntegrationTest {
         return n == null ? 0 : n;
     }
 
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("(AC4) 閉鎖中の翻訳一覧・集計は、原文種別が表記揺れ（小文字・ハイフン・空白）のナレッジベースも除外する")
+    void 閉鎖中の翻訳一覧は表記揺れのナレッジベースも除外する() throws Exception {
+        saveTranslation(fixture.teamId(), "knowledge-base", KB_VARIANT_SOURCE_ID);
+        saveTranslation(fixture.teamId(), " Knowledge_Base ", KB_VARIANT2_SOURCE_ID);
+
+        String list = get("/api/v1/teams/" + fixture.teamId() + "/translations?size=100");
+        assertThat(list).as("範囲外は表記に関わらず出ない").doesNotContain(MARK + "-knowledge-base")
+                .doesNotContain(MARK + "- Knowledge_Base ").doesNotContain(MARK + "-KNOWLEDGE_BASE");
+        assertThat(list).as("範囲内は出る").contains(MARK + "-BLOG_POST");
+        assertThat(get("/api/v1/teams/" + fixture.teamId() + "/translations/dashboard"))
+                .as("集計はブログの 1 件だけ").contains("\"totalTranslations\":1");
+
+        setClosure(false);
+        try {
+            String open = get("/api/v1/teams/" + fixture.teamId() + "/translations?size=100");
+            assertThat(open).as("開放中は表記揺れの行も従来どおり出る")
+                    .contains(MARK + "-knowledge-base").contains(MARK + "- Knowledge_Base ");
+            assertThat(get("/api/v1/teams/" + fixture.teamId() + "/translations/dashboard"))
+                    .contains("\"totalTranslations\":4");
+        } finally {
+            setClosure(true);
+        }
+    }
+
     private record Lists(List<String> outOfScopeHits, List<String> inScopeHits, long unreadCount) {
     }
 
@@ -377,7 +408,11 @@ class ExtendedScopeByIdRemainderIT extends AbstractMySqlIntegrationTest {
                 "{\"contentType\":\"KNOWLEDGE_BASE\",\"contentId\":" + KB_NEW_SOURCE_ID
                         + ",\"language\":\"en\",\"title\":\"t\",\"body\":\"b\"}", Visibility.TEAM_MEMBER, true),
         TRANSLATION_MARK_STALE(HttpMethod.POST, "/api/v1/teams/{team}/translations/mark-stale"
-                + "?contentType=KNOWLEDGE_BASE&contentId=" + KB_SOURCE_ID, null, Visibility.TEAM_MEMBER, true);
+                + "?contentType=KNOWLEDGE_BASE&contentId=" + KB_SOURCE_ID, null, Visibility.TEAM_MEMBER, true),
+        TRANSLATION_ASSIGN_CREATE(HttpMethod.POST, "/api/v1/teams/{team}/translations/assignments",
+                "{\"translationId\":{kb},\"assigneeId\":" + OWNER_ID + "}", Visibility.TEAM_MEMBER, true),
+        TRANSLATION_ASSIGN_LIST(HttpMethod.GET, "/api/v1/teams/{team}/translations/assignments?translationId={kb}",
+                null, Visibility.TEAM_MEMBER, true);
 
         final HttpMethod method;
         final String path;

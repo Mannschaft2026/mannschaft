@@ -128,7 +128,7 @@ class ContentTranslationServiceTest {
                     .willReturn(Optional.of(entity));
             org.mockito.BDDMockito.willThrow(new BusinessException(
                             com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
-                    .given(extendedScopeTypeGuard).requireInScope("KNOWLEDGE_BASE");
+                    .given(extendedScopeTypeGuard).requireContentTypeInScope("KNOWLEDGE_BASE");
 
             assertThatThrownBy(() -> sut.getTranslation(SCOPE_TYPE, SCOPE_ID, 1L))
                     .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
@@ -147,7 +147,7 @@ class ContentTranslationServiceTest {
         @Test
         @DisplayName("一覧・集計は範囲外の原文種別を除く照会を使う")
         void 一覧と集計は除外() {
-            given(extendedScopeTypeGuard.closedConstantsOf(com.mannschaft.app.translation.TranslationSourceType.class))
+            given(extendedScopeTypeGuard.closedContentTypesOf(com.mannschaft.app.translation.TranslationSourceType.class))
                     .willReturn(java.util.EnumSet.of(com.mannschaft.app.translation.TranslationSourceType.KNOWLEDGE_BASE));
             given(contentTranslationRepository.findByScopeExcludingSourceTypes(
                     eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any(), any(), eq(List.of("KNOWLEDGE_BASE")), any(Pageable.class)))
