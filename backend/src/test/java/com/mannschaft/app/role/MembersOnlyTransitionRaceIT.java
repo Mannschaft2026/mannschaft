@@ -47,6 +47,7 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
 
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private SupporterService supporterService;
+    @Autowired private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private SupporterApplicationRepository applicationRepository;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
 
@@ -155,8 +156,15 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
                     .status(SupporterApplicationStatus.PENDING).build()).getId());
             UpdateTeamRequest req = toMembersOnly(team);
 
-            Outcomes outcomes = race(() -> supporterService.approve(application, "TEAM", team.id()),
+            // Controller と同じく申請者の運営アカウント判定（戦役 Z-A PR2）を取引の外で済ませてから承認する
+            Outcomes outcomes = race(() -> com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy.runJudged(
+                            platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(
+                                    List.of(application))),
+                            () -> supporterService.approve(application, "TEAM", team.id())),
                     () -> facade.updateTeam(team.id(), req, admin));
+            assertThat(outcomes.entry()).as("round=%s 承認は成功するか業務上の拒否（関所の TEAM_073 等）だけ", round)
+                    .satisfiesAnyOf(e -> assertThat(e).isNull(),
+                            e -> assertThat(e).isInstanceOf(com.mannschaft.app.common.BusinessException.class));
 
             if (isDeadlock(outcomes.entry()) || isDeadlock(outcomes.transition())) {
                 deadlocks++;

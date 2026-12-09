@@ -6,6 +6,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.repository.RoleRepository;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -55,6 +56,7 @@ class MembersOnlyTeamSupporterInvariantIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private SupporterService supporterService;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private RoleService roleService;
     @Autowired private RoleRepository roleRepository;
     @Autowired private SupporterApplicationRepository applicationRepository;
@@ -164,6 +166,16 @@ class MembersOnlyTeamSupporterInvariantIT extends AbstractMySqlIntegrationTest {
         return fail("BusinessException が投げられなかった");
     }
 
+    /**
+     * Controller（TeamController#approveSupporterApplication）と同じく、申請者の運営アカウント判定（戦役 Z-A PR2）を
+     * 取引の外で済ませてから承認する。
+     */
+    private void approve(Long applicationId, Long teamId) {
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
+                () -> supporterService.approve(applicationId, "TEAM", teamId));
+    }
+
     private Long roleId(String name) {
         return roleRepository.findByName(name).orElseThrow().getId();
     }
@@ -174,7 +186,7 @@ class MembersOnlyTeamSupporterInvariantIT extends AbstractMySqlIntegrationTest {
         ScopeContentFixture team = publicTeam();
         Long admin = team.user(Actor.ADMIN);
         // 公開チームの間に正規の入口でサポーター・ゲストを増やす
-        supporterService.approve(pendingApplication(team.teamId), "TEAM", team.teamId);
+        approve(pendingApplication(team.teamId), team.teamId);
         Long leftoverApplication = pendingApplication(team.teamId);
 
         transition(team.teamId, admin);
@@ -184,7 +196,7 @@ class MembersOnlyTeamSupporterInvariantIT extends AbstractMySqlIntegrationTest {
 
         // 非公開化の後の入口はすべて関所で拒否され、不変条件は崩れない（是正前データを模した PENDING を置いて承認を試みる）
         Long lateApplication = pendingApplication(team.teamId);
-        business(() -> supporterService.approve(lateApplication, "TEAM", team.teamId));
+        business(() -> approve(lateApplication, team.teamId));
         business(() -> roleService.changeRole(team.teamId, "TEAM", team.user(Actor.MEMBER),
                 new RoleChangeRequest(roleId("SUPPORTER")), admin));
         business(() -> roleService.assignRole(team.teamId, "TEAM", team.user(Actor.OTHER_ORG_MEMBER),
