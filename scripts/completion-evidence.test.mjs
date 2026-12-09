@@ -788,8 +788,10 @@ test('CMP-261207-0917 W-3: (1) failedRunId が同一repo・実装head SHA・当�
   assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('success', [])] }) })), /failedRunId/);
   // 失敗ステップが1つも無い（ジョブ全体の失敗理由が照合できない）なら拒否
   assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('failure', [])] }), baseRuns: [waiverBaseRun({ jobs: [waiverJob('failure', [])] })] })), /ステップ/);
-  // マージ後に開始した run は実装PRの世代ではない
-  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun(attempt1('2026-12-06T23:40:00Z')), fix: { mergedAt: '2026-12-06T23:50:00Z' } })), /failedRunId/);
+  // マージ後に作成された run は実装PRの世代ではない（作成が基準。開始時刻はマージ前に固定して作成だけをずらす）
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ createdAt: '2026-12-06T23:40:00Z', startedAt: '2026-12-06T20:47:31Z' }), fix: { mergedAt: '2026-12-06T23:50:00Z' } })), /failedRunId/);
+  // マージ前に作成されても、最新試行がマージ後に開始した（マージ後に再実行された）run は、照合する試行がマージ時点の世代でないため拒否
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ createdAt: '2026-12-06T20:47:31Z', startedAt: '2026-12-06T23:40:00Z' }) })), /failedRunId/);
   // API で取れなかった run（未取得）は成功扱いにしない
   const missing = waiverInput();
   delete missing.runs[47699815180];
@@ -872,7 +874,8 @@ test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ 
 // ---------------------------------------------------------------------------
 // CMP-261210-0003: 再実行（re-run）された run の基準時刻
 // pull_request の再実行は元のマージ ref（作成時の main）をそのまま使うため、最新試行の開始（run_started_at）が
-// 修正PRのマージ後でも、検査したコードは修正を含まない。照合の基準時刻は run の作成時刻（created_at＝第1試行の開始）。
+// 修正PRのマージ後でも、チェックアウトするコミットは修正を含まない。照合の基準時刻は run の作成時刻（created_at＝第1試行の開始）。
+// 唯一の例外: 失敗 run は最新試行の開始も実装PRのマージ以前であること（照合する最新試行と免除する check run の世代を揃える。R-6）。
 // 実例: Frontend — CI の run 47941423360（Install の npm audit が tar で failure）は created_at 2026-12-07T23:08:53Z、
 // 第3試行の開始 2026-12-08T08:44:49Z。修正 #5508 は 2026-12-08T08:39:50Z にマージ。実装PR #5502 は 2026-12-09T11:41:14Z にマージ。
 // ---------------------------------------------------------------------------
@@ -956,4 +959,17 @@ test('CMP-261210-0003 R-5: 作成時刻が欠落・不正な run は照合しな
   assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: undefined, startedAt: '2026-12-07T23:08:53Z' }) })), /failedRunId/);
   assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: 'not-a-date' }) })), /failedRunId/);
   assert.throws(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: undefined })] })), /baseEvidenceRunIds/);
+});
+
+test('CMP-261210-0003 R-6: 失敗 run の最新試行が実装PRのマージ後に開始していれば拒否（照合するジョブと免除する check run の世代を揃える）', () => {
+  // ゲートはジョブ・ステップを最新試行（filter: latest）で照合し、免除はマージ前に完了した check run に効く。
+  // マージ後の再実行で最新試行が入れ替わると、照合した試行と免除される試行が食い違うため拒否する
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: '2026-12-09T12:00:00Z' }) })), /failedRunId/);
+  // 最新試行の開始が欠落・不正なら照合しない
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: undefined }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: 'not-a-date' }) })), /failedRunId/);
+  // マージ時刻ちょうどに開始した最新試行は可（境界）
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: '2026-12-09T11:41:14Z' }) })));
+  // 比較 run は最新試行の開始を問わない（窓・修正前は作成時刻で判定済み）
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ startedAt: '2026-12-09T12:00:00Z' })] })));
 });

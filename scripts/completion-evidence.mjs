@@ -276,11 +276,18 @@ function failedJobSignature(run, check) {
  * runs: runId → { id, repository, workflowId, headSha, headBranch, event, status, conclusion, createdAt, startedAt, checkSuiteId, pullRequests: number[], jobs: [{ name, conclusion, steps: [{ name, conclusion }] }] }
  * pulls: PR番号 → { number, repository, merged, mergedAt }
  *
- * 時刻の照合はすべて run の作成時刻（createdAt＝API の created_at＝第1試行の開始）で行う（CMP-261210-0003）。
+ * 時刻の照合は、下の1つの例外を除いて run の作成時刻（createdAt＝API の created_at＝第1試行の開始）で行う（CMP-261210-0003）。
  * startedAt（API の run_started_at）は最新試行の開始で、再実行のたびに進む。pull_request の再実行は元のマージ ref、
- * push の再実行は同じ head SHA を使うため、run が検査したコード（どの時点の main を含むか）は作成時に決まり、再実行では変わらない。
+ * push の再実行は同じ head SHA を使うため、run がチェックアウトするコミット（どの時点の main を含むか）は作成時に決まる。
+ * ただし実行時に base ブランチを読む検査（例: api-drift-check は origin/<base_ref> を読む）や外部状態に依存する検査
+ * （例: npm audit の脆弱性DB）は、再実行で結果が変わりうる。
  * 最新試行の開始で比べると、修正PRのマージ後に再実行した失敗 run（修正を含まないまま再び落ちる）を「修正後に開始」と誤って拒み、
  * 逆に昔作られた run を失敗 run の近くで再実行しただけで±窓に入れてしまう。createdAt が欠落・不正なら照合しない（startedAt で代用しない）。
+ *
+ * 唯一の例外は (1) 失敗 run の世代判定で、createdAt に加えて最新試行の開始 startedAt も実装PRのマージ以前であることを求める
+ * （startedAt が欠落・不正なら拒否）。ゲートはジョブ・ステップを最新試行（listJobsForWorkflowRun の filter: 'latest'）で照合し、
+ * summarizeImplementationChecks はマージ前に完了した同じ check suite の check run を免除する。マージ後に再実行されると、
+ * 照合した最新試行（マージ後）と免除される試行（マージ前）が食い違うため、照合する試行がゲートの読むマージ前の世代に属することを保証する。
  */
 export function verifyBaseFailureWaivers({ waivers, repository, implementation, runs, pulls } = {}) {
   validateBaseFailureWaiversShape(waivers);
@@ -291,10 +298,14 @@ export function verifyBaseFailureWaivers({ waivers, repository, implementation, 
   const verified = [];
   for (const waiver of waivers) {
     const label = `baseFailureWaivers（${waiver.check}）`;
-    // (1) 失敗 run: 同一repo・実装head SHA・failure・当該check名のジョブが failure・マージ時点の世代（マージ前に作成）
+    // (1) 失敗 run: 同一repo・実装head SHA・failure・当該check名のジョブが failure・マージ時点の世代（マージ前に作成）。
+    // 「時刻はすべて作成時刻」の唯一の例外として、最新試行の開始（startedAt）もマージ以前であることを求める。
+    // ジョブ・ステップは最新試行（filter: 'latest'）で照合し、免除はマージ前に完了した check run に効くため、
+    // 照合した試行がゲートの読むマージ前の世代に属することをここで保証する（マージ後の再実行なら拒否）。
     const failed = lookup(runs, waiver.failedRunId);
     if (!failed) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の run を取得できません`);
     const failedCreated = Date.parse(failed.createdAt ?? '');
+    const failedLatestStarted = Date.parse(failed.startedAt ?? '');
     const failedSteps = failedJobSignature(failed, waiver.check);
     if (failed.id !== undefined && failed.id !== waiver.failedRunId
       || !isSameRepository(failed.repository, repository)
@@ -302,8 +313,9 @@ export function verifyBaseFailureWaivers({ waivers, repository, implementation, 
       || failed.conclusion !== 'failure'
       || failedSteps === null
       || !isPositiveInteger(failed.checkSuiteId) || !isPositiveInteger(failed.workflowId)
-      || Number.isNaN(failedCreated) || failedCreated > mergedTime) {
-      throw new Error(`${label}: failedRunId ${waiver.failedRunId} が同一repo・実装head SHA・当該check名のジョブの failure（マージ前に作成）ではありません`);
+      || Number.isNaN(failedCreated) || failedCreated > mergedTime
+      || Number.isNaN(failedLatestStarted) || failedLatestStarted > mergedTime) {
+      throw new Error(`${label}: failedRunId ${waiver.failedRunId} が同一repo・実装head SHA・当該check名のジョブの failure（マージ前に作成され、最新試行もマージ前に開始）ではありません`);
     }
     if (failedSteps.length === 0) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の当該ジョブに失敗ステップが無く、失敗箇所を照合できません`);
     // (3) 修正PR: 同一repo・merged・merge 時刻が失敗 run の作成より後（失敗 run が検査した main は壊れていて、後で直された）
