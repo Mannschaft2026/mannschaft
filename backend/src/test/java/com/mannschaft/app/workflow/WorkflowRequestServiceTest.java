@@ -563,7 +563,7 @@ class WorkflowRequestServiceTest {
 
             given(requestRepository.findTeamScopeIdsByRequestedBy(USER_ID)).willReturn(List.of(SCOPE_ID));
             given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(SCOPE_ID))).willReturn(java.util.Set.of());
-            given(requestRepository.findMineExcludingTeams(eq(USER_ID), eq(List.of(-1L)), any(PageRequest.class)))
+            given(requestRepository.findMineExcludingTeams(eq(USER_ID), eq(java.util.Set.of(-1L)), any(PageRequest.class)))
                     .willReturn(page);
             given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
             given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
@@ -575,7 +575,7 @@ class WorkflowRequestServiceTest {
             // Then
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getTitle()).isEqualTo("休暇申請");
-            verify(requestRepository).findMineExcludingTeams(eq(USER_ID), eq(List.of(-1L)), any(PageRequest.class));
+            verify(requestRepository).findMineExcludingTeams(eq(USER_ID), eq(java.util.Set.of(-1L)), any(PageRequest.class));
         }
 
         @Test
