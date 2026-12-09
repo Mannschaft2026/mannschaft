@@ -14,7 +14,8 @@ import kotlin.test.assertTrue
  * AC-4 全クラスがちょうど 1 つの shard に入り、列挙順に依存しない（決定的）。
  * AC-5 予測秒は「正味（重み − 観測した読み込み秒）＋ shard に載った構成ごとの読み込み 1 回」。
  * AC-6 対応表の不正な値（構成キーの形式・負値・NaN・未知の行・cost 欠落）は読み込み時に拒否する。
- * AC-7 実データ（リポジトリの重み表・対応表）で、(shard, 構成) の組が従来より減り、予測 max/avg 比が番人の上限内。
+ * AC-7 実データ（リポジトリの重み表・対応表）で、(shard, 構成) の組が従来より減り、予測 max/avg 比が番人の上限内で、
+ *      shard 別クラス数が極端に偏らない（正味 0 秒のクラスが 1 shard に積み上がらない）。
  */
 class ShardContextGroupsTest {
 
@@ -107,10 +108,11 @@ class ShardContextGroupsTest {
 
         val totals = ShardAssignment.predictedShardSeconds(assignment, weights, 2, g)
 
-        // shard 0: 正味 (100-60)+(10-0) ＋ 構成 A の読み込み 1 回 55 = 105
-        assertEquals(105.0, totals[0], 1e-9)
-        // shard 1: 正味は 0 未満にしない（7 - 50 → 0）。構成キーなし
-        assertEquals(0.0, totals[1], 1e-9)
+        val perClass = ShardAssignment.PER_CLASS_OVERHEAD_SECONDS
+        // shard 0: 正味 (100-60)+(10-0) ＋ 固定費 2 クラス分 ＋ 構成 A の読み込み 1 回 55
+        assertEquals(105.0 + 2 * perClass, totals[0], 1e-9)
+        // shard 1: 正味は 0 未満にしない（7 - 50 → 0）＋ 固定費。構成キーなし
+        assertEquals(perClass, totals[1], 1e-9)
         // 対応表なしなら重みの合計
         val legacy = ShardAssignment.predictedShardSeconds(assignment, weights, 2)
         assertEquals(listOf(110.0, 7.0), legacy.toList())
@@ -172,6 +174,11 @@ class ShardContextGroupsTest {
             )
             val ratio = ShardBalanceGuard.predictedImbalanceRatio(classes, weights, total, g)
             assertTrue(ratio <= ShardBalanceGuard.MAX_IMBALANCE_RATIO, "予測 max/avg 比が上限内: $ratio")
+            // 正味 0 秒のクラスが 1 shard に積み上がらない。固定費を入れる前は full で最大/平均 2.15 倍（1008 クラス）、
+            // 入れた後は 1.49 倍（2026-12-09 の実データ）。残る差は数ミリ秒で終わる単体テストの多寡で、時間の予測は均等。
+            val counts = IntArray(total).also { c -> grouped.values.forEach { c[it]++ } }
+            val countRatio = counts.max().toDouble() / (counts.sum().toDouble() / total)
+            assertTrue(countRatio <= 1.75, "shard 別クラス数が極端に偏らない: ${counts.toList()}")
         }
     }
 }

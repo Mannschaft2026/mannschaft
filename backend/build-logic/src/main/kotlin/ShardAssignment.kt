@@ -194,6 +194,15 @@ object ShardAssignment {
     const val GROUP_CHUNK_FRACTION: Double = 0.5
 
     /**
+     * 1 クラスあたりの固定費（秒）。shard のクラス数が多いほど JVM の作り直し（forkEvery＝ワーカーあたり 180 クラス）が
+     * 増え、そのたびにコンテナ起動・共通構成の読み直しが起きる。実測「JVM 1 個増あたり約 1.28 分」
+     * （mannschaft.backend-conventions.gradle.kts の forkEvery の表）÷ 180 クラス ≈ 0.43 秒。
+     * これが無いと、読み込みを差し引いて正味 0 秒になったクラス（多数）が合計の増えない同じ shard に積み上がる
+     * （初版の verifyShardCoverage で full プロファイルの shard 0 が 1008 クラス、他は 420 前後になった）。
+     */
+    const val PER_CLASS_OVERHEAD_SECONDS: Double = 0.43
+
+    /**
      * shard-context-groups.properties の内容（backend/scripts/regen-shard-context-groups.py が生成）。
      * classKey: トップレベル FQCN → 構成キー、classLoadSeconds: そのクラスで観測した読み込み秒（重みから差し引く）、
      * keyCost: 構成キー → 読み込み 1 回の秒。
@@ -248,9 +257,12 @@ object ShardAssignment {
         return ContextGroups(classKey, load, cost)
     }
 
-    /** 読み込みを除いたクラスの正味秒（重み − 観測した読み込み秒、0 未満は 0）。未掲載クラスは既定重み。 */
+    /**
+     * 読み込みを除いたクラスの正味秒（重み − 観測した読み込み秒、0 未満は 0）＋ 1 クラスあたりの固定費
+     * [PER_CLASS_OVERHEAD_SECONDS]。未掲載クラスは既定重み。
+     */
     fun netSeconds(fqcn: String, weights: Map<String, Double>, fallback: Double, contextGroups: ContextGroups): Double =
-        maxOf(0.0, (weights[fqcn] ?: fallback) - (contextGroups.classLoadSeconds[fqcn] ?: 0.0))
+        maxOf(0.0, (weights[fqcn] ?: fallback) - (contextGroups.classLoadSeconds[fqcn] ?: 0.0)) + PER_CLASS_OVERHEAD_SECONDS
 
     /** 割り当ての単位。seconds は正味の合計（読み込み cost は含めない）。key が null なら構成なし。 */
     private class Chunk(val members: List<String>, val netSeconds: Double, val key: String?, val cost: Double) {
