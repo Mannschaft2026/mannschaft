@@ -13,13 +13,24 @@ import { useAppNavGroups } from '~/composables/useAppNavGroups'
 import { useTeamStore } from '~/stores/useTeamStore'
 import { useAuthStore } from '~/stores/useAuthStore'
 import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
 
-const keys = () => useAppNavGroups().groups.value.flatMap((g) => g.items.map((i) => ({ key: i.key, path: i.path })))
+/**
+ * 本ファイルの各ケースは機能ゲートと無関係なので、全ゲートを ON にした状態で検証する（main #5521 / CMP-261014-1425 で
+ * ゲート対象パスの導線はフラグ ON のときだけ出るようになった。閉じたままだと「出ない」側の検証が素通りで緑になる）。
+ */
+function enableAllGates() {
+  useFeatureFlagStore().flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map(key => [key, true]))
+}
+
+const keys =() => useAppNavGroups().groups.value.flatMap((g) => g.items.map((i) => ({ key: i.key, path: i.path })))
 const TENANT_ADMIN_KEYS = ['proxy-desk', 'proxy-consents', 'proxy-records']
 
 describe('useAppNavGroups — 戦役Z-A PR5 AC9', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    enableAllGates()
   })
 
   it('ZA5-NAV-01: 所属の無い運営アカウントには /system-admin の導線が出て、テナント管理の導線は出ない', () => {
