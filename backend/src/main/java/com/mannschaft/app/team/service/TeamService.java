@@ -1,6 +1,5 @@
 package com.mannschaft.app.team.service;
 
-import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.common.duplicatename.DuplicateNameCandidate;
 import com.mannschaft.app.common.duplicatename.DuplicateNameGuardService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameNormalizer;
@@ -37,6 +36,7 @@ import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.ScopeMemberCalendarSettingService;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
@@ -457,7 +457,9 @@ public class TeamService {
     public ApiResponse<TeamResponse> getTeam(String slug) {
         TeamEntity team = findTeamBySlugOrThrow(slug);
         Long teamId = team.getId();
-        int memberCount = ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(List.of(teamId)))
+        List<Long> scopeIds = new ArrayList<>(1);
+        scopeIds.add(teamId);
+        int memberCount = ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(scopeIds))
                 .getOrDefault(teamId, 0L).intValue();
         long teamFriendCount = teamFriendRepository.countFriendsByTeamId(teamId);
         // F00.5 Phase 5: SUPPORTER カウントを memberships 経由に切替

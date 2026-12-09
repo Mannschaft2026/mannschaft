@@ -1,6 +1,6 @@
 package com.mannschaft.app.team.repository;
 
-import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;

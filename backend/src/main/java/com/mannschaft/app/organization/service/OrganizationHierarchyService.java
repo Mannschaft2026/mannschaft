@@ -1,11 +1,11 @@
 package com.mannschaft.app.organization.service;
 
-import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.organization.OrgErrorCode;
 import com.mannschaft.app.organization.dto.AncestorOrganizationResponse;
 import com.mannschaft.app.organization.dto.AncestorsResponse;

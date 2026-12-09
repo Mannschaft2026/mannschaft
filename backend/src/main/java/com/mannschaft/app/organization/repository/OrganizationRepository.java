@@ -1,8 +1,8 @@
 package com.mannschaft.app.organization.repository;
 
-import com.mannschaft.app.common.jdbc.ScopeMemberCountSql;
 import com.mannschaft.app.common.ScopeClosureState;
 
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.visibility.OrganizationVisibilityProjection;
 import org.springframework.data.domain.Page;

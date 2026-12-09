@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.jdbc;
+package com.mannschaft.app.membership.query;
 
 import java.util.HashMap;
 import java.util.List;
