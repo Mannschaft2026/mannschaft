@@ -6,6 +6,7 @@ import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -87,6 +88,7 @@ public class TeamController {
     private final SupporterService supporterService;
     private final FollowService followService;
     private final ContentVisibilityChecker contentVisibilityChecker;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     // ========================================
@@ -385,7 +387,9 @@ public class TeamController {
     public ResponseEntity<PagedResponse<SupporterResponse>> getSupporters(
             @PathVariable String slug, Pageable pageable) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(supporterService.getSupporters(SCOPE_TYPE, id, pageable));
     }
 
@@ -395,7 +399,9 @@ public class TeamController {
     public ResponseEntity<PagedResponse<SupporterApplicationResponse>> getSupporterApplications(
             @PathVariable String slug, Pageable pageable) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
     }
 
@@ -437,7 +443,9 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SupporterSettingsResponse>> getSupporterSettings(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(supporterService.getSettings(SCOPE_TYPE, id)));
     }
 
@@ -470,6 +478,10 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<InviteTokenResponse>>> getInviteTokens(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        // （InviteService 側の checkAdminOrAbove は role ドメインの既存の判定として残る）
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
                 inviteService.getInviteTokens(id, SCOPE_TYPE, SecurityUtils.getCurrentUserId())));
     }
@@ -497,7 +509,9 @@ public class TeamController {
         Long id = teamService.resolveTeamId(slug);
         // F00 正準: 権限グループはチームの権限設計そのものであり、作成/更新/削除
         //（PermissionGroupService 側で checkAdminOrAbove 済み）と同じ粒度で読み取りも保護する。
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
                 permissionGroupService.getPermissionGroups(id, SCOPE_TYPE)));
     }
@@ -554,6 +568,10 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<BlockResponse>>> getBlocks(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        // （BlockService 側の checkAdminOrAbove は role ドメインの既存の判定として残る）
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
                 blockService.getBlocks(id, SCOPE_TYPE, SecurityUtils.getCurrentUserId())));
     }

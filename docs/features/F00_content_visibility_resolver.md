@@ -3262,7 +3262,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 |---|---|---|---|---|
 | `activity` | 21 | ActivityStatsController(1)、ActivityCommentService(1)、ActivityDetailService(2)、ActivityResultService(7)、ActivityScheduleSyncService(2)、ActivityScopeAccessGuard(4)、ActivityTemplateService(1)、AutomaticActivityListService(3) | 門 | 一覧・詳細・コメント・統計（F06.4 §15）。書き込みは書き込み用。**実装済み（PR-A1a）**: `ActivityScopeAccessGuard` を門の名前（`checkScopeContentAccess`／`canAccessScopeContent`／`checkMembershipForWrite`）に置き換え、読み取り（一覧・詳細・コメント一覧・テンプレート一覧/詳細・予定連携の auto 読み取り・同期プレビュー・統計/CSV）と中身を返す書き込み（複製・参加者の追加/削除。応答に元記録の中身・参加者一覧を含む）は門、中身を返さない書き込み（作成・下書き作成・コメント投稿・予定からの下書き作成・削除前参照）は書き込み用。`isMember` は common の `AutomaticActivityActualPolicy`（PR-Z で棚卸し）のためだけに `canAccessScopeContent` の別名として残す |
 | `admin` | 1 | FeedbackService(1) | 対象外 | プラットフォーム運営のフィードバック。チームの中身を返さない |
-| `analytics` | 2 | PageViewScopeType(1)、PageViewAnalyticsAccessGuard(1) | 門 | チームのアクセス解析（管理者向け読み取り） |
+| `analytics` | 2 | PageViewScopeType(1)、PageViewAnalyticsAccessGuard(1) | 門 | チームのアクセス解析（管理者向け読み取り）。**移行済み（PR-W10）**: `PageViewAnalyticsAccessGuard` の TEAM 判定を `canAccessScopeContent` に置き換え（非公開チームの在籍サポーター・ロールだけ残った元管理者は非メンバーと同じ 404 TEAMANALYTICS_001）。SYSTEM_ADMIN の既存の許可は変えない。Matrix: `template_analytics.yaml`・`TemplateAnalyticsScopeContentAccessMatrixIT` |
 | `auth` | 2 | PendingInviteService(2) | 対象外（入口表） | PendingInviteService は入口。F01.2 03 の入口表で TEAM_073 |
 | `billing` | 1 | BillingEntitlementQueryService(1) | 対象外 | 課金・権利の照会。中身でなく契約情報で、既存の管理者判定に従う |
 | `budget` | 7 | BudgetCategoryService(1)、BudgetReportService(2)、BudgetTransactionService(4) | 門 | 予算・取引・報告の読み取り |
@@ -3319,18 +3319,32 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `shift` | 17 | MemberWorkConstraintService(2)、ShiftAvailabilityService(1)、ShiftChangeRequestFacade(3)、ShiftHourlyRateAuthorizer(3)、ShiftPdfFacade(2)、ShiftPositionFacade(1)、ShiftScheduleFacade(2)、ShiftSlotFacade(1)、ShiftSwapFacade(2) | 門 | シフト・希望・交代・時給（時給は既存の追加判定と AND）。シフト管理ゲート `ShiftManageAccessGate`（CMP-261125-2114）は対象外リストに載せない: 在籍判定を `canAccessScopeContent` で行い、所有者の成功経路に `isBeyondTeamContentCap` を AND し、拒否経路で上限を越える在籍者を不在と同一の 404 にする（`ScopeConcealingAccessGate` と同じ扱い。AC-0159-94）。書き込みの在籍確認（設定変更・本人の時給削除）は `checkMembershipForWrite` |
 | `shiftbudget` | 7 | ShiftBudgetSummaryController(1)、BudgetThresholdAlertService(1)、MonthlyShiftBudgetCloseService(1)、ShiftBudgetAllocationService(1)、ShiftBudgetFailedEventService(1)、ShiftBudgetSummaryService(1)、TodoBudgetLinkService(1) | 門 | シフト予算 |
 | `signage` | 4 | SignageEmergencyService(1)、SignageScreenReadFacade(1)、SignageScreenService(1)、SignageSlotService(1) | 門 | サイネージの管理画面系。表示端末のトークン経路 `/signage/{token}` は §20.5.3、WebSocket 配信は §20.5.5 |
-| `social` | 9 | AnnouncementBroadcastService(1)、AnnouncementRangeTemplateService(1)、BroadcastAudienceResolver(2)、TeamFriendFolderService(1)、TeamFriendQueryService(3)、TeamFriendViewAccessGuard(1) | 門／宛先 | TeamFriend* は門。AnnouncementBroadcastService・BroadcastAudienceResolver は宛先作成（§20.5.3） |
+| `social` | 9 | AnnouncementBroadcastService(1)、AnnouncementRangeTemplateService(1)、BroadcastAudienceResolver(2)、TeamFriendFolderService(1)、TeamFriendQueryService(3)、TeamFriendViewAccessGuard(1) | 門／宛先 | TeamFriend* は門。AnnouncementBroadcastService・BroadcastAudienceResolver は宛先作成（§20.5.3）。**移行済み（PR-W10）**: 告知範囲テンプレート一覧（`AnnouncementRangeTemplateService#findAll`。AC-0159-97）・フレンドフォルダ一覧・フレンド関係の閲覧判定（`TeamFriendViewAccessGuard#canSeeFrom`）は門。フレンド一覧は `TeamFriendViewAccessGuard#requireListAccess`（門）を Controller で先に通す（`TeamFriendQueryService#listFriends` の所属確認はコンストラクタ署名が凍結ストア D-5 の照合キーのため門を注入できず未移行リストに残す。PR-Z）。フレンド管理（MANAGE_FRIEND_TEAMS）の読み取り（転送履歴・管理者フィード・受信通知・受信申請・フォロー中）は権限判定（ロールだけで通る）に `isBeyondTeamContentCap` を AND し、拒否は各経路の権限なしと同一（SOCIAL_105 / COMMON_002）。`FriendFeedService`・`FriendNotificationService` は凍結ストアの照合キーのため Controller（トランザクションの外）で判定する。お知らせ一覧は既存の Resolver（TEAM の可視性ラダー）で上限済み（回帰）。お知らせ本文プレビューは TEAM のとき存在確認より前に上限を判定し、不在と同一の 404 ANNOUNCE_001。Matrix: `social.yaml`・`SocialScopeContentAccessMatrixIT` |
 | `survey` | 1 | SurveyAccessGuard(1) | 門 | アンケート（F05.4） |
-| `team` | 5 | OrganizationTeamSearchController(1)、TeamShiftSettingsController(1)、TeamExtendedProfileService(2)、TeamSearchService(1) | 門／対象外 | TeamExtendedProfileService・TeamShiftSettingsController は門。TeamSearchService・OrganizationTeamSearchController はチーム自身の可視性述語（既存）で対象外 |
-| `template` | 4 | OrganizationModuleController(2)、TeamModuleController(2) | 門 | チームのモジュール設定の読み取り。Organization* は対象外 |
+| `team` | 5 | OrganizationTeamSearchController(1)、TeamShiftSettingsController(1)、TeamExtendedProfileService(2)、TeamSearchService(1) | 門／対象外 | TeamExtendedProfileService・TeamShiftSettingsController は門。TeamSearchService・OrganizationTeamSearchController はチーム自身の可視性述語（既存）で対象外。**移行済み（PR-W10）**: シフト設定の参照・役員/カスタムフィールドの「メンバー」判定は門。管理者向けの読み取り（サポーター・申請・サポーター設定・招待トークン・権限グループ・ブロック）は `checkScopeAdminOrAboveContentAccess`（ADMIN / DEPUTY の判定に上限を AND。ロールだけ残った元管理者を部外者と同一の 403）。加盟の一覧（申請中・受信した招待・止めている招待）は `TeamAffiliationAccessGuard#requireOperatorForRead`（MANAGE_ORG_AFFILIATION に上限を AND）。チーム本体・メンバー一覧・所属組織・フォロワー・拡張プロフィールは既存の Resolver で上限済み（回帰）。フォロー申請状態・自分の有効権限は本人の状態だけを返すため対象外（本人資産）。シフト設定の取得で既定行を作っていた既存不具合を是正（取得では書き込まない）。Matrix: `team.yaml`・`TeamScopeContentAccessMatrixIT` |
+| `template` | 4 | OrganizationModuleController(2)、TeamModuleController(2) | 門 | チームのモジュール設定の読み取り。Organization* は対象外。**移行済み（PR-W10）**: `TeamModuleController` の一覧・カタログは門。チームの機能表示設定（`ScopeFeatureDisplayPolicyService`）は所属ロール判定に `isBeyondTeamContentCap` を AND（SYSTEM_ADMIN の既存の許可は変えない）。Matrix: `template_analytics.yaml`・`TemplateAnalyticsScopeContentAccessMatrixIT` |
 | `ticket` | 1 | TicketAccessGuard(1) | 門 | 回数券 |
 | `timeline` | 7 | TimelineAttachmentAccessGuard(2)、TimelinePostService(2)、TimelinePostVisibilityAccessGuard(3) | 門＋Resolver | タイムライン（F04.1）。**PR-D2 移行済み**: 投稿の可視性判定（`TimelinePostVisibilityAccessGuard#isVisible`）は `canAccessScopeContent`（詳細・返信・投票・みたよ・ブックマークの共通入口）、フィード・ピン留めは `checkScopeContentAccess`、投稿作成・添付アップロード先は `checkMembershipForWrite`。**再 grep で表に無かった母集団経路を追加**: `TimelinePostService#getMyFeed`・`#getUserPosts`・`#searchPosts` は在籍チーム ID を `filterAccessibleTeamIds` で 1 回絞り込む（`readableTeamIds`。在籍していても上限を越えるチームの投稿を母集団に入れない。`TimelineScopeContentAccessMatrixIT`・`TimelinePostServiceTest`）。全体検索側（`TimelinePostSearchContributor`）は **PR-S 移行済み**: 母集団（`SearchViewerResolver`）で非公開チームの MEMBER 未満を外す（`GlobalSearchTeamContentMembersOnlyCapIT`） |
 | `timetable` | 13 | TimetableChangeService(1)、TimetablePeriodTemplateService(1)、TimetableService(4)、TimetableSlotService(5)、TimetableTermService(2) | 門 | 時間割 |
 | `todo` | 13 | MilestoneGateController(1)、ProjectAccessGuard(4)、TodoAccessGuard(2)、TodoCommentService(1)、TodoHandoffService(3)、TodoStatusLabelService(2) | 門 | TODO・プロジェクト・マイルストーン |
 | `tournament` | 7 | OrganizationTournamentSummaryController(1)、TournamentEntryMemberService(1)、TournamentEntryTemplateService(1)、FixtureRosterService(2)、TournamentTemplateService(2) | 門 | 大会の自チーム側（エントリーメンバー等）。Organization* は対象外 |
-| `translation` | 20 | ContentTranslationController(14)、TranslationAssignmentController(4)、TranslationConfigController(2) | 門 | 翻訳（チームのコンテンツの翻訳本文を返すため） |
+| `translation` | 20 | ContentTranslationController(14)、TranslationAssignmentController(4)、TranslationConfigController(2) | 門 | 翻訳（チームのコンテンツの翻訳本文を返すため）。**移行済み（PR-W10）**: 読み取りと中身を返す書き込み（作成・更新・状態変更。応答に翻訳本文を含む）は `checkScopeContentAccess`、ダッシュボード・公開は `checkScopeAdminOrAboveContentAccess`。組織スコープは門が checkMembership と同一判定のため挙動不変。翻訳 ID は URL のスコープに束縛して引く（IDOR は不在と同一応答）。Matrix: `translation.yaml`・`TranslationScopeContentAccessMatrixIT` |
 | `village` | 4 | VillageService(4) | 対象外 | VILLAGE スコープ（チームではない） |
 | `workflow` | 8 | WorkflowApprovalService(1)、WorkflowCommentService(1)、WorkflowRequestAttachmentService(1)、WorkflowRequestService(3)、WorkflowTemplateService(2) | 門 | ワークフロー申請・承認・添付 |
+
+##### 組織の配下チーム集計（PR-W10・AC-0159-109。殿裁定: 件数のみは許可、中身は門）
+
+親組織の ADMIN が配下チームを横断して表示する経路を棚卸しした（origin/main 2026-12-09）。補助 ID は `AGG-<n>`（経路台帳 `routes.tsv` は TEAM パスの GET だけを持つため本表で管理する）。
+
+| 補助ID | 経路 | 返すもの | 判定 | 検証 |
+|---|---|---|---|---|
+| AGG-1 | `GET /api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown`（OrgScheduleController#getAttendanceTeamBreakdown） | チーム別の出欠件数とチーム名 | 件数のみ（非公開チーム分を含めてよい） | V-0159-109-1（応答スキーマ固定） |
+| AGG-2 | 同上の `/export`（CSV） | AGG-1 と同じ件数とチーム名 | 件数のみ | V-0159-109-1 |
+| AGG-3 | `GET /api/v1/organizations/{slug}/team-groups`（OrgTeamGroupController#list） | グループごとの所属チーム数・未分類数 | 件数のみ | V-0159-109-2 |
+| AGG-4 | `GET /api/v1/organizations/{slug}/teams`（OrganizationController#getTeams） | 所属チームの構成情報（名前・人数・公開範囲・グループ） | 構成情報のみ（中身でない） | V-0159-109-3 |
+| AGG-5 | 組織の加盟管理の一覧（OrgTeamApplication / OrgTeamInvite / OrgTeamAffiliationRestriction の GET） | 加盟の申請・招待・制限（チーム名） | 対象外（所属管理。チームの中身を返さない） | — |
+
+中身（題名・本文・人名）を配下チーム横断で返す経路は棚卸しで見つからなかった。配下チームの中身はそれぞれのチームの経路（共通の門・Resolver）でしか読めず、非在籍の親組織 ADMIN はそこで部外者と同一応答になる（V-0159-109-4。`TeamScopeContentAccessMatrixIT` ほか W10 の Matrix IT で親組織 ADMIN を部外者と突き合わせる）。チームに MEMBER として在籍していれば各チームの経路で従来どおり読める。件数だけでも非公開チームの存在と活動量は親組織 ADMIN に見えるが、裁定どおり許容する。応答に項目を足すときは `OrgChildTeamAggregateSchemaTest` が赤になるので、中身でないことを確かめてから更新する。
 
 #### 20.5.3 公開 EP・トークン経路（未ログインでも到達。AC-0159-08 は本表から表駆動）
 

@@ -1,0 +1,75 @@
+# CMP-261124-0159 PR-W10 social（お知らせ・告知テンプレート・フレンド）。権限あり=既存の認可どおり、権限なし=部外者と同一応答。
+# フレンド管理（MANAGE_FRIEND_TEAMS）は ADMIN の既定付与だけを用意する（副管理者・メンバーは既存どおり 403）。
+# お知らせ本文プレビューは不在のお知らせ ID で叩き、許可側（不在で 404 ANNOUNCE_001）と上限越え（存在確認より前に同一の 404）が一致することを固定する。
+package: social
+routes:
+  - id: R-social-1
+    method: GET
+    path: /api/v1/teams/{teamId}/announcements
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-2
+    method: GET
+    path: /api/v1/teams/{teamId}/announcements/999999999/preview
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404
+  - id: R-social-3
+    method: GET
+    path: /api/v1/teams/{teamId}/announcement-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-4
+    method: GET
+    path: /api/v1/teams/{id}/friend-forward-exports
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-5
+    method: GET
+    path: /api/v1/teams/{teamId}/friend-feed
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-6
+    method: GET
+    path: /api/v1/teams/{id}/friend-folders
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-7
+    method: GET
+    path: /api/v1/teams/{id}/friend-notifications
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-8
+    method: GET
+    path: /api/v1/teams/{teamId}/friends/incoming
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-9
+    method: GET
+    path: /api/v1/teams/{teamId}/friends/pending
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-10
+    method: GET
+    path: /api/v1/teams/{id}/friends
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

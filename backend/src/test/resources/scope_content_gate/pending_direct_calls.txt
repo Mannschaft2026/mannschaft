@@ -6,7 +6,6 @@
 ## activity
 
 ## analytics
-com.mannschaft.app.analytics.service.PageViewAnalyticsAccessGuard#isAllowed
 
 ## budget
 com.mannschaft.app.budget.service.BudgetCategoryService#copyFromPreviousYear
@@ -374,24 +373,16 @@ com.mannschaft.app.shiftbudget.service.TodoBudgetLinkService#requireBudgetView
 
 ## social
 com.mannschaft.app.social.announcement.AnnouncementBroadcastService#broadcast
-com.mannschaft.app.social.announcement.AnnouncementRangeTemplateService#findAll
 com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver#preview
 com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver#resolveForBroadcast
-com.mannschaft.app.social.service.TeamFriendFolderService#listFolders
 com.mannschaft.app.social.service.TeamFriendQueryService#listFriends
-com.mannschaft.app.social.service.TeamFriendViewAccessGuard#canSeeFrom
 
 ## survey
 com.mannschaft.app.survey.service.SurveyAccessGuard#checkCanCreate
 
 ## team
-com.mannschaft.app.team.controller.TeamShiftSettingsController#getSettings
-com.mannschaft.app.team.service.TeamExtendedProfileService#getCustomFields
-com.mannschaft.app.team.service.TeamExtendedProfileService#getOfficers
 
 ## template
-com.mannschaft.app.template.controller.TeamModuleController#getTeamModuleCatalog
-com.mannschaft.app.template.controller.TeamModuleController#getTeamModules
 
 ## ticket
 com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
@@ -435,26 +426,6 @@ com.mannschaft.app.tournament.service.TournamentTemplateService#getTemplate
 com.mannschaft.app.tournament.service.TournamentTemplateService#listTemplates
 
 ## translation
-com.mannschaft.app.translation.controller.ContentTranslationController#changeOrgTranslationStatus
-com.mannschaft.app.translation.controller.ContentTranslationController#changeTeamTranslationStatus
-com.mannschaft.app.translation.controller.ContentTranslationController#createOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#createTeamTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getOrgTranslationForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#getTeamTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getTeamTranslationForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#listOrgTranslations
-com.mannschaft.app.translation.controller.ContentTranslationController#listOrgTranslationsForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#listTeamTranslations
-com.mannschaft.app.translation.controller.ContentTranslationController#listTeamTranslationsForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#updateOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#updateTeamTranslation
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listMyOrgAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listMyTeamAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listOrgAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listTeamAssignments
-com.mannschaft.app.translation.controller.TranslationConfigController#getOrgConfig
-com.mannschaft.app.translation.controller.TranslationConfigController#getTeamConfig
 
 ## workflow
 com.mannschaft.app.workflow.service.WorkflowApprovalService#decide

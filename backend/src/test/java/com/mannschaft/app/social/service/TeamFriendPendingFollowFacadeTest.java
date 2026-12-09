@@ -1,6 +1,9 @@
 package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.dto.PendingTeamFollowListResponse;
 import com.mannschaft.app.team.service.TeamFollowTargetQueryService;
 import com.mannschaft.app.team.service.TeamFollowTargetSummary;
@@ -38,6 +41,7 @@ class TeamFriendPendingFollowFacadeTest {
     private static final LocalDateTime FOLLOWED_AT = LocalDateTime.of(2026, 1, 1, 12, 0);
 
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private TeamFriendPendingFollowQueryService queryService;
     @Mock private TeamFollowTargetQueryService targetQueryService;
 
@@ -45,7 +49,8 @@ class TeamFriendPendingFollowFacadeTest {
 
     @BeforeEach
     void 型骨格へ協力者を渡す() {
-        facade = new TeamFriendPendingFollowFacade(accessControlService, queryService, targetQueryService);
+        facade = new TeamFriendPendingFollowFacade(accessControlService, scopeContentAccessGate, queryService,
+                targetQueryService);
     }
 
     @Test
@@ -82,5 +87,18 @@ class TeamFriendPendingFollowFacadeTest {
         assertThat(response.data().get(1).nameHidden()).isTrue();
         assertThat(response.data().get(1).targetTeamName()).isNull();
         assertThat(response.data().get(1).targetTeamSlug()).isNull();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("CMP-261124-0159: 権限があっても親チーム上限を越える者は権限なしと同一の 403 COMMON_002 で、social を読まない")
+    void 上限越えは権限なしと同一応答で一覧を読まない() {
+        when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+
+        assertThatThrownBy(() -> facade.getPendingFollows(TEAM_ID, USER_ID, PAGE))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+        verify(accessControlService).checkPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_FRIEND_TEAMS");
+        verify(queryService, org.mockito.Mockito.never()).findPendingFollows(any(), any());
     }
 }

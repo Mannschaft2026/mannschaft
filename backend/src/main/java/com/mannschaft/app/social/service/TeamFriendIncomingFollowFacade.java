@@ -1,6 +1,9 @@
 package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.dto.IncomingTeamFollowListResponse;
 import com.mannschaft.app.social.dto.IncomingTeamFollowView;
 import com.mannschaft.app.social.dto.TeamFriendListResponse;
@@ -15,11 +18,17 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class TeamFriendIncomingFollowFacade {
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamFriendIncomingFollowQueryService queryService;
     private final TeamFollowTargetQueryService targetQueryService;
 
     public IncomingTeamFollowListResponse getIncomingFollows(Long teamId, Long userId, Pageable pageable) {
         accessControlService.checkPermission(userId, teamId, "TEAM", "MANAGE_FRIEND_TEAMS");
+        // CMP-261124-0159: 権限（ロールだけで通る経路を含む）に親チーム上限を AND する。非公開チームの正式メンバー以上でない者は
+        // 権限なしと同一の 403（COMMON_002）。公開側のチームでは従来と同一。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         var rows = queryService.findIncomingFollows(teamId, pageable);
         var ids = rows.getContent().stream().map(IncomingTeamFollowRow::sourceTeamId)
                 .collect(Collectors.toSet());
