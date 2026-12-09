@@ -192,7 +192,7 @@ PATCH	/api/v1/blog/posts/{id}/auto-save	in	cms	BlogPostController		1
 POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		4
 GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/public-visible	in	cms	BlogPostController		1
-PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
+PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		3
 DELETE	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 POST	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 GET	/api/v1/blog/tags	in	cms	BlogTagController		3
