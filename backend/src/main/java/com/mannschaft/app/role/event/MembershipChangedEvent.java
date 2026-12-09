@@ -17,13 +17,22 @@ package com.mannschaft.app.role.event;
  * @param scopeId    スコープID（必須）
  * @param changeType 変更種別（{@link ChangeType#ASSIGNED} / {@link ChangeType#CHANGED} /
  *                   {@link ChangeType#REMOVED}）
+ * @param permissionCacheGenerationAdvanced 認可キャッシュ世代を発行元が既に進めて確定済みか（CMP-261124-0159）。
+ *                   一括退出（{@code MembershipsBulkEndedEvent}）をコミット後に 1 件ずつ再発行するときだけ true にし、
+ *                   {@code RolePermissionCacheMembershipListener} は世代を重ねて進めない（同じ世代行を人数分更新しない）
  */
 public record MembershipChangedEvent(
         Long userId,
         String scopeType,
         Long scopeId,
-        ChangeType changeType
+        ChangeType changeType,
+        boolean permissionCacheGenerationAdvanced
 ) {
+
+    /** 通常の所属変更（認可キャッシュ世代は購読側が同じトランザクションで進める）。 */
+    public MembershipChangedEvent(Long userId, String scopeType, Long scopeId, ChangeType changeType) {
+        this(userId, scopeType, scopeId, changeType, false);
+    }
 
     /**
      * メンバーシップ変更種別。

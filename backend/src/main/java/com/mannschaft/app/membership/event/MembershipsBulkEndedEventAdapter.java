@@ -3,6 +3,7 @@ package com.mannschaft.app.membership.event;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -14,7 +15,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 一括退出イベントを既存の後始末リスナーへ渡すアダプタ（CMP-261124-0159・F01.2 03「非公開化フロー」手順 5・精査 M-4）。
@@ -38,10 +41,13 @@ public class MembershipsBulkEndedEventAdapter {
 
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate chunkTx;
+    private final MembershipRepository membershipRepository;
 
     public MembershipsBulkEndedEventAdapter(ApplicationEventPublisher eventPublisher,
-                                            PlatformTransactionManager transactionManager) {
+                                            PlatformTransactionManager transactionManager,
+                                            MembershipRepository membershipRepository) {
         this.eventPublisher = eventPublisher;
+        this.membershipRepository = membershipRepository;
         this.chunkTx = new TransactionTemplate(transactionManager);
         this.chunkTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -57,7 +63,7 @@ public class MembershipsBulkEndedEventAdapter {
             List<MembershipsBulkEndedEvent.EndedMembership> chunk =
                     ended.subList(from, Math.min(from + CHUNK_SIZE, ended.size()));
             try {
-                chunkTx.executeWithoutResult(status -> chunk.forEach(m -> publishLeaveEvents(event, m)));
+                chunkTx.executeWithoutResult(status -> publishChunk(event, chunk));
             } catch (RuntimeException e) {
                 log.error("一括退出の後始末の区切りに失敗しました: scopeType={}, scopeId={}, reason={}, from={}, size={}",
                         event.scopeType(), event.scopeId(), event.reason(), from, chunk.size(), e);
@@ -65,12 +71,34 @@ public class MembershipsBulkEndedEventAdapter {
         }
     }
 
-    /** {@code MembershipService#leave} が 1 件の退出で発行するのと同じイベントを発行する（監査イベントは SUPPORTER 対象外で発行しない）。 */
-    private void publishLeaveEvents(MembershipsBulkEndedEvent event, MembershipsBulkEndedEvent.EndedMembership m) {
-        eventPublisher.publishEvent(new MembershipChangedEvent(
-                m.userId(), event.scopeType(), event.scopeId(), MembershipChangedEvent.ChangeType.REMOVED));
+    /**
+     * 1 区切りぶんを発行する。退出から後始末までの間に同じスコープへ再加入した利用者は、利用者単位の後始末
+     * （{@link MembershipChangedEvent}・{@link MembershipEndedEvent}。購読側はユーザー ID とスコープだけで消すため、
+     * 再加入後のチャット参加行などを消してしまう）から外す。再加入の判定は {@code FOR SHARE} で読み、この区切りの
+     * トランザクションが終わるまで新しい再加入と直列化する。終えた加入期間に束縛された失効
+     * （{@link TeamEffortMembershipRevokedEvent}。在籍 ID で対象を限る）は再加入しても発行する。
+     */
+    private void publishChunk(MembershipsBulkEndedEvent event, List<MembershipsBulkEndedEvent.EndedMembership> chunk) {
+        Set<Long> userIds = new HashSet<>();
+        chunk.forEach(m -> userIds.add(m.userId()));
+        Set<Long> rejoined = new HashSet<>(
+                membershipRepository.lockActiveUserIdsInScope(event.scopeType(), event.scopeId(), userIds));
+        chunk.forEach(m -> publishLeaveEvents(event, m, rejoined.contains(m.userId())));
+    }
+
+    /**
+     * {@code MembershipService#leave} が 1 件の退出で発行するのと同じイベントを発行する（監査イベントは SUPPORTER 対象外で発行しない）。
+     * 認可キャッシュ世代は発行元のトランザクションで 1 回だけ進めて確定済みなので、{@link MembershipChangedEvent} には
+     * その旨を載せて人数分の世代更新をさせない。
+     */
+    private void publishLeaveEvents(MembershipsBulkEndedEvent event, MembershipsBulkEndedEvent.EndedMembership m,
+                                    boolean rejoined) {
         ScopeType scopeType = ScopeType.valueOf(event.scopeType());
-        eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId()));
+        if (!rejoined) {
+            eventPublisher.publishEvent(new MembershipChangedEvent(m.userId(), event.scopeType(), event.scopeId(),
+                    MembershipChangedEvent.ChangeType.REMOVED, true));
+            eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId()));
+        }
         if (scopeType == ScopeType.TEAM) {
             eventPublisher.publishEvent(new TeamEffortMembershipRevokedEvent(event.scopeId(), m.userId(), m.membershipId()));
         }

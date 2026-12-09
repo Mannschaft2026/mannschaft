@@ -644,4 +644,16 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
             @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
             @Param("now") LocalDateTime now);
+
+    /**
+     * 一括退出の後始末（CMP-261124-0159）: 指定ユーザー群のうち、指定スコープに今在籍している user_id（1 本）。
+     *
+     * <p>{@code FOR SHARE} で読むため、後始末のトランザクションが終わるまで同じ範囲への新しい在籍（再加入）の作成と直列化される。
+     * 退出から後始末までの間に再加入した利用者を後始末の対象から外し、再加入後の状態（チャットの参加行など）を消さないために使う。</p>
+     */
+    @Query(value = "SELECT m.user_id FROM memberships m WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId "
+            + "AND m.user_id IN (:userIds) AND m.left_at IS NULL FOR SHARE", nativeQuery = true)
+    List<Long> lockActiveUserIdsInScope(@Param("scopeType") String scopeType,
+                                        @Param("scopeId") Long scopeId,
+                                        @Param("userIds") java.util.Collection<Long> userIds);
 }

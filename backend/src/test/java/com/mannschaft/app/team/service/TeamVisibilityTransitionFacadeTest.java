@@ -166,4 +166,44 @@ class TeamVisibilityTransitionFacadeTest {
         assertThat(preview.version()).isEqualTo(5L);
         verifyNoInteractions(membershipTransition, roleTransition, supporterTransition);
     }
+
+    @Test
+    @DisplayName("外した人が 0 人の非公開化でも TeamMembersOnlyTransitionedEvent を 1 件発行する（遷移を契機にする後始末の入口）")
+    void 外した人が0人でも遷移イベントを発行する() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE, 3L)));
+        given(membershipTransition.endActiveSupporters(TEAM_ID)).willReturn(List.of());
+        given(roleTransition.cleanUpForMembersOnlyTransition(TEAM_ID, List.of()))
+                .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(), 0));
+        UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
+
+        facade.updateTeam(TEAM_ID, req, ACTOR);
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        TeamMembersOnlyTransitionedEvent event = (TeamMembersOnlyTransitionedEvent) events.getValue();
+        assertThat(event.teamId()).isEqualTo(TEAM_ID);
+        assertThat(event.removedSupporterUserIds()).isEmpty();
+        assertThat(event.removedGuestUserIds()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PATCH の応答の metadata.version は flush 後の確定した版（応答の版で続けて公開範囲を変えても 409 にならない）")
+    void 応答の版はflush後の版() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.MEMBERS_AND_ABOVE, 3L)));
+        given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 4L)));
+        UpdateTeamRequest req = request("PUBLIC", null, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(ApiResponse.of(TeamResponse.builder().slug("shiren")
+                .metadata(new TeamResponse.TeamMetadataDto(3L, 2, null, null, null)).build()));
+
+        TeamResponse body = facade.updateTeam(TEAM_ID, req, ACTOR).getData();
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(teamService, teamRepository);
+        order.verify(teamService).updateTeam(TEAM_ID, req);
+        order.verify(teamRepository).flush();
+        assertThat(body.getMetadata().version()).isEqualTo(4L);
+        assertThat(body.getMetadata().memberCount()).isEqualTo(2);
+    }
 }

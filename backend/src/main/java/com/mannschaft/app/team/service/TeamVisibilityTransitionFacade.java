@@ -150,17 +150,32 @@ public class TeamVisibilityTransitionFacade {
                     role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens);
         }
 
-        ApiResponse<TeamResponse> updated = teamService.updateTeam(teamId, req);
+        TeamResponse body = withFlushedVersion(teamId, teamService.updateTeam(teamId, req).getData());
         if (transition == null) {
-            return updated;
+            return ApiResponse.of(body);
         }
-        TeamResponse body = updated.getData();
-        if (!removedSupporters.isEmpty() || !removedGuests.isEmpty()) {
-            eventPublisher.publishEvent(new TeamMembersOnlyTransitionedEvent(teamId, body.getSlug(),
-                    body.getBasicInfo() != null ? body.getBasicInfo().name() : null, actorUserId,
-                    removedSupporters, removedGuests));
-        }
+        // 外した人が 0 人でも必ず発行する（WebSocket の既存購読の再認可など、遷移そのものを契機にする後始末がある。F00 §20.5.5）
+        eventPublisher.publishEvent(new TeamMembersOnlyTransitionedEvent(teamId, body.getSlug(),
+                body.getBasicInfo() != null ? body.getBasicInfo().name() : null, actorUserId,
+                removedSupporters, removedGuests));
         return ApiResponse.of(body.toBuilder().visibilityTransition(transition).build());
+    }
+
+    /**
+     * 応答の {@code metadata.version} を更新後の版にする。{@link TeamService#updateTeam} は {@code save} の直後に応答を組み立てるため、
+     * チーム行の UPDATE（楽観ロックの版の加算）がまだ flush されておらず、応答に更新前の版が入る。公開範囲を指定する PATCH は
+     * 版を照合するので、応答の版で続けて更新できるよう、ここで flush して確定した版に差し替える（問い合わせは増えない。
+     * UPDATE はコミット時に出るものを前倒しするだけで、Entity は永続化コンテキストから得る）。
+     */
+    private TeamResponse withFlushedVersion(Long teamId, TeamResponse body) {
+        teamRepository.flush();
+        Long version = teamRepository.findById(teamId).map(TeamEntity::getVersion).orElse(null);
+        TeamResponse.TeamMetadataDto metadata = body.getMetadata();
+        if (version == null || metadata == null || version.equals(metadata.version())) {
+            return body;
+        }
+        return body.toBuilder().metadata(new TeamResponse.TeamMetadataDto(version, metadata.memberCount(),
+                metadata.iconUrl(), metadata.bannerUrl(), metadata.mapEmbedUrl())).build();
     }
 
     private static boolean isTransitionToMembersOnly(TeamEntity.Visibility current, TeamEntity.Visibility target) {

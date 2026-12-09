@@ -12,6 +12,9 @@ import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.event.MembershipsBulkEndedEvent;
+import com.mannschaft.app.membership.event.MembershipsBulkEndedEventAdapter;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.notification.service.NotificationBulkFanoutService;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.repository.InviteTokenRepository;
@@ -98,6 +101,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SignageScreenRepository screenRepository;
     @Autowired private SignageAccessTokenRepository signageTokenRepository;
     @Autowired private TeamVisibilityTransitionFacade facade;
+    @Autowired private MembershipsBulkEndedEventAdapter bulkEndedAdapter;
     @Autowired private com.mannschaft.app.notification.event.TeamMembersOnlyTransitionNotificationListener notificationListener;
     @Autowired private MeterRegistry meterRegistry;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
@@ -443,10 +447,14 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-0159-58: 非公開→公開に戻しても確認不要・外した人・却下した申請・無効化したトークンは戻らない")
     void 公開へ戻しても後始末は戻らない() throws Exception {
-        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
-                Actor.ADMIN).status()).isEqualTo(200);
+        Resp transition = perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true,
+                teamVersion(fixture.teamId))), Actor.ADMIN);
+        assertThat(transition.status()).isEqualTo(200);
+        long returnedVersion = transition.data().path("metadata").path("version").asLong();
+        assertThat(returnedVersion).as("応答の版は確定した更新後の版").isEqualTo(teamVersion(fixture.teamId));
 
-        Resp back = perform(patchJson(fixture.teamSlug, body("SUPPORTERS_AND_ABOVE", null, teamVersion(fixture.teamId))),
+        // 直前の成功応答の版で続けて公開範囲を変えても 409 にならない
+        Resp back = perform(patchJson(fixture.teamSlug, body("SUPPORTERS_AND_ABOVE", null, returnedVersion)),
                 Actor.ADMIN);
 
         assertThat(back.status()).as("%s", back).isEqualTo(200);
@@ -477,6 +485,47 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         assertThat(resp.data().path("visibilityTransition").path("removedSupporters").asInt()).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, late, fixture.teamId)).isZero();
+    }
+
+    // ───────── 一括退出の後始末（アダプタ） ─────────
+
+    @Test
+    @DisplayName("AC-0159-53: 一括退出の後始末は、退出後に再加入した利用者の後始末をしない・認可キャッシュ世代を人数分進めない")
+    void 一括退出の後始末は再加入者を除き世代を重ねて進めない() throws Exception {
+        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
+                Actor.ADMIN).status()).isEqualTo(200);
+        awaitEventPoolIdle();
+        Long rejoined = supporters.get(0);
+        Long gone = supporters.get(1);
+        List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
+        for (Long userId : List.of(rejoined, gone)) {
+            ended.add(new MembershipsBulkEndedEvent.EndedMembership(userId, jdbc.queryForObject(
+                    "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? "
+                            + "AND left_at IS NOT NULL", Long.class, userId, fixture.teamId)));
+        }
+        // 公開へ戻し、1 人だけ（遅延した後始末より前に）再加入した状態を作る
+        tx.executeWithoutResult(t -> {
+            ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE");
+            MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, fixture.teamId, RoleKind.SUPPORTER);
+        });
+        jdbc.update("UPDATE teams SET member_count = 10 WHERE id = ?", fixture.teamId);
+        MembershipsBulkEndedEventAdapter target = AopTestUtils.getUltimateTargetObject(bulkEndedAdapter);
+
+        List<String> sqls;
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            target.onMembershipsBulkEnded(new MembershipsBulkEndedEvent("TEAM", fixture.teamId, ended,
+                    MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+            sqls = capture.capturedSqls();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT member_count FROM teams WHERE id = ?", Integer.class, fixture.teamId))
+                .as("再加入していない 1 人ぶんだけ在籍数の後始末が走る（再加入者の REMOVED は渡さない）").isEqualTo(9);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, rejoined, fixture.teamId))
+                .as("再加入後の在籍はそのまま").isEqualTo(1);
+        assertThat(sqls.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT)
+                .contains("role_permission_cache_generations")).count())
+                .as("認可キャッシュ世代は発行元で確定済みなので後始末では 0 本").isZero();
     }
 
     // ───────── AC-0159-61（BE） ─────────
