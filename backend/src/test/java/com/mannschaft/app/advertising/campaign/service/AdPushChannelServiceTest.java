@@ -17,9 +17,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import com.mannschaft.app.advertising.campaign.event.AdPushDeliveryRequestedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 
 import java.lang.reflect.Field;
@@ -47,6 +50,7 @@ class AdPushChannelServiceTest {
     @Mock private AdPushDeliveryRepository deliveryRepository;
     /** Issue #2715 CMP-055 lot C-5/C-6: newly added i18n dependencies. */
     @Mock private MessageSource messageSource;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private AdPushChannelService service;
 
@@ -145,10 +149,11 @@ class AdPushChannelServiceTest {
                 eq(42L), any(), any(), any(), bodyCaptor.capture(),
                 any(), anyLong(), any(), any(), any(), any(), any());
         assertThat(bodyCaptor.getValue()).startsWith("【広告】");
-        verify(dispatchService, times(1)).dispatch(notif);
-
+        // CMP-261002-1603: 配信（非同期）は通知行と履歴の INSERT の後に最後に呼ぶ
+        InOrder order = org.mockito.Mockito.inOrder(deliveryRepository, dispatchService);
         ArgumentCaptor<AdPushDelivery> deliveryCaptor = ArgumentCaptor.forClass(AdPushDelivery.class);
-        verify(deliveryRepository, times(1)).save(deliveryCaptor.capture());
+        order.verify(deliveryRepository, times(1)).save(deliveryCaptor.capture());
+        order.verify(dispatchService, times(1)).dispatch(notif);
         AdPushDelivery saved = deliveryCaptor.getValue();
         assertThat(saved.getCampaignId()).isEqualTo(campaign.getId());
         assertThat(saved.getUserId()).isEqualTo(42L);
@@ -189,5 +194,19 @@ class AdPushChannelServiceTest {
         assertThat(result).isFalse();
         verify(dispatchService, never()).dispatch(any());
         verify(deliveryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1603: requestDelivery は配送要求を publish するだけで通知を作らない")
+    void requestDelivery_はpublishだけ() {
+        AdMessagingCampaign campaign = buildCampaign();
+        AdMessagingCampaignChannel channel = buildChannel(campaign.getId(), "本文");
+
+        boolean result = service.requestDelivery(campaign.getId(), channel.getId(), 42L);
+
+        assertThat(result).isTrue();
+        verify(eventPublisher).publishEvent(
+                new AdPushDeliveryRequestedEvent(campaign.getId(), channel.getId(), 42L));
+        org.mockito.Mockito.verifyNoInteractions(notificationService, dispatchService, deliveryRepository);
     }
 }

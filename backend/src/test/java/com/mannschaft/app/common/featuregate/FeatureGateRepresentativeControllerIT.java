@@ -114,6 +114,10 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
         doReturn(true).when(accessGuard)
                 .canAccessScopeContentOrSystemAdmin(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
+        // 代表経路が共通の門（ScopeContentAccessGate）を通るようになった経路（CMP-261124-0159）は、門が isMember /
+        // isRegularMemberOrAbove を呼ぶ。checkMembership だけのスタブでは在籍なし＝403 になるため、同じ前提を足す
+        doReturn(true).when(accessControlService).isMember(anyLong(), anyLong(), any());
+        doReturn(true).when(accessControlService).isRegularMemberOrAbove(anyLong(), anyLong(), any());
         doNothing().when(repairPlanModuleGuard).requireEnabled(any(), anyLong());
     }
 

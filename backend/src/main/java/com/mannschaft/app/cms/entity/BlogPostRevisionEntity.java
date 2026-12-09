@@ -39,7 +39,8 @@ public class BlogPostRevisionEntity {
     @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    /** 本文。入力上限 50000 字を和文（3 バイト/字）でも収めるため MEDIUMTEXT（CMP-261208-0559）。 */
+    @Column(nullable = false, columnDefinition = "MEDIUMTEXT")
     private String body;
 
     private Long editorId;

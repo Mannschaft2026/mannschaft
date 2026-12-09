@@ -76,11 +76,19 @@ class ScopeContentRouteLedgerCoverageTest {
     static final Path TEST_SOURCES = Paths.get("src", "test", "java");
 
     static final String ROOT = "com.mannschaft.app.";
-    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}");
+    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}|\\{scope}/\\{scopeId}");
     static final Pattern PUBLIC_PATH = Pattern.compile("/public/|^/signage/");
     /** F00 §20.5.7 の宛先作成 grep と同じメソッド名。 */
     static final Pattern AUDIENCE_METHOD = Pattern.compile(
             "listActiveMemberIds|findUserIdsByScope|findActive[A-Za-z]*UserIdsByScope|getActiveUserIdsInScopes");
+    /**
+     * データを返す読み取り用の POST（保存しない）。GET 限定の抽出では漏れるため、ハンドラを明示して台帳へ載せる。
+     * 他パッケージで増える場合は、担当 PR を割り当てた「未移行」行として追加する。
+     */
+    static final Set<String> READ_ONLY_POST_HANDLERS = Set.of(
+            "com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle",
+            "com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList",
+            "com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#simulate");
     static final Set<String> WS_SEND_METHODS = Set.of("convertAndSend", "convertAndSendToUser");
     static final Set<String> WS_SENDER_OWNERS = Set.of(
             "org.springframework.messaging.simp.SimpMessagingTemplate",
@@ -276,11 +284,14 @@ class ScopeContentRouteLedgerCoverageTest {
                 continue;
             }
             List<RequestMethod> verbs = List.of(mapping.method());
-            if (!verbs.isEmpty() && !verbs.contains(RequestMethod.GET)) {
+            String handler = topLevel(type.getName()) + "#" + method.getName();
+            // 読み取り用の POST（保存せずデータを返す。F00 AC-0159-25）だけは GET と同じく台帳に載せる
+            boolean readPost = READ_ONLY_POST_HANDLERS.contains(handler) && verbs.contains(RequestMethod.POST);
+            if (!verbs.isEmpty() && !verbs.contains(RequestMethod.GET) && !readPost) {
                 continue;
             }
+            String verb = readPost ? "POST" : "GET";
             String[] paths = mapping.path().length == 0 ? new String[]{""} : mapping.path();
-            String handler = topLevel(type.getName()) + "#" + method.getName();
             String pkg = ScopeContentAccessGateCoverageTest.packageOf(handler);
             for (String prefix : prefixes) {
                 for (String path : paths) {
@@ -288,7 +299,7 @@ class ScopeContentRouteLedgerCoverageTest {
                     String category = PUBLIC_PATH.matcher(full).find() ? "public"
                             : TEAM_SCOPED_PATH.matcher(full).find() ? "team" : null;
                     if (category != null) {
-                        add(routes, seen, new CodeRoute(category, pkg, "HTTP", "GET " + full, handler));
+                        add(routes, seen, new CodeRoute(category, pkg, "HTTP", verb + " " + full, handler));
                     }
                 }
             }
