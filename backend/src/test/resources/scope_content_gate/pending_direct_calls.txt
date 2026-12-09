@@ -42,7 +42,6 @@ com.mannschaft.app.common.security.AccessGuard#isScopeMember
 
 ## directmail
 com.mannschaft.app.directmail.service.DirectMailService#checkReadAccess
-com.mannschaft.app.directmail.service.DirectMailTemplateService#checkReadAccess
 
 ## disclosure
 com.mannschaft.app.disclosure.service.DisclosureExportService#getExport
@@ -169,8 +168,6 @@ com.mannschaft.app.knowledgebase.controller.KbTemplateController#getTemplates
 com.mannschaft.app.knowledgebase.controller.KbTemplateController#updateTemplate
 
 ## line
-com.mannschaft.app.line.service.SnsFeedConfigService#findAll
-com.mannschaft.app.line.service.SnsFeedConfigService#preview
 
 ## match
 com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserStats
@@ -196,12 +193,6 @@ com.mannschaft.app.membership.service.CheckinLocationService#getLocations
 com.mannschaft.app.membership.service.MemberCardService#requireMemberOrConceal
 
 ## notification
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#list
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationSettingsController#getSettings
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController#list
-com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController#list
-com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#denial
-com.mannschaft.app.notification.confirmable.service.ConfirmableScopeAuthorizer#requireMember
 
 ## parking
 com.mannschaft.app.parking.service.ParkingAccessGuard#requireScopeMember
@@ -233,13 +224,10 @@ com.mannschaft.app.performance.service.PerformanceStatsService#getSchedulePerfor
 com.mannschaft.app.performance.service.PerformanceStatsService#getTeamStats
 
 ## promotion
-com.mannschaft.app.promotion.service.CouponService#get
-com.mannschaft.app.promotion.service.CouponService#list
 com.mannschaft.app.promotion.service.PromotionService#estimateAudience
 com.mannschaft.app.promotion.service.PromotionService#get
 com.mannschaft.app.promotion.service.PromotionService#getStats
 com.mannschaft.app.promotion.service.PromotionService#list
-com.mannschaft.app.promotion.service.SegmentPresetService#list
 
 ## property
 com.mannschaft.app.property.controller.PropertyWorkPackageController#categorySuggestions
