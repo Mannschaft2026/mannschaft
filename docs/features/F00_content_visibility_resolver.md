@@ -3216,6 +3216,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（判定は同一。SYSTEM_ADMIN を特別扱いしない）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
 | `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲（判定は同一）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
 | `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
+| `boolean isActiveRegularTeamMember(Long userId, Long teamId)` | CMP-261205-2114。**閲覧者ではなく対象者**（カルテの顧客）がチームに在籍する有効な正式メンバーかの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし・`role_kind=MEMBER` または明示の ADMIN / DEPUTY_ADMIN）と `isActiveUser`（未削除かつ ACTIVE。退会猶予中・凍結・アーカイブ済みを除く）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireCustomerInTeam` が使う |
 
 - `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
 - GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。
