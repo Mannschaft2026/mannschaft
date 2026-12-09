@@ -1,6 +1,7 @@
 package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
@@ -65,6 +66,8 @@ public class RepairPlanQuoteKanbanController {
     private final RepairPlanQuoteKanbanService service;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * カンバン一覧を取得する（メンバーシップ必須・visibility フィルタ適用）。
      *
@@ -115,6 +118,8 @@ public class RepairPlanQuoteKanbanController {
         Long userId = SecurityUtils.getCurrentUserId();
         String normalizedScope = normalizeScope(scopeType);
         checkReadAccess(userId, scopeId, normalizedScope);
+        // 同じカンバンを 2 回引く（照合用と DTO 生成用）。getKanban の凍結署名を変えず、新しい D-3T 違反を作らないための許容
+        service.requireKanbanInScope(kanbanId, organizationId, normalizedScope, scopeId);
         QuoteKanbanDto dto = service.getKanban(kanbanId, organizationId, userId);
         return ResponseEntity.ok(ApiResponse.of(dto));
     }
@@ -182,7 +187,7 @@ public class RepairPlanQuoteKanbanController {
         if (accessControlService.isSystemAdmin(userId)) {
             return;
         }
-        accessControlService.checkMembership(userId, scopeId, normalizedScope);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, normalizedScope);
     }
 
     /**

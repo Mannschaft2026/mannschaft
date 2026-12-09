@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.PublishAsAnnouncementRequest;
@@ -83,6 +84,9 @@ class RepairPlanScenarioServiceTest {
     private RepairSimulationScenarioVersionRepository versionRepository;
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private AuditLogService auditLogService;
     @Mock

@@ -86,4 +86,10 @@ describe('useChartApi — BE の受け口との一致', () => {
     await useChartApi().update('team-a', 7, updateBody)
     expect(mockApi).toHaveBeenLastCalledWith('/api/v1/teams/team-a/charts/7', { method: 'PUT', body: updateBody })
   })
+
+  it('CMP-261205-2113 AC-15: マイカルテ詳細は本人向けの /api/v1/charts/me/{id} を GET する（チームの詳細 API は使わない）', async () => {
+    await useChartApi().getMyChart(7)
+    expect(mockApi).toHaveBeenCalledTimes(1)
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/charts/me/7')
+  })
 })

@@ -31,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,6 +46,9 @@ import static org.mockito.BDDMockito.given;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("SurveyResultService 単体テスト")
 class SurveyResultServiceTest {
+
+    @Mock
+    private com.mannschaft.app.survey.repository.SurveyRepository surveyRepository;
 
     @Mock
     private SurveyQuestionRepository questionRepository;
@@ -69,6 +73,8 @@ class SurveyResultServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private UserRoleRepository userRoleRepository;
@@ -110,7 +116,7 @@ class SurveyResultServiceTest {
     void injectRealResultAccessPolicy() {
         org.springframework.test.util.ReflectionTestUtils.setField(
                 surveyResultService, "resultAccessGuard",
-                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker));
+                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker, scopeContentAccessGate));
     }
 
     private static final Long SURVEY_ID = 100L;
@@ -433,6 +439,101 @@ class SurveyResultServiceTest {
 
             // When & Then
             assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, MEMBER_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.RESPONDENTS_ACCESS_DENIED));
+        }
+
+        @Test
+        @DisplayName("AC-16: 在籍を失い ADMIN ロールだけ残った非作成者は、回答者一覧が RESPONDENTS_ACCESS_DENIED（部外者と同一）")
+        void ロール残存の管理者は回答者一覧が拒否される() {
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("回答者テスト")
+                    .distributionMode(DistributionMode.ALL)
+                    .createdBy(CREATOR_USER_ID)
+                    .build();
+            setEntityId(survey, SURVEY_ID);
+            survey.publish();
+            given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.RESPONDENTS_ACCESS_DENIED));
+        }
+
+        @Test
+        @DisplayName("AC-16: 在籍を失い ADMIN ロールだけ残った非作成者は、CSV が RESULT_ACCESS_DENIED（部外者と同一）")
+        void ロール残存の管理者はCSVが拒否される() {
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("回答者テスト")
+                    .distributionMode(DistributionMode.ALL)
+                    .createdBy(CREATOR_USER_ID)
+                    .build();
+            setEntityId(survey, SURVEY_ID);
+            survey.publish();
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, "TEAM", 1L)).willReturn(Optional.of(survey));
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, ADMIN_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.RESULT_ACCESS_DENIED));
+        }
+
+        @Test
+        @DisplayName("AC-16: 在籍を失い ADMIN ロールだけ残った非作成者は、結果取得が RESULT_ACCESS_DENIED（部外者と同一）")
+        void ロール残存の管理者は結果取得が拒否される() {
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("回答者テスト")
+                    .distributionMode(DistributionMode.ALL)
+                    .createdBy(CREATOR_USER_ID)
+                    .build();
+            setEntityId(survey, SURVEY_ID);
+            survey.publish();
+            given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(ADMIN_USER_ID, 1L, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> surveyResultService.getResults(SURVEY_ID, ADMIN_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.RESULT_ACCESS_DENIED));
+        }
+
+        @Test
+        @DisplayName("AC-16: 上限を越えた作成者の下書きは、部外者と同一の SURVEY_NOT_FOUND（404）で拒否される")
+        void 上限越えの作成者の下書きは不在と同一応答() {
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("回答者テスト")
+                    .distributionMode(DistributionMode.ALL)
+                    .createdBy(CREATOR_USER_ID)
+                    .build();
+            setEntityId(survey, SURVEY_ID);
+            given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, CREATOR_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.SURVEY_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("AC-16: 上限を越えた作成者の公開済みアンケートは RESPONDENTS_ACCESS_DENIED（部外者と同一）")
+        void 上限越えの作成者の公開済みは権限なしと同一応答() {
+            SurveyEntity survey = SurveyEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).title("回答者テスト")
+                    .distributionMode(DistributionMode.ALL)
+                    .createdBy(CREATOR_USER_ID)
+                    .build();
+            setEntityId(survey, SURVEY_ID);
+            survey.publish();
+            given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_USER_ID, 1L, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, CREATOR_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SurveyErrorCode.RESPONDENTS_ACCESS_DENIED));
