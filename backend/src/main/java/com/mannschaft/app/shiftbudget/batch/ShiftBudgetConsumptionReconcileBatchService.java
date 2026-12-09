@@ -8,6 +8,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAssignmentRemovalService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
+import com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCancelService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCreateService;
 import lombok.RequiredArgsConstructor;
@@ -97,6 +98,7 @@ public class ShiftBudgetConsumptionReconcileBatchService {
     private final ShiftSlotTodoCancelService shiftSlotTodoCancelService;
     private final ShiftSlotTodoCreateService shiftSlotTodoCreateService;
     private final FeatureFlagService featureFlagService;
+    private final ShiftScheduleTodoArchiveService shiftScheduleTodoArchiveService;
 
     /**
      * 毎日 AM 3:30（JST）に実行。自動アーカイブバッチ（03:00）の直後に置き、
@@ -139,6 +141,13 @@ public class ShiftBudgetConsumptionReconcileBatchService {
         } catch (RuntimeException e) {
             failure = failure != null ? failure : e;
             log.error("シフト予算消化 整合バッチ: 作り漏れ（ToDo）の整合が失敗（次回実行で再試行）", e);
+        }
+        try {
+            // 取消ではなく再開（アーカイブ解除の取りこぼし。CMP-261203-1211 PR-2）なので、取消件数の合計には足さない
+            reconcileShiftTodosOfUnarchivedSchedules();
+        } catch (RuntimeException e) {
+            failure = failure != null ? failure : e;
+            log.error("シフト予算消化 整合バッチ: アーカイブ解除の取りこぼし（ToDo 再開）の整合が失敗（次回実行で再試行）", e);
         }
         try {
             // 取消ではなく開き直し（戻された人の ToDo）なので、取消件数の合計には足さない
@@ -264,6 +273,40 @@ public class ShiftBudgetConsumptionReconcileBatchService {
             log.warn("シフト予算消化 整合バッチ: 割当を外された人の個人 ToDo を取消: 件数={}", cancelled);
         }
         return cancelled;
+    }
+
+    /**
+     * アーカイブ解除で OPEN に戻すはずの ToDo が、戻されないまま残っているシフト表を拾い直す
+     * （取りこぼしの最終的な受け皿。CMP-261203-1211 PR-2）。
+     *
+     * <p>解除の再開（{@code ShiftUnarchivedToTodoReopenListener}）は {@code @Async("event-pool")} + {@code AFTER_COMMIT} で、
+     * 例外はログに残るだけ・プールが溢れればイベントが捨てられる。いまも PUBLISHED なのに、アーカイブで取り消された
+     * （理由 SHIFT_ARCHIVED）・いまも担当・未削除の枠の個人 ToDo が残っていれば、解除の再開を取りこぼした状態なので、
+     * 実行時と同じ述語・同じ Service で戻す。1 シフト表ずつ別 TX（1 件の失敗が他を止めない。失敗は次回が拾い直す）。</p>
+     *
+     * <p>{@code FEATURE_SHIFT_ENABLED} が無効ならスキップする（再開側のリスナー・作り漏れの作成と止まり方を揃える）。</p>
+     *
+     * @return 再開した ToDo の件数
+     */
+    public int reconcileShiftTodosOfUnarchivedSchedules() {
+        if (!featureFlagService.isEnabled(SHIFT_FEATURE_KEY)) {
+            log.debug("シフト予算消化 整合バッチ: {} が無効のためアーカイブ解除の ToDo 再開をスキップ", SHIFT_FEATURE_KEY);
+            return 0;
+        }
+        int reopened = 0;
+        for (Long scheduleId : shiftScheduleTodoArchiveService.findPublishedSchedulesWithReopenableTodos(
+                UNASSIGNED_BATCH_SIZE)) {
+            try {
+                reopened += shiftScheduleTodoArchiveService.reopenForUnarchivedSchedule(scheduleId);
+            } catch (RuntimeException e) {
+                log.error("シフト予算消化 整合バッチ: アーカイブ解除の ToDo 再開に失敗（次回実行で再試行）: scheduleId={}",
+                        scheduleId, e);
+            }
+        }
+        if (reopened > 0) {
+            log.warn("シフト予算消化 整合バッチ: アーカイブ解除で戻し損ねた ToDo を再開: 件数={}", reopened);
+        }
+        return reopened;
     }
 
     /**
