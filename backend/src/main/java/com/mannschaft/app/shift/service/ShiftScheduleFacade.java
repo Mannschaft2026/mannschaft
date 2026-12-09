@@ -17,9 +17,13 @@ import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * シフトスケジュールの <b>認可ファサード</b>（トランザクションの外）。手動リマインドもここに置く。
@@ -56,6 +60,8 @@ import java.util.List;
 public class ShiftScheduleFacade {
 
     private static final String TEAM = "TEAM";
+    private static final long PUBLICATION_RETRY_BUDGET_NANOS = Duration.ofSeconds(1).toNanos();
+    private static final long PUBLICATION_RETRY_INTERVAL_NANOS = Duration.ofMillis(50).toNanos();
 
     private final ShiftScheduleService scheduleService;
     private final ShiftPreferenceReminderBatchService reminderService;
@@ -82,7 +88,8 @@ public class ShiftScheduleFacade {
      */
     public List<ShiftScheduleResponse> listSchedules(Long teamId, LocalDate from, LocalDate to, Long userId) {
         // ?teamId= 直接指定のため越境・権限不足とも 403。SYSTEM_ADMIN を特別扱いしない（§3.6）。
-        if (!accessControlService.isMember(userId, teamId, TEAM)
+        // 在籍の判定は共通の門（在籍 かつ 親チーム上限の内側。CMP-261124-0159 PR-W5）。
+        if (!manageGate.canAccessContent(userId, teamId)
                 || accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
@@ -163,7 +170,10 @@ public class ShiftScheduleFacade {
      */
     public void deleteSchedule(Long id, Long userId) {
         requireAdmin(scheduleService.resolveScope(id), userId);
-        scheduleService.deleteSchedule(id, userId);
+        retryPublicationMutation(() -> {
+            scheduleService.deleteSchedule(id, userId);
+            return null;
+        });
     }
 
     /**
@@ -182,9 +192,37 @@ public class ShiftScheduleFacade {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
         requireAdmin(scope, userId);
         if (ShiftScheduleStatus.PUBLISHED.name().equals(status)) {
-            return scheduleService.transitionStatus(id, status, userId, loadBudgetContext(scope, id));
+            ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId, budgetContext));
+        }
+        if (ShiftScheduleStatus.ARCHIVED.name().equals(status) || ShiftScheduleStatus.ADJUSTING.name().equals(status)) {
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId));
         }
         return scheduleService.transitionStatus(id, status, userId);
+    }
+
+    /** TX本体がロールバックして親行を解放した後だけ待つ。競合が続けば既存の409へ畳む。 */
+    private static <T> T retryPublicationMutation(Supplier<T> operation) {
+        long deadline = System.nanoTime() + PUBLICATION_RETRY_BUDGET_NANOS;
+        while (true) {
+            try {
+                return operation.get();
+            } catch (ShiftPublicationReservationBusyException busy) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0 || TransactionSynchronizationManager.isActualTransactionActive()) {
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+                }
+                try {
+                    TimeUnit.NANOSECONDS.sleep(Math.min(remaining, PUBLICATION_RETRY_INTERVAL_NANOS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT, interrupted);
+                }
+                if (deadline - System.nanoTime() <= 0) {
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+                }
+            }
+        }
     }
 
     /**
@@ -201,7 +239,8 @@ public class ShiftScheduleFacade {
     public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId) {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
         requireAdmin(scope, userId);
-        return scheduleService.unarchiveSchedule(id, userId, loadBudgetContext(scope, id));
+        ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
+        return retryPublicationMutation(() -> scheduleService.unarchiveSchedule(id, userId, budgetContext));
     }
 
     /**

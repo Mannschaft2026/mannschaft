@@ -53,8 +53,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <ul>
  *   <li><b>お知らせ化</b>（POST）: アンケート DRAFT / ARCHIVED、回覧板 DRAFT / CANCELLED、論理削除済みは、
  *       ADMIN・著者 MEMBER・非著者 MEMBER・他テナントの誰が叩いても不在の sourceId と同一応答（404 {@code ANNOUNCE_006}）。
- *       許可状態（アンケート PUBLISHED / CLOSED、回覧板 ACTIVE / COMPLETED）では従来どおり
- *       （ADMIN・著者は 201、非著者は 403 {@code ANNOUNCE_002}、他テナントはスコープ不一致の 400 {@code ANNOUNCE_005}）。
+ *       許可状態（アンケート PUBLISHED / CLOSED、回覧板 ACTIVE / COMPLETED）では ADMIN・著者は 201、
+ *       非著者・他テナントは不在の sourceId と同一（CMP-261202-1137 案B。旧 403 {@code ANNOUNCE_002}・400 {@code ANNOUNCE_005} は廃止）。
  *       TEAM・ORGANIZATION の双方で確認する（AC1〜AC4・AC6）。</li>
  *   <li><b>既存のお知らせ</b>: 元が非公開状態（後から戻した・最初から下書き・論理削除・孤児）の行は、一覧・未読件数・
  *       ページング・単件既読・read-batch・read-all・ピン留め・ピン解除・お知らせ解除・インボックス・F00 Resolver で
@@ -139,7 +139,7 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
                 "SURVEY, DRAFT", "SURVEY, ARCHIVED", "SURVEY, DELETED",
                 "CIRCULATION_DOCUMENT, DRAFT", "CIRCULATION_DOCUMENT, CANCELLED", "CIRCULATION_DOCUMENT, DELETED"})
         @DisplayName("AC1/AC2/AC3/AC6: 非公開状態・論理削除の元は、ADMIN・著者・非著者・他テナントの誰でも不在の sourceId と同一"
-                + "（404 ANNOUNCE_006。スコープ不一致の ANNOUNCE_005 より先行）・行を作らない")
+                + "（不在と同じ 404・同じ本文で、元の存在も状態も悟らせない）・行を作らない")
         void nonPublicSource_sameAsMissing_forAllActors(String sourceType, String state) throws Exception {
             for (AnnouncementScopeType scope : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
                 Long sourceId = source(sourceType, state, scope, ownScopeId(scope), null);
@@ -163,8 +163,8 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
         @CsvSource({
                 "SURVEY, PUBLISHED", "SURVEY, CLOSED",
                 "CIRCULATION_DOCUMENT, ACTIVE", "CIRCULATION_DOCUMENT, COMPLETED"})
-        @DisplayName("AC4/AC6: 許可状態の元は従来どおり（ADMIN・著者は 201、非著者は 403 ANNOUNCE_002、"
-                + "他テナントはスコープ不一致の 400 ANNOUNCE_005）")
+        @DisplayName("AC4/AC6: 許可状態の元は ADMIN・著者は 201。非著者・他テナントは不在の sourceId と同一"
+                + "（CMP-261202-1137 案B: 旧 403 ANNOUNCE_002・400 ANNOUNCE_005 で存在を悟らせない）")
         void allowedSource_existingBehavior(String sourceType, String state) throws Exception {
             for (AnnouncementScopeType scope : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
                 String label = sourceType + " " + state + " " + scope;
@@ -178,14 +178,20 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
                 assertThat(author.getResponse().getStatus()).as(label + " 著者 MEMBER は 201").isEqualTo(201);
 
                 Long forOthers = source(sourceType, state, scope, ownScopeId(scope), null);
-                MvcResult nonAuthor = perform(nonAuthorId, create(scope, ownScopeId(scope), sourceType, forOthers));
-                assertThat(nonAuthor.getResponse().getStatus()).as(label + " 非著者 MEMBER は 403").isEqualTo(403);
-                assertThat(code(nonAuthor)).isEqualTo("ANNOUNCE_002");
-
-                MvcResult other = perform(otherTenantId,
-                        create(scope, pathScopeId(Actor.OTHER_TENANT, scope), sourceType, forOthers));
-                assertThat(other.getResponse().getStatus()).as(label + " 他テナントはスコープ不一致 400").isEqualTo(400);
-                assertThat(code(other)).isEqualTo("ANNOUNCE_005");
+                for (Actor actor : List.of(Actor.NON_AUTHOR, Actor.OTHER_TENANT)) {
+                    Long pathScopeId = pathScopeId(actor, scope);
+                    MvcResult missing = perform(actorId(actor), create(scope, pathScopeId, sourceType, MISSING_ID));
+                    MvcResult actual = perform(actorId(actor), create(scope, pathScopeId, sourceType, forOthers));
+                    String cell = label + " " + actor;
+                    // 基準（不在の sourceId）が 404 の業務拒否であること。コード値は入口の門（CMP-261207-0819）で変わりうるので固定しない
+                    assertThat(missing.getResponse().getStatus()).as(cell + ": 基準（不在の sourceId）は 404").isEqualTo(404);
+                    assertThat(code(missing)).as(cell + ": 基準（不在の sourceId）は error.code を持つ").isNotBlank();
+                    assertThat(actual.getResponse().getStatus()).as(cell + ": status は不在と同一")
+                            .isEqualTo(missing.getResponse().getStatus());
+                    assertThat(code(actual)).as(cell + ": error.code は不在と同一").isEqualTo(code(missing));
+                    assertThat(json(actual).path("error").path("message").asText()).as(cell + ": message は不在と同一")
+                            .isEqualTo(json(missing).path("error").path("message").asText());
+                }
                 assertThat(feedCount(sourceType, forOthers)).as(label + " 拒否では行を作らない").isZero();
             }
         }

@@ -363,7 +363,7 @@ class GlobalSearchArticleVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-X1: スコープ X で ADMIN・スコープ Y で SUPPORTER のユーザーに、Y の ADMINS_AND_ABOVE / MEMBERS_ONLY / MEMBERS_AND_ABOVE 記事は結果にも件数にも出ない（X の同等記事と Y の SUPPORTERS_AND_ABOVE 記事は出る）")
         void AC_X1_ロールは全所属先の和集合で判定しない() throws Exception {
             Long teamX = privateTeam("X1X-" + kw);
-            Long teamY = privateTeam("X1Y-" + kw);
+            Long teamY = supportersTeam("X1Y-" + kw);
             Long author = viewer("x1-author");
             teamMember(author, teamX);
             teamMember(author, teamY);
@@ -392,7 +392,7 @@ class GlobalSearchArticleVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-X1: 組織 X で ADMIN・チーム Y で SUPPORTER のユーザーにも、Y の管理者限定・メンバー限定記事は出ない（種別をまたいでも和集合にしない）")
         void AC_X1_組織ADMINとチームSUPPORTER() throws Exception {
             Long orgX = privateOrg("X1OX-" + kw);
-            Long teamY = privateTeam("X1TY-" + kw);
+            Long teamY = supportersTeam("X1TY-" + kw);
             Long author = viewer("x1o-author");
             orgMember(author, orgX);
             teamMember(author, teamY);
@@ -413,7 +413,7 @@ class GlobalSearchArticleVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-R2: ロール別の可視範囲（ADMIN / DEPUTY_ADMIN / MEMBER / SUPPORTER）。ADMINS_AND_ABOVE は ADMIN だけ、MEMBERS_ONLY は SUPPORTER に出ない。PRIVATE / FOLLOWERS_ONLY / CUSTOM_TEMPLATE / CUSTOM は作成者・ADMIN にも出ない")
         void AC_R2_ロール別の可視範囲() throws Exception {
-            Long team = privateTeam("R2-" + kw);
+            Long team = supportersTeam("R2-" + kw);
             Long admin = viewer("r2-admin");
             teamMember(admin, team);
             teamAdmin(admin, team);

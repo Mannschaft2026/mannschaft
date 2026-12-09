@@ -24,7 +24,12 @@ import java.util.Map;
  * クロスドメイン FK は張らない (user_id / organization_id はインデックスのみ)。</p>
  *
  * <p>状態遷移は本 Entity 内の {@code mark*()} メソッド群で完結させる。
- * バックオフ遅延表 (§7.3) は {@link #applyBackoff(Throwable)} に内蔵。</p>
+ * バックオフ遅延表 (§7.3) は {@link #applyBackoff(Throwable, LocalDateTime)} に内蔵。</p>
+ *
+ * <p>CMP-261021-1341: {@code next_attempt_at} の算出に使う現在時刻は、呼び出し側（Service）が
+ * 注入した壁時計 {@code Clock}（{@code @Qualifier("wallClock")}）から取って引数で渡す。
+ * エンティティは現在時刻を自ら取得しない
+ * （docs/architecture/datetime_policy_utc_instant_vs_wallclock.md、{@code BlogPostEntity#publish} と同じ流儀）。</p>
  */
 @Entity
 @Table(name = "email_outbox")
@@ -157,8 +162,11 @@ public class EmailOutboxEntity extends UuidV7Entity {
      *
      * <p>本メソッドは設計書 §7.3 のリトライバックオフ表を内蔵する単一エントリポイント。
      * Service 層 / Worker からは本メソッドを呼ぶことで遅延戦略を一元化する。</p>
+     *
+     * @param ex  失敗原因
+     * @param now 基準時刻（呼び出し側が注入 Clock から取得）。次回試行時刻 = now + バックオフ
      */
-    public void applyBackoff(Throwable ex) {
+    public void applyBackoff(Throwable ex, LocalDateTime now) {
         this.lastError = truncateError(ex);
         if (this.retryCount >= MAX_RETRY_COUNT - 1) {
             // 5 回目失敗 → 6 を記録して DEAD_LETTER
@@ -168,7 +176,7 @@ public class EmailOutboxEntity extends UuidV7Entity {
         }
         long backoffSeconds = BACKOFF_SECONDS[this.retryCount];
         this.retryCount = this.retryCount + 1;
-        this.nextAttemptAt = LocalDateTime.now().plusSeconds(backoffSeconds);
+        this.nextAttemptAt = now.plusSeconds(backoffSeconds);
         this.status = EmailOutboxStatus.PENDING.name();
     }
 
@@ -191,10 +199,12 @@ public class EmailOutboxEntity extends UuidV7Entity {
 
     /**
      * DEAD_LETTER から SYSTEM_ADMIN 再キュー。retry_count はリセットしない (設計書 §5.再キューの注意点)。
+     *
+     * @param now 基準時刻（呼び出し側が注入 Clock から取得）。即時に再試行対象とする
      */
-    public void markPendingForRetry() {
+    public void markPendingForRetry(LocalDateTime now) {
         this.status = EmailOutboxStatus.PENDING.name();
-        this.nextAttemptAt = LocalDateTime.now();
+        this.nextAttemptAt = now;
     }
 
     /** Java 側で扱う enum 値を返す。DB 上は VARCHAR で保持。 */
@@ -206,13 +216,18 @@ public class EmailOutboxEntity extends UuidV7Entity {
     // ビルダー初期値ヘルパー
     // -----------------------------------------------------------------------
 
-    /** enqueue 時の初期値設定。Builder からは呼べないので別途用意。 */
-    public static EmailOutboxEntity prepareForEnqueue(EmailOutboxEntity entity) {
+    /**
+     * enqueue 時の初期値設定。Builder からは呼べないので別途用意。
+     *
+     * @param entity 対象
+     * @param now    基準時刻（呼び出し側が注入 Clock から取得）。next_attempt_at 未指定時に入れる
+     */
+    public static EmailOutboxEntity prepareForEnqueue(EmailOutboxEntity entity, LocalDateTime now) {
         if (entity.status == null) {
             entity.status = EmailOutboxStatus.PENDING.name();
         }
         if (entity.nextAttemptAt == null) {
-            entity.nextAttemptAt = LocalDateTime.now();
+            entity.nextAttemptAt = now;
         }
         return entity;
     }
