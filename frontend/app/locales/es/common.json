@@ -877,7 +877,10 @@
       "emptyList": "No has ocultado a nadie.",
       "unmuteAction": "Volver a mostrar",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "No se pudieron cargar más publicaciones",
+    "feedRetry": "Volver a intentarlo",
+    "feedOpenAll": "Ver la cronología completa"
   },
   "gallery": {
     "title": "Galería",
@@ -933,6 +936,8 @@
       "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
       "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
+      "saveFailed": "No se pudo guardar. Lo que escribió sigue en esta pantalla. Espere un momento y vuelva a pulsar \"Guardar\".",
+      "saveInvalid": "No se pudo guardar porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla.",
       "versionConflictReload": "Recargar la última versión",
       "versionConflictReloadConfirm": "Lo que está escribiendo se reemplazará por la última versión. ¿Recargar?",
       "listHeading": "Artículos",
@@ -977,7 +982,9 @@
       "disabled": "Guardado automático desactivado",
       "suspendedWhilePublished": "Los artículos publicados no se guardan automáticamente. Use Guardar para actualizar el contenido publicado (la versión anterior se conserva en el historial)",
       "suspendedWhileArchived": "Los artículos archivados no se guardan automáticamente. Use Guardar para aplicar los cambios",
-      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo"
+      "suspendedNotice": "Este artículo está publicado, por lo que se detuvo el guardado automático. Vuelva a cargar el contenido más reciente para comprobar el estado del artículo y luego use Guardar para actualizarlo",
+      "failed": "El guardado automático falló. Lo que escribió sigue en esta pantalla. Espere un momento y pulse \"Guardar\".",
+      "failedInvalid": "El guardado automático falló porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla."
     },
     "tag": {
       "heading": "Etiquetas",
@@ -3049,7 +3056,25 @@
       "datetime": "Fecha y hora",
       "user": "Usuario",
       "category": "Categoría",
-      "event": "Evento"
+      "event": "Evento",
+      "ipAddress": "Dirección IP",
+      "target": "Objetivo"
+    },
+    "filter": {
+      "category": "Categoría",
+      "from": "Desde",
+      "to": "Hasta",
+      "apply": "Aplicar filtro",
+      "invalidRange": "La fecha de inicio debe ser igual o anterior a la fecha de fin",
+      "invalidInput": "Revisa las condiciones del filtro"
+    },
+    "categoryOption": {
+      "all": "Todas",
+      "AUTH": "Autenticación",
+      "MEMBER": "Miembros",
+      "CONTENT": "Contenido",
+      "ADMIN": "Administración",
+      "SYSTEM": "Sistema"
     }
   },
   "memberProfile": {

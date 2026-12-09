@@ -65,7 +65,6 @@ watch(teamSlug, () => { confirmingId.value = null }, { flush: 'sync' })
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
   <div class="space-y-4 p-4 md:p-6">
-    <ConfirmDialog />
     <PageHeader
       :title="t('payment.membership.paymentRequest.advanceTitle')"
     />
