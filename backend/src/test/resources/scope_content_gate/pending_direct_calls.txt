@@ -24,8 +24,6 @@ com.mannschaft.app.budget.service.BudgetTransactionService#requireMemberOrConcea
 ## chat
 
 ## circulation
-com.mannschaft.app.circulation.service.CirculationService#createDocument
-com.mannschaft.app.circulation.service.CirculationService#getUnconfirmedForUserInScope
 
 ## cms
 
@@ -113,12 +111,6 @@ com.mannschaft.app.family.service.WallpaperService#getAvailableWallpapers
 ## filesharing
 
 ## forms
-com.mannschaft.app.forms.controller.FormPresetCatalogController#listCatalog
-com.mannschaft.app.forms.service.FormSubmissionService#createSubmission
-com.mannschaft.app.forms.service.FormSubmissionService#getSubmission
-com.mannschaft.app.forms.service.FormSubmissionService#listMySubmissions
-com.mannschaft.app.forms.service.FormTemplateService#getTemplate
-com.mannschaft.app.forms.service.FormTemplateService#listTemplates
 
 ## gallery
 
@@ -145,28 +137,6 @@ com.mannschaft.app.jobmatching.policy.JobPolicy#canApply
 com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 
 ## knowledgebase
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#addFavorite
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#getFavorites
-com.mannschaft.app.knowledgebase.controller.KbFavoriteController#removeFavorite
-com.mannschaft.app.knowledgebase.controller.KbPageController#archivePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#createPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#deletePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPageTree
-com.mannschaft.app.knowledgebase.controller.KbPageController#getPinnedPages
-com.mannschaft.app.knowledgebase.controller.KbPageController#getRecentPages
-com.mannschaft.app.knowledgebase.controller.KbPageController#movePage
-com.mannschaft.app.knowledgebase.controller.KbPageController#publishPage
-com.mannschaft.app.knowledgebase.controller.KbPageController#updatePage
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#getRevision
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#getRevisions
-com.mannschaft.app.knowledgebase.controller.KbRevisionController#restoreRevision
-com.mannschaft.app.knowledgebase.controller.KbSearchController#getUploadUrl
-com.mannschaft.app.knowledgebase.controller.KbSearchController#search
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#createTemplate
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#deleteTemplate
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#getTemplates
-com.mannschaft.app.knowledgebase.controller.KbTemplateController#updateTemplate
 
 ## line
 com.mannschaft.app.line.service.SnsFeedConfigService#findAll
@@ -382,7 +352,6 @@ com.mannschaft.app.social.service.TeamFriendQueryService#listFriends
 com.mannschaft.app.social.service.TeamFriendViewAccessGuard#canSeeFrom
 
 ## survey
-com.mannschaft.app.survey.service.SurveyAccessGuard#checkCanCreate
 
 ## team
 com.mannschaft.app.team.controller.TeamShiftSettingsController#getSettings
@@ -414,17 +383,6 @@ com.mannschaft.app.timetable.service.TimetableTermService#getOrganizationTerms
 com.mannschaft.app.timetable.service.TimetableTermService#getTeamTerms
 
 ## todo
-com.mannschaft.app.todo.controller.MilestoneGateController#validateTeamProjectAccess
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateOrgMembership
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateOrgProjectAccess
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateTeamMembership
-com.mannschaft.app.todo.security.ProjectAccessGuard#validateTeamProjectAccess
-com.mannschaft.app.todo.security.TodoAccessGuard#requireScopeMember
-com.mannschaft.app.todo.security.TodoAccessGuard#verifyScopeAndMembership
-com.mannschaft.app.todo.service.TodoCommentService#verifyScopeAndMembership
-com.mannschaft.app.todo.service.TodoHandoffService#handoff
-com.mannschaft.app.todo.service.TodoHandoffService#listHistory
-com.mannschaft.app.todo.service.TodoStatusLabelService#validateScopeAccess
 
 ## tournament
 com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
