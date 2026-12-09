@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261205-2113",
+  "scope": "app",
+  "implementation": {
+    "pr": 5397,
+    "sha": "0e3176f0d9611ef8a355fbaff94af22a9f52e467",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48010489642,
+        "baseEvidenceRunIds": [48007097644, 48011358449],
+        "fixPr": 5508,
+        "reason": "Frontend — CI (PR Check) の Install ジョブが「npm audit (依存脆弱性スキャン)」ステップで failure した。同じ時間帯に main の push（run 48007097644、07:01Z 開始）と別ブランチの PR（run 48011358449）も同じジョブ・同じステップで落ちており、tar の新規 high 2 件による main 側の故障に巻き込まれた。#5508（tar の新規 high 2 件を期限付き監査除外に追加、2026-12-08T08:39:50Z マージ）で直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理経路（一覧・詳細・PDF・顧客別一覧・経過グラフ・レシピ・問診票・作成・更新・コピー・共有・ピン・削除・身体チャート・レシピの追加更新削除・問診票の更新・写真の追加削除）は、チームの ADMIN と、権限グループで MANAGE_CHARTS を付けた DEPUTY_ADMIN だけが通る（jintate AC-1・AC-2）",
+      "tests": [
+        { "name": "ChartRoleMatrixIT「AC-1〜AC-8・AC-13: 公開チームで、管理経路は ADMIN と MANAGE_CHARTS 付き DEPUTY_ADMIN だけが通り、他は 403 COMMON_002（本文なし）」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java" },
+        { "name": "ChartAccessAuthorizerTest（判定の部品。門 ScopeContentAccessGate を経由する）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" },
+        { "name": "ChartRecordServiceTest ほか chart の Service 単体テスト（判定がカルテを引く前に行われる順序）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_CHARTS の無い DEPUTY_ADMIN・MEMBER・SUPPORTER・GUEST・非所属・他テナントの ADMIN・在籍していない SYSTEM_ADMIN は、管理経路がすべて 403 COMMON_002 で本文を返さない。公開チーム・非公開チームの両方で同じ。PDF は顧客本人にも共有済みのカルテでも 403（jintate AC-3〜AC-6・AC-8・AC-13）",
+      "tests": [
+        { "name": "ChartRoleMatrixIT「AC-1〜AC-8・AC-13: 公開チーム…」「AC-5: 非公開チームでも…SUPPORTER・GUEST を含む他は 403」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java" },
+        { "name": "ChartScopeContractIT（「非ADMINメンバーは200」だった 6 件を 403 に反転）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "存在の秘匿: 管理者でなければ存在しないカルテ ID・他人の userId でも同じ 403 を返し、他テナントの ADMIN が自チームの URL にこのチームのカルテ ID を指定すると 404。管理者かどうかの判定はページング引数の検証より先（jintate AC-4・AC-7、軍議検分の追加 AC）",
+      "tests": [
+        { "name": "ChartRoleMatrixIT「AC-4: MEMBER には、存在しないカルテ ID でも…同じ 403」「AC-7: 他チームの ADMIN が…404」「追加 AC: 顧客別一覧と経過グラフは…同じ 403」「追加 AC: 管理者かどうかの判定はページング引数の検証より先」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java" },
+        { "name": "PagingValidationContractIT「AC-6（CMP-261205-2113）: 同一チームの MEMBER（カルテ管理権限なし）が team/顧客別カルテへ不正値 → 正値と同じ 403」", "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "本人用の GET /api/v1/charts/me/{id}: 本人かつ共有済みなら在籍の有無を問わず 200 で、顧客向けの項目と共有済みの写真（署名付き URL）だけを返す。未共有・他人のカルテ（共有済みを含む）・存在しない ID・削除済みは 404 CHART_001。/charts/me の一覧の写真件数は共有済みだけを数える（jintate AC-9〜AC-12、マスター裁可 M-3・M-6）",
+      "tests": [
+        { "name": "ChartMyScopeContractIT「AC-9・AC-11: 本人かつ共有済みは 200…」「M-3: 顧客向けの返却項目に…含めない」「AC-10: …404 CHART_001」（3 件）「AC-12: マイカルテ一覧の写真件数は共有済みの写真だけを数える」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartMyScopeContractIT.java" },
+        { "name": "ChartMyFacadeTest（共有済みの写真だけを署名する。期限を署名より先に取る）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartMyFacadeTest.java" },
+        { "name": "ChartMyControllerTest（GET /me/{id} の形）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/controller/ChartMyControllerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "MANAGE_CHARTS が権限カタログにあり（V288）、ADMIN にだけ既定で付き /me/permissions に出る。DEPUTY_ADMIN には自動で付かない。対象ロール MEMBER の権限グループで MANAGE_CHARTS を持つ MEMBER は 403。権限の付け外しは直後に判定へ反映される（jintate AC-14、軍議検分の追加 AC）",
+      "tests": [
+        { "name": "DeadPermissionCatalogFlywayIT「AC-14（CMP-261205-2113）」2 件", "evidence": "backend/src/test/java/com/mannschaft/app/role/DeadPermissionCatalogFlywayIT.java" },
+        { "name": "ChartRoleMatrixIT「追加 AC: 対象ロール MEMBER の権限グループで MANAGE_CHARTS を持つ MEMBER は 403」「追加 AC: 権限の付け外しの直後に判定が切り替わる」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java" },
+        { "name": "PermissionNameCatalogGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PermissionNameCatalogGuardTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "FE: /my/charts の詳細は /api/v1/charts/me/{id} を呼び、チームのカルテ詳細 API を呼ばない。チームのカルテ画面は、管理権限の無い人には一覧 API を呼ばずに「権限がありません」とマイカルテへの案内を出し、作成・編集の操作を出さない。権限グループの画面に MANAGE_CHARTS の表示名（6 言語）と、対象ロール MEMBER では効かない旨の注記を出す（jintate AC-15・AC-16）",
+      "tests": [
+        { "name": "charts-detail-self-api.spec.ts", "evidence": "frontend/tests/unit/pages/my/charts-detail-self-api.spec.ts" },
+        { "name": "charts-manage-permission.spec.ts", "evidence": "frontend/tests/unit/pages/teams/charts-manage-permission.spec.ts" },
+        { "name": "useChartApi.spec.ts（getMyChart）", "evidence": "frontend/tests/unit/composables/useChartApi.spec.ts" },
+        { "name": "TeamPermissionGroupFormDialog.spec.ts（対象ロール MEMBER の注記）", "evidence": "frontend/tests/unit/components/team/TeamPermissionGroupFormDialog.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "番人: chart の pending_direct_calls.txt の未移行行が 0、ArchUnit の凍結ストアに差分なし、API Gate 宣言・自己スコープ宣言の番人が緑（jintate AC-17）",
+      "tests": [
+        { "name": "ApiGateDeclarationGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java" },
+        { "name": "SelfScopedEndpointScopeInputGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SelfScopedEndpointScopeInputGuardTest.java" },
+        { "name": "ScopeContentAccessGate のラチェット（chart の 9 行を削除）", "evidence": "backend/src/test/resources/scope_content_gate/pending_direct_calls.txt" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "実機（実 BE・実 FE（dev）・実 DB、モックなし。2026-12-06、統合前のブランチ）: ロール横断（ADMIN・権限ありの DEPUTY は 2xx、権限なしの DEPUTY・MEMBER・部外者・SYSTEM_ADMIN・他チームの ADMIN は全経路 403、他チームの URL にこのチームのカルテ ID は 404）、本人のマイカルテ（共有済みの 1 件だけ、詳細は /charts/me/{id}、未共有・他人・不在は 404）、URL 直打ち、権限の付け外し、スマホ幅。写真の共有フィルタの実機確認と PDF の 2xx 確認は未実施（理由は実機ログ）",
+      "tests": [
+        { "name": "実機E2E（API 権限マトリクス・画面・URL 直打ち）", "evidence": "docs/evidence/CMP-261205-2113-real.md" },
+        { "name": "アリシゼーション（3 ペルソナ）", "evidence": "docs/evidence/CMP-261205-2113-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48010489610, "note": "実装 PR #5397 head 0e3176f に対する Backend — CI (PR Check) が success（再実行 attempt 2。Test shard 0〜7・ArchUnit・Non-JST timezone contract・Compile & Test を含む。attempt 1 は shard 3 の招待の並行整合テスト G11 [3] の 1 件の失敗と shard 7 のランナー切断で failure になり、再実行で success）" },
+    { "runId": 48010489774, "note": "PR #5397: PR 軽量検査 success" },
+    { "runId": 48010489627, "note": "PR #5397: OpenAPI Drift Check success" },
+    { "runId": 48010489609, "note": "PR #5397: ER Diagram Drift Check success" },
+    { "runId": 48010489539, "note": "PR #5397: 型定義自動生成チェック（generate:types 差分チェック）success" },
+    { "runId": 48010489682, "note": "PR #5397: Frontend — E2E (PR Check)（Smoke E2E）success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5397" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261205-2113-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261205-2113-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、カルテの閲覧系が在籍確認（checkMembership）しか見ず、書き込み系の checkAdminOrAbove も MANAGE_CHARTS の無い DEPUTY_ADMIN を通していたため、MEMBER・SUPPORTER・権限の無い DEPUTY_ADMIN が他人のカルテ（一覧・詳細・PDF・写真の署名付き URL・顧客別一覧・経過グラフ・レシピ・問診票）を取得でき、作成・更新・コピー・写真追加の応答からも全内容を得られた",
+      "test": "ChartRoleMatrixIT（実装前は 349 件中 91 件が失敗）。FE の charts-manage-permission.spec.ts を含む 5 ファイル（実装前は 44 件中 17 件が失敗）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5397",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java"
+    }
+  ]
+}
