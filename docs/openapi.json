@@ -257001,7 +257001,12 @@
               "format": "int64"
             }
           }
-        }
+        },
+        "required": [
+          "byPriority",
+          "bySourceType",
+          "byState"
+        ]
       },
       "ApiResponseListLabelDto": {
         "type": "object",
