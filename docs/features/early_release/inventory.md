@@ -18,7 +18,7 @@
 
 | パッケージ | (a) @RestController | (a') クラス単位 @RequireFeature 済 | (a'') メソッド単位のみ | (b) @Scheduled | (b') @BackgroundFeaturePolicy 済 | (c) EventListener | (d) permitAll 範囲外パス | 既存 gate_key（台帳 feature_key） |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| `advertising` | 31 | 31 | 0 | 10 | 10 | 2 | 3 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_PROMOTION_ENABLED` → `promotion` |
+| `advertising` | 31 | 31 | 0 | 10 | 10 | 3 | 3 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_PROMOTION_ENABLED` → `promotion` |
 | `analytics` | 6 | 6 | 0 | 5 | 5 | 1 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `billing` | 17 | 17 | 0 | 4 | 4 | 9 | 5 | `FEATURE_BILLING_PAYMENT_ENABLED` → `billing-payment`<br>`FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `budget` | 13 | 13 | 0 | 0 | 0 | 3 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -89,7 +89,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（71 パッケージ）** | **507** | **507** | **0** | **101** | **101** | **156** | **32** | |
+| **合計（71 パッケージ）** | **507** | **507** | **0** | **101** | **101** | **157** | **32** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -163,9 +163,9 @@
 
 抽出: [`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)（本節は `extract_inventory.py` が呼んで出す）。画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import）→ composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の束縛で展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。
 
-- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 258。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 336、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
+- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 259。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 336、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
 - 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: `GET /api/v1/notification-credits/packages`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/checkout`（`pages/organizations/[slug]/settings/notification-credits.vue`）。
-- 照合: FE 2337 ファイル、BE エンドポイント 3824。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
+- 照合: FE 2346 ファイル、BE エンドポイント 3825。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
 - 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（**編入予定**）、それ以外 → A4（画面側の導線・要素の非表示）。
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
@@ -325,8 +325,8 @@
 | A4 |  | DELETE | `/api/v1/teams/{slug}/follow` | `team`（TeamController） | 1 | `pages/teams/[slug].vue` | `composables/team/useTeamSupporters.ts` |
 | A4 |  | POST | `/api/v1/teams/{slug}/follow` | `team`（TeamController） | 2 | `pages/teams/[slug].vue`, `pages/teams/search.vue` | `composables/team/useTeamSupporters.ts` |
 | A4 |  | GET | `/api/v1/teams/{slug}/follow/status` | `team`（TeamController） | 2 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue` | `composables/team/useTeamSupporters.ts` |
-| A4 |  | GET | `/api/v1/teams/{slug}/supporter-applications` | `team`（TeamController） | 48 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
-| A4 |  | GET | `/api/v1/teams/{slug}/supporters` | `team`（TeamController） | 48 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
+| A4 |  | GET | `/api/v1/teams/{slug}/supporter-applications` | `team`（TeamController） | 49 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
+| A4 |  | GET | `/api/v1/teams/{slug}/supporters` | `team`（TeamController） | 49 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
 | A4 |  | POST | `/api/v1/{scopeType}/{scopeId}/workflow-requests` | `workflow`（WorkflowRequestController） | 13 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
 | A4 |  | DELETE | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinAttachments.ts`, `composables/bulletin/useBulletinReplies.ts` ほか |
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 8 | `pages/admin/bulletin-categories.vue`, `pages/organizations/[slug]/bulletin.vue`, `pages/organizations/[slug]/timeline.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
@@ -347,12 +347,12 @@
 
 | 区分 | 範囲内 | 範囲外 | 要判断 | 計 |
 |---|---:|---:|---:|---:|
-| 全ページ | 231 | 337 | 0 | 568 |
-| うちチーム・組織配下（`teams/`・`organizations/`） | 98 | 169 | 0 | 267 |
+| 全ページ | 232 | 337 | 0 | 569 |
+| うちチーム・組織配下（`teams/`・`organizations/`） | 99 | 169 | 0 | 268 |
 | うちその他 | 133 | 168 | 0 | 301 |
-| ルートパターン | 229 | 337 | 0 | 566 |
+| ルートパターン | 230 | 337 | 0 | 567 |
 
-判定の出どころ（ページ数）: 機械判定 330、人手判定 238。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
+判定の出どころ（ページ数）: 機械判定 331、人手判定 238。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
 
 ### (e) の判定保留 12 件の確定
 
@@ -388,10 +388,10 @@
 | 範囲外パッケージ数 | 71 | 補正後の範囲内（実在 51）を除く全 top-level パッケージ |
 | (a) 範囲外 `@RestController` ファイル数 | 507 | クラス単位 `@RequireFeature` 済 507、メソッド単位のみ 0、未付与 0 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 101 | `@BackgroundFeaturePolicy` 済 101（未付与 0）。(b'') 閉鎖キー入り SKIP 63、keep-running 38（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 156 | |
+| (c) 範囲外 EventListener 数 | 157 | |
 | (d) permitAll の範囲外パス | 32 | 重複を除いた数。範囲内と判定したパス 51 は除く。照合不能 6 |
 | (e) 範囲外ページディレクトリ | 20 | 判定保留 12 は件数に含めない。範囲内ページ 25 |
-| (g) ページ棚卸し（ページ数） | 568 | 範囲内 231・範囲外 337・要判断 0（チーム・組織配下 267: 範囲内 98・範囲外 169・要判断 0） |
+| (g) ページ棚卸し（ページ数） | 569 | 範囲内 232・範囲外 337・要判断 0（チーム・組織配下 268: 範囲内 99・範囲外 169・要判断 0） |
 
 ### 注意事項
 

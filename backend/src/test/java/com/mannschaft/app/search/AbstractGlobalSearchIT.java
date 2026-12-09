@@ -166,6 +166,16 @@ abstract class AbstractGlobalSearchIT extends AbstractMySqlIntegrationTest {
         return team(name, TeamEntity.Visibility.MEMBERS_AND_ABOVE);
     }
 
+    /**
+     * サポーター以上に公開するチーム（公開側のチーム）。サポーターを在籍させる fixture はこちらを使う。
+     * 非公開チーム（{@code MEMBERS_AND_ABOVE}）にはサポーターが在籍しない不変条件があり、仮に在籍していても
+     * 中身は検索の母集団に入らない（CMP-261124-0159・F00 §20）。チーム内のロール別の可視性を確かめる試験は、
+     * チームの上限ではなくコンテンツ自身の段で判定させるため公開側のチームで組む。
+     */
+    protected Long supportersTeam(String name) {
+        return team(name, TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
+    }
+
     protected Long team(String name, TeamEntity.Visibility visibility) {
         Long id = inTx(() -> teams.save(TeamEntity.builder()
                 .slug("gs-" + UUID.randomUUID().toString().substring(0, 12))

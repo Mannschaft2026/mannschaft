@@ -758,7 +758,7 @@ def analyze():
         static = [norm_word(x) for x in static if x and not x.startswith("[") and x != "index.vue" and x != "index"]
         a4 = page_v.get(route_pattern(rel))
         if "pages/" + rel in OUT_SCREENS:
-            cls = "out-named"  # 範囲内ディレクトリにあるが機能が範囲外（OUT_SCREENS に理由つきで個別に載せる）
+            cls = "out-named"  # 範囲内ディレクトリにあるが機能が範囲外（OUT_SCREENS に理由つきで個別に載せる。A4-0 の正本より先に当てる）
         elif a4 == "out":
             cls = "out-page"  # A4-0 のページ棚卸しで範囲外（A4-1 がルートごと閉じる）
         elif a4 == "in":
@@ -861,8 +861,8 @@ def emit_section(d):
     n_out_dir = sum(1 for _, c, _, _ in results if c == "out-dir")
     n_out_api = sum(1 for _, c, _, _ in results if c == "out-api")
     n_out_route = sum(1 for _, c, _, _ in results if c == "out-route")
-    n_out_named = sum(1 for _, c, _, _ in results if c == "out-named")
     n_out_page = sum(1 for _, c, _, _ in results if c == "out-page")
+    n_out_named = sum(1 for _, c, _, _ in results if c == "out-named")
     camps = {}
     for r in rows:
         camps[r["camp"]] = camps.get(r["camp"], 0) + 1
