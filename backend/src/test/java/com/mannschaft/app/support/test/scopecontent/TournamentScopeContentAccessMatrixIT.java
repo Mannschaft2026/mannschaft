@@ -104,10 +104,33 @@ class TournamentScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixI
         });
     }
 
+    /**
+     * 公開チームでは在籍サポーターの結果が本戦役前と同一。基底の {@code publicTeamSupporterKeepsAccess} は MEMBER が ALLOW の
+     * 全経路でサポーターの 2xx を求めるが、リーグ移籍（R-tournament-6）は従来から「MEMBER 以上」（{@code hasRoleOrAbove(MEMBER)}。
+     * 在籍サポーターは公開チームでも 403 TOUR_041。W9 前の origin/main で {@code LeagueTransferService#requireTeamMember} は
+     * 同一で、W9 は公開側のチームの結果を変えていない）のため、この経路だけは従来どおりの 403 TOUR_041 を固定する。
+     */
     @TestFactory
     @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
-        return publicTeamSupporterKeepsAccess();
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        List<DynamicTest> tests = new java.util.ArrayList<>();
+        for (ScopeContentMatrixTable.Route route : table.routes()) {
+            if (!"ALLOW".equals(route.expectationOf(ScopeContentMatrixTable.Viewer.MEMBER))) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり", () -> {
+                Response actual = perform(route, Actor.SUPPORTER);
+                if ("R-tournament-6".equals(route.id())) {
+                    assertThat(actual.status()).as("従来どおり MEMBER 未満は 403: %s", actual).isEqualTo(403);
+                    assertThat(actual.code()).isEqualTo("TOUR_041");
+                } else {
+                    assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
+                }
+            }));
+        }
+        return tests.stream();
     }
 
     @Test

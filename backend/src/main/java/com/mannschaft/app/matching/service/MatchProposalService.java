@@ -347,12 +347,15 @@ public class MatchProposalService {
     }
 
     /**
-     * 応募の一方の当事者チームの側として応募を読めるか。チームの在籍者（共通の門＝非公開チームでは正式メンバー以上）か、
-     * 在籍を失ってロールだけが残った管理者を除く ADMIN / DEPUTY_ADMIN（非公開チームではロールだけでは通さない）。
+     * 応募の一方の当事者チームの側として応募の変更・確認ができるか（キャンセル・合意承認・レビュー投稿の前段）。
+     *
+     * <p>これらは応募の状態やレビュー ID など<b>中身を返さない書き込み</b>（F00 §20.5.1 の checkMembershipForWrite 側）で、
+     * 従来どおり ADMIN / DEPUTY_ADMIN（user_roles）または在籍者を通す。在籍の判定は門を通す（非公開チームでは不変条件により
+     * 在籍者は正式メンバー以上）。管理者のロールには親チーム上限を AND しない（書き込みは従来の結果を変えない。
+     * 中身を返す応募者一覧は {@link #listProposals} が門で上限を課す）。</p>
      */
     private boolean canReadTeamSide(Long actorUserId, Long teamId) {
-        if (accessControlService.isAdminOrAbove(actorUserId, teamId, "TEAM")
-                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, teamId, "TEAM")) {
+        if (accessControlService.isAdminOrAbove(actorUserId, teamId, "TEAM")) {
             return true;
         }
         return scopeContentAccessGate.canAccessScopeContent(actorUserId, teamId, "TEAM");
