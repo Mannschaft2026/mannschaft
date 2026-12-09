@@ -24,12 +24,22 @@ public final class ReadRequestContext {
 
     /** 読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外。HTTP の要求の外を含む）なら true。 */
     public static boolean isReadRequest() {
+        return !isWriteRequest();
+    }
+
+    /**
+     * HTTP の書き込みのメソッド（POST / PUT / PATCH / DELETE）の要求なら true。
+     *
+     * <p>共通の門は、閲覧者本人の読み取り用の SYSTEM_ADMIN の上限免除（区分 (a)）を書き込みの要求では効かせない
+     * （書き込み・参加・編集の資格へ閲覧用の免除を広げない。CMP-261124-0159 PR-SA・F00 §20.2 規則 6）。</p>
+     */
+    public static boolean isWriteRequest() {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes instanceof ServletRequestAttributes servlet) {
             String method = servlet.getRequest().getMethod();
-            return !("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
-                    || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method));
+            return "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
+                    || "PATCH".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method);
         }
-        return true;
+        return false;
     }
 }

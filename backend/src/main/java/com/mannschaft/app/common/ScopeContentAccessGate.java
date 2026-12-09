@@ -111,10 +111,20 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 区分 (a) の SYSTEM_ADMIN 免除を効かせるか（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）。閲覧者が SYSTEM_ADMIN で、かつ
+     * HTTP の書き込みの要求（POST / PUT / PATCH / DELETE。{@link ReadRequestContext#isWriteRequest}）でないときだけ真。
+     * 書き込み・参加・編集の資格へ閲覧用の免除を広げない（呼び出し側が区分を取り違えても書き込みでは免除しない多層防御）。
+     * SYSTEM_ADMIN の照会は書き込みでない要求で上限に抵触したときだけ撃つ。
+     */
+    private boolean exemptsSystemAdmin(Long userId) {
+        return userId != null && !ReadRequestContext.isWriteRequest() && accessControlService.isSystemAdmin(userId);
+    }
+
+    /**
      * 区分 (b): SYSTEM_ADMIN の免除なしで、在籍し親チーム上限の内側か（CMP-261124-0159 PR-SA）。
      *
-     * <p>本人以外（宛先・提出者・対象者・確認者）の資格判定、プラットフォーム権限の短絡を認めない機能（シフト）、
-     * 未認証のトークン経路の宛先判定に使う。判定は PR-SA 以前の {@link #canAccessScopeContent} と同一。
+     * <p>本人以外（宛先・提出者・対象者・確認者）の資格判定、書き込み・参加・編集の資格（本人であっても）、
+     * プラットフォーム権限の短絡を認めない機能（シフト）、未認証のトークン経路の宛先判定に使う。判定は PR-SA 以前の {@link #canAccessScopeContent} と同一。
      * 一括版は {@link #filterAccessibleUserIdsInTeam}。</p>
      */
     public boolean canAccessScopeContentWithoutExemption(Long userId, Long scopeId, String scopeType) {
@@ -164,7 +174,7 @@ public class ScopeContentAccessGate {
         Set<Long> capped = membersOnlyTeamQuery.findMembersOnlyTeamIds(nonRegular);
         // 閲覧者本人の一括読み取り（区分 (a)）: 在籍確認を通過する SYSTEM_ADMIN には上限を課さない
         // （F00 §20.2 規則 6。照会は上限に抵触したときだけ 1 本）
-        if (capped.isEmpty() || accessControlService.isSystemAdmin(userId)) {
+        if (capped.isEmpty() || exemptsSystemAdmin(userId)) {
             return new LinkedHashSet<>(active);
         }
         return active.stream().filter(id -> !capped.contains(id))
@@ -217,8 +227,7 @@ public class ScopeContentAccessGate {
      * 免除なしの {@link #isBeyondTeamContentCap}（区分 (b)）を使う。SYSTEM_ADMIN の照会は上限に抵触したときだけ撃つ。</p>
      */
     public boolean isBeyondTeamContentCapUnlessSystemAdmin(Long userId, Long scopeId, String scopeType) {
-        return isBeyondTeamContentCap(userId, scopeId, scopeType)
-                && (userId == null || !accessControlService.isSystemAdmin(userId));
+        return isBeyondTeamContentCap(userId, scopeId, scopeType) && !exemptsSystemAdmin(userId);
     }
 
     /**
@@ -347,7 +356,7 @@ public class ScopeContentAccessGate {
         }
         // 閲覧者本人の一括読み取り（区分 (a)。呼び出し元はすべて閲覧者本人の所属・参加の母集団）: SYSTEM_ADMIN は上限の対象外
         // （F00 §20.2 規則 6・CMP-261124-0159 PR-SA。照会は上限越えがあるときだけ 1 本）
-        if (!beyond.isEmpty() && accessControlService.isSystemAdmin(userId)) {
+        if (!beyond.isEmpty() && exemptsSystemAdmin(userId)) {
             return Set.of();
         }
         return beyond;

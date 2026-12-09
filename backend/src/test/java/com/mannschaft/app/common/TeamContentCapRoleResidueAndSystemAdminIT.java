@@ -272,10 +272,42 @@ class TeamContentCapRoleResidueAndSystemAdminIT extends AbstractMySqlIntegration
                     .doesNotThrowAnyException();
             assertThatCode(() -> gate.checkScopeContentAccessOrDescendant(systemAdminSupporter, fixture.teamId, "TEAM",
                     true)).doesNotThrowAnyException();
-            assertThat(gate.isBeyondTeamContentCap(systemAdminSupporter, fixture.teamId, "TEAM")).isFalse();
+            // 区分 (a)（閲覧者本人の読み取り）は免除、区分 (b)（本人以外・書き込み資格・シフト・トークン）は免除しない
+            assertThat(gate.isBeyondTeamContentCapUnlessSystemAdmin(systemAdminSupporter, fixture.teamId, "TEAM")).isFalse();
+            assertThat(gate.isBeyondTeamContentCap(systemAdminSupporter, fixture.teamId, "TEAM")).isTrue();
+            assertThat(gate.canAccessScopeContentWithoutExemption(systemAdminSupporter, fixture.teamId, "TEAM")).isFalse();
             assertThat(gate.filterAccessibleTeamIds(systemAdminSupporter, List.of(fixture.teamId)))
                     .containsExactly(fixture.teamId);
             assertThat(gate.findTeamIdsBeyondContentCap(systemAdminSupporter, List.of(fixture.teamId))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("V-PR-SA-B6: 書き込みの要求（POST 等）では閲覧用の SYSTEM_ADMIN 免除を効かせない（書き込み資格へ広げない）")
+        void 書き込みの要求では免除しない() {
+            for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+                org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                        new org.springframework.web.context.request.ServletRequestAttributes(
+                                new org.springframework.mock.web.MockHttpServletRequest(method, "/api/v1/teams")));
+                try {
+                    assertThat(gate.canAccessScopeContent(systemAdminSupporter, fixture.teamId, "TEAM")).as(method).isFalse();
+                    assertThat(gate.isBeyondTeamContentCapUnlessSystemAdmin(systemAdminSupporter, fixture.teamId, "TEAM"))
+                            .as(method).isTrue();
+                    assertThat(gate.filterAccessibleTeamIds(systemAdminSupporter, List.of(fixture.teamId))).as(method)
+                            .isEmpty();
+                    assertThat(gate.findTeamIdsBeyondContentCap(systemAdminSupporter, List.of(fixture.teamId)))
+                            .as(method).containsExactly(fixture.teamId);
+                } finally {
+                    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+                }
+            }
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(
+                            new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/teams")));
+            try {
+                assertThat(gate.canAccessScopeContent(systemAdminSupporter, fixture.teamId, "TEAM")).isTrue();
+            } finally {
+                org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            }
         }
 
         @Test
