@@ -209,3 +209,13 @@ admin06-02は権限初期設定dialog後の操作期限切れで目的未達・�
 - 既存エントリとの照合（公開トップ、数字 ID リンク、ドロワーのポップオーバー、44px 未満のタップ領域など）では、同内容の既存 insight は見つからなかったため、再観測扱いにせず全て新規として登録した。
 - 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
 - 検証: overlay の JSON 構文・件数・ID 一意・persona/journey/insight の相互参照を限定検査した。通常 validator（`validate-beta-inventory-board.mjs`）は台帳の新配置のため今回の変更と無関係に失敗しうるが、これは通常 validator の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。
+
+## シフト戦役（CMP-261203-1211 ほか）のアリシゼーションの気づきの登録（2026-12-09）
+
+シフト表のアーカイブ解除・確認ダイアログ・公開通知のリンク先を探索した住民5体の観測を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 104 persona / 104 journey / 191 insight（runEnvironments 28）の全フィールドを保持し、**旧 104/104/191 → 新 109/109/195**（runEnvironments 29）とする。公開の観測 JSON は `docs/evidence/observations/alicization-20261209-shift/resident-observations.json`、探索全体の記録は `docs/evidence/CMP-261203-1211-exploratory.md`。
+
+- runId は `alicization-cmp1211-20261209`（原本に ID が無いため登録時付与）。persona/journey/insight の ID も登録時付与で、固定 P01〜P20 へは変換しない。sourceHead `a3678fd8d` は観測時の main 先頭の推定値（#5543 取り込み後・#5575 より前。探索用 worktree は撤去済みで再確認できない）。
+- 住民5体（MANAGE_SHIFTS 付き副管理者、ADMIN、権限なしの一般メンバー、スマホの担当メンバー、別チームの管理者）を全員 persona/journey として登録した。権限なしの一般メンバー（r3）は結果の記録ファイルが残っていないため、journey の `executionCompleted` は false とした。
+- insight 4件は本戦役の差分外の未実証の気づき（ステッパーにアーカイブの段が無い、公開通知の本文からどの表か分からない、ダッシュボードの 44px 未満のタップ領域、マイシフトのカードで枠名が切れる）。全て `registrationSource` アリシゼーションテスト・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。タップ領域は既存の ALIC-CMP2258-R3-20261205-I002 の再観測、ステッパーは台帳 CMP-261203-1215 に近い内容で、いずれも別エントリとして残した。確定して #5575 で修正した欠陥 ALIC-1〜3 は insight に含めない。観測者の割当（ステッパーを r1 とする等）はスクリーンショットの出所からの推定。
+- 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
+- 検証: `validateRunOverlay` を抜き出して累積 overlay に適用し、109/109/195 の受理と ID 一意を確かめた。通常 validator（`validate-beta-inventory-board.mjs`）の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。

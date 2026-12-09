@@ -73,3 +73,12 @@ export function parseShiftUnarchiveError(error: unknown): ShiftUnarchiveErrorKin
   if (code === 'SHIFT_052') return 'neverPublished'
   return null
 }
+
+/**
+ * 状態遷移・アーカイブ解除 API が「現在の状態では実行できない」（409 SHIFT_012）と拒んだか。
+ * 他の画面や別の管理者が先に状態を変えたことを意味するので、呼び出し側は表示を読み直す。
+ */
+export function isShiftStatusConflict(error: unknown): boolean {
+  const apiError = error as ApiErrorShape | null | undefined
+  return apiError?.statusCode === 409 && apiError.data?.error?.code === 'SHIFT_012'
+}

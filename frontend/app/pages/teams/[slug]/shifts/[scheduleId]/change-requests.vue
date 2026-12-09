@@ -31,6 +31,8 @@ const {
 } = useChangeRequest(scheduleId)
 
 const { handleApiError } = useErrorHandler()
+// 非在籍・権限なし（403/404）は親シェルの共通「見つかりません」へ。トーストは出さない（CMP-261010-1814）
+const { markIfDenied } = useScopeNotFound()
 const { getAllMembers } = useTeamMembers()
 /** userId → 表示名（GET /teams/{slug}/members/all）。取得失敗は通知し、一覧は「不明なユーザー」で代替する */
 const memberNames = ref<Map<number, string>>(new Map())
@@ -40,6 +42,7 @@ async function loadMemberNames(): Promise<void> {
     memberNames.value = new Map(res.data.map(m => [m.userId, m.displayName]))
   } catch (error) {
     memberNames.value = new Map()
+    if (markIfDenied(error)) return
     handleApiError(error)
   }
 }
@@ -94,6 +97,7 @@ async function load(): Promise<void> {
     initialError.value = error
   } finally {
     loading.value = false
+    if (initialError.value) markIfDenied(initialError.value)
   }
 }
 
