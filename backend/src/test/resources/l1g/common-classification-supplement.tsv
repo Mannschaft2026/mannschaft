@@ -4,6 +4,7 @@ com.mannschaft.app.common.ScopeClosureState	業務返却
 com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
 com.mannschaft.app.common.MembersOnlyTeamEntryGuard	業務返却
 com.mannschaft.app.common.ScopeContentAccessGate	業務返却
+com.mannschaft.app.common.TeamRecipientAccessQuery	業務返却
 com.mannschaft.app.common.annotation.TransitionalBridge	kernel
 com.mannschaft.app.common.event.ModuleEventListener	kernel
 com.mannschaft.app.common.event.ReliableEvent	kernel
@@ -17,6 +18,7 @@ com.mannschaft.app.common.token.PlaintextSecretRequired	kernel
 com.mannschaft.app.common.token.PlaintextTokenDebt	kernel
 com.mannschaft.app.common.transaction.NonTransactionalEntryGuard	kernel
 com.mannschaft.app.common.visibility.MembersOnlyTeamQueryService	業務返却
+com.mannschaft.app.common.visibility.TeamRecipientAccessQueryService	業務返却
 com.mannschaft.app.common.websocket.StompErrorCode	kernel
 com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler	kernel
 com.mannschaft.app.common.websocket.StompRejectedException	kernel
