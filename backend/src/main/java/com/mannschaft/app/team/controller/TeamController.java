@@ -3,6 +3,7 @@ package com.mannschaft.app.team.controller;
 import com.mannschaft.app.team.service.TeamOrgSummaryService;
 import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -35,6 +36,7 @@ import com.mannschaft.app.team.dto.RenameSlugRequest;
 import com.mannschaft.app.team.dto.TeamOrgSummaryResponse;
 import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.TeamSummaryResponse;
+import com.mannschaft.app.team.dto.TeamVisibilityChangePreviewResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
 import com.mannschaft.app.supporter.dto.BulkApproveRequest;
 import com.mannschaft.app.supporter.dto.FollowStatusResponse;
@@ -87,6 +89,7 @@ public class TeamController {
     private final SupporterService supporterService;
     private final FollowService followService;
     private final ContentVisibilityChecker contentVisibilityChecker;
+    private final TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
 
 
     // ========================================
@@ -158,17 +161,43 @@ public class TeamController {
     }
 
     @PatchMapping("/{slug}")
-    @Operation(summary = "チーム更新（ADMIN/DEPUTY のみ）")
+    @Operation(summary = "チーム更新（ADMIN/DEPUTY のみ）",
+            description = "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。"
+                    + "サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・"
+                    + "サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "当該チームの ADMIN/DEPUTY でない")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、"
+                    + "または公開範囲の変更で version が古い（COMMON_003）。いずれも何も変更しない")
     public ResponseEntity<ApiResponse<TeamResponse>> updateTeam(
             @PathVariable String slug, @Valid @RequestBody UpdateTeamRequest req) {
         Long id = teamService.resolveTeamId(slug);
+        Long userId = SecurityUtils.getCurrentUserId();
         // F00 正準: チームそのものの設定変更は当該チームの ADMIN/DEPUTY 相当のみ許可する
         //（同一クラスの兄弟 EP renameSlug と同じ流儀に揃える）。
+        accessControlService.checkAdminOrAbove(userId, id, SCOPE_TYPE);
+        return ResponseEntity.ok(teamVisibilityTransitionFacade.updateTeam(id, req, userId));
+    }
+
+    @GetMapping("/{slug}/visibility-change-preview")
+    @Operation(summary = "公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）",
+            description = "公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される"
+                    + " SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "visibility が不正（COMMON_001）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
+            description = "当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            description = "チームが存在しない（TEAM_001）")
+    public ResponseEntity<ApiResponse<TeamVisibilityChangePreviewResponse>> getVisibilityChangePreview(
+            @PathVariable String slug, @RequestParam String visibility) {
+        Long id = teamService.resolveTeamId(slug);
+        // 認可は PATCH /{slug} と同一（権限なしは PATCH の拒否と同一応答。公開範囲の値の検証より前に行う）
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        return ResponseEntity.ok(teamService.updateTeam(id, req));
+        return ResponseEntity.ok(ApiResponse.of(teamVisibilityTransitionFacade.preview(id, visibility)));
     }
 
     @PutMapping("/{slug}/slug")

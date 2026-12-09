@@ -1,0 +1,169 @@
+package com.mannschaft.app.team.service;
+
+import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.filesharing.service.SharedFileLinkService;
+import com.mannschaft.app.membership.service.MembersOnlyTransitionMembershipService;
+import com.mannschaft.app.role.service.MembersOnlyTransitionRoleService;
+import com.mannschaft.app.signage.service.SignageAccessTokenService;
+import com.mannschaft.app.supporter.service.MembersOnlyTransitionSupporterService;
+import com.mannschaft.app.team.TeamErrorCode;
+import com.mannschaft.app.team.dto.TeamResponse;
+import com.mannschaft.app.team.dto.UpdateTeamRequest;
+import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.event.TeamMembersOnlyTransitionedEvent;
+import com.mannschaft.app.team.repository.TeamRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+/**
+ * CMP-261124-0159 PR-T: {@link TeamVisibilityTransitionFacade} の単体テスト（確認必須・版照合・後始末の呼び分け・イベント 1 件）。
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("CMP-261124-0159 TeamVisibilityTransitionFacade 単体テスト")
+class TeamVisibilityTransitionFacadeTest {
+
+    private static final Long TEAM_ID = 10L;
+    private static final Long ACTOR = 1L;
+
+    @Mock private TeamRepository teamRepository;
+    @Mock private TeamService teamService;
+    @Mock private MembersOnlyTransitionMembershipService membershipTransition;
+    @Mock private MembersOnlyTransitionRoleService roleTransition;
+    @Mock private MembersOnlyTransitionSupporterService supporterTransition;
+    @Mock private SharedFileLinkService sharedFileLinkService;
+    @Mock private SignageAccessTokenService signageAccessTokenService;
+    @Mock private ApplicationEventPublisher eventPublisher;
+
+    @InjectMocks
+    private TeamVisibilityTransitionFacade facade;
+
+    private TeamEntity team(TeamEntity.Visibility visibility, long version) {
+        TeamEntity team = TeamEntity.builder().name("試練").slug("shiren").visibility(visibility).supporterEnabled(true)
+                .build();
+        ReflectionTestUtils.setField(team, "id", TEAM_ID);
+        ReflectionTestUtils.setField(team, "version", version);
+        return team;
+    }
+
+    private static UpdateTeamRequest request(String visibility, Boolean confirm, long version) {
+        UpdateTeamRequest req = new UpdateTeamRequest();
+        req.setVisibility(visibility);
+        req.setConfirmSupporterRemoval(confirm);
+        req.setVersion(version);
+        return req;
+    }
+
+    private static ApiResponse<TeamResponse> response() {
+        return ApiResponse.of(TeamResponse.builder().slug("shiren")
+                .basicInfo(new TeamResponse.TeamBasicInfoDto("試練", null, null, null)).build());
+    }
+
+    @Test
+    @DisplayName("AC-0159-52: 確認無し・false の公開→非公開は TEAM_074 で後始末も更新もしない")
+    void 確認なしはTEAM_074() {
+        for (Boolean confirm : new Boolean[]{null, Boolean.FALSE}) {
+            given(teamRepository.findByIdForUpdate(TEAM_ID))
+                    .willReturn(Optional.of(team(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE, 3L)));
+
+            assertThatThrownBy(() -> facade.updateTeam(TEAM_ID, request("MEMBERS_AND_ABOVE", confirm, 3L), ACTOR))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(TeamErrorCode.TEAM_074);
+        }
+        verifyNoInteractions(membershipTransition, roleTransition, supporterTransition, sharedFileLinkService,
+                signageAccessTokenService, eventPublisher);
+        verify(teamService, never()).updateTeam(any(), any());
+    }
+
+    @Test
+    @DisplayName("AC-0159-56: 公開範囲を変える PATCH の古い version は楽観ロック競合（後始末も更新もしない）")
+    void 古いversionは楽観ロック競合() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE, 4L)));
+
+        assertThatThrownBy(() -> facade.updateTeam(TEAM_ID, request("MEMBERS_AND_ABOVE", true, 3L), ACTOR))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        verifyNoInteractions(membershipTransition, roleTransition, supporterTransition, eventPublisher);
+        verify(teamService, never()).updateTeam(any(), any());
+    }
+
+    @Test
+    @DisplayName("AC-0159-53: 了承した公開→非公開は後始末を 1 回ずつ呼び、TeamMembersOnlyTransitionedEvent を 1 件だけ発行し実数を返す")
+    void 了承した非公開化は後始末とイベント1件() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 3L)));
+        given(membershipTransition.endActiveSupporters(TEAM_ID)).willReturn(List.of(21L, 22L, 23L));
+        given(roleTransition.cleanUpForMembersOnlyTransition(TEAM_ID, List.of(21L, 22L, 23L)))
+                .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(31L), 1));
+        given(supporterTransition.rejectPendingApplications(TEAM_ID)).willReturn(2);
+        UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
+
+        TeamResponse body = facade.updateTeam(TEAM_ID, req, ACTOR).getData();
+
+        assertThat(body.getVisibilityTransition())
+                .isEqualTo(new TeamResponse.TeamVisibilityTransitionDto(3, 1, 2, 1));
+        verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
+        verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        TeamMembersOnlyTransitionedEvent event = (TeamMembersOnlyTransitionedEvent) events.getValue();
+        assertThat(event.removedSupporterUserIds()).containsExactly(21L, 22L, 23L);
+        assertThat(event.removedGuestUserIds()).containsExactly(31L);
+        assertThat(event.teamSlug()).isEqualTo("shiren");
+        assertThat(event.actorUserId()).isEqualTo(ACTOR);
+    }
+
+    @Test
+    @DisplayName("AC-0159-57/58: 非公開チームの名前だけの更新・非公開→公開は確認不要で後始末しない（visibilityTransition は null）")
+    void 遷移しない更新は後始末しない() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.MEMBERS_AND_ABOVE, 3L)));
+        UpdateTeamRequest nameOnly = new UpdateTeamRequest();
+        nameOnly.setName("新しい名前");
+        nameOnly.setVersion(1L);
+        given(teamService.updateTeam(TEAM_ID, nameOnly)).willReturn(response());
+        UpdateTeamRequest toPublic = request("SUPPORTERS_AND_ABOVE", null, 3L);
+        given(teamService.updateTeam(TEAM_ID, toPublic)).willReturn(response());
+
+        assertThat(facade.updateTeam(TEAM_ID, nameOnly, ACTOR).getData().getVisibilityTransition()).isNull();
+        assertThat(facade.updateTeam(TEAM_ID, toPublic, ACTOR).getData().getVisibilityTransition()).isNull();
+
+        verifyNoInteractions(membershipTransition, roleTransition, supporterTransition, sharedFileLinkService,
+                signageAccessTokenService, eventPublisher);
+    }
+
+    @Test
+    @DisplayName("AC-0159-50: 確認が要らない遷移の事前問い合わせは数えない（各 0・requiresConfirmation=false）")
+    void 確認が要らない事前問い合わせは数えない() {
+        given(teamRepository.findById(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.MEMBERS_AND_ABOVE, 5L)));
+
+        var preview = facade.preview(TEAM_ID, "MEMBERS_AND_ABOVE");
+
+        assertThat(preview.requiresConfirmation()).isFalse();
+        assertThat(preview.supportersToRemove()).isZero();
+        assertThat(preview.version()).isEqualTo(5L);
+        verifyNoInteractions(membershipTransition, roleTransition, supporterTransition);
+    }
+}

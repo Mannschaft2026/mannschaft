@@ -1239,6 +1239,8 @@ WHERE o.archived_at IS NULL
 
 **ドメイン境界**: 新しいクロスドメイン FK は作らない。
 
+**実装（PR-T）**: 入口は team ドメインの `TeamVisibilityTransitionFacade#updateTeam`（`PATCH /teams/{slug}` の全更新が通る。公開範囲を変える要求だけ `version` を照合）と `#preview`（事前問い合わせ。トランザクションを開かない）。手順 5 の各ドメイン側は、各ドメインの Repository だけを使う `MembersOnlyTransitionMembershipService`（在籍の一括終了・現役役職の一括離任・`MembershipsBulkEndedEvent` 1 件）・`MembersOnlyTransitionRoleService`（GUEST の一括削除・外した利用者のパーミッショングループ割当の削除（1,000 人単位で 1 文）・SUPPORTER 招待トークンの一括失効・認可キャッシュ世代を 1 回）・`MembersOnlyTransitionSupporterService`（PENDING の一括却下）と、PR-P の `SharedFileLinkService#deactivateLinksForTeam`・`SignageAccessTokenService#deactivateTokensForTeam`。一括退出の後始末は `MembershipsBulkEndedEventAdapter`（AFTER_COMMIT・非同期・1,000 人単位のトランザクションで、1 件ずつの退出と同じ `MembershipChangedEvent`（REMOVED）・`MembershipEndedEvent`・`TeamEffortMembershipRevokedEvent` を既存リスナーへ渡す）。通知は notification ドメインの `TeamMembersOnlyTransitionNotificationListener`（通知種別 `TEAM_MEMBERS_ONLY_REMOVED`・`PERSONAL` スコープ・遷移先 `/teams/{slug}`・1,000 件単位のバルク INSERT。失敗は ERROR ログとメトリクス `mannschaft.team.members_only_transition.notification.failures`）。越境トランザクションは D-3T（`CrossDomainTransactionalTransitiveArchTest`）に入口と到達してよい Repository を列挙した監査済み例外として登録する（入口全体の免除ではない）。
+
 #### 入口の関所（精査 S-5）
 
 非公開チームへの SUPPORTER 在籍・GUEST 付与を作れる最下層を関所とし、そこで一律に判定する。個々の入口（下表）は関所を通るだけで、判定を重複実装しない。

@@ -21,6 +21,7 @@ import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
 import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -73,6 +74,7 @@ class TeamControllerTest {
     @Mock private SupporterService supporterService;
     @Mock private FollowService followService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    @Mock private TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
 
     @InjectMocks
     private TeamController controller;
@@ -324,7 +326,7 @@ class TeamControllerTest {
     void updateTeam_200() {
         UpdateTeamRequest req = new UpdateTeamRequest();
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(teamService.updateTeam(TEAM_ID, req)).willReturn(ApiResponse.of(teamResponse()));
+        given(teamVisibilityTransitionFacade.updateTeam(TEAM_ID, req, USER_ID)).willReturn(ApiResponse.of(teamResponse()));
         assertThat(controller.updateTeam(TEAM_SLUG, req).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
@@ -337,7 +339,17 @@ class TeamControllerTest {
         denyAdminOrAbove();
         assertThatThrownBy(() -> controller.updateTeam(TEAM_SLUG, req))
                 .isInstanceOf(BusinessException.class);
-        verify(teamService, Mockito.never()).updateTeam(TEAM_ID, req);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).updateTeam(TEAM_ID, req, USER_ID);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 AC-0159-51: 事前問い合わせは PATCH と同じ checkAdminOrAbove を通し、拒否なら本体を呼ばない")
+    void getVisibilityChangePreview_403_whenNotAdmin() {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        denyAdminOrAbove();
+        assertThatThrownBy(() -> controller.getVisibilityChangePreview(TEAM_SLUG, "MEMBERS_AND_ABOVE"))
+                .isInstanceOf(BusinessException.class);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).preview(TEAM_ID, "MEMBERS_AND_ABOVE");
     }
 
     @Test
