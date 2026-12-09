@@ -70,8 +70,9 @@ public class NotificationCreditService {
     /**
      * CMP-260920-1040是正: 新規追加メソッド（{@link #isSendBlocked}）は引数なし
      * {@code LocalDateTime.now()} を使わず、注入した {@link Clock} を明示的に渡す
-     * （docs/architecture/datetime_policy_utc_instant_vs_wallclock.md）。既存メソッドの
-     * 引数なし {@code now()} は凍結台帳の対象のため、本是正では触れない。
+     * （docs/architecture/datetime_policy_utc_instant_vs_wallclock.md）。
+     * CMP-261002-1600: 猶予期間の開始・判定（{@link #consume}）もこの Clock に揃えた。
+     * 月初判定の引数なし {@code LocalDate.now()} は凍結台帳の対象として残している。
      */
     @Qualifier("wallClock")
     private final Clock clock;
@@ -145,9 +146,10 @@ public class NotificationCreditService {
                 creditUsed = creditNeeded;
             } else {
                 // 残高不足
+                LocalDateTime now = LocalDateTime.now(clock);
                 if (balance.getGracePeriodStartAt() == null) {
                     // 猶予期間開始
-                    balance.startGracePeriod(creditNeeded);
+                    balance.startGracePeriod(creditNeeded, now);
                     graceUsed = creditNeeded;
                     log.warn("通知クレジット不足: 猶予期間開始 organizationId={}, debt={}",
                             organizationId, creditNeeded);
@@ -156,10 +158,8 @@ public class NotificationCreditService {
                     // 配送は AFTER_COMMIT のリスナーが業務トランザクションの外で行う（Issue #2990 と同じ境界）。
                     eventPublisher.publishEvent(new NotificationCreditQuotaReachedEvent(organizationId));
                 } else {
-                    // 猶予期間中かチェック
-                    LocalDateTime gracePeriodEnd = balance.getGracePeriodStartAt()
-                            .plusHours(GRACE_PERIOD_HOURS);
-                    if (LocalDateTime.now().isBefore(gracePeriodEnd)) {
+                    // 猶予期間中かチェック（ちょうど72時間は猶予内。isSendBlocked と同じ判定）
+                    if (!isGracePeriodExceeded(balance.getGracePeriodStartAt(), now)) {
                         // 猶予期間内 → 引き続き送信許可
                         balance.addGraceDebt(creditNeeded);
                         graceUsed = creditNeeded;
@@ -260,9 +260,20 @@ public class NotificationCreditService {
                 .map(balance -> {
                     LocalDateTime graceStart = balance.getGracePeriodStartAt();
                     return graceStart != null
-                            && LocalDateTime.now(clock).isAfter(graceStart.plusHours(GRACE_PERIOD_HOURS));
+                            && isGracePeriodExceeded(graceStart, LocalDateTime.now(clock));
                 })
                 .orElse(false);
+    }
+
+    /**
+     * 猶予期間（{@value #GRACE_PERIOD_HOURS} 時間）を超過したか。
+     *
+     * <p>CMP-261002-1600: 「72時間以内は送信許可、超過後はブロック」（F09.13 設計書）に従い、
+     * 開始からちょうど72時間の時点は猶予内（超過していない）とする。{@link #consume} と
+     * {@link #isSendBlocked} は必ずこの判定を共有し、境界で食い違わないようにする。</p>
+     */
+    private static boolean isGracePeriodExceeded(LocalDateTime graceStartAt, LocalDateTime now) {
+        return now.isAfter(graceStartAt.plusHours(GRACE_PERIOD_HOURS));
     }
 
     public NotificationCreditBalanceResponse getBalance(Long organizationId) {
