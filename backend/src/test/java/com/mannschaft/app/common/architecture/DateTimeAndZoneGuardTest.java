@@ -386,7 +386,10 @@ class DateTimeAndZoneGuardTest {
     // 陣 A2b（再開時の下限）: 呼び出し元ゼロの OnboardingProgressEntity#updateLastRemindedAt() を削除し無引数nowを返済（4→3、1638→1637）。
     // CMP-260907-0001: カルテ写真の旧署名プロバイダ2実装を廃止し、無引数nowを2件返済。
     // CMP-261202-1736: main 取り込みで 1635→1634（BlogPostShareService の返済1件と合算）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1634;
+    // CMP-261021-1341: EmailOutboxEntity の next_attempt_at 算出（applyBackoff / markPendingForRetry / prepareForEnqueue）を
+    // 呼び出し側の注入 Clock から渡す基準時刻へ移し、無引数nowを返済（6→3、1635→1632）。
+    // CMP-261202-1736 再取り込み: main の 1632 に本ブランチの BlogPostShareService 返済 -1 を合算（1632→1631）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1631;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を

@@ -877,7 +877,10 @@
       "emptyList": "숨긴 대상이 없습니다.",
       "unmuteAction": "다시 표시",
       "unknownTarget": "{type}(ID: {id})"
-    }
+    },
+    "feedInterrupted": "다음 게시물을 불러오지 못했습니다",
+    "feedRetry": "다시 불러오기",
+    "feedOpenAll": "타임라인 전체 보기"
   },
   "gallery": {
     "title": "갤러리",
@@ -3066,7 +3069,25 @@
       "datetime": "날짜/시간",
       "user": "사용자",
       "category": "카테고리",
-      "event": "이벤트"
+      "event": "이벤트",
+      "ipAddress": "IP 주소",
+      "target": "대상"
+    },
+    "filter": {
+      "category": "카테고리",
+      "from": "시작일",
+      "to": "종료일",
+      "apply": "필터 적용",
+      "invalidRange": "시작일은 종료일과 같거나 이전이어야 합니다",
+      "invalidInput": "필터 조건을 확인해 주세요"
+    },
+    "categoryOption": {
+      "all": "전체",
+      "AUTH": "인증",
+      "MEMBER": "멤버",
+      "CONTENT": "콘텐츠",
+      "ADMIN": "관리",
+      "SYSTEM": "시스템"
     }
   },
   "memberProfile": {

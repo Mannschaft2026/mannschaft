@@ -353,7 +353,7 @@ NO_ARG_NOW|com.mannschaft.app.line.entity.SnsFeedConfigEntity|1
 NO_ARG_NOW|com.mannschaft.app.line.service.UserLineConnectionService|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAdminServiceImpl|2
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAlertChecker|3
-NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|6
+NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|3
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxMicrometerMetrics|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxStuckRecoveryBatch|1
 NO_ARG_NOW|com.mannschaft.app.match.entity.MatchAttachmentEntity|2

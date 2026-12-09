@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-0017",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5491,
+    "sha": "efc8c0e05f34707429040e544b63d7e24454d324"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "業務ブランチの worktree でも、期限超過・clean・lock/index.lock/nested junction なしで、PR が MERGED かつ headRefOid がローカル HEAD 一致（または origin/main の祖先）なら --apply で撤去する（新旧リポジトリ名をまとめ取りで照合）",
+      "tests": [
+        {
+          "name": "worktree-cleanup.test.mjs",
+          "evidence": "scripts/worktree-cleanup.test.mjs"
+        },
+        {
+          "name": "worktree-cleanup.mjs",
+          "evidence": "scripts/worktree-cleanup.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "OPEN/CLOSED 未マージ/PR なし/HEAD 不一致/gh 失敗は理由別に温存する（pr-open/pr-closed-unmerged/pr-none/pr-head-mismatch/pr-lookup-failed）",
+      "tests": [
+        {
+          "name": "worktree-cleanup.test.mjs",
+          "evidence": "scripts/worktree-cleanup.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "理由別集計を出力し、UTF-8 ファイル出力（--out）を用意する",
+      "tests": [
+        {
+          "name": "worktree-cleanup.test.mjs",
+          "evidence": "scripts/worktree-cleanup.test.mjs"
+        },
+        {
+          "name": "CMP-261208-0017-real.md",
+          "evidence": "docs/evidence/CMP-261208-0017-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ローカルブランチは自動削除しない。既存の安全契約は維持する",
+      "tests": [
+        {
+          "name": "worktree-cleanup.test.mjs",
+          "evidence": "scripts/worktree-cleanup.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "node:test・陣払い.md・worktree_operations.md を更新する",
+      "tests": [
+        {
+          "name": "worktree-cleanup.test.mjs",
+          "evidence": "scripts/worktree-cleanup.test.mjs"
+        },
+        {
+          "name": "陣払い.md",
+          "evidence": ".claude/commands/陣払い.md"
+        },
+        {
+          "name": "worktree_operations.md",
+          "evidence": "docs/development/worktree_operations.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47947489153
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5491"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-0017-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-0017-real.md"
+    }
+  },
+  "regressions": []
+}

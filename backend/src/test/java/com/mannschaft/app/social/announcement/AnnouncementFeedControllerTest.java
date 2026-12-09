@@ -324,10 +324,11 @@ class AnnouncementFeedControllerTest {
         }
 
         @Test
-        @DisplayName("異常系: 権限不足（Service が ANNOUNCE_002 を投げる）→ 403 Forbidden")
-        void createAnnouncement_権限不足_403() throws Exception {
-            // Given: Service が権限不足例外を投げる
-            willThrow(new BusinessException(AnnouncementErrorCode.ANNOUNCE_002))
+        @DisplayName("異常系: 作成資格なし等の拒否（Service が ANNOUNCE_006 を投げる）→ 404 ANNOUNCE_006（不在と同一。CMP-261202-1137）")
+        void createAnnouncement_拒否は不在と同一_404() throws Exception {
+            // Given: 案B では権限なし・他スコープ・個人ブログ等の拒否はすべて不在と同じ ANNOUNCE_006 で返る
+            //（旧契約「ANNOUNCE_002 → 403」は作成では使わない。ANNOUNCE_002 の 403 対応はピン留め等で引き続き有効）
+            willThrow(new BusinessException(AnnouncementErrorCode.ANNOUNCE_006))
                     .given(announcementFeedService)
                     .createAnnouncement(any(), anyLong(), any(), anyLong(), anyLong());
 
@@ -338,14 +339,11 @@ class AnnouncementFeedControllerTest {
                     }
                     """.formatted(SOURCE_ID);
 
-            // When / Then: ANNOUNCE_002 は「操作権限なし」として 403 を返す契約
-            //（#2468。定義側 Javadoc と F02.6 §エラー表の宣言どおり
-            //  ERROR_CODE_STATUS_MAP に登録済み。従来は未登録で Severity.WARN 既定の 400 だった）
             mockMvc.perform(post("/api/v1/teams/{teamId}/announcements", TEAM_ID)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(requestBody))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_006"));
         }
     }
 

@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3803);   // 3803 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
+                .isEqualTo(3804);   // 3804 = 3803 (main) + CMP-261202-1736 ブログ下書きのプレビュー閲覧 1本（下記 + 1 の記述）。main 取り込み時の再計算。
+                                    // 3803 = 3802 (main) + CMP-261205-2113 マイカルテ詳細 GET /api/v1/charts/me/{id} 1本
+                                    //   （ChartMyController。クラスの @RequireFeature(閉鎖キー) で宣言済みのため未宣言増加0。0|1 → 0|2）。
+                                    // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
                                     //   （ShiftScheduleController。どちらもメソッドの @RequireFeature("FEATURE_SHIFT_ENABLED") で宣言済み、未宣言増加0。0|9 → 0|11）。
                                     //   + 1 = CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token}
                                     //   （BlogPreviewController。ログイン不要で @IntentionallyPublic。contact-invite の公開プレビューと同じく

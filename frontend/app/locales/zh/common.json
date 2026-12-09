@@ -877,7 +877,10 @@
       "emptyList": "没有已隐藏的对象。",
       "unmuteAction": "恢复显示",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "无法加载后续帖子",
+    "feedRetry": "重新加载",
+    "feedOpenAll": "查看完整时间线"
   },
   "gallery": {
     "title": "相册",
@@ -3066,7 +3069,25 @@
       "datetime": "日期时间",
       "user": "用户",
       "category": "类别",
-      "event": "事件"
+      "event": "事件",
+      "ipAddress": "IP 地址",
+      "target": "对象"
+    },
+    "filter": {
+      "category": "类别",
+      "from": "开始日期",
+      "to": "结束日期",
+      "apply": "应用筛选",
+      "invalidRange": "开始日期必须早于或等于结束日期",
+      "invalidInput": "请检查筛选条件"
+    },
+    "categoryOption": {
+      "all": "全部",
+      "AUTH": "认证",
+      "MEMBER": "成员",
+      "CONTENT": "内容",
+      "ADMIN": "管理",
+      "SYSTEM": "系统"
     }
   },
   "memberProfile": {

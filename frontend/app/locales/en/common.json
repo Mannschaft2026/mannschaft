@@ -877,7 +877,10 @@
       "emptyList": "You have not hidden anyone.",
       "unmuteAction": "Show again",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Could not load more posts",
+    "feedRetry": "Try again",
+    "feedOpenAll": "View the full timeline"
   },
   "gallery": {
     "title": "Gallery",
@@ -3066,7 +3069,25 @@
       "datetime": "Date & time",
       "user": "User",
       "category": "Category",
-      "event": "Event"
+      "event": "Event",
+      "ipAddress": "IP address",
+      "target": "Target"
+    },
+    "filter": {
+      "category": "Category",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply filter",
+      "invalidRange": "The start date must be on or before the end date",
+      "invalidInput": "Please check the filter conditions"
+    },
+    "categoryOption": {
+      "all": "All",
+      "AUTH": "Authentication",
+      "MEMBER": "Members",
+      "CONTENT": "Content",
+      "ADMIN": "Administration",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {

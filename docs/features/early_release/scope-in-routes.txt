@@ -189,6 +189,7 @@
 /teams/*/bulletin                                                # rule: 掲示板（bulletin）
 /teams/*/chat                                                    # api: 機械判定
 /teams/*/circulation                                             # rule: 回覧板（circulation）。電子印鑑の併記は範囲外側で閉じる
+/teams/*/effort-records                                          # api: 機械判定
 /teams/*/extended-profile                                        # api: 機械判定
 /teams/*/friend-feed                                             # rule: フレンドチームの投稿フィード。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
 /teams/*/friend-folders                                          # rule: フレンドチームのフォルダ。マスター裁可 2026-12-06: チーム間フレンドは範囲内。個人→チーム/組織の follow/supporter は範囲外のまま
