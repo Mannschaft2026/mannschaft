@@ -84,7 +84,6 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("org 経由で team のイベントを引くと scopeType 不一致で 404")
         void mismatchedScopeType_throws404() {
-            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "ORGANIZATION")).willReturn(true);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
 
             // organizations/303/events/169 だがイベントは TEAM 帰属
@@ -158,6 +157,24 @@ class EventScopeAccessGuardTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    @Nested
+    @DisplayName("requireScopeMember（組織スコープは従来の確認順）")
+    class RequireScopeMemberOrganization {
+
+        @Test
+        @DisplayName("組織の非所属者が別スコープのイベントを指定すると、従来どおり 404 EVENT_NOT_FOUND（在籍判定へ進まない）")
+        void organization_mismatch_stays404() {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
+
+            assertThatThrownBy(() -> guard.requireScopeMember(
+                    USER_ID, EventScopeType.ORGANIZATION, TEAM_ID, EVENT_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(EventErrorCode.EVENT_NOT_FOUND);
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
         }
     }
 

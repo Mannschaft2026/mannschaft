@@ -59,11 +59,18 @@ public class EventScopeAccessGuard {
      * @throws BusinessException 帰属不一致（EVENT_NOT_FOUND / 404）・非メンバー（COMMON_002 / 403）
      */
     public EventEntity requireScopeMember(Long userId, EventScopeType scopeType, Long scopeId, Long eventId) {
-        // 閲覧上限（非所属・親チーム上限越え）の拒否は、イベントの存在確認より先に判定する。
+        // チームの閲覧上限（非所属・親チーム上限越え）の拒否は、イベントの存在確認より先に判定する。
         // 拒否された者に、eventId の実在（不在の 404 と存在する場合の 403 の差）を判別させない（CMP-261124-0159 PR-W9）。
-        assertMember(userId, scopeType, scopeId);
+        if (scopeType == EventScopeType.TEAM) {
+            assertMember(userId, scopeType, scopeId);
+            EventEntity event = eventService.findEventOrThrow(eventId);
+            assertEventBelongsToScope(event, scopeType, scopeId);
+            return event;
+        }
+        // 組織スコープは親チーム上限の対象外。従来の確認順（存在・帰属 → 在籍）を維持する。
         EventEntity event = eventService.findEventOrThrow(eventId);
         assertEventBelongsToScope(event, scopeType, scopeId);
+        assertMember(userId, scopeType, scopeId);
         return event;
     }
 

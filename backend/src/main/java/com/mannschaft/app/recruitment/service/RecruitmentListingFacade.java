@@ -132,7 +132,7 @@ public class RecruitmentListingFacade {
      * @return 配信対象
      */
     public List<RecruitmentDistributionTargetResponse> getDistributionTargets(Long listingId, Long userId) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), true);
+        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), true);
         return listingService.getDistributionTargets(listingId);
     }
 
@@ -159,7 +159,7 @@ public class RecruitmentListingFacade {
      * @return 参加者のページ
      */
     public Page<RecruitmentParticipantResponse> listParticipants(Long listingId, Long userId, Pageable pageable) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
+        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), false);
         return participantService.listParticipants(listingId, pageable);
     }
 
@@ -330,6 +330,24 @@ public class RecruitmentListingFacade {
     }
 
     /**
+     * 読み取り（参加者一覧・配信対象）用の管理者要求。書き込み専用の {@link #requireListingAdmin} を通したうえで、
+     * 非公開チーム（MEMBERS_AND_ABOVE）の親チーム上限を AND する（CMP-261124-0159 PR-W9）。
+     *
+     * <p>在籍を失いロール（user_roles）だけが残った ADMIN/DEPUTY_ADMIN は上限越えとなり、部外者と同一の応答
+     * （公開物なら 403 COMMON_002、それ以外は不在と同一の 404）にする。SYSTEM_ADMIN は管理者判定を通らないため従来どおり。</p>
+     */
+    private void requireListingAdminForRead(Long userId, ListingAccessScope scope, boolean personalOwnerPasses) {
+        requireListingAdmin(userId, scope, personalOwnerPasses);
+        String accessScope = accessScopeName(scope.scopeType());
+        if (accessScope != null && scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)) {
+            if (scope.isPublicObject()) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
+    }
+
+    /**
      * 下書き募集の閲覧者を判定する。是正前の判定（作成者または管理者。個人札は本人のみ）のまま、拒否時だけ
      * 403 と 404 を分ける。
      */
@@ -350,7 +368,9 @@ public class RecruitmentListingFacade {
         // 下書きの中身は作成者・管理者にだけ見せるが、非公開チーム（MEMBERS_AND_ABOVE）では親チーム上限を AND する
         // （在籍を失った作成者・ロールだけが残った管理者にも下書きを見せない）。
         if ((creator || accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope))
-                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)) {
+                // 従来この条件で許可されていた SYSTEM_ADMIN（作成者・管理者を兼ねる）には上限を適用しない（結果を変えない）。
+                && (!scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)
+                || scopeContentAccessGate.isSystemAdmin(userId))) {
             return;
         }
         if (accessControlService.isSystemAdmin(userId)

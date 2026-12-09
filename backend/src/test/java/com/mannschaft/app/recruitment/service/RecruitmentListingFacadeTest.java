@@ -413,4 +413,47 @@ class RecruitmentListingFacadeTest {
             verify(templateService, never()).update(anyLong(), any());
         }
     }
+
+    // ========================================
+    // CMP-261124-0159 PR-W9: 読み取りの管理者要求・下書きの親チーム上限
+    // ========================================
+
+    @Nested
+    @DisplayName("PR-W9 親チーム上限（参加者一覧・配信対象・下書き）")
+    class ParentTeamCap {
+
+        @Test
+        @DisplayName("参加者一覧・配信対象: 在籍なしでロールだけ残った管理者（上限越え）は部外者と同一応答（非公開物は不在の 404）。tx 本体へ進まない")
+        void roleOnlyAdminBeyondCap_isConcealedOnReads() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.SCOPE_ONLY));
+            given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> facade().listParticipants(LISTING_ID, ADMIN_ID, PageRequest.of(0, 20)))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+            assertThatThrownBy(() -> facade().getDistributionTargets(LISTING_ID, ADMIN_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+
+            verifyNoInteractions(participantService);
+            verify(listingService, never()).getDistributionTargets(anyLong());
+        }
+
+        @Test
+        @DisplayName("下書き: 作成者を兼ねる SYSTEM_ADMIN には上限を適用しない（従来どおり閲覧できる）。上限越えの作成者は不在と同一の 404")
+        void draft_systemAdminCreatorUnchanged_cappedCreatorConcealed() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(true);
+            RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
+            given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
+
+            assertThat(facade().getListing(LISTING_ID, ADMIN_ID)).isSameAs(response);
+
+            given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(false);
+            assertThatThrownBy(() -> facade().getListing(LISTING_ID, ADMIN_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        }
+    }
 }
