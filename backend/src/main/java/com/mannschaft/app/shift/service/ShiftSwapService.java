@@ -362,17 +362,20 @@ public class ShiftSwapService {
     }
 
     /**
-     * 取消の scope を解決する。申請者本人なら scope 解決（枠→スケジュールの 2 クエリ）を行わず
-     * {@code teamId=null} で返す（是正前と同じクエリ数）。
+     * 取消の scope を解決する。申請者本人は、親チーム上限の判定のため論理削除済みの親も含めてチームを 1 クエリで解決する
+     * （親が本当に存在しなければ {@code teamId=null}）。
      *
      * @param swapId 交代リクエスト ID
      * @param userId 操作者 ID
-     * @return scope（本人なら teamId は null）
+     * @return scope（本人で親が存在しなければ teamId は null）
      */
     public SwapScope resolveCancelScope(Long swapId, Long userId) {
         ShiftSwapRequestEntity entity = findSwapOrThrow(swapId);
         if (entity.getRequesterId().equals(userId)) {
-            return new SwapScope(null, entity.getRequesterId());
+            // 本人の成功経路にも親チーム上限を AND するため、論理削除済みの親も含めてチームを解決する
+            // （親が本当に存在しなければ null。従来どおり親の存在に依存せず取り消せる。AC-0159-94）。
+            Long teamId = scheduleRepository.findTeamIdBySlotIdIncludingDeleted(entity.getSlotId()).orElse(null);
+            return new SwapScope(teamId, entity.getRequesterId());
         }
         return new SwapScope(resolveTeamIdBySwap(entity), entity.getRequesterId());
     }

@@ -96,7 +96,7 @@ public class OrgParkingApplicationController {
     @DeleteMapping("/{id}")
     @Operation(summary = "組織申請取消")
     public ResponseEntity<Void> cancel(@PathVariable Long organizationId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
         applicationService.cancel(SCOPE_TYPE, organizationId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

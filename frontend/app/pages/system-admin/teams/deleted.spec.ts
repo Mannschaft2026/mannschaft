@@ -17,7 +17,18 @@ const external = vi.hoisted(() => ({
 }))
 vi.mock('ofetch', async (importOriginal) => {
   const original = await importOriginal<typeof import('ofetch')>()
-  return { ...original, ofetch: original.ofetch.create({}, { fetch: external.fetch }) }
+  return {
+    ...original,
+    ofetch: original.ofetch.create({}, {
+      // 認証時の公開フラグ取得は削除済みチーム画面の通信に含めない。
+      fetch: async (request, options) => {
+        if (new URL(String(request)).pathname === '/api/v1/feature-flags' && (options?.method ?? 'GET') === 'GET') {
+          return Response.json({ data: [] })
+        }
+        return external.fetch(request, options)
+      },
+    }),
+  }
 })
 vi.mock('~/composables/useApiBaseUrl', () => ({
   resolveApiBaseUrl: () => 'http://synthetic.invalid',
