@@ -55,6 +55,9 @@ describe('parseScopeRoute', () => {
     expect(parseScopeRoute('/teams')).toBeNull()
     expect(parseScopeRoute('/teams/search')).toBeNull()
     expect(parseScopeRoute('/organizations/search')).toBeNull()
+    // BE と共有の予約語（CMP-261010-1813）: 予約語 slug のチーム／組織は存在しない
+    expect(parseScopeRoute('/teams/new')).toBeNull()
+    expect(parseScopeRoute('/organizations/settings')).toBeNull()
     expect(parseScopeRoute('/admin/receipts')).toBeNull()
     expect(parseScopeRoute('/')).toBeNull()
   })

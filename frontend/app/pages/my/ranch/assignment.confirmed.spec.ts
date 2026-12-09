@@ -12,7 +12,15 @@ import type { RanchState } from '~/types/ranch'
 const external = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), report: vi.fn() }))
 vi.mock('ofetch', async original => {
  const module = await original<typeof import('ofetch')>()
- return { ...module, ofetch: module.ofetch.create({}, { fetch: external.fetch }) }
+ return { ...module, ofetch: module.ofetch.create({}, {
+    // 認証時の共通フラグ取得は画面固有のHTTP呼出数に含めない。
+    fetch: async (request, options) => {
+      if (new URL(String(request)).pathname === '/api/v1/feature-flags' && (options?.method ?? 'GET') === 'GET') {
+        return Response.json({ data: [] })
+      }
+      return external.fetch(request, options)
+    },
+  }) }
 })
 vi.mock('~/composables/useApiBaseUrl', () => ({ resolveApiBaseUrl: () => 'http://synthetic.invalid' }))
 mockNuxtImport('useErrorReport', () => () => ({ capture: external.report, captureQuiet: external.report }))

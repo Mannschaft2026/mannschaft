@@ -67,15 +67,16 @@ const featureFlagStore = useFeatureFlagStore()
 function isItemVisible(item: SidebarItem): boolean {
   const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
   if (!featureVisibility.isVisible(feature)) return false
+  // 機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
+  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
+  // access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
+  if (item.gateKey !== undefined && !featureFlagStore.isEnabled(item.gateKey)) return false
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
   if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
-  // 機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
-  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
-  if (item.gateKey !== undefined && !featureFlagStore.isEnabled(item.gateKey)) return false
   // シフト予算の読取APIと同じ境界。BUDGET_ADMIN単独では読取を許可しない。
   if (item.access === 'shift-budget-view'
     && (props.scopeType !== 'organization' || props.memberLensActive

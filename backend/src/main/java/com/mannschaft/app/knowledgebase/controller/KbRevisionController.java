@@ -1,6 +1,7 @@
 package com.mannschaft.app.knowledgebase.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -33,6 +34,7 @@ public class KbRevisionController {
     private final KbRevisionService kbRevisionService;
     private final KnowledgeBaseMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ページのリビジョン一覧を取得する。
@@ -45,7 +47,7 @@ public class KbRevisionController {
     public ApiResponse<List<KbPageRevisionSummaryResponse>> getRevisions(@PathVariable Long teamId,
                                                                           @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         List<KbPageRevisionSummaryResponse> result = kbRevisionService
@@ -70,7 +72,7 @@ public class KbRevisionController {
                                                             @PathVariable Long pageId,
                                                             @PathVariable Long revisionId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         return ApiResponse.of(
@@ -94,7 +96,7 @@ public class KbRevisionController {
                                                         @PathVariable Long pageId,
                                                         @PathVariable Long revisionId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         return ApiResponse.of(

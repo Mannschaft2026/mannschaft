@@ -10,7 +10,9 @@ import SettingsRanchSection from '~/components/settings/SettingsRanchSection.vue
 import { useAuthStore } from '~/stores/useAuthStore'
 
 const external = vi.hoisted(() => ({ api: vi.fn() }))
-mockNuxtImport('useApi', () => () => external.api)
+// 認証時の共通フラグ取得は設定ハブ自身のAPI呼出として数えない。
+mockNuxtImport('useApi', () => () => (url: string, ...args: unknown[]) =>
+  url === '/api/v1/feature-flags' ? Promise.resolve({ data: [] }) : external.api(url, ...args))
 
 let originalLocale: string
 beforeEach(async () => {
