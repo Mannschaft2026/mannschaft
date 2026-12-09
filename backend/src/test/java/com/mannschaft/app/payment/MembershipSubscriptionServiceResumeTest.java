@@ -167,4 +167,35 @@ class MembershipSubscriptionServiceResumeTest {
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");
     }
+
+    @Test
+    @DisplayName("resume: 利用者の期末解約を処理中（意図が残っている）→ SUBSCRIPTION_CANCEL_IN_PROGRESS 409（MEMBERSHIP_BILLING_027）・Stripe を呼ばない（CMP-261203-2043）")
+    void resume_userCancelIntentPresent_throwsCancelInProgress() {
+        MembershipSubscriptionEntity sub = skippedSubscription();
+        sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(sub));
+
+        assertThatThrownBy(() -> service.resume(SUB_ID, PAYER))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("MEMBERSHIP_BILLING_027");
+        verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("resume: 解約処理中でも所有者でも後見でもない → 処理中を漏らさず不在と同じ 404（MEMBERSHIP_BILLING_015）")
+    void resume_userCancelIntentPresent_notOwner_throwsNotFound() {
+        MembershipSubscriptionEntity sub = skippedSubscription();
+        sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
+        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+                .willReturn(Optional.of(sub));
+        given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
+
+        assertThatThrownBy(() -> service.resume(SUB_ID, OTHER))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("MEMBERSHIP_BILLING_015");
+        verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+    }
 }

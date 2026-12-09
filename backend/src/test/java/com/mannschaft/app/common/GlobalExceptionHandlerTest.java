@@ -136,6 +136,16 @@ class GlobalExceptionHandlerTest {
         }
 
         @Test
+        @DisplayName("正常系: CMS_030（公開中・アーカイブ済みの記事への自動保存）で409 Conflictが返る（CMP-261206-0729 AC-10）")
+        void handleBusinessException_CMS030_409Conflict() {
+            ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.cms.CmsErrorCode.AUTO_SAVE_NOT_ALLOWED));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(response.getBody().getError().getCode()).isEqualTo("CMS_030");
+        }
+
+        @Test
         @DisplayName("正常系: COMMON_003エラーコードで409 Conflictが返る")
         void handleBusinessException_COMMON003_409Conflict() {
             // Given

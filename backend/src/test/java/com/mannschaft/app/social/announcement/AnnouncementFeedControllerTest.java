@@ -3,6 +3,9 @@ package com.mannschaft.app.social.announcement;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
@@ -39,6 +42,8 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -57,7 +62,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * </p>
  */
 @WebMvcTest(AnnouncementFeedController.class)
-@Import(AnnouncementSourcePublicationGuard.class)
+@Import({AnnouncementSourcePublicationGuard.class, AnnouncementScopeAccessGate.class})
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("AnnouncementFeedController 結合テスト")
 class AnnouncementFeedControllerTest {
@@ -76,6 +81,15 @@ class AnnouncementFeedControllerTest {
     // GET 一覧取得で閲覧者ロールを解決するために必要（固定 "MEMBER" 撤廃）
     @MockitoBean
     private RoleResolver roleResolver;
+
+    // 一覧のスコープの門（CMP-261206-1822）。門そのものは本物を @Import し（認可型の部品を mock にしない）、
+    // 門が問い合わせるチーム／組織ドメインの実在確認と F00 の可視判定だけを差し替える（既定は ACTIVE かつ可視）。
+    @MockitoBean
+    private TeamService teamService;
+    @MockitoBean
+    private OrganizationService organizationService;
+    @MockitoBean
+    private ContentVisibilityChecker contentVisibilityChecker;
 
     // 既読（単件・read-all）の判定と書き込みの順序づけ（ALIC-1。tx の外で判定してから書く）
     @MockitoBean
@@ -123,6 +137,8 @@ class AnnouncementFeedControllerTest {
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);
+        // スコープの門は既定で通す（ACTIVE かつ可視）。拒否の挙動は AnnouncementScopeAccessGateTest と IT で検証する。
+        given(contentVisibilityChecker.canView(any(), any(), any())).willReturn(true);
         // お知らせ化の元（SOURCE_ID のブログ記事）は公開済みとする。非公開の場合は個別のテストで上書きする。
         given(blogPostPublicationStatusService.isPublished(SOURCE_ID)).willReturn(true);
     }
@@ -212,6 +228,51 @@ class AnnouncementFeedControllerTest {
                     .andExpect(jsonPath("$.data.length()").value(0))
                     .andExpect(jsonPath("$.meta.unreadCount").value(0));
         }
+
+        @Test
+        @DisplayName("cursor・limit は門の後に数値へ解釈して Service へ渡す（空値は cursor=null・limit=既定 10）")
+        void getAnnouncementFeed_cursorとlimitの解釈() throws Exception {
+            given(roleResolver.resolveViewerRoleForPreview(USER_ID, "TEAM", TEAM_ID))
+                    .willReturn(ViewerRole.MEMBER);
+            given(announcementFeedService.getAnnouncementFeed(
+                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), eq(USER_ID), anyString(), any(), anyInt()))
+                    .willReturn(new AnnouncementFeedResult(List.of(), null, false, 0L));
+
+            mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .param("cursor", "42").param("limit", "5"))
+                    .andExpect(status().isOk());
+            verify(announcementFeedService).getAnnouncementFeed(
+                    AnnouncementScopeType.TEAM, TEAM_ID, USER_ID, "MEMBER", 42L, 5);
+
+            mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID)
+                            .param("cursor", "").param("limit", ""))
+                    .andExpect(status().isOk());
+            verify(announcementFeedService).getAnnouncementFeed(
+                    AnnouncementScopeType.TEAM, TEAM_ID, USER_ID, "MEMBER", null, 10);
+        }
+
+        @Test
+        @DisplayName("門を通ったチームに非数値の cursor／limit は 400 COMMON_001（従来の型変換エラーと同じ）。Service は呼ばない")
+        void getAnnouncementFeed_見えるチームに非数値は400() throws Exception {
+            for (String[] param : List.of(new String[] {"cursor", "abc"}, new String[] {"limit", "abc"})) {
+                mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID).param(param[0], param[1]))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+            }
+            verify(announcementFeedService, never()).getAnnouncementFeed(any(), any(), any(), any(), any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("門で拒否されるチームに非数値の cursor／limit を付けても 404 COMMON_005（不在と同じ。解釈は門の後）")
+        void getAnnouncementFeed_見えないチームに非数値は404() throws Exception {
+            given(contentVisibilityChecker.canView(any(), any(), any())).willReturn(false);
+            for (String[] param : List.of(new String[] {"cursor", "abc"}, new String[] {"limit", "abc"})) {
+                mockMvc.perform(get("/api/v1/teams/{teamId}/announcements", TEAM_ID).param(param[0], param[1]))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_005"));
+            }
+            verify(announcementFeedService, never()).getAnnouncementFeed(any(), any(), any(), any(), any(), anyInt());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -263,10 +324,11 @@ class AnnouncementFeedControllerTest {
         }
 
         @Test
-        @DisplayName("異常系: 権限不足（Service が ANNOUNCE_002 を投げる）→ 403 Forbidden")
-        void createAnnouncement_権限不足_403() throws Exception {
-            // Given: Service が権限不足例外を投げる
-            willThrow(new BusinessException(AnnouncementErrorCode.ANNOUNCE_002))
+        @DisplayName("異常系: 作成資格なし等の拒否（Service が ANNOUNCE_006 を投げる）→ 404 ANNOUNCE_006（不在と同一。CMP-261202-1137）")
+        void createAnnouncement_拒否は不在と同一_404() throws Exception {
+            // Given: 案B では権限なし・他スコープ・個人ブログ等の拒否はすべて不在と同じ ANNOUNCE_006 で返る
+            //（旧契約「ANNOUNCE_002 → 403」は作成では使わない。ANNOUNCE_002 の 403 対応はピン留め等で引き続き有効）
+            willThrow(new BusinessException(AnnouncementErrorCode.ANNOUNCE_006))
                     .given(announcementFeedService)
                     .createAnnouncement(any(), anyLong(), any(), anyLong(), anyLong());
 
@@ -277,14 +339,11 @@ class AnnouncementFeedControllerTest {
                     }
                     """.formatted(SOURCE_ID);
 
-            // When / Then: ANNOUNCE_002 は「操作権限なし」として 403 を返す契約
-            //（#2468。定義側 Javadoc と F02.6 §エラー表の宣言どおり
-            //  ERROR_CODE_STATUS_MAP に登録済み。従来は未登録で Severity.WARN 既定の 400 だった）
             mockMvc.perform(post("/api/v1/teams/{teamId}/announcements", TEAM_ID)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(requestBody))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("ANNOUNCE_006"));
         }
     }
 

@@ -1,4 +1,5 @@
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { BLOG_AUTOSAVE_NOT_ALLOWED_CODE } from '~/utils/blogAutoSave'
+import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /** 応答のうち楽観ロックの version を含む部分（`data.audit.version`）。 */
 type WithAuditVersion = { data?: { audit?: { version?: number | null } | null } | null } | null | undefined
@@ -7,6 +8,12 @@ type WithAuditVersion = { data?: { audit?: { version?: number | null } | null } 
 type WithDataVersion = { data?: { version?: number | null } | null } | null | undefined
 
 export type BlogEditSaveResult = 'ok' | 'conflict' | 'error'
+
+/**
+ * 自動保存の結果。'suspended' は、公開中の記事への自動保存を BE が 409 CMS_030 で拒否したこと（CMP-261206-0729）。
+ * 競合ではないので通知も conflict もせず、呼び出し元が自動保存だけを止める。
+ */
+export type BlogAutoSaveResult = BlogEditSaveResult | 'skipped' | 'suspended'
 
 type Body = Record<string, unknown> | (() => Record<string, unknown>)
 
@@ -34,6 +41,7 @@ function readAuditVersion(res: WithAuditVersion | WithDataVersion): number | und
  *   「保持値 + 1」なら自分の操作の結果として採用し、それ以外なら間に他者の更新が入ったので競合として扱う
  *   （他者の更新を黙って取り込み、その本文を自動保存で上書きしないため）。
  * - 409・競合を検知したら自動保存と公開を止める。再読込は自動ではしない（入力中の内容を消さないため）。
+ *   ただし自動保存への 409 CMS_030（公開中の記事は自動保存しない。CMP-261206-0729）は競合ではないので 'suspended' を返す。
  * - PUT・自動保存・PATCH は 1 本ずつ直列に送る（自分の操作どうしが重なって偽の 409 にならないように）。
  *   自動保存は通信中なら見送り、保存操作は直前の操作が終わるまで待つ（待機中の保存が既にあれば、それに合流する）。
  */
@@ -111,14 +119,17 @@ export function useBlogEditVersion(deps: Deps) {
   }
 
   /** 自動保存。競合中・他の通信中は送らない（見送る）。version を送り、成功したら応答の version に更新する。 */
-  function runAutoSave(postId: number, body: Body): Promise<BlogEditSaveResult | 'skipped'> {
+  function runAutoSave(postId: number, body: Body): Promise<BlogAutoSaveResult> {
     if (conflict.value || version.value === null || busy.value) return Promise.resolve('skipped')
-    return exclusive<BlogEditSaveResult>(async () => {
+    return exclusive<BlogAutoSaveResult>(async () => {
       if (version.value === null) return 'error'
       try {
         adoptSaved(await deps.autoSave(postId, { ...resolveBody(body), version: version.value }))
         return 'ok'
       } catch (err) {
+        if (getLoadErrorHttpStatus(err) === 409 && getApiErrorCode(err) === BLOG_AUTOSAVE_NOT_ALLOWED_CODE) {
+          return 'suspended'
+        }
         return handleError(err)
       }
     })
