@@ -57,7 +57,7 @@ routes:
       MEMBER: STATUS:403
   - id: R-reservation-8
     method: GET
-    path: /api/v1/teams/{teamId}/reservation-recurring-blocked-times/impact?dayOfWeek=MONDAY&startTime=10:00&endTime=11:00
+    path: /api/v1/teams/{teamId}/reservation-recurring-blocked-times/impact?dayOfWeek=MON&startTime=10:00&endTime=11:00
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
