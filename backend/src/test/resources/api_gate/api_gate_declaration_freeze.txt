@@ -86,6 +86,7 @@ HTTP|com.mannschaft.app.auth.controller.GuardianChildViewController|5|5
 HTTP|com.mannschaft.app.auth.controller.GuardianshipSwitchController|5|5
 HTTP|com.mannschaft.app.auth.controller.MePendingInviteController|5|5
 HTTP|com.mannschaft.app.auth.controller.ParentalConsentController|9|9
+HTTP|com.mannschaft.app.auth.controller.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.auth.controller.UserController|10|12
 HTTP|com.mannschaft.app.auth.controller.UserOAuthLinkController|2|2
 HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|2
@@ -131,7 +132,7 @@ HTTP|com.mannschaft.app.bulletin.controller.GlobalBulletinThreadController|13|13
 HTTP|com.mannschaft.app.chart.controller.ChartBodyMarkController|0|1
 HTTP|com.mannschaft.app.chart.controller.ChartFormulaController|0|4
 HTTP|com.mannschaft.app.chart.controller.ChartIntakeFormController|0|2
-HTTP|com.mannschaft.app.chart.controller.ChartMyController|0|1
+HTTP|com.mannschaft.app.chart.controller.ChartMyController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartPhotoController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartRecordController|0|11
 HTTP|com.mannschaft.app.chart.controller.ChartSettingsController|0|10
@@ -437,7 +438,6 @@ HTTP|com.mannschaft.app.pointcard.controller.PointCardController|0|7
 HTTP|com.mannschaft.app.pointcard.controller.PointCardGroupController|0|6
 HTTP|com.mannschaft.app.pointcard.controller.PointCardProviderController|0|1
 HTTP|com.mannschaft.app.pointcard.controller.PointCardUserSettingsController|0|2
-HTTP|com.mannschaft.app.postal.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.profile.controller.OrganizationProfileMediaController|3|3
 HTTP|com.mannschaft.app.profile.controller.TeamProfileMediaController|3|3
 HTTP|com.mannschaft.app.profile.controller.UserProfileMediaController|3|3

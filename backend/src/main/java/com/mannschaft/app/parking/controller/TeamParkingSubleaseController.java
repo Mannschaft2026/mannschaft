@@ -61,7 +61,7 @@ public class TeamParkingSubleaseController {
     public ResponseEntity<ApiResponse<SubleaseResponse>> create(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateSubleaseRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         SubleaseResponse result = subleaseService.create(spaceIds, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
@@ -102,7 +102,9 @@ public class TeamParkingSubleaseController {
     public ResponseEntity<ApiResponse<SubleaseApplicationResponse>> apply(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody ApplySubleaseRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        // 申込に使う車両は申込者本人のもの（他人・存在しない・削除済みは 404 PARKING_002 で区別しない。CMP-261124-2329）
+        parkingAccessGuard.requireOwnedVehicle(SecurityUtils.getCurrentUserId(), request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         SubleaseApplicationResponse result = subleaseService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));

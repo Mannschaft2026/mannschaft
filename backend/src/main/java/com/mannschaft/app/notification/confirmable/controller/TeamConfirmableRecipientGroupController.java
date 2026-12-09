@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.membership.ScopeType;
@@ -43,6 +44,7 @@ public class TeamConfirmableRecipientGroupController {
 
     private final ConfirmableRecipientGroupService groupService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @PostMapping
     @Operation(summary = "宛先グループ作成（チーム）")
@@ -62,7 +64,8 @@ public class TeamConfirmableRecipientGroupController {
     public ResponseEntity<ApiResponse<List<ConfirmableRecipientGroupResponse>>> list(
             @PathVariable Long teamId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, teamId, ScopeType.TEAM.name());
+        // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームの宛先グループは在籍の正規メンバー以上にだけ返す。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, ScopeType.TEAM.name());
         return ResponseEntity.ok(ApiResponse.of(groupService.list(ScopeType.TEAM, teamId)));
     }
 

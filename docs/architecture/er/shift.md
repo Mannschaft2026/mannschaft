@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 12
+- テーブル数: 13
 - ビュー数: 0
 
 ## ER 図
@@ -52,6 +52,11 @@ erDiagram
     shift_positions {
         bigint id PK
         bigint team_id "ID参照"
+    }
+    shift_publication_reservations {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+        bigint active_shift_schedule_id UK "ID参照"
     }
     shift_requests {
         bigint id PK
@@ -103,6 +108,8 @@ erDiagram
     schedules ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) schedule_id"
     users ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) user_id"
     teams ||..o{ shift_positions : "ID参照(FKなし) team_id"
+    shift_schedules |o..o| shift_publication_reservations : "ID参照(FKなし) active_shift_schedule_id"
+    shift_schedules ||..o{ shift_publication_reservations : "ID参照(FKなし) shift_schedule_id"
     proxy_input_records |o..o{ shift_requests : "ID参照(FKなし) proxy_input_record_id"
     shift_schedules ||--o{ shift_requests : "schedule_id"
     shift_slots |o--o{ shift_requests : "slot_id"
@@ -281,6 +288,18 @@ erDiagram
 | `is_active` | `tinyint(1)` | NO | `1` |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `shift_publication_reservations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） | 予算側が発行した試行ID |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `state` | `varchar(16)` | NO | （なし） |  |
+| `active_shift_schedule_id` | `bigint unsigned` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `shift_requests`
 

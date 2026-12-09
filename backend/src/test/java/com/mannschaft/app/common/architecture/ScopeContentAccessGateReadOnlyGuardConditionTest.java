@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.architecture;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.gatereadonly.CleanGate;
 import com.mannschaft.app.common.gatereadonly.ViolatingGates;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -32,8 +33,12 @@ class ScopeContentAccessGateReadOnlyGuardConditionTest {
     void 番人の対象は本物の門の完全修飾名である() {
         assertThat(ScopeContentAccessGateReadOnlyArchTest.GATE_CLASS_NAME)
             .isEqualTo(ScopeContentAccessGate.class.getName());
+        assertThat(ScopeContentAccessGateReadOnlyArchTest.EXTENDED_SCOPE_GATE_CLASS_NAME)
+            .isEqualTo(ExtendedScopeGate.class.getName());
+        // 認可境界は「読み取り専用の門」の全件（番人の対象 2 件）と過不足なく一致する。陣が門を足すときはここへ 1 行足す
         assertThat(CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES)
-            .containsExactly(ScopeContentAccessGateReadOnlyArchTest.GATE_CLASS_NAME);
+            .containsExactlyInAnyOrder(ScopeContentAccessGateReadOnlyArchTest.GATE_CLASS_NAME,
+                ScopeContentAccessGateReadOnlyArchTest.EXTENDED_SCOPE_GATE_CLASS_NAME);
     }
 
     @Test
