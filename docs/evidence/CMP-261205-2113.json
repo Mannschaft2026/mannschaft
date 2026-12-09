@@ -93,7 +93,7 @@
     { "runId": 48010489627, "note": "PR #5397: OpenAPI Drift Check success" },
     { "runId": 48010489609, "note": "PR #5397: ER Diagram Drift Check success" },
     { "runId": 48010489539, "note": "PR #5397: 型定義自動生成チェック（generate:types 差分チェック）success" },
-    { "runId": 48010489682, "note": "PR #5397: Frontend — E2E (PR Check)（Smoke E2E）success" }
+    { "runId": 48010489682, "note": "PR #5397: Frontend — E2E (PR Check)（Smoke E2E）success。実装 PR head の Frontend — CI (PR Check) は Install の npm audit で止まり（baseFailureWaivers）、FE の vitest・lint・typecheck は head では走っていない。merge 後の main push の Frontend CI（run 48178110637、8f51ad49）で npm audit・Lint・Type check・vitest が success" }
   ],
   "stages": {
     "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5397" },
@@ -105,7 +105,7 @@
       "description": "修正前は、カルテの閲覧系が在籍確認（checkMembership）しか見ず、書き込み系の checkAdminOrAbove も MANAGE_CHARTS の無い DEPUTY_ADMIN を通していたため、MEMBER・SUPPORTER・権限の無い DEPUTY_ADMIN が他人のカルテ（一覧・詳細・PDF・写真の署名付き URL・顧客別一覧・経過グラフ・レシピ・問診票）を取得でき、作成・更新・コピー・写真追加の応答からも全内容を得られた",
       "test": "ChartRoleMatrixIT（実装前は 349 件中 91 件が失敗）。FE の charts-manage-permission.spec.ts を含む 5 ファイル（実装前は 44 件中 17 件が失敗）",
       "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5397",
-      "greenEvidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java"
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48010489610/job/147338672217"
     }
   ]
 }
