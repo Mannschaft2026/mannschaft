@@ -234,7 +234,8 @@ describe('useRoleAccess.canManageConfirmable', () => {
 
   it.each([
     ['ADMIN', [], true],
-    ['SYSTEM_ADMIN', [], true],
+    // 戦役 Z-A PR5: 旧応答の SYSTEM_ADMIN は管理者扱いしない（実ロールのみ。tests/unit/composables/useRoleAccess.spec.ts ROLE-002）
+    ['SYSTEM_ADMIN', [], false],
     ['DEPUTY_ADMIN', ['SEND_NOTIFICATION'], true],
     ['DEPUTY_ADMIN', ['MANAGE_MEMBERS'], false],
     ['DEPUTY_ADMIN', [], false],
