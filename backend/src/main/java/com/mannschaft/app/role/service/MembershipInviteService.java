@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.chat.service.ChatMembershipInviteCardService;
@@ -77,6 +78,7 @@ public class MembershipInviteService {
     private final AuditLogService auditLogService;
     private final InviteScopeStateService scopeStates;
     private final InviteIssuerPolicy inviteIssuerPolicy;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * DM 相手を指定スコープへ招待する（宛先付きトークン発行 ＋ 招待カード投稿）。
@@ -353,6 +355,8 @@ public class MembershipInviteService {
         if (!InviteRolePolicy.isInvitable(role.getName())) {
             throw new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
         }
+        // 閉鎖中は新しい応援者を作らない（陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(role.getName(), extendedScopeGate);
         return role.getId();
     }
 

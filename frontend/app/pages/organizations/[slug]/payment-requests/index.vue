@@ -239,7 +239,6 @@ onMounted(load)
 
 <template>
   <div class="space-y-4 p-4 md:p-6">
-    <ConfirmDialog />
     <PageHeader
       :title="t('payment.membership.paymentRequest.adminTitle')"
       :description="t('payment.membership.paymentRequest.adminDescription')"
