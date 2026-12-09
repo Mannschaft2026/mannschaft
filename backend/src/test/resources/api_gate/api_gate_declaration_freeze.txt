@@ -670,7 +670,7 @@ HTTP|com.mannschaft.app.survey.controller.SurveyThreadController|1|1
 HTTP|com.mannschaft.app.sync.controller.OfflineSyncController|0|5
 HTTP|com.mannschaft.app.team.controller.OrganizationTeamSearchController|1|1
 HTTP|com.mannschaft.app.team.controller.PublicTeamController|1|1
-HTTP|com.mannschaft.app.team.controller.TeamController|39|39
+HTTP|com.mannschaft.app.team.controller.TeamController|39|40
 HTTP|com.mannschaft.app.team.controller.TeamExtendedProfileController|12|12
 HTTP|com.mannschaft.app.team.controller.TeamOrgAffiliationRestrictionController|0|2
 HTTP|com.mannschaft.app.team.controller.TeamOrgApplicationController|3|3

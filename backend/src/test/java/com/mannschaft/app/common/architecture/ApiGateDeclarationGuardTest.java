@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3803);   // 3803 = 3802 (main) + CMP-261205-2113 マイカルテ詳細 GET /api/v1/charts/me/{id} 1本
+                .isEqualTo(3804);   // 3804 = 3803 (main) + CMP-261124-0159 PR-T 公開範囲変更の事前問い合わせ GET /api/v1/teams/{slug}/visibility-change-preview 1本
+                                    //   （TeamController。メソッドの @AlwaysReachable(CORE) で宣言済みのため未宣言増加0。39|39 → 39|40）。
+                                    // 3803 = 3802 (main) + CMP-261205-2113 マイカルテ詳細 GET /api/v1/charts/me/{id} 1本
                                     //   （ChartMyController。クラスの @RequireFeature(閉鎖キー) で宣言済みのため未宣言増加0。0|1 → 0|2）。
                                     // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
                                     //   （ShiftScheduleController。どちらもメソッドの @RequireFeature("FEATURE_SHIFT_ENABLED") で宣言済み、未宣言増加0。0|9 → 0|11）。

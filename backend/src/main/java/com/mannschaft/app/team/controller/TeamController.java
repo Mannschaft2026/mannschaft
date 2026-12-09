@@ -7,6 +7,8 @@ import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -170,7 +172,7 @@ public class TeamController {
             description = "当該チームの ADMIN/DEPUTY でない")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
             description = "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、"
-                    + "または公開範囲の変更で version が古い（COMMON_003）。いずれも何も変更しない")
+                    + "または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない")
     public ResponseEntity<ApiResponse<TeamResponse>> updateTeam(
             @PathVariable String slug, @Valid @RequestBody UpdateTeamRequest req) {
         Long id = teamService.resolveTeamId(slug);
@@ -181,6 +183,8 @@ public class TeamController {
         return ResponseEntity.ok(teamVisibilityTransitionFacade.updateTeam(id, req, userId));
     }
 
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チームの公開範囲の変更（PATCH /teams/{slug}）の事前確認であり、チーム管理の中核操作として機能フラグで閉じない")
     @GetMapping("/{slug}/visibility-change-preview")
     @Operation(summary = "公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）",
             description = "公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される"
