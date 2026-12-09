@@ -31,7 +31,7 @@ class ShiftBudgetPublicationAuditIT extends AbstractMySqlIntegrationTest {
         Long exists = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'shift_budget_publication_audit_receipts'", Long.class);
         if (exists == 0) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                    new org.springframework.core.io.ClassPathResource("db/migration/V288.20261208040000__create_shift_budget_publication_audit_receipts.sql"))
+                    new org.springframework.core.io.ClassPathResource("db/migration/V291.20261208040000__create_shift_budget_publication_audit_receipts.sql"))
                     .execute(dataSource);
         }
     }
