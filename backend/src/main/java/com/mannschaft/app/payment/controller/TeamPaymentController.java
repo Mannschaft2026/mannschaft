@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.BulkPaymentRequest;
@@ -47,7 +48,8 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
  * <p><b>認可根治戦役 Wave3-B1b（2026-07-16）:</b> listPayments/updatePayment/cancelPayment/refundPayment
  * の 4EP に認可を敷設する（双子コントローラー {@link OrganizationPaymentController}（Wave3-B1 済）と同型）。
  * 閲覧系（listPayments）は
- * {@link AccessControlService#checkMembership}（"TEAM" scope）、変更系（updatePayment/cancelPayment/
+ * 共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess}（"TEAM" scope。CMP-261124-0159 PR-W4 で
+ * 従来の {@code checkMembership} に親チーム上限を足した）、変更系（updatePayment/cancelPayment/
  * refundPayment・<b>refundPayment は Stripe 実返金の最重要案件</b>）は
  * {@link AccessControlService#checkAdminOrAbove} を要求する。加えて、path 上位スコープの ADMIN であっても
  * {@code itemId} が他チーム/組織の支払い項目である BOLA（越境）を防ぐため、
@@ -78,6 +80,8 @@ public class TeamPaymentController {
     private final MemberPaymentService memberPaymentService;
     private final PaymentItemService paymentItemService;
     private final AccessControlService accessControlService;
+    /** 閲覧（listPayments）は親チーム上限（非公開チームの中身は正式メンバーだけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     /**
@@ -92,7 +96,7 @@ public class TeamPaymentController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, id, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, id, "TEAM");
         paymentItemService.findByIdAndTeamIdOrThrow(itemId, id);
         Page<MemberPaymentResponse> result = memberPaymentService.listPayments(
                 itemId, status, PageRequest.of(page, Math.min(size, 100)));
