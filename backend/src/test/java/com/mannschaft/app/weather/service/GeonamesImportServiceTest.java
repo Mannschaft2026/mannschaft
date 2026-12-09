@@ -1,17 +1,36 @@
 package com.mannschaft.app.weather.service;
 
+import com.mannschaft.app.weather.entity.GeonamesMetadataEntity;
 import com.mannschaft.app.weather.repository.GeonamesMetadataRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * {@link GeonamesImportService} の単体テスト。
@@ -149,5 +168,102 @@ class GeonamesImportServiceTest {
         Object[] row = ReflectionTestUtils.invokeMethod(service, "parseLine", "");
 
         assertThat(row).isNull();
+    }
+
+    // ------------------------------------------------------------------
+    // CMP-261014-1421: zip ストリームの読み切りと後続処理への到達
+    // ------------------------------------------------------------------
+
+    @TempDir
+    Path tempDir;
+
+    /** 連番の JP 郵便番号行を {@code count} 行生成する（{@code offset} から採番）。 */
+    private static String tsvRows(int offset, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            sb.append(tsvLine("JP", String.format("%07d", offset + i), "P", "A1", "A2",
+                    "35.0", "135.0", "4")).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 名前と本文の組を順にエントリとして持つ zip を作る。 */
+    private Path writeZip(String... nameAndContent) throws IOException {
+        Path zip = tempDir.resolve("allCountries.zip");
+        try (OutputStream os = Files.newOutputStream(zip);
+             ZipOutputStream zout = new ZipOutputStream(os)) {
+            for (int i = 0; i < nameAndContent.length; i += 2) {
+                zout.putNextEntry(new ZipEntry(nameAndContent[i]));
+                zout.write(nameAndContent[i + 1].getBytes(StandardCharsets.UTF_8));
+                zout.closeEntry();
+            }
+        }
+        return zip;
+    }
+
+    /** batchUpdate に渡されたバッチの件数を、呼ばれた時点で記録する（呼び出し後に clear されるため）。 */
+    private List<Integer> recordBatchSizes() {
+        List<Integer> sizes = new ArrayList<>();
+        when(jdbcTemplate.batchUpdate(anyString(), anyList())).thenAnswer(inv -> {
+            List<?> batch = inv.getArgument(1);
+            sizes.add(batch.size());
+            return new int[batch.size()];
+        });
+        return sizes;
+    }
+
+    @Test
+    @DisplayName("CMP-261014-1421: 5,101 行の zip は端数バッチまで反映され、行数下限チェックを通って geonames_metadata が更新される")
+    void importFromZip_5101Rows_flushesTailBatchAndRecordsMetadata() throws IOException {
+        GeonamesImportService service =
+                new GeonamesImportService(jdbcTemplate, geonamesMetadataRepository);
+        List<Integer> batchSizes = recordBatchSizes();
+        when(geonamesMetadataRepository.findById((short) 1)).thenReturn(Optional.empty());
+        // 実際の GeoNames 配布 zip と同じく、データ本体の後ろに readme.txt 以外のエントリが続く形
+        Path zip = writeZip("allCountries.txt", tsvRows(0, 5_101));
+
+        GeonamesImportService.GeonamesImportResult result = service.importFromZip(zip, 5_101L);
+
+        assertThat(result.rowCount()).isEqualTo(5_101L);
+        assertThat(batchSizes).containsExactly(5_000, 101);
+        ArgumentCaptor<GeonamesMetadataEntity> captor =
+                ArgumentCaptor.forClass(GeonamesMetadataEntity.class);
+        verify(geonamesMetadataRepository).save(captor.capture());
+        assertThat(captor.getValue().getImportedRowCount()).isEqualTo(5_101L);
+        assertThat(captor.getValue().getSourceVersion()).startsWith("allCountries-");
+    }
+
+    @Test
+    @DisplayName("CMP-261014-1421: 複数エントリ（txt / 非 txt / txt）の zip は全 txt エントリを読み切る")
+    void importFromZip_multipleEntries_readsAllTxtEntries() throws IOException {
+        GeonamesImportService service =
+                new GeonamesImportService(jdbcTemplate, geonamesMetadataRepository);
+        List<Integer> batchSizes = recordBatchSizes();
+        when(geonamesMetadataRepository.findById((short) 1)).thenReturn(Optional.empty());
+        Path zip = writeZip(
+                "allCountries.txt", tsvRows(0, 5_000),
+                "notes.csv", "ignored\tcontent\n",
+                "extra.txt", tsvRows(5_000, 101));
+
+        GeonamesImportService.GeonamesImportResult result = service.importFromZip(zip, 1L);
+
+        assertThat(result.rowCount()).isEqualTo(5_101L);
+        assertThat(batchSizes).containsExactly(5_000, 101);
+        verify(geonamesMetadataRepository).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("CMP-261014-1421: 行数下限未満は読み切った上で行数下限チェックで中止し、geonames_metadata を更新しない")
+    void importFromZip_belowMinRowCount_stopsAtRowCountCheck() throws IOException {
+        GeonamesImportService service =
+                new GeonamesImportService(jdbcTemplate, geonamesMetadataRepository);
+        List<Integer> batchSizes = recordBatchSizes();
+        Path zip = writeZip("allCountries.txt", tsvRows(0, 5_101));
+
+        assertThatThrownBy(() -> service.importFromZip(zip, 5_102L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("行数が下限 5102 未満: 5101");
+        assertThat(batchSizes).containsExactly(5_000, 101);
+        verify(geonamesMetadataRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
 }
