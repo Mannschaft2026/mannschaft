@@ -15,7 +15,7 @@ import {
   shiftScheduleTransitionLabelKey,
 } from '~/utils/shiftStatusTransition'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
-import { parseShiftUnarchiveError, shiftUnarchiveBlockReason } from '~/utils/shiftUnarchive'
+import { isShiftStatusConflict, parseShiftUnarchiveError, shiftUnarchiveBlockReason } from '~/utils/shiftUnarchive'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
 
@@ -193,6 +193,8 @@ async function handleUnarchive() {
     const info = parseShiftPublishError(error)
     if (!info) {
       handleApiError(error)
+      // 状態の競合（409 SHIFT_012）は他の画面で先に状態が変わっている。表示が古いままにならないよう読み直す。
+      if (isShiftStatusConflict(error)) await load()
       return
     }
     publishError.value = info
@@ -212,6 +214,8 @@ async function handleTransition(to: ShiftScheduleStatus) {
     const info = to === 'PUBLISHED' ? parseShiftPublishError(error) : null
     if (!info) {
       handleApiError(error)
+      // 状態の競合（409 SHIFT_012）は他の画面で先に状態が変わっている。表示が古いままにならないよう読み直す。
+      if (isShiftStatusConflict(error)) await load()
       return
     }
     publishError.value = info

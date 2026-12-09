@@ -1,6 +1,7 @@
 package com.mannschaft.app.forms.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.forms.FormErrorCode;
 import com.mannschaft.app.forms.FormScopes;
@@ -39,6 +40,7 @@ public class FormTemplateService {
     private final FormTemplateFieldRepository fieldRepository;
     private final FormMapper formMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * テンプレート一覧をページング取得する。
@@ -52,7 +54,7 @@ public class FormTemplateService {
      */
     public Page<FormTemplateResponse> listTemplates(
             String scopeType, Long scopeId, Long userId, String status, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, FormScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormTemplateEntity> page;
         if (status != null) {
             FormStatus formStatus = FormStatus.valueOf(status);
@@ -79,7 +81,7 @@ public class FormTemplateService {
      * @return テンプレートレスポンス
      */
     public FormTemplateResponse getTemplate(String scopeType, Long scopeId, Long userId, Long templateId) {
-        accessControlService.checkMembership(userId, scopeId, FormScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         FormTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         List<FormTemplateFieldEntity> fields =
                 fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId);

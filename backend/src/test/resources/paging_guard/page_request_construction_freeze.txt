@@ -343,7 +343,6 @@ com.mannschaft.app.tournament.controller.TournamentTemplateController#listPublic
 com.mannschaft.app.tournament.controller.TournamentTemplateController#listTemplates×1
 com.mannschaft.app.translation.service.ContentTranslationService#listTranslations×1
 com.mannschaft.app.village.batch.VillageChronicleBatchService#runMonthlyBatch×1
-com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchService#runBatch×1
 com.mannschaft.app.village.batch.VillageLobbyDailyThreadBatchService#runBatch×1
 com.mannschaft.app.village.batch.VillageSerendipityBatchService#runBatch×1
 com.mannschaft.app.village.controller.VillageCalendarController#listLogs×1

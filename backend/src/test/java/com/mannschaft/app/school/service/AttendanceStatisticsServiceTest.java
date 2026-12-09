@@ -137,8 +137,8 @@ class AttendanceStatisticsServiceTest {
             given(dailyRepo.findByStudentUserIdAndTeamIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(
                     eq(STUDENT_ID_1), eq(TEAM_ID), eq(FROM), eq(TO)))
                     .willReturn(List.of(r1, r2, r3));
-            given(periodRepo.findByStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
-                    eq(STUDENT_ID_1), eq(FROM), eq(TO)))
+            given(periodRepo.findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+                    eq(TEAM_ID), eq(STUDENT_ID_1), eq(FROM), eq(TO)))
                     .willReturn(List.of());
 
             StudentTermStatisticsResponse result =
@@ -165,8 +165,8 @@ class AttendanceStatisticsServiceTest {
             given(dailyRepo.findByStudentUserIdAndTeamIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(
                     eq(STUDENT_ID_1), eq(TEAM_ID), eq(FROM), eq(TO)))
                     .willReturn(List.of(late, earlyLeave, attending));
-            given(periodRepo.findByStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
-                    eq(STUDENT_ID_1), eq(FROM), eq(TO)))
+            given(periodRepo.findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+                    eq(TEAM_ID), eq(STUDENT_ID_1), eq(FROM), eq(TO)))
                     .willReturn(List.of());
 
             StudentTermStatisticsResponse result =
@@ -174,6 +174,26 @@ class AttendanceStatisticsServiceTest {
 
             assertThat(result.getLateCount()).isEqualTo(1);
             assertThat(result.getEarlyLeaveCount()).isEqualTo(1);
+        }
+        @Test
+        @DisplayName("時限別内訳: teamId で絞った時限記録だけから教科別内訳を作る（CMP-261004-1823）")
+        void 時限別内訳_teamIdで絞る() {
+            given(dailyRepo.findByStudentUserIdAndTeamIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(
+                    eq(STUDENT_ID_1), eq(TEAM_ID), eq(FROM), eq(TO)))
+                    .willReturn(List.of());
+            given(periodRepo.findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+                    eq(TEAM_ID), eq(STUDENT_ID_1), eq(FROM), eq(TO)))
+                    .willReturn(List.of(
+                            buildPeriodRecord(STUDENT_ID_1, FROM, 1, "国語", AttendanceStatus.ATTENDING),
+                            buildPeriodRecord(STUDENT_ID_1, FROM, 2, "国語", AttendanceStatus.ABSENT)));
+
+            StudentTermStatisticsResponse result =
+                    service.getStudentTermStatistics(STUDENT_ID_1, TEAM_ID, FROM, TO);
+
+            assertThat(result.getSubjectBreakdown()).hasSize(1);
+            assertThat(result.getSubjectBreakdown().get(0).getSubjectName()).isEqualTo("国語");
+            assertThat(result.getSubjectBreakdown().get(0).getTotalPeriods()).isEqualTo(2);
+            assertThat(result.getSubjectBreakdown().get(0).getPresentPeriods()).isEqualTo(1);
         }
     }
 

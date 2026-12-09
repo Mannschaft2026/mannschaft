@@ -4,6 +4,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.common.visibility.VisibilityErrorCode;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.supporter.dto.BulkApproveRequest;
 import com.mannschaft.app.supporter.entity.SupporterApplicationEntity;
 import com.mannschaft.app.supporter.repository.SupporterApplicationRepository;
@@ -43,6 +44,7 @@ import static org.assertj.core.api.Assertions.fail;
 class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private SupporterService supporterService;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private SupporterApplicationRepository applicationRepository;
     @Autowired private ContentVisibilityChecker contentVisibilityChecker;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -109,6 +111,28 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
         return request;
     }
 
+    /**
+     * Controller（TeamController#approveSupporterApplication）と同じく、申請者の運営アカウント判定（戦役 Z-A PR2）を
+     * 取引の外で済ませてから承認する。
+     */
+    private void approve(Long applicationId) {
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
+                () -> supporterService.approve(applicationId, "TEAM", fixture.teamId));
+    }
+
+    /** Controller（TeamController#bulkApproveSupporterApplications）と同じ判定を置いて一括承認する。 */
+    private void bulkApprove(BulkApproveRequest request) {
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(request.getApplicationIds())),
+                () -> supporterService.bulkApprove(request, "TEAM", fixture.teamId));
+    }
+
+    /** Controller（自己フォローの入口）と同じく、本人の運営アカウント判定を置いてフォローする。 */
+    private <T> T follow(Long userId, java.util.function.Supplier<T> work) {
+        return PlatformAccountAffiliationPolicy.callJudged(platformAccountAffiliationPolicy.judge(List.of(userId)), work);
+    }
+
     private static BusinessException business(Runnable call) {
         try {
             call.run();
@@ -123,7 +147,7 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
     void 非公開チームの申請承認は拒否() {
         Long application = pendingApplication();
 
-        BusinessException e = business(() -> supporterService.approve(application, "TEAM", fixture.teamId));
+        BusinessException e = business(() -> approve(application));
 
         assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
         assertThat(e.getHttpStatusOverride()).as("既定の 403（ERROR_CODE_STATUS_MAP）").isNull();
@@ -137,7 +161,7 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
         List<Long> ids = List.of(pendingApplication(), pendingApplication(), pendingApplication());
         BulkApproveRequest request = bulkRequest(ids);
 
-        BusinessException e = business(() -> supporterService.bulkApprove(request, "TEAM", fixture.teamId));
+        BusinessException e = business(() -> bulkApprove(request));
 
         assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
         for (Long id : ids) {
@@ -154,8 +178,8 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
         List<Long> bulk = List.of(pendingApplication(), pendingApplication(), pendingApplication());
         BulkApproveRequest request = bulkRequest(bulk);
 
-        supporterService.approve(single, "TEAM", fixture.teamId);
-        supporterService.bulkApprove(request, "TEAM", fixture.teamId);
+        approve(single);
+        bulkApprove(request);
 
         for (Long id : List.of(single, bulk.get(0), bulk.get(1), bulk.get(2))) {
             assertThat(statusOf(id)).as("application=%s", id).isEqualTo("APPROVED");
@@ -178,7 +202,7 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
     void 非公開チームへの自己フォローはサービスでも拒否() {
         Long outsider = fixture.user(Actor.OUTSIDER);
 
-        BusinessException e = business(() -> supporterService.follow(outsider, "TEAM", fixture.teamId));
+        BusinessException e = business(() -> follow(outsider, () -> supporterService.follow(outsider, "TEAM", fixture.teamId)));
 
         assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
         assertThat(activeSupporterCount(outsider)).isZero();
@@ -194,7 +218,7 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
         setVisibility("PUBLIC");
         Long outsider = fixture.user(Actor.OUTSIDER);
 
-        var response = supporterService.follow(outsider, "TEAM", fixture.teamId);
+        var response = follow(outsider, () -> supporterService.follow(outsider, "TEAM", fixture.teamId));
 
         assertThat(response.getData().status()).isEqualTo("APPROVED");
         assertThat(activeSupporterCount(outsider)).isEqualTo(1);
