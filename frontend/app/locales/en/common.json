@@ -878,7 +878,10 @@
       "emptyList": "You have not hidden anyone.",
       "unmuteAction": "Show again",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Could not load more posts",
+    "feedRetry": "Try again",
+    "feedOpenAll": "View the full timeline"
   },
   "gallery": {
     "title": "Gallery",
@@ -975,7 +978,10 @@
       "saved": "Auto-saved",
       "lastSaved": "Auto-saved at {time}",
       "enabled": "Auto-save enabled",
-      "disabled": "Auto-save disabled"
+      "disabled": "Auto-save disabled",
+      "suspendedWhilePublished": "Published articles are not auto-saved. Use Save to update the published content (the previous version is kept in the history)",
+      "suspendedWhileArchived": "Archived articles are not auto-saved. Use Save to apply your changes",
+      "suspendedNotice": "This article is published, so auto-save has been stopped. Reload the latest content to check the article status, then use Save to update it"
     },
     "tag": {
       "heading": "Tags",
@@ -990,7 +996,13 @@
       "deleteSuccess": "Tag deleted",
       "deleteFailed": "Failed to delete"
     },
-    "pageTitle": "Blog & Announcements"
+    "pageTitle": "Blog & Announcements",
+    "duplicate": {
+      "button": "Duplicate",
+      "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
+      "success": "Post duplicated. Opening the new draft.",
+      "failed": "Failed to duplicate the post"
+    }
   },
   "todo": {
     "backToList": "Back to TODO list",
@@ -3041,7 +3053,25 @@
       "datetime": "Date & time",
       "user": "User",
       "category": "Category",
-      "event": "Event"
+      "event": "Event",
+      "ipAddress": "IP address",
+      "target": "Target"
+    },
+    "filter": {
+      "category": "Category",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply filter",
+      "invalidRange": "The start date must be on or before the end date",
+      "invalidInput": "Please check the filter conditions"
+    },
+    "categoryOption": {
+      "all": "All",
+      "AUTH": "Authentication",
+      "MEMBER": "Members",
+      "CONTENT": "Content",
+      "ADMIN": "Administration",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {

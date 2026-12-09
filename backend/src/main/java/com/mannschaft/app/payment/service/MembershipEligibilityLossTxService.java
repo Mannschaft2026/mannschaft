@@ -55,11 +55,21 @@ public class MembershipEligibilityLossTxService {
      * @param stripeSubscriptionId Stripe Subscription ID（未連結なら null）
      * @param eligibilityCancelIntentId 適格喪失の期末解約を Stripe へ発行する意図（発行前に永続化したもの。無ければ null）
      * @param restoreInProgress    払い手退会の取消による復旧（RESTORING）が進行中か（進行中は上書きしない）
+     * @param userCancelIntentId   利用者の期末解約を Stripe へ発行中の意図（CMP-261203-2043。無ければ null）
      */
     public record Snapshot(UUID id, Long beneficiaryUserId, ScopeKind scopeKind, Long scopeId,
                            boolean cancelAtPeriodEnd, MembershipSubscriptionCancelReason cancelReason,
                            String stripeSubscriptionId, UUID eligibilityCancelIntentId,
-                           boolean restoreInProgress) {
+                           boolean restoreInProgress, UUID userCancelIntentId) {
+
+        /** 利用者解約の意図を持たない読み取りビュー（従来の 9 項目版）。 */
+        public Snapshot(UUID id, Long beneficiaryUserId, ScopeKind scopeKind, Long scopeId,
+                        boolean cancelAtPeriodEnd, MembershipSubscriptionCancelReason cancelReason,
+                        String stripeSubscriptionId, UUID eligibilityCancelIntentId,
+                        boolean restoreInProgress) {
+            this(id, beneficiaryUserId, scopeKind, scopeId, cancelAtPeriodEnd, cancelReason, stripeSubscriptionId,
+                    eligibilityCancelIntentId, restoreInProgress, null);
+        }
     }
 
     /** 確定の結末。 */
@@ -86,7 +96,7 @@ public class MembershipEligibilityLossTxService {
                 .map(s -> new Snapshot(s.getId(), s.getBeneficiaryUserId(), s.getScopeKind(), s.getScopeId(),
                         Boolean.TRUE.equals(s.getCancelAtPeriodEnd()), s.getCancelReason(),
                         s.getStripeSubscriptionId(), s.getEligibilityCancelIntentId(),
-                        payerWithdrawalTxService.isRestoreInProgressReadOnly(s.getId())));
+                        payerWithdrawalTxService.isRestoreInProgressReadOnly(s.getId()), s.getUserCancelIntentId()));
     }
 
     /**

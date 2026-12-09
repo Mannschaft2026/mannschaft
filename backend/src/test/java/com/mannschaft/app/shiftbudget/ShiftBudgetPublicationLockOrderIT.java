@@ -128,8 +128,11 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
         workersStopped = false;
         Future<Boolean> result = executor.submit(() -> observe(observation, () ->
                 transactionTemplate.execute(outer -> {
+                    // 時給 125 × 勤務枠 9:00-17:00 の 8h ＝ ROW_AMOUNT。勤務日・時間は枠の現在値と一致させる（α の照合）
                     boolean recorded = service.recordSingleConsumption(fixture[2], fixture[0], fixture[1], ACTOR_ID,
-                            ROW_AMOUNT, BigDecimal.ONE, GENERATION);
+                            new BigDecimal("125.00"), new BigDecimal("8.00"),
+                            ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE, GENERATION)
+                            == ShiftBudgetConsumptionService.RecordResult.RECORDED;
                     outer.setRollbackOnly();
                     return recorded;
                 })));
@@ -219,7 +222,7 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
             for (Future<ShiftBudgetConsumptionService.PublicationCleanup> result : results) {
                 var cleanup = result.get(LIMIT_SECONDS, TimeUnit.SECONDS);
                 assertThat(cleanup.accepted()).isTrue();
-                assertThat(cleanup.cancellation().cancelledCount()).isEqualTo(4);
+                assertThat(cleanup.cancellation().cancelled()).isEqualTo(4);
             }
             for (Observation observation : List.of(first, second)) {
                 assertParentFirst(observation);
@@ -228,7 +231,7 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
                         String.class, observation.shiftId)).containsExactlyInAnyOrder(
                         "CANCELLED", "CANCELLED", "CANCELLED", "CANCELLED");
                 assertThat(service.cancelOldPlannedForPublication(observation.shiftId, GENERATION, Set.of(organizationId))
-                        .cancellation().cancelledCount()).as("同じ取消の再実行は再claimしない").isZero();
+                        .cancellation().cancelled()).as("同じ取消の再実行は再claimしない").isZero();
             }
             assertThat(amount(fixture.allocationA())).as("対象外シフトの残額を二重減算しない")
                     .isEqualByComparingTo(OTHER_SHIFT_AMOUNT);

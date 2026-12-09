@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1740",
+  "scope": "app",
+  "implementation": {
+    "pr": 5405,
+    "sha": "9980589ad6f18a12c05548a3610e7dc6a50e762c",
+    "note": "sha は実装 PR #5405 の head。main 上の squash commit は b609b3451ab785a96cc54d687753a06951314843"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織の記事の ID を個人用の共有 API（POST /api/v1/users/me/blog/posts/{id}/share）に送ると、操作者（作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN）と記事の状態（論理削除済みを含む）に関わらず、存在しない ID と本文まで同一の 404 CMS_001 になり、blog_post_shares の行は増えない",
+      "tests": [
+        {
+          "name": "AC-1/3/4: チーム記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "AC-2/3/4: 組織記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "異常系(CMP-261202-1740): チーム記事は作者でも不存在と同一の404(CMS_001)。書込の門より前に落ち、save されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostShareServiceTest.java"
+        },
+        {
+          "name": "異常系(CMP-261202-1740): 組織記事は作者でも不存在と同一の404(CMS_001)。書込の門より前に落ち、save されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostShareServiceTest.java"
+        },
+        {
+          "name": "実機: チーム記事・組織記事を作者・チーム ADMIN・組織 ADMIN・SYSTEM_ADMIN が送る（J3・J4・A1・A2c・A8b）",
+          "evidence": "docs/evidence/CMP-261202-1740-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "判定順により、チーム・組織の記事と不存在の ID の応答はどの段でも同一である（入力の形の 400、共有先の門の 404 CMS_024/025、未ログインの 401）",
+      "tests": [
+        {
+          "name": "AC-5: チーム・組織記事 ID＋不適格な共有先（未所属・不在）は不存在の記事 ID＋同じ共有先と同一の 404 CMS_024/025。入力の形が不正（未指定・両方指定）も不存在の記事 ID と同一の 400 COMMON_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "AC-6: 未ログインは個人・チーム・組織記事のいずれも不存在の記事 ID と同一の 401、行は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "実機: 未ログイン・未所属の共有先・入力の形（J4c・J6・A1d・A5）",
+          "evidence": "docs/evidence/CMP-261202-1740-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個人記事の共有は従来どおり。作者は所属チーム・組織へ 201 で共有でき、他人の記事は公開なら 403、下書きなら 404 CMS_001。予約中は CMS_026、重複は CMS_013",
+      "tests": [
+        {
+          "name": "AC-7: 個人記事の回帰。作者は所属チーム・組織へ 201 で 1 行ずつ。他人（共有先チームの ADMIN を含む）は下書きなら 404 CMS_001、公開なら 403 COMMON_002 で行なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "AC-6: 予約中記事は共有できず、公開コメントも受け付けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogScheduledPublishPersistenceIntegrationTest.java"
+        },
+        {
+          "name": "実機: 個人記事の共有・他人の記事・再共有・状態（J1・J2・J5・A3・A6）",
+          "evidence": "docs/evidence/CMP-261202-1740-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "共有の取消（revokeShare）は裁可どおり従来のまま。作者・スコープ ADMIN は取り消せ、それ以外は 403/404、BOLA は 404 CMS_019。仕様 F06.1 に判定順を定める",
+      "tests": [
+        {
+          "name": "仕様: F06.1 の共有 API の判定順の表",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "実機: 取消 API のロール横断と BOLA、修正前の誤った共有行の取消（A4）",
+          "evidence": "docs/evidence/CMP-261202-1740-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47646202912, "note": "実装PR head 9980589 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47646202941, "note": "OpenAPI Drift Check success" },
+    { "runId": 47646202936, "note": "ER Diagram Drift Check success" },
+    { "runId": 47646202898, "note": "API Drift — Check (PR) success" },
+    { "runId": 47646202938, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5405"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1740-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1740-real.md"
+    }
+  },
+  "regressions": []
+}

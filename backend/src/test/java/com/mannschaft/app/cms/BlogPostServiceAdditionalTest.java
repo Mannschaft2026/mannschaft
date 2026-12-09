@@ -99,6 +99,9 @@ class BlogPostServiceAdditionalTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
+    /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
+    @Mock
+    private org.springframework.context.MessageSource messageSource;
 
     @InjectMocks
     private BlogPostService service;
@@ -585,6 +588,70 @@ class BlogPostServiceAdditionalTest {
 
             assertThat(result).isNotNull();
         }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+        @org.junit.jupiter.params.provider.EnumSource(value = PostStatus.class, names = {"PUBLISHED", "ARCHIVED"})
+        @DisplayName("CMP-261206-0729 AC-11: 公開中・アーカイブ済みは CMS_030 で拒否し、保存・版・メディア紐付けを一切呼ばない")
+        void 自動保存_公開中は拒否して何も書かない(PostStatus status) {
+            BlogPostEntity entity = createPostEntity(status);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", "書きかけ要約", 1);
+
+            assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_030"));
+
+            assertThat(entity.getTitle()).isEqualTo("テスト記事");
+            assertThat(entity.getBody()).isEqualTo("テスト本文");
+            verify(postRepository, Mockito.never()).save(any());
+            verify(postRepository, Mockito.never()).saveAndFlush(any());
+            Mockito.verifyNoInteractions(revisionService, mediaAclService);
+        }
+
+        @Test
+        @DisplayName("CMP-261206-0729: PostStatus の全値が「自動保存を拒否」「許可」のどちらか一方に明示的に分類され、挙動が一致する（状態を足すと赤になる）")
+        void 自動保存_全状態が拒否か許可に分類される() {
+            java.util.Set<PostStatus> rejected = java.util.EnumSet.of(PostStatus.PUBLISHED, PostStatus.ARCHIVED);
+            // UNPUBLISHED（CMP-261202-1047。公開後に取り下げた非公開）は公開側に出ない（可視性は DRAFT 扱い）ので許可
+            java.util.Set<PostStatus> allowed = java.util.EnumSet.of(
+                    PostStatus.DRAFT, PostStatus.PENDING_REVIEW, PostStatus.PENDING_SELF_REVIEW, PostStatus.REJECTED,
+                    PostStatus.UNPUBLISHED);
+
+            for (PostStatus status : PostStatus.values()) {
+                assertThat(rejected.contains(status) ^ allowed.contains(status))
+                        .as("%s は拒否・許可のどちらか一方に分類する（公開側に出るなら拒否。FE の blogAutoSave.ts と仕様 F06.1 も揃える）",
+                                status)
+                        .isTrue();
+                BlogPostEntity entity = createPostEntity(status);
+                given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+                lenient().when(postRepository.saveAndFlush(entity)).thenReturn(entity);
+                lenient().when(cmsMapper.toBlogPostResponse(entity)).thenReturn(createPostResponse());
+                AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", null, 1);
+
+                if (rejected.contains(status)) {
+                    assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                            .as(status.name())
+                            .isInstanceOfSatisfying(BusinessException.class,
+                                    e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_030"));
+                } else {
+                    assertThat(service.autoSave(POST_ID, USER_ID, request)).as(status.name()).isNotNull();
+                    assertThat(entity.getTitle()).as(status.name()).isEqualTo("書きかけ");
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("CMP-261206-0729 AC-7: 公開中でも version 不一致なら CMS_009（状態より version 照合が先）")
+        void 自動保存_公開中でもversion不一致はCMS_009() {
+            BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
+            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            AutoSaveRequest request = new AutoSaveRequest("書きかけ", "書きかけ本文", null, 99);
+
+            assertThatThrownBy(() -> service.autoSave(POST_ID, USER_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode().getCode()).isEqualTo("CMS_009"));
+            verify(postRepository, Mockito.never()).saveAndFlush(any());
+        }
     }
 
     // ========================================
@@ -830,10 +897,16 @@ class BlogPostServiceAdditionalTest {
             BlogPostTagEntity tag = new BlogPostTagEntity(POST_ID, 5L);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of(tag));
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
+            given(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                    .willAnswer(inv -> java.text.MessageFormat.format("{0} (Copy)", (Object[]) inv.getArgument(1)));
 
             service.duplicatePost(POST_ID, USER_ID);
 
             verify(postTagRepository, org.mockito.Mockito.atLeastOnce()).save(any(BlogPostTagEntity.class));
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor = org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getTitle()).isEqualTo(original.getTitle() + " (Copy)");
+            assertThat(captor.getValue().getSocialProfileId()).as("実名名義（NULL）は NULL のまま").isNull();
         }
     }
 
