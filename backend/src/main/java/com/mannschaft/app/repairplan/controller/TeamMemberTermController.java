@@ -38,7 +38,7 @@ import java.util.UUID;
  *   <li>DELETE /{termId} — 任期削除（ADMIN 以上）</li>
  * </ul>
  */
-@RequireRepairPlanModule
+@RequireRepairPlanModule(scopeIdParam = "teamId", fixedScopeType = "TEAM")
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/repair-plan/terms")

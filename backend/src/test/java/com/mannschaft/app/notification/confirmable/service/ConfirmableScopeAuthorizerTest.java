@@ -1,6 +1,9 @@
 package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.ScopeType;
@@ -34,6 +37,14 @@ class ConfirmableScopeAuthorizerTest {
     @Mock
     private AccessControlService acs;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    /** 親チーム上限（CMP-261124-0159 PR-W7）の門は、公開側のチームの挙動（従来の所属判定）へ委譲する。 */
+    @BeforeEach
+    void delegateScopeContentGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, acs);
+    }
     @InjectMocks
     private ConfirmableScopeAuthorizer authorizer;
 
@@ -105,5 +116,24 @@ class ConfirmableScopeAuthorizerTest {
         assertThatThrownBy(() -> authorizer.requireSendPermission(
                 USER, ScopeType.TEAM, SCOPE, ConfirmableNotificationErrorCode.TEMPLATE_NOT_FOUND))
                 .satisfies(t -> assertCode(t, ConfirmableNotificationErrorCode.TEMPLATE_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("requireMember: 非公開チームの上限を超える在籍者（サポーター等）は部外者と同じ notFoundCode（関係者の 403 にしない）")
+    void 上限を超える在籍者は部外者と同じ不在コード() {
+        given(scopeContentAccessGate.canAccessScopeContent(USER, SCOPE, "TEAM")).willReturn(false);
+
+        assertThatThrownBy(() -> authorizer.requireMember(USER, ScopeType.TEAM, SCOPE, NF))
+                .satisfies(t -> assertCode(t, NF));
+    }
+
+    @Test
+    @DisplayName("requireMember: 上限を超える者でも user_roles のみの ADMIN は従来どおり関係者として 403（作り分けを変えない）")
+    void 上限を超えるロール残存ADMINは従来どおり403() {
+        given(scopeContentAccessGate.canAccessScopeContent(USER, SCOPE, "TEAM")).willReturn(false);
+        given(acs.isAdminOrAbove(USER, SCOPE, "TEAM")).willReturn(true);
+
+        assertThatThrownBy(() -> authorizer.requireMember(USER, ScopeType.TEAM, SCOPE, NF))
+                .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
     }
 }

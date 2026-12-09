@@ -138,10 +138,20 @@ describe('confirmArchive（アーカイブの確認）', () => {
     const result = confirmArchive(5)
     const d = await dialog()
     expect(getStatusImpact).toHaveBeenCalledWith(5, 'ARCHIVE')
-    expect(d.message).toContain('4 assignee ToDo(s)')
+    expect(d.message).toContain('4 unfinished assignee ToDo(s)')
     expect(getStatusImpact).toHaveBeenCalledTimes(1)
     d.accept()
     await expect(result).resolves.toBe(true)
+  })
+
+  it('取消は日付を問わない未完了の ToDo 全件で、期間が終わった枠は解除しても戻らないことを案内する（ALIC-1）', async () => {
+    getStatusImpact.mockResolvedValue({ action: 'ARCHIVE', todoCancelCount: 2, todoReopenCount: 0 })
+    const { confirmArchive } = await mountApi()
+    void confirmArchive(5)
+    const d = await dialog()
+    expect(d.message).toContain('2 unfinished assignee ToDo(s) will be cancelled')
+    expect(d.message).not.toContain('upcoming dates')
+    expect(d.message).toContain('will not be reopened')
   })
 
   it('取り消される ToDo が 0 件なら、その旨を見せる', async () => {
@@ -173,6 +183,9 @@ describe('confirmUnarchive（アーカイブ解除の確認）', () => {
     expect(getStatusImpact).toHaveBeenCalledWith(5, 'UNARCHIVE')
     expect(d.message).toContain('3 assignee ToDo(s)')
     expect(d.message).toContain('budget will be recorded again')
+    // ALIC-3: 画面の状態ラベル（shift.status.published = Published）と同じ用語で案内する
+    expect(d.message).toContain('"Published" state')
+    expect(d.message).not.toContain('published state')
     expect(d.message).toContain('will not be notified')
     d.accept()
     await expect(result).resolves.toBe(true)

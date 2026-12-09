@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isShiftStatusConflict,
   parseShiftUnarchiveError,
   shiftUnarchiveBlockReason,
   todayInServerZone,
@@ -76,5 +77,14 @@ describe('parseShiftUnarchiveError', () => {
     expect(parseShiftUnarchiveError(err(400, 'SHIFT_051'))).toBeNull()
     expect(parseShiftUnarchiveError(null)).toBeNull()
     expect(parseShiftUnarchiveError(new Error('x'))).toBeNull()
+  })
+})
+
+describe("isShiftStatusConflict", () => {
+  it("409 SHIFT_012 だけ true", () => {
+    expect(isShiftStatusConflict({ statusCode: 409, data: { error: { code: "SHIFT_012" } } })).toBe(true)
+    expect(isShiftStatusConflict({ statusCode: 409, data: { error: { code: "SHIFT_051" } } })).toBe(false)
+    expect(isShiftStatusConflict({ statusCode: 500, data: { error: { code: "SHIFT_012" } } })).toBe(false)
+    expect(isShiftStatusConflict(null)).toBe(false)
   })
 })
