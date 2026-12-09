@@ -191,8 +191,8 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
                 new PageTarget("org todo comments", "/api/v1/organizations/" + orgId + "/todos/" + orgTodoId + "/comments", memberId),
                 new PageTarget("team todo memos", "/api/v1/teams/" + teamSlug + "/todos/" + teamTodoId + "/memos", memberId),
                 new PageTarget("org todo memos", "/api/v1/organizations/" + orgId + "/todos/" + orgTodoId + "/memos", memberId),
-                new PageTarget("team charts", "/api/v1/teams/" + teamId + "/charts", memberId),
-                new PageTarget("customer charts", "/api/v1/teams/" + teamId + "/charts/customer/" + memberId, memberId),
+                new PageTarget("team charts", "/api/v1/teams/" + teamId + "/charts", adminId),
+                new PageTarget("customer charts", "/api/v1/teams/" + teamId + "/charts/customer/" + memberId, adminId),
                 new PageTarget("my charts", "/api/v1/charts/me", memberId),
                 new PageTarget("admin audit-logs", "/api/v1/admin/audit-logs", sysAdminId));
     }
@@ -398,6 +398,20 @@ class PagingValidationContractIT extends AbstractMySqlIntegrationTest {
         for (String p : List.of("/api/v1/charts/me", "/api/v1/users/me/audit-logs")) {
             for (String q : List.of("", "?page=-1", "?limit=0", "?cursor=abc")) {
                 soft.assertThat(callAnonymous(p + q).status()).as(p + q + " 未認証").isEqualTo(401);
+            }
+        }
+        soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("AC-6（CMP-261205-2113）: 同一チームの MEMBER（カルテ管理権限なし）が team/顧客別カルテへ不正値 → 正値と同じ 403（検証より認可が先）")
+    void AC6_カルテ管理権限のないMEMBERは不正値でも403() throws Exception {
+        SoftAssertions soft = new SoftAssertions();
+        for (String path : List.of("/api/v1/teams/" + teamId + "/charts",
+                "/api/v1/teams/" + teamId + "/charts/customer/" + memberId)) {
+            soft.assertThat(call(path, memberId).status()).as(path + " 正値").isEqualTo(403);
+            for (String q : List.of("?page=-1", "?size=0", "?page=2147483647")) {
+                soft.assertThat(call(path + q, memberId).status()).as(path + q + " MEMBER").isEqualTo(403);
             }
         }
         soft.assertAll();

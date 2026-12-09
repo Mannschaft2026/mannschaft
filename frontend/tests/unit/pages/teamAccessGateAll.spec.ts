@@ -30,6 +30,7 @@ const SYSTEM2_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 2)
  */
 interface BodyExpectation { api?: string[], ui?: string[], notApi?: string[], notUi?: string[], navigate?: boolean, noScheduleId?: boolean }
 const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
+  "effort-records.vue": { api: ["/teams/42/effort-records","/teams/42/effort-records/definitions"] },
   "payment-requests/index.vue": { api: ["/teams/42/payment-requests"] },
   "payment-requests/[id].vue": { api: ["/teams/42/payment-requests/1"] },
   "payments/advances.vue": { api: ["/teams/42/payment-advances"] },

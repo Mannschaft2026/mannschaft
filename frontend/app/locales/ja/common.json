@@ -877,7 +877,10 @@
       "emptyList": "非表示にしている相手はいません。",
       "unmuteAction": "表示に戻す",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "続きの投稿を読み込めませんでした",
+    "feedRetry": "もう一度読み込む",
+    "feedOpenAll": "タイムラインをすべて見る"
   },
   "gallery": {
     "title": "ギャラリー",
@@ -3049,7 +3052,25 @@
       "datetime": "日時",
       "user": "ユーザー",
       "category": "カテゴリ",
-      "event": "イベント"
+      "event": "イベント",
+      "ipAddress": "IPアドレス",
+      "target": "対象"
+    },
+    "filter": {
+      "category": "カテゴリ",
+      "from": "開始日",
+      "to": "終了日",
+      "apply": "フィルタ適用",
+      "invalidRange": "開始日は終了日以前の日付にしてください",
+      "invalidInput": "絞り込み条件を確認してください"
+    },
+    "categoryOption": {
+      "all": "すべて",
+      "AUTH": "認証",
+      "MEMBER": "メンバー",
+      "CONTENT": "コンテンツ",
+      "ADMIN": "管理",
+      "SYSTEM": "システム"
     }
   },
   "memberProfile": {
