@@ -24,4 +24,11 @@ public interface TeamRecipientAccessQuery {
      * {@code isAdminOrAbove} と同じ条件）。
      */
     Set<Long> findActiveExplicitAdmins(Long teamId, Collection<Long> userIds);
+
+    /**
+     * {@link #findActiveExplicitAdmins} に、ACTIVE・非削除の SYSTEM_ADMIN（単体の {@code isSystemAdmin} と同じ条件）を
+     * 加えたユーザー（CMP-261124-0159 PR-SA。門の単体判定は在籍確認を通過した SYSTEM_ADMIN に親チーム上限を課さないため、
+     * 一括判定でも同じ条件で通す。F00 §20.2 規則 6）。照会は 1 本。
+     */
+    Set<Long> findActiveExplicitAdminsOrSystemAdmins(Long teamId, Collection<Long> userIds);
 }

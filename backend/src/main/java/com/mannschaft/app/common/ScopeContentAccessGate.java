@@ -21,8 +21,9 @@ import java.util.stream.Collectors;
  *
  * <h2>既存メソッドの組合せで作る（二つ目の判定器を作らない。精査 M-2）</h2>
  * <p>{@link AccessControlService#isMember} が真、かつ TEAM の非公開チームでは
- * {@link AccessControlService#isRegularMemberOrAbove} も真であること。SYSTEM_ADMIN を特別扱いしない
- * （{@code checkMembership} と同じく在籍が無ければ拒否。§20.2 規則 6「各経路の結果を変えない」）。
+ * {@link AccessControlService#isRegularMemberOrAbove} も真であること。SYSTEM_ADMIN は在籍確認を免除しない
+ * （{@code checkMembership} と同じく在籍が無ければ拒否）が、在籍確認を通過した SYSTEM_ADMIN には親チーム上限を課さない
+ * （§20.2 規則 6「各経路の結果を変えない」。CMP-261124-0159 PR-SA で門に一元化。SYSTEM_ADMIN の照会は上限に抵触したときだけ撃つ）。
  * 拒否は {@code checkMembership} の非所属拒否と同一の 403 {@code COMMON_002}（新しい拒否コードを作らない。§20.4）。</p>
  *
  * <h2>なぜ {@link AccessControlService} に足さず共通基盤の部品にするか</h2>
@@ -41,7 +42,9 @@ import java.util.stream.Collectors;
  * 届く（番人 D-3T の新規違反）。そこで同じ読み取り専用の認可ポートである本部品に、{@link AccessControlService} の
  * 既存の照会をそのまま委譲する {@link #isScopeAdminOrAbove} / {@link #hasScopeAdminOrPermission} /
  * {@link #findScopeAdminOrAboveScopeIds} を置き、各ドメインはここを経由する。判定は委譲先と同一で
- * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
+ * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。ただし {@link #isScopeAdminOrAbove} /
+ * {@link #isScopeAdmin} / {@link #hasScopeAdminOrPermission} は、TEAM の非公開チームでは親チーム上限を AND する
+ * （在籍を失って {@code user_roles} のロールだけが残った元管理者を管理者扱いしない。CMP-261124-0159 PR-SA）。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -84,8 +87,8 @@ public class ScopeContentAccessGate {
     public void checkScopeContentAccessOrDescendant(Long userId, Long scopeId, String scopeType,
                                                     boolean includeSupporters) {
         accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, includeSupporters);
-        // SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）
-        if (!accessControlService.isSystemAdmin(userId) && isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）。照会は上限に抵触したときだけ（isBeyondTeamContentCap 内）
+        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
@@ -136,6 +139,10 @@ public class ScopeContentAccessGate {
             return new LinkedHashSet<>(active);
         }
         Set<Long> capped = membersOnlyTeamQuery.findMembersOnlyTeamIds(nonRegular);
+        // 在籍確認を通過する SYSTEM_ADMIN には上限を課さない（F00 §20.2 規則 6。照会は上限に抵触したときだけ 1 本）
+        if (capped.isEmpty() || accessControlService.isSystemAdmin(userId)) {
+            return new LinkedHashSet<>(active);
+        }
         return active.stream().filter(id -> !capped.contains(id))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
@@ -144,8 +151,8 @@ public class ScopeContentAccessGate {
      * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContent} の
      * ユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
      *
-     * <p>結果は常に {@link #canAccessScopeContent} と一致する（在籍・正規メンバー行・ACTIVE な管理者ロールの条件を同じにし、
-     * 照会は人数・区分の混在に依存せず最大 3 本）。</p>
+     * <p>結果は常に {@link #canAccessScopeContent} と一致する（在籍・正規メンバー行・ACTIVE な管理者ロール・在籍する
+     * SYSTEM_ADMIN の条件を同じにし、照会は人数・区分の混在に依存せず最大 3 本）。</p>
      */
     public Set<Long> filterAccessibleUserIdsInTeam(Long teamId, Collection<Long> userIds) {
         if (teamId == null || userIds == null || userIds.isEmpty()) {
@@ -163,9 +170,11 @@ public class ScopeContentAccessGate {
         List<Long> nonRegular = members.entrySet().stream().filter(en -> !en.getValue()).map(Map.Entry::getKey).toList();
         boolean capped = !nonRegular.isEmpty()
                 && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId);
-        // 非公開チームでは、正規メンバー行を持たない在籍者は ACTIVE な ADMIN / DEPUTY_ADMIN ロールを持つときだけ通す
-        // （単体の isRegularMemberOrAbove と同じ条件）。ロールと利用者状態は 1 照会でまとめて取る。
-        Set<Long> admins = capped ? teamRecipientAccessQuery.findActiveExplicitAdmins(teamId, nonRegular) : Set.of();
+        // 非公開チームでは、正規メンバー行を持たない在籍者は ACTIVE な ADMIN / DEPUTY_ADMIN ロール（単体の
+        // isRegularMemberOrAbove と同じ条件）か SYSTEM_ADMIN（単体の上限免除と同じ条件。F00 §20.2 規則 6）を持つときだけ通す。
+        // ロール・プラットフォームロール・利用者状態は 1 照会でまとめて取る。
+        Set<Long> admins = capped
+                ? teamRecipientAccessQuery.findActiveExplicitAdminsOrSystemAdmins(teamId, nonRegular) : Set.of();
         Set<Long> result = new LinkedHashSet<>();
         for (Long id : ids) {
             Boolean regular = members.get(id);
@@ -179,9 +188,12 @@ public class ScopeContentAccessGate {
     /**
      * 親チーム上限を越えるか。ただし SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）として false。
      * 作成者・結果閲覧者・管理者ロールの成功経路に上限を AND する入口（アンケート結果など）用。
+     *
+     * <p>CMP-261124-0159 PR-SA で SYSTEM_ADMIN の免除を {@link #isBeyondTeamContentCap} 自体へ寄せたため、判定は同一
+     * （既存の呼び出し側のための別名）。</p>
      */
     public boolean isBeyondTeamContentCapUnlessSystemAdmin(Long userId, Long scopeId, String scopeType) {
-        return isBeyondTeamContentCap(userId, scopeId, scopeType) && !accessControlService.isSystemAdmin(userId);
+        return isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
@@ -198,12 +210,18 @@ public class ScopeContentAccessGate {
      * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
      */
     public boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType) {
-        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロール（user_roles だけの元管理者）を管理者扱いしない
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
-    /** 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。 */
+    /**
+     * 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。TEAM の非公開チームでは在籍も要る
+     * （CMP-261124-0159 PR-SA。在籍を失ってロールだけ残った元管理者を管理者扱いしない）。
+     */
     public boolean isScopeAdmin(Long userId, Long scopeId, String scopeType) {
-        return accessControlService.isAdmin(userId, scopeId, scopeType);
+        return accessControlService.isAdmin(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
@@ -212,13 +230,15 @@ public class ScopeContentAccessGate {
      * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
      */
     public boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName) {
-        return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, permissionName);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない
+        return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, permissionName)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
      * SYSTEM_ADMIN か（{@link AccessControlService#isSystemAdmin} への委譲。判定は同一。CMP-261124-0159 PR-D4）。
      *
-     * <p>門の判定自体は SYSTEM_ADMIN を特別扱いしない。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
+     * <p>門は在籍確認を通過した SYSTEM_ADMIN に上限を課さない（{@link #isBeyondTeamContentCap}。PR-SA で一元化）。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
      * （チャットの閲覧・試合詳細と統計）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
      * 読み取りの {@code @Transactional} 入口から role の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。</p>
      */
@@ -273,6 +293,10 @@ public class ScopeContentAccessGate {
                 beyond.add(key.teamId());
             }
         }
+        // SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・CMP-261124-0159 PR-SA。照会は上限越えがあるときだけ 1 本）
+        if (!beyond.isEmpty() && accessControlService.isSystemAdmin(userId)) {
+            return Set.of();
+        }
         return beyond;
     }
 
@@ -280,6 +304,12 @@ public class ScopeContentAccessGate {
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。
      * TEAM 以外・公開側のチームでは false（teams の主キーの問い合わせ 1 本だけ）。
+     *
+     * <p>正式メンバー以上は在籍（memberships）を要する。在籍を失って {@code user_roles} の ADMIN / DEPUTY_ADMIN だけが
+     * 残った元管理者は上限を越える（{@link AccessControlService#isRegularMemberOrAbove}）。SYSTEM_ADMIN は上限の対象外で false
+     * （F00 §20.2 規則 6。各経路の従来の判定（在籍確認・管理者ロール・作成者条件など）を通過する SYSTEM_ADMIN の結果を変えない。
+     * 在籍確認そのものは免除しないため、非在籍の SYSTEM_ADMIN を新たに通すことはない）。SYSTEM_ADMIN の照会は上限に抵触した
+     * ときだけ撃つ（CMP-261124-0159 PR-SA）。</p>
      */
     public boolean isBeyondTeamContentCap(Long userId, Long scopeId, String scopeType) {
         if (!TEAM.equals(scopeType) || scopeId == null) {
@@ -288,6 +318,10 @@ public class ScopeContentAccessGate {
         if (!membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
             return false;
         }
-        return userId == null || !accessControlService.isRegularMemberOrAbove(userId, scopeId, scopeType);
+        if (userId == null) {
+            return true;
+        }
+        return !accessControlService.isRegularMemberOrAbove(userId, scopeId, scopeType)
+                && !accessControlService.isSystemAdmin(userId);
     }
 }

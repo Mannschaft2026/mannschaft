@@ -21,6 +21,10 @@ import org.springframework.stereotype.Component;
  * <ol>
  *   <li><strong>SYSTEM_ADMIN は常に通す</strong> — 各メソッドは先に
  *       {@link AccessControlService#isSystemAdmin(Long)} を確認し、true なら無条件許可する。</li>
+ *   <li><strong>非公開チームの管理者判定は在籍を要する</strong>（CMP-261124-0159 PR-SA・F00 §20.2）—
+ *       {@link #isScopeAdmin} / {@link #isScopeStrictAdmin} / {@link #hasScopePermission} は、TEAM の非公開チーム
+ *       （{@code MEMBERS_AND_ABOVE}）では {@link ScopeContentAccessGate#isBeyondTeamContentCap} を AND し、在籍（memberships）を
+ *       失って {@code user_roles} のロールだけが残った元管理者を通さない。公開側のチーム・組織では従来と同一。</li>
  *   <li><strong>null / 非認証 / パース失敗は false</strong> — DB を参照せず早期に false を返す。</li>
  *   <li><strong>scopeType は文字列リテラル</strong> — SpEL から {@code 'TEAM'} / {@code 'ORGANIZATION'} を渡す。</li>
  *   <li><strong>委譲先の再利用</strong> — 新規 SQL は追加しない。</li>
@@ -54,7 +58,8 @@ public class AccessGuard {
         if (accessControlService.isSystemAdmin(userId)) {
             return true;
         }
-        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
@@ -73,7 +78,8 @@ public class AccessGuard {
         if (accessControlService.isSystemAdmin(userId)) {
             return true;
         }
-        return accessControlService.isAdmin(userId, scopeId, scopeType);
+        return accessControlService.isAdmin(userId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
@@ -139,7 +145,8 @@ public class AccessGuard {
         if (accessControlService.isSystemAdmin(userId)) {
             return true;
         }
-        return accessControlService.hasPermission(userId, scopeId, scopeType, permission);
+        return accessControlService.hasPermission(userId, scopeId, scopeType, permission)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**

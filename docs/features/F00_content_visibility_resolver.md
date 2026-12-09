@@ -3193,9 +3193,10 @@ type だけ厳格にガードする漸進的アプローチを採用。Phase B �
 3. 公開側のチームでは上限を課さない（規則 1 は `MEMBERS_AND_ABOVE` のときだけ発動）。
 4. 実装位置は §11.6（親 ORG 停止の連鎖ルール）と同じく `AbstractContentVisibilityResolver` の共通テンプレートで強制し、個別 Resolver に分散させない。`UserScopeRoleSnapshot` に「判定対象コンテンツの所属チームのうち非公開チームの ID 集合（`membersOnlyTeamIds`）」を積む。
 5. 一括読み込み: `filterAccessible` / `snapshotForUser` は、対象コンテンツ群の所属チーム ID をまとめて `SELECT id FROM teams WHERE id IN (...) AND visibility = 'MEMBERS_AND_ABOVE'` の **1 本**で引く（コンテンツ件数・チーム数に比例して問い合わせを増やさない。N+1 禁止）。1 リクエスト内のメモ化は §9.3 と同じ方式で、リクエストをまたぐキャッシュは持たない（公開範囲の変更は次のリクエストから即時に効く）。
-6. SYSTEM_ADMIN: **上限を課さない（既存挙動維持）**。各経路の SystemAdmin の結果は本戦役の前後で変わらない（新たなバイパスも新たな拒否も足さない）。
+6. SYSTEM_ADMIN: **上限を課さない（既存挙動維持）**。各経路の SystemAdmin の結果は本戦役の前後で変わらない（新たなバイパスも新たな拒否も足さない）。共通の門では PR-SA で一元化した: `ScopeContentAccessGate#isBeyondTeamContentCap`（と一括版 `findTeamIdsBeyondContentCap`・`filterAccessibleTeamIds`・`filterAccessibleUserIdsInTeam`）は SYSTEM_ADMIN に対して上限を越えない（false）と答える。各経路の従来の判定（在籍確認 `checkMembership` 相当・管理者ロール・作成者/所有者条件など）は免除しないため、それを通過していた SYSTEM_ADMIN（非公開チームにサポーター在籍のまま・管理者ロール兼任など）は従来どおり許可され、非在籍・非ロールの SYSTEM_ADMIN は従来どおり在籍確認で拒否される。SYSTEM_ADMIN の照会は上限に抵触したときだけ撃つ（上限の対象外の経路で照会を増やさない）。`isBeyondTeamContentCapUnlessSystemAdmin` は同一判定の別名として残す。
 7. **チームに在籍しない親組織の ADMIN**: 既存のチーム可視性判定（`visibleByLevel` の `MEMBERS_AND_ABOVE` は**そのチームのスコープでの**ロールだけを見る）に従い、非公開チームの詳細も中身も見えない（部外者と同一扱い）。親組織の ADMIN であることで上限を緩めない。組織の機能として配下チームの情報を集計表示する既存経路（組織ダッシュボード等）は §20.5.2 の棚卸しで個別に分類する。
 8. 未ログイン（`userId = null`）: §17 Q1 どおり PUBLIC のみ。非公開チームの中身は PUBLIC 記事であっても見えない（公開 EP は既存の「非公開チーム」と同じ 404 応答。F06.4 `ActivityPublicContractIT` の等価性番人 AC-32 を本規則込みで維持する）。
+9. **在籍の無いロール（PR-SA）**: 非公開チームでは、TEAM スコープの ADMIN / DEPUTY_ADMIN ロール（`user_roles`）は**在籍（`memberships` の離脱していない行）がある場合だけ**上限の内側に数える（門の `isRegularMemberOrAbove` と同じ規則）。在籍を失ってロールだけが残った元管理者は部外者と同一。適用先は Resolver 基盤（`UserScopeRoleSnapshot.roleOnlyTeamIds`。`MembershipBatchQueryService` が取得済みの在籍行から追加の照会なしで組み立てる）、`@PreAuthorize` の管理者判定（`AccessGuard#isScopeAdmin` / `isScopeStrictAdmin` / `hasScopePermission`）、秘匿ゲートの管理者短絡（`ScopeConcealingAccessGate`）、門の管理権限照会（`isScopeAdminOrAbove` / `isScopeAdmin` / `hasScopeAdminOrPermission`）。公開側のチームでは従来どおりロールだけで通る（挙動不変）。書き込みの管理者判定（`@PreAuthorize`・秘匿ゲート）も同じ部品を通るため、非公開チームのロール残存者は書き込みでも管理者扱いされない。
 
 ### 20.3 共通の門 `ScopeContentAccessGate#checkScopeContentAccess`
 
@@ -3211,10 +3212,10 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `boolean canAccessScopeContent(Long userId, Long scopeId, String scopeType)` | 上記の真偽版（例外を投げない） |
 | `Set<Long> filterAccessibleTeamIds(Long userId, Collection<Long> teamIds)` | 複数チームの一括版。在籍・管理者の一括取得（既存 `getTeamMembershipStates` の 2 本）＋在籍はあるが正式メンバー以上でないチームがあるときだけ非公開チーム判定 1 本。チーム数・件数に比例しない。在籍は archive 済みを除く投影で判定するため単体版より閲覧不可側に倒れる |
 | `Set<Long> findTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds)` | PR-D4。`isBeyondTeamContentCap` の一括版。非公開チームで正式メンバー以上でないチーム ID だけを返す（公開側・非公開チームの正式メンバー以上は含めない）。`filterAccessibleTeamIds` と違い在籍の有無で絞らないため、ダッシュボードの件数バッジ・チャンネル一覧・活動フィードなど「所属・参加の母集団から上限を越えるものだけを除く」用途に使う（公開側の結果を本戦役前と変えない）。問い合わせは非公開チーム判定 1 本＋非公開チームがあるときだけ在籍資格の一括取得 2 本 |
-| `boolean isBeyondTeamContentCap(Long userId, Long scopeId, String scopeType)` | TEAM の非公開チームで正式メンバー以上でなければ true（在籍の有無は問わない）。`ScopeConcealingAccessGate` が所有者・`permitted`・在籍メンバーの成功経路に AND する（AC-0159-94）。TEAM 以外・公開側は false |
+| `boolean isBeyondTeamContentCap(Long userId, Long scopeId, String scopeType)` | TEAM の非公開チームで正式メンバー以上でなければ true（在籍の有無は問わない。SYSTEM_ADMIN は false＝規則 6、PR-SA）。`ScopeConcealingAccessGate` が所有者・`permitted`・在籍メンバーの成功経路に AND する（AC-0159-94）。TEAM 以外・公開側は false |
 | `void checkMembershipForWrite(Long userId, Long scopeId, String scopeType)` | 中身を返さない書き込み用の別名。判定は `checkMembership` と同一（§20.5.1。呼び出し箇所の意図を明示し ArchUnit で分類するため） |
-| `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（判定は同一。SYSTEM_ADMIN を特別扱いしない）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
-| `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲（判定は同一）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
+| `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（SYSTEM_ADMIN を特別扱いしない）。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（在籍の無いロールを管理者扱いしない。規則 9。`isScopeAdmin` も同じ）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
+| `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（規則 9）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
 | `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
 
 - `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
