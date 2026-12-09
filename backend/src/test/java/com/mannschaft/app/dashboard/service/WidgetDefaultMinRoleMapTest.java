@@ -446,7 +446,10 @@ class WidgetDefaultMinRoleMapTest {
                 "ADMIN_TEAM_RESERVATIONS",
                 "ADMIN_ORG_MEMBERS",
                 "ADMIN_TEAM_BUDGET",
-                "ADMIN_ORG_BUDGET"
+                "ADMIN_ORG_BUDGET",
+                "ADMIN_TEAM_REPORTS",
+                "ADMIN_ORG_PAYMENTS",
+                "ADMIN_ORG_REPORTS"
         })
         @DisplayName("ロール制限ウィジェットは isConfigurable=false")
         void roleRestrictedWidgets_isConfigurableFalse(WidgetKey key) {

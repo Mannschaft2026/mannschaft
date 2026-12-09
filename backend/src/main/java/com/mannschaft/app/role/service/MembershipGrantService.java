@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
@@ -22,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -94,6 +96,8 @@ public class MembershipGrantService {
     private final MembershipService membershipService;
     private final UserRowLockService userRowLockService;
     private final InviteTokenRepository inviteTokenRepository;
+    private final ExtendedScopeGate extendedScopeGate;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     private static final String MEMBER_ROLE_NAME = "MEMBER";
@@ -114,6 +118,8 @@ public class MembershipGrantService {
     public void grantMemberRole(String scopeType, Long scopeId, Long userId, Long grantedBy, String source) {
         // 1. user 行を先にロックする（最初のクエリ）。参加申請承認は現行どおり ACTIVE を問わない。
         userRowLockService.lock(userId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(userId);
         ScopeType st = toScopeType(scopeType);
         // 2. 冪等性チェック（P1-2）。
         if (isAlreadyJoined(Mode.JOIN_REQUEST, st, scopeId, userId)) {
@@ -153,6 +159,8 @@ public class MembershipGrantService {
         if (userRowLockService.lock(userId) != UserRowLockService.UserState.ACTIVE) {
             throw new BusinessException(RoleErrorCode.ROLE_002);
         }
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。claim に触れる前に拒否する。
+        platformAccountAffiliationPolicy.assertAffiliatable(userId);
 
         // 2b. 付与の元の claim を、user 行の次にロックして読む（クラス javadoc「付与の元の claim」）。
         InviteClaimLock claim = lockGrantingClaim().orElse(null);
@@ -225,6 +233,8 @@ public class MembershipGrantService {
     private GrantTarget resolveGrantTarget(Long roleId) {
         String roleName = roleRepository.findById(roleId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001)).getName();
+        // 閉鎖中は新しい応援者を作らない（招待承諾・参加申請承認の共通の付与口。陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(roleName, extendedScopeGate);
         return InviteRolePolicy.grantTarget(roleName)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY));
     }
@@ -295,7 +305,10 @@ public class MembershipGrantService {
         membershipReq.setRoleKind(target.roleKind());
         membershipReq.setInvitedBy(grantedBy);
         membershipReq.setSource(source);
-        membershipService.join(membershipReq);
+        // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
+        // role の取引の中なので、ここで判定してから呼ぶ。
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)), () -> membershipService.join(membershipReq));
 
         if (flushAtEnd) {
             // 制約違反をこのメソッドの中で（呼び出し側のコミットを待たず）確定させる。flush は永続化コンテキスト全体に

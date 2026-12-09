@@ -247,6 +247,8 @@
           "saved_check": "バックアップコードを安全な場所に保存しました"
         },
         "reauth": {
+          "show_password": "パスワードを表示",
+          "hide_password": "パスワードを隠す",
           "disable_title": "2段階認証を無効化",
           "regenerate_title": "バックアップコードを再生成",
           "disable_description": "本人確認のため、次の情報をすべて入力してください。",

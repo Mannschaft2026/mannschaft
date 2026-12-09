@@ -1,6 +1,7 @@
 package com.mannschaft.app.role.service;
 
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -68,8 +69,11 @@ class MembershipGrantServiceTest {
     @Mock
     private InviteTokenRepository inviteTokenRepository;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private MembershipGrantService service;
@@ -116,6 +120,20 @@ class MembershipGrantServiceTest {
             assertThat(req.getScopeId()).isEqualTo(TEAM_ID);
             assertThat(req.getInvitedBy()).isEqualTo(GRANTED_BY);
             assertThat(req.getSource()).isEqualTo("INVITE_TOKEN");
+        }
+
+        @Test
+        @DisplayName("閉鎖中: SUPPORTER 招待の付与は 403 FEATURE_GATE_001 で何も書かない（陣 A3-4 追補）")
+        void 閉鎖中のSUPPORTER招待は付与しない() {
+            userIs(UserRowLockService.UserState.ACTIVE);
+            inviteRoleIs("SUPPORTER");
+            given(extendedScopeGate.isClosed()).willReturn(true);
+
+            assertThatThrownBy(() -> service.grantRole("TEAM", TEAM_ID, USER_ID, ROLE_ID, GRANTED_BY, "INVITE_TOKEN"))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode().getCode()).isEqualTo("FEATURE_GATE_001"));
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membershipService, never()).join(any());
         }
 
         @Test

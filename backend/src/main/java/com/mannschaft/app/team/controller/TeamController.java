@@ -1,7 +1,9 @@
 package com.mannschaft.app.team.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.team.service.TeamOrgSummaryService;
 import com.mannschaft.app.team.service.TeamRestoreService;
+import com.mannschaft.app.team.service.TeamClosurePolicy;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -18,6 +20,7 @@ import com.mannschaft.app.role.service.InviteService;
 import com.mannschaft.app.role.service.PermissionGroupService;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.role.dto.BlockRequest;
 import com.mannschaft.app.role.dto.BlockResponse;
 import com.mannschaft.app.role.dto.CreateInviteTokenRequest;
@@ -85,7 +88,10 @@ public class TeamController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    /** 運営アカウントの所属禁止の判定を取引の外で済ませる（team / supporter の取引を role へ越境させない。D-3T）。 */
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final FollowService followService;
+    private final TeamClosurePolicy teamClosurePolicy;
     private final ContentVisibilityChecker contentVisibilityChecker;
 
 
@@ -107,8 +113,11 @@ public class TeamController {
                                     .DuplicateNameConfirmationErrorResponse.class)))
     public ResponseEntity<ApiResponse<TeamResponse>> createTeam(
             @Valid @RequestBody CreateTeamRequest req) {
+        Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(teamService.createTeam(SecurityUtils.getCurrentUserId(), req));
+                .body(teamClosurePolicy.applySupporterCount(PlatformAccountAffiliationPolicy.callJudged(
+                        platformAccountAffiliationPolicy.judge(List.of(userId)),
+                        () -> teamService.createTeam(userId, req))));
     }
 
     /**
@@ -126,7 +135,7 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<PagedResponse<TeamSummaryResponse>> searchTeams(
             @RequestParam(required = false) String keyword, Pageable pageable) {
-        return ResponseEntity.ok(teamService.searchTeams(keyword, pageable));
+        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(teamService.searchTeams(keyword, pageable)));
     }
 
     // 全ユーザーに同一内容を返す（重複有無のみ）参照系 EP。/api/v1/teams/slug-available は
@@ -154,7 +163,7 @@ public class TeamController {
         // PUBLIC は未認証含め公開、それ以外は閲覧可能ロール未満（非メンバー等）に 403、不在は 404。
         contentVisibilityChecker.assertCanView(
                 ReferenceType.TEAM, id, SecurityUtils.getCurrentUserIdOrNull());
-        return ResponseEntity.ok(teamService.getTeam(slug));
+        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(teamService.getTeam(slug)));
     }
 
     @PatchMapping("/{slug}")
@@ -168,7 +177,7 @@ public class TeamController {
         // F00 正準: チームそのものの設定変更は当該チームの ADMIN/DEPUTY 相当のみ許可する
         //（同一クラスの兄弟 EP renameSlug と同じ流儀に揃える）。
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        return ResponseEntity.ok(teamService.updateTeam(id, req));
+        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(teamService.updateTeam(id, req)));
     }
 
     @PutMapping("/{slug}/slug")
@@ -179,7 +188,7 @@ public class TeamController {
         Long id = teamService.resolveTeamId(slug);
         // F00 正準: 当該チームの ADMIN/DEPUTY 相当のみ許可（独自 gate を作らず checkAdminOrAbove に委譲）
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        return ResponseEntity.ok(teamService.renameSlug(id, req.getNewSlug()));
+        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(teamService.renameSlug(id, req.getNewSlug())));
     }
 
     @DeleteMapping("/{slug}")
@@ -328,6 +337,7 @@ public class TeamController {
     // フォロー（SUPPORTER）
     // ========================================
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/follow")
     @Operation(summary = "チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "申請/承認成功")
@@ -344,9 +354,12 @@ public class TeamController {
         // 運営者が受け入れを無効化しているチームへの自己登録は拒否する。
         teamService.assertSupporterEnabled(id);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(supporterService.follow(userId, SCOPE_TYPE, id));
+                .body(PlatformAccountAffiliationPolicy.callJudged(
+                        platformAccountAffiliationPolicy.judge(List.of(userId)),
+                        () -> supporterService.follow(userId, SCOPE_TYPE, id)));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#unfollow は SecurityUtils.getCurrentUserId() 自身の"
             + "フォロー関係のみを解除し、他人のフォロー関係を指定する余地が無い")
     @DeleteMapping("/{slug}/follow")
@@ -358,6 +371,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#getFollowStatus は SecurityUtils.getCurrentUserId() と"
             + "対象チームの間の自分自身のフォロー関係のみを返し、他人のフォロー状態を"
             + "指定する余地が無い")
@@ -379,6 +393,7 @@ public class TeamController {
     // （非会員/一般メンバーの無防備アクセスを根治。SupporterService 側は既に
     // applicationId ↔ scope の不一致を SUPPORTER_003 として存在秘匿する実装済み・BOLA対策は温存）。
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporters")
     @Operation(summary = "承認済みサポーター一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -389,6 +404,7 @@ public class TeamController {
         return ResponseEntity.ok(supporterService.getSupporters(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporter-applications")
     @Operation(summary = "サポーター申請一覧（全ステータス）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -399,6 +415,7 @@ public class TeamController {
         return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/approve")
     @Operation(summary = "サポーター申請を個別承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "承認成功")
@@ -406,10 +423,13 @@ public class TeamController {
             @PathVariable String slug, @PathVariable Long applicationId) {
         Long id = teamService.resolveTeamId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        supporterService.approve(applicationId, SCOPE_TYPE, id);
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
+                () -> supporterService.approve(applicationId, SCOPE_TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/reject")
     @Operation(summary = "サポーター申請を個別却下")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "却下成功")
@@ -421,6 +441,7 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/bulk-approve")
     @Operation(summary = "サポーター申請を一括承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "一括承認成功")
@@ -428,10 +449,14 @@ public class TeamController {
             @PathVariable String slug, @Valid @RequestBody BulkApproveRequest request) {
         Long id = teamService.resolveTeamId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        supporterService.bulkApprove(request, SCOPE_TYPE, id);
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(
+                        supporterService.findApplicantUserIds(request.getApplicationIds())),
+                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定取得（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -441,6 +466,7 @@ public class TeamController {
         return ResponseEntity.ok(ApiResponse.of(supporterService.getSettings(SCOPE_TYPE, id)));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PutMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定更新（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
@@ -683,7 +709,7 @@ public class TeamController {
         // メンバー一覧（getMembers）と同じ visibility ラダーで保護する。
         contentVisibilityChecker.assertCanView(
                 ReferenceType.TEAM, id, SecurityUtils.getCurrentUserIdOrNull());
-        List<FollowResponse> followers = followService.getTeamFollowers(id, size);
+        List<FollowResponse> followers = followService.getTeamFollowers(id, size, teamClosurePolicy.isClosed());
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 }

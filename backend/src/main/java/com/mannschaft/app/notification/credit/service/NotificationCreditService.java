@@ -12,6 +12,7 @@ import com.mannschaft.app.notification.credit.entity.NotificationSourceType;
 import com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.event.NotificationCreditFreeQuotaAlertEvent;
+import com.mannschaft.app.notification.credit.event.NotificationCreditQuotaReachedEvent;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationMonthlyUsageRepository;
@@ -150,6 +151,10 @@ public class NotificationCreditService {
                     graceUsed = creditNeeded;
                     log.warn("通知クレジット不足: 猶予期間開始 organizationId={}, debt={}",
                             organizationId, creditNeeded);
+                    // 上限到達（72時間後に送信停止）を組織 ADMIN へ知らせる（陣 A3-2・マスター裁可 3）。
+                    // 猶予期間の開始は猶予期間ごとに1回しか起きないため、通知も1回だけになる。
+                    // 配送は AFTER_COMMIT のリスナーが業務トランザクションの外で行う（Issue #2990 と同じ境界）。
+                    eventPublisher.publishEvent(new NotificationCreditQuotaReachedEvent(organizationId));
                 } else {
                     // 猶予期間中かチェック
                     LocalDateTime gracePeriodEnd = balance.getGracePeriodStartAt()
