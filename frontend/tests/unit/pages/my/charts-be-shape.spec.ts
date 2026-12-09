@@ -3,7 +3,7 @@ import { useNuxtApp } from '#imports'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, nextTick } from 'vue'
 import Page from '~/pages/my/charts.vue'
-import type { ChartRecordDetail, ChartRecordSummary } from '~/types/chart'
+import type { ChartRecordSummary, MyChartDetail } from '~/types/chart'
 
 /**
  * CMP-261204-1816 AC-8・AC-12・AC-16: マイカルテが BE 形式（ChartRecordSummaryResponse / ChartRecordResponse）で表示できる。
@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   handleApiError: vi.fn(),
 }))
-mockNuxtImport('useChartApi', () => () => ({ listMyCharts: mocks.listMyCharts, get: mocks.get }))
+// CMP-261205-2113: 詳細は本人向けの getMyChart（/api/v1/charts/me/{id}）で取る
+mockNuxtImport('useChartApi', () => () => ({ listMyCharts: mocks.listMyCharts, getMyChart: mocks.get }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: mocks.notifyError, warn: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({
   handleApiError: mocks.handleApiError,
@@ -44,7 +45,7 @@ const SUMMARY: ChartRecordSummary = {
   isSharedToCustomer: true,
 }
 
-const DETAIL: ChartRecordDetail = {
+const DETAIL: MyChartDetail = {
   id: 7,
   teamId: 5,
   visitDate: '2026-08-20',
@@ -52,9 +53,8 @@ const DETAIL: ChartRecordDetail = {
   treatmentNote: '施術メモ本文',
   nextRecommendation: '2週間後に再来',
   nextVisitRecommendedDate: '2026-09-03',
-  photos: [{ id: 1, photoType: 'AFTER', signedUrl: 'https://cdn.example.test/a.png', note: '仕上がり' }],
-  sectionsEnabled: {},
-  version: 1,
+  // CMP-261205-2113 M-3: 本人向けの写真はスタッフのメモ（note）を持たない。alt は写真の種別の訳
+  photos: [{ id: 1, photoType: 'AFTER', signedUrl: 'https://cdn.example.test/a.png' }],
 }
 
 async function flush() {
@@ -92,7 +92,7 @@ describe('pages/my/charts.vue — BE 形式での表示（AC-8）', () => {
     await flush()
     await wrapper.get('[data-testid="my-chart-7"]').trigger('click')
     await flush()
-    expect(mocks.get).toHaveBeenCalledWith('5', 7)
+    expect(mocks.get).toHaveBeenCalledWith(7)
     const dialog = wrapper.get('[data-testid="dialog"]')
     expect(dialog.text()).toContain('施術メモ本文')
     expect(dialog.text()).toContain('2週間後に再来')
@@ -100,7 +100,7 @@ describe('pages/my/charts.vue — BE 形式での表示（AC-8）', () => {
     expect(dialog.text()).toContain('担当者未設定')
     const img = dialog.get('img')
     expect(img.attributes('src')).toBe('https://cdn.example.test/a.png')
-    expect(img.attributes('alt')).toBe('仕上がり')
+    expect(img.attributes('alt')).toBe('アフター')
   })
 
   it('詳細: photos が無い応答でも例外にならない', async () => {
