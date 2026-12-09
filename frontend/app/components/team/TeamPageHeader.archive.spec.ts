@@ -22,7 +22,7 @@ describe('チームヘッダーのアーカイブ導線', () => {
   it('デスクトップボタンとモバイルその他メニューから同じ確認処理へ到達する', async () => {
     const wrapper = await mountHeader()
     const button = wrapper.get('[data-testid="team-archive-button"]')
-    expect(button.classes()).toContain('sm:inline-flex')
+    expect(button.classes()).toContain('md:inline-flex')
     await button.trigger('click')
     const items = wrapper.findComponent(MenuStub).props('model') as { icon: string, command: () => void }[]
     items.find(item => item.icon === 'pi pi-box')!.command()
