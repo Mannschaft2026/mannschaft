@@ -54,6 +54,10 @@ class ContentTranslationServiceTest {
     @Mock
     private ContentTranslationStatusService contentTranslationStatusService;
 
+    /** 陣 A3-5b: 既定（モックの空集合・何もしない）は開放中と同じ振る舞い。閉鎖中は ExtendedScopeClosure で固める。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
     @InjectMocks
     private ContentTranslationService sut;
 
@@ -105,6 +109,59 @@ class ContentTranslationServiceTest {
         req.setSummary("Summary");
         req.setSourceUpdatedAt(SOURCE_UPDATED_AT);
         return req;
+    }
+
+    // ========================================
+    // 先行リリースの閉鎖中（陣 A3-5b）
+    // ========================================
+
+    @Nested
+    @DisplayName("閉鎖中（範囲外の原文種別＝ナレッジベース。陣 A3-5b）")
+    class ExtendedScopeClosure {
+
+        @Test
+        @DisplayName("ID 指定はスコープ配下の確認（越境は TRANSLATION_002）の後に原文種別を判定する")
+        void ID指定はスコープ確認の後に判定() {
+            ContentTranslationEntity entity = createEntity("DRAFT");
+            ReflectionTestUtils.setField(entity, "sourceType", "KNOWLEDGE_BASE");
+            given(contentTranslationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(1L, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.willThrow(new BusinessException(
+                            com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
+                    .given(extendedScopeTypeGuard).requireInScope("KNOWLEDGE_BASE");
+
+            assertThatThrownBy(() -> sut.getTranslation(SCOPE_TYPE, SCOPE_ID, 1L))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001));
+            assertThatThrownBy(() -> sut.publishTranslation(1L, SCOPE_TYPE, SCOPE_ID))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(contentTranslationStatusService);
+
+            given(contentTranslationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(2L, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.empty());
+            assertThatThrownBy(() -> sut.getTranslation(SCOPE_TYPE, SCOPE_ID, 2L))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(TranslationErrorCode.TRANSLATION_002));
+        }
+
+        @Test
+        @DisplayName("一覧・集計は範囲外の原文種別を除く照会を使う")
+        void 一覧と集計は除外() {
+            given(extendedScopeTypeGuard.closedConstantsOf(com.mannschaft.app.translation.TranslationSourceType.class))
+                    .willReturn(java.util.EnumSet.of(com.mannschaft.app.translation.TranslationSourceType.KNOWLEDGE_BASE));
+            given(contentTranslationRepository.findByScopeExcludingSourceTypes(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), any(), any(), eq(List.of("KNOWLEDGE_BASE")), any(Pageable.class)))
+                    .willReturn(Page.empty());
+            given(contentTranslationQueryRepository.countByStatusGrouped(SCOPE_TYPE, SCOPE_ID, List.of("KNOWLEDGE_BASE")))
+                    .willReturn(Map.of());
+
+            sut.listTranslations(SCOPE_TYPE, SCOPE_ID, null, null, null, 0, 20);
+            sut.getDashboard(SCOPE_TYPE, SCOPE_ID);
+
+            verify(contentTranslationRepository, org.mockito.Mockito.never())
+                    .findByScope(any(), any(), any(), any(), any(), any());
+            verify(contentTranslationQueryRepository, org.mockito.Mockito.never()).countByStatusGrouped(any(), any());
+        }
     }
 
     // ========================================

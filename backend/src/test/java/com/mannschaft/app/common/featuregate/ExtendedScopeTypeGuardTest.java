@@ -31,7 +31,7 @@ class ExtendedScopeTypeGuardTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"VILLAGE", "village", "villages", "TOURNAMENT", "tournaments", "TOURNAMENT_DIVISION",
-            "tournament-divisions", "COMMITTEE", "committees", " Village "})
+            "tournament-divisions", "COMMITTEE", "committees", " Village ", "KNOWLEDGE_BASE", "knowledge-base"})
     @DisplayName("閉鎖中は範囲外スコープ種別を FEATURE_GATE_001 で拒否する（大文字小文字・複数形・ハイフンを吸収）")
     void 閉鎖中は範囲外を拒否(String value) {
         given(gate.isClosed()).willReturn(true);
@@ -69,7 +69,7 @@ class ExtendedScopeTypeGuardTest {
      * {@link ExtendedScopeTypeGuard#OUT_OF_SCOPE} へ足し忘れると、ここで赤になる。
      */
     @Test
-    @DisplayName("スコープ種別の列挙: 村・大会・委員会の定数は全て範囲外、他は範囲内（取りこぼし検知）")
+    @DisplayName("スコープ種別・原文種別の列挙: 村・大会・委員会・ナレッジベースの定数は全て範囲外、他は範囲内（取りこぼし検知）")
     void 列挙の取りこぼし検知() {
         List<Enum<?>> all = new ArrayList<>();
         for (Class<? extends Enum<?>> type : List.of(
@@ -79,14 +79,22 @@ class ExtendedScopeTypeGuardTest {
                 com.mannschaft.app.social.announcement.AnnouncementScopeType.class,
                 com.mannschaft.app.tournament.ContactSpaceScopeType.class,
                 com.mannschaft.app.favorite.FavoriteEntityType.class,
-                com.mannschaft.app.chat.ChannelType.class)) {
+                com.mannschaft.app.chat.ChannelType.class,
+                // 陣 A3-5b: 翻訳の原文種別（contentType）。ナレッジベースは範囲外パッケージ
+                com.mannschaft.app.translation.TranslationSourceType.class,
+                // 陣 A3-5b: ID 指定経路が範囲外を取り得ないことの根拠（スケジュール・ファイル・ToDo・キープ）。全て範囲内
+                com.mannschaft.app.common.storage.quota.StorageScopeType.class,
+                com.mannschaft.app.schedule.CalendarSyncScopeType.class,
+                com.mannschaft.app.schedule.ScheduleKeepScopeType.class,
+                com.mannschaft.app.schedule.CrossRefTargetType.class,
+                com.mannschaft.app.todo.TodoScopeType.class)) {
             all.addAll(List.of(type.getEnumConstants()));
         }
         assertThat(all).isNotEmpty();
         for (Enum<?> constant : all) {
             boolean expectedOut = constant.name().contains("VILLAGE") || constant.name().contains("TOURNAMENT")
                     || constant.name().contains("COMMITTEE") || constant.name().equals("ADVERTISER_AD")
-                    || constant.name().equals("EVENT_CHAT");
+                    || constant.name().equals("EVENT_CHAT") || constant.name().equals("KNOWLEDGE_BASE");
             assertThat(ExtendedScopeTypeGuard.isOutOfScopeType(constant))
                     .as("%s.%s", constant.getDeclaringClass().getSimpleName(), constant.name())
                     .isEqualTo(expectedOut);

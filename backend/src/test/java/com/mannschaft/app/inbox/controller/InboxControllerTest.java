@@ -88,6 +88,10 @@ class InboxControllerTest {
     @MockitoBean
     private InboxBulkService bulkService;
 
+    /** 閉鎖中の範囲外スコープの門（陣 A3-5b）。契約テストでは常に通す */
+    @MockitoBean
+    private com.mannschaft.app.inbox.service.InboxAccessGuard inboxAccessGuard;
+
     // JwtAuthenticationFilter 依存解決用
     @MockitoBean
     private AuthTokenService authTokenService;

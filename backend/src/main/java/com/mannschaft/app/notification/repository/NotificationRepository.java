@@ -46,6 +46,23 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     long countByUserIdAndIsReadFalse(Long userId);
 
     /**
+     * ユーザーの通知一覧から、指定のスコープ種別（閉鎖中の範囲外）を除いてページング取得する（陣 A3-5b）。
+     */
+    Page<NotificationEntity> findByUserIdAndScopeTypeNotInOrderByCreatedAtDesc(
+            Long userId, Collection<NotificationScopeType> excludedScopeTypes, Pageable pageable);
+
+    /**
+     * 既読状態で絞り込み、指定のスコープ種別（閉鎖中の範囲外）を除いてページング取得する（陣 A3-5b）。
+     */
+    Page<NotificationEntity> findByUserIdAndIsReadAndScopeTypeNotInOrderByCreatedAtDesc(
+            Long userId, Boolean isRead, Collection<NotificationScopeType> excludedScopeTypes, Pageable pageable);
+
+    /**
+     * 指定のスコープ種別（閉鎖中の範囲外）を除いた未読件数（陣 A3-5b）。
+     */
+    long countByUserIdAndIsReadFalseAndScopeTypeNotIn(Long userId, Collection<NotificationScopeType> excludedScopeTypes);
+
+    /**
      * ユーザーの全通知件数を取得する。
      */
     long countByUserId(Long userId);
@@ -56,6 +73,15 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying
     @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.userId = :userId AND n.isRead = false")
     int markAllAsReadByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定のスコープ種別（閉鎖中の範囲外）を除いて、ユーザーの未読通知を全て既読にする（陣 A3-5b）。
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP "
+            + "WHERE n.userId = :userId AND n.isRead = false AND n.scopeType NOT IN :excluded")
+    int markAllAsReadByUserIdExcludingScopeTypes(@Param("userId") Long userId,
+                                                 @Param("excluded") Collection<NotificationScopeType> excluded);
 
     /**
      * 本人宛ての、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 AC1-3）。

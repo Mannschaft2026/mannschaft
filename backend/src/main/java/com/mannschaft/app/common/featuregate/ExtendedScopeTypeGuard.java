@@ -42,7 +42,9 @@ public class ExtendedScopeTypeGuard {
             // 告知の配信元（AnnouncementScopeType）。広告は範囲外パッケージ
             "ADVERTISER_AD",
             // チャットのチャンネル種別（ChannelType）のうち範囲外パッケージ（村・イベント・大会）に属するもの
-            "VILLAGE_LOBBY", "EVENT_CHAT", "TOURNAMENT_CHAT", "TOURNAMENT_DIVISION_CHAT");
+            "VILLAGE_LOBBY", "EVENT_CHAT", "TOURNAMENT_CHAT", "TOURNAMENT_DIVISION_CHAT",
+            // 翻訳の原文種別（TranslationSourceType）のうち範囲外パッケージ（knowledgebase）を指すもの（陣 A3-5b）
+            "KNOWLEDGE_BASE");
 
     private final ExtendedScopeGate extendedScopeGate;
 
@@ -66,6 +68,25 @@ public class ExtendedScopeTypeGuard {
         if (isOutOfScopeType(scopeType) && extendedScopeGate.isClosed()) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
+    }
+
+    /**
+     * 列挙のうち範囲外の定数の集合を返す（閉鎖中だけ。開放中は空）。一覧の除外条件（{@code NOT IN}）に使う（陣 A3-5b）。
+     *
+     * @param type スコープ種別・原文種別などの列挙
+     * @return 閉鎖中なら範囲外の定数、開放中なら空集合（呼び出し側は空なら従来の照会を使う）
+     */
+    public <E extends Enum<E>> Set<E> closedConstantsOf(Class<E> type) {
+        java.util.EnumSet<E> closed = java.util.EnumSet.noneOf(type);
+        if (!shouldExcludeOutOfScope()) {
+            return closed;
+        }
+        for (E constant : type.getEnumConstants()) {
+            if (isOutOfScopeType(constant)) {
+                closed.add(constant);
+            }
+        }
+        return closed;
     }
 
     /** 範囲外のスコープ種別を集約から除外すべきか（閉鎖中なら true）。 */
