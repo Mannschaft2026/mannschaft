@@ -21,7 +21,7 @@ test.setTimeout(300_000)
 const ledger = path.resolve('tests', 'e2e', '.auth', `cmp0658-${RUN}-assets.json`)
 const title = `0658遷移${RUN}`
 
-test('下書きからの正規遷移と不正遷移・権限境界', async ({ browser }) => {
+test('下書きと公開済みの遷移ガード・権限境界', async ({ browser }) => {
   const required = ['BASE_URL', 'API_BASE_URL', 'N1P1_MYSQL_CONTAINER', 'N1P1_MYSQL_DATABASE', 'N1P1_VALKEY_CONTAINER', 'CMP_260903_0658_REAL_DB']
   for (const key of required) expect(process.env[key], `${key} に専用環境を明示`).toBeTruthy()
   for (const address of [FE, API]) {
@@ -97,6 +97,32 @@ test('下書きからの正規遷移と不正遷移・権限境界', async ({ br
     await expect(session.page.getByTestId('shift-transition-ADJUSTING')).toBeVisible()
     await session.page.reload()
     await expect(session.page.getByTestId('shift-transition-ADJUSTING')).toBeVisible({ timeout: 60_000 })
+    // 公開済みの検体を作り、逆行と同状態への遷移をそれぞれ拒否する。
+    await must(admin, 'POST', `${transition}ADJUSTING`)
+    await must(admin, 'POST', `${transition}PUBLISHED`)
+    expect(state()).toBe('PUBLISHED')
+    for (const target of ['COLLECTING', 'PUBLISHED']) {
+      const rejected = await apiAs(admin, 'POST', `${transition}${target}`)
+      expect(rejected.status, `PUBLISHED → ${target}`).toBe(409)
+      expect(rejected.body.error.code).toBe('SHIFT_012')
+      expect(state()).toBe('PUBLISHED')
+    }
+
+    // 公開済みからの正規アーカイブは確認ダイアログを含め画面で操作する。
+    await session.page.reload()
+    const archive = session.page.getByTestId('shift-transition-ARCHIVED')
+    await expect(archive).toBeVisible({ timeout: 60_000 })
+    await expect(session.page.getByTestId('shift-transition-COLLECTING')).toHaveCount(0)
+    await archive.click()
+    const dialog = session.page.getByRole('alertdialog')
+    await expect(dialog.getByText('シフト表をアーカイブしますか？')).toBeVisible()
+    const archiveResponse = responseOf(session.page, new RegExp(`/api/v1/shifts/schedules/${scheduleId}/transition$`), 'POST')
+    await dialog.getByRole('button', { name: 'アーカイブする' }).click()
+    expect((await archiveResponse).status()).toBe(200)
+    await expect.poll(state).toBe('ARCHIVED')
+    await session.page.reload()
+    await expect(session.page.getByText(title, { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(session.page.getByTestId('shift-transition-ARCHIVED')).toHaveCount(0)
     for (const { apiOrigins } of contexts) expect([...apiOrigins]).toEqual([new URL(API).origin])
   } finally {
     for (const { context } of contexts) await context.close()
