@@ -19,7 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -73,11 +72,14 @@ class ShiftBudgetSummaryServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
     private ShiftBudgetSummaryService service;
 
     @BeforeEach
     void setUpSecurity() {
+        // 在籍の判定は共通の門（ORGANIZATION スコープでは isMember と同一）。実物を AccessControlService のモックの上に組む。
+        service = new ShiftBudgetSummaryService(allocationRepository, consumptionRepository, todoBudgetLinkRepository,
+                alertRepository, featureService, accessControlService,
+                new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }

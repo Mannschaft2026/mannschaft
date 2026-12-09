@@ -14,12 +14,13 @@ import com.mannschaft.app.notification.credit.repository.NotificationMonthlyUsag
 import com.mannschaft.app.notification.credit.repository.OrganizationNotificationBalanceRepository;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import com.mannschaft.app.notification.credit.event.NotificationCreditFreeQuotaAlertEvent;
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneDeserializer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -63,8 +65,99 @@ class NotificationCreditServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    @InjectMocks
+    /**
+     * CMP-261002-1600: 猶予期間の判定は注入した壁時計（{@code wallClock}）で行う。
+     * 実時刻から十分離れた固定時刻にすることで、実時刻 {@code now()} に依存した判定が
+     * 残っていれば必ず落ちるようにしている。
+     */
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
+
     private NotificationCreditService service;
+
+    @BeforeEach
+    void setUp() {
+        Clock fixedClock = Clock.fixed(
+                FIXED_NOW.atZone(LocalDateTimeTimezoneDeserializer.SERVER_ZONE).toInstant(),
+                LocalDateTimeTimezoneDeserializer.SERVER_ZONE);
+        service = new NotificationCreditService(balanceRepository, purchaseRepository, packageRepository,
+                monthlyUsageRepository, eventPublisher, fixedClock);
+    }
+
+    /** 無料枠を使い切り・クレジット残高ゼロで、指定時刻に猶予期間が始まっている残高。 */
+    private OrganizationNotificationBalanceEntity balanceInGracePeriodSince(LocalDateTime graceStartAt) {
+        OrganizationNotificationBalanceEntity balance = OrganizationNotificationBalanceEntity.builder()
+                .organizationId(1L)
+                .freeUsedThisMonth(10000L)
+                .freeQuotaMonth(LocalDate.now().withDayOfMonth(1))
+                .creditBalance(0L)
+                .gracePeriodStartAt(graceStartAt)
+                .gracePeriodDebt(200L)
+                .build();
+        given(balanceRepository.findByOrganizationIdForUpdate(1L)).willReturn(Optional.of(balance));
+        given(balanceRepository.findByOrganizationId(1L)).willReturn(Optional.of(balance));
+        given(balanceRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(monthlyUsageRepository.findByOrganizationIdAndMonthAndSourceType(any(), any(), any()))
+                .willReturn(Optional.empty());
+        given(monthlyUsageRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        return balance;
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // 猶予期間72時間の境界（CMP-261002-1600）
+    // ─────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("猶予期間72時間の境界 - consume と isSendBlocked の一致・Clock 注入")
+    class GracePeriodBoundaryTests {
+
+        @Test
+        @DisplayName("ちょうど72時間: consume は送信を許可し負債を積み増す（72時間以内は送信許可）")
+        void consume_exactly72Hours_allowed() {
+            OrganizationNotificationBalanceEntity balance = balanceInGracePeriodSince(FIXED_NOW.minusHours(72));
+
+            service.consume(1L, 100, NotificationSourceType.NOTIFY_ALL);
+
+            assertThat(balance.getGracePeriodDebt()).isEqualTo(300L);
+        }
+
+        @Test
+        @DisplayName("ちょうど72時間: isSendBlocked も false（consume と一致）")
+        void isSendBlocked_exactly72Hours_false() {
+            balanceInGracePeriodSince(FIXED_NOW.minusHours(72));
+
+            assertThat(service.isSendBlocked(1L)).isFalse();
+        }
+
+        @Test
+        @DisplayName("72時間＋1秒: consume は CREDIT_INSUFFICIENT でブロックする")
+        void consume_72HoursPlus1Second_blocked() {
+            balanceInGracePeriodSince(FIXED_NOW.minusHours(72).minusSeconds(1));
+
+            assertThatThrownBy(() -> service.consume(1L, 100, NotificationSourceType.NOTIFY_ALL))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(NotificationCreditErrorCode.CREDIT_INSUFFICIENT));
+        }
+
+        @Test
+        @DisplayName("72時間＋1秒: isSendBlocked も true（consume と一致）")
+        void isSendBlocked_72HoursPlus1Second_true() {
+            balanceInGracePeriodSince(FIXED_NOW.minusHours(72).minusSeconds(1));
+
+            assertThat(service.isSendBlocked(1L)).isTrue();
+        }
+
+        @Test
+        @DisplayName("72時間−1秒: consume は送信を許可する")
+        void consume_72HoursMinus1Second_allowed() {
+            OrganizationNotificationBalanceEntity balance =
+                    balanceInGracePeriodSince(FIXED_NOW.minusHours(72).plusSeconds(1));
+
+            service.consume(1L, 100, NotificationSourceType.NOTIFY_ALL);
+
+            assertThat(balance.getGracePeriodDebt()).isEqualTo(300L);
+        }
+    }
 
     // ─────────────────────────────────────────────────────────
     // consume()
@@ -194,8 +287,8 @@ class NotificationCreditServiceTest {
             // when
             service.consume(1L, 100, NotificationSourceType.CONFIRMABLE);
 
-            // then: 猶予期間が開始する
-            assertThat(balance.getGracePeriodStartAt()).isNotNull();
+            // then: 猶予期間が注入した Clock の現在時刻で開始する
+            assertThat(balance.getGracePeriodStartAt()).isEqualTo(FIXED_NOW);
             assertThat(balance.getGracePeriodDebt()).isEqualTo(100L);
         }
 
@@ -213,7 +306,7 @@ class NotificationCreditServiceTest {
                     .freeQuotaMonth(firstOfMonth)
                     .creditBalance(0L)
                     // 猶予期間を73時間前に設定（超過）
-                    .gracePeriodStartAt(LocalDateTime.now().minusHours(73))
+                    .gracePeriodStartAt(FIXED_NOW.minusHours(73))
                     .gracePeriodDebt(200L)
                     .build();
 

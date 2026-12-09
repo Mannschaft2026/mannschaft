@@ -23,6 +23,7 @@ mockNuxtImport('useAuthStore', () => () => auth)
 mockNuxtImport('useApi', () => () => mocks.api)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: (e: { statusCode?: number }) => e?.statusCode === 403 || e?.statusCode === 404 }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.error, success: mocks.success }))
 
 function request(status: ChangeRequestStatus = 'OPEN', id = 7): ChangeRequest {
