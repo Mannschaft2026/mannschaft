@@ -219,7 +219,8 @@ class GeonamesImportServiceTest {
                 new GeonamesImportService(jdbcTemplate, geonamesMetadataRepository);
         List<Integer> batchSizes = recordBatchSizes();
         when(geonamesMetadataRepository.findById((short) 1)).thenReturn(Optional.empty());
-        // 実際の GeoNames 配布 zip と同じく、データ本体の後ろに readme.txt 以外のエントリが続く形
+        // 単一エントリの zip でも、読み終えた後の getNextEntry で zip ストリームが閉じていてはならない
+        // （複数エントリは importFromZip_multipleEntries_readsAllTxtEntries で検証する）
         Path zip = writeZip("allCountries.txt", tsvRows(0, 5_101));
 
         GeonamesImportService.GeonamesImportResult result = service.importFromZip(zip, 5_101L);

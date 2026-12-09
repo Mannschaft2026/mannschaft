@@ -247,6 +247,8 @@
           "saved_check": "He guardado los códigos de respaldo en un lugar seguro"
         },
         "reauth": {
+          "show_password": "Mostrar contraseña",
+          "hide_password": "Ocultar contraseña",
           "disable_title": "Desactivar la autenticación de dos factores",
           "regenerate_title": "Regenerar códigos de respaldo",
           "disable_description": "Para verificar tu identidad, introduce toda la información siguiente.",

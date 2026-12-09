@@ -77,6 +77,8 @@ class PreviewReadTransactionBoundaryTest {
             dependency(context, BulletinAnnouncementPreviewReader.class);
             // 大会連絡スペースの閲覧門（CMP-261116-0726）。この試験の対象スレッドは大会スコープではない
             dependency(context, BulletinTournamentScopeAccessGuard.class);
+            // 範囲外スコープの閉鎖判定（陣 A3-5）。この試験の対象スレッドは範囲内
+            dependency(context, BulletinThreadScopeGate.class);
             context.refresh();
             context.getBean(TxControl.class).check(); // annotation interceptor の陽性対照
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();

@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.resident.dto.CreateResidentRequest;
@@ -37,6 +38,9 @@ class ResidentRegistryServiceTest {
     @Mock private ResidentMapper residentMapper;
     @Mock private EncryptionService encryptionService;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ResidentRegistryService service;
 
     @Nested

@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.dto.CreateDwellingUnitRequest;
 import com.mannschaft.app.resident.dto.DwellingUnitResponse;
@@ -31,6 +32,9 @@ class DwellingUnitServiceTest {
     @Mock private DwellingUnitRepository dwellingUnitRepository;
     @Mock private ResidentMapper residentMapper;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private DwellingUnitService service;
 
     private static final Long TEAM_ID = 1L;

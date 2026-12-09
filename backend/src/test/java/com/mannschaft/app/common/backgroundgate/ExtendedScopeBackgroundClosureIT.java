@@ -123,7 +123,7 @@ class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
             "com.mannschaft.app.ticket.service.TicketExpiryBatchService#cleanupPendingBooks",
             "com.mannschaft.app.ticket.service.TicketExpiryBatchService#sendExpiryNotifications",
             "com.mannschaft.app.village.batch.VillageEventUpcomingNoticeBatchService#runBatch",
-            "com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchService#runBatch",
+            "com.mannschaft.app.village.batch.VillageHeadmanSuccessionBatchScheduler#runBatch",
             "com.mannschaft.app.village.batch.VillageLobbyDailyThreadBatchService#runBatch",
             "com.mannschaft.app.village.batch.VillagePilgrimageBatchService#runBatch",
             "com.mannschaft.app.onboarding.service.OnboardingReminderBatchService#processReminders",
