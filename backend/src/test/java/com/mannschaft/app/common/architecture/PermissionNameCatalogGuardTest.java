@@ -64,6 +64,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       — CMP-041 で新設した「ADMIN もしくは Permission 保有 DEPUTY_ADMIN」判定の汎用入口</li>
  *   <li>{@code AccessControlService.checkAdminOrHasPermissionInScope(userId, scopeId, scopeType, permissionName)}
  *       — 同上の例外版</li>
+ *   <li>{@code ScopeContentAccessGate.hasScopeAdminOrPermission(userId, scopeId, scopeType, permissionName)}
+ *       — 共通の門の委譲口（CMP-261205-2113。判定は上と同一）</li>
  *   <li>{@code UserRoleRepository.existsDeputyAdminWithPermissionInOrganization(userId, organizationId, permissionName)}</li>
  *   <li>{@code UserRoleRepository.existsDeputyAdminWithPermissionInTeam(userId, teamId, permissionName)}</li>
  *   <li>{@code UserRoleRepository.findDeputyAdminPermittedTeamIds(userId, teamIds, permissionName)} /
@@ -119,6 +121,9 @@ class PermissionNameCatalogGuardTest {
             // CMP-041 第一陣で新設した「ADMIN or Permission 保有 DEPUTY_ADMIN」判定の汎用入口
             Map.entry("hasAdminOrPermissionInScope", 4),
             Map.entry("checkAdminOrHasPermissionInScope", 4),
+            // CMP-261205-2113: 共通の門 ScopeContentAccessGate の委譲口（判定は hasAdminOrPermissionInScope と同一）。
+            // 門を経由する呼び出し（カルテの MANAGE_CHARTS 等）も権限名をカタログと突き合わせる。
+            Map.entry("hasScopeAdminOrPermission", 4),
             Map.entry("existsDeputyAdminWithPermissionInOrganization", 3),
             Map.entry("existsDeputyAdminWithPermissionInTeam", 3),
             // CMP-041 五番隊のバルククエリ（Repository 直・Service 経由の双方）
@@ -156,7 +161,8 @@ class PermissionNameCatalogGuardTest {
             "hasAdminOrPermissionInScope", "MANAGE_SURVEYS",
             "checkAdminOrHasPermissionInScope", "MANAGE_SURVEYS",
             "findPermittedTeamIds", "MANAGE_SURVEYS",
-            "findPermittedOrganizationIds", "MANAGE_SURVEYS");
+            "findPermittedOrganizationIds", "MANAGE_SURVEYS",
+            "hasScopeAdminOrPermission", "MANAGE_CHARTS");
 
     // ────────────────────────────────────────────────────────────
     // 本体

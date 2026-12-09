@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260918-0404",
+  "scope": "test-only",
+  "implementation": { "pr": 5489, "sha": "3e4afe280b1d2efa966f1d2f07c2f2e7fc01ab0e" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームと組織の実サイドバーの定義を実 MySQL の可用性および実サービスの DEFAULT 応答と照合する",
+      "tests": [{ "name": "actualSidebars", "evidence": "backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "非対応 OPTIONAL、通常ロール・アクセスで成立しない項目、欠落と無効状態の DEFAULT を検出し、成立しうる対照を通す",
+      "tests": [{ "name": "mutationsAndControls", "evidence": "backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "実サイドバー定義の未知 slug と、画面でのモジュール有効フィルターまたは表示条件の反転を検出する",
+      "tests": [{ "name": "actualDefinitionMutationIsDetected", "evidence": "backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java" }]
+    },
+    {
+      "id": "AC-4",
+      "description": "フロント関連差分でも番人を実行し、実サイドバー検査の未実行・失敗は必須ゲートで止める",
+      "tests": [
+        { "name": "PR、merge_group、workflow_dispatch の実差分判定の契約", "evidence": "scripts/ci-change-detection-steps.test.mjs" },
+        { "name": "限定番人の差分経路と実試験 XML の検査", "evidence": "backend/scripts/test_sidebar_ci_paths.py" },
+        { "name": "backend 無変更の早期合格より前に限定番人の結果を検査", "evidence": "backend/scripts/test_regen_shard_weights.py" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47891016997 },
+    { "runId": 47891016981 },
+    { "runId": 47891017039 },
+    { "runId": 47891017003 },
+    { "runId": 47891017182 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5489" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260918-0404-verification.md" },
+    "exploratory": { "status": "not-applicable", "scope": "test-only", "reason": "製品コードや利用者の導線に変更はない。実定義の負変異は番人の確認として別途記録した。" }
+  },
+  "regressions": []
+}

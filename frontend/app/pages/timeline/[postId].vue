@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TimelinePostResponse } from '~/types/timeline'
+import { isEffortTimelinePost } from '~/utils/effortShare'
 
 definePageMeta({
   middleware: 'auth',
@@ -141,8 +142,8 @@ onMounted(() => loadPost())
         @click-post="() => {}"
       />
 
-      <!-- リプライフォーム -->
-      <div class="mt-4 rounded-xl border border-surface-300 bg-surface-0 p-4">
+      <!-- リプライフォーム（努力由来の投稿には出さない。返信は EFFORT_003 で必ず拒否される。親設計 §2） -->
+      <div v-if="!isEffortTimelinePost(post)" class="mt-4 rounded-xl border border-surface-300 bg-surface-0 p-4" data-testid="timeline-reply-form">
         <Textarea
           v-model="replyContent"
           :placeholder="t('timeline.detail.replyPlaceholder')"

@@ -172,7 +172,7 @@ const overflowMenuItems = computed(() => {
           :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
-        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden sm:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -186,7 +186,7 @@ const overflowMenuItems = computed(() => {
           severity="secondary"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           data-testid="team-market-link"
           @click="navigateTo(`/teams/${team.slug}/market`)"
         />
@@ -290,7 +290,7 @@ const overflowMenuItems = computed(() => {
           severity="secondary"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           @click="navigateTo(`/teams/${team.slug}/recruitment-listings/new`)"
         />
         <Button
@@ -299,7 +299,7 @@ const overflowMenuItems = computed(() => {
           icon="pi pi-megaphone"
           severity="secondary"
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           @click="showBroadcastWizard = true"
         />
         <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。 -->
@@ -310,7 +310,7 @@ const overflowMenuItems = computed(() => {
           severity="danger"
           outlined
           size="small"
-          class="hidden sm:inline-flex"
+          class="hidden md:inline-flex"
           data-testid="team-leave-button"
           @click="emit('showLeaveConfirm')"
         />
@@ -322,7 +322,7 @@ const overflowMenuItems = computed(() => {
           severity="secondary"
           outlined
           size="small"
-          class="hidden sm:inline-flex min-h-11"
+          class="hidden md:inline-flex min-h-11"
           data-testid="team-archive-button"
           :loading="archiveBusy"
           :disabled="archiveBusy || archiveSyncError"
@@ -334,7 +334,7 @@ const overflowMenuItems = computed(() => {
         </span>
 
         <!-- モバイル(<sm): 低頻度アクションを「⋯」オーバーフローメニューへ格納 -->
-        <div v-if="overflowMenuItems.length > 0" class="sm:hidden">
+        <div v-if="overflowMenuItems.length > 0" class="md:hidden">
           <Button
             icon="pi pi-ellipsis-v"
             text
