@@ -346,14 +346,15 @@ class PerformanceStatsServiceTest {
         void getMyPerformance_teamIdなし_空リスト() {
             // Given
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID_1)).willReturn(List.of());
-            given(nameResolverService.resolveTeamNames(any())).willReturn(Map.of());
 
             // When
             List<MyPerformanceResponse> result = performanceStatsService.getMyPerformance(
                     USER_ID_1, null, DATE_FROM, DATE_TO);
 
-            // Then
+            // Then（対象チームが無ければ名前解決・集計に進まない）
             assertThat(result).isEmpty();
+            org.mockito.Mockito.verify(nameResolverService, org.mockito.Mockito.never()).resolveTeamNames(any());
+            org.mockito.Mockito.verifyNoInteractions(metricService);
         }
 
         @Test
