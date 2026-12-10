@@ -74,6 +74,9 @@
       "created": "Ficha creada",
       "updated": "Ficha actualizada",
       "photoUploaded": "Foto subida"
+    },
+    "error": {
+      "CHART_015": "No se puede asignar a este usuario como cliente de la ficha de este equipo."
     }
   }
 }
