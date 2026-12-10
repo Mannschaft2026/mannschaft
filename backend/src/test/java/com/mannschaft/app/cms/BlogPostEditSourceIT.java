@@ -108,8 +108,11 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
         // ロールは MembershipTestHelper 経由で付与する（roles / user_roles へ直接書かない）
         MembershipTestHelper.insertUserRole(em, teamDeputyId, "DEPUTY_ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, teamDeputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        // CMP-261207-0832: DEPUTY_ADMIN が書けるのは MANAGE_CONTENT を持つときだけ
+        MembershipTestHelper.grantTeamDeputyPermission(em, teamDeputyId, teamId, "MANAGE_CONTENT");
         MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgDeputyId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        MembershipTestHelper.grantOrganizationDeputyPermission(em, orgDeputyId, orgId, "MANAGE_CONTENT");
         // SYSTEM_ADMIN だけを持つ人（スコープの user_roles は無い）
         MembershipTestHelper.insertUserRole(em, sysAdminId, "SYSTEM_ADMIN", null, null);
 
@@ -124,13 +127,13 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scope.class)
-    @DisplayName("作者本人は 200。生の本文と version を返す")
-    void 作者は200で生の本文とversionを返す(Scope scope) throws Exception {
+    @DisplayName("CMP-261207-0832: 作者本人でも MEMBER はチーム・組織の記事を取得できない（自分の下書きは閲覧できるので 403 COMMON_002）。本文は返さない")
+    void 作者のMEMBERは403(Scope scope) throws Exception {
         BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-        JsonNode json = assertOk(draft, authorId);
-        assertThat(json.path("data").path("id").asLong()).isEqualTo(draft.getId());
-        assertThat(json.path("data").path("content").path("body").asText()).isEqualTo(draft.getBody());
-        assertThat(json.path("data").path("audit").path("version").isNumber()).isTrue();
+        MvcResult res = perform(draft.getId(), authorId);
+        assertThat(res.getResponse().getStatus()).isEqualTo(403);
+        assertThat(code(res)).isEqualTo("COMMON_002");
+        assertThat(res.getResponse().getContentAsString()).doesNotContain(draft.getBody());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -184,7 +187,7 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scope.class)
-    @DisplayName("そのスコープの DEPUTY_ADMIN は他人の下書きでも 200")
+    @DisplayName("そのスコープの DEPUTY_ADMIN（MANAGE_CONTENT）は他人の下書きでも 200")
     void 副管理者は他人の下書きを取得できる(Scope scope) throws Exception {
         BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
         assertOk(draft, scope == Scope.TEAM ? teamDeputyId : orgDeputyId);
@@ -213,14 +216,16 @@ class BlogPostEditSourceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("アーカイブ済みのチームでも、作者とチーム ADMIN は取得できる（PUT と同じ扱い）")
-    void アーカイブ済みチームでも作者と管理者は取得できる() throws Exception {
+    @DisplayName("アーカイブ済みのチームでも、チーム ADMIN は取得できる（PUT と同じ扱い）。作者の MEMBER はチームを閲覧できず 404")
+    void アーカイブ済みチームでも管理者は取得できる() throws Exception {
         BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
         em.createNativeQuery("UPDATE teams SET archived_at = NOW() WHERE id = :id")
                 .setParameter("id", teamId).executeUpdate();
         em.flush();
         em.clear();
-        assertOk(draft, authorId);
+        MvcResult author = perform(draft.getId(), authorId);
+        assertThat(author.getResponse().getStatus()).isEqualTo(404);
+        assertThat(code(author)).isEqualTo("CMS_001");
         assertOk(draft, teamAdminId);
     }
 

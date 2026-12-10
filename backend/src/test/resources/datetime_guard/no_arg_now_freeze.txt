@@ -101,7 +101,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.entity.UserInterestTagEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.entity.WebAuthnCredentialEntity|3
 NO_ARG_NOW|com.mannschaft.app.auth.guardianship.GuardianshipTransitionNotificationEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuditLogArchiveDbService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthCleanupBatchService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthOAuthService|3
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthPasswordResetService|2

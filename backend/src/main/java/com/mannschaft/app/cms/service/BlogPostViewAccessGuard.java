@@ -22,7 +22,8 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  * <p><b>書込の門</b>（{@link #assertWritableOrHide}）: 編集・削除・公開・共有など書込系の ID 経路は、
  * 判定を次の3段で行う（順序厳守）。</p>
  * <ol>
- *   <li>書込可（作者本人、またはチーム/組織記事でそのスコープの ADMIN/DEPUTY_ADMIN）→ 通す。
+ *   <li>書込可（個人記事は作者本人、チーム/組織記事はそのスコープの ADMIN と {@code MANAGE_CONTENT} を持つ
+ *       DEPUTY_ADMIN。作者本人でも MEMBER は通さない。CMP-261207-0832）→ 通す。
  *       <b>閲覧判定はしない</b>（スコープ管理者は F00 上は他人の下書きを閲覧できないが、編集はできる。
  *       閲覧判定を前に置くと管理者の編集が壊れる）。</li>
  *   <li>書込不可で閲覧不可 → 不存在と同一の 404 CMS_001。「閲覧可」は読取の詳細経路と揃え、記事の属するスコープ
@@ -31,9 +32,10 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  *   <li>書込不可で閲覧可 → 403（既定は COMMON_002。public-visible は PUBLIC_011）。</li>
  * </ol>
  * <p>書込可否の判定は本クラスの {@link #canWrite} が唯一の正本である（旧 {@code checkWriteAccess} の重複3か所を
- * 一本化した）。スコープ管理者の判定は {@link AccessControlService#isAdminOrAbove} を使う。
- * これは旧来の {@link AccessControlService#checkAdminOrAbove}（{@code isAdminOrAbove} が false なら 403）と
- * 同値であり、非活性ユーザーは false になる。</p>
+ * 一本化した）。スコープ管理者の判定は {@link AccessControlService#hasAdminOrPermissionInScope}
+ * （ADMIN、または {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）を使う（CMP-261207-0832。旧来は
+ * {@code isAdminOrAbove} で、DEPUTY_ADMIN なら権限を問わず通していた。CMP-261202-1138 を統合）。
+ * 非活性ユーザーは false になる。</p>
  *
  * <p>{@code @Transactional} の中から呼ばれるため、捕捉した例外は握りつぶさず、
  * 直ちに新しい {@link BusinessException} を投げ直す（処理を継続しない）。</p>
@@ -49,6 +51,9 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  * 認識する）に従う。本クラスは F00 可視性判定と書込認可を呼ぶ認可の入口である。</p>
  */
 final class BlogPostViewAccessGuard {
+
+    /** チーム・組織のブログへ直接書くのに DEPUTY_ADMIN が要する権限（F06.1 §2）。 */
+    static final String MANAGE_CONTENT = "MANAGE_CONTENT";
 
     private BlogPostViewAccessGuard() {
     }
@@ -72,9 +77,12 @@ final class BlogPostViewAccessGuard {
     }
 
     /**
-     * 記事に書き込めるか（作者本人、またはチーム/組織記事でそのスコープの ADMIN/DEPUTY_ADMIN）。
+     * 記事に書き込めるか。
      *
-     * <p>チームを優先し、無ければ組織で判定する。個人ブログ（チーム・組織とも無い）は作者本人だけが書き込める。</p>
+     * <p>チーム・組織の記事は、そのスコープの管理者（ADMIN、または {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）だけが
+     * 書き込める。<b>作者本人であることでは通さない</b>（掲載申請モデル。CMP-261206-2032 / CMP-261207-0832。部員は
+     * 個人ブログに書いて掲載申請する）。チームを優先し、無ければ組織で判定する。個人ブログ（チーム・組織とも無い）は
+     * 作者本人だけが書き込める。判定は {@link #isScopeManager} と同じ。</p>
      *
      * @param accessControlService ロール判定
      * @param post                 対象記事
@@ -85,16 +93,30 @@ final class BlogPostViewAccessGuard {
         if (actorUserId == null) {
             return false;
         }
-        if (actorUserId.equals(post.getAuthorId())) {
-            return true;
-        }
         if (post.getTeamId() != null) {
-            return accessControlService.isAdminOrAbove(actorUserId, post.getTeamId(), "TEAM");
+            return isScopeManager(accessControlService, actorUserId, post.getTeamId(), "TEAM");
         }
         if (post.getOrganizationId() != null) {
-            return accessControlService.isAdminOrAbove(actorUserId, post.getOrganizationId(), "ORGANIZATION");
+            return isScopeManager(accessControlService, actorUserId, post.getOrganizationId(), "ORGANIZATION");
         }
-        return false;
+        return actorUserId.equals(post.getAuthorId());
+    }
+
+    /**
+     * チーム・組織のブログへ直接書けるスコープ管理者か（ADMIN、または {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN。
+     * SYSTEM_ADMIN 単独は含めない）。判定の型は掲示板の {@code BulletinAccessGuard#requireManageContent} と同じ
+     * （F06.1「ブログ公開フロー」。CMP-261207-0832）。
+     *
+     * @param accessControlService ロール判定
+     * @param actorUserId          操作ユーザーID
+     * @param scopeId              チーム ID または組織 ID
+     * @param scopeType            {@code "TEAM"} または {@code "ORGANIZATION"}
+     * @return スコープ管理者なら true
+     */
+    static boolean isScopeManager(AccessControlService accessControlService, Long actorUserId, Long scopeId,
+                                  String scopeType) {
+        return actorUserId != null
+                && accessControlService.hasAdminOrPermissionInScope(actorUserId, scopeId, scopeType, MANAGE_CONTENT);
     }
 
     /**

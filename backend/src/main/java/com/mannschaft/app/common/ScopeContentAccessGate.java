@@ -42,6 +42,11 @@ import java.util.stream.Collectors;
  * 既存の照会をそのまま委譲する {@link #isScopeAdminOrAbove} / {@link #hasScopeAdminOrPermission} /
  * {@link #findScopeAdminOrAboveScopeIds} を置き、各ドメインはここを経由する。判定は委譲先と同一で
  * （SYSTEM_ADMIN を特別扱いしない点も同じ）、新しい判定器は作らない。</p>
+ *
+ * <h2>対象者の在籍の照会（CMP-261205-2114）</h2>
+ * <p>{@link #isActiveRegularTeamMember} は、ほかのメソッドと違い<b>閲覧者ではなく対象者</b>（カルテの顧客）が
+ * チームに在籍する有効な正式メンバーかを判定する。{@link AccessControlService#getTeamMembershipStates} と
+ * {@link AccessControlService#isActiveUser} への委譲の AND で、新しい判定器は作らない。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -274,6 +279,34 @@ public class ScopeContentAccessGate {
             }
         }
         return beyond;
+    }
+
+    /**
+     * 利用者がチームに<b>在籍する有効な正式メンバー</b>か（CMP-261205-2114。カルテの顧客の検証用）。
+     *
+     * <p>次の両方を満たすとき true。どちらも {@link AccessControlService} の既存の照会への委譲で、新しい判定器は作らない。</p>
+     * <ul>
+     *   <li>{@link AccessControlService#getTeamMembershipStates}: 在籍中（{@code left_at IS NULL} かつ
+     *       {@code archived_at IS NULL}）で、{@code role_kind = MEMBER} または明示の ADMIN / DEPUTY_ADMIN。
+     *       SUPPORTER・GUEST（在籍なし）・非所属・脱退済み・在籍のアーカイブを除く。</li>
+     *   <li>{@link AccessControlService#isActiveUser}: 本人が未削除かつ ACTIVE。退会の受付は在籍を閉じないため、
+     *       退会猶予中（{@code users.deleted_at}）・凍結・アーカイブ済みはここで除く。</li>
+     * </ul>
+     *
+     * <p>利用者 ID・チーム ID が null（匿名化済みのカルテの顧客など）なら照会せずに false。
+     * SYSTEM_ADMIN を特別扱いしない。トランザクションを開かない（D-3T の境界）。</p>
+     */
+    public boolean isActiveRegularTeamMember(Long userId, Long teamId) {
+        if (userId == null || teamId == null) {
+            return false;
+        }
+        AccessControlService.TeamUserKey key = new AccessControlService.TeamUserKey(teamId, userId);
+        AccessControlService.TeamMembershipState state =
+                accessControlService.getTeamMembershipStates(List.of(key)).get(key);
+        if (state == null || !state.active() || !state.regularMemberOrAbove()) {
+            return false;
+        }
+        return accessControlService.isActiveUser(userId);
     }
 
     /**

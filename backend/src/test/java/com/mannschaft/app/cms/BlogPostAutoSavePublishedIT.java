@@ -47,6 +47,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 409 {@code CMS_030} を返して記事・version・リビジョン・本文メディアの紐付けを一切変えない。判定の順序は
  * 「書込の門（404/403）→ version 照合（409 CMS_009）→ 状態の確認（409 CMS_030）」。公開中の記事の更新は明示の PUT だけで、
  * PUT は編集前の公開版をリビジョンに残す。実 Security フィルタ・実 MySQL を通す。</p>
+ *
+ * <p>CMP-261207-0832（掲載申請モデル PR1）以降、チーム・組織の記事へ書けるのはスコープの ADMIN と {@code MANAGE_CONTENT} を
+ * 持つ DEPUTY_ADMIN だけ（作者本人でも MEMBER は書込の門で 403/404）。そのため「書き込める人」は記事のスコープごとに
+ * {@link #writerOf}（チーム → チーム ADMIN、組織 → 組織 ADMIN、個人 → 作者本人）で選び、DEPUTY_ADMIN には
+ * {@code MANAGE_CONTENT} を付ける（試験用 DB には DEPUTY_ADMIN×MANAGE_CONTENT の既定行が無いため明示する）。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
@@ -115,6 +120,9 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, teamDeputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgDeputyId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        // CMP-261207-0832: スコープ管理者として書けるのは MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ
+        MembershipTestHelper.grantTeamDeputyPermission(em, teamDeputyId, teamId, "MANAGE_CONTENT");
+        MembershipTestHelper.grantOrganizationDeputyPermission(em, orgDeputyId, orgId, "MANAGE_CONTENT");
 
         MembershipTestHelper.insertUserRole(em, foreignAdminId, "ADMIN", otherTeamId, null);
         MembershipTestHelper.insertMembership(em, foreignAdminId, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
@@ -135,21 +143,23 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Scope.class)
-        @DisplayName("AC-1: PUBLISHED の記事に作者が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変")
+        @DisplayName("AC-1: PUBLISHED の記事に書き込める人（個人は作者、チーム・組織はスコープ ADMIN）が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変")
         void ac1_公開中は作者でも409(Scope scope) throws Exception {
-            assertRejected(newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED), authorId);
+            BlogPostEntity post = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+            assertRejected(post, writerOf(post));
         }
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Scope.class)
-        @DisplayName("AC-3: ARCHIVED の記事に作者が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変")
+        @DisplayName("AC-3: ARCHIVED の記事に書き込める人（個人は作者、チーム・組織はスコープ ADMIN）が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変")
         void ac3_アーカイブ済みも作者でも409(Scope scope) throws Exception {
-            assertRejected(newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.ARCHIVED), authorId);
+            BlogPostEntity post = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.ARCHIVED);
+            assertRejected(post, writerOf(post));
         }
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Manager.class)
-        @DisplayName("AC-2/AC-3: チームの ADMIN・DEPUTY_ADMIN でも PUBLISHED・ARCHIVED は 409 CMS_030")
+        @DisplayName("AC-2/AC-3: チームの ADMIN・DEPUTY_ADMIN（MANAGE_CONTENT）でも PUBLISHED・ARCHIVED は 409 CMS_030")
         void ac2_チーム管理者も409(Manager manager) throws Exception {
             Long viewer = manager == Manager.ADMIN ? teamAdminId : teamDeputyId;
             assertRejected(newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED), viewer);
@@ -158,7 +168,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Manager.class)
-        @DisplayName("AC-2/AC-3: 組織の ADMIN・DEPUTY_ADMIN でも PUBLISHED・ARCHIVED は 409 CMS_030")
+        @DisplayName("AC-2/AC-3: 組織の ADMIN・DEPUTY_ADMIN（MANAGE_CONTENT）でも PUBLISHED・ARCHIVED は 409 CMS_030")
         void ac2_組織管理者も409(Manager manager) throws Exception {
             Long viewer = manager == Manager.ADMIN ? orgAdminId : orgDeputyId;
             assertRejected(newPost(Scope.ORGANIZATION, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED), viewer);
@@ -177,8 +187,8 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
             titleOnly.put("title", NEW_TITLE);
             titleOnly.put("version", post.getVersion());
 
-            assertThat(outcome(autoSave(post.getId(), bodyOnly, authorId))).isEqualTo(new Outcome(409, "CMS_030"));
-            assertThat(outcome(autoSave(post.getId(), titleOnly, authorId))).isEqualTo(new Outcome(409, "CMS_030"));
+            assertThat(outcome(autoSave(post.getId(), bodyOnly, teamAdminId))).isEqualTo(new Outcome(409, "CMS_030"));
+            assertThat(outcome(autoSave(post.getId(), titleOnly, teamAdminId))).isEqualTo(new Outcome(409, "CMS_030"));
             assertThat(snapshot(post.getId())).isEqualTo(before);
         }
     }
@@ -253,14 +263,15 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
-        @DisplayName("AC-6: 閲覧できるが書き込めない同スコープ一般メンバーには 403 COMMON_002（CMS_030 を返さない）")
+        @DisplayName("AC-6: 閲覧できるが書き込めない同スコープ一般メンバー（作者本人の MEMBER を含む。CMP-261207-0832）には 403 COMMON_002（CMS_030 を返さない）")
         void ac6_閲覧可で書込不可は403(Scope scope) throws Exception {
             BlogPostEntity post = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
             String before = snapshot(post.getId());
 
-            Outcome actual = outcome(autoSave(post.getId(), autoBody(post.getVersion()), memberId));
-
-            assertThat(actual).isEqualTo(new Outcome(403, "COMMON_002"));
+            for (Long viewer : List.of(memberId, authorId)) {
+                Outcome actual = outcome(autoSave(post.getId(), autoBody(post.getVersion()), viewer));
+                assertThat(actual).as("viewer=" + viewer).isEqualTo(new Outcome(403, "COMMON_002"));
+            }
             assertThat(snapshot(post.getId())).isEqualTo(before);
         }
 
@@ -284,7 +295,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity post = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
             String before = snapshot(post.getId());
 
-            Outcome actual = outcome(autoSave(post.getId(), autoBody(post.getVersion() - 1), authorId));
+            Outcome actual = outcome(autoSave(post.getId(), autoBody(post.getVersion() - 1), writerOf(post)));
 
             assertThat(actual).isEqualTo(new Outcome(409, "CMS_009"));
             assertThat(snapshot(post.getId())).isEqualTo(before);
@@ -298,12 +309,12 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
             Map<String, Object> body = autoBody(1);
             body.remove("version");
 
-            assertThat(autoSave(post.getId(), body, authorId).getResponse().getStatus()).isEqualTo(400);
+            assertThat(autoSave(post.getId(), body, teamAdminId).getResponse().getStatus()).isEqualTo(400);
             assertThat(snapshot(post.getId())).isEqualTo(before);
         }
 
         @Test
-        @DisplayName("AC-8: 編集中にほかの人（チーム ADMIN）が公開した後の自動保存は 409 CMS_009 で、公開中の内容は変わらない")
+        @DisplayName("AC-8: 編集中にほかの人（チーム ADMIN）が公開した後の、編集者（MANAGE_CONTENT の DEPUTY_ADMIN）の自動保存は 409 CMS_009 で、公開中の内容は変わらない")
         void ac8_他者の公開後はCMS_009() throws Exception {
             BlogPostEntity post = newPost(Scope.TEAM, Visibility.PUBLIC, PostStatus.DRAFT);
             int editorVersion = post.getVersion();
@@ -312,7 +323,8 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
             assertThat(published.getResponse().getStatus()).isEqualTo(200);
             String before = snapshot(post.getId());
 
-            Outcome actual = outcome(autoSave(post.getId(), autoBody(editorVersion), authorId));
+            // CMP-261207-0832: 作者（MEMBER）はチーム記事に書けないので、編集者は書き込める別のスコープ管理者にする
+            Outcome actual = outcome(autoSave(post.getId(), autoBody(editorVersion), teamDeputyId));
 
             assertThat(actual).isEqualTo(new Outcome(409, "CMS_009"));
             assertThat(snapshot(post.getId())).isEqualTo(before);
@@ -327,12 +339,14 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で公開のまま元の内容に戻り部外者にも即座に元の題名")
     void ac9_自動保存から復元までの流れ() throws Exception {
+        // CMP-261207-0832: チーム記事を書けるのはスコープ管理者だけなので、編集者はチーム ADMIN
         BlogPostEntity post = newPost(Scope.TEAM, Visibility.PUBLIC, PostStatus.PUBLISHED);
+        Long editor = teamAdminId;
         String originalTitle = post.getTitle();
         String originalBody = post.getBody();
 
-        // 1. 作者の自動保存は 409
-        assertThat(outcome(autoSave(post.getId(), autoBody(post.getVersion()), authorId)))
+        // 1. 編集者の自動保存は 409
+        assertThat(outcome(autoSave(post.getId(), autoBody(post.getVersion()), editor)))
                 .isEqualTo(new Outcome(409, "CMS_030"));
 
         // 2. 部外者の詳細・チーム一覧（他テナント）・公開ページの一覧（未ログイン）はどれも元の題名・本文
@@ -341,13 +355,13 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(teamList(foreignId)).contains(originalTitle).doesNotContain(NEW_TITLE);
         assertThat(publicTeamList()).contains(originalTitle).doesNotContain(NEW_TITLE);
 
-        // 3. 作者の PUT は 200。版が 1 件増え、その版は元の公開版
+        // 3. 編集者の PUT は 200。版が 1 件増え、その版は元の公開版
         Map<String, Object> putBody = new LinkedHashMap<>();
         putBody.put("title", NEW_TITLE);
         putBody.put("body", NEW_BODY);
         putBody.put("version", versionInDb(post.getId()));
         MvcResult saved = mockMvc.perform(json(put(POSTS + "/{id}", post.getId()), putBody)
-                .with(user(authorId.toString()))).andReturn();
+                .with(user(editor.toString()))).andReturn();
         assertThat(saved.getResponse().getStatus()).isEqualTo(200);
         assertThat(revisionCount(post.getId())).isEqualTo(1);
         Object[] revision = (Object[]) em.createNativeQuery(
@@ -364,7 +378,7 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         //    version が進み、部外者の詳細・公開ページの一覧にも即座に元の題名・本文が出る（再公開は要らない）
         int versionBeforeRestore = versionInDb(post.getId());
         MvcResult restored = mockMvc.perform(post(POSTS + "/{id}/revisions/{revisionId}/restore",
-                post.getId(), ((Number) revision[0]).longValue()).with(user(authorId.toString()))).andReturn();
+                post.getId(), ((Number) revision[0]).longValue()).with(user(editor.toString()))).andReturn();
         assertThat(restored.getResponse().getStatus()).isEqualTo(200);
         assertThat(titleInDb(post.getId())).isEqualTo(originalTitle);
         assertThat(String.valueOf(em.createNativeQuery("SELECT CONCAT(body, '|', status) FROM blog_posts WHERE id = :id")
@@ -396,11 +410,12 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         int current = versionInDb(post.getId());
         // 拒否側（assertRejected）と同じ本文メディアの fixture。許可される状態では記事に紐付くことで、拒否側の
         // 「紐付かない」が fixture の不備ではなく拒否の結果であることを裏付ける
-        Long mediaId = newPendingMedia(post, authorId);
+        Long writer = writerOf(post);
+        Long mediaId = newPendingMedia(post, writer);
         Map<String, Object> body = autoBody(current);
         body.put("body", NEW_BODY + "\n\n![画像](" + mediaKey(post) + ")");
 
-        MvcResult result = autoSave(post.getId(), body, authorId);
+        MvcResult result = autoSave(post.getId(), body, writer);
 
         assertThat(result.getResponse().getStatus()).as(post.getStatus().name()).isEqualTo(200);
         JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
@@ -409,6 +424,20 @@ class BlogPostAutoSavePublishedIT extends AbstractMySqlIntegrationTest {
         assertThat(versionInDb(post.getId())).isEqualTo(current + 1);
         assertThat(revisionCount(post.getId())).isZero();
         assertThat(mediaPostId(mediaId)).as("本文メディアが記事に紐付く").isEqualTo(post.getId());
+    }
+
+    /**
+     * 記事に書き込める人（CMP-261207-0832）。チーム・組織の記事はスコープ ADMIN（作者の MEMBER は書けない）、
+     * 個人ブログの記事は作者本人。
+     */
+    private Long writerOf(BlogPostEntity post) {
+        if (post.getTeamId() != null) {
+            return teamAdminId;
+        }
+        if (post.getOrganizationId() != null) {
+            return orgAdminId;
+        }
+        return authorId;
     }
 
     private void assertHiddenAsMissing(BlogPostEntity post, Long viewer) throws Exception {

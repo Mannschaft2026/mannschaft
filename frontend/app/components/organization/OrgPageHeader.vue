@@ -12,6 +12,8 @@ const props = defineProps<{
   roleName: string | null
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  /** ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。お知らせ配信の BLOG_POST チャネル用。CMP-261207-0832）。 */
+  canPostBlog?: boolean
   followStatus: FollowUiStatus
   followLoading: boolean
   /** AC-9: フォロー解除成功・権限再取得失敗の同期失敗フラグ（未所属確定として扱わない）。 */
@@ -338,6 +340,7 @@ const overflowMenuItems = computed(() => {
     scope-type="ORGANIZATION"
     :scope-id="orgId"
     :is-admin="isAdmin"
+    :can-post-blog="canPostBlog"
   />
 </template>
 

@@ -9,7 +9,7 @@
         "enableConfirm": "Diesen Beitrag veröffentlichen?",
         "disableConfirm": "Diesen Beitrag auf privat setzen?",
         "saveFailed": "Umschalten fehlgeschlagen. Bitte versuchen Sie es erneut",
-        "authorOnlyNotice": "Nur der Autor kann die öffentliche Sichtbarkeit ändern"
+        "authorOnlyNotice": "Nur der Autor (persönliche Beiträge) oder ein Bereichsverwalter (Team-/Organisationsbeiträge: Admins und stellvertretende Admins mit Inhaltsverwaltungsrecht) kann die öffentliche Sichtbarkeit ändern"
       },
       "nameDisclosure": {
         "title": "Autorenidentifikationsmodus",

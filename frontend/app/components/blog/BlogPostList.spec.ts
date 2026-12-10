@@ -198,10 +198,10 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
       scopeId: 'public-org-slug',
       requestScope: { organizationId: 'public-org-slug' },
     },
-  ])('通常 $scopeType 作成 UI は正規スコープの下書きを作って編集へ進む', async ({ scopeType, scopeId, requestScope }) => {
+  ])('通常 $scopeType 作成 UI はスコープ管理者（canManage）なら正規スコープの下書きを作って編集へ進む', async ({ scopeType, scopeId, requestScope }) => {
     apiMock.mockResolvedValue({ data: [] })
     const wrapper = await mountSuspended(BlogPostList, {
-      props: { scopeType, scopeId, canCreate: true, canManage: false },
+      props: { scopeType, scopeId, canCreate: true, canManage: true },
       global: { stubs },
     })
     await flushPromises()
@@ -251,11 +251,37 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
   })
 
+  // CMP-261207-0832: チーム・組織の記事を直接書けるのはスコープ管理者だけ（作者本人でも MEMBER は書けない）
+  it.each(['TEAM', 'ORGANIZATION'] as const)(
+    '%s 一覧では MEMBER（canCreate=true・canManage=false）に作成ボタンを出さない',
+    async (scopeType) => {
+      apiMock.mockResolvedValue({ data: [] })
+      const wrapper = await mountSuspended(BlogPostList, {
+        props: { scopeType, scopeId: 'public-team-slug', canCreate: true, canManage: false },
+        global: { stubs },
+      })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="blog-post-create-button"]').exists()).toBe(false)
+      // タグ一覧は従来どおりメンバーに見える
+      expect(wrapper.find('[data-testid="blog-tag-list"]').exists()).toBe(true)
+    },
+  )
+
+  it.each([
+    { scopeType: 'TEAM' as const, scope: { teamId: 42, organizationId: null, userId: null, authorId: 100, teamSlug: null, organizationSlug: null } },
+    { scopeType: 'ORGANIZATION' as const, scope: { teamId: null, organizationId: 7, userId: null, authorId: 100, teamSlug: null, organizationSlug: null } },
+  ])('$scopeType 一覧では作者本人でも canManage=false なら編集・公開切替・削除を出さない', async ({ scopeType, scope }) => {
+    const wrapper = await mountPosts([makePost({ scope })], false, scopeType)
+    expect(wrapper.find('[data-testid="blog-post-edit-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(false)
+  })
+
   it.each(['DRAFT', 'SCHEDULED', 'PENDING_REVIEW', 'PENDING_SELF_REVIEW', 'REJECTED', 'ARCHIVED', 'PUBLISHED'] as const)(
-    '本人の記事は%sでも明示編集から既存エディタへ入り、未公開タイトルはリンクにならない',
+    '管理者（canManage）は%sの記事でも明示編集から既存エディタへ入り、未公開タイトルはリンクにならない',
     async (status) => {
       const post = makePost({ meta: { status, visibility: null, postType: 'BLOG', publicVisible: true } })
-      const wrapper = await mountPosts([post])
+      const wrapper = await mountPosts([post], true)
       expect(wrapper.find('[data-testid="blog-post-read-1"]').exists()).toBe(status === 'PUBLISHED')
       await wrapper.get('[data-testid="blog-post-edit-1"]').trigger('click')
       expect(navigateMock).toHaveBeenCalledExactlyOnceWith('/blog/posts/1/edit')
@@ -403,7 +429,7 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     expect(admin.find('[data-testid="blog-tag-delete-7"]').exists()).toBe(true)
   })
 
-  it('記事の公開切替・削除は投稿者本人には出るが、他人の記事には（canManage=false なら）出ない', async () => {
+  it('canManage=false なら記事の公開切替・削除は投稿者本人の記事にも他人の記事にも出ない（CMP-261207-0832）', async () => {
     apiMock.mockImplementation((url: string) => {
       if (url.startsWith('/api/v1/blog/posts')) {
         return Promise.resolve({
@@ -419,9 +445,9 @@ describe('BlogPostList タグ管理・記事モデレーション', () => {
     })
     await flushPromises()
 
-    // 投稿者本人（id:100 === currentUser.id）の記事には操作が出る
-    expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(true)
+    // 投稿者本人（id:100 === currentUser.id）でもスコープ管理者でなければ出ない
+    expect(wrapper.find('[data-testid="blog-post-toggle-publish-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="blog-post-delete-1"]').exists()).toBe(false)
     // 他人（id:999）の記事には出ない
     expect(wrapper.find('[data-testid="blog-post-toggle-publish-2"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="blog-post-delete-2"]').exists()).toBe(false)
@@ -561,7 +587,7 @@ describe('BlogPostList 非公開（UNPUBLISHED）と再公開（CMP-261202-1047�
   }
 
   it('公開中の記事のトグルは「非公開」で、押すと UNPUBLISHED を送る（DRAFT は送らない）', async () => {
-    const wrapper = await mountPosts([makePost({ meta: { status: 'PUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })])
+    const wrapper = await mountPosts([makePost({ meta: { status: 'PUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })], true)
     const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
     expect(toggle.text()).toBe('blog.post.unpublishButton')
 
@@ -572,7 +598,7 @@ describe('BlogPostList 非公開（UNPUBLISHED）と再公開（CMP-261202-1047�
   })
 
   it('非公開の記事のトグルは「再公開」で、押すと PUBLISHED を送る', async () => {
-    const wrapper = await mountPosts([makePost({ meta: { status: 'UNPUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })])
+    const wrapper = await mountPosts([makePost({ meta: { status: 'UNPUBLISHED', visibility: null, postType: 'BLOG', publicVisible: true } })], true)
     const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
     expect(toggle.text()).toBe('blog.post.republishButton')
 
@@ -583,7 +609,7 @@ describe('BlogPostList 非公開（UNPUBLISHED）と再公開（CMP-261202-1047�
   })
 
   it('下書きのトグルは従来どおり「公開」で PUBLISHED を送る', async () => {
-    const wrapper = await mountPosts([makePost()])
+    const wrapper = await mountPosts([makePost()], true)
     const toggle = wrapper.get('[data-testid="blog-post-toggle-publish-1"]')
     expect(toggle.text()).toBe('blog.post.publishButton')
 

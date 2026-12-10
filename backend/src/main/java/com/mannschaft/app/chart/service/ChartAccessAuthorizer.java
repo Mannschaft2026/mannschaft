@@ -1,5 +1,6 @@
 package com.mannschaft.app.chart.service;
 
+import com.mannschaft.app.chart.ChartErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -38,6 +39,21 @@ public class ChartAccessAuthorizer {
         // MANAGE_CHARTS は V288 で登録（ADMIN にだけ既定付与。権限名カタログの番人が文字列リテラルを照合する）
         if (!scopeContentAccessGate.hasScopeAdminOrPermission(userId, teamId, SCOPE_TEAM, "MANAGE_CHARTS")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * カルテの顧客がチームに在籍する有効な正式メンバーであることを要求する（CMP-261205-2114）。
+     * 満たさなければ 422（CHART_015）。存在しない利用者・null（匿名化済み）も同じ 422 にし、利用者の有無を漏らさない。
+     *
+     * <p>作成・コピーで {@link #requireManage} の後、保存の前に呼ぶ（管理者でない人には 403 を先に返す）。</p>
+     *
+     * @param customerUserId 顧客の利用者 ID（null 可）
+     * @param teamId         経路のチーム ID
+     */
+    public void requireCustomerInTeam(Long customerUserId, Long teamId) {
+        if (!scopeContentAccessGate.isActiveRegularTeamMember(customerUserId, teamId)) {
+            throw new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM);
         }
     }
 }

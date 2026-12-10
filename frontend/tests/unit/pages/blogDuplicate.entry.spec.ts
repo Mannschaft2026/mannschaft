@@ -146,16 +146,22 @@ describe('マイブログのカードの「複製」（CMP-261206-2114）', () =
 })
 
 describe('チーム/組織の一覧行の「複製」（CMP-261206-2114）', () => {
-  it('自分の記事には複製を出す（状態を問わない）', async () => {
+  it('スコープ管理者（canManage）には複製を出す（状態を問わない）', async () => {
     rows = [
       { id: 11, status: 'DRAFT', authorId: 100, teamId: 42 },
       { id: 12, status: 'PUBLISHED', authorId: 100, teamId: 42 },
       { id: 13, status: 'UNPUBLISHED', authorId: 100, teamId: 42 },
     ]
-    const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: false })
+    const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: true })
     for (const id of [11, 12, 13]) {
       expect(wrapper.find(`[data-testid="blog-post-duplicate-${id}"]`).exists()).toBe(true)
     }
+  })
+
+  it('作者本人でも一般メンバー（canManage が偽）には、チームの自分の記事の複製を出さない（BE は 403。CMP-261207-0832）', async () => {
+    rows = [{ id: 14, status: 'DRAFT', authorId: 100, teamId: 42 }]
+    const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: false })
+    expect(wrapper.find('[data-testid="blog-post-duplicate-14"]').exists()).toBe(false)
   })
 
   it('編集権の無い人（一般メンバー）には他人の記事の複製を出さない', async () => {
@@ -195,7 +201,7 @@ describe('チーム/組織の一覧行の「複製」（CMP-261206-2114）', () 
   it('失敗したら useErrorHandler で通知し（既定の文言は複製失敗の i18n キー）、遷移しない', async () => {
     duplicateFails = true
     rows = [{ id: 11, status: 'DRAFT', authorId: 100, teamId: 42 }]
-    const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: false })
+    const wrapper = await mountList({ scopeType: 'TEAM', scopeId: 'team-slug', canCreate: true, canManage: true })
     await wrapper.get('[data-testid="blog-post-duplicate-11"]').trigger('click')
     await flushPromises()
     // 失敗は useErrorHandler に委ね、既定の文言に複製失敗の i18n キーを渡す

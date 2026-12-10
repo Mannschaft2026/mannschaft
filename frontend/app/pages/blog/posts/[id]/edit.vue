@@ -35,8 +35,8 @@ const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scop
 const rejectionReason = ref<string | null>(null)
 /**
  * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
- * 編集画面はスコープ管理者も開けるが、公開表示の切替（BE は作者のみ・PUBLIC_011）とセルフレビュー
- * （投稿者本人による最終確認）は作者だけの操作なので、作者でなければ出さない（CMP-261202-1046）。
+ * セルフレビュー（投稿者本人による最終確認）は個人記事の作者だけの操作（CMP-261202-1046。チーム・組織の記事は
+ * BE が 409 CMS_008。CMP-261207-0832）。
  */
 const isAuthor = ref(false)
 const loading = ref(true)
@@ -149,6 +149,14 @@ const displayInAnnouncement = ref(false)
 const isTeamOrOrgScope = computed(
   () => (scopeType.value === 'TEAM' || scopeType.value === 'ORGANIZATION') && !!scopeId.value,
 )
+
+/**
+ * 公開表示を切り替えられるか。BE は書込の門と同じ判定（チーム・組織の記事はスコープ管理者、個人記事は作者本人）で、
+ * 編集画面は書込の門（edit-source）を通った人だけが開けるため、チーム・組織の記事を開けた人には出す（CMP-261207-0832）。
+ */
+const canTogglePublicVisible = computed(() => isTeamOrOrgScope.value || isAuthor.value)
+/** セルフレビューは個人ブログだけの機能（チーム・組織の記事は BE が 409 CMS_008。CMP-261207-0832）。 */
+const canSelfReview = computed(() => isAuthor.value && !isTeamOrOrgScope.value)
 
 function onMediaInserted(markdownText: string) {
   body.value = body.value ? `${body.value}\n\n${markdownText}` : markdownText
@@ -550,7 +558,7 @@ onUnmounted(() => {
       </Message>
 
       <!-- セルフレビューセクション (PENDING_SELF_REVIEW 時) -->
-      <div v-if="status === 'PENDING_SELF_REVIEW' && isAuthor" data-testid="blog-self-review" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
+      <div v-if="status === 'PENDING_SELF_REVIEW' && canSelfReview" data-testid="blog-self-review" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
         <p class="mb-1 font-semibold text-yellow-800">■ セルフレビュー</p>
         <p class="mb-3 text-sm text-yellow-700">投稿者本人による最終確認が必要です。</p>
         <div class="flex flex-wrap gap-2">
@@ -693,7 +701,7 @@ onUnmounted(() => {
           {{ $t('public.admin.publicVisible.toggleAriaLabel') }}
         </p>
         <PublicVisibleToggle
-          v-if="isAuthor"
+          v-if="canTogglePublicVisible"
           v-model:public-visible="publicVisible"
           :post-id="postId"
           :submit="(value: boolean) => editVersion.patch(() => patchPublicVisible(postId, value))"

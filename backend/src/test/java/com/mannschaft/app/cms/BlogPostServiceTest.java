@@ -138,6 +138,21 @@ class BlogPostServiceTest {
     // 未 stub のままで「PROVISIONED ではない」既定値になる。PROVISIONED を検証する専用テストのみ
     // 個別に true を stub する。
 
+
+    /**
+     * CMP-261207-0832: チーム・組織の記事を直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT の DEPUTY_ADMIN）だけ
+     * （作者本人であることでは通さない）。既定では作者 {@code USER_ID} をそのスコープの管理者として扱う。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void 作者はスコープ管理者() {
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.hasScopeAdminOrPermission(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+    }
+
     private static final Long TEAM_ID = 1L;
     private static final String TEAM_ID_STR = TEAM_ID.toString();
     private static final Long USER_ID = 100L;
@@ -565,7 +580,7 @@ class BlogPostServiceTest {
                     org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
             verify(postRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
-            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT");
         }
 
         @Test
@@ -623,7 +638,7 @@ class BlogPostServiceTest {
                     org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
             verify(postRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
-            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, 2L, "ORGANIZATION");
+            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, 2L, "ORGANIZATION", "MANAGE_CONTENT");
         }
 
         @Test
@@ -738,7 +753,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
@@ -759,7 +774,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            given(accessControlService.isAdminOrAbove(otherUserId, TEAM_ID, "TEAM")).willReturn(false);
+            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             // 閲覧判定（canView）は既定で false＝閲覧不可。
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);
@@ -907,7 +922,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 却下理由なしでCMS_014例外")
+        @DisplayName("異常系（CMP-261207-0832 で改訂）: チーム記事を REJECTED へは、却下理由の有無より先に遷移表で 409 CMS_008")
         void ステータス変更_却下_理由なし_例外() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
@@ -918,7 +933,7 @@ class BlogPostServiceTest {
             assertThatThrownBy(() -> service.changeStatus(POST_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("CMS_014"));
+                            .isEqualTo("CMS_008"));
         }
     }
 

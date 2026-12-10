@@ -24,6 +24,8 @@ const handleApiError = vi.fn()
 const role = vi.hoisted(() => ({ member: true }))
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a', userId: '5' }, query: {} }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useMatchOrgContext', () => () => ({ resolveContext }))
 mockNuxtImport('useMatchAnalytics', () => () => ({ getUserTeamStats }))
 mockNuxtImport('useSkillApi', () => () => ({ getSkillCategories }))

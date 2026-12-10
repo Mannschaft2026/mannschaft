@@ -267,7 +267,7 @@ jobs:
         if: steps.changes.outputs.backend_changed == 'true'
         working-directory: ./backend
         run: |
-          python3 -m unittest scripts/test_regen_shard_weights.py scripts/test_run_ci_observability_patterns.py
+          python3 -m unittest scripts/test_regen_shard_weights.py scripts/test_run_ci_observability_patterns.py scripts/test_regen_shard_context_groups.py
           python3 scripts/test_verify_archunit_execution.py
           python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'
 
