@@ -447,14 +447,15 @@ onMounted(loadData)
         <p>{{ t('memberProfile.pages.empty') }}</p>
       </div>
 
-      <div v-else class="grid gap-4 md:grid-cols-2">
-        <Card v-for="page in visiblePages" :key="page.id" :data-testid="`member-profile-page-${page.id}`" class="w-full">
+      <div v-else class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+        <Card v-for="page in visiblePages" :key="page.id" :data-testid="`member-profile-page-${page.id}`" class="min-w-0 w-full">
           <template #content>
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2">
-                  <p class="font-semibold">{{ page.title }}</p>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ page.title }}</p>
                   <Tag
+                    class="shrink-0 whitespace-nowrap"
                     :value="page.status === 'PUBLISHED'
                       ? t('memberProfile.pages.statusPublished')
                       : t('memberProfile.pages.statusDraft')"
@@ -520,7 +521,7 @@ onMounted(loadData)
 
     <template v-else-if="view === 'members' && selectedPage">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-3">
           <Button
             icon="pi pi-arrow-left"
             :label="t('memberProfile.members.back')"

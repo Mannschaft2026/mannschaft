@@ -41,7 +41,7 @@ const emit = defineEmits<{
       <p>メンバーが登録されていません</p>
     </div>
 
-    <div v-else class="grid gap-4 md:grid-cols-2">
+    <div v-else class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
       <MemberProfileCard
         v-for="profile in profiles"
         :key="`${profile.id}-${photoRevisions[profile.id] ?? 0}`"

@@ -61,20 +61,20 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
 </script>
 
 <template>
-  <Card class="w-full">
+  <Card class="min-w-0 w-full">
     <template #content>
-      <div class="flex items-center gap-4">
+      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-4">
         <img v-if="photoUrl" :data-testid="`member-profile-photo-${profile.id}`" :src="photoUrl" :alt="t('memberProfile.selfEdit.photoAlt', { name: profile.displayName })" class="h-16 w-16 rounded-full object-cover" @error="photoUrl = null; photoError = true">
         <div v-else class="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-xl text-primary" :title="photoError ? t('memberProfile.selfEdit.photoLoadFailed') : undefined">
           {{ profile.displayName.charAt(0) }}
         </div>
-        <button type="button" :disabled="profile.isVisible !== true" class="min-w-0 flex-1 rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :data-testid="`member-profile-card-open-${profile.id}`" @click="emit('select', profile)">
-          <div class="flex items-center gap-2">
-            <p class="font-semibold">{{ profile.displayName }}</p>
+        <button type="button" :disabled="profile.isVisible !== true" class="min-w-0 rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :data-testid="`member-profile-card-open-${profile.id}`" @click="emit('select', profile)">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ profile.displayName }}</p>
             <Badge v-if="profile.memberNumber" :value="profile.memberNumber" severity="secondary" />
           </div>
-          <p v-if="profile.position" class="text-sm text-surface-500">{{ profile.position }}</p>
-          <p v-if="profile.bio" class="mt-1 line-clamp-2 text-sm text-surface-600 dark:text-surface-400">{{ profile.bio }}</p>
+          <p v-if="profile.position" class="text-sm text-surface-500 [overflow-wrap:anywhere]">{{ profile.position }}</p>
+          <p v-if="profile.bio" class="mt-1 line-clamp-2 text-sm text-surface-600 [overflow-wrap:anywhere] dark:text-surface-400">{{ profile.bio }}</p>
           <p v-if="customFieldsError" class="mt-2 text-xs text-red-500">
             {{ t('memberProfile.members.customFieldsError') }}
           </p>
@@ -82,13 +82,13 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
             <span
               v-for="(value, key) in customFields"
               :key="key"
-              class="rounded-full bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-700"
+              class="min-w-0 max-w-full rounded-full bg-surface-100 px-2 py-0.5 text-xs [overflow-wrap:anywhere] dark:bg-surface-700"
             >
               {{ key }}: {{ value }}
             </span>
           </div>
         </button>
-        <div class="flex items-center gap-1">
+        <div class="col-span-2 flex flex-wrap items-center justify-end gap-1 empty:hidden sm:col-span-1">
           <!-- F08.10 §G.9: メンバー別 試合分析への導線（userId を持つ行のみ） -->
           <NuxtLink
             v-if="teamId && profile.userId"

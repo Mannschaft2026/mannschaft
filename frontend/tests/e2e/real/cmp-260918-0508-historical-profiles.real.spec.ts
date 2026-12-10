@@ -89,8 +89,22 @@ test('管理者の許可がある本人だけが自己紹介を編集できる',
   })
   await useActor(browser, fixture.actors.selfMember, async (page) => {
     await openIntroductions(page)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    for (const fixturePage of [fixture.pages.main, fixture.pages.yearly]) {
+      const status = page.getByTestId(`member-profile-page-${fixturePage.id}`).getByText('公開中', { exact: true })
+      await expect(status).toBeVisible()
+      expect(await status.evaluate(node => getComputedStyle(node).whiteSpace)).toBe('nowrap')
+    }
     await openIntroductionPage(page, fixture.pages.main.id)
-    await page.getByTestId(edit).click()
+    const profileCard = page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)
+    const editButton = page.getByTestId(edit)
+    await expect(editButton).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    const profileBounds = await profileCard.boundingBox()
+    const editBounds = await editButton.boundingBox()
+    if (!profileBounds || !editBounds) throw new Error('本人カードと編集ボタンの表示位置を取得できません')
+    expect(editBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height)
+    await editButton.click()
     await page.getByTestId('member-self-edit-bio').fill(bio)
     await page.getByTestId('member-self-edit-save').click()
     await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)).toContainText(bio)
