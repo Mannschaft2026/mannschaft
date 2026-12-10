@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1941",
+  "scope": "app",
+  "implementation": {
+    "pr": 5598,
+    "sha": "0395b9dbe660a84b070496401d6f165dbb5c998e",
+    "note": "本行の本体の変更は #5530（head 35d996bc7cfcd648e545e663cb11c68106e9c335）。#5530 は自身の変更で既存 spec を赤にしたまま Install（vitest）failure でマージされた。PR 自身が原因の失敗は baseFailureWaivers の対象外（docs/development/completion-evidence.md）なので #5530 を実装PRとして完了にはできない。main を緑に戻した追随 #5598 を最終形の実装PRとして記録し、#5530 の破損は regressions に記録する（前例: CMP-261004-1816 の後続PR方式）",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48292914154,
+        "baseEvidenceRunIds": [
+          48293080560,
+          48291951666
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織・チームヘッダの ⋯メニューの表示境界が md(768px)（FE 規約の正の境界）",
+      "tests": [
+        {
+          "name": "page-header-breakpoint.spec.ts（#5530 で追加。修正前 4/4 red → green）",
+          "evidence": "frontend/tests/unit/components/page-header-breakpoint.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "インライン操作の表示境界が md で、640〜767px で ⋯メニューと二重表示・欠落しない。既存のアーカイブ導線（デスクトップボタンとモバイルその他メニュー）が md 境界でも同じ確認処理へ到達する",
+      "tests": [
+        {
+          "name": "page-header-breakpoint.spec.ts",
+          "evidence": "frontend/tests/unit/components/page-header-breakpoint.spec.ts"
+        },
+        {
+          "name": "TeamPageHeader.archive.spec.ts デスクトップボタンとモバイルその他メニューから同じ確認処理へ到達する（#5598 で md:inline-flex に追随）",
+          "evidence": "frontend/app/components/team/TeamPageHeader.archive.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機: 390/700/767px は ⋯メニューのみ、768/800/1280px はインライン。はみ出しなし",
+      "tests": [
+        {
+          "name": "実機E2E #5530",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48292913931,
+      "note": "PR #5598: Frontend — CI (PR Check) success（vitest 全量 green）"
+    },
+    {
+      "runId": 48292913990,
+      "note": "PR #5598: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48292913995,
+      "note": "PR #5598: Backend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5530"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "#5530 が境界を sm→md に変えた際、既存の TeamPageHeader.archive.spec.ts が sm:inline-flex を期待したまま残り、#5530 の Install（vitest）が failure のままマージされて main も赤になった。追随 #5598 で期待値を md:inline-flex に直した（検証は弱めていない。1行のみ）",
+      "test": "TeamPageHeader.archive.spec.ts デスクトップボタンとモバイルその他メニューから同じ確認処理へ到達する",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48061031258/job/147458839313",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48292913931"
+    }
+  ]
+}
