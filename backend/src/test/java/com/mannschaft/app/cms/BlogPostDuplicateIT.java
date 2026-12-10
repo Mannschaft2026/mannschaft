@@ -43,7 +43,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <ul>
  *   <li>複製は名義（social_profile_id）を保つ。匿名名義（ソーシャルプロフィール）の記事の複製が実名名義にならない。</li>
  *   <li>複製タイトルの接尾辞は利用者の言語（ログイン済みは users.locale。UserLocaleFilter の解決順位）に合わせる。</li>
- *   <li>書込の門は既存どおり: 作者・スコープの ADMIN/DEPUTY_ADMIN は 201、閲覧できる一般メンバーは 403 COMMON_002、
+ *   <li>書込の門: 個人記事は作者本人、チーム・組織の記事はスコープの ADMIN と {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN が
+ *       201（CMP-261207-0832。作者本人でも MEMBER は 403 COMMON_002）、閲覧できる一般メンバーは 403 COMMON_002、
  *       閲覧できない記事は 404 CMS_001。</li>
  * </ul>
  *
@@ -106,6 +107,9 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, orgAdminId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgDeputyId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        // CMP-261207-0832: スコープ管理者として書けるのは MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ
+        MembershipTestHelper.grantTeamDeputyPermission(em, teamDeputyId, teamId, "MANAGE_CONTENT");
+        MembershipTestHelper.grantOrganizationDeputyPermission(em, orgDeputyId, orgId, "MANAGE_CONTENT");
         em.flush();
     }
 
@@ -130,7 +134,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     void 実名名義の記事の複製は名義なしのまま(Scope scope) throws Exception {
         BlogPostEntity original = save(scope, PostStatus.PUBLISHED, null);
 
-        Long copyId = duplicate(original, authorId, null);
+        Long copyId = duplicate(original, writerOf(scope), null);
 
         assertThat(column(copyId, "social_profile_id")).isNull();
         assertThat(column(copyId, "status")).isEqualTo("DRAFT");
@@ -179,6 +183,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     void 接尾辞は利用者の言語に合わせる(String userLocale, String acceptLanguage, String expected) throws Exception {
         Long viewer = saveUser("lang-" + userLocale, userLocale);
         MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, viewer, "ADMIN", teamId, null); // CMP-261207-0832: チームの記事へ書けるのはスコープ管理者
         em.flush();
         BlogPostEntity original = saveBy(Scope.TEAM, PostStatus.DRAFT, null, viewer);
 
@@ -195,6 +200,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     void 非対応言語はjaに倒れる() throws Exception {
         Long viewer = saveUser("lang-fr", "fr");
         MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, viewer, "ADMIN", teamId, null); // CMP-261207-0832: チームの記事へ書けるのはスコープ管理者
         em.flush();
         BlogPostEntity original = saveBy(Scope.TEAM, PostStatus.DRAFT, null, viewer);
 
@@ -209,6 +215,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     void 上限長のタイトルは接尾辞の分だけ切り詰める() throws Exception {
         Long viewer = saveUser("long-de", "de");
         MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, viewer, "ADMIN", teamId, null); // CMP-261207-0832: チームの記事へ書けるのはスコープ管理者
         em.flush();
         String longTitle = "a".repeat(200);
         BlogPostEntity original = saveTitled(Scope.TEAM, PostStatus.DRAFT, null, viewer, longTitle);
@@ -229,7 +236,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         String title = kichi.repeat(199);
         BlogPostEntity original = saveTitled(Scope.TEAM, PostStatus.DRAFT, null, authorId, title);
 
-        MvcResult res = perform(original.getId(), authorId, null);
+        MvcResult res = perform(original.getId(), teamAdminId, null);
 
         assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(201);
         String expected = kichi.repeat(200 - "（コピー）".length()) + "（コピー）";
@@ -246,6 +253,7 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
         for (String lang : List.of("en", "de", "es", "ko", "zh")) {
             Long viewer = saveUser("suffix-" + lang, lang);
             MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, viewer, "ADMIN", teamId, null); // CMP-261207-0832: チームの記事へ書けるのはスコープ管理者
             em.flush();
             BlogPostEntity original = saveBy(Scope.TEAM, PostStatus.DRAFT, null, viewer);
             MvcResult res = perform(original.getId(), viewer, lang);
@@ -263,11 +271,11 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
-    @DisplayName("作者・スコープの ADMIN・DEPUTY_ADMIN は他人の記事でも 201")
-    void 作者と管理者と副管理者は201(Scope scope) throws Exception {
+    @DisplayName("スコープの ADMIN・DEPUTY_ADMIN（MANAGE_CONTENT）は他人の記事でも 201")
+    void 管理者と副管理者は201(Scope scope) throws Exception {
         List<Long> writers = scope == Scope.TEAM
-                ? List.of(authorId, teamAdminId, teamDeputyId)
-                : List.of(authorId, orgAdminId, orgDeputyId);
+                ? List.of(teamAdminId, teamDeputyId)
+                : List.of(orgAdminId, orgDeputyId);
         for (Long writer : writers) {
             BlogPostEntity original = save(scope, PostStatus.DRAFT, null);
             MvcResult res = perform(original.getId(), writer, null);
@@ -276,6 +284,20 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
             assertThat(copyId).isNotEqualTo(original.getId());
             assertThat(column(copyId, "status")).isEqualTo("DRAFT");
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("作者本人でも MEMBER はチーム・組織の記事を複製できない（閲覧できるので 403 COMMON_002）。複製は作られない（CMP-261207-0832）")
+    void 作者のMEMBERは403(Scope scope) throws Exception {
+        BlogPostEntity own = save(scope, PostStatus.DRAFT, null);
+        long before = postCount();
+
+        MvcResult res = perform(own.getId(), authorId, null);
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(res).path("error").path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(postCount()).as("複製が作られない").isEqualTo(before);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -304,6 +326,15 @@ class BlogPostDuplicateIT extends AbstractMySqlIntegrationTest {
     }
 
     // ===================== helpers =====================
+
+    /** 記事のスコープに書き込める人（CMP-261207-0832: 個人は作者本人、チーム・組織はスコープ ADMIN）。 */
+    private Long writerOf(Scope scope) {
+        return switch (scope) {
+            case TEAM -> teamAdminId;
+            case ORGANIZATION -> orgAdminId;
+            case PERSONAL -> authorId;
+        };
+    }
 
     private Long duplicate(BlogPostEntity original, Long viewer, String acceptLanguage) throws Exception {
         MvcResult res = perform(original.getId(), viewer, acceptLanguage);

@@ -330,6 +330,8 @@ jobs:
                           event: run.event,
                           status: run.status,
                           conclusion: run.conclusion,
+                          // 照合の基準は作成時刻（第1試行の開始）。run_started_at（最新試行の開始）は失敗 run の世代判定にだけ使う（CMP-261210-0003）。
+                          createdAt: run.created_at,
                           startedAt: run.run_started_at,
                           checkSuiteId: run.check_suite_id,
                           pullRequests: (run.pull_requests || []).map(pr => pr.number),

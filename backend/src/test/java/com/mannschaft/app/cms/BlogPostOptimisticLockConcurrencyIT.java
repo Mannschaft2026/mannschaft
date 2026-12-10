@@ -151,6 +151,8 @@ class BlogPostOptimisticLockConcurrencyIT extends AbstractMySqlIntegrationTest {
                     .locale("ja").timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build();
             em.persist(author);
             MembershipTestHelper.insertMembership(em, author.getId(), ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者をスコープの ADMIN にする
+            MembershipTestHelper.insertUserRole(em, author.getId(), "ADMIN", teamId, null);
             BlogPostEntity post = BlogPostEntity.builder()
                     .teamId(teamId).authorId(author.getId())
                     .title("元題").slug("cc-" + key).body("元本文")

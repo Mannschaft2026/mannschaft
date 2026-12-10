@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   showError: vi.fn(),
   loadPermissions: vi.fn(),
+  handleApiError: vi.fn(),
 }))
 const isMember = ref(true)
 
@@ -31,6 +32,7 @@ mockNuxtImport('useTeamShellContext', () => () => ({ team: ref(null) }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied, markDenied: mocks.markDenied }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, getFieldErrors: () => ({}) }))
 mockNuxtImport('showError', () => mocks.showError)
 mockNuxtImport('useShiftPermission', () => () => ({
   canManageShift: ref(false),
@@ -77,25 +79,33 @@ beforeEach(() => {
   mocks.markIfDenied.mockImplementation((e: { statusCode?: number }) => e?.statusCode === 403 || e?.statusCode === 404)
 })
 
-describe('シフト画面のチーム取得失敗時の表示（CMP-261010-1814）', () => {
-  it.each([403, 404])('チーム詳細が %i なら共通の「見つかりません」へ渡し、エラーページ・トースト・再試行を出さない', async (statusCode) => {
-    const error = Object.assign(new Error('denied'), { statusCode })
+// チーム詳細の取得失敗は、ページ共通のゲート（useTeamAccessGate。CMP-261124-0159 PR-F2d）が受け持つ。
+// 403/404 は共通の「見つかりません」（ScopeNotFound）、5xx・通信断はエラー表示＋再試行。いずれも本文（シフト API）は描画・取得しない。
+describe('シフト画面のチーム取得失敗時の表示（CMP-261010-1814 / ゲート）', () => {
+  it.each([403, 404])('チーム詳細が %i なら共通の「見つかりません」を出し、エラーページ・トースト・再試行・本文を出さない', async (statusCode) => {
+    const error = Object.assign(new Error('denied'), { statusCode, response: { status: statusCode } })
     mocks.getTeam.mockRejectedValue(error)
     const wrapper = await mountPage()
 
-    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
     expect(mocks.showError).not.toHaveBeenCalled()
     expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="schedule-list"]').exists()).toBe(false)
     expect(wrapper.find('button').exists()).toBe(false)
   })
 
-  it('チーム詳細が 5xx なら従来どおりトーストと再試行を出し、「見つかりません」にはしない', async () => {
-    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500 }))
+  it('チーム詳細が 5xx なら従来どおりエラー処理（トースト）と再試行を出し、「見つかりません」にはしない', async () => {
+    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500, response: { status: 500 } }))
     const wrapper = await mountPage()
 
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.showError).not.toHaveBeenCalled()
     expect(mocks.markDenied).not.toHaveBeenCalled()
-    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="schedule-list"]').exists()).toBe(false)
     expect(wrapper.find('button').exists()).toBe(true)
   })
 })

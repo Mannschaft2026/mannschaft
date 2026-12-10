@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1214",
+  "scope": "app",
+  "implementation": {
+    "pr": 5374,
+    "sha": "7c7717105ff047b36a6b0edff3aff86817ea5bcb",
+    "note": "sha は実装 PR #5374 の head。通知の遷移先を ShiftNotificationLinks.myShift() へ寄せた後続の整理は #5433（head 2141703b09daf379c714eb8bba9af592422d5eca、マージ時点の check はすべて success）"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開済みのシフト表で割当を追加すると、整合バッチを待たずにその場で本人の個人 ToDo が作られ、本人だけに SHIFT_ASSIGNED 通知（遷移先 /my/shift）が届く",
+      "tests": [
+        {
+          "name": "AC-1: 公開済みで割当を追加すると、本人に個人 ToDo ができ、SHIFT_ASSIGNED 通知が本人だけに届く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "AC-7 patch: 差分割当の追加でイベントが出る（追加された人だけ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "1 追加: 権限ありの副管理者が公開済みのボードで新しい担当者を追加すると、その人の ToDo がその場で作られ、割当通知が届く。通知を押すと自分のシフトに着く（スマホ幅）",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "担当者を別の枠へ移すと、移動先の枠で ToDo が作られ、移動元の ToDo は SHIFT_UNASSIGNED で取り消される（移動 API・画面の「外す → 追加」の両方）",
+      "tests": [
+        {
+          "name": "AC-7 move: 枠間移動の移動先でイベントが出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "AC-7 updateSlot: 枠更新の置換で入った人だけにイベントが出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "2 付け替え: 副管理者が memberB を枠 A で外して枠 B に追加すると、枠 A の ToDo は SHIFT_UNASSIGNED で取消・枠 B の ToDo がその場で作られる。解除と割当の通知が本人に届く",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "外された人には SHIFT_UNASSIGNED 通知が本人だけに届き、ToDo は SHIFT_UNASSIGNED で取り消される",
+      "tests": [
+        {
+          "name": "AC-5: 割当を外すと、外された本人に SHIFT_UNASSIGNED 通知が届く（本人だけ）。ToDo は SHIFT_UNASSIGNED で取消",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "2 付け替え: 副管理者が memberB を枠 A で外して枠 B に追加すると、枠 A の ToDo は SHIFT_UNASSIGNED で取消・枠 B の ToDo がその場で作られる。解除と割当の通知が本人に届く",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "外した人を同じ枠に戻すと、SHIFT_UNASSIGNED で取り消した同じ ToDo が開き直る（新しい行は作らない）。本人が取り消した ToDo とアーカイブで取り消した ToDo は開き直さない",
+      "tests": [
+        {
+          "name": "AC-2: 外した人を同じ枠に戻すと、SHIFT_UNASSIGNED で取り消した ToDo が OPEN に戻る。新しい行はできず、一意制約にも当たらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "AC-3: 本人が取り消した ToDo（理由 NULL）とアーカイブで取り消した ToDo は、戻されても開き直さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "3 戻す: 外した memberB を枠 A に戻すと、取り消した同じ ToDo が開き直る（新しい行は作らない）。割当通知が届く",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "終わった枠の割当変更では ToDo も通知も作らない。公開前のシフト表では割当の増減でイベントも ToDo も通知も出ない",
+      "tests": [
+        {
+          "name": "AC-6: 終わった枠の割当変更では、ToDo も通知（追加・解除とも）も作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "AC-4: 下書き（未公開）のシフト表では、割当の増減でイベントも ToDo も通知も出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "4 終わった枠: 昨日の枠に追加しても ToDo は作られず、割当通知も届かない",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "リスナーの取りこぼしは整合バッチが状態だけで拾う（割当にいるのに SHIFT_UNASSIGNED で取消済みの ToDo を開き直す）",
+      "tests": [
+        {
+          "name": "AC-8: 整合バッチが「割当にいるのに SHIFT_UNASSIGNED で取消済み」を開き直す。本人取消・アーカイブ取消・終わった枠は触らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "権限なし（MANAGE_SHIFTS 無しの副管理者・MEMBER）には割当の追加・外す操作を出さず、割当 API は 403。他テナントには枠も担当者も出さず、割当 API は 404",
+      "tests": [
+        {
+          "name": "5 権限なし（MANAGE_SHIFTS 無しの副管理者）: ボードの URL 直打ちで追加・外す操作が出ない。割当 API は 403 で、ToDo も通知も変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        },
+        {
+          "name": "5 権限なし（MEMBER）: ボードの URL 直打ちで追加・外す操作が出ない。割当 API は 403 で、ToDo も通知も変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        },
+        {
+          "name": "6 他テナント（別チームの ADMIN）: ボードの URL 直打ちで A の枠も担当者も出ず、割当 API は 404",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1214-shift-reassign-todo.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47577931000
+    },
+    {
+      "runId": 47577931053
+    },
+    {
+      "runId": 47577931110
+    },
+    {
+      "runId": 47577931055
+    },
+    {
+      "runId": 47577931014
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5374"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/cmp-261203-1214-shift-real-e2e-20261210.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1214-exploratory.md"
+    }
+  },
+  "regressions": []
+}

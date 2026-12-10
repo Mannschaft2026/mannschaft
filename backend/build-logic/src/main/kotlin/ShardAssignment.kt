@@ -151,10 +151,12 @@ object ShardAssignment {
     fun assignShards(
         executableTopLevelClasses: Collection<String>,
         weights: Map<String, Double>,
-        shardTotal: Int
+        shardTotal: Int,
+        contextGroups: ContextGroups = ContextGroups.EMPTY
     ): Map<String, Int> {
         val classes = executableTopLevelClasses.toSet()
         if (classes.isEmpty()) return emptyMap()
+        if (!contextGroups.isEmpty()) return assignShardsByContextGroups(classes, weights, shardTotal, contextGroups)
         val fallback = defaultWeight(weights)
         val shardTotals = DoubleArray(shardTotal)
         val assignment = LinkedHashMap<String, Int>()
@@ -171,6 +173,178 @@ object ShardAssignment {
                 shardTotals[minIdx] += seconds
             }
         return assignment
+    }
+
+    // -------------------------------------------------------------------------
+    // CMP-261108-1103: Spring テストコンテキスト構成を考慮した割り当て
+    // -------------------------------------------------------------------------
+    // 【なぜ】shard の :test 時間の約 7 割は Spring テストコンテキストの読み込み（1 回 約 1 分）で、
+    //   クラス単位の LPT は同じ構成のクラスを複数 shard へ散らすため、同じ構成を shard ごとに読み直していた
+    //   （2026-12-08 nightly: 構成 331 種に対し (shard, 構成) の組 443、読み込み延べ 655 回）。
+    //   また重み表の値（クラスの実時間）は「その run でたまたま最初にその構成を使ったクラス」に読み込み時間が
+    //   乗っており、割り当てが変わると読み込みの乗る位置も変わるため、重み合計を均しても実時間は均されなかった。
+    // 【どうするか】同じ構成キーのクラスを 1 つの塊にまとめて LPT する。塊の重さ =
+    //   Σ（クラスの重み − そのクラスで観測した読み込み秒）＋ 構成の読み込み 1 回分（cost）。
+    //   1 shard の目安（全体 / shardTotal）の [GROUP_CHUNK_FRACTION] を超える大きな構成（全 IT 共通の基底など）は、
+    //   塊を複数に分けて複数 shard へ配る（各塊が読み込みを 1 回ずつ払う）。構成キーの無いクラス（Spring 非使用・
+    //   複数構成・未計測）は 1 クラス 1 塊で従来どおり参加する。
+    // 【決定性】塊の分割・LPT とも重い順、同じ重みは FQCN 昇順、合計が同じ shard は index の小さい方。列挙順に依存しない。
+
+    /** 大きな構成を分割する閾値（1 shard の目安に対する割合）。 */
+    const val GROUP_CHUNK_FRACTION: Double = 0.5
+
+    /**
+     * 1 クラスあたりの固定費（秒）。shard のクラス数が多いほど JVM の作り直し（forkEvery＝ワーカーあたり 180 クラス）が
+     * 増え、そのたびにコンテナ起動・共通構成の読み直しが起きる。実測「JVM 1 個増あたり約 1.28 分」
+     * （mannschaft.backend-conventions.gradle.kts の forkEvery の表）÷ 180 クラス ≈ 0.43 秒。
+     * これが無いと、読み込みを差し引いて正味 0 秒になったクラス（多数）が合計の増えない同じ shard に積み上がる
+     * （初版の verifyShardCoverage で full プロファイルの shard 0 が 1008 クラス、他は 420 前後になった）。
+     */
+    const val PER_CLASS_OVERHEAD_SECONDS: Double = 0.43
+
+    /**
+     * shard-context-groups.properties の内容（backend/scripts/regen-shard-context-groups.py が生成）。
+     * classKey: トップレベル FQCN → 構成キー、classLoadSeconds: そのクラスで観測した読み込み秒（重みから差し引く）、
+     * keyCost: 構成キー → 読み込み 1 回の秒。
+     */
+    data class ContextGroups(
+        val classKey: Map<String, String>,
+        val classLoadSeconds: Map<String, Double>,
+        val keyCost: Map<String, Double>
+    ) {
+        fun isEmpty(): Boolean = classKey.isEmpty()
+
+        companion object {
+            val EMPTY = ContextGroups(emptyMap(), emptyMap(), emptyMap())
+        }
+    }
+
+    private val CONTEXT_KEY = Regex("[0-9a-f]{12}")
+
+    /** shard-context-groups.properties を読み込む（存在しなければ [ContextGroups.EMPTY]＝従来のクラス単位の割り当て）。 */
+    fun loadContextGroups(file: File): ContextGroups {
+        if (!file.exists()) return ContextGroups.EMPTY
+        val classKey = LinkedHashMap<String, String>()
+        val load = LinkedHashMap<String, Double>()
+        val cost = LinkedHashMap<String, Double>()
+        file.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { line ->
+            val idx = line.indexOf('=')
+            require(idx > 0) { "shard-context-groups の行が不正です: $line (${file.name})" }
+            val name = line.substring(0, idx).trim()
+            val value = line.substring(idx + 1).trim()
+            fun seconds(): Double {
+                val v = value.toDoubleOrNull()
+                require(v != null && v.isFinite() && v >= 0.0) {
+                    "shard-context-groups の秒数が不正です（0 以上の有限値のみ許可）: $line (${file.name})"
+                }
+                return v
+            }
+            when {
+                name.startsWith("class.") -> {
+                    require(CONTEXT_KEY.matches(value)) { "shard-context-groups の構成キーが不正です: $line (${file.name})" }
+                    classKey[name.removePrefix("class.")] = value
+                }
+                name.startsWith("load.") -> load[name.removePrefix("load.")] = seconds()
+                name.startsWith("cost.") -> {
+                    require(CONTEXT_KEY.matches(name.removePrefix("cost."))) { "shard-context-groups の構成キーが不正です: $line (${file.name})" }
+                    cost[name.removePrefix("cost.")] = seconds()
+                }
+                else -> throw IllegalArgumentException("shard-context-groups の行の種類が不明です: $line (${file.name})")
+            }
+        }
+        val missing = classKey.values.toSortedSet().filter { it !in cost }
+        require(missing.isEmpty()) { "shard-context-groups に cost の無い構成キーがあります: ${missing.take(5)} (${file.name})" }
+        return ContextGroups(classKey, load, cost)
+    }
+
+    /**
+     * 読み込みを除いたクラスの正味秒（重み − 観測した読み込み秒、0 未満は 0）＋ 1 クラスあたりの固定費
+     * [PER_CLASS_OVERHEAD_SECONDS]。未掲載クラスは既定重み。
+     */
+    fun netSeconds(fqcn: String, weights: Map<String, Double>, fallback: Double, contextGroups: ContextGroups): Double =
+        maxOf(0.0, (weights[fqcn] ?: fallback) - (contextGroups.classLoadSeconds[fqcn] ?: 0.0)) + PER_CLASS_OVERHEAD_SECONDS
+
+    /** 割り当ての単位。seconds は正味の合計（読み込み cost は含めない）。key が null なら構成なし。 */
+    private class Chunk(val members: List<String>, val netSeconds: Double, val key: String?, val cost: Double) {
+        val firstFqcn: String = members.min()
+        val standaloneSeconds: Double get() = netSeconds + cost
+    }
+
+    private fun assignShardsByContextGroups(
+        classes: Set<String>,
+        weights: Map<String, Double>,
+        shardTotal: Int,
+        contextGroups: ContextGroups
+    ): Map<String, Int> {
+        val fallback = defaultWeight(weights)
+        val net = classes.associateWith { netSeconds(it, weights, fallback, contextGroups) }
+        // 構成キーごとの塊（キーの無いクラスは自分だけの塊）。キーは "ctx:" / "solo:" で衝突させない。
+        val groups = classes.groupBy { fqcn -> contextGroups.classKey[fqcn]?.let { "ctx:$it" } ?: "solo:$fqcn" }
+        fun costOf(groupId: String): Double =
+            if (groupId.startsWith("ctx:")) contextGroups.keyCost.getValue(groupId.removePrefix("ctx:")) else 0.0
+        val total = net.values.sum() + groups.keys.sumOf { costOf(it) }
+        val chunkLimit = total / shardTotal * GROUP_CHUNK_FRACTION
+
+        val chunks = mutableListOf<Chunk>()
+        groups.toSortedMap().forEach { (groupId, members) ->
+            val cost = costOf(groupId)
+            val groupNet = members.sumOf { net.getValue(it) }
+            val pieces = if (chunkLimit > 0.0) maxOf(1, Math.ceil(groupNet / chunkLimit).toInt()) else 1
+            val key = if (groupId.startsWith("ctx:")) groupId.removePrefix("ctx:") else null
+            if (pieces == 1) {
+                chunks += Chunk(members, groupNet, key, cost)
+                return@forEach
+            }
+            // 塊の中も LPT で均等に分ける（重い順・同じ重みは FQCN 昇順・合計が同じなら index の小さい方）
+            val pieceTotals = DoubleArray(pieces)
+            val pieceMembers = List(pieces) { mutableListOf<String>() }
+            members.sortedWith(compareByDescending<String> { net.getValue(it) }.thenBy { it }).forEach { fqcn ->
+                var minIdx = 0
+                for (i in 1 until pieces) if (pieceTotals[i] < pieceTotals[minIdx]) minIdx = i
+                pieceTotals[minIdx] += net.getValue(fqcn)
+                pieceMembers[minIdx] += fqcn
+            }
+            pieceMembers.forEachIndexed { i, m -> if (m.isNotEmpty()) chunks += Chunk(m, pieceTotals[i], key, cost) }
+        }
+
+        // LPT。shard の合計は predictedShardSeconds と同じ数え方（同じ shard に同じ構成が既にあれば読み込みは足さない）。
+        val shardTotals = DoubleArray(shardTotal)
+        val keysPerShard = List(shardTotal) { HashSet<String>() }
+        val assignment = LinkedHashMap<String, Int>()
+        chunks.sortedWith(compareByDescending<Chunk> { it.standaloneSeconds }.thenBy { it.firstFqcn }).forEach { chunk ->
+            var minIdx = 0
+            for (i in 1 until shardTotal) if (shardTotals[i] < shardTotals[minIdx]) minIdx = i
+            chunk.members.forEach { assignment[it] = minIdx }
+            shardTotals[minIdx] += chunk.netSeconds
+            if (chunk.key != null && keysPerShard[minIdx].add(chunk.key)) shardTotals[minIdx] += chunk.cost
+        }
+        return assignment
+    }
+
+    /**
+     * 割り当て結果の shard 別予測秒。構成対応なし（[ContextGroups.EMPTY]）なら従来どおり重みの合計。
+     * 構成対応ありなら Σ 正味秒 ＋ その shard に載った構成キーごとの読み込み 1 回分。
+     * verifyShardCoverage のログと [ShardBalanceGuard] の偏り比はこの関数で求める（二重実装の禁止）。
+     */
+    fun predictedShardSeconds(
+        assignment: Map<String, Int>,
+        weights: Map<String, Double>,
+        shardTotal: Int,
+        contextGroups: ContextGroups = ContextGroups.EMPTY
+    ): DoubleArray {
+        val fallback = defaultWeight(weights)
+        val totals = DoubleArray(shardTotal)
+        if (contextGroups.isEmpty()) {
+            assignment.forEach { (fqcn, idx) -> totals[idx] += weights[fqcn] ?: fallback }
+            return totals
+        }
+        val keysPerShard = List(shardTotal) { HashSet<String>() }
+        assignment.forEach { (fqcn, idx) ->
+            totals[idx] += netSeconds(fqcn, weights, fallback, contextGroups)
+            contextGroups.classKey[fqcn]?.let { keysPerShard[idx] += it }
+        }
+        keysPerShard.forEachIndexed { idx, keys -> keys.forEach { totals[idx] += contextGroups.keyCost.getValue(it) } }
+        return totals
     }
 
     /**

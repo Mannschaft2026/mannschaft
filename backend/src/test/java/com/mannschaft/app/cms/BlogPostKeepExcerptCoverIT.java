@@ -86,10 +86,10 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scope.class)
-    @DisplayName("作者: title/body/version だけの PUT は excerpt・cover を保持する")
+    @DisplayName("書ける者（個人は作者、チーム・組織はスコープ管理者。CMP-261207-0832）: title/body/version だけの PUT は excerpt・cover を保持する")
     void 作者のPUTは要約とカバーを保持する(Scope scope) throws Exception {
         BlogPostEntity post = newPost(scope);
-        assertThat(putPost(scope, post, minimalPut(post), authorId).getResponse().getStatus()).isEqualTo(200);
+        assertThat(putPost(scope, post, minimalPut(post), writer(scope)).getResponse().getStatus()).isEqualTo(200);
         assertKept(post);
     }
 
@@ -107,8 +107,8 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
     @EnumSource(Scope.class)
     @DisplayName("作者・管理者: 自動保存（title/body/version）も excerpt・cover を保持する")
     void 自動保存は要約とカバーを保持する(Scope scope) throws Exception {
-        List<Long> viewers = scope == Scope.PERSONAL ? List.of(authorId)
-                : List.of(authorId, scope == Scope.TEAM ? teamAdminId : orgAdminId);
+        // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ（作者の MEMBER は不可）
+        List<Long> viewers = List.of(writer(scope));
         for (Long viewer : viewers) {
             BlogPostEntity post = newPost(scope);
             Map<String, Object> body = new LinkedHashMap<>();
@@ -130,7 +130,7 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
         Map<String, Object> body = minimalPut(post);
         body.put("excerpt", "新しい要約");
         body.put("coverImageUrl", "blog/cover/new.png");
-        assertThat(putPost(Scope.TEAM, post, body, authorId).getResponse().getStatus()).isEqualTo(200);
+        assertThat(putPost(Scope.TEAM, post, body, teamAdminId).getResponse().getStatus()).isEqualTo(200);
         assertThat(column(post, "excerpt")).isEqualTo("新しい要約");
         assertThat(column(post, "cover_image_url")).isEqualTo("blog/cover/new.png");
     }
@@ -146,7 +146,7 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
         body.put("version", post.getVersion());
         MvcResult res = mockMvc.perform(patch(POSTS + "/{id}/auto-save", post.getId())
                 .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))
-                .with(user(authorId.toString()))).andReturn();
+                .with(user(teamAdminId.toString()))).andReturn();
         assertThat(res.getResponse().getStatus()).isEqualTo(200);
         assertThat(column(post, "excerpt")).isNull();
         assertThat(column(post, "cover_image_url")).isEqualTo(COVER);
@@ -158,7 +158,7 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
         BlogPostEntity post = newPost(Scope.TEAM);
         Map<String, Object> body = minimalPut(post);
         body.put("excerpt", "   ");
-        assertThat(putPost(Scope.TEAM, post, body, authorId).getResponse().getStatus()).isEqualTo(200);
+        assertThat(putPost(Scope.TEAM, post, body, teamAdminId).getResponse().getStatus()).isEqualTo(200);
         assertThat(column(post, "excerpt")).isNull();
         assertThat(column(post, "cover_image_url")).isEqualTo(COVER);
     }
@@ -170,7 +170,7 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
         Map<String, Object> body = minimalPut(post);
         body.put("excerpt", "");
         body.put("coverImageUrl", "   ");
-        MvcResult res = putPost(Scope.TEAM, post, body, authorId);
+        MvcResult res = putPost(Scope.TEAM, post, body, teamAdminId);
         assertThat(res.getResponse().getStatus()).isEqualTo(200);
         JsonNode content = objectMapper.readTree(res.getResponse().getContentAsString()).path("data").path("content");
         assertThat(content.path("excerpt").isNull() || content.path("excerpt").isMissingNode()).isTrue();
@@ -228,5 +228,14 @@ class BlogPostKeepExcerptCoverIT extends AbstractMySqlIntegrationTest {
                 .locale("ja").timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build();
         em.persist(entity);
         return entity.getId();
+    }
+
+    /** 記事を書ける者（個人記事は作者、チーム・組織の記事はスコープ管理者。CMP-261207-0832）。 */
+    private Long writer(Scope scope) {
+        return switch (scope) {
+            case PERSONAL -> authorId;
+            case TEAM -> teamAdminId;
+            case ORGANIZATION -> orgAdminId;
+        };
     }
 }

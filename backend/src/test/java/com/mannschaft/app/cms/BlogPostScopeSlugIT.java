@@ -179,8 +179,9 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
     // ── 書込み応答（編集画面は公開・削除・承認の応答と読込応答の slug で遷移先を作る。不具合の本丸は changeStatus） ──
 
     @Test
-    @DisplayName("チーム記事の公開（changeStatus）の応答: 所属行の無い作者でも scope.teamSlug が返る")
+    @DisplayName("チーム記事の公開（changeStatus）の応答: 所属行の無いチーム ADMIN の作者でも scope.teamSlug が返る")
     void チーム記事のchangeStatus応答はteamSlugを返す() throws Exception {
+        asScopeAdmin(teamId, null);
         Long postId = savePost(teamId, null, PostStatus.DRAFT);
 
         JsonNode scope = scopeOf(mockMvc.perform(patch(PUBLISH, postId).with(user(authorId.toString()))
@@ -195,9 +196,9 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("チーム記事の作成（create）の応答: scope.teamSlug が返る")
     void チーム記事のcreate応答はteamSlugを返す() throws Exception {
-        // 作成は所属の確認があるため、作者をチームの MEMBER にしておく（slug の付与は所属と無関係）。
+        // 作成はスコープ管理者だけ（CMP-261207-0832）のため、作者をチームの ADMIN にしておく（slug の付与は所属と無関係）。
         MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        em.flush();
+        asScopeAdmin(teamId, null);
 
         JsonNode scope = scopeOf(mockMvc.perform(post(POSTS).with(user(authorId.toString()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -212,6 +213,7 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("チーム記事の更新（update）の応答: scope.teamSlug が返る")
     void チーム記事のupdate応答はteamSlugを返す() throws Exception {
+        asScopeAdmin(teamId, null);
         Long postId = savePost(teamId, null, PostStatus.DRAFT);
 
         JsonNode scope = scopeOf(mockMvc.perform(put(POST, postId).with(user(authorId.toString()))
@@ -225,6 +227,7 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("組織記事の公開（changeStatus）の応答: scope.organizationSlug が返る")
     void 組織記事のchangeStatus応答はorganizationSlugを返す() throws Exception {
+        asScopeAdmin(null, orgId);
         Long postId = savePost(null, orgId, PostStatus.DRAFT);
 
         JsonNode scope = scopeOf(mockMvc.perform(patch(PUBLISH, postId).with(user(authorId.toString()))
@@ -286,5 +289,11 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
                 .locale("ja").timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build();
         em.persist(entity);
         return entity.getId();
+    }
+
+    /** CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけなので、作者をそのスコープの ADMIN にする。 */
+    private void asScopeAdmin(Long team, Long org) {
+        MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", team, org);
+        em.flush();
     }
 }

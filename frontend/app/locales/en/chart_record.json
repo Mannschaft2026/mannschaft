@@ -74,6 +74,9 @@
       "created": "Chart created",
       "updated": "Chart updated",
       "photoUploaded": "Photo uploaded"
+    },
+    "error": {
+      "CHART_015": "This user cannot be set as a chart customer for this team."
     }
   }
 }
