@@ -1,5 +1,6 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.AttendanceStatisticsSummary;
 import com.mannschaft.app.school.dto.MonthlyStatisticsResponse;
@@ -7,6 +8,7 @@ import com.mannschaft.app.school.dto.StudentTermStatisticsResponse;
 import com.mannschaft.app.school.dto.SubjectAttendanceBreakdown;
 import com.mannschaft.app.school.entity.DailyAttendanceRecordEntity;
 import com.mannschaft.app.school.entity.PeriodAttendanceRecordEntity;
+import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,15 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 @Slf4j
 public class AttendanceStatisticsService {
+
+    /** 出欠 CSV の出力期間の上限（両端含む日数。閏年を含む 1 年度分）。 */
+    static final int MAX_EXPORT_DAYS = 366;
+
+    /** 表計算ソフトで式として解釈され得るセル先頭文字（OWASP CSV Injection）。 */
+    private static final String CSV_FORMULA_PREFIXES = "=+-@\t\r";
+
+    /** RFC 4180 の行区切り。 */
+    private static final String CRLF = "\r\n";
 
     private final DailyAttendanceRecordRepository dailyRepo;
     private final PeriodAttendanceRecordRepository periodRepo;
@@ -100,8 +112,9 @@ public class AttendanceStatisticsService {
      * 生徒・保護者向け期間別出欠集計を取得する。
      *
      * <p>認可: 呼び出し元は自分自身の {@code studentUserId} のみを渡す（{@code /me} 系 EP）。
-     * リポジトリ引きが {@code (studentUserId, teamId)} の複合キーで、閲覧者本人の記録しか
-     * 返らないため自己スコープで閉じている。</p>
+     * 日次・時限別ともリポジトリ引きが {@code (studentUserId, teamId)} の複合キーで、閲覧者本人の
+     * 指定クラスの記録しか返らないため自己スコープで閉じている。時限別内訳も teamId で絞り、
+     * 兼籍生徒の別クラスの時限記録を混ぜない（CMP-261004-1823）。</p>
      *
      * @param studentUserId 生徒のユーザーID
      * @param teamId        クラスチームID
@@ -132,7 +145,7 @@ public class AttendanceStatisticsService {
                 : BigDecimal.valueOf(presentDays * 100.0 / totalSchoolDays)
                         .setScale(2, RoundingMode.HALF_UP);
 
-        List<SubjectAttendanceBreakdown> subjectBreakdown = buildSubjectBreakdown(studentUserId, from, to);
+        List<SubjectAttendanceBreakdown> subjectBreakdown = buildSubjectBreakdown(studentUserId, teamId, from, to);
 
         return StudentTermStatisticsResponse.builder()
                 .studentUserId(studentUserId)
@@ -149,28 +162,37 @@ public class AttendanceStatisticsService {
      * 担任向け出欠 CSV データを生成する。
      *
      * <p>認可: クラス全員分を書き出すため閲覧権（V）が必要。トランザクションの外の
-     * {@code AttendanceStatisticsFacade} が済ませてから呼ばれる。</p>
+     * {@code AttendanceStatisticsFacade} が済ませてから呼ばれる（期間の検証は認可の後なので、
+     * 閲覧権の無い者には期間が不正でも 403 が返る）。</p>
+     *
+     * <p>形式（CMP-261002-0802）: RFC 4180（行区切り CRLF、カンマ・二重引用符・改行を含むセルは
+     * 二重引用符で囲み、内部の二重引用符は二重化）。表計算ソフトで式として解釈され得る先頭文字
+     * （{@code = + - @ タブ CR}）のセルは {@code '} を前置して無害化する。</p>
      *
      * @param teamId クラスチームID
-     * @param from   開始日
-     * @param to     終了日
+     * @param from   開始日（両端含む）
+     * @param to     終了日（両端含む）
      * @return UTF-8 エンコードされた CSV バイト配列
+     * @throws BusinessException from が to より後（{@link SchoolErrorCode#EXPORT_DATE_RANGE_INVALID}）、
+     *         または期間が {@value #MAX_EXPORT_DAYS} 日を超える（{@link SchoolErrorCode#EXPORT_DATE_RANGE_TOO_LONG}）
      */
     public byte[] exportAttendanceCsv(Long teamId, LocalDate from, LocalDate to) {
+        validateExportRange(from, to);
+
         List<DailyAttendanceRecordEntity> records =
                 dailyRepo.findByTeamIdAndAttendanceDateBetweenOrderByAttendanceDateAsc(teamId, from, to);
 
         StringBuilder sb = new StringBuilder();
-        sb.append("studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment\n");
+        sb.append("studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment").append(CRLF);
         for (DailyAttendanceRecordEntity r : records) {
-            sb.append(r.getStudentUserId()).append(",")
-              .append(r.getAttendanceDate()).append(",")
-              .append(r.getStatus()).append(",")
-              .append(r.getAbsenceReason() != null ? r.getAbsenceReason() : "").append(",")
-              .append(r.getArrivalTime() != null ? r.getArrivalTime() : "").append(",")
-              .append(r.getLeaveTime() != null ? r.getLeaveTime() : "").append(",")
-              .append(r.getComment() != null ? r.getComment().replace(",", "、") : "")
-              .append("\n");
+            sb.append(csvCell(r.getStudentUserId())).append(',')
+              .append(csvCell(r.getAttendanceDate())).append(',')
+              .append(csvCell(r.getStatus())).append(',')
+              .append(csvCell(r.getAbsenceReason())).append(',')
+              .append(csvCell(r.getArrivalTime())).append(',')
+              .append(csvCell(r.getLeaveTime())).append(',')
+              .append(csvCell(r.getComment()))
+              .append(CRLF);
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -178,6 +200,30 @@ public class AttendanceStatisticsService {
     // ────────────────────────────────────────────────
     // private helpers
     // ────────────────────────────────────────────────
+
+    /** 出欠 CSV の期間を検証する。逆転・上限超過は 400（WARN の既定）。 */
+    private void validateExportRange(LocalDate from, LocalDate to) {
+        if (from.isAfter(to)) {
+            throw new BusinessException(SchoolErrorCode.EXPORT_DATE_RANGE_INVALID);
+        }
+        if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_EXPORT_DAYS) {
+            throw new BusinessException(SchoolErrorCode.EXPORT_DATE_RANGE_TOO_LONG);
+        }
+    }
+
+    /** RFC 4180 の引用と式インジェクションの無害化を施したセル値を返す。null は空セル。 */
+    private static String csvCell(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String cell = value.toString();
+        if (!cell.isEmpty() && CSV_FORMULA_PREFIXES.indexOf(cell.charAt(0)) >= 0) {
+            cell = "'" + cell;
+        }
+        boolean needsQuote = cell.indexOf(',') >= 0 || cell.indexOf('"') >= 0
+                || cell.indexOf('\n') >= 0 || cell.indexOf('\r') >= 0;
+        return needsQuote ? '"' + cell.replace("\"", "\"\"") + '"' : cell;
+    }
 
     private AttendanceStatisticsSummary buildStudentSummary(
             Long studentUserId,
@@ -206,11 +252,11 @@ public class AttendanceStatisticsService {
     }
 
     private List<SubjectAttendanceBreakdown> buildSubjectBreakdown(
-            Long studentUserId, LocalDate from, LocalDate to) {
+            Long studentUserId, Long teamId, LocalDate from, LocalDate to) {
 
         List<PeriodAttendanceRecordEntity> periodRecords =
-                periodRepo.findByStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
-                        studentUserId, from, to);
+                periodRepo.findByTeamIdAndStudentUserIdAndAttendanceDateBetweenOrderByAttendanceDateAscPeriodNumberAsc(
+                        teamId, studentUserId, from, to);
 
         if (periodRecords.isEmpty()) {
             return List.of();

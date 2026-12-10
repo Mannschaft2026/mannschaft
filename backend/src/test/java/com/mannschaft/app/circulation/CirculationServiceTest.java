@@ -77,6 +77,8 @@ class CirculationServiceTest {
 
     @Mock private StorageAccessService storageAccessService;
     @Mock private AccessControlService accessControlService;
+
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
 
     /** F09.14 Phase 4-C: deleteDocument 時のイベント発行検証用。 */
@@ -110,6 +112,9 @@ class CirculationServiceTest {
                         org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> inv.getArgument(2));
         org.mockito.Mockito.lenient().when(accessControlService.isMember(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn(true);
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembership(

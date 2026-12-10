@@ -70,6 +70,7 @@ import java.util.stream.Collectors;
 public class ShiftScheduleService {
 
     private final ShiftScheduleRepository scheduleRepository;
+    private final ShiftPublicationReservationService publicationReservations;
     private final ShiftChangeRequestRepository changeRequestRepository;
     private final ShiftSlotRepository slotRepository;
     private final ShiftRequestRepository requestRepository;
@@ -238,7 +239,8 @@ public class ShiftScheduleService {
     @Transactional
     public void deleteSchedule(Long id, Long userId) {
         // 認可は Facade が済ませている。親行のロックは認可の後（部外者に他チームの行を掴ませない＝K6）。
-        ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
+        ShiftScheduleEntity entity = findPublicationMutationParent(id);
+        requireNoPublicationReservation(id);
         boolean wasLive = entity.getDeletedAt() == null;
         LocalDateTime deletedAt = LocalDateTime.now(wallClock)
                 .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
@@ -314,8 +316,11 @@ public class ShiftScheduleService {
         if (targetStatus == ShiftScheduleStatus.PUBLISHED && budgetContext == null) {
             throw new IllegalStateException("公開には予算連動判定の context が必要です: scheduleId=" + id);
         }
-        // 公開以外の遷移も、同じ親ロックで消化記録や公開と直列化する。
-        ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
+        // ADJUSTING は公開取消になり得る。実際に保護対象かは親ロック後の遷移元で決める。
+        boolean mayChangePublication = targetStatus == ShiftScheduleStatus.PUBLISHED
+                || targetStatus == ShiftScheduleStatus.ARCHIVED || targetStatus == ShiftScheduleStatus.ADJUSTING;
+        ShiftScheduleEntity entity = mayChangePublication
+                ? findPublicationMutationParent(id) : findScheduleForUpdateOrThrow(id);
         ShiftScheduleStatus previousStatus = entity.getStatus();
 
         // 遷移表（ShiftScheduleStatus#canTransitionTo。CMP-260910-1812）に無い遷移は、
@@ -327,6 +332,10 @@ public class ShiftScheduleService {
         // unarchiveSchedule だけが行う（CMP-261203-1211 PR-2）。汎用の遷移 API で解除させない。
         if (previousStatus == ShiftScheduleStatus.ARCHIVED) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+
+        if (targetStatus == ShiftScheduleStatus.PUBLISHED || previousStatus == ShiftScheduleStatus.PUBLISHED) {
+            requireNoPublicationReservation(id);
         }
 
         switch (targetStatus) {
@@ -403,7 +412,7 @@ public class ShiftScheduleService {
      */
     @Transactional
     public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId, ShiftPublicationBudgetContext budgetContext) {
-        ShiftScheduleEntity entity = findScheduleForUpdateOrThrow(id);
+        ShiftScheduleEntity entity = findPublicationMutationParent(id);
         if (entity.getStatus() != ShiftScheduleStatus.ARCHIVED) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
@@ -414,6 +423,7 @@ public class ShiftScheduleService {
         if (!ShiftArchivePolicy.isUnarchivable(entity.getEndDate(), today)) {
             throw new BusinessException(ShiftErrorCode.UNARCHIVE_PERIOD_EXPIRED);
         }
+        requireNoPublicationReservation(id);
         // 公開時と同じ検証（親ロック後の現在読み取りで枠・割当を読み直す）
         hourlyRateVerifier.verify(entity.getTeamId(), slotRepository.findByScheduleIdForShare(id), budgetContext);
 
@@ -626,6 +636,33 @@ public class ShiftScheduleService {
     ShiftScheduleEntity findScheduleOrThrow(Long id) {
         return scheduleRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+    }
+
+    private ShiftScheduleEntity findPublicationMutationParent(Long id) {
+        try {
+            return scheduleRepository.findByIdForUpdateNoWait(id)
+                    .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+        } catch (RuntimeException failure) {
+            if (ShiftPublicationReservationBusyException.causedByNoWait(failure)) {
+                throw new ShiftPublicationReservationBusyException(failure);
+            }
+            throw failure;
+        }
+    }
+
+    private void requireNoPublicationReservation(Long id) {
+        boolean active;
+        try {
+            active = publicationReservations.hasActiveReservation(id);
+        } catch (RuntimeException failure) {
+            if (ShiftPublicationReservationBusyException.causedByNoWait(failure)) {
+                throw new ShiftPublicationReservationBusyException(failure);
+            }
+            throw failure;
+        }
+        if (active) {
+            throw new ShiftPublicationReservationBusyException();
+        }
     }
 
     /** 子の変更と親削除の競合を防ぐ更新用取得。 */

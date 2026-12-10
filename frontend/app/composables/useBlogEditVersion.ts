@@ -49,6 +49,11 @@ export function useBlogEditVersion(deps: Deps) {
   const version = ref<number | null>(null)
   const conflict = ref(false)
   const inflight = ref(0)
+  /**
+   * 直近の PUT・自動保存が 'error' になったときの HTTP ステータス（通信自体の失敗は undefined）。呼び出し元が利用者への
+   * 通知を 4xx（入力内容）と 5xx（サーバー）で分けるために使う（CMP-261208-0559）。
+   */
+  const lastErrorStatus = ref<number | undefined>(undefined)
   /** 送信中または待機中の操作があるか。 */
   const busy = computed(() => inflight.value > 0)
 
@@ -81,10 +86,12 @@ export function useBlogEditVersion(deps: Deps) {
   }
 
   function handleError(err: unknown): BlogEditSaveResult {
-    if (getLoadErrorHttpStatus(err) === 409) {
+    const status = getLoadErrorHttpStatus(err)
+    if (status === 409) {
       markConflict()
       return 'conflict'
     }
+    lastErrorStatus.value = status
     return 'error'
   }
 
@@ -102,11 +109,17 @@ export function useBlogEditVersion(deps: Deps) {
    * 待機中の保存が既にあれば、それに合流する（Ctrl+S の連打で同じ保存を重ねて送らない）。
    */
   function save(postId: number, body: Body): Promise<BlogEditSaveResult> {
-    if (version.value === null) return Promise.resolve('error')
+    if (version.value === null) {
+      lastErrorStatus.value = undefined
+      return Promise.resolve('error')
+    }
     if (queuedSave) return queuedSave
     const queued: Promise<BlogEditSaveResult> = exclusive<BlogEditSaveResult>(async () => {
       queuedSave = null
-      if (version.value === null) return 'error'
+      if (version.value === null) {
+        lastErrorStatus.value = undefined
+        return 'error'
+      }
       try {
         adoptSaved(await deps.update(postId, { ...resolveBody(body), version: version.value }))
         return 'ok'
@@ -122,7 +135,10 @@ export function useBlogEditVersion(deps: Deps) {
   function runAutoSave(postId: number, body: Body): Promise<BlogAutoSaveResult> {
     if (conflict.value || version.value === null || busy.value) return Promise.resolve('skipped')
     return exclusive<BlogAutoSaveResult>(async () => {
-      if (version.value === null) return 'error'
+      if (version.value === null) {
+        lastErrorStatus.value = undefined
+        return 'error'
+      }
       try {
         adoptSaved(await deps.autoSave(postId, { ...resolveBody(body), version: version.value }))
         return 'ok'
@@ -152,5 +168,5 @@ export function useBlogEditVersion(deps: Deps) {
     })
   }
 
-  return { version, conflict, busy, adopt, clearConflict, save, runAutoSave, patch }
+  return { version, conflict, busy, lastErrorStatus, adopt, clearConflict, save, runAutoSave, patch }
 }

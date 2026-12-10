@@ -1,6 +1,7 @@
 package com.mannschaft.app.budget.controller;
 
 import com.mannschaft.app.budget.dto.BudgetConfigResponse;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.budget.dto.UpdateBudgetConfigRequest;
 import com.mannschaft.app.budget.service.BudgetConfigService;
 import com.mannschaft.app.common.AccessControlService;
@@ -28,6 +29,8 @@ public class TeamBudgetConfigController {
 
     private final BudgetConfigService budgetConfigService;
     private final AccessControlService accessControlService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの予算設定を取得する。
@@ -39,6 +42,7 @@ public class TeamBudgetConfigController {
     public ApiResponse<BudgetConfigResponse> get(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        teamContentCapGuard.requireWithinCap(userId, teamId);
         return ApiResponse.of(budgetConfigService.getByScope("TEAM", teamId));
     }
 

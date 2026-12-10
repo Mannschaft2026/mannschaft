@@ -8,6 +8,16 @@ defineProps<{
   teamId?: string
 }>()
 
+const detailVisible = ref(false)
+const selectedProfile = ref<MemberProfile | null>(null)
+let returnFocus: HTMLElement | null = null
+function openProfile(profile: MemberProfile) {
+  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  selectedProfile.value = profile
+  detailVisible.value = true
+}
+function restoreFocus() { returnFocus?.focus({ preventScroll: true }) }
+
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
   delete: [id: number]
@@ -33,9 +43,11 @@ const emit = defineEmits<{
         :profile="profile"
         :editable="editable"
         :team-id="teamId"
+        @select="openProfile"
         @edit="emit('edit', $event)"
         @delete="emit('delete', $event)"
       />
     </div>
+    <MemberProfileDetailDialog v-model:visible="detailVisible" :profile="selectedProfile" @hide="restoreFocus" />
   </div>
 </template>
