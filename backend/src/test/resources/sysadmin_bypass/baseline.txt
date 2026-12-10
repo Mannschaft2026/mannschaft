@@ -44,6 +44,9 @@ com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ 
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ listDocuments	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1
+com/mannschaft/app/cms/service/BlogPostIdReadGate.java	isSystemAdmin( @ assertReadableById	1
+com/mannschaft/app/cms/service/BlogPostIdReadGate.java	isSystemAdmin( @ isPublicCommentTarget	1
+com/mannschaft/app/cms/service/BlogPostIdReadGate.java	isSystemAdmin( @ isSystemAdmin	2
 com/mannschaft/app/cms/service/BlogPostSearchContributor.java	"SYSTEM_ADMIN" @ visibilitiesFor	1
 com/mannschaft/app/cms/service/BlogPostService.java	isSystemAdmin( @ applyPaywallMask	1
 com/mannschaft/app/cms/service/BlogPostService.java	isSystemAdmin( @ scanVisiblePage	1
@@ -182,6 +185,7 @@ com/mannschaft/app/publicview/controller/PublicPostCommentController.java	isAdmi
 com/mannschaft/app/publicview/controller/PublicPostCommentController.java	isAdminOrSystemAdmin( @ isAdminOrSystemAdmin	1
 com/mannschaft/app/publicview/service/AdminPublicSettingsService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/publicview/service/PublicPostQueryService.java	ViewerStatus.SYSTEM_ADMIN @ applyPaywallToPublicDetail	1
+com/mannschaft/app/publicview/service/PublicPostQueryService.java	ViewerStatus.SYSTEM_ADMIN @ bypassesPaywall	1
 com/mannschaft/app/publicview/service/SupporterNameDisclosureService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/publicview/service/ViewerContextBuilder.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/publicview/service/ViewerContextBuilder.java	ROLE_SYSTEM_ADMIN(ident) @ -	1
@@ -217,7 +221,7 @@ com/mannschaft/app/role/controller/MeController.java	"SYSTEM_ADMIN" @ getMyTeams
 com/mannschaft/app/role/controller/MeController.java	isSystemAdmin( @ getMyOrganizations	2
 com/mannschaft/app/role/controller/MeController.java	isSystemAdmin( @ getMyTeams	1
 com/mannschaft/app/role/repository/FriendRequestSourceTeamRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	2
-com/mannschaft/app/role/repository/UserRoleRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	4
+com/mannschaft/app/role/repository/UserRoleRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	6
 com/mannschaft/app/role/repository/UserRoleRepository.java	countSystemAdmins( @ -	1
 com/mannschaft/app/role/repository/UserRoleRepository.java	existsSystemAdminByUserId( @ -	1
 com/mannschaft/app/role/repository/UserRoleRepository.java	findSystemAdminUserIds( @ -	1
