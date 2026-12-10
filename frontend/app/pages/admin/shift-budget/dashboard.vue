@@ -563,7 +563,9 @@ whenAdminGuardReady(ready, load)
                 <ConsumptionRateBadge :rate="consumptionRate(data)" />
               </template>
             </Column>
-            <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')">
+            <!-- 列幅の下限を持たせる。mobile の共通 CSS がボタン文言の折返しを許すため、自動幅の表では
+                 「人別内訳」が 1 文字ずつ縦に並んでいた（CMP-260910-1559 アリシゼーション、390/360px） -->
+            <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="min-width: 8rem">
               <template #body="{ data }: { data: AllocationResponse }">
                 <Button
                   :label="t('shiftBudget.consumption.openByUser')"

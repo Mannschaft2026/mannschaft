@@ -1,0 +1,412 @@
+/**
+ * CMP-260910-1559 実機 E2E — 人別消化サマリの記録時給内訳（PR #4527、統合後 HEAD 1e01de6c9c の再確認）
+ *
+ * 対象画面: /admin/shift-budget/dashboard →「人別内訳」→ 個人別消化内訳ダイアログ（ConsumptionSummaryDialog）
+ *
+ * 観点
+ *   AC-1 ADMIN: 人別・記録時給別の内訳が、シードした消化行（DB）と一致する（取消・論理削除は除外、0 円は「時給要確認」）
+ *   AC-2 ADMIN: 消化行の無い割当は空状態を出す
+ *   AC-3 締め期間（α #4615）: 締め日設定画面へ遷移でき、月次締めの期間ラベル＝割当期間。画面から締めた後も内訳・合計が変わらず、
+ *        確定額（DB の CONFIRMED 合計）＝人別合計＝ダッシュボードの消化額
+ *   AC-4 権限なし: BUDGET_VIEW のみは画面に導線が無く API は by_user=[]＋BY_USER_HIDDEN。BUDGET_VIEW も無い MEMBER は URL 直打ちで
+ *        ダッシュボードへ戻され、API は 403
+ *   AC-5 他テナント: 他組織 ADMIN の一覧に出ず、URL 直打ち（スコープ偽装）も弾かれ、API は実在/不在で同じステータス・コード
+ *   AC-6 未ログインの URL 直打ちはログイン画面へ
+ *   AC-7 スマホ幅（390px）でダイアログが画面内に収まり、内訳表を読める
+ *
+ * API はログイン・前提データ作成・結果の裏取りにだけ使う。対象操作（人別内訳を開く・締め実行）は画面で行う。
+ * 消化行は「記録時の時給の違い・0 円履歴・取消・論理削除」を作るため、実在の枠（API で作成）に紐付けて SQL で投入する（テスト専用データ）。
+ */
+import path from 'node:path'
+import { writeFileSync, mkdirSync } from 'node:fs'
+import { test, expect, type Browser, type Page, type BrowserContext } from '@playwright/test'
+import {
+  API, RUN, createActor, createOrg, createTeam, joinAsMember, must, openAs, gotoAndHydrate, sql, apiAs,
+  type Actor, type Scope,
+} from './helpers/n1p1-world'
+import { execFileSync } from 'node:child_process'
+
+test.use({ storageState: { cookies: [], origins: [] } })
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(300_000)
+
+const TAG = 'R' + RUN
+const LEDGER = path.resolve('tests', 'e2e', '.auth', 'cmp260910-1559-assets.json')
+const SHOT = process.env.EVIDENCE_DIR ?? path.resolve('test-results', 'cmp1559')
+const WORLD_FILE = process.env.WORLD_FILE ?? path.resolve('tests', 'e2e', '.auth', 'cmp260910-1559-world.json')
+const FLAGS = ['FEATURE_EXTENDED_SCOPE_ENABLED', 'FEATURE_SHIFT_ENABLED']
+const flagOriginal = new Map<string, string>()
+
+function valkeyDel(key: string) {
+  const db = process.env.N1P1_VALKEY_DB
+  execFileSync('docker', ['exec', 'mannschaft-valkey', 'valkey-cli', ...(db ? ['-n', db] : []), 'DEL', key], { stdio: 'pipe', timeout: 60_000 })
+}
+function setFlag(key: string, value: string) {
+  sql("UPDATE feature_flags SET is_enabled=" + value + " WHERE flag_key='" + key + "';")
+  valkeyDel('mannschaft:cache:featureFlags:' + key)
+  valkeyDel('mannschaft:cache:featureFlagsPublicList:SimpleKey []')
+}
+
+async function apiOrg(actor: Actor, orgId: number, method: string, p: string, body?: unknown) {
+  const login = await fetch(API + '/api/v1/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: actor.email, password: actor.password }),
+  })
+  if (!login.ok) throw new Error('login ' + actor.email + ' -> ' + login.status)
+  const token = (await login.json()).data.accessToken as string
+  const res = await fetch(API + p, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, 'X-Organization-Id': String(orgId) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let parsed: any = text
+  try { parsed = text ? JSON.parse(text) : null } catch { parsed = text }
+  return { status: res.status, body: parsed, text }
+}
+
+let adm: Actor, viewer: Actor, member: Actor, w1: Actor, w2: Actor, outsider: Actor
+let orgO: Scope, orgP: Scope, teamT: Scope
+let period: { period_key: string; period_start: string; period_end: string; closing_day: number }
+let fiscalYearId = 0, categoryId = 0, a1 = 0, a2 = 0, scheduleId = 0, positionId = 0
+const slotIds: number[] = []
+const consumptionIds: number[] = []
+
+/** シード: user, 記録時給, 時間, 金額, 状態, 削除 */
+const SEED: Array<{ who: 'w1' | 'w2'; rate: string; hours: string; amount: string; status: string; deleted?: boolean }> = [
+  { who: 'w1', rate: '1200.00', hours: '3.00', amount: '3600.00', status: 'PLANNED' },
+  { who: 'w1', rate: '1200.00', hours: '2.50', amount: '3000.00', status: 'PLANNED' },
+  { who: 'w1', rate: '1300.00', hours: '2.00', amount: '2600.00', status: 'PLANNED' },
+  { who: 'w1', rate: '0.00', hours: '1.00', amount: '0.00', status: 'PLANNED' },
+  { who: 'w2', rate: '1100.00', hours: '4.00', amount: '4400.00', status: 'PLANNED' },
+  { who: 'w2', rate: '1500.00', hours: '3.00', amount: '4500.00', status: 'CANCELLED' },
+  { who: 'w2', rate: '1600.00', hours: '1.00', amount: '1600.00', status: 'PLANNED', deleted: true },
+]
+
+async function openOrgPage(browser: Browser, actor: Actor, org: Scope, viewport?: { width: number; height: number }): Promise<{ context: BrowserContext; page: Page }> {
+  const { context, page } = await openAs(browser, actor)
+  if (viewport) await page.setViewportSize(viewport)
+  await page.evaluate(({ id, name }) => {
+    localStorage.setItem('currentScope', JSON.stringify({ type: 'organization', id: String(id), name }))
+  }, { id: org.numericId, name: org.name })
+  return { context, page }
+}
+
+function dbBreakdown(allocationId: number) {
+  return sql('SELECT user_id, hourly_rate_snapshot, SUM(hours), SUM(amount) FROM shift_budget_consumptions WHERE allocation_id=' + allocationId
+    + " AND status IN ('PLANNED','CONFIRMED') AND deleted_at IS NULL GROUP BY user_id, hourly_rate_snapshot ORDER BY user_id, hourly_rate_snapshot;")
+}
+
+test.beforeAll(async () => {
+  mkdirSync(SHOT, { recursive: true })
+  for (const f of FLAGS) {
+    const v = sql("SELECT is_enabled FROM feature_flags WHERE flag_key='" + f + "';")
+    if (v === '') throw new Error('feature_flags に ' + f + ' が無い')
+    flagOriginal.set(f, v)
+    setFlag(f, '1')
+  }
+  adm = await createActor('c1559adm')
+  viewer = await createActor('c1559view')
+  member = await createActor('c1559mem')
+  w1 = await createActor('c1559w1')
+  w2 = await createActor('c1559w2')
+  outsider = await createActor('c1559out')
+  orgO = await createOrg(adm, '1559組織' + TAG, 'PRIVATE', LEDGER)
+  orgP = await createOrg(outsider, '1559他組織' + TAG, 'PRIVATE', LEDGER)
+  for (const u of [viewer, member, w1, w2]) await joinAsMember('organizations', adm, orgO.slug, u)
+
+  // BUDGET_VIEW だけの権限グループ（viewer）
+  const catalog = await must(adm, 'GET', '/api/v1/permissions?scopeType=ORGANIZATION&scopeId=' + orgO.numericId)
+  const viewId = (catalog.data as Array<{ id: number; name: string }>).find(p => p.name === 'BUDGET_VIEW')?.id
+  if (!viewId) throw new Error('BUDGET_VIEW が権限カタログに無い')
+  const group = await must(adm, 'POST', '/api/v1/organizations/' + orgO.slug + '/permission-groups', { name: 'budget-view' + TAG, targetRole: 'MEMBER', permissionIds: [viewId] })
+  await must(adm, 'PUT', '/api/v1/organizations/' + orgO.slug + '/members/' + viewer.id + '/permission-groups', { groupIds: [group.data.id] })
+  const perms = async (a: Actor) => (await must(a, 'GET', '/api/v1/organizations/' + orgO.slug + '/me/permissions')).data.permissions as string[]
+  expect(await perms(adm)).toContain('BUDGET_ADMIN')
+  expect(await perms(viewer)).toContain('BUDGET_VIEW')
+  expect(await perms(viewer)).not.toContain('BUDGET_ADMIN')
+  expect(await perms(member)).not.toContain('BUDGET_VIEW')
+
+  // 締め期間（α）: 組織の締め期間一覧から終了済みの最新期間を取り、割当期間・勤務日をその範囲に置く
+  const now = new Date(Date.now() + 9 * 3600_000)
+  const ym = (d: Date) => d.toISOString().slice(0, 7)
+  const from = ym(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1)))
+  const cp = await apiOrg(adm, orgO.numericId, 'GET', '/api/v1/shift-budget/close-periods?from=' + from + '&to=' + ym(now))
+  expect(cp.status, cp.text).toBe(200)
+  const ended = (cp.body.data.items as any[]).filter(p => p.ended)
+  period = ended[ended.length - 1]
+  expect(period, '終了済みの締め期間がある').toBeTruthy()
+
+  const fy = await apiOrg(adm, orgO.numericId, 'POST', '/api/v1/organizations/' + orgO.numericId + '/budget/fiscal-years', {
+    name: '会計年度' + TAG, startDate: period.period_start.slice(0, 4) + '-01-01', endDate: (Number(period.period_start.slice(0, 4)) + 1) + '-12-31',
+  })
+  expect(fy.status, fy.text).toBe(201)
+  fiscalYearId = fy.body.data.id
+  const cat = await apiOrg(adm, orgO.numericId, 'POST', '/api/v1/budget/fiscal-years/' + fiscalYearId + '/categories?scopeId=' + orgO.numericId + '&scopeType=ORGANIZATION',
+    { fiscalYearId, name: '人件費' + TAG, categoryType: 'EXPENSE' })
+  expect(cat.status, cat.text).toBe(201)
+  categoryId = cat.body.data.id
+  const al1 = await apiOrg(adm, orgO.numericId, 'POST', '/api/v1/shift-budget/allocations', {
+    fiscal_year_id: fiscalYearId, budget_category_id: categoryId, period_start: period.period_start, period_end: period.period_end, allocated_amount: 20000, note: '1559内訳' + TAG,
+  })
+  expect(al1.status, al1.text).toBe(201)
+  a1 = al1.body.data.id
+  const nextStart = new Date(Date.parse(period.period_end + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10)
+  const nextEnd = new Date(Date.parse(nextStart + 'T00:00:00Z') + 20 * 86_400_000).toISOString().slice(0, 10)
+  const al2 = await apiOrg(adm, orgO.numericId, 'POST', '/api/v1/shift-budget/allocations', {
+    fiscal_year_id: fiscalYearId, budget_category_id: categoryId, period_start: nextStart, period_end: nextEnd, allocated_amount: 50000, note: '1559空' + TAG,
+  })
+  expect(al2.status, al2.text).toBe(201)
+  a2 = al2.body.data.id
+
+  // 実在の枠（消化行の slot_id。締めは枠の現在の勤務日で判定する）
+  teamT = await createTeam(adm, '1559チーム' + TAG, 'PUBLIC', LEDGER)
+  const pos = await must(adm, 'POST', '/api/v1/shifts/positions?teamId=' + teamT.numericId, { name: '受付' + TAG, displayOrder: 1 })
+  positionId = pos.data.id
+  const future = new Date(Date.now() + 9 * 3600_000 + 10 * 86_400_000).toISOString().slice(0, 10)
+  const sch = await must(adm, 'POST', '/api/v1/shifts/schedules?teamId=' + teamT.numericId, { title: '1559表' + TAG, startDate: future, endDate: future })
+  scheduleId = sch.data.id
+  for (let i = 0; i < SEED.length; i++) {
+    const slot = await must(adm, 'POST', '/api/v1/shifts/schedules/' + scheduleId + '/slots', {
+      slotDate: future, startTime: String(8 + i).padStart(2, '0') + ':00:00', endTime: String(9 + i).padStart(2, '0') + ':00:00', positionId, requiredCount: 1, note: null,
+    })
+    slotIds.push(slot.data.id)
+  }
+  // 勤務日を締め期間内の過去日へ（テスト専用の枠だけ）
+  const workDate = (i: number) => new Date(Date.parse(period.period_start + 'T00:00:00Z') + (i + 1) * 86_400_000).toISOString().slice(0, 10)
+  for (let i = 0; i < slotIds.length; i++) {
+    sql("UPDATE shift_slots SET slot_date='" + workDate(i) + "' WHERE id=" + slotIds[i] + ' AND schedule_id=' + scheduleId + ';')
+  }
+  sql("UPDATE shift_schedules SET start_date='" + period.period_start + "', end_date='" + period.period_end + "' WHERE id=" + scheduleId + " AND title='1559表" + TAG + "';")
+  for (let i = 0; i < SEED.length; i++) {
+    const s = SEED[i]!
+    const uid = s.who === 'w1' ? w1.id : w2.id
+    const cancelled = s.status === 'CANCELLED'
+    sql('INSERT INTO shift_budget_consumptions (allocation_id, shift_id, slot_id, work_date, user_id, hourly_rate_snapshot, hours, amount, currency, status, recorded_at, cancelled_at, cancel_reason, created_at, updated_at, deleted_at) VALUES ('
+      + [a1, scheduleId, slotIds[i], "'" + workDate(i) + "'", uid, s.rate, s.hours, s.amount, "'JPY'", "'" + s.status + "'", 'UTC_TIMESTAMP()',
+        cancelled ? 'UTC_TIMESTAMP()' : 'NULL', cancelled ? "'MANUAL_REVERSE'" : 'NULL', 'UTC_TIMESTAMP()', 'UTC_TIMESTAMP()', s.deleted ? 'UTC_TIMESTAMP()' : 'NULL'].join(',') + ');')
+    consumptionIds.push(Number(sql('SELECT LAST_INSERT_ID();')) || Number(sql('SELECT id FROM shift_budget_consumptions WHERE slot_id=' + slotIds[i] + ' AND allocation_id=' + a1 + ' ORDER BY id DESC LIMIT 1;')))
+  }
+  // 割当の消化額（集計列）を生存行の合計へ合わせる（実計上と同じ状態）
+  sql('UPDATE shift_budget_allocations SET consumed_amount=(SELECT COALESCE(SUM(amount),0) FROM shift_budget_consumptions WHERE allocation_id=' + a1
+    + " AND status IN ('PLANNED','CONFIRMED') AND deleted_at IS NULL) WHERE id=" + a1 + " AND note='1559内訳" + TAG + "';")
+  writeFileSync(WORLD_FILE, JSON.stringify({ TAG, adm, viewer, member, w1, w2, outsider, orgO, orgP, teamT, period, fiscalYearId, categoryId, a1, a2, scheduleId, positionId, slotIds, flagOriginal: Object.fromEntries(flagOriginal) }, null, 2))
+  console.log('[1559] world', JSON.stringify({ orgO: orgO.numericId, orgP: orgP.numericId, a1, a2, period, w1: w1.id, w2: w2.id }))
+})
+
+test.afterAll(async () => {
+  for (const [f, v] of flagOriginal) setFlag(f, v)
+})
+
+function rowOf(page: Page, allocationId: number) {
+  return page.locator('tr', { has: page.getByRole('cell', { name: String(allocationId), exact: true }) })
+}
+
+async function openBreakdown(page: Page, allocationId: number) {
+  const [res] = await Promise.all([
+    page.waitForResponse(r => new RegExp('/shift-budget/allocations/' + allocationId + '/consumption-summary$').test(new URL(r.url()).pathname), { timeout: 60_000 }),
+    page.getByTestId('consumption-summary-open-' + allocationId).click(),
+  ])
+  expect(res.status()).toBe(200)
+  const dialog = page.getByRole('dialog', { name: '個人別消化内訳' })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+async function expectBreakdown(page: Page) {
+  const dialog = page.getByRole('dialog', { name: '個人別消化内訳' })
+  const u1 = dialog.getByTestId('consumption-summary-user-' + w1.id)
+  const u2 = dialog.getByTestId('consumption-summary-user-' + w2.id)
+  await expect(u1.getByRole('heading')).toHaveText('利用者 ID: ' + w1.id)
+  await expect(dialog.getByTestId('consumption-summary-total-' + w1.id)).toHaveText('合計 9,200 JPY / 8.5 時間')
+  await expect(dialog.getByTestId('consumption-summary-total-' + w2.id)).toHaveText('合計 4,400 JPY / 4 時間')
+  const rows = async (sec: typeof u1) => (await sec.locator('tbody tr').allInnerTexts()).map(t => t.split('\t').map(c => c.trim()))
+  expect(await rows(u1)).toEqual([
+    ['0円で記録された履歴（時給要確認）', '1', '0 JPY'],
+    ['1,200 JPY', '5.5', '6,600 JPY'],
+    ['1,300 JPY', '2', '2,600 JPY'],
+  ])
+  expect(await rows(u2)).toEqual([['1,100 JPY', '4', '4,400 JPY']])
+  await expect(dialog.getByTestId('consumption-summary-zero-history')).toHaveCount(1)
+  // 取消（1,500）・論理削除（1,600）は出ない。利用者は ID 昇順
+  await expect(dialog).not.toContainText('1,500')
+  await expect(dialog).not.toContainText('1,600')
+  const order = await dialog.locator('[data-testid^="consumption-summary-user-"]').evaluateAll(els => els.map(e => e.getAttribute('data-testid')))
+  expect(order).toEqual(['consumption-summary-user-' + Math.min(w1.id, w2.id), 'consumption-summary-user-' + Math.max(w1.id, w2.id)])
+  return dialog
+}
+
+test('10 [AC-1] ADMIN: 人別内訳ボタン→記録時給別の内訳が DB の消化行と一致する', async ({ browser }) => {
+  // DB の正本（生存 PLANNED/CONFIRMED の user×記録時給 集計）
+  const db = dbBreakdown(a1)
+  console.log('[1559] DB breakdown\n' + db)
+  expect(db.split('\n')).toEqual([
+    w1.id + '\t0.00\t1.00\t0.00', w1.id + '\t1200.00\t5.50\t6600.00', w1.id + '\t1300.00\t2.00\t2600.00', w2.id + '\t1100.00\t4.00\t4400.00',
+  ].sort((a, b) => Number(a.split('\t')[0]) - Number(b.split('\t')[0]) || Number(a.split('\t')[1]) - Number(b.split('\t')[1])))
+  const { context, page } = await openOrgPage(browser, adm, orgO)
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  await expect(page.getByRole('heading', { name: '予算消化ダッシュボード' })).toBeVisible({ timeout: 60_000 })
+  const row = rowOf(page, a1)
+  await expect(row).toContainText('13,600 JPY')
+  await expect(row).toContainText('20,000 JPY')
+  await openBreakdown(page, a1)
+  await expectBreakdown(page)
+  await page.screenshot({ path: path.join(SHOT, '10-admin-breakdown.png'), fullPage: true })
+  await page.locator('button', { hasText: '閉じる' }).click()
+  await expect(page.getByRole('dialog', { name: '個人別消化内訳' })).toHaveCount(0)
+  await context.close()
+})
+
+test('11 [AC-2] ADMIN: 消化行の無い割当は空状態', async ({ browser }) => {
+  const { context, page } = await openOrgPage(browser, adm, orgO)
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  const dialog = await openBreakdown(page, a2)
+  await expect(dialog).toContainText('記録された消化内訳はありません')
+  await page.screenshot({ path: path.join(SHOT, '11-admin-empty.png') })
+  await context.close()
+})
+
+test('12 [AC-3] 締め期間（α）: 締め日設定へ遷移し、画面から締めた後も内訳・合計・確定額が矛盾しない', async ({ browser }) => {
+  const { context, page } = await openOrgPage(browser, adm, orgO)
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  await page.getByTestId('closing-settings-link').click()
+  await expect(page).toHaveURL(/\/admin\/shift-budget\/settings/)
+  await expect(page.getByRole('heading', { name: '締め日設定' })).toBeVisible({ timeout: 60_000 })
+  // α: 組織の締め日（既定は末日）を画面で確認する。割当期間は締め期間一覧の終了済み最新期間と同じ境界にしてある
+  await expect(page.getByText('末日').first()).toBeVisible()
+  expect(period.closing_day).toBe(0)
+  await page.screenshot({ path: path.join(SHOT, '12a-closing-settings.png'), fullPage: true })
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  await page.getByRole('button', { name: '月次締め実行' }).click()
+  const dlg = page.getByRole('dialog', { name: /月次締め/ })
+  await expect(dlg).toBeVisible()
+  const label = period.period_start + '〜' + period.period_end
+  // 既定は終了済みの最新期間＝割当期間
+  await expect(dlg.getByTestId('monthly-close-confirm')).toContainText(label, { timeout: 60_000 })
+  await page.screenshot({ path: path.join(SHOT, '12b-monthly-close-dialog.png') })
+  const [res] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && /\/shift-budget\/monthly-close$/.test(new URL(r.url()).pathname), { timeout: 120_000 }),
+    dlg.getByRole('button', { name: '実行' }).click(),
+  ])
+  const body = await res.text()
+  console.log('[1559] monthly-close ' + res.status() + ' ' + body)
+  expect(res.status()).toBe(200)
+  await expect(page.getByText('月次締め完了: ' + label + '（消化レコード 5 件を確定）')).toBeVisible({ timeout: 30_000 })
+  // DB: 生存 5 行が CONFIRMED、取消・削除行は不変
+  expect(sql('SELECT status, COUNT(*) FROM shift_budget_consumptions WHERE allocation_id=' + a1 + ' AND deleted_at IS NULL GROUP BY status ORDER BY status;'))
+    .toBe('CANCELLED\t1\nCONFIRMED\t5')
+  expect(sql("SELECT COALESCE(SUM(amount),0) FROM shift_budget_consumptions WHERE allocation_id=" + a1 + " AND status='CONFIRMED' AND deleted_at IS NULL;")).toBe('13600.00')
+  // 締め後も内訳・合計が変わらない（画面）
+  await expect(rowOf(page, a1)).toContainText('13,600 JPY')
+  await openBreakdown(page, a1)
+  await expectBreakdown(page)
+  await page.screenshot({ path: path.join(SHOT, '12c-after-close-breakdown.png'), fullPage: true })
+  // 裏取り: summary の確定額＝消化額＝人別合計
+  const s = await apiOrg(adm, orgO.numericId, 'GET', '/api/v1/shift-budget/allocations/' + a1 + '/consumption-summary')
+  expect(s.status).toBe(200)
+  console.log('[1559] summary after close ' + s.text)
+  expect(Number(s.body.data.confirmed_amount)).toBe(13600)
+  expect(Number(s.body.data.consumed_amount)).toBe(13600)
+  expect(Number(s.body.data.planned_amount)).toBe(0)
+  const sumUsers = (s.body.data.by_user as any[]).reduce((n, u) => n + Number(u.amount), 0)
+  expect(sumUsers).toBe(13600)
+  await context.close()
+})
+
+test('20 [AC-4] BUDGET_VIEW のみ: 導線が無く、API は by_user=[]＋BY_USER_HIDDEN', async ({ browser }) => {
+  const { context, page } = await openOrgPage(browser, viewer, orgO)
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  await expect(rowOf(page, a1)).toContainText('13,600 JPY', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: '人別内訳' })).toHaveCount(0)
+  await expect(page.getByTestId('consumption-summary-open-' + a1)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '月次締め実行' })).toHaveCount(0)
+  await page.screenshot({ path: path.join(SHOT, '20-viewer-no-entry.png'), fullPage: true })
+  const s = await apiOrg(viewer, orgO.numericId, 'GET', '/api/v1/shift-budget/allocations/' + a1 + '/consumption-summary')
+  console.log('[1559] viewer summary ' + s.status + ' ' + s.text)
+  expect(s.status).toBe(200)
+  expect(s.body.data.by_user).toEqual([])
+  expect(s.body.data.flags).toContain('BY_USER_HIDDEN')
+  expect(s.text).not.toContain('rate_breakdown')
+  expect(s.text).not.toContain('hourly_rate_snapshot')
+  await context.close()
+})
+
+test('21 [AC-4] BUDGET_VIEW も無い MEMBER: URL 直打ちはダッシュボードへ戻され、API は 403', async ({ browser }) => {
+  const { context, page } = await openOrgPage(browser, member, orgO)
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 })
+  await expect(page.getByText('予算消化ダッシュボード')).toHaveCount(0)
+  await page.screenshot({ path: path.join(SHOT, '21-member-denied.png') })
+  const s = await apiOrg(member, orgO.numericId, 'GET', '/api/v1/shift-budget/allocations/' + a1 + '/consumption-summary')
+  console.log('[1559] member summary ' + s.status + ' ' + s.text)
+  expect(s.status).toBe(403)
+  expect(s.text).not.toContain('13600')
+  await context.close()
+})
+
+test('22 [AC-5] 他組織 ADMIN: 一覧に出ず、スコープ偽装の URL 直打ちも弾かれ、API に存在オラクルが無い', async ({ browser }) => {
+  const own = await openOrgPage(browser, outsider, orgP)
+  await gotoAndHydrate(own.page, '/admin/shift-budget/dashboard')
+  await expect(own.page.getByRole('heading', { name: '予算消化ダッシュボード' })).toBeVisible({ timeout: 60_000 })
+  await expect(own.page.getByText('割当がありません').or(own.page.locator('td', { hasText: /./ }).first())).toBeVisible()
+  await expect(rowOf(own.page, a1)).toHaveCount(0)
+  await own.page.screenshot({ path: path.join(SHOT, '22a-outsider-own-org.png'), fullPage: true })
+  await own.context.close()
+  const forged = await openOrgPage(browser, outsider, orgO)
+  await gotoAndHydrate(forged.page, '/admin/shift-budget/dashboard')
+  await expect(forged.page).toHaveURL(/\/dashboard$/, { timeout: 60_000 })
+  await forged.page.screenshot({ path: path.join(SHOT, '22b-outsider-forged-scope.png') })
+  await forged.context.close()
+  const missing = 999_999_999
+  const sumPath = (id: number) => '/api/v1/shift-budget/allocations/' + id + '/consumption-summary'
+  const inO = await apiOrg(outsider, orgO.numericId, 'GET', sumPath(a1))
+  const inOMissing = await apiOrg(outsider, orgO.numericId, 'GET', sumPath(missing))
+  const inP = await apiOrg(outsider, orgP.numericId, 'GET', sumPath(a1))
+  const inPMissing = await apiOrg(outsider, orgP.numericId, 'GET', sumPath(missing))
+  console.log('[1559] outsider O real ' + inO.status + ' ' + inO.text)
+  console.log('[1559] outsider O missing ' + inOMissing.status + ' ' + inOMissing.text)
+  console.log('[1559] outsider P real ' + inP.status + ' ' + inP.text)
+  console.log('[1559] outsider P missing ' + inPMissing.status + ' ' + inPMissing.text)
+  expect(inO.status).toBe(403)
+  expect([inOMissing.status, inOMissing.body?.error?.code]).toEqual([inO.status, inO.body?.error?.code])
+  expect([404, 403]).toContain(inP.status)
+  expect([inPMissing.status, inPMissing.body?.error?.code]).toEqual([inP.status, inP.body?.error?.code])
+  for (const r of [inO, inOMissing, inP, inPMissing]) expect(r.text).not.toContain('13600')
+})
+
+test('23 [AC-6] 未ログインの URL 直打ちはログイン画面へ', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'ja-JP' })
+  const page = await context.newPage()
+  await page.goto((process.env.BASE_URL || 'http://localhost:3001') + '/admin/shift-budget/dashboard', { waitUntil: 'commit' }).catch((e: Error) => console.log('[1559] unauth goto ' + e.message))
+  await expect(page).toHaveURL(/\/login/, { timeout: 120_000 })
+  await page.screenshot({ path: path.join(SHOT, '23-unauth-login.png') })
+  const r = await apiAs(null, 'GET', '/api/v1/shift-budget/allocations/' + a1 + '/consumption-summary')
+  expect(r.status).toBe(401)
+  await context.close()
+})
+
+test('30 [AC-7] スマホ幅 390px: ダイアログが画面内に収まり、内訳を読める', async ({ browser }) => {
+  const { context, page } = await openOrgPage(browser, adm, orgO, { width: 390, height: 844 })
+  await gotoAndHydrate(page, '/admin/shift-budget/dashboard')
+  const btn = page.getByTestId('consumption-summary-open-' + a1)
+  await btn.scrollIntoViewIfNeeded()
+  // アリシゼーションで確定した不備の回帰: 「人別内訳」が1文字ずつ縦に折り返さない（修正前は 44x114px）
+  const bb = await btn.boundingBox()
+  console.log('[1559] mobile open button ' + JSON.stringify(bb))
+  expect(bb!.height).toBeLessThanOrEqual(48)
+  expect(bb!.height).toBeGreaterThanOrEqual(43)
+  await page.screenshot({ path: path.join(SHOT, '30a-mobile-dashboard.png'), fullPage: false })
+  const dialog = await openBreakdown(page, a1)
+  await expectBreakdown(page)
+  const box = await dialog.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390 + 0.5)
+  const docOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  console.log('[1559] mobile dialog box ' + JSON.stringify(box) + ' docOverflow=' + docOverflow)
+  // 表の各セルが表示領域内（表がはみ出す場合は表内スクロールで読める）
+  const close = page.locator('button', { hasText: '閉じる' })
+  const cbox = await close.boundingBox()
+  expect(cbox!.height).toBeGreaterThanOrEqual(43)
+  await page.screenshot({ path: path.join(SHOT, '30-mobile-breakdown.png'), fullPage: false })
+  await context.close()
+})

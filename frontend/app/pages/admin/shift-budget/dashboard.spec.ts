@@ -124,6 +124,16 @@ describe('記録時給別の消化内訳', () => {
     expect(wrapper.find('[data-testid="consumption-summary-user-6"]').exists()).toBe(false)
   })
 
+  it('人別内訳ボタンの文言を折り返さない（狭い列で1文字ずつ縦に並ばない）', async () => {
+    // 実機アリシゼーション（CMP-260910-1559、390/360/768px）で、操作列の幅 76px に 44px 幅のボタンが収まり
+    // 「人別内訳」が1文字ずつ4行に折り返して 44x114px になった。文言を1行に保つ指定を固定する。
+    // mobile の共通 CSS（main.css）はボタン文言の折返しを許すため、列幅の下限で1行に収める。
+    const wrapper = await mountPage()
+    const cell = wrapper.get('[data-testid="consumption-summary-open-1"]').element.closest('td')
+    expect(cell).not.toBeNull()
+    expect((cell as HTMLElement).style.minWidth).toBe('8rem')
+  })
+
   it('予算管理権限がない利用者へ内訳の操作を出さない', async () => {
     canManageBudget.value = false
     const wrapper = await mountPage()
