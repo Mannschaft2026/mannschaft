@@ -141,6 +141,8 @@ test('非所属者は紹介の直URLを開けず、退会確認も紹介の掲�
     await waitForHydration(page)
     await expect(page.getByText(/見つかりません|not found/i).first()).toBeVisible()
     await expect(page.getByTestId(`member-profile-page-${fixture.pages.main.id}`)).toHaveCount(0)
+    const photo = await page.request.get(`${apiBase}/api/v1/team/members/${fixture.profiles.main.id}/photo`)
+    expect([403, 404]).toContain(photo.status())
   })
   await useActor(browser, fixture.actors.selfMember, async (page) => {
     await page.goto('/settings/account', { waitUntil: 'domcontentloaded' })
