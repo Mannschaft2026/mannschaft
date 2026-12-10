@@ -74,7 +74,7 @@ async function must(session, method, path, body, expected = [200]) {
   return data(response.json)
 }
 
-async function createTeam(owner, name, slug, visibility = 'PRIVATE') {
+async function createTeam(owner, name, slug, visibility = 'MEMBERS_AND_ABOVE') {
   const created = await must(owner, 'POST', '/api/v1/teams', { name, slug, visibility }, [201])
   assert(created.slug === slug && Number.isSafeInteger(created.numericId), 'created team ownership response mismatch')
   const reread = await must(owner, 'GET', `/api/v1/teams/${encodeURIComponent(slug)}`)

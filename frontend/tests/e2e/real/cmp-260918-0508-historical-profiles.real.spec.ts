@@ -67,7 +67,7 @@ async function openIntroductions(page: Page) {
 }
 
 async function openIntroductionPage(page: Page, pageId: number) {
-  await page.getByTestId(`member-profile-page-${pageId}`).getByRole('button', { name: /開く|Open/ }).click()
+  await page.getByTestId(`member-profile-page-${pageId}`).getByRole('button', { name: /メンバーを見る|View members|開く|Open/i }).click()
 }
 
 async function expectLoadedPhoto(page: Page, profileId: number) {

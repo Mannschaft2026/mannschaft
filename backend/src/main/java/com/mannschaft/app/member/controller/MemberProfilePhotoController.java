@@ -38,7 +38,7 @@ public class MemberProfilePhotoController {
      */
     @AuthorizedInService
     @PostMapping(value = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "本人の紹介写真をアップロード")
+    @Operation(operationId = "uploadMemberProfilePhoto", summary = "本人の紹介写真をアップロード")
     public ResponseEntity<ApiResponse<MemberProfilePhotoResponse>> uploadPhoto(
             @PathVariable Long id,
             @RequestParam("file") MultipartFile file) {
@@ -54,7 +54,7 @@ public class MemberProfilePhotoController {
      */
     @AuthorizedInService
     @GetMapping("/{id}/photo")
-    @Operation(summary = "紹介写真の署名URLを取得")
+    @Operation(operationId = "getMemberProfilePhoto", summary = "紹介写真の署名URLを取得")
     public ResponseEntity<ApiResponse<MemberProfilePhotoResponse>> getPhoto(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.of(photoService.getPhoto(id, SecurityUtils.getCurrentUserId())));
     }
