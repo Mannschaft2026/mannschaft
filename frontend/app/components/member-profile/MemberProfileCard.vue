@@ -6,11 +6,10 @@ const props = withDefaults(defineProps<{
   editable?: boolean
   canDelete?: boolean
   canSelfEdit?: boolean
-  photoRevision?: number
   currentUserId?: number | null
   /** F08.10 §G.9: 指定時、userId を持つメンバー行に試合分析リンクを表示する */
   teamId?: string
-}>(), { canDelete: undefined, currentUserId: null, teamId: undefined, photoRevision: 0 })
+}>(), { canDelete: undefined, currentUserId: null, teamId: undefined })
 
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
@@ -25,19 +24,19 @@ const authStore = useAuthStore()
 const photoUrl = ref<string | null>(null)
 const photoError = ref(false)
 let photoGeneration = 0
-watch(() => [props.profile.id, props.profile.isVisible, props.teamId, props.photoRevision, authStore.user?.id] as const, async ([id, visible, teamId], _old, onCleanup) => {
+watch(() => [props.profile.id, props.profile.isVisible, props.profile.photoS3Key, props.teamId, authStore.user?.id] as const, async ([id, visible, photoKey, teamId], _old, onCleanup) => {
   const generation = ++photoGeneration
   onCleanup(() => { photoGeneration++ })
   photoUrl.value = null
   photoError.value = false
-  if (!teamId || !visible) return
+  if (!teamId || !visible || !photoKey) return
   try {
     const photo = await memberProfileApi.getPhoto(id)
     if (generation === photoGeneration) photoUrl.value = photo.signedUrl
   } catch {
     if (generation === photoGeneration) photoError.value = true
   }
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 
 /**
  * バックエンドの customFieldValues は JSON 文字列（{"fieldId": "value"}）。

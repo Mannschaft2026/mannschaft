@@ -267,6 +267,7 @@ const selfSaving = ref(false)
 const photoFile = ref<File | null>(null)
 const photoSaving = ref(false)
 const photoRevision = ref(0)
+const photoRevisions = ref<Record<number, number>>({})
 function choosePhoto(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0] ?? null
   if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
@@ -289,6 +290,15 @@ async function uploadSelfPhoto() {
       photoFile.value = null
       photoRevision.value++
       notification.success(t('memberProfile.selfEdit.photoSuccess'))
+      try {
+        const refreshed = await memberProfileApi.getMember(target.id)
+        if (generation === selfGeneration && authStore.user?.id === actorId && selectedPage.value?.id === target.teamPageId) {
+          members.value = members.value.map(member => member.id === target.id ? refreshed : member)
+          photoRevisions.value = { ...photoRevisions.value, [target.id]: (photoRevisions.value[target.id] ?? 0) + 1 }
+        }
+      } catch {
+        if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.photoLoadFailed'))
+      }
     }
   } catch {
     if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.photoFailed'))
@@ -545,7 +555,7 @@ onMounted(loadData)
       <MemberProfileList
         v-else
         :profiles="visibleMembers"
-        :photo-revision="photoRevision"
+        :photo-revisions="photoRevisions"
         :editable="isAdmin"
         :can-delete="canDeleteProfile"
         :can-self-edit="canEditSelf"
