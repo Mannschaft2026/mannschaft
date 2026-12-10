@@ -16,6 +16,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   roleName: ref('ADMIN'), permissions: ref([]), loading: ref(false),
   isAdmin: ref(true), isScopeAdmin: ref(true), canGrantAdminOnlyPermissions: ref(true),
   isAdminOrDeputy: ref(true),
+  canManageScope: ref(true),
+  can: () => false,
   loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
 mockNuxtImport('useDashboardWidgetVisibility', () => () => ({
