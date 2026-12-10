@@ -68,7 +68,10 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfileEnti
     @Modifying
     @Query("UPDATE MemberProfileEntity m SET m.photoS3Key = :photoKey "
             + "WHERE m.id = :profileId AND m.teamPageId = :teamPageId "
-            + "AND m.userId = :userId AND m.isVisible = true")
+            + "AND m.userId = :userId AND m.isVisible = true "
+            + "AND EXISTS (SELECT p.id FROM TeamPageEntity p WHERE p.id = :teamPageId "
+            + "AND p.teamId IS NOT NULL AND p.allowSelfEdit = true "
+            + "AND p.status = com.mannschaft.app.member.PageStatus.PUBLISHED)")
     int updatePhotoS3KeyIfCurrent(
             @Param("profileId") Long profileId,
             @Param("teamPageId") Long teamPageId,

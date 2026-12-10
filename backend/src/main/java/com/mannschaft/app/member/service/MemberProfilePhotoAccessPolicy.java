@@ -2,6 +2,7 @@ package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.member.MemberErrorCode;
+import com.mannschaft.app.member.PageStatus;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
 import com.mannschaft.app.member.repository.MemberProfileRepository;
@@ -24,12 +25,14 @@ class MemberProfilePhotoAccessPolicy {
     /** 本人アップロード用に、TEAMページ・現所属・本人・セルフ編集許可を確認する。 */
     AuthorizedProfile requireSelfEditableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
-        pageService.checkPageMembershipOrNotFound(actorUserId, authorized.page());
+        pageService.checkActiveTeamMemberOrNotFound(actorUserId, authorized.page());
+        pageService.checkPageMemberRoleOrNotFound(actorUserId, authorized.page());
         pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
         if (!actorUserId.equals(authorized.profile().getUserId())) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }
-        if (!Boolean.TRUE.equals(authorized.profile().getIsVisible())) {
+        if (authorized.page().getStatus() != PageStatus.PUBLISHED
+                || !Boolean.TRUE.equals(authorized.profile().getIsVisible())) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }
         if (!Boolean.TRUE.equals(authorized.page().getAllowSelfEdit())) {
@@ -42,7 +45,8 @@ class MemberProfilePhotoAccessPolicy {
     AuthorizedProfile requireViewableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
         pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
-        if (!Boolean.TRUE.equals(authorized.profile().getIsVisible())
+        if ((authorized.page().getStatus() != PageStatus.PUBLISHED
+                || !Boolean.TRUE.equals(authorized.profile().getIsVisible()))
                 && !pageService.isPageAdmin(actorUserId, authorized.page())) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }

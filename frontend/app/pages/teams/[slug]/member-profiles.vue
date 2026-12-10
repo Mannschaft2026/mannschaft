@@ -18,7 +18,7 @@ const { isAdmin, isScopeAdmin, roleName, can, canManageScope, loadPermissions } 
 const { t } = useI18n()
 const authStore = useAuthStore()
 const canDeleteProfile = computed(() => isScopeAdmin.value || (canManageScope.value && can('MANAGE_CONTENT')))
-const canEditSelf = computed(() => !!selectedPage.value?.allowSelfEdit && selectedPage.value.teamId === teamId.value && authStore.user?.id != null && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(roleName.value ?? ''))
+const canEditSelf = computed(() => selectedPage.value?.status === 'PUBLISHED' && selectedPage.value.allowSelfEdit === true && selectedPage.value.teamId === teamId.value && authStore.user?.id != null && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(roleName.value ?? ''))
 
 // F06.2: メンバー紹介はページ（team_pages）単位の二段構え。組織版
 // （organizations/[slug]/member-profiles.vue）と同じ実装パターンをチームスコープに適用する。

@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.member.PageStatus;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
 import com.mannschaft.app.member.repository.MemberProfileRepository;
@@ -41,7 +42,7 @@ class MemberProfilePhotoAccessPolicyTest {
         policy = new MemberProfilePhotoAccessPolicy(profileRepository, pageService);
         profile = MemberProfileEntity.builder()
                 .teamPageId(PAGE_ID).userId(MEMBER_ID).displayName("紹介対象").build();
-        teamPage = TeamPageEntity.builder().teamId(TEAM_ID).allowSelfEdit(true).build();
+        teamPage = TeamPageEntity.builder().teamId(TEAM_ID).allowSelfEdit(true).status(PageStatus.PUBLISHED).build();
         given(profileRepository.findById(PROFILE_ID)).willReturn(Optional.of(profile));
         given(pageService.findPageOrThrow(PAGE_ID)).willReturn(teamPage);
     }
@@ -51,7 +52,8 @@ class MemberProfilePhotoAccessPolicyTest {
     void 本人と現在所属を確認する() {
         policy.requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID);
 
-        verify(pageService).checkPageMembershipOrNotFound(MEMBER_ID, teamPage);
+        verify(pageService).checkActiveTeamMemberOrNotFound(MEMBER_ID, teamPage);
+        verify(pageService).checkPageMemberRoleOrNotFound(MEMBER_ID, teamPage);
         verify(pageService).checkPageViewableOrNotFound(MEMBER_ID, teamPage);
     }
 
@@ -87,6 +89,16 @@ class MemberProfilePhotoAccessPolicyTest {
     void 非表示プロフィールを拒否する() {
         profile.update("紹介対象", null, null, null, null, null, 0, false);
 
+        assertThatThrownBy(() -> policy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("下書きページの写真は本人が差し替えできず、一般会員の閲覧もできない")
+    void 下書きの写真は非管理者に出さない() {
+        teamPage.changeStatus(PageStatus.DRAFT);
+        assertThatThrownBy(() -> policy.requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID))
+                .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> policy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID))
                 .isInstanceOf(BusinessException.class);
     }
