@@ -483,15 +483,6 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     scope: ['team', 'organization'],
   },
   {
-    key: 'members',
-    label: 'メンバー',
-    labelKey: 'dashboard.widget_labels.members',
-    icon: 'pi pi-users',
-    description: 'メンバー一覧',
-    descriptionKey: 'dashboard.widget_descriptions.members',
-    scope: ['team', 'organization'],
-  },
-  {
     key: 'activities',
     label: '活動記録',
     labelKey: 'dashboard.widget_labels.activities',
