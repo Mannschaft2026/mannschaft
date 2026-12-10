@@ -6,6 +6,7 @@ import { dismissPermissionSetupDialogIfShown } from '../helpers/circulation-real
 
 interface FixtureActor { accountId: number; email: string }
 interface HistoricalFixture {
+  state: 'PREPARED'
   team: { slug: string; numericId: number }
   actors: Record<'admin' | 'selfMember' | 'delegatedDeputy' | 'plainDeputy' | 'outsider', FixtureActor>
   pages: { main: { id: number }; yearly: { id: number } }
@@ -22,6 +23,7 @@ test.use({ storageState: { cookies: [], origins: [] }, trace: 'off', video: 'off
 let fixture: HistoricalFixture
 test.beforeAll(async () => {
   const data = JSON.parse(await readFile(fixturePath!, 'utf-8')) as HistoricalFixture
+  expect(data.state).toBe('PREPARED')
   expect(data.team.slug).toMatch(/^cmp2609180508-/)
   expect(new Set(Object.values(data.actors).map(actor => actor.accountId)).size).toBe(5)
   fixture = data
