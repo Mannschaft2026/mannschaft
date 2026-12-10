@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
@@ -55,6 +56,7 @@ public class TeamConfirmableNotificationController {
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final ConfirmableNotificationMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ConfirmableScopeAuthorizer scopeAuthorizer;
     private final ConfirmableNotificationRecipientPageFacade recipientPageFacade;
 
@@ -116,7 +118,8 @@ public class TeamConfirmableNotificationController {
             @PathVariable Long teamId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         // 認可根治 Wave3-B12notif: 一覧は閲覧系のため checkMembership（非メンバーの BOLA 一覧取得を根治）。
-        accessControlService.checkMembership(currentUserId, teamId, ScopeType.TEAM.name());
+        // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームの一覧は在籍の正規メンバー以上にだけ返す。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, ScopeType.TEAM.name());
         List<ConfirmableNotificationEntity> entities =
                 notificationService.listByScope(ScopeType.TEAM, teamId);
         List<ConfirmableNotificationResponse> responses = entities.stream()
@@ -234,6 +237,13 @@ public class TeamConfirmableNotificationController {
         // 存在オラクル封鎖（CMP-260923-0954 W3b）: 他スコープの通知は不在 ID と同一の NOT_FOUND に畳む。
         // ADMIN であっても他 scope の notificationId で受信者一覧を覗ける副次 BOLA を根治（Wave3-B12notif）。
         requireInScope(notification, teamId);
+
+        // 親チーム上限（CMP-261124-0159 PR-W7）: ADMIN の高速パス・受信者本人の経路にも上限を重ねる。
+        // 在籍を失い user_roles だけに ADMIN が残る者・非公開チームのサポーター等は、権限なしと同じ拒否にする。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, ScopeType.TEAM.name())) {
+            // 上限による拒否は部外者・不在 ID と同一の NOT_FOUND（関係者の 403 に分けない）。
+            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
+        }
 
         // ADMIN+ なら全件返す（既存挙動）
         // CMP-260920-1040是正: getRecipients は退会者でも500化しないネイティブ投影から

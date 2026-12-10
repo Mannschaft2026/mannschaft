@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -34,6 +35,8 @@ public class TeamPaymentBeneficiarySettingController {
 
     private final PaymentBeneficiarySettingService settingService;
     private final AccessControlService accessControlService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの会費受益者制限設定を取得する（既定は会員のみ＝true）。
@@ -41,7 +44,9 @@ public class TeamPaymentBeneficiarySettingController {
     @GetMapping
     @Operation(summary = "会費受益者制限設定の取得")
     public ResponseEntity<ApiResponse<PaymentBeneficiarySettingResponse>> getSetting(@PathVariable Long id) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, "TEAM");
+        Long userId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkAdminOrAbove(userId, id, "TEAM");
+        teamContentCapGuard.requireWithinCap(userId, id);
         boolean memberOnly = settingService.isMemberOnly(id, null);
         return ResponseEntity.ok(ApiResponse.of(new PaymentBeneficiarySettingResponse(memberOnly)));
     }

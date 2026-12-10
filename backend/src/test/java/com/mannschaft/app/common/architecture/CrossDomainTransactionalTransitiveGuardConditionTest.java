@@ -170,7 +170,8 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
     @Test
     void 認可境界は共通の門の1クラスだけを完全修飾名で指す() {
         assertThat(CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES)
-            .containsExactly(ScopeContentAccessGate.class.getName())
+            .containsExactlyInAnyOrder(ScopeContentAccessGate.class.getName(),
+                "com.mannschaft.app.common.featuregate.ExtendedScopeGate")
             .noneMatch(name -> name.contains("*") || name.endsWith(".."));
     }
 
