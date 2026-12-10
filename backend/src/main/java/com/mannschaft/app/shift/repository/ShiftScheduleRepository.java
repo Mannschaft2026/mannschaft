@@ -3,11 +3,13 @@ package com.mannschaft.app.shift.repository;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
@@ -36,6 +38,12 @@ public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEnti
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ShiftScheduleEntity s WHERE s.id = :id")
     Optional<ShiftScheduleEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /** 同じ親行をDB内で待たずにロックする。MySQLでは FOR UPDATE NOWAIT。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))
+    @Query("SELECT s FROM ShiftScheduleEntity s WHERE s.id = :id")
+    Optional<ShiftScheduleEntity> findByIdForUpdateNoWait(@Param("id") Long id);
 
     /**
      * チームのシフトスケジュール一覧を開始日降順で取得する。
@@ -122,19 +130,18 @@ public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEnti
     @Query("UPDATE ShiftScheduleEntity s SET s.isReminderSent = FALSE, s.version = s.version + 1 WHERE s.id = :id AND s.status = 'COLLECTING' AND s.isReminderSent = TRUE")
     int releaseReminder24h(@Param("id") Long id);
 
-    /**
-     * 自動アーカイブ対象: PUBLISHED かつ endDate が cutoffDate より前。
-     * 候補取得と同時に親を共通ID順でロックし、世代を古いEntityで判定せずN+1も増やさない。
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    /** 予約中の親が先頭の枠を埋めないよう、ロックなしで暫定候補のIDだけを取る。 */
     @Query("""
-            SELECT s FROM ShiftScheduleEntity s
+            SELECT s.id FROM ShiftScheduleEntity s
             WHERE s.status = 'PUBLISHED'
               AND s.endDate < :cutoffDate
               AND s.deletedAt IS NULL
+              AND NOT EXISTS (
+                  SELECT r.id FROM ShiftPublicationReservationEntity r WHERE r.activeScheduleId = s.id
+              )
             ORDER BY s.id
             """)
-    List<ShiftScheduleEntity> findPublishedExpiredBefore(
+    List<Long> findPublishedExpiredCandidateIds(
             @Param("cutoffDate") LocalDate cutoffDate,
             Pageable pageable);
 

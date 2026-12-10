@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-0802",
+  "scope": "app",
+  "implementation": {
+    "pr": 5527,
+    "sha": "e0bd176717b68e7a63e6e749f90b70f2ba2db187",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48219671318,
+        "baseEvidenceRunIds": [
+          48219093546,
+          48221560269
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "先頭が = + - @ のセルの無害化",
+      "tests": [
+        {
+          "name": "AttendanceStatisticsServiceTest（式インジェクション無害化）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/service/AttendanceStatisticsServiceTest.java"
+        },
+        {
+          "name": "AttendanceCsvExportQualityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/AttendanceCsvExportQualityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "改行・引用符のエスケープ",
+      "tests": [
+        {
+          "name": "AttendanceStatisticsServiceTest（引用符と改行のエスケープ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/service/AttendanceStatisticsServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "from>to は 400、期間上限超は 400（366日は 200）",
+      "tests": [
+        {
+          "name": "AttendanceCsvExportQualityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/AttendanceCsvExportQualityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機: 無害化・RFC 4180 引用・期間検証・権限なし 403",
+      "tests": [
+        {
+          "name": "実機E2E #5527",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48219672566,
+      "note": "PR #5527: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48219672986,
+      "note": "PR #5527: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48219673441,
+      "note": "PR #5527: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48219670269,
+      "note": "PR #5527: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5527"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}
