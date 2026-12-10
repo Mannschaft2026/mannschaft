@@ -1,6 +1,7 @@
 package com.mannschaft.app.receipt.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.ReceiptResponse;
@@ -18,6 +19,8 @@ public class ReceiptManagementReadFacade {
 
     private final ReceiptService receiptService;
     private final AccessControlService accessControlService;
+    /** TEAM の閲覧は親チーム上限（非公開チームの中身は ADMIN/DEPUTY_ADMIN/MEMBER だけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 組織管理者、または従来どおりTEAM会員へ領収書詳細を返す。 */
     public ReceiptResponse getReceipt(ReceiptScopeType scopeType, Long scopeId, Long receiptId, Long actorUserId) {
@@ -37,7 +40,7 @@ public class ReceiptManagementReadFacade {
         if (scope.scopeType() == ReceiptScopeType.ORGANIZATION) {
             accessControlService.checkAdminOrAbove(actorUserId, scope.scopeId(), scope.scopeType().name());
         } else {
-            accessControlService.checkMembership(actorUserId, scope.scopeId(), scope.scopeType().name());
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scope.scopeId(), scope.scopeType().name());
         }
     }
 }

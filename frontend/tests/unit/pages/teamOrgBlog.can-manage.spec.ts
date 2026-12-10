@@ -13,19 +13,27 @@ const access = vi.hoisted(() => ({
   /** SYSTEM_ADMIN だけを持つ人: isAdminOrDeputy は true、スコープの管理者ではない */
   isAdminOrDeputy: true,
   canManageScope: false,
+  isScopeAdmin: false,
+  permissions: [] as string[],
 }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isMember: { __v_isRef: true, get value() { return access.isMember } },
   isAdminOrDeputy: { __v_isRef: true, get value() { return access.isAdminOrDeputy } },
   canManageScope: { __v_isRef: true, get value() { return access.canManageScope } },
+  isScopeAdmin: { __v_isRef: true, get value() { return access.isScopeAdmin } },
+  can: (p: string) => access.permissions.includes(p),
   loadPermissions: vi.fn(),
 }))
 
 const ListStub = defineComponent({
   name: 'BlogPostList',
-  props: { scopeType: String, scopeId: String, canCreate: Boolean, canManage: Boolean },
+  props: { scopeType: String, scopeId: String, canCreate: Boolean, canManage: Boolean, canManageTags: { type: Boolean, default: undefined } },
   setup(props) {
-    return () => h('div', { 'data-testid': 'list', 'data-can-manage': String(props.canManage) })
+    return () => h('div', {
+      'data-testid': 'list',
+      'data-can-manage': String(props.canManage),
+      'data-can-manage-tags': String(props.canManageTags),
+    })
   },
 })
 const stubs = { BlogPostList: ListStub, PageHeader: true }
@@ -41,10 +49,33 @@ describe.each([
     expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage')).toBe('false')
   })
 
-  it('スコープの ADMIN/DEPUTY_ADMIN には canManage を渡す', async () => {
+  it('スコープの ADMIN には canManage（直接書込）を渡す', async () => {
     access.canManageScope = true
+    access.isScopeAdmin = true
+    access.permissions = []
     const wrapper = await mountSuspended(page, { route, global: { stubs } })
     await flushPromises()
     expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage')).toBe('true')
+    expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage-tags')).toBe('true')
+  })
+
+  // CMP-261207-0832: DEPUTY_ADMIN が記事を直接書けるのは MANAGE_CONTENT を持つときだけ
+  it('MANAGE_CONTENT を持つ DEPUTY_ADMIN には canManage を渡す', async () => {
+    access.canManageScope = true
+    access.isScopeAdmin = false
+    access.permissions = ['MANAGE_CONTENT']
+    const wrapper = await mountSuspended(page, { route, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage')).toBe('true')
+  })
+
+  it('MANAGE_CONTENT を持たない DEPUTY_ADMIN には canManage を渡さない（タグ管理 canManageTags は渡す）', async () => {
+    access.canManageScope = true
+    access.isScopeAdmin = false
+    access.permissions = []
+    const wrapper = await mountSuspended(page, { route, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage')).toBe('false')
+    expect(wrapper.get('[data-testid="list"]').attributes('data-can-manage-tags')).toBe('true')
   })
 })
