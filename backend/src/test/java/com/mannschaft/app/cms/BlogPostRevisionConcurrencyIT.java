@@ -76,6 +76,7 @@ class BlogPostRevisionConcurrencyIT extends AbstractMySqlIntegrationTest {
         }
         if (userId != null) {
             jdbcTemplate.update("DELETE FROM memberships WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM user_roles WHERE user_id = ?", userId);
         }
         if (teamId != null) {
             jdbcTemplate.update("DELETE FROM teams WHERE id = ?", teamId);
@@ -148,6 +149,8 @@ class BlogPostRevisionConcurrencyIT extends AbstractMySqlIntegrationTest {
             em.persist(author);
             userId = author.getId();
             MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者をスコープの ADMIN にする
+            MembershipTestHelper.insertUserRole(em, userId, "ADMIN", teamId, null);
             BlogPostEntity post = BlogPostEntity.builder()
                     .teamId(teamId).authorId(userId)
                     .title("元題").slug("rc-" + key).body("元本文")

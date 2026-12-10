@@ -5,6 +5,11 @@ import { waitForHydration } from '../../helpers/wait'
 
 /** AC-1〜5: 前提と後始末のみAPIを使い、記事閲覧・編集入口は実際の一覧UIから操作する。 */
 /**
+ * CMP-261207-0832（掲載申請モデル）: チーム・組織の記事を直接書けるのはスコープ管理者
+ * （ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ。MEMBER は作者本人でも作成・編集できず、
+ * 一覧にも作成・編集ボタンを出さない。下書きの編集・新規作成の導線は ADMIN で確認する。
+ */
+/**
  * 実機の前提: 4アカウントは独立IDかつ全員が非SYSTEM_ADMINであること。
  * 既定seedはe2e-adminにSYSTEM_ADMINを付けるため、そのまま本specへ流用しない。
  * 通常環境では非SYSTEM_ADMINのTEST_ADMIN_EMAIL等を指定する。今回の専用DBではseed後に
@@ -284,7 +289,7 @@ async function readFromList(user: UserSession, scope: Scope, post: WirePost, bod
   }
 }
 
-test('BLOG-LIST-REAL: タイトル閲覧・本人編集・他作者と別テナントへの拒否', async ({ browser, baseURL }, testInfo) => {
+test('BLOG-LIST-REAL: タイトル閲覧・管理者編集・MEMBER と別テナントへの拒否', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(300_000)
   cleanupLedgerPath = testInfo.outputPath('blog-list-cleanup-ledger.json')
   writeFileSync(cleanupLedgerPath, JSON.stringify({ pending: [] }, null, 2))
@@ -313,8 +318,13 @@ test('BLOG-LIST-REAL: タイトル閲覧・本人編集・他作者と別テナ�
   const orgBody = `Org本文-${stamp}`
   const teamPost = await createPost(admin, team, `Team記事-${stamp}`, sharedSlug, teamBody, true, cleanup)
   const orgPost = await createPost(admin, org, `Org記事-${stamp}`, sharedSlug, orgBody, true, cleanup)
-  const draftBody = `本人下書き本文-${stamp}`
-  const draft = await createPost(owner, team, `本人下書き-${stamp}`, `${sharedSlug}-draft`, draftBody, false, cleanup)
+  const draftBody = `管理者下書き本文-${stamp}`
+  const draft = await createPost(admin, team, `管理者下書き-${stamp}`, `${sharedSlug}-draft`, draftBody, false, cleanup)
+  // MEMBER はチームの記事を直接作れない（作者本人になる前に 403）。
+  const memberCreate = await owner.page.request.post(`${API_BASE}/api/v1/blog/posts`, {
+    data: { teamId: String(team.numericId), title: `MEMBER直接作成-${stamp}`, body: '.', visibility: 'MEMBERS_ONLY', postType: 'BLOG', crossPostToTimeline: false },
+  })
+  expect(memberCreate.status(), `MEMBER の直接作成は拒否: ${await memberCreate.text()}`).toBe(403)
   const privateBody = `別テナント本文-${stamp}`
   const privatePost = await createPost(other, otherTeam, `別テナント記事-${stamp}`, `${sharedSlug}-private`, privateBody, true, cleanup)
   const personalPost = await createPersonalPost(owner, `${sharedSlug}-personal`, cleanup)
@@ -341,53 +351,61 @@ test('BLOG-LIST-REAL: タイトル閲覧・本人編集・他作者と別テナ�
   // 個人一覧は既存の専用 NuxtLink 実装。BlogPostList の PERSONAL 分岐は unit で保証し、
   // 実機では userId 限定一覧から既存 reader への接続と本文取得を補完する。
   await readPersonalFromList(reader, owner.id, personalPost)
+  // MEMBER の一覧には下書きの閲覧リンクも、作成・編集ボタンも出さない。
   await openList(owner.page, team)
   await expect(owner.page.getByTestId(`blog-post-read-${draft.id}`)).toHaveCount(0)
-  const ownLoad = owner.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/users/me/blog/posts/${draft.id}` && response.request().method() === 'GET')
-  await owner.page.getByTestId(`blog-post-edit-${draft.id}`).click()
-  expect((await ownLoad).status(), '本人の明示編集').toBe(200)
-  await expect(owner.page).toHaveURL(url => url.pathname === `/blog/posts/${draft.id}/edit`)
-  await expect(owner.page.locator('textarea.editor-textarea')).toHaveValue(draftBody)
-  await expect(owner.page.getByRole('button', { name: '保存', exact: true })).toBeVisible()
-  await openList(owner.page, team) // 本人エディタの自動保存タイマーを終了させる。
+  await expect(owner.page.getByTestId(`blog-post-edit-${draft.id}`)).toHaveCount(0)
+  await expect(owner.page.getByTestId('blog-post-create-button')).toHaveCount(0)
 
-  // 新規作成の既存「作成→編集」導線も、対象操作をUIから実行して維持を確認する。
-  await owner.page.getByTestId('blog-post-create-button').click()
-  const dialog = owner.page.getByRole('dialog')
+  // ADMIN は一覧の明示編集から下書きを編集用取得 API（書込の門）で開く。
+  await openList(admin.page, team)
+  await expect(admin.page.getByTestId(`blog-post-read-${draft.id}`)).toHaveCount(0)
+  const ownLoad = admin.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/blog/posts/${draft.id}/edit-source` && response.request().method() === 'GET')
+  await admin.page.getByTestId(`blog-post-edit-${draft.id}`).click()
+  expect((await ownLoad).status(), '管理者の明示編集').toBe(200)
+  await expect(admin.page).toHaveURL(url => url.pathname === `/blog/posts/${draft.id}/edit`)
+  await expect(admin.page.locator('textarea.editor-textarea')).toHaveValue(draftBody)
+  await expect(admin.page.getByRole('button', { name: '保存', exact: true })).toBeVisible()
+  await openList(admin.page, team) // エディタの自動保存タイマーを終了させる。
+
+  // 新規作成の既存「作成→編集」導線も、ADMIN が対象操作をUIから実行して維持を確認する。
+  await admin.page.getByTestId('blog-post-create-button').click()
+  const dialog = admin.page.getByRole('dialog')
   const newTitle = `UI作成記事-${stamp}`
   await dialog.locator('input').fill(newTitle)
-  const createdResponse = owner.page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/blog/posts')
+  const createdResponse = admin.page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/blog/posts')
     .then(async response => {
       const data: WirePost = (await response.json()).data
       if (response.status() === 201 && Number.isSafeInteger(data.id) && data.id > 0) {
-        trackCleanup(cleanup, { email: owner.email, path: `/api/v1/blog/posts/${data.id}` })
+        trackCleanup(cleanup, { email: admin.email, path: `/api/v1/blog/posts/${data.id}` })
       }
       return { response, data }
     })
     .then(result => result, error => ({ error }))
-  const newEditLoad = owner.page.waitForResponse(response => response.request().method() === 'GET' && /\/api\/v1\/users\/me\/blog\/posts\/\d+$/.test(new URL(response.url()).pathname))
-  await owner.page.getByTestId('blog-post-create-submit').click()
+  const newEditLoad = admin.page.waitForResponse(response => response.request().method() === 'GET' && /\/api\/v1\/blog\/posts\/\d+\/edit-source$/.test(new URL(response.url()).pathname))
+  await admin.page.getByTestId('blog-post-create-submit').click()
   const createdResult = await createdResponse
   if ('error' in createdResult) throw createdResult.error
   const { response: created, data: newPost } = createdResult
   expect(created.status(), '一覧の新規作成操作').toBe(201)
   expect(newPost).not.toHaveProperty('author')
-  expect(newPost.scope.authorId).toBe(owner.id)
+  expect(newPost.scope.authorId).toBe(admin.id)
   const editorResponse = await newEditLoad
   expect(editorResponse.status(), '作成後の既存編集読込み').toBe(200)
-  expect(new URL(editorResponse.url()).pathname).toBe(`/api/v1/users/me/blog/posts/${newPost.id}`)
-  await expect(owner.page).toHaveURL(url => url.pathname === `/blog/posts/${newPost.id}/edit`)
-  await expect(owner.page.locator('input[placeholder="タイトルを入力してください"]')).toHaveValue(newTitle)
-  await expect(owner.page.locator('textarea.editor-textarea')).toHaveValue('')
-  await openList(owner.page, team)
+  expect(new URL(editorResponse.url()).pathname).toBe(`/api/v1/blog/posts/${newPost.id}/edit-source`)
+  await expect(admin.page).toHaveURL(url => url.pathname === `/blog/posts/${newPost.id}/edit`)
+  await expect(admin.page.locator('input[placeholder="タイトルを入力してください"]')).toHaveValue(newTitle)
+  await expect(admin.page.locator('textarea.editor-textarea')).toHaveValue('')
+  await openList(admin.page, team)
 
   const writes: string[] = []
   reader.page.on('request', request => {
     if (['PUT', 'PATCH'].includes(request.method()) && new URL(request.url()).pathname.includes(`/blog/posts/${teamPost.id}`)) writes.push(request.url())
   })
-  const deniedLoad = reader.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/users/me/blog/posts/${teamPost.id}` && response.request().method() === 'GET')
+  const deniedLoad = reader.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/blog/posts/${teamPost.id}/edit-source` && response.request().method() === 'GET')
   await reader.page.goto(`/blog/posts/${teamPost.id}/edit`, { waitUntil: 'domcontentloaded' })
-  expect((await deniedLoad).status(), '他作者の記事ID直打ちは存在を秘匿').toBe(404)
+  // 閲覧できる記事を書けない MEMBER は 403（閲覧できない記事なら 404 で存在を秘匿）。
+  expect((await deniedLoad).status(), 'MEMBER による記事ID直打ちの編集は拒否').toBe(403)
   await expect(reader.page.getByTestId('blog-load-error')).toContainText('記事を読み込めませんでした')
   await expect(reader.page.locator('textarea.editor-textarea')).toHaveCount(0)
   await expect(reader.page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)

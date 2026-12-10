@@ -15,7 +15,11 @@ import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
 import com.mannschaft.app.publicview.error.PublicViewErrorCode;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.PersistenceContext;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +28,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -78,6 +83,10 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     private PublicPostCommentService publicPostCommentService;
     @Autowired
     private EntityManagerFactory entityManagerFactory;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+    @PersistenceContext
+    private EntityManager em;
 
     /** 他テストのシードと混ざらないための採番。 */
     private static final AtomicLong SEQ = new AtomicLong(970_000L);
@@ -342,10 +351,10 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-18: 公開済み記事を DRAFT へ戻すと published_at が NULL になり再公開されない")
     void ac18_非公開化で公開日時が消える() {
-        Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime past = LocalDateTime.now().minusDays(3);
-        Long postId = seedPost(teamId, authorId, PostStatus.PUBLISHED, past).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.PUBLISHED, past).getId();
 
         postService.changeStatus(postId, authorId, new PublishRequest("DRAFT", null, null));
 
@@ -369,10 +378,10 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-19（CMP-261206-2116 で改訂）: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保ち、バッチを回しても変わらない")
     void ac19_リビジョン復元後も公開のまま() {
-        Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime past = LocalDateTime.now().minusDays(2).withNano(0);
-        BlogPostEntity post = seedPost(teamId, authorId, PostStatus.PUBLISHED, past);
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        BlogPostEntity post = seedPersonalPost(authorId, PostStatus.PUBLISHED, past);
         Long postId = post.getId();
 
         // 復元元のリビジョンを作る
@@ -401,12 +410,12 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-20: 予約中（DRAFT ＋ 未来 published_at）は再保存・更新しても予約が維持される")
     void ac20_予約中の記事は予約が維持される() {
-        Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
-        Long postId = seedPost(teamId, authorId, PostStatus.DRAFT, future).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.DRAFT, future).getId();
 
-        // DRAFT のまま再度 DRAFT へ変更しても予約設定は失われない
+        // DRAFT のまま再度 DRAFT へ変更しても予約設定は失われない（チーム記事では同じ状態への遷移は 409）
         postService.changeStatus(postId, authorId, new PublishRequest("DRAFT", null, null));
 
         BlogPostEntity reloaded = reload(postId);
@@ -423,10 +432,10 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     @Test
     @DisplayName("AC-21（CMP-261206-2116）: 予約中の DRAFT を復元しても予約は保たれ、予約時刻が来るとバッチが復元後の中身で公開する")
     void ac21_予約中の記事を復元すると予約時刻に復元後の中身で公開される() {
-        Long teamId = nextId();
         Long authorId = nextId();
         LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
-        Long postId = seedPost(teamId, authorId, PostStatus.DRAFT, future).getId();
+        // CMP-261207-0832: チーム記事は作者でもスコープ管理者でなければ書けないため、作者本人が書ける個人記事で確かめる
+        Long postId = seedPersonalPost(authorId, PostStatus.DRAFT, future).getId();
         Long revisionId = revisionRepository.saveAndFlush(
                 com.mannschaft.app.cms.entity.BlogPostRevisionEntity.builder()
                         .blogPostId(postId).revisionNumber(1).title("復元版の題").body("復元版の本文")
@@ -451,5 +460,90 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
         assertThat(published.getPublishedAt()).isEqualTo(future);
         assertThat(published.getTitle()).as("公開されるのは復元後の中身").isEqualTo("復元版の題");
         assertThat(published.getBody()).isEqualTo("復元版の本文");
+    }
+
+    // ────────────────────────────────────────────────────────────
+    // チーム記事版（CMP-261207-0832: 操作者はチームの ADMIN。個人記事版と両方で確かめる）
+    // ────────────────────────────────────────────────────────────
+
+    /** 実在するチームとその ADMIN を確定させ、{@code [teamId, adminId]} を返す。 */
+    private long[] seedTeamWithAdmin() {
+        long adminId = nextId();
+        return transactionTemplate.execute(status -> {
+            Long teamId = TeamOrgFixtureHelper.insertTeam(em, "予約公開のチーム", "blog-sched-" + adminId);
+            MembershipTestHelper.insertActiveUser(em, adminId);
+            MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
+            em.flush();
+            return new long[] {teamId, adminId};
+        });
+    }
+
+    @Test
+    @DisplayName("AC-18（チーム記事・ADMIN）: 公開済みのチーム記事を ADMIN が DRAFT へ戻すと published_at が NULL になり再公開されない")
+    void ac18_チーム記事_非公開化で公開日時が消える() {
+        long[] team = seedTeamWithAdmin();
+        Long postId = seedPost(team[0], nextId(), PostStatus.PUBLISHED, LocalDateTime.now().minusDays(3)).getId();
+
+        postService.changeStatus(postId, team[1], new PublishRequest("DRAFT", null, null));
+
+        assertThat(reload(postId).getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(reload(postId).getPublishedAt()).isNull();
+        batchService.publishScheduledPosts();
+        assertThat(reload(postId).getStatus()).isEqualTo(PostStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName("AC-19（チーム記事・ADMIN）: 公開中のチーム記事を ADMIN がリビジョン復元しても PUBLISHED のまま公開日時を保つ")
+    void ac19_チーム記事_リビジョン復元後も公開のまま() {
+        long[] team = seedTeamWithAdmin();
+        LocalDateTime past = LocalDateTime.now().minusDays(2).withNano(0);
+        BlogPostEntity post = seedPost(team[0], nextId(), PostStatus.PUBLISHED, past);
+        revisionService.saveRevision(post, team[1]);
+        Long revisionId = revisionRepository.findByBlogPostIdOrderByCreatedAtDesc(post.getId()).get(0).getId();
+
+        revisionService.restoreRevision(post.getId(), revisionId, team[1]);
+
+        BlogPostEntity restored = reload(post.getId());
+        assertThat(restored.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+        assertThat(restored.getPublishedAt()).isEqualTo(past);
+    }
+
+    @Test
+    @DisplayName("AC-20（チーム記事・ADMIN）: 予約中のチーム記事を DRAFT へ再度変える遷移は遷移表に無く 409 CMS_008 で、予約は維持される")
+    void ac20_チーム記事_予約中の記事は予約が維持される() {
+        long[] team = seedTeamWithAdmin();
+        LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
+        Long postId = seedPost(team[0], nextId(), PostStatus.DRAFT, future).getId();
+
+        assertThatThrownBy(() -> postService.changeStatus(postId, team[1], new PublishRequest("DRAFT", null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(CmsErrorCode.INVALID_STATUS_TRANSITION);
+
+        BlogPostEntity reloaded = reload(postId);
+        assertThat(reloaded.getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(reloaded.getPublishedAt()).isEqualTo(future);
+    }
+
+    @Test
+    @DisplayName("AC-21（チーム記事・ADMIN）: 予約中のチーム記事を ADMIN が復元しても予約は保たれ、予約時刻に復元後の中身で公開される")
+    void ac21_チーム記事_予約中の記事を復元すると予約時刻に復元後の中身で公開される() {
+        long[] team = seedTeamWithAdmin();
+        LocalDateTime future = LocalDateTime.now().plusDays(1).withNano(0);
+        Long postId = seedPost(team[0], nextId(), PostStatus.DRAFT, future).getId();
+        Long revisionId = revisionRepository.saveAndFlush(
+                com.mannschaft.app.cms.entity.BlogPostRevisionEntity.builder()
+                        .blogPostId(postId).revisionNumber(1).title("チーム復元版の題").body("チーム復元版の本文")
+                        .editorId(team[1]).build()).getId();
+
+        revisionService.restoreRevision(postId, revisionId, team[1]);
+
+        assertThat(reload(postId).getStatus()).isEqualTo(PostStatus.DRAFT);
+        assertThat(reload(postId).getPublishedAt()).isEqualTo(future);
+        LocalDateTime arrived = future.plusMinutes(1);
+        assertThat(scheduledPublishService.publishScheduledPost(postId, arrived)).isTrue();
+        BlogPostEntity published = reload(postId);
+        assertThat(published.getStatus()).isEqualTo(PostStatus.PUBLISHED);
+        assertThat(published.getTitle()).isEqualTo("チーム復元版の題");
     }
 }
