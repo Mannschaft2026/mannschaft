@@ -264,6 +264,12 @@ public class ConfirmableNotificationEntity {
     // ドメインメソッド
     // -------------------------------------------------------------------------
 
+    /** 非同期送信の受付時に個別のリマインド分数を保持する。NULL は配信時に既定を継承する。 */
+    public void recordReminderOverrides(Integer firstMinutes, Integer secondMinutes) {
+        this.firstReminderMinutes = firstMinutes;
+        this.secondReminderMinutes = secondMinutes;
+    }
+
     /**
      * 通知をキャンセルする。
      *

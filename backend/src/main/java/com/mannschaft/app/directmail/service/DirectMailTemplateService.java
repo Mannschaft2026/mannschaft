@@ -1,6 +1,7 @@
 package com.mannschaft.app.directmail.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.directmail.DirectMailErrorCode;
 import com.mannschaft.app.directmail.DirectMailMapper;
@@ -41,6 +42,7 @@ public class DirectMailTemplateService {
 
     /** 認可根治戦役 Wave2 トランシェ2C: スコープ認可基盤 */
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     private final DirectMailTemplateRepository templateRepository;
     private final DirectMailMapper directMailMapper;
@@ -64,7 +66,8 @@ public class DirectMailTemplateService {
         if ("ORGANIZATION".equals(scopeType)) {
             accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
         } else {
-            accessControlService.checkMembership(actorUserId, scopeId, scopeType);
+            // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームのテンプレートは在籍の正規メンバー以上にだけ返す。
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
         }
     }
 

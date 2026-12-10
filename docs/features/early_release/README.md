@@ -67,7 +67,7 @@
 | A1 | API 閉鎖: 範囲外 Controller へのクラス単位 `@RequireFeature` 付与と番人テスト（403） | 実装中（PR #5295） |
 | A2 | バックグラウンド・STOMP 停止: 範囲外の `@Scheduled`（100 件。A2 の時点で SKIP 41 件を閉鎖、ALWAYS 59 件は keep-running 一覧で管理。A2b-2 後は SKIP 62 件・ALWAYS 38 件）と WebSocket 配信の停止 | 実装済み（PR #5320） |
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
-| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口 → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
+| A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード → A3-4 follow・supporter・公開 events / A3-5 範囲外 ScopeType の裏口（実装済み。下記「A3-5」） → A3-6 範囲確定（編入） | 実装中（A3-0 は本 PR） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
@@ -111,6 +111,26 @@
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
 - 画面の範囲判定は近似（(f) 節の規則）。全ページの精密な棚卸しは A4-0 で行う。
+
+## A3-5（範囲外 ScopeType の裏口閉鎖）
+
+範囲内の汎用 API（掲示板・タイムライン・アンケート・アクティビティ・通知設定など）は `scopeType` をパラメータに取る。値に範囲外のスコープ種別を渡すと、範囲外の Controller を通らずに範囲外の中身を読み書きできてしまうため、閉鎖中は塞ぐ。
+
+- **範囲外のスコープ種別**: `VILLAGE`（村。`bulletin.ScopeType`・`PostScopeType`・`StorageAclScopeType`）、`TOURNAMENT`・`TOURNAMENT_DIVISION`（大会・ディビジョン。`bulletin.ScopeType`・`FileScopeType`・`StorageAclScopeType`）、`COMMITTEE`（委員会。`ActivityScopeType`・`NotificationScopeType`・`membership.ScopeType`）。複数形・小文字・ハイフン区切り（パス用）も同じ扱い。範囲内（TEAM / ORGANIZATION / PERSONAL / PUBLIC / FRIEND_* 等）は閉鎖中も従来どおり。
+- **判定の正本は 1 箇所**: `common/featuregate/ExtendedScopeTypeGuard`（正本は同クラスの `OUT_OF_SCOPE`。村・大会・ディビジョン・委員会・広告主広告・村ロビー・イベント／大会／ディビジョンのチャット種別）。閉鎖中に範囲外が渡されたら 403 `FEATURE_GATE_001`、開放中は何もしない。入口は次の 3 系統に分かれる（「3 入口ですべて塞がる」ではない。ID 指定の経路は個別のゲートが要る）。
+  - **値で渡る経路**（共通の入口 2 つ）: `ExtendedScopeTypeInterceptor`（`/api/**` のパス変数 `scopeType`、クエリ `scopeType` / `scope_type`）、`ExtendedScopeTypeBodyAdvice`（リクエストボディの `scopeType`）。業務の認可より先に判定する。
+  - **ID 指定の経路**（資源の実スコープを引いて判定する個別ゲート。**L1: 先に既存の存在・可視性の判定を通し、見えない人は従来どおりの 404 / 403。見える人にだけ 403 `FEATURE_GATE_001`**）:
+    - 掲示板スレッド（グローバル詳細・返信・既読・リアクション・添付・大会スレッド）: `bulletin/service/BulletinThreadScopeGate`（独立コンポーネント。`BulletinTournamentScopeAccessGuard`・`BulletinReadFacade` から呼ぶ。村は `VillageBulletinAccessService` の閲覧判定の後）。
+    - タイムライン投稿（`/timeline/posts/{id}/**`・`/timeline/bookmarks/**`: 詳細・返信・リアクション・投票・ブックマーク・PATCH / DELETE）: `TimelinePostScopeInterceptor` → `TimelinePostScopeGate`（`TimelinePostVisibilityAccessGuard#isVisible` が真の人にだけ判定）。投稿作成の `parentId`・リポスト・引用の元が村投稿なら `TimelinePostService` が拒否。
+    - チャット（チャンネル ID 指定の全経路）: `ChatChannelAccessGuard`（閲覧可の後に `ChannelType` を判定）。メッセージの編集・削除は `ChatMessageFacade` が `requireScopeOpenForMessageActor` を呼ぶ。WebSocket（STOMP）の購読は `ChatChannelStompAccess` が `canViewChannel` の後に判定し、閉鎖中は `FEATURE_DISABLED`（ネイティブヘッダ `x-error-code`）で拒否する。
+  - **書き込みの持ち主**（元村民など、もう見えない持ち主）: 書き込み（PATCH / DELETE / pin、スレッド・返信・添付の削除、メッセージの編集・削除）は「見える人 **または** 持ち主」に 403 `FEATURE_GATE_001` を返す（見えない持ち主が閉鎖中に自分の村の投稿を書き換えられる穴を塞ぐ）。持ち主でも見えない人でもない場合は従来どおりの応答（状態コード・エラーコードとも同一）。読み取りは従来どおり「見える人」だけ。
+  - **入口の fail-closed**: `ExtendedScopeTypeBodyAdvice`（`ObjectProvider.getObject()`）・`ExtendedScopeTypeInterceptor`・`TimelinePostScopeInterceptor` はゲート Bean が無ければ起動／リクエストで失敗する（黙って素通りしない）。Interceptor の登録は `@Component` ではなく `WebMvcConfigurer` を返す `@Configuration` の `@Bean`（スライステストに巻き込まれない）。
+  - すべて `@Transactional` の外側（Controller・Facade・Interceptor）から呼ぶ読み取り専用ゲート。ArchUnit D-3T（`CrossDomainTransactionalTransitiveArchTest`）の `AUTHORIZATION_BOUNDARIES`（#5430 と同一）に載せてある。
+- **集約系は拒否ではなく除外**（閉鎖中。村の所属・可視性の照会も行わない。開放中は従来どおり）: `GET /api/v1/timeline/my`、`GET /api/v1/users/{userId}/posts`（`TimelinePostRepository#findByUserIdVisibleToCaller` の `excludeVillage`）、タイムラインのブックマーク一覧（`findByUserIdExcludingVillagePosts`）、チャットのブックマーク一覧 `GET /api/v1/chat/bookmarks`（`ChatBookmarkService`。村ロビー・イベント・大会のメッセージを除く）、チャンネル一覧（`ChatChannelListingService` が範囲外種別を除く）。
+- **棚卸し（scopeType を受ける範囲内 EP）**: 掲示板（`/{scopeType}/{scopeId}/bulletin/**` と `/bulletin/**`）、アンケート、アクティビティ・テンプレート・統計、タイムライン（フィード・投稿作成）、安否確認、ダイジェスト、管理（ダッシュボード・権限・フィードバック）、検索、プロキシ投票、マイカレンダーレイヤ、スコープフォルダ、通知（フォルダ絞込・設定）。値で渡る経路は共通の入口 2 つで塞がる。**該当なし**: 全文検索の横断（`SearchContributor` は TEAM / ORGANIZATION のみ）、ダッシュボード（`dashboard.ScopeType` は PERSONAL / TEAM / ORGANIZATION のみ。範囲外ウィジェットは A3-3）。
+- **残りの ID 指定経路**（スケジュール・ファイル・コメント・リアクション対象・翻訳 contentType・受信箱・通知一覧）は、同じ戦役の A3-5b（後続 PR）で閉じる。本 PR は掲示板・タイムライン・チャットまで。
+- **A3-1 の領分**: 通知一覧に混ざる委員会由来の通知・告知の committee 依存は本陣では扱わない（`scopeType=COMMITTEE` の入力口だけを塞ぐ）。
+- 試験: `ExtendedScopeTypeGuardTest`（判定・列挙の取りこぼし検知。`AnnouncementScopeType`・`ContactSpaceScopeType`・`FavoriteEntityType`・`ChannelType` を含む）、`ExtendedScopeTypeBackdoorIT`（値で渡る経路の 403 を権限あり・なし・他テナントで、範囲内 TEAM は従来どおり、開放中の回帰）、`ExtendedScopeTypeIdRouteIT`（ID 指定経路・集約を権限者・所属者・非所属者・他テナント × 閉鎖／開放で）、`ExtendedScopeTypeTournamentRouteIT`（大会・ディビジョンのスレッド、イベント／大会チャット。見えない人は閉鎖中と開放中で状態コード・エラーコードが同一であることを照合）、`ChatChannelSubscriptionClosureTest`・`ChatChannelStompAccessTest`・`ChatChannelAccessGuardTest`・`ChatChannelListingServiceTest`・`ChatBookmarkServiceTest`、`TimelinePostScopeGateTest`・`BulletinThreadScopeGateTest`・`TimelinePostServiceTest`・`TimelineBookmarkServiceTest`（除外・L1 順序）。
 
 ## 機械抽出について
 

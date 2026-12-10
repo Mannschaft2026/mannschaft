@@ -70,7 +70,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> createReservation(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateVisitorReservationRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorReservationResponse result = reservationService.create(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
@@ -101,8 +101,11 @@ public class TeamParkingVisitorController {
     @Operation(summary = "チーム来場者予約承認")
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> approveReservation(
             @PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        VisitorReservationResponse result = reservationService.approve(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
+        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
+        VisitorReservationResponse result = reservationService.approve(SCOPE_TYPE, teamId, id, userId,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -111,8 +114,11 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> rejectReservation(
             @PathVariable Long teamId, @PathVariable Long id,
             @RequestParam(required = false) String adminComment) {
-        parkingAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        VisitorReservationResponse result = reservationService.reject(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId(), adminComment);
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
+        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
+        VisitorReservationResponse result = reservationService.reject(SCOPE_TYPE, teamId, id, userId, adminComment,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -120,8 +126,11 @@ public class TeamParkingVisitorController {
     @Operation(summary = "チーム来場者チェックイン")
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> checkIn(
             @PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
+        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
+        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, teamId, id,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -129,15 +138,18 @@ public class TeamParkingVisitorController {
     @Operation(summary = "チーム来場者予約完了")
     public ResponseEntity<ApiResponse<VisitorReservationResponse>> complete(
             @PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
+        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
+        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, teamId, id,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
     @DeleteMapping("/visitor-reservations/{id}")
     @Operation(summary = "チーム来場者予約キャンセル")
     public ResponseEntity<Void> cancelReservation(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         reservationService.cancel(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
@@ -157,7 +169,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorRecurringResponse>> createRecurring(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateVisitorRecurringRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorRecurringResponse result = recurringService.create(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
@@ -167,7 +179,7 @@ public class TeamParkingVisitorController {
     public ResponseEntity<ApiResponse<VisitorRecurringResponse>> updateRecurring(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody UpdateVisitorRecurringRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         VisitorRecurringResponse result = recurringService.update(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, id, request);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
@@ -175,7 +187,7 @@ public class TeamParkingVisitorController {
     @DeleteMapping("/visitor-recurring/{id}")
     @Operation(summary = "チーム定期予約テンプレート削除")
     public ResponseEntity<Void> deleteRecurring(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         recurringService.delete(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, id);
         return ResponseEntity.noContent().build();
     }
