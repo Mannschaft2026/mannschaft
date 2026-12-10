@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.credit;
 
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneDeserializer;
 import com.mannschaft.app.notification.credit.entity.NotificationSourceType;
 import com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity;
 import com.mannschaft.app.notification.credit.event.NotificationCreditFreeQuotaAlertEvent;
@@ -13,14 +14,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,13 +51,20 @@ class NotificationCreditQuotaReachedEventTest {
     @Mock private NotificationMonthlyUsageRepository monthlyUsageRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
 
-    @InjectMocks
+    /** 猶予期間の開始は注入した壁時計で行う（#5517、CMP-261002-1600）。実時刻から離れた固定時刻を与える。 */
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
+
     private NotificationCreditService service;
 
     private OrganizationNotificationBalanceEntity balance;
 
     @BeforeEach
     void setUp() {
+        Clock fixedClock = Clock.fixed(
+                FIXED_NOW.atZone(LocalDateTimeTimezoneDeserializer.SERVER_ZONE).toInstant(),
+                LocalDateTimeTimezoneDeserializer.SERVER_ZONE);
+        service = new NotificationCreditService(balanceRepository, purchaseRepository, packageRepository,
+                monthlyUsageRepository, eventPublisher, fixedClock);
         balance = OrganizationNotificationBalanceEntity.builder()
                 .organizationId(1L)
                 .freeUsedThisMonth(9_950L)
