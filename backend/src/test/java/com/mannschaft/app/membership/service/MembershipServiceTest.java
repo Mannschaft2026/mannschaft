@@ -1,5 +1,7 @@
 package com.mannschaft.app.membership.service;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembershipScopeQueryService;
@@ -102,6 +104,8 @@ class MembershipServiceTest {
     @Mock
     private EntityManager entityManager;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
@@ -154,7 +158,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
 
             assertThat(dto.id()).isEqualTo(555L);
             assertThat(dto.userId()).isEqualTo(99L);
@@ -179,7 +183,7 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.of(existing));
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
 
             assertThat(dto.id()).isEqualTo(777L);
             verify(membershipRepository, never()).save(any());
@@ -194,7 +198,7 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", com.mannschaft.app.team.TeamErrorCode.TEAM_073);
 
@@ -212,8 +216,8 @@ class MembershipServiceTest {
             given(membershipRepository.findHistoryByUserAndScope(any(), any(), any())).willReturn(List.of());
             given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> inv.getArgument(0));
 
-            service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null));
-            service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null));
+            judged(general(99L), () -> service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null)));
+            judged(general(99L), () -> service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null)));
 
             verifyNoInteractions(membersOnlyTeamEntryGuard);
         }
@@ -228,7 +232,7 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.of(existing));
 
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", MembershipBasisErrorCode.MEMBERSHIP_ACTIVE_EXISTS);
         }
@@ -255,7 +259,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
             assertThat(dto.isRejoin()).isTrue();
         }
 
@@ -272,7 +276,7 @@ class MembershipServiceTest {
         @DisplayName("userId NULLは副作用前に拒否する")
         void nullUserIdRejectedBeforeWork() {
             MembershipCreateRequest req = req(null, ScopeType.TEAM, 100L, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("userId");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -282,7 +286,7 @@ class MembershipServiceTest {
         @DisplayName("scopeType NULLは副作用前に拒否する")
         void nullScopeTypeRejectedBeforeWork() {
             MembershipCreateRequest req = req(99L, null, 100L, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("scopeType");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -292,7 +296,7 @@ class MembershipServiceTest {
         @DisplayName("scopeId NULLは副作用前に拒否する")
         void nullScopeIdRejectedBeforeWork() {
             MembershipCreateRequest req = req(99L, ScopeType.TEAM, null, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("scopeId");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -698,7 +702,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            service.join(req);
+            judged(general(req.getUserId()), () -> service.join(req));
 
             ArgumentCaptor<MembershipChangedEvent> captor =
                     ArgumentCaptor.forClass(MembershipChangedEvent.class);
@@ -748,7 +752,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            service.join(req);
+            judged(general(req.getUserId()), () -> service.join(req));
 
             verify(userRoleRepository, never()).save(any());
         }

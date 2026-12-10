@@ -36,4 +36,10 @@ public @interface RequireRepairPlanModule {
      * メソッド引数名: スコープ ID。
      */
     String scopeIdParam() default "scopeId";
+
+    /**
+     * スコープ種別が URL・引数に現れず固定の経路（例: {@code /teams/{teamId}/...}）の固定値。
+     * 空でないとき {@link #scopeTypeParam()} の引数は探さず、この値をスコープ種別として判定する。
+     */
+    String fixedScopeType() default "";
 }

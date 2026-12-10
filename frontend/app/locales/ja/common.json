@@ -439,6 +439,7 @@
     "notFound": "見つかりません",
     "TEAM_001": "チームが見つかりません",
     "TEAM_006": "このチームは削除されていないため、復元できません",
+    "MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN": "運営アカウントはチーム・組織・委員会・村に所属したり、サポーター（フォロー）になったりできません",
     "TODO_090": "シフト側で取り消されたToDoのため、状態の変更や復元はできません",
     "COMMON_001": "入力内容に不備があります",
     "COMMON_002": "この操作を行う権限がありません",
@@ -3150,6 +3151,12 @@
       "customFieldsError": "カスタム項目の読み込みに失敗しました",
       "optionsInvalidFormat": "選択肢データの形式が不正です",
       "optionsLoadFailed": "選択肢データの読み込みに失敗しました"
+    },
+    "detail": {
+      "open": "紹介を見る",
+      "title": "メンバー紹介",
+      "retry": "再試行",
+      "fieldsError": "カスタム項目を読み込めませんでした"
     }
   },
   "memberPermissions": {

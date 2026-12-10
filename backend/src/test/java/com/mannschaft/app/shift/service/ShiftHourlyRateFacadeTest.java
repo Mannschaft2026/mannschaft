@@ -56,7 +56,7 @@ class ShiftHourlyRateFacadeTest {
         ShiftManageAccessGate manageGate = new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
         facade = new ShiftHourlyRateFacade(hourlyRateService,
-                new ShiftHourlyRateAuthorizer(accessControlService, manageGate,
+                new ShiftHourlyRateAuthorizer(manageGate,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())), manageGate, accessControlService);
     }
 
@@ -94,11 +94,14 @@ class ShiftHourlyRateFacadeTest {
     @Test
     @DisplayName("本人の時給参照 → チームメンバーであることだけを要求する（管理者判定を撃たない）")
     void 本人参照はメンバーシップのみ要求() {
+        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(hourlyRateService.listHourlyRates(USER_ID, TEAM_ID)).willReturn(List.of());
 
         assertThat(facade.listHourlyRates(USER_ID, TEAM_ID, USER_ID)).isEmpty();
 
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        // 在籍の判定は共通の門（isMember ＋ 親チーム上限）。checkMembership は直接呼ばない（CMP-261124-0159 PR-W5）。
+        verify(accessControlService).isMember(USER_ID, TEAM_ID, "TEAM");
+        verify(accessControlService, never()).checkMembership(any(), any(), any());
         verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), any(), any());
         verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
     }
@@ -107,11 +110,12 @@ class ShiftHourlyRateFacadeTest {
     @DisplayName("ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN は他メンバーの時給を参照できる（対象の在籍も確認する）")
     void 管理者は他人の時給を参照できる() {
         givenManager(ADMIN_ID);
+        given(accessControlService.isMember(OTHER_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(hourlyRateService.listHourlyRates(OTHER_USER_ID, TEAM_ID)).willReturn(List.of());
 
         assertThat(facade.listHourlyRates(OTHER_USER_ID, TEAM_ID, ADMIN_ID)).isEmpty();
 
-        verify(accessControlService).checkMembership(OTHER_USER_ID, TEAM_ID, "TEAM");
+        verify(accessControlService).isMember(OTHER_USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
@@ -140,6 +144,8 @@ class ShiftHourlyRateFacadeTest {
     @DisplayName("時給閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN はチーム一括・他メンバー単体とも閲覧できる")
     void 切替ONの副管理者は閲覧できる() {
         givenDeputyWithoutManage(ADMIN_ID, true);
+        // 対象の在籍は共通の門（isMember ＋ 親チーム上限）で判定する
+        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.listActiveMemberIds(TEAM_ID, "TEAM")).willReturn(List.of(USER_ID));
         given(hourlyRateService.listEffectiveRatesForTeam(TEAM_ID, BASE_DATE, List.of(USER_ID)))
                 .willReturn(List.of());
