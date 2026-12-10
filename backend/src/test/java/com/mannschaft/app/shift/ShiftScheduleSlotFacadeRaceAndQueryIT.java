@@ -90,6 +90,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li><b>K6（AC-19・殿の判断 6）</b>: deleteSchedule・slots の書き込み 5 本・remind で、部外者は FOR UPDATE を 1 本も出さず
  *       （SQL 記録）、別 tx が行ロックを保持していても待たずに 404。remind では部外者が Valkey のロックを取らない。
  *       許可された管理者は認可の<b>後</b>に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了）。
+ *       ただしスケジュール削除は CMP-261203-1416（#5548）で公開予約と直列化するため親を {@code FOR UPDATE NOWAIT} で取り、
+ *       競合中は Facade が短い予算の中で再試行して 409（SHIFT_018）へ畳む＝行ロックの中で塞がれない。削除は別のテストで
+ *       「認可の後に NOWAIT で親を取りに行き、保持中は 409・DB 不変、解放後は 204」を見る。
  *       remind は是正前から FOR UPDATE を使わず Valkey のロックで直列化しているので、管理者の FOR UPDATE は要求しない
  *       （部外者が FOR UPDATE も Valkey のロックも取らないことだけを見る。殿の判断 2026-10-03）。</li>
  *   <li><b>AC-18</b>: 許可経路の認可クエリは是正前（同じ判定を単体で流した本数）と同じ。scope 解決（認可の前の素の読み取り）と
@@ -462,8 +465,10 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "K6: {0}")
     // remind は是正前から FOR UPDATE を使わず Valkey のロックで直列化している（殿の判断 2026-10-03）ので対象外。
-    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = "REMIND")
-    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind は対象外）")
+    // スケジュール削除は親を FOR UPDATE NOWAIT で取り、競合中は Facade の再試行の sleep にいる（行ロックの中で塞がれない）。
+    // 「FOR UPDATE の中にいる」をスタックで観測するこのテストの前提が成り立たないので、専用のテストで見る。
+    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
+    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
@@ -496,6 +501,45 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    @DisplayName("K6: スケジュール削除の管理者は認可の後に親を FOR UPDATE NOWAIT で取りに行き、保持中は待ち続けず 409（DB 不変）、解放後は 204")
+    void 管理者のスケジュール削除は認可の後にNOWAITで親を取りに行く() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLocks(scheduleId, false, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            // 行ロックを保持したまま要求を完了させる。NOWAIT と Facade の再試行予算（1 秒）なので、保持中に必ず返る。
+            // 返らなければ行ロックの中で塞がれている（NOWAIT でない）ので 8 秒で落とす。
+            Measured m = assertTimeoutPreemptively(Duration.ofSeconds(8),
+                    () -> measure(adminId, delete(SCHEDULES + "/" + scheduleId)));
+            assertThat(m.status).as(m.content).isEqualTo(409);
+            assertThat((String) JsonPath.read(m.content, "$.error.code"))
+                    .isEqualTo(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT.getCode());
+            assertThat(m.beforeAuthz().stream().filter(ShiftScheduleSlotFacadeRaceAndQueryIT::isForUpdate).toList())
+                    .as("認可の前に FOR UPDATE を発行しない").isEmpty();
+            assertThat(m.afterAuthz().stream()
+                    .filter(s -> isSelectFrom(s, "shift_schedules") && isForUpdate(s)
+                            && s.toLowerCase().contains("nowait"))
+                    .count())
+                    .as("認可の後に親スケジュールを FOR UPDATE NOWAIT で取りに行く").isPositive();
+            assertThat(scheduleDeleted()).as("競合で 409 になった削除は DB を変えない").isFalse();
+        } finally {
+            release.countDown();
+            holder.get(60, TimeUnit.SECONDS);
+        }
+        setAuth(adminId);
+        MvcResult result = mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn();
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString()).isEqualTo(204);
+        assertThat(scheduleDeleted()).as("解放後の削除は完了する").isTrue();
+    }
+
+    private boolean scheduleDeleted() {
+        return tx.execute(status -> ((Number) em.createNativeQuery(
+                        "SELECT deleted_at IS NOT NULL FROM shift_schedules WHERE id = :id")
+                .setParameter("id", scheduleId).getSingleResult()).intValue() == 1);
     }
 
     /** スレッドが今、名前に {@code ForUpdate} を含むメソッド（行ロック付きの読み取り）の中にいるか。 */
@@ -650,6 +694,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     /** 1 リクエストの計測結果。認可呼び出し（最外側）の区間で、SQL 記録を「前・後」に分ける。 */
     private static final class Measured {
         int status;
+        String content = "";
         List<String> sqls = List.of();
         int firstAuthzStart = -1;
         int lastAuthzEnd = -1;
@@ -737,6 +782,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         MvcResult result = mockMvc.perform(request).andReturn();
         m.sqls = new ArrayList<>(capture.capturedSqls());
         m.status = result.getResponse().getStatus();
+        m.content = result.getResponse().getContentAsString();
         if (injectForeignSql) {
             assertThat(foreignSqlInserted).as("別スレッドSQLを測定窓へ一度挿入したこと").isTrue();
         }
