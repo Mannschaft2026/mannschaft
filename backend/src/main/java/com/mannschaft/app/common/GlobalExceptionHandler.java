@@ -1511,6 +1511,8 @@ public class GlobalExceptionHandler {
             Map.entry("CHART_005", HttpStatus.NOT_FOUND),                 // INTAKE_FORM_TEMPLATE_NOT_FOUND
             Map.entry("CHART_006", HttpStatus.NOT_FOUND),                 // RECORD_TEMPLATE_NOT_FOUND
             Map.entry("CHART_019", HttpStatus.NOT_FOUND),                 // INTAKE_FORM_NOT_FOUND
+            // CMP-261205-2114: カルテの顧客がチームに在籍する有効な正式メンバーでない（存在しない利用者も同一）→ 422
+            Map.entry("CHART_015", HttpStatus.UNPROCESSABLE_ENTITY),      // CUSTOMER_NOT_IN_TEAM
             // 認可根治戦役 Wave 2 トランシェ2B: F07.2 performance の *_NOT_FOUND は、対象エンティティが
             // 自チーム外（BOLA）の場合にも同一コードで返す存在秘匿の要。Severity.WARN 既定の 400 のままだと
             // IDOR 秘匿の慣例（他ドメイン同様）に反するため 404 へ上書きする。
