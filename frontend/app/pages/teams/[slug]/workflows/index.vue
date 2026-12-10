@@ -6,6 +6,7 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { loadPermissions } = useRoleAccess('team', teamSlug)
 
 const showCreateDialog = ref(false)
@@ -19,28 +20,37 @@ function onSaved() {
   listRef.value?.refresh()
 }
 
-onMounted(() => loadPermissions())
+onGateOk(() => loadPermissions())
 </script>
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="ワークフロー申請" />
-      <div class="flex gap-2">
-        <NuxtLink :to="`/teams/${teamSlug}/workflows/templates`">
-          <Button label="テンプレート管理" icon="pi pi-cog" outlined />
-        </NuxtLink>
-        <Button label="新規申請" icon="pi pi-plus" @click="showCreateDialog = true" />
-      </div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div>
+        <div class="mb-4 flex items-center justify-between">
+          <PageHeader title="ワークフロー申請" />
+          <div class="flex gap-2">
+            <NuxtLink :to="`/teams/${teamSlug}/workflows/templates`">
+              <Button label="テンプレート管理" icon="pi pi-cog" outlined />
+            </NuxtLink>
+            <Button label="新規申請" icon="pi pi-plus" @click="showCreateDialog = true" />
+          </div>
+        </div>
 
-    <WorkflowRequestList ref="listRef" scope-type="team" :scope-id="teamSlug" @select="onSelect" />
+        <WorkflowRequestList ref="listRef" scope-type="team" :scope-id="teamSlug" @select="onSelect" />
 
-    <WorkflowRequestForm
-      v-model:visible="showCreateDialog"
-      scope-type="team"
-      :scope-id="teamSlug"
-      @saved="onSaved"
-    />
+        <WorkflowRequestForm
+          v-model:visible="showCreateDialog"
+          scope-type="team"
+          :scope-id="teamSlug"
+          @saved="onSaved"
+        />
+      </div>
+    </template>
   </div>
 </template>
