@@ -22,14 +22,17 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
 
     /**
      * スコープ別イベント一覧をページング取得する。
+     *
+     * <p>作成日時が同値の行（同一秒の一括作成）でページ間の重複・欠落が起きないよう、
+     * 一意な二次キー id を末尾に置く（CMP-261021-0661）。</p>
      */
-    Page<EventEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+    Page<EventEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
             EventScopeType scopeType, Long scopeId, Pageable pageable);
 
     /**
-     * スコープ別・ステータス指定でイベント一覧をページング取得する。
+     * スコープ別・ステータス指定でイベント一覧をページング取得する（二次キー id は CMP-261021-0661）。
      */
-    Page<EventEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+    Page<EventEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
             EventScopeType scopeType, Long scopeId, EventStatus status, Pageable pageable);
 
     /**
@@ -232,7 +235,7 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
                   com.mannschaft.app.event.EventStatus.IN_PROGRESS
               )
               AND e.publicVisible = true
-            ORDER BY e.createdAt DESC
+            ORDER BY e.createdAt DESC, e.id DESC
             """)
     Page<EventEntity> findPublicByTeamId(@Param("teamId") Long teamId, Pageable pageable);
 
@@ -259,7 +262,7 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
                   com.mannschaft.app.event.EventStatus.IN_PROGRESS
               )
               AND e.publicVisible = true
-            ORDER BY e.createdAt DESC
+            ORDER BY e.createdAt DESC, e.id DESC
             """)
     Page<EventEntity> findPublicByOrganizationId(@Param("orgId") Long orgId, Pageable pageable);
 

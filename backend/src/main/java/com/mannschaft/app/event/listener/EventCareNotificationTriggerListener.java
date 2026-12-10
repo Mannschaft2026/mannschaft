@@ -41,6 +41,14 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * しないよう、ループ内 {@code try/catch} で隔離する（{@link EventDismissalNotificationListener}
  * の {@code notifyGuardiansForCareRecipients} と同型）。</p>
  *
+ * <h2>不在確認・不在アラート（CMP-261002-1603）</h2>
+ * <p>{@code CareAbsentAlertBatchService} のバッチも、バッチTXの内側では本リスナー向けのイベント
+ * （{@code NO_CONTACT_CHECK} / {@code ABSENT_ALERT}）を publish するだけにした。是正前はバッチ全体の
+ * {@code @Transactional} の内側から {@code sendNoContactCheck} / {@code sendAbsentAlert} を同期で呼んでおり、
+ * 通知と冪等ログがバッチ1回ぶん丸ごと1トランザクションに載っていた。1件の失敗で rollback-only が立つと
+ * その回の全アラートの冪等ログが巻き戻る一方、非同期の配信は既に走っているため、3分後の次の回で
+ * 同じ通知が再送されていた。是正後はケア対象者1人ぶんずつ独立したトランザクションで送られる。</p>
+ *
  * <h2>{@code CareEventNotificationService} は変更していない</h2>
  * <p>同サービスは「通知そのものが業務目的」のクラスであり CMP-056 / #2990 の一括適用対象外である。
  * 変えたのは<b>呼び出し位置</b>だけで、ケアリンク判定・冪等チェック・本文組み立て・通知ログ記録は
@@ -81,6 +89,12 @@ public class EventCareNotificationTriggerListener {
                             careEventNotificationService.notifyRsvpConfirmed(careRecipientUserId, event.eventId());
                     case CHECKIN ->
                             careEventNotificationService.notifyCheckin(careRecipientUserId, event.eventId());
+                    // CMP-261002-1603: 不在アラートバッチ（CareAbsentAlertBatchService）由来。
+                    // 是正前はバッチTXの内側から同期で呼ばれていた。
+                    case NO_CONTACT_CHECK ->
+                            careEventNotificationService.sendNoContactCheck(careRecipientUserId, event.eventId());
+                    case ABSENT_ALERT ->
+                            careEventNotificationService.sendAbsentAlert(careRecipientUserId, event.eventId());
                 }
             } catch (Exception e) {
                 failed++;

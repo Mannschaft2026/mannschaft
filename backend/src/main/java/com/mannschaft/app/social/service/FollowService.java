@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.social.FollowListVisibility;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * フォローサービス。フォロー・アンフォロー・フォロー一覧取得を担当する。
@@ -43,6 +45,9 @@ public class FollowService {
      */
     @Transactional
     public FollowResponse follow(String followedType, Long followedId, Long userId) {
+        // 運営アカウント（SYSTEM_ADMIN）は個人としてのフォローもできない（戦役 Z-A PR2。マスター決定 2026-11-26）。
+        // 判定は FollowController が取引の外で済ませる（social の取引を role へ越境させない。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         FollowerType targetType = FollowerType.valueOf(followedType);
 
         // 自分自身のフォロー防止
@@ -114,6 +119,20 @@ public class FollowService {
         return socialMapper.toFollowResponseList(
                 followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
                         FollowerType.USER, userId, PageRequest.of(0, followSize)));
+    }
+
+    /** 指定利用者がフォローしている対象の ID を種別で絞り込む。 */
+    public List<Long> listFollowedIds(Long userId, FollowerType followedType) {
+        return followRepository.findFollowedIdsByFollowerAndType(FollowerType.USER, userId, followedType);
+    }
+
+    /** 指定対象の新着フォローから、呼び出し元が指定した件数上限内の通知先利用者 ID を取得する。 */
+    public List<Long> listUserFollowerIds(FollowerType followedType, Long followedId, int limit) {
+        return followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                        followedType, followedId, PageRequests.of(0, limit, limit)).stream()
+                .filter(follow -> follow.getFollowerType() == FollowerType.USER)
+                .map(FollowEntity::getFollowerId)
+                .toList();
     }
 
     /**

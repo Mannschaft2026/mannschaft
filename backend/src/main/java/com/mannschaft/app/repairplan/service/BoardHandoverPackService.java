@@ -3,6 +3,7 @@ package com.mannschaft.app.repairplan.service;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
@@ -66,6 +67,8 @@ public class BoardHandoverPackService {
     private final PdfGeneratorService pdfGeneratorService;
     private final R2StorageService r2StorageService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     private final AuditLogService auditLogService;
 
     // =========================================================================
@@ -191,7 +194,7 @@ public class BoardHandoverPackService {
     public List<HandoverPackDto> listPacks(String scopeType, Long scopeId, Long organizationId) {
         validateScopeType(scopeType);
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         return packRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByTermYearDesc(scopeType, scopeId)
@@ -216,7 +219,7 @@ public class BoardHandoverPackService {
                                                         Long requesterId) {
         BoardHandoverPack pack = findPackOrThrow(packId, organizationId);
         validateScopeType(pack.getScopeType());
-        accessControlService.checkMembership(requesterId, pack.getScopeId(), pack.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(requesterId, pack.getScopeId(), pack.getScopeType());
 
         if (!"READY".equals(pack.getStatus())) {
             throw new BusinessException(RepairPlanErrorCode.PACK_NOT_READY);

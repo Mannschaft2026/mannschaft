@@ -102,6 +102,7 @@
     },
     "connection": {
       "failed": "连接已断开。正在尝试重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此频道的权限",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -434,9 +435,11 @@
     "unauthorized": "请先登录",
     "section_load_failed": "该项目获取失败，请重新加载。",
     "unknown": "发生错误",
+    "featureDisabled": "该功能目前暂未提供",
     "notFound": "未找到",
     "TEAM_001": "未找到此团队。",
     "TEAM_006": "此团队尚未删除，无法恢复。",
+    "MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN": "运营账号不能加入团队、组织、委员会或村，也不能关注或支持它们。",
     "TODO_090": "该待办事项已因排班调整被取消，无法更改状态或恢复。",
     "COMMON_001": "输入内容有误",
     "COMMON_002": "您没有执行此操作的权限",
@@ -875,7 +878,10 @@
       "emptyList": "没有已隐藏的对象。",
       "unmuteAction": "恢复显示",
       "unknownTarget": "{type}（ID: {id}）"
-    }
+    },
+    "feedInterrupted": "无法加载后续帖子",
+    "feedRetry": "重新加载",
+    "feedOpenAll": "查看完整时间线"
   },
   "gallery": {
     "title": "相册",
@@ -931,6 +937,8 @@
       "notFound": "未找到该帖子或无法显示",
       "scheduledPublishUnavailable": "定时发布目前不可用。发布后文章将立即公开。",
       "versionConflict": "文章已在其他地方被更新，因此无法保存您的修改。您输入的内容仍保留在此页面。自动保存已停止。",
+      "saveFailed": "保存失败。您输入的内容仍保留在此页面。请稍后再次点击“保存”。",
+      "saveInvalid": "部分输入内容无法保存，因此保存失败（标题最多200字，正文最多50,000字）。您输入的内容仍保留在此页面。",
       "versionConflictReload": "重新加载最新版本",
       "versionConflictReloadConfirm": "您正在输入的内容将被最新版本替换。是否重新加载？",
       "listHeading": "文章",
@@ -972,7 +980,12 @@
       "saved": "已自动保存",
       "lastSaved": "自动保存于{time}",
       "enabled": "已启用自动保存",
-      "disabled": "已禁用自动保存"
+      "disabled": "已禁用自动保存",
+      "suspendedWhilePublished": "已发布的文章不会自动保存。请使用“保存”更新已发布的内容（编辑前的内容会保留在历史记录中）",
+      "suspendedWhileArchived": "已归档的文章不会自动保存。请使用“保存”应用更改",
+      "suspendedNotice": "该文章已发布，因此已停止自动保存。请重新加载最新内容以确认文章状态，然后使用“保存”进行更新",
+      "failed": "自动保存失败。您输入的内容仍保留在此页面。请稍后点击“保存”。",
+      "failedInvalid": "部分输入内容无法保存，因此自动保存失败（标题最多200字，正文最多50,000字）。您输入的内容仍保留在此页面。"
     },
     "tag": {
       "heading": "标签",
@@ -987,7 +1000,13 @@
       "deleteSuccess": "标签已删除",
       "deleteFailed": "删除失败"
     },
-    "pageTitle": "博客与公告"
+    "pageTitle": "博客与公告",
+    "duplicate": {
+      "button": "复制",
+      "confirm": "要复制此文章并创建新的草稿吗？（将复制已保存的内容。）",
+      "success": "已复制文章，正在打开新草稿。",
+      "failed": "复制文章失败"
+    }
   },
   "todo": {
     "backToList": "返回待办列表",
@@ -1728,6 +1747,7 @@
     "ws": {
       "disconnected": "连接已断开",
       "reconnecting": "正在重新连接…",
+      "closed": "该功能目前暂未提供，实时更新已停止",
       "denied": "您没有查看此看板的权限，实时更新已停止",
       "unauthenticated": "登录已过期，实时更新已停止。请重新登录"
     },
@@ -3037,7 +3057,25 @@
       "datetime": "日期时间",
       "user": "用户",
       "category": "类别",
-      "event": "事件"
+      "event": "事件",
+      "ipAddress": "IP 地址",
+      "target": "对象"
+    },
+    "filter": {
+      "category": "类别",
+      "from": "开始日期",
+      "to": "结束日期",
+      "apply": "应用筛选",
+      "invalidRange": "开始日期必须早于或等于结束日期",
+      "invalidInput": "请检查筛选条件"
+    },
+    "categoryOption": {
+      "all": "全部",
+      "AUTH": "认证",
+      "MEMBER": "成员",
+      "CONTENT": "内容",
+      "ADMIN": "管理",
+      "SYSTEM": "系统"
     }
   },
   "memberProfile": {
@@ -3113,6 +3151,12 @@
       "customFieldsError": "加载自定义项目失败",
       "optionsInvalidFormat": "选项数据的格式不正确",
       "optionsLoadFailed": "加载选项数据失败"
+    },
+    "detail": {
+      "open": "查看介绍",
+      "title": "成员介绍",
+      "retry": "重试",
+      "fieldsError": "无法读取自定义字段"
     }
   },
   "memberPermissions": {
@@ -3140,6 +3184,10 @@
       "forbidden": {
         "title": "当前账号暂时无法使用此页面",
         "message": "如需访问，请联系管理员确认。"
+      },
+      "featureDisabled": {
+        "title": "该功能目前暂未提供",
+        "message": "该功能目前暂未提供，请等待开放。"
       },
       "notFoundOrForbidden": {
         "title": "无法显示您查找的信息",

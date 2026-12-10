@@ -597,7 +597,7 @@ class GateJudgementExecutionTest(unittest.TestCase):
 
     COLOCATED = ["D5_LINT_OUTCOME", "REGEN_TEST_OUTCOME", "BUILD_LOGIC_TEST_OUTCOME", "SHARD_COVERAGE_OUTCOME"]
     ALL_SUCCESS = {
-        "DETECT_RESULT": "success", "CHANGED": "true", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
+        "DETECT_RESULT": "success", "CHANGED": "true", "SIDEBAR_CHANGED": "false", "SIDEBAR_RESULT": "skipped", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
         "ARCH_TEST_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
         "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
     }
@@ -634,6 +634,13 @@ class GateJudgementExecutionTest(unittest.TestCase):
             for changed in ("true", "false", ""):
                 with self.subTest(detect=result, changed=changed):
                     self.assertNotEqual(self.run_gate(DETECT_RESULT=result, CHANGED=changed), 0)
+
+    def test_sidebar_required_before_backend_skip(self):
+        for bad in self.BAD:
+            with self.subTest(result=bad):
+                self.assertNotEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED="true", SIDEBAR_RESULT=bad), 0)
+        self.assertEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED="true", SIDEBAR_RESULT="success"), 0)
+        self.assertNotEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED=""), 0)
 
     def test_backend_changed_empty_fails(self):
         self.assertNotEqual(self.run_gate(CHANGED=""), 0)

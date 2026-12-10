@@ -57,6 +57,15 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @DisplayName("ChatChannelAccessGuard 単体テスト")
 class ChatChannelAccessGuardTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @org.junit.jupiter.api.BeforeEach
+    void delegateScopeContentAccessGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
     @Mock
     private ChatChannelMemberRepository memberRepository;
 
@@ -74,6 +83,11 @@ class ChatChannelAccessGuardTest {
 
     @Mock
     private PostingIdentityService postingIdentityService;
+
+    @Mock
+
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
+
 
     @InjectMocks
     private ChatChannelAccessGuard guard;
@@ -944,6 +958,51 @@ class ChatChannelAccessGuardTest {
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(deleted));
             assertThat(guard.canViewChannel(CHANNEL_ID, USER_ID)).isFalse();
             verifyNoInteractions(memberRepository);
+        }
+    }
+
+    @Nested
+    @DisplayName("A3-5: メッセージ ID 指定の書き込みの閉鎖（見える人・送信者本人）")
+    class MessageActorClosure {
+
+        private com.mannschaft.app.chat.entity.ChatMessageEntity message(Long senderId) {
+            return com.mannschaft.app.chat.entity.ChatMessageEntity.builder()
+                    .channelId(CHANNEL_ID).senderId(senderId).body("x").build();
+        }
+
+        @Test
+        @DisplayName("閉鎖中の範囲外チャンネルでは、見えなくなった送信者本人にも 403 を投げる")
+        void 送信者本人は閉鎖の403() {
+            org.mockito.BDDMockito.given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+            org.mockito.Mockito.doThrow(new BusinessException(
+                            com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
+                    .when(scopeTypeGuard).requireInScope(ChannelType.VILLAGE_LOBBY);
+
+            assertDenied(() -> guard.requireScopeOpenForMessageActor(
+                            channel(ChannelType.VILLAGE_LOBBY, null, null), message(USER_ID), USER_ID),
+                    com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001);
+        }
+
+        @Test
+        @DisplayName("送信者でも見える人でもなければ閉鎖コードを返さない（従来の応答に任せる）")
+        void 見えない他人は素通し() {
+            org.mockito.BDDMockito.given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+
+            guard.requireScopeOpenForMessageActor(
+                    channel(ChannelType.VILLAGE_LOBBY, null, null), message(OTHER_USER_ID), USER_ID);
+
+            org.mockito.Mockito.verify(scopeTypeGuard, org.mockito.Mockito.never()).requireInScope(org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
+        @DisplayName("開放中・範囲内の種別は何もしない")
+        void 開放中と範囲内は何もしない() {
+            guard.requireScopeOpenForMessageActor(
+                    channel(ChannelType.VILLAGE_LOBBY, null, null), message(USER_ID), USER_ID);
+            guard.requireScopeOpenForMessageActor(
+                    channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), message(USER_ID), USER_ID);
+
+            org.mockito.Mockito.verify(scopeTypeGuard, org.mockito.Mockito.never()).requireInScope(org.mockito.ArgumentMatchers.any());
         }
     }
 }

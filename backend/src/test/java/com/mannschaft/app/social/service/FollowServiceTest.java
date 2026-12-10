@@ -1,5 +1,7 @@
 package com.mannschaft.app.social.service;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -40,6 +42,9 @@ class FollowServiceTest {
     @Mock
     private SocialMapper socialMapper;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
     @InjectMocks
     private FollowService followService;
 
@@ -68,7 +73,7 @@ class FollowServiceTest {
             given(socialMapper.toFollowResponse(any(FollowEntity.class))).willReturn(expected);
 
             // when
-            FollowResponse result = followService.follow("USER", FOLLOWED_ID, USER_ID);
+            FollowResponse result = judged(general(USER_ID), () -> followService.follow("USER", FOLLOWED_ID, USER_ID));
 
             // then
             assertThat(result).isEqualTo(expected);
@@ -79,7 +84,7 @@ class FollowServiceTest {
         @DisplayName("異常系: 自分自身をフォローするとエラー")
         void 自分自身をフォローするとエラー() {
             // when & then
-            assertThatThrownBy(() -> followService.follow("USER", USER_ID, USER_ID))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow("USER", USER_ID, USER_ID)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SocialErrorCode.CANNOT_FOLLOW_SELF));
@@ -93,7 +98,7 @@ class FollowServiceTest {
                     FollowerType.USER, USER_ID, FollowerType.USER, FOLLOWED_ID)).willReturn(true);
 
             // when & then
-            assertThatThrownBy(() -> followService.follow("USER", FOLLOWED_ID, USER_ID))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow("USER", FOLLOWED_ID, USER_ID)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SocialErrorCode.FOLLOW_ALREADY_EXISTS));
@@ -169,6 +174,20 @@ class FollowServiceTest {
             // then
             assertThat(result).hasSize(1);
         }
+    }
+
+    @Test
+    @DisplayName("通知先の取得は呼び出し元の1万件上限と利用者フォローの新着順を保つ")
+    void 通知先の取得は内部走査上限と利用者フォローの順序を保つ() {
+        List<FollowEntity> follows = List.of(
+                FollowEntity.builder().followerType(FollowerType.USER).followerId(31L).build(),
+                FollowEntity.builder().followerType(FollowerType.TEAM).followerId(51L).build(),
+                FollowEntity.builder().followerType(FollowerType.USER).followerId(11L).build());
+        given(followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                FollowerType.TEAM, FOLLOWED_ID, PageRequest.of(0, 10_000))).willReturn(follows);
+
+        assertThat(followService.listUserFollowerIds(FollowerType.TEAM, FOLLOWED_ID, 10_000))
+                .containsExactly(31L, 11L);
     }
 
     // ========================================

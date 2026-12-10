@@ -335,6 +335,26 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     SUBSCRIPTION_ENDING_AT_PERIOD_END(
             "MEMBERSHIP_BILLING_026",
             "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開・スキップできません。終了後にあらためてお申し込みください",
+            Severity.WARN),
+
+    /**
+     * 利用者の期末解約を処理中（{@code user_cancel_intent_id} が残っている）のため、今月スキップ・再開ができない。409。
+     *
+     * <p>CMP-261203-2043（アリシゼーション欠陥1）: 利用者の解約は「意図の記録（tx1）→ Stripe の期末解約予約 → DB 確定（tx2）」
+     * の順で進み、tx2 が失敗すると Stripe は予約済み・DB は予約なしのまま意図だけが残る（5xx）。この間は一覧上は通常の
+     * 継続中に見えるが、後で {@code customer.subscription.updated}・再試行・日次整合が解約予定を確定させる。ここで
+     * スキップ・再開を受け付けると、利用者が「解約は失敗した」と考えて行った操作が無通知で解約に上書きされるため拒否する。</p>
+     *
+     * <p>{@link #SUBSCRIPTION_ENDING_AT_PERIOD_END}（026）と分けるのは、026 が「確定した期末日で終わる」ことを告げて
+     * 再加入を案内する文言なのに対し、処理中は期末解約が確定したかがまだ分からない（Stripe が一時的に失敗して意図だけが
+     * 残る場合もある）ためである。FE は「解約の手続き中。しばらくしてから一覧を確認」と案内する。</p>
+     *
+     * <p>無権原は先に不在と同一の 404 {@link #SUBSCRIPTION_NOT_FOUND} を返し、処理中の存在を漏らさない（判定順は
+     * 不在 → 権原 → 状態 → 本コード）。</p>
+     */
+    SUBSCRIPTION_CANCEL_IN_PROGRESS(
+            "MEMBERSHIP_BILLING_027",
+            "この継続課金は解約の手続き中のため、現在はスキップ・再開できません。しばらくしてから一覧をご確認ください",
             Severity.WARN);
 
     private final String code;

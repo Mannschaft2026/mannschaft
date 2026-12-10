@@ -20,6 +20,10 @@ import java.util.UUID;
  * 経路や直接の DB 更新で所属が失われることもある。本バッチが、期末解約が未予約（または払い手退会由来）の ACTIVE/PAST_DUE
  * 契約を全件再判定してそれらを補う。1 回の非適格判定で予約する（猶予・連続判定はしない）。</p>
  *
+ * <p>CMP-261203-2043: 利用者の解約の意図（{@code user_cancel_intent_id}）が残る契約も予約中の走査に含め、適格の再判定より
+ * 先に {@link MembershipUserCancelRunner#reconcileIntent} が Stripe の実状態で収束させる（Stripe=予約中なら USER で確定、
+ * 予約しないまま期限を過ぎた意図は消す）。</p>
+ *
  * <p><b>{@code @Transactional} は付けない。</b>契約ごとの処理は {@link MembershipEligibilityLossRunner} が
  * 独立トランザクションに分解する（バッチ全体を 1 tx で包むと、1 件の DB 失敗で成功済みの契約の DB 変更が巻き戻る一方、
  * 先に成功した Stripe の {@code cancel_at_period_end=true} は戻らない）。</p>

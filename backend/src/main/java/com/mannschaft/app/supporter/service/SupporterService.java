@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.membership.domain.LeaveReason;
@@ -37,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * サポーター申請・管理サービス。
@@ -57,7 +59,7 @@ public class SupporterService {
     private final UserRepository userRepository;
     private final MediaUrlResolver mediaUrlResolver;
     private final ProvisioningGate provisioningGate;
-
+    private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
     // ========================================
     // フォロー申請
     // ========================================
@@ -73,6 +75,9 @@ public class SupporterService {
      */
     @Transactional
     public ApiResponse<FollowStatusResponse> follow(Long userId, String scopeType, Long scopeId) {
+        // 運営アカウント（SYSTEM_ADMIN）はサポーター（フォロー）にもなれない（戦役 Z-A PR2）。申請行も作らない。
+        // 判定は Team/OrganizationController が取引の外で済ませる（supporter の取引を role へ越境させない。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         // 柱②-3 販促プロビジョニングゲート（AC11）: PROVISIONED（承諾前の事前作成状態）スコープへの
         // サポーター申請を遮断する。
         provisioningGate.requireActive(scopeId, scopeType);
@@ -84,6 +89,10 @@ public class SupporterService {
         if (alreadyMember) {
             throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
         }
+        // 入口の関所（CMP-261124-0159・F01.2 03）: 非公開チームには SUPPORTER 在籍も PENDING 申請も作らない（403 TEAM_073）。
+        // 通常は入口の可視性ゲート（VISIBILITY_001）で止まる。ゲートを越えて呼ばれた場合の最後の防御。
+        // ロック順（users → teams）は関所が守る（申請者の users 行 → チーム行）。
+        requireSupporterEntryAllowed(scopeType, scopeId, userId);
 
         boolean autoApprove = getSettings(scopeType, scopeId).autoApprove();
 
@@ -269,6 +278,21 @@ public class SupporterService {
     // ========================================
 
     /**
+     * 承認の対象になる申請者のユーザー ID（存在しない申請は含めない）。申請者は申請の作成後に変わらない。
+     * Controller が承認の取引の外で運営アカウントの判定に使う（戦役 Z-A PR2。supporter の取引を role へ越境させない。
+     * D-3T）。帰属・状態の確認は承認の取引が従来どおり行う。
+     *
+     * @param applicationIds 申請 ID
+     * @return 申請者のユーザー ID
+     */
+    public List<Long> findApplicantUserIds(java.util.Collection<Long> applicationIds) {
+        return applicationRepository.findAllById(applicationIds).stream()
+                .map(SupporterApplicationEntity::getUserId)
+                .distinct()
+                .toList();
+    }
+
+    /**
      * サポーター申請を個別承認する。
      * 申請ステータスを APPROVED に変更し、SUPPORTER ロールを付与する。
      *
@@ -278,6 +302,12 @@ public class SupporterService {
      */
     @Transactional
     public void approve(Long applicationId, String scopeType, Long scopeId) {
+        // 申請行は非ロックで読んで申請者を知るだけ。対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない）（存在・帰属・状態の検証は関所の後。不在でも関所の拒否を先に返す優先順位を保つ）。
+        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
+                .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
+        // 入口の関所（CMP-261124-0159）: 申請者の users 行を先にロックしてから、チーム行を FOR SHARE で読み、
+        // 非公開なら 403 TEAM_073（ロック順 users → teams → 申請・在籍）。
+        requireSupporterEntryAllowed(scopeType, scopeId, applicantIds);
         SupporterApplicationEntity app = findPendingApplicationOrThrow(applicationId, scopeType, scopeId);
         app.updateStatus(SupporterApplicationStatus.APPROVED);
 
@@ -314,6 +344,11 @@ public class SupporterService {
      */
     @Transactional
     public void bulkApprove(BulkApproveRequest request, String scopeType, Long scopeId) {
+        Long[] applicantIds = applicationRepository.findAllByIdInAndScopeTypeAndScopeId(request.getApplicationIds(), scopeType, scopeId).stream()
+                .map(SupporterApplicationEntity::getUserId).toArray(Long[]::new);
+        // 入口の関所（CMP-261124-0159）: 対象ユーザーを ID 昇順で全員ロックしてからチーム行を取る（users → teams）。
+        // 非公開チームでは全体を拒否する（1 件も承認しない）。
+        requireSupporterEntryAllowed(scopeType, scopeId, applicantIds);
         ScopeType scope = ScopeType.valueOf(scopeType);
         for (Long appId : request.getApplicationIds()) {
             SupporterApplicationEntity app = findPendingApplicationOrThrow(appId, scopeType, scopeId);
@@ -376,6 +411,17 @@ public class SupporterService {
     // ========================================
     // 内部ヘルパー
     // ========================================
+
+    /**
+     * TEAM なら、チーム行を FOR SHARE で読み、非公開チームなら 403 TEAM_073（F01.2 03「サポーター入口の拒否」）。
+     * ロック順の規則（users → teams → supporter_applications・memberships）を守るため、各入口の最初の書き込みより前に呼ぶ。
+     * 申請者の users 行のロックは関所が先に行う（MembershipGrantService#grantRole と同じ順）。
+     */
+    private void requireSupporterEntryAllowed(String scopeType, Long scopeId, Long... applicantIds) {
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockUsersThenAssertSupporterEntryAllowed(scopeId, applicantIds);
+        }
+    }
 
     private SupporterApplicationEntity findPendingApplicationOrThrow(
             Long applicationId, String scopeType, Long scopeId) {

@@ -3,7 +3,8 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
-import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
+import com.mannschaft.app.shift.ShiftArchivePolicy;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
@@ -12,13 +13,15 @@ import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -32,11 +35,12 @@ import java.util.List;
 public class ShiftAutoArchiveBatchService {
 
     private static final int BATCH_SIZE = 100;
-    private static final int ARCHIVE_AFTER_DAYS = 7;
 
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftChangeRequestRepository changeRequestRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ShiftPublicationReservationService publicationReservations;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 毎日 AM 3:00（JST）に実行。終了から 7 日超過した PUBLISHED スケジュールをアーカイブする。
@@ -47,44 +51,58 @@ public class ShiftAutoArchiveBatchService {
     @BatchEndpoint(name = "shift-auto-archive-daily", description = "終了 7 日経過の PUBLISHED シフトを毎日 03:00 に ARCHIVED へ遷移する")
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "shift_auto_archive", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
-    @Transactional
     public void runArchive() {
         log.info("シフト自動アーカイブバッチ開始");
-        LocalDate cutoff = LocalDate.now(ZoneId.of("Asia/Tokyo")).minusDays(ARCHIVE_AFTER_DAYS);
-        List<ShiftScheduleEntity> targets = scheduleRepository
-                .findPublishedExpiredBefore(cutoff, PageRequest.of(0, BATCH_SIZE));
+        // 猶予日数はアーカイブ解除の期限と同じ定数（ShiftArchivePolicy）から導く
+        LocalDate cutoff = ShiftArchivePolicy.archiveCutoff(LocalDate.now(ShiftArchivePolicy.ZONE));
+        List<Long> targets = scheduleRepository.findPublishedExpiredCandidateIds(cutoff, PageRequest.of(0, BATCH_SIZE));
+        var candidateTx = new TransactionTemplate(transactionManager);
+        candidateTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
         int archived = 0;
         int skipped = 0;
-
-        for (ShiftScheduleEntity schedule : targets) {
+        for (Long scheduleId : targets) {
             try {
-                schedule.archive();
-                scheduleRepository.save(schedule);
-
-                // ARCHIVED 遷移時に OPEN 変更依頼を自動 WITHDRAWN 化
-                int withdrawn = changeRequestRepository.withdrawOpenRequestsByScheduleId(
-                        schedule.getId(), LocalDateTime.now());
-                if (withdrawn > 0) {
-                    log.info("OPEN 変更依頼を自動 WITHDRAWN: scheduleId={}, 件数={}", schedule.getId(), withdrawn);
+                if (Boolean.TRUE.equals(candidateTx.execute(status -> archiveCandidate(scheduleId, cutoff)))) {
+                    archived++;
+                    log.info("シフト自動アーカイブ: scheduleId={}", scheduleId);
+                } else {
+                    skipped++;
                 }
-
-                // Phase 4-γ: ShiftArchivedEvent を発行して紐づく Todo を自動 CANCELLED にする
-                eventPublisher.publishEvent(new ShiftArchivedEvent(
-                        schedule.getId(), schedule.getTeamId(), null, schedule.getPublicationGeneration()));
-                archived++;
-                log.info("シフト自動アーカイブ: scheduleId={}, endDate={}", schedule.getId(), schedule.getEndDate());
-
-            } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
-                // 楽観ロック競合はスキップして次回バッチで再処理
+            } catch (ObjectOptimisticLockingFailureException e) {
                 skipped++;
-                log.warn("楽観ロック競合によりスキップ: scheduleId={}", schedule.getId());
-            } catch (Exception e) {
+                log.warn("楽観ロック競合によりスキップ: scheduleId={}", scheduleId);
+            } catch (RuntimeException e) {
                 skipped++;
-                log.error("自動アーカイブ失敗: scheduleId={}", schedule.getId(), e);
+                if (ShiftPublicationReservationBusyException.causedByNoWait(e)) {
+                    log.debug("シフト親または予約のロック競合により次回へ持ち越し: scheduleId={}", scheduleId);
+                } else {
+                    log.error("自動アーカイブ失敗: scheduleId={}", scheduleId, e);
+                }
             }
         }
-
         log.info("シフト自動アーカイブバッチ完了: archived={}, skipped={}, 対象={}", archived, skipped, targets.size());
+    }
+
+    private boolean archiveCandidate(Long scheduleId, LocalDate cutoff) {
+        // 候補を選んだ後に状態や予約が変わり得るため、親行を取った短いTXで照合し直す。
+        var schedule = scheduleRepository.findByIdForUpdateNoWait(scheduleId).orElse(null);
+        if (schedule == null || schedule.getDeletedAt() != null || schedule.getStatus() != ShiftScheduleStatus.PUBLISHED
+                || !schedule.getEndDate().isBefore(cutoff) || publicationReservations.hasActiveReservation(scheduleId)) {
+            return false;
+        }
+
+        schedule.archive();
+        scheduleRepository.save(schedule);
+        int withdrawn = changeRequestRepository.withdrawOpenRequestsByScheduleId(
+                scheduleId, LocalDateTime.now());
+        if (withdrawn > 0) {
+            log.info("OPEN 変更依頼を自動 WITHDRAWN: scheduleId={}, 件数={}", scheduleId, withdrawn);
+        }
+
+        // AFTER_COMMIT の購読はアーカイブと変更依頼取り下げがコミットされた後に走る。
+        eventPublisher.publishEvent(new ShiftArchivedEvent(
+                scheduleId, schedule.getTeamId(), null, schedule.getPublicationGeneration()));
+        return true;
     }
 }

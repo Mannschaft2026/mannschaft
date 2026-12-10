@@ -133,8 +133,6 @@ NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReactionEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReadStatusEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReplyEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinThreadEntity|2
-NO_ARG_NOW|com.mannschaft.app.chart.PlaceholderChartPhotoUrlProvider|1
-NO_ARG_NOW|com.mannschaft.app.chart.R2ChartPhotoUrlProvider|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartIntakeFormEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartRecordEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.event.ChartPurgeEventListener|1
@@ -356,7 +354,7 @@ NO_ARG_NOW|com.mannschaft.app.line.entity.SnsFeedConfigEntity|1
 NO_ARG_NOW|com.mannschaft.app.line.service.UserLineConnectionService|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAdminServiceImpl|2
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAlertChecker|3
-NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|6
+NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|3
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxMicrometerMetrics|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxStuckRecoveryBatch|1
 NO_ARG_NOW|com.mannschaft.app.match.entity.MatchAttachmentEntity|2
@@ -406,8 +404,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.confirmable.service.ConfirmableNotifi
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditExpiryBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditMonthlyResetBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity|2
-NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity|1
-NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|3
+NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationSettingsEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.PushSubscriptionEntity|2

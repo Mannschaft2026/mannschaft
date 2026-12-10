@@ -11,6 +11,8 @@ const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
 const { buildOffsetDateTimeStr } = useDatetime()
+// 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 // 楽観ロック（CMP-261202-1739）: PUT・自動保存は version 必須。409 は競合として通知し、自動保存を止める
 const editVersion = useBlogEditVersion({
@@ -53,7 +55,55 @@ const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
 const AUTO_SAVE_INTERVAL_MS = 30_000
 const autoSaveEnabled = ref(true)
 const lastAutoSavedAt = ref<Date | null>(null)
+/** BE が自動保存を 409 CMS_030（公開中の記事）で拒否した。読み込み直すまで自動保存を止める（CMP-261206-0729）。 */
+const autoSaveRejected = ref(false)
+/**
+ * 公開中（PUBLISHED・ARCHIVED）の記事では自動保存を送らない（CMP-261206-0729）。自動保存は公開中の内容をその場で
+ * 書き換えてしまうため。画面の中で状態が変わったとき（公開した直後など）も status から計算し直す。
+ * 公開中の記事の更新は「保存」（PUT）だけで行い、BE は編集前の公開版をリビジョンに残す。
+ */
+const autoSaveSuspended = computed(() => isBlogAutoSaveSuspendedStatus(status.value) || autoSaveRejected.value)
+/**
+ * 自動保存を止めている理由の案内。PUBLISHED の保存（PUT）は編集前の版を残すが、ARCHIVED の保存は版を作らないので
+ * 「履歴に残る」とは書かない。画面上の状態が公開中でないのに BE が CMS_030 を返したとき（古いタブ等）は、
+ * 状態が変わっている可能性があるので読み込み直すよう案内する。
+ */
+const autoSaveSuspendedMessageKey = computed(() => {
+  if (status.value === 'ARCHIVED') return 'blog.autoSave.suspendedWhileArchived'
+  if (isBlogAutoSaveSuspendedStatus(status.value)) return 'blog.autoSave.suspendedWhilePublished'
+  return 'blog.autoSave.suspendedNotice'
+})
+// 画面上の状態が公開中でなくなったら（下書きに戻した等）、CMS_030 による停止を解く
+watch(status, (next) => {
+  if (!isBlogAutoSaveSuspendedStatus(next)) autoSaveRejected.value = false
+})
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null
+
+/**
+ * 直近の保存（PUT）・自動保存の失敗（CMP-261208-0559）。次に保存・自動保存が成功するか読み込み直すまで、画面に出し続ける。
+ * invalid は 4xx（本文の字数超過など入力内容を BE が受け付けない）。それ以外（5xx・通信失敗）は時間をおいて保存し直せば
+ * 済む可能性があるので、文言を分ける。どちらも入力中の内容は画面に残っている。
+ */
+const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean } | null>(null)
+const saveFailureMessageKey = computed(() => {
+  const failure = saveFailure.value
+  if (!failure) return null
+  if (failure.kind === 'autoSave') return failure.invalid ? 'blog.autoSave.failedInvalid' : 'blog.autoSave.failed'
+  return failure.invalid ? 'blog.post.saveInvalid' : 'blog.post.saveFailed'
+})
+
+/**
+ * 保存・自動保存の失敗を利用者に知らせる。画面内の表示は常に出す。
+ * トーストは手動の保存で 4xx・通信失敗のときだけ出す。5xx は useApi が集約トーストを一元的に出すので
+ * 画面からは出さない（1 操作で 2 枚にしない。CMP-261125-1951）。自動保存は 30 秒ごとに繰り返すため、トーストは出さない。
+ */
+function reportSaveFailure(kind: 'save' | 'autoSave') {
+  const httpStatus = editVersion.lastErrorStatus.value
+  const invalid = httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500
+  saveFailure.value = { kind, invalid }
+  const serverError = httpStatus !== undefined && httpStatus >= 500
+  if (kind === 'save' && !serverError && saveFailureMessageKey.value) showError($t(saveFailureMessageKey.value))
+}
 let disposed = false
 
 function formatTime(date: Date): string {
@@ -72,18 +122,25 @@ function onAutoSaveToggle() {
 }
 
 async function runAutoSave() {
-  if (loadError.value || !autoSaveEnabled.value || saving.value || !postId) return
+  if (loadError.value || !autoSaveEnabled.value || autoSaveSuspended.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   try {
     const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
     if (result === 'ok') {
       lastAutoSavedAt.value = new Date()
+      saveFailure.value = null
       info($t('blog.autoSave.saved'))
+    } else if (result === 'suspended') {
+      // 競合ではない（他者の更新は無い）。自動保存だけを止め、保存・公開はそのまま使える
+      if (!autoSaveRejected.value) info($t('blog.autoSave.suspendedNotice'))
+      autoSaveRejected.value = true
     } else if (result === 'error') {
-      console.warn('[blog] 自動保存に失敗しました')
+      reportSaveFailure('autoSave')
     }
-  } catch {
-    console.warn('[blog] 自動保存に失敗しました')
+  } catch (err) {
+    // runAutoSave は通信の失敗を 'error' で返すので、ここへ来るのは本文の組み立て等の想定外の例外だけ。握りつぶさずに知らせる
+    console.error('[blog] 自動保存で想定外の例外が発生しました:', err)
+    saveFailure.value = { kind: 'autoSave', invalid: false }
   }
 }
 
@@ -135,6 +192,8 @@ async function load() {
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
+    autoSaveRejected.value = false
+    saveFailure.value = null
   } catch (err) {
     console.error('[blog] 記事読み込みに失敗しました:', err)
     loadError.value = true
@@ -168,8 +227,12 @@ async function save(): Promise<boolean> {
       excerpt: excerpt.value,
       coverImageUrl: coverImageUrl.value,
     })
-    if (result === 'ok') success('保存しました')
-    else if (result === 'error') showError('保存に失敗しました')
+    if (result === 'ok') {
+      saveFailure.value = null
+      success('保存しました')
+    } else if (result === 'error') {
+      reportSaveFailure('save')
+    }
     return result === 'ok'
   } finally {
     saving.value = false
@@ -388,6 +451,16 @@ onUnmounted(() => {
       <div v-if="!loading && !loadError" class="flex items-center gap-2">
         <span class="hidden text-xs text-surface-400 lg:block">Ctrl+S で保存</span>
         <Button
+          :label="$t('blog.duplicate.button')"
+          icon="pi pi-copy"
+          outlined
+          severity="secondary"
+          size="small"
+          :loading="duplicatingId === postId"
+          data-testid="blog-duplicate-button"
+          @click="duplicate(postId)"
+        />
+        <Button
           label="保存"
           icon="pi pi-save"
           outlined
@@ -443,6 +516,16 @@ onUnmounted(() => {
             @click="reloadLatest"
           />
         </div>
+      </Message>
+
+      <!-- 保存・自動保存の失敗（CMP-261208-0559）: 次の成功まで出し続ける。入力中の内容は画面に残っている -->
+      <Message
+        v-if="saveFailureMessageKey"
+        data-testid="blog-save-failed"
+        severity="error"
+        :closable="false"
+      >
+        {{ $t(saveFailureMessageKey) }}
       </Message>
 
       <!-- 却下理由表示 (REJECTED ステータス時) -->
@@ -565,15 +648,32 @@ onUnmounted(() => {
           id="autosave-toggle"
           v-model="autoSaveEnabled"
           type="checkbox"
-          class="h-4 w-4 cursor-pointer rounded"
+          class="h-4 w-4 cursor-pointer rounded disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="autoSaveSuspended"
+          :aria-describedby="autoSaveSuspended ? 'autosave-suspended' : undefined"
           @change="onAutoSaveToggle"
         >
         <label for="autosave-toggle" class="cursor-pointer select-none">
           {{ $t('blog.autoSave.label') }}
         </label>
-        <span v-if="lastAutoSavedAt" class="text-xs text-gray-400">
+        <span v-if="lastAutoSavedAt && !autoSaveSuspended" class="text-xs text-gray-400">
           {{ $t('blog.autoSave.lastSaved', { time: formatTime(lastAutoSavedAt) }) }}
         </span>
+        <span
+          v-if="autoSaveSuspended"
+          id="autosave-suspended"
+          data-testid="blog-autosave-suspended"
+          class="text-xs text-gray-500"
+        >{{ $t(autoSaveSuspendedMessageKey) }}</span>
+        <Button
+          v-if="autoSaveRejected && !isBlogAutoSaveSuspendedStatus(status)"
+          data-testid="blog-autosave-reload"
+          :label="$t('blog.post.versionConflictReload')"
+          icon="pi pi-refresh"
+          size="small"
+          text
+          @click="reloadLatest"
+        />
       </div>
 
       <!-- メディアアップロード（画像・動画挿入） -->

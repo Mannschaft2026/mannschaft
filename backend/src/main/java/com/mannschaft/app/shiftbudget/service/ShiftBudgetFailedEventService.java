@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
@@ -54,6 +55,7 @@ public class ShiftBudgetFailedEventService {
     private final ShiftBudgetFailedEventRepository repository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final ShiftBudgetRetryExecutor retryExecutor;
     private final ObjectMapper objectMapper;
@@ -68,6 +70,7 @@ public class ShiftBudgetFailedEventService {
             ShiftBudgetFailedEventRepository repository,
             ShiftBudgetFeatureService featureService,
             AccessControlService accessControlService,
+            ScopeContentAccessGate scopeContentAccessGate,
             AuditLogService auditLogService,
             @Lazy ShiftBudgetRetryExecutor retryExecutor,
             ObjectMapper objectMapper,
@@ -75,6 +78,7 @@ public class ShiftBudgetFailedEventService {
         this.repository = repository;
         this.featureService = featureService;
         this.accessControlService = accessControlService;
+        this.scopeContentAccessGate = scopeContentAccessGate;
         this.auditLogService = auditLogService;
         this.retryExecutor = retryExecutor;
         this.objectMapper = objectMapper;
@@ -102,6 +106,23 @@ public class ShiftBudgetFailedEventService {
                                                      Long sourceId,
                                                      Map<String, Object> payload,
                                                      String errorMessage) {
+        return save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    /**
+     * 失敗イベントを呼び出し側の業務 TX の中で記録する（{@link Propagation#MANDATORY}。TX が無ければ例外）。
+     *
+     * <p>業務の変更（例: 締めの Prepare での勤務枠移動による取消）と同時に確定させたい記録に使う。業務 TX がロールバックすれば
+     * 記録も残らない（実際には起きていない変更を通知しない。CMP-260909-2152 r16 P3-4）。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordFailureInCurrentTransaction(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                                  Map<String, Object> payload, String errorMessage) {
+        save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    private ShiftBudgetFailedEventEntity save(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                              Map<String, Object> payload, String errorMessage) {
         String payloadJson;
         try {
             payloadJson = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
@@ -235,15 +256,10 @@ public class ShiftBudgetFailedEventService {
     }
 
     private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
-        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /** error_message TEXT カラム保護のため最大 4000 文字でカット。 */

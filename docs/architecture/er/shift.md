@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 12
+- テーブル数: 13
 - ビュー数: 0
 
 ## ER 図
@@ -53,12 +53,18 @@ erDiagram
         bigint id PK
         bigint team_id "ID参照"
     }
+    shift_publication_reservations {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+        bigint active_shift_schedule_id UK "ID参照"
+    }
     shift_requests {
         bigint id PK
         bigint schedule_id FK
         bigint user_id "ID参照"
         bigint slot_id FK
         bigint proxy_input_record_id "ID参照"
+        bigint admin_input_by "ID参照"
     }
     shift_schedules {
         bigint id PK
@@ -102,9 +108,12 @@ erDiagram
     schedules ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) schedule_id"
     users ||..o{ shift_overlap_assignment_purges : "ID参照(FKなし) user_id"
     teams ||..o{ shift_positions : "ID参照(FKなし) team_id"
+    shift_schedules |o..o| shift_publication_reservations : "ID参照(FKなし) active_shift_schedule_id"
+    shift_schedules ||..o{ shift_publication_reservations : "ID参照(FKなし) shift_schedule_id"
     proxy_input_records |o..o{ shift_requests : "ID参照(FKなし) proxy_input_record_id"
     shift_schedules ||--o{ shift_requests : "schedule_id"
     shift_slots |o--o{ shift_requests : "slot_id"
+    users |o..o{ shift_requests : "ID参照(FKなし) admin_input_by"
     users ||..o{ shift_requests : "ID参照(FKなし) user_id"
     projects |o..o{ shift_schedules : "ID参照(FKなし) linked_project_id"
     teams ||..o{ shift_schedules : "ID参照(FKなし) team_id"
@@ -279,6 +288,18 @@ erDiagram
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
+### `shift_publication_reservations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） | 予算側が発行した試行ID |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `state` | `varchar(16)` | NO | （なし） |  |
+| `active_shift_schedule_id` | `bigint unsigned` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+
 ### `shift_requests`
 
 | 列名 | 型 | NULL | 既定値 | コメント |
@@ -292,6 +313,9 @@ erDiagram
 | `note` | `varchar(200)` | YES | NULL |  |
 | `is_proxy_input` | `tinyint(1)` | NO | `0` | 代理入力フラグ（0=本人, 1=代理） |
 | `proxy_input_record_id` | `bigint unsigned` | YES | NULL | 代理入力記録ID（proxy_input_records.id） |
+| `input_source` | `varchar(20)` | NO | `SELF` | 入力者の区分（SELF=本人, ADMIN=シフト管理者） |
+| `admin_input_by` | `bigint unsigned` | YES | NULL | 最後に管理者入力したシフト管理者の users.id（SELF のときは NULL） |
+| `admin_input_at` | `datetime` | YES | NULL | 最後に管理者入力した日時（SELF のときは NULL） |
 | `submitted_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `slot_id_uq` | `bigint unsigned` | NO | （なし） | 一意性用の正規化 slot_id（日単位希望は 0） |

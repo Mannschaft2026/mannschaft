@@ -1,6 +1,7 @@
 export type LoadErrorKind =
   | 'generic'
   | 'forbidden'
+  | 'featureDisabled'
   | 'notFoundOrForbidden'
   | 'network'
   | 'server'
@@ -27,13 +28,21 @@ export function getApiErrorCode(error: unknown): string | undefined {
   return candidate.data?.error?.code
 }
 
+/** 範囲外機能の閉鎖キーが閉じているときに BE が返す業務エラーコード（403）。 */
+export const FEATURE_GATE_CLOSED_CODE = 'FEATURE_GATE_001'
+
+/** 機能の閉鎖（FEATURE_GATE_001）による拒否か。権限拒否（他の 403）とは別物として扱う。 */
+export function isFeatureDisabledError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === FEATURE_GATE_CLOSED_CODE
+}
+
 /**
  * 取得失敗を利用者向けの表示種別へ変換する。
  * 404 はリソース存在の漏えいを避けるため、常に「不存在または表示範囲外」として扱う。
  */
 export function classifyLoadError(error: unknown): LoadErrorKind {
   const status = getLoadErrorHttpStatus(error)
-  if (status === 403) return 'forbidden'
+  if (status === 403) return getApiErrorCode(error) === FEATURE_GATE_CLOSED_CODE ? 'featureDisabled' : 'forbidden'
   if (status === 404) return 'notFoundOrForbidden'
   if (status !== undefined && status >= 500) return 'server'
   if (status !== undefined) return 'generic'
@@ -54,9 +63,11 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 
 /**
  * 主 API の失敗を共通の「見つかりません」表示へ置き換えるか（CMP-261125-1108）。
- * 403/404（非所属・権限なし・不存在）だけ true。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
+ * 403/404（非所属・権限なし・不存在）だけ true。ただし閉鎖の 403（FEATURE_GATE_001）は false。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
  */
 export function isScopeNotFound(error: unknown): boolean {
+  // 機能の閉鎖（FEATURE_GATE_001）は「見つかりません」にせず、共通の閉鎖表示（featureDisabled）へ流す。
+  if (isFeatureDisabledError(error)) return false
   const status = getLoadErrorHttpStatus(error)
   return status === 403 || status === 404
 }

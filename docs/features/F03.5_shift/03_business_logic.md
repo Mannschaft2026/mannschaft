@@ -8,7 +8,7 @@
 
 #### ステータス遷移表
 
-シフトスケジュールの状態遷移は次の6遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定。2026-12-04 マスター判断）。
+シフトスケジュールの状態遷移は次の7遷移だけを許可する（CMP-260903-0658 で導入、CMP-260910-1812 で改定、CMP-261203-1211 PR-2 でアーカイブ解除を追加。2026-12-04 マスター判断）。
 方針は「前進は1段ずつ・アーカイブは公開済みから・後戻りは PUBLISHED → ADJUSTING（公開取消）と ADJUSTING → COLLECTING（希望収集への差し戻し）の2つだけ」。
 CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING はいったん不可にした（PR #5273。当時は画面の導線が無かった）後、
 管理者が任意で行える希望の差し戻しとして許可に戻し、画面のボタンと確認ダイアログを設けた（同じ戦役の追加 PR）。
@@ -21,9 +21,9 @@ CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING 
 | PUBLISHED | ARCHIVED | 前進（アーカイブ。手動・自動バッチ） |
 | ADJUSTING | COLLECTING | 後戻り（希望収集への差し戻し） |
 | PUBLISHED | ADJUSTING | 後戻り（公開取消） |
-| ARCHIVED | なし | 終端 |
+| ARCHIVED | PUBLISHED | アーカイブ解除（専用 API `POST /schedules/{id}/unarchive` だけ。期間終了から7日以内・公開履歴ありのとき。下の「アーカイブ解除」節）。それ以外へは移れない |
 
-- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED からの遷移を含む他の19組は `SHIFT_012`（HTTP 409）で拒否する。
+- 同じ状態への再遷移・飛び越し（DRAFT→ADJUSTING 等）・上の2つ以外の後戻り（PUBLISHED→COLLECTING、COLLECTING→DRAFT 等）・ARCHIVED から PUBLISHED 以外への遷移を含む他の18組は `SHIFT_012`（HTTP 409）で拒否する。汎用の遷移 API（`POST /transition`）と `ShiftScheduleEntity#publish` は ARCHIVED → PUBLISHED も拒否し（`SHIFT_012`）、解除は専用の `unarchive` だけが行う（期限・公開履歴の検査を迂回させないため）。
 - 拒否時は状態・バージョン・公開日時・公開者・関連変更依頼を更新せず、保存やイベント発行も行わない。
 - 既存の管理者認可と公開前の目視確認は維持する。
 - 正本は BE の `ShiftScheduleStatus#canTransitionTo`。手動遷移 API（`ShiftScheduleService#transitionStatus`）は副作用の前にこの表で検査し、エンティティの遷移メソッド（`startCollecting` / `startAdjusting` / `publish` / `archive`）も同じ表で検査する（自動アーカイブバッチ等の別経路が表を迂回できない）。FE の `frontend/app/utils/shiftStatusTransition.ts` は同じ表を持ち、シフト詳細画面は許可された遷移のボタンだけを出す（一致は FE 単体テストが BE のソースと照合して検査する）。
@@ -88,7 +88,42 @@ CMP-260910-1812 で公開取消を許可に変えた。ADJUSTING → COLLECTING 
 7. アーカイブ（PUBLISHED → ARCHIVED）
    a. シフト期間終了後、手動または日次バッチで ARCHIVED に遷移
    b. 自動アーカイブ: end_date から7日経過後にバッチで自動遷移
+   c. アーカイブ解除（ARCHIVED → PUBLISHED）: 下の「アーカイブ解除」節
 ```
+
+#### アーカイブ解除（CMP-261203-1211 PR-2・2026-12-05 マスター裁定）
+
+ARCHIVED のシフト表を PUBLISHED に戻せる。`POST /api/v1/shifts/schedules/{id}/unarchive`（ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。他チームは 404 `SHIFT_001`、権限不足は 403）。
+
+**解除の条件**（親スケジュールを `FOR UPDATE` した後に、この順で検査する）
+
+| 順 | 条件 | 満たさないとき |
+|---|---|---|
+| 1 | ARCHIVED である | 409 `SHIFT_012` |
+| 2 | 一度でも公開されている（`published_at` が NULL でない） | 409 `SHIFT_052`（`NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE`） |
+| 3 | 期間終了（`end_date`）から7日以内（`end_date >= today(JST) - 7`。7日前の日ちょうどは解除できる） | 409 `SHIFT_051`（`UNARCHIVE_PERIOD_EXPIRED`） |
+| 4 | 予算連動日の割当者に正数の時給がある（公開時と同じ検証） | 400 `SHIFT_047` |
+
+- 期限の定数は自動アーカイブ（毎日 3:00・JST。`end_date < today(JST) - 7`）と共有する（`ShiftArchivePolicy`。二重に定義しない）。自動アーカイブされる日と解除できなくなる日が食い違わないので、解除した直後にバッチが再びアーカイブしたり、永久に解除できない日が生じたりしない。
+- 解除は `ShiftScheduleEntity#unarchive`（status を PUBLISHED に戻し、`publication_generation` を +1。`published_at` / `published_by` は最初の公開の記録として残す）と `ShiftUnarchivedEvent`（AFTER_COMMIT）の発行を行う。公開通知は出さない（`ShiftPublishedEvent` を発行しない）。アーカイブで取り下げた変更依頼（WITHDRAWN）は復元しない。
+- **ToDo の再開**: `ShiftUnarchivedToTodoReopenListener`（`@Async("event-pool")`・AFTER_COMMIT・`@BackgroundFeaturePolicy` `DROP_WHEN_DISABLED`）が ToDo ドメインの `ShiftScheduleTodoArchiveService#reopenForUnarchivedSchedule` を呼ぶ。戻すのは次をすべて満たす ToDo だけ: 理由 `SHIFT_ARCHIVED` の CANCELLED・未削除（本人の取消＝理由 NULL・割当解除の取消 `SHIFT_UNASSIGNED` は戻さない）／個人 ToDo でいまも枠の割当 JSON に本人がいる／枠が生存していて、まだ終わっていない（`ShiftSlotWorkTime#hasEnded`。生 SQL で時刻を比べない）。再開した ToDo は OPEN・`cancel_reason` は NULL（`TodoEntity#reopenAfterShiftUnarchived`）。シフト表が**いまも PUBLISHED のときだけ**行う（解除の直後に再アーカイブされたとき、アーカイブの後で再開しない。アーカイブ側の取消と対称のロック付き読み取り `TodoRepository#lockReopenableTodosOfPublishedSchedule`）。
+- **取りこぼしの整合**: 再開の非同期リスナーが失敗した・イベントが捨てられた場合は、予算消化の整合バッチ（`ShiftBudgetConsumptionReconcileBatchService#reconcileShiftTodosOfUnarchivedSchedules`・毎日 3:30）が、いまも PUBLISHED なのに再開候補が残っているシフト表を同じ述語・同じ Service で拾い直す。
+- **予算の再計上**: `ShiftBudgetConsumptionRecordListener#onShiftUnarchived` が、公開時と同じ計上（`onShiftPublished` の本体）を、解除で進めた新しい公開世代でやり直す。二重計上にならないのは、`recordSingleConsumption` が同じ (slot, user) に同じ世代の PLANNED があれば記録せず、親行ロックの下で現在の公開世代・PUBLISHED かを確かめるため。
+- **影響件数の照会**: `GET /api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE|UNARCHIVE`（権限は解除と同じ）。ARCHIVE は PUBLISHED のシフト表について取り消される ToDo の件数、UNARCHIVE は ARCHIVED のシフト表について OPEN に戻る ToDo の件数を、実行時と同じ述語で数えて返す。予算の影響は返さない（未対応）。
+
+#### 画面（FE）: 公開・アーカイブ・アーカイブ解除の確認（CMP-261203-1211 PR-3 / CMP-261203-1212）
+
+詳細画面（`/shift/{id}`）とチーム画面の一覧（`ShiftScheduleList`）は、同じ composable `useShiftScheduleTransitionConfirm` の確認を通す。確認で承認されたときだけ遷移 API を呼び、キャンセル・確認の準備（枠・影響件数の取得）の失敗では呼ばない。失敗は握りつぶさず `handleApiError` で利用者に見せる。
+
+| 操作 | 確認の内容 |
+|------|------------|
+| 確定公開（ADJUSTING → PUBLISHED） | 全員への通知と ToDo 作成は公開を取り消しても戻らないことを示す。人員不足の枠（FE の `isSlotUnderStaffed`）があれば件数を警告として添える。一覧は枠を取得して判定する（CMP-261203-1212） |
+| アーカイブ（PUBLISHED → ARCHIVED） | `status-impact?action=ARCHIVE` の `todoCancelCount`（取り消される ToDo。枠の日付を問わない未完了の ToDo 全件）を示し、期間終了から7日以内なら解除できること、**期間が終わった枠の ToDo は解除しても元に戻らない**ことを案内する。承認ボタンは危険色 |
+| アーカイブ解除（ARCHIVED → PUBLISHED） | 「『確定済み』の状態に戻す」と案内する（画面の状態ラベル `shift.status.published` と同じ用語。CMP-261203-1211）。`status-impact?action=UNARCHIVE` の `todoReopenCount`（再開される ToDo）を示し、**予算が計上し直されること・メンバーへの通知は送られないこと**を明示する |
+
+- 状態遷移・アーカイブ解除が 409 `SHIFT_012`（他の画面で先に状態が変わった）で失敗したら、詳細画面はエラー表示に加えて最新の状態を読み直す（一覧と同じ。それ以外のエラーでは読み直さない）。
+- 詳細画面は ARCHIVED のとき「アーカイブを解除」ボタンを出す（専用 API `POST /unarchive`。汎用の遷移表 `shiftStatusTransition.ts` は ARCHIVED を終端のまま変えない）。期間終了から7日を過ぎた（`endDate` が JST の今日の7日前より前）とき、一度も公開されていない（`publishedAt` が NULL）ときは、ボタンを無効にして理由を表示する。最終判定は BE（409 `SHIFT_051` / `SHIFT_052`）で、FE の判定は事前表示に過ぎない。BE が 409 を返したときは理由を6言語の文言で表示する。400 `SHIFT_047` は公開時と同じ案内ダイアログを出す。
+- 詳細画面のアーカイブボタンは主ボタンではなく、危険な操作の見た目（danger・outlined）にする。
 
 ### 希望収集リマインド
 
@@ -346,61 +381,16 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 ### 自動割当結果の目視確認フロー【v2.1 新規 / 最重要】
 
-> ⚠️ **自動割当は提案に過ぎず、公開前に管理者が必ず目視で確認すること。** §1 冒頭の注意喚起ブロックで列挙したようにシステム外の文脈（人間関係・スキル・繁忙期・教育ペアリング等）は自動割当が拾えないため、最終判断は人間の管理者が担う。
+公開前に、管理者は自動割当の提案をボードで目視確認する。希望の背景、人間関係や配置への配慮、繁忙期・臨時イベントへの対応、有資格者の配置、新人教育の組み合わせを確認する。
 
-```
-1. 自動割当実行（POST /shifts/schedules/{id}/auto-assign）
-   a. 結果は shift_assignment_runs に run レコード + shift_assignments に PROPOSED レコードで記録
-   b. run.visual_review_confirmed_at は NULL（未確認状態）
-   c. UI: 結果プレビュー画面の先頭に「⚠️ 自動割当結果です。目視で必ず確認してください」
-      の赤系ハイライトバナーを表示（固定表示、閉じれない）
-   d. 具体的にチェックすべき観点を UI でチェックリスト化（§1 と同じ 5 項目）:
-      - □ 希望の背景事情（note 欄）と矛盾していないか
-      - □ 人間関係・配置配慮に問題ないか
-      - □ 繁忙期・臨時イベントに対応できているか
-      - □ 有資格者が各時間帯に最低1名いるか
-      - □ 新人教育のペアリング意図に沿っているか
-   e. 管理者は D&D UI / /confirm / /auto-assign DELETE で微調整
+1. `POST /api/v1/shifts/schedules/{id}/auto-assign` で新しい実行を作る。成功した実行は `SUCCEEDED`、新しい提案は `PROPOSED` になる。新しい結果の保存と同じトランザクションで旧実行の未反映提案を取り消す。0件の提案で成功した場合も同様。
+2. ボードは履歴一覧の要約から対象実行を選び、`GET /api/v1/shifts/assignment-runs/{runId}` で割当明細を取得する。管理者は対象実行に紐付いた担当者と枠を目視で確認する。
+3. `POST /api/v1/shifts/assignment-runs/{runId}/confirm-visual-review` で確認を記録する。任意の `note` は最大500文字。成功時は HTTP 200 でボディは空。確認者・確認日時・メモが保存され、実行が `CONFIRMED` になる。
+4. 目視確認の成功後、`POST /api/v1/shifts/schedules/{id}/auto-assign/confirm` に `runId`、確定する `PROPOSED` の `assignmentIds`、シフト表詳細の `version` を `scheduleVersion` として送る。成功時は HTTP 200 でボディは空。確定対象が0件なら確定要求を省略する。確定対象が既存割当または他の確定対象と時間帯で重なる場合は `409 SHIFT_042` を返し、割当を保持する。確定済みの提案を再送しても、手動で外した担当は復活しない。
+5. 確定に失敗した場合や通信中断・再読込の後は、対象実行の詳細を取得し直す。目視確認済みなら残っている `PROPOSED` の確定から再開する。確認・確定中に対象を切り替えた場合も、確認内容は元の実行に紐付く。
+6. `POST /api/v1/shifts/schedules/{id}/transition?status=PUBLISHED` で公開する。`SUCCEEDED`・`CONFIRMED`・`REVOKED` のうち開始日時が最新の実行を判定し、同時刻は ID の大きい実行を採る。最新が未目視の `SUCCEEDED`、または未反映の `PROPOSED` が残る `CONFIRMED` の間は `409 SHIFT_025` を返し、枠・公開状態・公開イベントに変更は生じない。未反映が解消されたか、最新の実行を明示的に破棄した場合に公開へ進める。
 
-2. 確定（POST /shifts/schedules/{id}/auto-assign/confirm）
-   a. PROPOSED → CONFIRMED, shift_slots.assigned_user_ids へ反映
-   a2. 【CMP-261125-2115】反映の前に、今回確定する PROPOSED を同じシフト表の既存の割当・提案どうしと時間の重なりで判定し、重なれば 409 SHIFT_042（conflicts 付き）で何も変えない。再確定（既に CONFIRMED）は冪等。自動割当の実行（Greedy）も、既存の割当と自分の提案を突き合わせて重なる枠へは提案せず、warnings に ASSIGNMENT_OVERLAP を出す
-   b. この段階でも visual_review_confirmed_at は NULL のまま（確定 ≠ 目視確認）
-
-3. 目視確認の記録（POST /shifts/assignment-runs/{runId}/confirm-visual-review）
-   a. 管理者が確認チェックリストを全てチェックしたら「目視確認を承認」ボタンが活性化
-   b. 確認時のメモ（visual_review_note）を任意で残せる
-      例: 「17時台のホールに有資格者が不在だったため高橋を手動差替」
-   c. shift_assignment_runs.visual_review_confirmed_by = 管理者ID
-      shift_assignment_runs.visual_review_confirmed_at = NOW()
-      shift_assignment_runs.visual_review_note = メモ
-   d. ApplicationEvent: ShiftAssignmentVisualReviewConfirmedEvent
-   e. 監査ログ: SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED
-
-4. 公開（PATCH /shifts/schedules/{id}/publish）
-   a. visual_review_acknowledged = true を必須（UI の確認ダイアログ「すべての割当を目視で
-      確認しましたか？」に同意した証跡）
-   b. **ゲート**: 自動割当履歴あり（shift_assignment_runs が 1 件以上）の場合、
-      最新成功 run の visual_review_confirmed_at IS NOT NULL を必須チェック
-      - 違反時: 409 Conflict, error.code = "VISUAL_REVIEW_REQUIRED"
-      - クライアント側で目視確認 API に誘導（モーダル表示）
-   c. 自動割当を 1 度も実行していないスケジュール（完全手動組み）はゲートをスキップ
-      ただし UI の確認ダイアログは常に表示し、visual_review_acknowledged の送信は必須
-   d. 公開時の warnings に VISUAL_REVIEW_NOTE（管理者メモ）を含めて運用ログに残す
-
-5. 自動割当の再実行時
-   a. POST /auto-assign を再度叩くと新 run が作成される → 新 run は目視未確認状態
-   b. 既存 run の visual_review_confirmed_at は保持されるが、最新 run が未確認なら
-      PUBLISHED 遷移は再度ブロック（確認のやり直しが必要）
-   c. この挙動により「自動割当を再実行したが目視確認せず公開」の事故を構造的に防ぐ
-
-[構造的な抜け道の塞ぎ]
-- PATCH /slots/{id}/assignments（D&D）で大幅に構成を書き換えても、目視確認フラグはリセットしない
-  → 代わりに UI 上で「自動割当後に X 件の手動変更があります」警告表示し、必要なら再度
-    目視確認ボタンを押せるようにする（確認は冪等操作）
-- 監査証跡: SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED は run_id 単位で記録されるため、
-  「どの run を確認したか」が明確に追跡可能
-```
+実行中の `RUNNING` と失敗した `FAILED` は有効な提案セットを置換しない。最新実行を `REVOKED` にしても古い提案は復活せず、既存の確定済み割当と手動担当は維持する。この公開ガードは有効な実行履歴のないシフト表にも従来どおり公開を許す。
 
 ---
 
@@ -462,6 +452,20 @@ ADHD 傾向のあるメンバーも入力摩擦なく提出できるよう、以
    - 履歴・通知リンクの ID は、本人の提出対象チーム・受付中のシフト表一覧と照合してから開く。受付状態は開くたび・送信の直前に今の時刻で確かめ直す（締切ちょうどから送信しない）
    - 未送信の希望・メモ・入力済み扱いの枠は、利用者・チーム・シフト表ごとの下書きとしてページを開いている間だけメモリーに持つ（再読み込み後・別タブ・別端末では復元しない）。同じシフト表に戻ると復元し、未送信の変更があることを入力・確認の段階では注意書き、一覧では「未送信」の印で示す。未送信の変更が残っている間のページ離脱・再読み込みは `useUnsavedChangesGuard` で警告する
    - 複数枠の送信は全結果を待ってから判断する。一部が失敗したら入力を残し、提出済みと照合して未完了分だけを再送できる状態にする。送信中に別の対象へ移っても結果は送信した下書きにだけ反映する。送信が全件成功したら下書きを捨て、履歴で戻ったときは提出済みの内容を読み直して表示する
+
+### 管理者によるメンバーの希望の入力・変更・削除【CMP-261204-2259】
+
+電話や口頭で受けた希望、提出を忘れたメンバーの希望を、シフト管理者が代わりに入れるための機能。
+
+- **誰が**: シフト管理権限を持つ者（チーム ADMIN、MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。権限の判定は Facade（`ShiftManageAccessGate`）が行い、同じチームで権限が無い者は 403、他チーム・非所属は 404（存在を明かさない）
+- **誰の**: そのチームで希望を出せるメンバー（MEMBER 以上で有効な利用者）。SUPPORTER・GUEST・非所属は 400 `SHIFT_050`
+- **いつ**: `COLLECTING`（受付中）・`ADJUSTING`（調整中）。期限切れでも入力できる（期限は本人向けの締切）。`DRAFT` / `PUBLISHED` / `ARCHIVED` は 409 `SHIFT_012`。状態は親シフト表の行ロックの下で読み直して判定する
+- **何を**: 新規入力は `POST /shifts/requests/admin-input`。変更・削除は既存の `PATCH` / `DELETE /shifts/requests/{id}` を持ち主でない管理者が呼ぶと管理者入力として扱う（本人が呼ぶ経路は従来どおり）
+- **印**: `input_source='ADMIN'`・`admin_input_by`・`admin_input_at` を記録する。本人が更新し直すと `SELF` に戻る。管理者の削除は `delete_reason='ADMIN_DELETED'`
+- **記録**: 監査ログ `SHIFT_REQUEST_ADMIN_CREATED` / `UPDATED` / `DELETED`（操作者・対象者・チーム、metadata に変更前後の希望度）。tx 本体の確定後に Facade から同期で記録する
+- **通知**: 確定後（AFTER_COMMIT・非同期）に対象メンバーへ `SHIFT_REQUEST_ADMIN_INPUT`（6言語、遷移先 `/my/shifts`）。操作者が本人なら送らない。シフト機能が OFF の間は送らない
+- **自動割当**: 管理者入力を本人の希望と区別せず同じ重みで使う
+- **画面**: 希望一覧（`/shift/{id}/requests`）のマトリクスは **枠ごとの列**（同じ日に枠が複数あっても潰さない。枠に紐付かない日単位の希望がある日だけ「終日」列）。行は希望を出した人＋未提出のメンバー（SUPPORTER/GUEST を除く）。管理権限があり受付中・調整中のときだけ、セルを押すとダイアログで入力・変更・削除できる。セルはネイティブの button 要素で描く（権限なし・受付外は div）。削除の確認はダイアログの上に別ダイアログを重ねず、同じダイアログ内のインライン確認（戻る／削除）に切り替える。「管理者入力」の印は希望一覧・`/my/shifts`・希望提出画面に出る
 
 ### 連勤・過剰勤務の警告
 
