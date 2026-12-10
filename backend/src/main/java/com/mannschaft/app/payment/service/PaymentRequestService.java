@@ -349,6 +349,21 @@ public class PaymentRequestService {
         return request;
     }
 
+    /**
+     * 請求の存在と請求先チームの帰属だけを確かめる（読み取り専用。VIEWED への遷移・管理者判定はしない）。
+     * 不在は 404、他チーム宛は 403 で、{@link #viewByTeam} の最初の 2 段階と同一応答。親チーム上限の判定を
+     * 「存在・帰属の確認より後、書き込みより前」に置くために呼び出し側（コントローラ）が先に呼ぶ
+     * （不在 ID の応答を公開範囲で変えない。CMP-261124-0159 PR-W4・F00 §20.4）。
+     */
+    @Transactional(readOnly = true)
+    public void requireRequestOfTeam(Long teamId, UUID requestId) {
+        PaymentRequestEntity request = paymentRequestRepository.findByIdAndDeletedAtIsNull(requestId)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
+        if (request.getPayerScopeKind() != ScopeKind.TEAM || !request.getPayerScopeId().equals(teamId)) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
+        }
+    }
+
     // ─── 内部ヘルパー ─────────────
 
     /** 請求を ID で引き、テナント（org）一致を検証する（不一致・不在は 404 秘匿・IDOR）。 */

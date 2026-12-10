@@ -2,6 +2,8 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.service.PaymentCsvExportService;
@@ -37,6 +39,9 @@ public class TeamPaymentExportController {
 
     private final PaymentCsvExportService paymentCsvExportService;
     private final AccessControlService accessControlService;
+    private final PaymentItemService paymentItemService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * 支払い明細 CSV をダウンロードする（チーム ADMIN 認可）。
@@ -58,6 +63,11 @@ public class TeamPaymentExportController {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         // チーム ADMIN 認可（AccessControlService 正準・設計書 03 §3 マトリクス）。
         accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
+        // 支払い項目がこのチームのものであることを CSV 生成の前に検証する（他チームの項目 ID を自チームの URL で渡す越境。
+        // 不一致は 404・存在秘匿。従来は検証が無く、他チームの支払い明細を出力できた = CMP-261124-0159 PR-W4 で是正）。
+        paymentItemService.findByIdAndTeamIdOrThrow(itemId, teamId);
+        // 上限は項目の存在・帰属の確認の後（不在 ID の応答を公開範囲で変えない）
+        teamContentCapGuard.requireWithinCap(actorUserId, teamId);
 
         String csvContent = paymentCsvExportService.exportToCsv(itemId, teamId, actorUserId);
 
