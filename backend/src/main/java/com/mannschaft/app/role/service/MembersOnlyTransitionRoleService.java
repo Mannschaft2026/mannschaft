@@ -58,6 +58,17 @@ public class MembersOnlyTransitionRoleService {
                 .orElse(0L);
     }
 
+    /**
+     * チームの GUEST の割当を持つ利用者（非公開化で GUEST 由来の在籍も終えるために、在籍の終了より前に引く。1 本＋ロール名の解決）。
+     * 呼び出し側がチーム行を {@code FOR UPDATE} で取っているので、この後に GUEST が増えることはない。
+     */
+    @Transactional
+    public List<Long> findGuestUserIds(Long teamId) {
+        return roleRepository.findByName(GUEST_ROLE)
+                .map(guest -> userRoleRepository.findUserIdsByTeamIdAndRoleId(teamId, guest.getId()))
+                .orElse(List.of());
+    }
+
     /** チームの未失効の SUPPORTER 招待トークン数（事前問い合わせの {@code supporterInviteTokensToRevoke}）。 */
     @Transactional(readOnly = true)
     public long countUnrevokedSupporterInviteTokens(Long teamId) {

@@ -261,6 +261,7 @@ public class ChatChannelService {
 
         requireScopeMembershipForRequestedMembers(
                 channelType, request.getTeamId(), request.getOrganizationId(), request.getMemberUserIds(), createdBy);
+        requireCreatorMembershipForUpdate(channelType, request.getTeamId(), request.getOrganizationId(), isPrivate, createdBy);
 
         validateChannelNameUniqueness(request, channelType);
 
@@ -326,6 +327,24 @@ public class ChatChannelService {
                     requireActiveMembershipForUpdate(userId, ScopeType.ORGANIZATION, organizationId);
                 }
             }
+        }
+    }
+
+    /**
+     * 在籍で作成を認めるチャンネル（スコープの公開・自己参加型）の作成者も、追加メンバーと同じく在籍行をロックして再確認する
+     * （CMP-261124-0159）。在籍の確認の後に非公開化・退会が先にコミットすると、終了した在籍に基づく OWNER 行を作れてしまう
+     *（非公開化は参加行を退出と同じトランザクションで消すため、後から作られた行は残る）。管理者に限る作成（非公開・管理型）は
+     * 権限ロールで判定するので対象外。
+     */
+    private void requireCreatorMembershipForUpdate(ChannelType channelType, Long teamId, Long organizationId,
+                                                   boolean isPrivate, Long createdBy) {
+        if (!channelType.isScopeChannel() || isPrivate || !channelType.isSelfJoinableScopeChannel()) {
+            return;
+        }
+        if (teamId != null) {
+            requireActiveMembershipForUpdate(createdBy, ScopeType.TEAM, teamId);
+        } else if (organizationId != null) {
+            requireActiveMembershipForUpdate(createdBy, ScopeType.ORGANIZATION, organizationId);
         }
     }
 

@@ -53,4 +53,13 @@ public interface MemberPositionRepository extends JpaRepository<MemberPositionEn
             @Param("scopeId") Long scopeId,
             @Param("roleKind") RoleKind roleKind,
             @Param("now") LocalDateTime now);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定の加入期間に紐付く現役役職を一括で離任させる（UPDATE 1 本）。
+     *
+     * @return 離任させた役職割当の件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MemberPositionEntity mp SET mp.endedAt = :now WHERE mp.endedAt IS NULL AND mp.membershipId IN :ids")
+    int endCurrentByMembershipIds(@Param("ids") java.util.Collection<Long> ids, @Param("now") LocalDateTime now);
 }

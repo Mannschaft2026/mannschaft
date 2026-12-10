@@ -23,8 +23,10 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * チームの更新と公開範囲の非公開化フロー（CMP-261124-0159・F01.2 02/03「非公開化フロー」）。
@@ -137,16 +139,25 @@ public class TeamVisibilityTransitionFacade {
         List<Long> removedSupporters = List.of();
         List<Long> removedGuests = List.of();
         if (toMembersOnly) {
-            removedSupporters = membershipTransition.endActiveSupporters(teamId);
+            // GUEST の割当は在籍（role_kind=MEMBER）を伴うことがある（RoleService#changeRole の joinMembershipForRoleGrant）。
+            // GUEST の割当だけを消すと在籍が残り正式メンバーとして読めるため、GUEST の利用者の在籍もサポーターと一緒に終える
+            List<Long> guestUserIds = roleTransition.findGuestUserIds(teamId);
+            MembersOnlyTransitionMembershipService.Result ended =
+                    membershipTransition.endForMembersOnlyTransition(teamId, guestUserIds);
+            removedSupporters = ended.supporterUserIds();
+            Set<Long> endedUsers = new LinkedHashSet<>(removedSupporters);
+            endedUsers.addAll(ended.guestMemberUserIds());
             // 1 件ずつの退出なら同期で行う後始末のうち、遅れて届くと再加入と取り違えるものは同じトランザクションで確定する:
-            // チーム系チャンネルの参加行（旧在籍由来）と在籍数。コミット後の再発行イベントはこの 2 つを重ねて処理しない
-            int revokedChatMemberships = chatTransition.revokeTeamChannelMemberships(teamId, removedSupporters);
-            if (!removedSupporters.isEmpty()) {
-                teamRepository.decrementMemberCountBy(teamId, removedSupporters.size());
-            }
+            // チーム系チャンネルの参加行（旧在籍由来）。コミット後の再発行イベントは重ねて処理しない
+            Set<Long> chatUsers = new LinkedHashSet<>(endedUsers);
+            chatUsers.addAll(guestUserIds);
+            int revokedChatMemberships = chatTransition.revokeTeamChannelMemberships(teamId, chatUsers);
             MembersOnlyTransitionRoleService.Result role =
-                    roleTransition.cleanUpForMembersOnlyTransition(teamId, removedSupporters);
+                    roleTransition.cleanUpForMembersOnlyTransition(teamId, endedUsers);
             removedGuests = role.removedGuestUserIds();
+            // 在籍数は在籍の終了と GUEST の割当の削除の後に、既存の集計（recalculateMemberCounts）と同じ条件で再集計する
+            //（チーム行は先頭で FOR UPDATE 済み。反映待ちの加入の AFTER_COMMIT 再集計とも同じ値に収束する）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembers(teamId));
             int rejectedApplications = supporterTransition.rejectPendingApplications(teamId);
             int deactivatedLinks = sharedFileLinkService.deactivateLinksForTeam(teamId);
             int deactivatedSignageTokens = signageAccessTokenService.deactivateTokensForTeam(teamId);

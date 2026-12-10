@@ -59,7 +59,7 @@ class MembersOnlyTransitionMembershipServiceTest {
         given(membershipRepository.endActiveByScopeAndRoleKind(eq(ScopeType.TEAM), eq(TEAM_ID), eq(RoleKind.SUPPORTER),
                 eq(LeaveReason.REMOVED), eq(EffortShareDisposition.REVOKED), any())).willReturn(3);
 
-        List<Long> removed = service.endActiveSupporters(TEAM_ID);
+        List<Long> removed = service.endForMembersOnlyTransition(TEAM_ID, List.of()).supporterUserIds();
 
         assertThat(removed).containsExactly(21L, 22L, 23L);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
@@ -82,7 +82,9 @@ class MembersOnlyTransitionMembershipServiceTest {
         given(membershipRepository.lockActiveIdAndUserIdByScopeAndRoleKind("TEAM", TEAM_ID, "SUPPORTER"))
                 .willReturn(List.of());
 
-        assertThat(service.endActiveSupporters(TEAM_ID)).isEmpty();
+        MembersOnlyTransitionMembershipService.Result result = service.endForMembersOnlyTransition(TEAM_ID, List.of());
+        assertThat(result.supporterUserIds()).isEmpty();
+        assertThat(result.guestMemberUserIds()).isEmpty();
         verifyNoInteractions(memberPositionRepository, eventPublisher);
     }
 
@@ -93,7 +95,31 @@ class MembersOnlyTransitionMembershipServiceTest {
                 .willReturn(List.<Object[]>of(new Object[]{101L, 21L}));
         given(membershipRepository.endActiveByScopeAndRoleKind(any(), any(), any(), any(), any(), any())).willReturn(2);
 
-        assertThatThrownBy(() -> service.endActiveSupporters(TEAM_ID)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.endForMembersOnlyTransition(TEAM_ID, List.of()))
+                .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("GUEST の割当が作った在籍（role_kind=MEMBER）もサポーターと一緒に終え、MembershipsBulkEndedEvent は 1 件")
+    void GUEST由来の在籍も終える() {
+        given(membershipRepository.lockActiveIdAndUserIdByScopeAndRoleKind("TEAM", TEAM_ID, "SUPPORTER"))
+                .willReturn(List.<Object[]>of(new Object[]{101L, 21L}));
+        given(membershipRepository.lockActiveIdAndUserIdByScopeAndUserIds(eq("TEAM"), eq(TEAM_ID), eq(List.of(31L, 32L))))
+                .willReturn(List.<Object[]>of(new Object[]{201L, 31L}));
+        given(membershipRepository.endActiveByScopeAndRoleKind(any(), any(), any(), any(), any(), any())).willReturn(1);
+        given(membershipRepository.endActiveByIds(eq(List.of(201L)), eq(LeaveReason.REMOVED),
+                eq(EffortShareDisposition.REVOKED), any())).willReturn(1);
+
+        MembersOnlyTransitionMembershipService.Result result =
+                service.endForMembersOnlyTransition(TEAM_ID, List.of(31L, 32L));
+
+        assertThat(result.supporterUserIds()).containsExactly(21L);
+        assertThat(result.guestMemberUserIds()).as("在籍の無い GUEST（32）は含めない").containsExactly(31L);
+        verify(memberPositionRepository).endCurrentByMembershipIds(eq(List.of(201L)), any());
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        assertThat(((MembershipsBulkEndedEvent) events.getValue()).ended())
+                .extracting(MembershipsBulkEndedEvent.EndedMembership::membershipId).containsExactly(101L, 201L);
     }
 }

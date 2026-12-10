@@ -656,4 +656,33 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
     List<Long> lockActiveUserIdsInScope(@Param("scopeType") String scopeType,
                                         @Param("scopeId") Long scopeId,
                                         @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定スコープで、指定ユーザー群の在籍中の行（区分を問わない）を {@code FOR UPDATE} で読み、
+     * {@code [id, user_id]} を返す（1 本）。GUEST の付与（{@code RoleService#changeRole} 等）が在籍を作った利用者を、
+     * GUEST の割当と一緒に外すために使う。
+     */
+    @Query(value = "SELECT m.id, m.user_id FROM memberships m "
+            + "WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.user_id IN (:userIds) "
+            + "AND m.left_at IS NULL ORDER BY m.id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockActiveIdAndUserIdByScopeAndUserIds(
+            @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定 ID の在籍中の行を一括で終了する（UPDATE 1 本）。
+     * {@link #endActiveByScopeAndRoleKind} と同じ列を同じ値で確定する。
+     *
+     * @return 終了させた行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MembershipEntity m SET m.leftAt = :now, m.leaveReason = :leaveReason, "
+            + "m.effortShareDisposition = :disposition, m.updatedAt = :now "
+            + "WHERE m.id IN :ids AND m.leftAt IS NULL")
+    int endActiveByIds(
+            @Param("ids") java.util.Collection<Long> ids,
+            @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
+            @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
+            @Param("now") LocalDateTime now);
 }
