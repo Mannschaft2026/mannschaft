@@ -207,6 +207,12 @@ public class TeamPageService {
         TeamPageEntity entity = findPageOrThrow(pageId);
         checkPageAdminOrNotFound(actorUserId, entity);
 
+        // 旧 PUT からも、チーム管理者以外は許可の値を変えられない。
+        if (entity.getTeamId() != null && request.getAllowSelfEdit() != null
+                && !request.getAllowSelfEdit().equals(entity.getAllowSelfEdit())) {
+            checkTeamSelfEditSettingAdmin(actorUserId, entity);
+        }
+
         PageVisibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(PageVisibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
         Boolean allowSelfEdit = request.getAllowSelfEdit() != null
@@ -220,6 +226,21 @@ public class TeamPageService {
         TeamPageEntity saved = pageRepository.save(entity);
         log.info("ページ更新: id={}", pageId);
         return memberMapper.toTeamPageResponse(saved);
+    }
+
+    /** 指定チームの管理者だけがページの本人編集許可を変更できる。 */
+    @Transactional
+    public TeamPageResponse updateSelfEdit(Long actorUserId, Long pageId, boolean allowed) {
+        TeamPageEntity page = findPageOrThrow(pageId);
+        checkTeamSelfEditSettingAdmin(actorUserId, page);
+        page.changeSelfEdit(allowed);
+        return memberMapper.toTeamPageResponse(page);
+    }
+
+    private void checkTeamSelfEditSettingAdmin(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null || !accessControlService.isAdmin(actorUserId, page.getTeamId(), SCOPE_TEAM)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
     }
 
     /**
