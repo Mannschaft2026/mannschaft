@@ -99,6 +99,15 @@ interface FollowStatusResponse {
   status: 'NONE' | 'PENDING' | 'APPROVED'
 }
 
+export type MemberSubtabMinRole = 'PUBLIC' | 'SUPPORTER' | 'MEMBER'
+
+interface MemberSubtabVisibilityResponse {
+  subtabs?: Array<{
+    subtabKey?: 'member_list' | 'member_profiles'
+    minRole?: MemberSubtabMinRole
+  }>
+}
+
 export function useOrganizationApi() {
   const api = useApi()
   const { handleApiError } = useErrorHandler()
@@ -188,6 +197,13 @@ export function useOrganizationApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<PagedData<MemberResponse>>(`/api/v1/organizations/${orgSlug}/members?${query}`)
+  }
+
+  /** 組織メンバー親タブの一覧／紹介ごとの最低閲覧ロール（CMP-260919-1140 Phase 1）。 */
+  async function getMemberSubtabVisibility(orgSlug: string) {
+    return api<{ data: MemberSubtabVisibilityResponse }>(
+      `/api/v1/organizations/${orgSlug}/member-subtab-visibility`,
+    )
   }
 
   async function changeRole(orgSlug: string, userId: number, roleId: number) {
@@ -443,6 +459,7 @@ export function useOrganizationApi() {
     updateOrganization,
     deleteOrganization,
     getMembers,
+    getMemberSubtabVisibility,
     changeRole,
     removeMember,
     leaveOrganization,

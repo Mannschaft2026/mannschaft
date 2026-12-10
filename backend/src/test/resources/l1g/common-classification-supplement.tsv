@@ -4,6 +4,7 @@ com.mannschaft.app.common.ScopeClosureState	業務返却
 com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
 com.mannschaft.app.common.MembersOnlyTeamEntryGuard	業務返却
 com.mannschaft.app.common.ScopeContentAccessGate	業務返却
+com.mannschaft.app.common.TeamContentCapGuard	業務返却
 com.mannschaft.app.common.TeamRecipientAccessQuery	業務返却
 com.mannschaft.app.common.annotation.TransitionalBridge	kernel
 com.mannschaft.app.common.event.ModuleEventListener	kernel
@@ -28,3 +29,7 @@ com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor$Subscribab
 com.mannschaft.app.common.paging.PageRequests	kernel
 # CMP-261201-2347（陣 A3-0）: 範囲外機能の閉鎖キーの判定を範囲内へ公開する入口。FeatureFlagService（admin）に委ねるため、同じ featuregate の FeatureGateAspect と同じく業務返却。
 com.mannschaft.app.common.featuregate.ExtendedScopeGate	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeInterceptor	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeBodyAdvice	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeWebConfig	業務返却

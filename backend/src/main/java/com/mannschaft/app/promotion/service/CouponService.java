@@ -1,6 +1,7 @@
 package com.mannschaft.app.promotion.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.promotion.PromotionErrorCode;
 import com.mannschaft.app.promotion.dto.CouponResponse;
@@ -39,13 +40,15 @@ public class CouponService {
     private final CouponRedemptionRepository redemptionRepository;
     private final PromotionMapper promotionMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * クーポン一覧を取得する。
      * 認可根治戦役 Wave2-2B: スコープメンバーであることを要求する（非メンバーは403）。
      */
     public Page<CouponResponse> list(String scopeType, Long scopeId, Pageable pageable, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, scopeId, scopeType);
+        // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームのクーポンは在籍の正規メンバー以上にだけ返す。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
         return couponRepository.findByScopeTypeAndScopeId(scopeType, scopeId, pageable)
                 .map(promotionMapper::toCouponResponse);
     }
@@ -81,8 +84,16 @@ public class CouponService {
      * 認可根治戦役 Wave2-2B: entity由来のscopeでメンバーシップを検証する（BOLA対策）。
      */
     public CouponResponse get(String scopeType, Long scopeId, Long id, Long actorUserId) {
+        // TEAM は上限の判定を存在確認より先に行う。ORGANIZATION は従来の判定順（検索 → 在籍判定。不在は 404）を維持する。
+        // 取得は URL のスコープで絞る。
+        boolean team = "TEAM".equals(scopeType);
+        if (team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
+        }
         CouponEntity entity = findOrThrow(scopeType, scopeId, id);
-        accessControlService.checkMembership(actorUserId, entity.getScopeId(), entity.getScopeType());
+        if (!team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getScopeId(), entity.getScopeType());
+        }
         return promotionMapper.toCouponResponse(entity);
     }
 

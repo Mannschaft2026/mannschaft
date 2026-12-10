@@ -42,6 +42,12 @@ public enum SchoolErrorCode implements ErrorCode {
     /** 保護者連絡がクラス・生徒・対象日のいずれかと一致しない（400。存在しない連絡も同じ応答にして存在を秘匿） */
     FAMILY_NOTICE_MISMATCH("SCHOOL_FAMILY_NOTICE_MISMATCH", "保護者連絡がこのクラス・生徒・対象日と一致しません", Severity.WARN),
 
+    /** 出欠 CSV の出力期間で開始日が終了日より後（400。CMP-261002-0802） */
+    EXPORT_DATE_RANGE_INVALID("SCHOOL_EXPORT_DATE_RANGE_INVALID", "出力期間の開始日が終了日より後です", Severity.WARN),
+
+    /** 出欠 CSV の出力期間が上限（両端含む 366 日）を超える（400。CMP-261002-0802） */
+    EXPORT_DATE_RANGE_TOO_LONG("SCHOOL_EXPORT_DATE_RANGE_TOO_LONG", "出力期間は最大366日です", Severity.WARN),
+
     /** 移動検知アラートが見つからない */
     TRANSITION_ALERT_NOT_FOUND("SCHOOL_TRANSITION_ALERT_NOT_FOUND", "移動検知アラートが見つかりません", Severity.WARN),
 
