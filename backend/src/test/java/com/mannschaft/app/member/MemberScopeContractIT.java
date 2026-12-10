@@ -167,6 +167,50 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
+    @DisplayName("CMP-260918-0508: 本人編集許可だけを変える")
+    class PageSelfEditSetting {
+
+        @Test
+        void 対象チーム管理者が許可だけを更新できる() throws Exception {
+            TeamPageEntity before = pageRepository.findById(pageAId).orElseThrow();
+            before.update(before.getTitle(), before.getSlug(), "保持する紹介ページ説明",
+                    "page-covers/original.png", before.getVisibility(), false, 42);
+            pageRepository.saveAndFlush(before);
+            em.clear();
+            setAuth(adminAId);
+            mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"allowSelfEdit\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.allowSelfEdit").value(true));
+            em.flush();
+            em.clear();
+            TeamPageEntity after = pageRepository.findById(pageAId).orElseThrow();
+            assertThat(after.getDescription()).isEqualTo("保持する紹介ページ説明");
+            assertThat(after.getCoverImageS3Key()).isEqualTo("page-covers/original.png");
+            assertThat(after.getSortOrder()).isEqualTo(42);
+        }
+
+        @Test
+        void 他チーム管理者と一般会員は許可を変更できない() throws Exception {
+            for (Long actor : List.of(adminBId, memberAId)) {
+                setAuth(actor);
+                mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"allowSelfEdit\":true}"))
+                        .andExpect(status().isNotFound());
+            }
+            assertThat(pageRepository.findById(pageAId).orElseThrow().getAllowSelfEdit()).isFalse();
+        }
+
+        @Test
+        void 許可値がなければ更新を受け付けない() throws Exception {
+            setAuth(adminAId);
+            mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Nested
     @DisplayName("1. GET /api/v1/team/pages（一覧）")
     class ListPages {
 

@@ -1,0 +1,166 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { loginViaApi } from '../fixtures/auth'
+import { waitForHydration, waitForSpinnerGone } from '../helpers/wait'
+import { dismissPermissionSetupDialogIfShown } from '../helpers/circulation-real'
+
+interface FixtureActor { accountId: number; email: string }
+interface HistoricalFixture {
+  team: { slug: string; numericId: number }
+  actors: Record<'admin' | 'selfMember' | 'delegatedDeputy' | 'plainDeputy' | 'outsider', FixtureActor>
+  pages: { main: { id: number }; yearly: { id: number } }
+  profiles: { main: { id: number }; yearly: { id: number; bioTag: string }; deleteTarget: { id: number } }
+}
+
+const apiBase = process.env.API_BASE_URL ?? 'http://localhost:18089'
+const fixturePath = process.env.CMP_0508_FIXTURE_FILE
+test.describe.configure({ mode: 'serial' })
+test.skip(!fixturePath, '専用テナントと使い捨てアカウントの fixture が必要')
+test.use({ storageState: { cookies: [], origins: [] }, trace: 'off', video: 'off' })
+
+let fixture: HistoricalFixture
+test.beforeAll(async () => {
+  const data = JSON.parse(await readFile(fixturePath!, 'utf-8')) as HistoricalFixture
+  expect(data.team.slug).toMatch(/^cmp0508-/)
+  expect(new Set(Object.values(data.actors).map(actor => actor.accountId)).size).toBe(5)
+  fixture = data
+})
+
+async function useActor(
+  browser: Browser,
+  actor: FixtureActor,
+  run: (page: Page) => Promise<void>,
+  viewport?: { width: number; height: number },
+) {
+  const password = process.env.TEST_USER_PASSWORD
+  if (!password) throw new Error('TEST_USER_PASSWORD が未設定')
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    viewport,
+    locale: 'ja-JP',
+    storageState: { cookies: [], origins: [] },
+  })
+  try {
+    const page = await context.newPage()
+    await loginViaApi(page, { email: actor.email, password }, { apiBaseUrl: apiBase })
+    const me = await page.request.get(`${apiBase}/api/v1/users/me`)
+    expect(me.status()).toBe(200)
+    expect((await me.json()).data.id).toBe(actor.accountId)
+    await run(page)
+  } finally {
+    await context.close()
+  }
+}
+
+async function openIntroductions(page: Page) {
+  await page.goto(`/teams/${fixture.team.slug}`, { waitUntil: 'domcontentloaded' })
+  await waitForHydration(page)
+  await waitForSpinnerGone(page)
+  await dismissPermissionSetupDialogIfShown(page)
+  await page.getByRole('tablist').getByRole('link', { name: /メンバー$/ }).first().click()
+  const introductions = page.getByTestId('scope-member-subnav-member-profiles')
+  await introductions.click()
+  await expect(page).toHaveURL(/\/member-profiles(?:[/?#]|$)/)
+}
+
+async function openIntroductionPage(page: Page, pageId: number) {
+  await page.getByTestId(`member-profile-page-${pageId}`).getByRole('button', { name: /開く|Open/ }).click()
+}
+
+test('管理者の許可がある本人だけが自己紹介を編集できる', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const edit = `member-profile-self-edit-${fixture.profiles.main.id}`
+  const bio = `本人による実機更新 ${fixture.team.slug}`
+  await useActor(browser, fixture.actors.admin, async (page) => {
+    await openIntroductions(page)
+    const toggle = page.getByTestId(`member-page-self-edit-${fixture.pages.main.id}`)
+    await expect(toggle).not.toBeChecked()
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+  })
+  await useActor(browser, fixture.actors.selfMember, async (page) => {
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.main.id)
+    await page.getByTestId(edit).click()
+    await page.getByTestId('member-self-edit-bio').fill(bio)
+    await page.getByTestId('member-self-edit-save').click()
+    await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)).toContainText(bio)
+    await expect(page.getByTestId(`member-card-delete-${fixture.profiles.main.id}`)).toHaveCount(0)
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.yearly.id)
+    await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.yearly.id}`)).toContainText(fixture.profiles.yearly.bioTag)
+    await expect(page.getByTestId(`member-profile-self-edit-${fixture.profiles.yearly.id}`)).toHaveCount(0)
+  }, { width: 390, height: 844 })
+})
+
+test('個別削除は紹介管理を委任された副管理者だけに表示され、対象外カードが残る', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const target = `member-profile-card-open-${fixture.profiles.deleteTarget.id}`
+  const remove = `member-card-delete-${fixture.profiles.deleteTarget.id}`
+  await useActor(browser, fixture.actors.plainDeputy, async (page) => {
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.main.id)
+    await expect(page.getByTestId(target)).toBeVisible()
+    await expect(page.getByTestId(remove)).toHaveCount(0)
+  })
+  await useActor(browser, fixture.actors.delegatedDeputy, async (page) => {
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.main.id)
+    await page.getByTestId(remove).click()
+    await expect(page.getByTestId('member-delete-confirm-dialog')).toBeVisible()
+    await page.getByTestId('member-delete-confirm-cancel').click()
+    await expect(page.getByTestId(target)).toBeVisible()
+    await page.getByTestId(remove).click()
+    await page.getByTestId('member-delete-confirm-submit').click()
+    await expect(page.getByTestId(target)).toHaveCount(0)
+    await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)).toBeVisible()
+  })
+})
+
+test('非所属者は紹介の直URLを開けず、退会確認も紹介の掲載選択を追加しない', async ({ browser }) => {
+  test.setTimeout(180_000)
+  await useActor(browser, fixture.actors.outsider, async (page) => {
+    await page.goto(`/teams/${fixture.team.slug}/member-profiles`, { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    await expect(page.getByText(/見つかりません|not found/i).first()).toBeVisible()
+    await expect(page.getByTestId(`member-profile-page-${fixture.pages.main.id}`)).toHaveCount(0)
+  })
+  await useActor(browser, fixture.actors.selfMember, async (page) => {
+    await page.goto('/settings/account', { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    await page.getByRole('button', { name: /アカウントを削除|Delete account/i }).first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).not.toContainText(/紹介.{0,10}(?:残す|残さない|掲載)|(?:keep|remove) your member profiles/i)
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+  })
+})
+
+test('チーム退出後も公開中の年度紹介は残り、元会員はチームへ入れない', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const annual = `member-profile-card-open-${fixture.profiles.yearly.id}`
+  await useActor(browser, fixture.actors.selfMember, async (page) => {
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.yearly.id)
+    await expect(page.getByTestId(annual)).toContainText(fixture.profiles.yearly.bioTag)
+    await page.goto(`/teams/${fixture.team.slug}`, { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    await dismissPermissionSetupDialogIfShown(page)
+    await page.getByTestId('team-leave-button').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
+    await dialog.getByRole('button', { name: /退出する|^Leave$/i }).click()
+    await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/)
+    await page.goto(`/teams/${fixture.team.slug}/member-profiles`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText(/見つかりません|not found/i).first()).toBeVisible()
+    await expect(page.getByTestId(annual)).toHaveCount(0)
+  })
+  await useActor(browser, fixture.actors.admin, async (page) => {
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.yearly.id)
+    await expect(page.getByTestId(annual)).toContainText(fixture.profiles.yearly.bioTag)
+  })
+})
