@@ -1,6 +1,7 @@
 package com.mannschaft.app.receipt.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.receipt.ReceiptErrorCode;
 import com.mannschaft.app.receipt.ReceiptMapper;
@@ -32,6 +33,8 @@ public class ReceiptPresetService {
     private final ReceiptPresetRepository presetRepository;
     private final ReceiptMapper receiptMapper;
     private final AccessControlService accessControlService;
+    /** TEAM の閲覧は親チーム上限（非公開チームの中身は ADMIN/DEPUTY_ADMIN/MEMBER だけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * プリセット一覧を取得する。
@@ -56,7 +59,7 @@ public class ReceiptPresetService {
         if (scopeType == ReceiptScopeType.ORGANIZATION) {
             accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         } else {
-            accessControlService.checkMembership(actorUserId, scopeId, scopeType.name());
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType.name());
         }
 
         List<ReceiptPresetEntity> presets = presetRepository

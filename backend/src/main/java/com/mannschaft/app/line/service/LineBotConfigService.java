@@ -2,6 +2,8 @@ package com.mannschaft.app.line.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.line.LineErrorCode;
 import com.mannschaft.app.line.LineMapper;
@@ -43,6 +45,7 @@ public class LineBotConfigService {
     private final EncryptionService encryptionService;
     private final LineMessagingApiClient lineMessagingApiClient;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * BOT設定を取得する。
@@ -53,6 +56,7 @@ public class LineBotConfigService {
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     public LineBotConfigResponse getConfig(ScopeType scopeType, Long scopeId, Long actorUserId) {
+        rejectBeyondTeamContentCap(actorUserId, scopeId, scopeType);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         LineBotConfigEntity entity = findByScope(scopeType, scopeId);
         return lineMapper.toLineBotConfigResponse(entity);
@@ -156,11 +160,22 @@ public class LineBotConfigService {
      */
     public Page<LineMessageLogResponse> getMessageLogs(ScopeType scopeType, Long scopeId,
                                                         Long actorUserId, Pageable pageable) {
+        rejectBeyondTeamContentCap(actorUserId, scopeId, scopeType);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         LineBotConfigEntity config = findByScope(scopeType, scopeId);
         return lineMessageLogRepository
                 .findByLineBotConfigIdOrderByCreatedAtDesc(config.getId(), pageable)
                 .map(lineMapper::toLineMessageLogResponse);
+    }
+
+    /**
+     * 管理者専用の読み取りにも親チーム上限（CMP-261124-0159 PR-W7）を重ねる。
+     * 在籍を失い user_roles だけに ADMIN が残った者を、非公開チームの設定・ログへ通さない（拒否は従来と同じ 403 COMMON_002）。
+     */
+    private void rejectBeyondTeamContentCap(Long actorUserId, Long scopeId, ScopeType scopeType) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, scopeType.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     private LineBotConfigEntity findByScope(ScopeType scopeType, Long scopeId) {
