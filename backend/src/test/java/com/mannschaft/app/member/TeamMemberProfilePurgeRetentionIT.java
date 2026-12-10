@@ -1,6 +1,10 @@
 package com.mannschaft.app.member;
 
+import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
+import com.mannschaft.app.gdpr.service.AccountPurgeService;
 import com.mannschaft.app.gdpr.service.GdprPurgeRetryFacade;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import java.time.LocalDateTime;
@@ -34,6 +38,8 @@ class TeamMemberProfilePurgeRetentionIT extends AbstractMySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ApplicationEventPublisher publisher;
     @Autowired private GdprPurgeRetryFacade retry;
+    @Autowired private UserService users;
+    @Autowired private AccountPurgeService purge;
     @Autowired @Qualifier("purge-pool") private ThreadPoolTaskExecutor purgePool;
 
     @Test
@@ -114,6 +120,57 @@ class TeamMemberProfilePurgeRetentionIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM account_purge_completion_status WHERE user_id = ? AND domain_name = 'member'", OWNER);
             if (ids.size() > 1) jdbc.update("DELETE FROM member_profiles WHERE id = ?", ids.get(1));
             if (!ids.isEmpty()) jdbc.update("DELETE FROM team_pages WHERE id = ?", ids.get(0));
+        }
+    }
+
+    @Test
+    void 退会の猶予中は紹介を保ち期限後のバッチで紐付けのみ解除する() {
+        @SuppressWarnings("unchecked")
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redisTemplate.opsForValue()).thenReturn(ops);
+        List<Long> ids = new ArrayList<>();
+        try {
+            tx.executeWithoutResult(s -> {
+                UserEntity user = UserEntity.builder().email("retention-" + java.util.UUID.randomUUID() + "@example.test")
+                        .lastName("試験").firstName("本人").displayName("本人")
+                        .status(UserEntity.UserStatus.ACTIVE).locale("ja").timezone("Asia/Tokyo").isSearchable(true).build();
+                em.persist(user); em.flush(); ids.add(user.getId());
+                TeamPageEntity page = TeamPageEntity.builder().teamId(918050898L).title("年度紹介")
+                        .slug("retention-real-purge").pageType(PageType.YEARLY).year((short) 2024)
+                        .status(PageStatus.PUBLISHED).visibility(PageVisibility.MEMBERS_ONLY).build();
+                em.persist(page); em.flush(); ids.add(page.getId());
+                MemberProfileEntity profile = MemberProfileEntity.builder().teamPageId(page.getId())
+                        .userId(user.getId()).displayName("歴代の名前").photoS3Key("test/team-photo")
+                        .bio("紹介本文").position("役職").isVisible(false).build();
+                em.persist(profile); em.flush(); ids.add(profile.getId());
+            });
+            Long userId = ids.get(0);
+            users.requestWithdrawal(userId, new RequestWithdrawalRequest(null));
+            purge.purgeExpiredAccounts();
+            assertThat(jdbc.queryForObject("SELECT user_id FROM member_profiles WHERE id = ?", Long.class, ids.get(2))).isEqualTo(userId);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_purge_completion_status WHERE user_id = ? AND domain_name = 'member'", Long.class, userId)).isZero();
+
+            // 30日経過を実際のバッチの時刻条件で再現する。
+            jdbc.update("UPDATE users SET deleted_at = DATE_SUB(NOW(), INTERVAL 31 DAY) WHERE id = ?", userId);
+            purge.purgeExpiredAccounts();
+            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_purge_completion_status WHERE user_id = ? AND domain_name = 'member' AND status = 'SUCCESS'", Long.class, userId)).isEqualTo(1L);
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Long.class, userId)).isZero();
+                assertThat(jdbc.queryForMap("SELECT user_id, display_name, photo_s3_key, bio, position FROM member_profiles WHERE id = ?", ids.get(2)))
+                        .containsEntry("user_id", null).containsEntry("display_name", "歴代の名前")
+                        .containsEntry("photo_s3_key", "test/team-photo").containsEntry("bio", "紹介本文").containsEntry("position", "役職");
+            });
+            assertThat(jdbc.queryForObject("SELECT is_visible FROM member_profiles WHERE id = ?", Boolean.class, ids.get(2))).isFalse();
+            assertThat(jdbc.queryForObject("SELECT visibility FROM team_pages WHERE id = ?", String.class, ids.get(1))).isEqualTo("MEMBERS_ONLY");
+        } finally {
+            await().atMost(Duration.ofSeconds(30)).until(() -> purgePool.getActiveCount() == 0 && purgePool.getThreadPoolExecutor().getQueue().isEmpty());
+            if (ids.size() > 2) jdbc.update("DELETE FROM member_profiles WHERE id = ?", ids.get(2));
+            if (ids.size() > 1) jdbc.update("DELETE FROM team_pages WHERE id = ?", ids.get(1));
+            if (!ids.isEmpty()) {
+                jdbc.update("DELETE FROM account_purge_completion_status WHERE user_id = ?", ids.get(0));
+                jdbc.update("DELETE FROM users WHERE id = ?", ids.get(0));
+            }
         }
     }
 
