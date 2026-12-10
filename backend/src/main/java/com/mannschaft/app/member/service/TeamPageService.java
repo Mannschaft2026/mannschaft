@@ -56,6 +56,7 @@ public class TeamPageService {
     private final MemberMapper memberMapper;
     private final AccessControlService accessControlService;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
+    private final TeamPageSelfEditWriter selfEditWriter;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String SCOPE_TEAM = "TEAM";
@@ -229,12 +230,10 @@ public class TeamPageService {
     }
 
     /** 指定チームの管理者だけがページの本人編集許可を変更できる。 */
-    @Transactional
     public TeamPageResponse updateSelfEdit(Long actorUserId, Long pageId, boolean allowed) {
         TeamPageEntity page = findPageOrThrow(pageId);
         checkTeamSelfEditSettingAdmin(actorUserId, page);
-        page.changeSelfEdit(allowed);
-        return memberMapper.toTeamPageResponse(page);
+        return memberMapper.toTeamPageResponse(selfEditWriter.update(pageId, allowed));
     }
 
     private void checkTeamSelfEditSettingAdmin(Long actorUserId, TeamPageEntity page) {
