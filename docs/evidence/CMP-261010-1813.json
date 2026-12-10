@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261010-1813",
+  "scope": "app",
+  "implementation": {
+    "pr": 5518,
+    "sha": "97c1d102f9ffc7f3ed4d0f8faea4f52f4d3647ee",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48021786885,
+        "baseEvidenceRunIds": [
+          48021780191,
+          48021795932
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予約語の slug（search 等）で公開組織ページを開くと、存在しない組織と同じ 404 になる",
+      "tests": [
+        {
+          "name": "reserved-slug-not-found.spec.ts RS-1・RS-4",
+          "evidence": "frontend/tests/unit/pages/public/reserved-slug-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同型の公開チームページ・公開投稿詳細も 404",
+      "tests": [
+        {
+          "name": "reserved-slug-not-found.spec.ts RS-2・RS-3",
+          "evidence": "frontend/tests/unit/pages/public/reserved-slug-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "予約語の定義が BE と一致する",
+      "tests": [
+        {
+          "name": "reservedSlug.spec.ts",
+          "evidence": "frontend/app/utils/reservedSlug.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機: 未ログイン・ログイン・SPA 遷移で 404、正規 slug は 200",
+      "tests": [
+        {
+          "name": "実機E2E #5518",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48021786814,
+      "note": "PR #5518: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48021786894,
+      "note": "PR #5518: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48021786824,
+      "note": "PR #5518: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 48021786841,
+      "note": "PR #5518: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48021786826,
+      "note": "PR #5518: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48021786854,
+      "note": "PR #5518: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48021786785,
+      "note": "PR #5518: Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5518"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}
