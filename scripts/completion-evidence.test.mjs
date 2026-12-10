@@ -701,6 +701,7 @@ const waiverRun = (overrides = {}) => ({
   event: 'pull_request',
   status: 'completed',
   conclusion: 'failure',
+  createdAt: '2026-12-06T20:47:31Z',
   startedAt: '2026-12-06T20:47:31Z',
   checkSuiteId: 128969085242,
   pullRequests: [],
@@ -711,10 +712,13 @@ const waiverBaseRun = (overrides = {}) => waiverRun({
   id: 47698510189,
   headSha: '8e1fc7d8542657f26c8927cf46b32fa3de81514a',
   headBranch: 'ledger-bot/fold',
+  createdAt: '2026-12-06T20:34:48Z',
   startedAt: '2026-12-06T20:34:48Z',
   checkSuiteId: 128968000001,
   ...overrides,
 });
+// 第1試行の run（作成と開始が同時刻）。再実行の run は createdAt と startedAt が離れる（CMP-261210-0003）。
+const attempt1 = (at) => ({ createdAt: at, startedAt: at });
 const waiverDeclaration = (overrides = {}) => ({
   check: WAIVER_CHECK,
   failedRunId: 47699815180,
@@ -784,8 +788,10 @@ test('CMP-261207-0917 W-3: (1) failedRunId が同一repo・実装head SHA・当�
   assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('success', [])] }) })), /failedRunId/);
   // 失敗ステップが1つも無い（ジョブ全体の失敗理由が照合できない）なら拒否
   assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ jobs: [waiverJob('failure', [])] }), baseRuns: [waiverBaseRun({ jobs: [waiverJob('failure', [])] })] })), /ステップ/);
-  // マージ後に開始した run は実装PRの世代ではない
-  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ startedAt: '2026-12-06T23:40:00Z' }), fix: { mergedAt: '2026-12-06T23:50:00Z' } })), /failedRunId/);
+  // マージ後に作成された run は実装PRの世代ではない（作成が基準。開始時刻はマージ前に固定して作成だけをずらす）
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ createdAt: '2026-12-06T23:40:00Z', startedAt: '2026-12-06T20:47:31Z' }), fix: { mergedAt: '2026-12-06T23:50:00Z' } })), /failedRunId/);
+  // マージ前に作成されても、最新試行がマージ後に開始した（マージ後に再実行された）run は、照合する試行がマージ時点の世代でないため拒否
+  assert.throws(() => verifyWaivers(waiverInput({ failed: waiverRun({ createdAt: '2026-12-06T20:47:31Z', startedAt: '2026-12-06T23:40:00Z' }) })), /failedRunId/);
   // API で取れなかった run（未取得）は成功扱いにしない
   const missing = waiverInput();
   delete missing.runs[47699815180];
@@ -801,10 +807,10 @@ test('CMP-261207-0917 W-4: (2) baseEvidenceRunIds に同一workflow・別ブラ�
   assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ headSha: WAIVER_SHA })] })), /baseEvidenceRunIds/);
   assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ pullRequests: [5392] })] })), /baseEvidenceRunIds/);
   // 時間窓: ±6h ちょうどは可、それを超えると拒否
-  assert.doesNotThrow(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T14:47:31Z' })] })));
-  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T14:47:30Z' })] })), /baseEvidenceRunIds/);
+  assert.doesNotThrow(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun(attempt1('2026-12-06T14:47:31Z'))] })));
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun(attempt1('2026-12-06T14:47:30Z'))] })), /baseEvidenceRunIds/);
   // 修正PRのマージ後に開始した run は「main が壊れていた」証拠にならない
-  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun({ startedAt: '2026-12-06T22:00:00Z' })] })), /baseEvidenceRunIds/);
+  assert.throws(() => verifyWaivers(waiverInput({ baseRuns: [waiverBaseRun(attempt1('2026-12-06T22:00:00Z'))] })), /baseEvidenceRunIds/);
   // 1件でも条件を満たせば足りる（他の宣言は照合不一致でも可）
   assert.doesNotThrow(() => verifyWaivers(waiverInput({
     waivers: [waiverDeclaration({ baseEvidenceRunIds: [1, 47698510189] })],
@@ -859,7 +865,111 @@ test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ 
   assert.match(workflow, /workflowId: run\.workflow_id/);
   assert.match(workflow, /headBranch: run\.head_branch/);
   assert.match(workflow, /startedAt: run\.run_started_at/);
+  assert.match(workflow, /createdAt: run\.created_at/);
   assert.match(workflow, /checkSuiteId: run\.check_suite_id/);
   assert.match(workflow, /mergedAt: fixPull\.merged_at/);
   assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures \}\)/);
+});
+
+// ---------------------------------------------------------------------------
+// CMP-261210-0003: 再実行（re-run）された run の基準時刻
+// pull_request の再実行は元のマージ ref（作成時の main）をそのまま使うため、最新試行の開始（run_started_at）が
+// 修正PRのマージ後でも、チェックアウトするコミットは修正を含まない。照合の基準時刻は run の作成時刻（created_at＝第1試行の開始）。
+// 唯一の例外: 失敗 run は最新試行の開始も実装PRのマージ以前であること（照合する最新試行と免除する check run の世代を揃える。R-6）。
+// 実例: Frontend — CI の run 47941423360（Install の npm audit が tar で failure）は created_at 2026-12-07T23:08:53Z、
+// 第3試行の開始 2026-12-08T08:44:49Z。修正 #5508 は 2026-12-08T08:39:50Z にマージ。実装PR #5502 は 2026-12-09T11:41:14Z にマージ。
+// ---------------------------------------------------------------------------
+const RERUN_SHA = 'daa5726ee03e62ac8bd68ec9668df862bb929d3e';
+const RERUN_CHECK = 'Install';
+const RERUN_STEP = 'npm audit (依存脆弱性スキャン)';
+const rerunRun = (overrides = {}) => ({
+  id: 47941423360,
+  repository: 'Mannschaft2026/mannschaft',
+  workflowId: 266561308,
+  headSha: RERUN_SHA,
+  headBranch: 'feature/CMP-261208-0559-blog-body-mediumtext',
+  event: 'pull_request',
+  status: 'completed',
+  conclusion: 'failure',
+  createdAt: '2026-12-07T23:08:53Z',
+  startedAt: '2026-12-08T08:44:49Z',
+  checkSuiteId: 129612878091,
+  pullRequests: [],
+  jobs: [{ name: RERUN_CHECK, conclusion: 'failure', steps: [{ name: 'Checkout', conclusion: 'success' }, { name: RERUN_STEP, conclusion: 'failure' }] }],
+  ...overrides,
+});
+// 別ブランチの第1試行（23:37:57Z、修正前）
+const rerunBaseRun = (overrides = {}) => rerunRun({
+  id: 47946241079,
+  headSha: '76cacf9ea6c1417d81855d8f303e01f3d900b8c2',
+  headBranch: 'feature/cmp-261124-0159-pr-f2d',
+  createdAt: '2026-12-07T23:37:57Z',
+  startedAt: '2026-12-07T23:37:57Z',
+  checkSuiteId: 129625329961,
+  ...overrides,
+});
+// 別ブランチの再実行（作成 22:08:07Z、第3試行の開始 08:44:46Z は修正のマージ後）
+const rerunBaseRerun = (overrides = {}) => rerunRun({
+  id: 47930703361,
+  headSha: '6b34447c4b7cbe55dc30258bf9846600e38545d5',
+  headBranch: 'feature/CMP-261207-0832-blog-admin-only-direct-write',
+  createdAt: '2026-12-07T22:08:07Z',
+  startedAt: '2026-12-08T08:44:46Z',
+  checkSuiteId: 129584638076,
+  ...overrides,
+});
+const rerunInput = ({ failed = rerunRun(), baseRuns = [rerunBaseRun()], fix = {} } = {}) => ({
+  waivers: [{
+    check: RERUN_CHECK,
+    failedRunId: failed.id,
+    baseEvidenceRunIds: baseRuns.map(run => run.id),
+    fixPr: 5508,
+    reason: 'main の npm audit が tar の新規 high に巻き込まれた。#5508 で監査除外を追加して修正済み',
+  }],
+  repository: 'Mannschaft2026/mannschaft',
+  implementation: { pr: 5502, sha: RERUN_SHA, headBranch: 'feature/CMP-261208-0559-blog-body-mediumtext', mergedAt: '2026-12-09T11:41:14Z' },
+  runs: Object.fromEntries([failed, ...baseRuns].map(run => [run.id, run])),
+  pulls: { 5508: { number: 5508, repository: 'Mannschaft2026/mannschaft', merged: true, mergedAt: '2026-12-08T08:39:50Z', ...fix } },
+});
+
+test('CMP-261210-0003 R-1: 失敗 run が修正PRのマージ後に再実行されていても、作成時刻が修正前なら免除を認める（run 47941423360 の実データ）', () => {
+  assert.deepEqual(verifyWaivers(rerunInput()), [{ check: RERUN_CHECK, failedRunId: 47941423360, checkSuiteId: 129612878091 }]);
+});
+
+test('CMP-261210-0003 R-2: 比較 run が修正PRのマージ後に再実行されていても、作成時刻が修正前かつ窓内なら証拠になる（run 47930703361 の実データ）', () => {
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRerun()] })));
+});
+
+test('CMP-261210-0003 R-3: ±6時間窓も作成時刻で比べる。窓の外で作られた run は、再実行の開始が窓内でも証拠にならない', () => {
+  // 失敗 run の作成（23:08:53Z）の6時間ちょうど前に作られた run は可、それより前は不可
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: '2026-12-07T17:08:53Z', startedAt: '2026-12-07T23:30:00Z' })] })));
+  assert.throws(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: '2026-12-07T17:08:52Z', startedAt: '2026-12-07T23:30:00Z' })] })), /baseEvidenceRunIds/);
+  // 失敗 run の最新試行の開始（08:44:49Z）の近くで再実行されただけの古い run も証拠にならない
+  assert.throws(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: '2026-12-07T14:00:00Z', startedAt: '2026-12-08T08:30:00Z' })] })), /baseEvidenceRunIds/);
+});
+
+test('CMP-261210-0003 R-4: 修正PRのマージ後に作られた run は、失敗 run でも比較 run でも免除の根拠にならない', () => {
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: '2026-12-08T08:39:50Z', startedAt: '2026-12-08T08:39:50Z' }) })), /fixPr/);
+  assert.throws(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: '2026-12-08T08:39:50Z', startedAt: '2026-12-08T08:39:50Z' })] })), /baseEvidenceRunIds/);
+  // 実装PRのマージ後に作られた run は実装PRの世代ではない
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: '2026-12-09T11:41:15Z', startedAt: '2026-12-09T11:41:15Z' }), fix: { mergedAt: '2026-12-09T12:00:00Z' } })), /failedRunId/);
+});
+
+test('CMP-261210-0003 R-5: 作成時刻が欠落・不正な run は照合しない（開始時刻があっても成功扱いにしない）', () => {
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: undefined, startedAt: '2026-12-07T23:08:53Z' }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ createdAt: 'not-a-date' }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ createdAt: undefined })] })), /baseEvidenceRunIds/);
+});
+
+test('CMP-261210-0003 R-6: 失敗 run の最新試行が実装PRのマージ後に開始していれば拒否（照合するジョブと免除する check run の世代を揃える）', () => {
+  // ゲートはジョブ・ステップを最新試行（filter: latest）で照合し、免除はマージ前に完了した check run に効く。
+  // マージ後の再実行で最新試行が入れ替わると、照合した試行と免除される試行が食い違うため拒否する
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: '2026-12-09T12:00:00Z' }) })), /failedRunId/);
+  // 最新試行の開始が欠落・不正なら照合しない
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: undefined }) })), /failedRunId/);
+  assert.throws(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: 'not-a-date' }) })), /failedRunId/);
+  // マージ時刻ちょうどに開始した最新試行は可（境界）
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: '2026-12-09T11:41:14Z' }) })));
+  // 比較 run は最新試行の開始を問わない（窓・修正前は作成時刻で判定済み）
+  assert.doesNotThrow(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ startedAt: '2026-12-09T12:00:00Z' })] })));
 });

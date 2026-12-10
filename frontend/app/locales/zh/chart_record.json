@@ -74,6 +74,9 @@
       "created": "已创建病历",
       "updated": "已更新病历",
       "photoUploaded": "照片已上传"
+    },
+    "error": {
+      "CHART_015": "无法将该用户设为本团队病历的顾客。"
     }
   }
 }

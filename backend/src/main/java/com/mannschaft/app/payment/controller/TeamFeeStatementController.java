@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -45,6 +46,8 @@ public class TeamFeeStatementController {
     private final FeeStatementService feeStatementService;
     private final AccessControlService accessControlService;
     private final PdfGeneratorService pdfGeneratorService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの月次手数料明細を取得する。
@@ -61,6 +64,7 @@ public class TeamFeeStatementController {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TYPE_TEAM);
+        teamContentCapGuard.requireWithinCap(currentUserId, teamId);
 
         YearMonth targetPeriod = (period != null) ? YearMonth.parse(period) : null;
 
@@ -73,7 +77,9 @@ public class TeamFeeStatementController {
     public ResponseEntity<byte[]> downloadFeeStatementPdf(
             @PathVariable Long teamId,
             @RequestParam(required = false) String period) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TYPE_TEAM);
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TYPE_TEAM);
+        teamContentCapGuard.requireWithinCap(currentUserId, teamId);
         YearMonth targetPeriod = period != null ? YearMonth.parse(period) : null;
         FeeStatementResponse statement = feeStatementService.getTeamFeeStatement(teamId, targetPeriod);
         byte[] pdf = pdfGeneratorService.generateFromTemplate("pdf/fee-statement", Map.of("statement", statement));
