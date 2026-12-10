@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1345",
+  "scope": "app",
+  "implementation": {
+    "pr": 5536,
+    "sha": "48a9c96c989ac74f11cd880f1817bbe11c2e5083",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48407974853,
+        "baseEvidenceRunIds": [
+          48405267185,
+          48413399534
+        ],
+        "fixPr": 5623,
+        "reason": "#5511 のマージ（2026-12-09T21:04Z、メンバー画面の統合）で main の画面→API 正本 TSV（scope-in-screen-apis.tsv）が抽出結果とずれたのに巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合。ずれた行は member-subtab-visibility・team/members・team/pages で、#5536 の変更は auth の BE だけ）。同時間帯に別ブランチ（台帳・文書だけの PR）の同ジョブも同じ2ステップで落ち、#5623 で TSV を再生成して main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "2FA 回復確認（POST /api/v1/auth/2fa/recovery/confirm）で発行したセッション（refresh_tokens）に要求元の User-Agent・IP・端末指紋が保存される",
+      "tests": [
+        {
+          "name": "AuthServiceMfaCompletionTest#completeMfaRecoveryLogin_ipUAを保存し共通発行器の副作用を揃える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthServiceMfaCompletionTest.java"
+        },
+        {
+          "name": "MfaRecoveryFlowIT#セッション無しでも確認しログイン完了（refresh_tokens の user_agent / ip_address / device_fingerprint）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaRecoveryFlowIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "回復確認は要求元の ip/UA を共通発行器（AuthService#completeMfaRecoveryLogin）へ渡し、自前で Refresh Token を保存しない",
+      "tests": [
+        {
+          "name": "Auth2faServiceTest$ConfirmMfaRecovery#confirmMfaRecovery_正常_トークン発行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/Auth2faServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "Auth2faController#confirmMfaRecovery が要求元の ip/UA を Service へ渡す",
+      "tests": [
+        {
+          "name": "AuthControllerTest$TwoFaControllerTests#confirmMfaRecovery_正常_200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/controller/AuthControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "新端末検知・セッション上限・最終ログイン日時・LOGIN_SUCCESS（method=MFA_RECOVERY、mfa=false）を他のログイン経路と揃える",
+      "tests": [
+        {
+          "name": "AuthServiceMfaCompletionTest#completeMfaRecoveryLogin_ipUAを保存し共通発行器の副作用を揃える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthServiceMfaCompletionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機: 回復ログイン・バックアップコードで発行したセッションが端末一覧で「iOS の Safari」「Android の Chrome」と表示され、refresh_tokens に ip・UA が残る",
+      "tests": [
+        {
+          "name": "実機E2E #5536（2026-12-08 統合検証）",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48407974740,
+      "note": "PR #5536: Backend — CI (PR Check) success（Test shard 0〜7・ArchUnit・Non-JST timezone contract）"
+    },
+    {
+      "runId": 48407974749,
+      "note": "PR #5536: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48407974830,
+      "note": "PR #5536: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5536"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}
