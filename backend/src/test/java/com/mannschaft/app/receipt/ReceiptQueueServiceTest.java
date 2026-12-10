@@ -1,6 +1,6 @@
 package com.mannschaft.app.receipt;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.receipt.service.ReceiptAccessPolicy;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.receipt.entity.ReceiptQueueEntity;
 import com.mannschaft.app.receipt.repository.ReceiptQueueRepository;
@@ -29,7 +29,7 @@ class ReceiptQueueServiceTest {
     @Mock private ReceiptQueueRepository queueRepository;
     @Mock private ReceiptMapper receiptMapper;
     @Mock private ReceiptService receiptService;
-    @Mock private AccessControlService accessControlService;
+    @Mock private ReceiptAccessPolicy receiptAccessPolicy;
 
     @InjectMocks
     private ReceiptQueueService service;

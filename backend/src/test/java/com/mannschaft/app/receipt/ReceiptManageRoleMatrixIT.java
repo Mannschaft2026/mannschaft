@@ -1,0 +1,438 @@
+package com.mannschaft.app.receipt;
+
+import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.organization.entity.OrganizationEntity;
+import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.receipt.entity.ReceiptEntity;
+import com.mannschaft.app.receipt.entity.ReceiptPdfArchiveEntity;
+import com.mannschaft.app.receipt.repository.ReceiptPdfArchiveRepository;
+import com.mannschaft.app.receipt.repository.ReceiptRepository;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.repository.TeamRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/**
+ * CMP-261208-1107（P1）: 領収書の管理経路のロール横断マトリクス（実 MySQL・実 Spring Security・JWT。認可はモックしない）。
+ *
+ * <h2>マスター裁定</h2>
+ * <p>「領収書を確認できるのは、管理者と、権限を委譲された副管理者のみ」。新しい権限キー {@code RECEIPT_MANAGE}
+ * （表示名「領収書の管理」）を ADMIN に既定付与し、DEPUTY_ADMIN は権限グループで委譲されたときだけ通す。
+ * それ以外（委譲なし DEPUTY_ADMIN・MEMBER〔他人分・本人分〕・MEMBER 向け権限グループで RECEIPT_MANAGE を持つ MEMBER・
+ * SUPPORTER・SYSTEM_ADMIN のみ・他テナントの ADMIN）は 403 COMMON_002 で、宛名・金額・PDF を返さない。</p>
+ *
+ * <h2>存在の秘匿</h2>
+ * <ul>
+ *   <li>詳細・PDF は入力 scope で先に権限を判定する。権限のない者には不在 ID も実在 ID と同じ 403。</li>
+ *   <li>権限のある者の不在 ID・他 scope の ID は 404 RECEIPT_002。</li>
+ *   <li>他テナントの ADMIN が被害側 scopeId を指定 → 403 COMMON_002 のまま（404 化は CMP-261211-0016）。</li>
+ * </ul>
+ *
+ * <p>本人の領収書は {@code /api/v1/my/receipts/{id}/pdf} で取得する（管理経路では本人分でも 403）。</p>
+ *
+ * <p>金型: {@code ChartRoleMatrixIT}（ロール×経路のマトリクス）と {@code OrganizationAdminReadScopeContractIT}
+ * （JWT・保存済み PDF 原本・R2 のみモック）。ユーザー ID は 9212081xxx 帯（既存の固定 ID と重ならない）。</p>
+ */
+@AutoConfigureMockMvc
+@Transactional
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@DisplayName("CMP-261208-1107 領収書 RECEIPT_MANAGE ロール×管理経路の認可マトリクス")
+class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
+
+    private static final String RECEIPT_MANAGE = "RECEIPT_MANAGE";
+    private static final byte[] PDF = "%PDF-1.4\n1107 保存済み検証原本\n%%EOF".getBytes(StandardCharsets.UTF_8);
+    private static final String RECIPIENT_PREFIX = "1107宛先";
+    private static final String AMOUNT = "77001";
+
+    /** 観測者。 */
+    enum Role {
+        ADMIN, DEPUTY_WITH_MANAGE, DEPUTY_WITHOUT_MANAGE, MEMBER, MEMBER_WITH_MEMBER_GROUP, SUPPORTER,
+        OTHER_TENANT_ADMIN, SYSTEM_ADMIN_ONLY
+    }
+
+    /** 管理経路を許すロール。 */
+    private static final Set<Role> MANAGERS = EnumSet.of(Role.ADMIN, Role.DEPUTY_WITH_MANAGE);
+
+    /** 管理経路。OTHER_* は他人宛、OWN_* は MEMBER 本人宛の領収書。 */
+    enum Route { LIST, DETAIL_OTHER, PDF_OTHER, DETAIL_OWN, PDF_OWN }
+
+    /** 1 スコープ分のフィクスチャ。 */
+    record Fixture(ReceiptScopeType scopeType, Long scopeId, Long foreignScopeId, Long otherReceiptId,
+                   Long ownReceiptId, Long unarchivedReceiptId, Long foreignReceiptId, Map<Role, Long> users) { }
+
+    @Autowired private MockMvc mvc;
+    @Autowired private AuthTokenService tokens;
+    @Autowired private OrganizationRepository organizations;
+    @Autowired private TeamRepository teams;
+    @Autowired private ReceiptRepository receipts;
+    @Autowired private ReceiptPdfArchiveRepository archives;
+    @PersistenceContext private EntityManager em;
+    @MockitoBean private R2StorageService storage;
+
+    private final Map<String, byte[]> storedPdf = new HashMap<>();
+    private final Map<ReceiptScopeType, Fixture> fixtures = new EnumMap<>(ReceiptScopeType.class);
+
+    @BeforeEach
+    void setUp() throws Exception {
+        ensureReceiptManagePermission();
+        fixtures.put(ReceiptScopeType.TEAM, build(ReceiptScopeType.TEAM, 921_208_1100L));
+        fixtures.put(ReceiptScopeType.ORGANIZATION, build(ReceiptScopeType.ORGANIZATION, 921_208_1200L));
+        when(storage.download(anyString())).thenAnswer(inv -> {
+            byte[] bytes = storedPdf.get(inv.getArgument(0, String.class));
+            if (bytes == null) throw new IllegalStateException("未登録の検証原本");
+            return bytes;
+        });
+        em.flush();
+        em.clear();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ロール × 管理経路（一覧・詳細・PDF）
+    // ═════════════════════════════════════════════════════════════════════
+
+    static Stream<Arguments> matrix() {
+        return Stream.of(ReceiptScopeType.TEAM, ReceiptScopeType.ORGANIZATION).flatMap(scope ->
+                Arrays.stream(Role.values()).flatMap(role ->
+                        Arrays.stream(Route.values()).map(route -> Arguments.of(scope, role, route))));
+    }
+
+    @ParameterizedTest(name = "[{0}] {1} × {2}")
+    @MethodSource("matrix")
+    @DisplayName("一覧・詳細・PDF は ADMIN と RECEIPT_MANAGE 付き DEPUTY_ADMIN だけが 200、他は 403 COMMON_002（宛名・金額・PDF を返さない）")
+    void manageRoutes(ReceiptScopeType scopeType, Role role, Route route) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        long archivesBefore = archives.count();
+        MvcResult result = mvc.perform(auth(request(f, route, f.scopeId()), f.users().get(role))).andReturn();
+        if (MANAGERS.contains(role)) {
+            assertThat(result.getResponse().getStatus())
+                    .as("%s は %s を許される: %s", role, route, result.getResponse().getContentAsString())
+                    .isEqualTo(200);
+            switch (route) {
+                case DETAIL_OTHER -> assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                        .contains(RECIPIENT_PREFIX + "other");
+                case PDF_OTHER, PDF_OWN -> assertThat(result.getResponse().getContentAsByteArray()).isEqualTo(PDF);
+                default -> { }
+            }
+        } else {
+            expectForbidden(result);
+            assertThat(archives.count()).as("拒否時に PDF 原本を新たに作らない").isEqualTo(archivesBefore);
+        }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("権限のない者が原本未作成の領収書の PDF を叩いても 403 で、receipt_pdf_archives が増えない")
+    void deniedPdfDoesNotCreateArchive(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        for (Role role : List.of(Role.DEPUTY_WITHOUT_MANAGE, Role.MEMBER, Role.SUPPORTER, Role.SYSTEM_ADMIN_ONLY,
+                Role.OTHER_TENANT_ADMIN)) {
+            expectForbidden(mvc.perform(auth(get("/api/v1/admin/receipts/{id}/pdf", f.unarchivedReceiptId())
+                    .param("scopeType", scopeType.name()).param("scopeId", f.scopeId().toString()),
+                    f.users().get(role))).andReturn());
+        }
+        em.flush();
+        assertThat(((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM receipt_pdf_archives WHERE receipt_id = :id")
+                .setParameter("id", f.unarchivedReceiptId()).getSingleResult()).longValue())
+                .as("拒否された要求で原本を生成・保存しない").isZero();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 存在の秘匿
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("不在 ID: 権限ありは 404 RECEIPT_002、権限なしは実在 ID と同じ 403（有無を漏らさない）")
+    void missingId(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        for (Role role : MANAGERS) {
+            for (String path : List.of("/api/v1/admin/receipts/{id}", "/api/v1/admin/receipts/{id}/pdf")) {
+                MvcResult result = mvc.perform(auth(get(path, Long.MAX_VALUE).param("scopeType", scopeType.name())
+                        .param("scopeId", f.scopeId().toString()), f.users().get(role))).andReturn();
+                assertThat(result.getResponse().getStatus()).as("%s %s", role, path).isEqualTo(404);
+                assertThat(result.getResponse().getContentAsString()).contains("RECEIPT_002");
+            }
+        }
+        for (Role role : List.of(Role.DEPUTY_WITHOUT_MANAGE, Role.MEMBER, Role.SUPPORTER, Role.SYSTEM_ADMIN_ONLY)) {
+            for (String path : List.of("/api/v1/admin/receipts/{id}", "/api/v1/admin/receipts/{id}/pdf")) {
+                String missing = expectForbidden(mvc.perform(auth(get(path, Long.MAX_VALUE)
+                        .param("scopeType", scopeType.name()).param("scopeId", f.scopeId().toString()),
+                        f.users().get(role))).andReturn());
+                String existing = expectForbidden(mvc.perform(auth(get(path, f.otherReceiptId())
+                        .param("scopeType", scopeType.name()).param("scopeId", f.scopeId().toString()),
+                        f.users().get(role))).andReturn());
+                assertThat(errorCode(missing)).as("%s %s 不在と実在で同じ応答", role, path).isEqualTo(errorCode(existing));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("他テナントの ADMIN: 被害側 scopeId 指定は 403 COMMON_002、自分の scopeId＋他テナントの領収書 ID は 404 RECEIPT_002")
+    void otherTenantAdmin(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long attacker = f.users().get(Role.OTHER_TENANT_ADMIN);
+        for (Route route : Route.values()) {
+            expectForbidden(mvc.perform(auth(request(f, route, f.scopeId()), attacker)).andReturn());
+        }
+        for (String path : List.of("/api/v1/admin/receipts/{id}", "/api/v1/admin/receipts/{id}/pdf")) {
+            MvcResult result = mvc.perform(auth(get(path, f.otherReceiptId()).param("scopeType", scopeType.name())
+                    .param("scopeId", f.foreignScopeId().toString()), attacker)).andReturn();
+            assertThat(result.getResponse().getStatus()).as(path).isEqualTo(404);
+            assertThat(result.getResponse().getContentAsString()).contains("RECEIPT_002")
+                    .doesNotContain(RECIPIENT_PREFIX);
+        }
+        // 対照: 自テナントの領収書は自分の scopeId で見られる（他テナントでは管理者）。
+        MvcResult own = mvc.perform(auth(get("/api/v1/admin/receipts/{id}", f.foreignReceiptId())
+                .param("scopeType", scopeType.name()).param("scopeId", f.foreignScopeId().toString()), attacker))
+                .andReturn();
+        assertThat(own.getResponse().getStatus()).isEqualTo(200);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 一括取得系・発行待ちキュー
+    // ═════════════════════════════════════════════════════════════════════
+
+    enum BulkRoute { CSV, ZIP, QUEUE }
+
+    static Stream<Arguments> bulkMatrix() {
+        return Stream.of(ReceiptScopeType.TEAM, ReceiptScopeType.ORGANIZATION).flatMap(scope ->
+                Arrays.stream(BulkRoute.values()).map(route -> Arguments.of(scope, route)));
+    }
+
+    @ParameterizedTest(name = "[{0}] {1}")
+    @MethodSource("bulkMatrix")
+    @DisplayName("CSV・ZIP 作成・発行待ちキュー一覧: 委譲なし DEPUTY_ADMIN は 403、RECEIPT_MANAGE を委譲された DEPUTY_ADMIN は 2xx")
+    void bulkRoutes(ReceiptScopeType scopeType, BulkRoute route) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        String csvBody = expectForbidden(mvc.perform(auth(bulkRequest(f, route),
+                f.users().get(Role.DEPUTY_WITHOUT_MANAGE))).andReturn());
+        assertThat(csvBody).doesNotContain(RECIPIENT_PREFIX).doesNotContain(AMOUNT);
+
+        MvcResult allowed = mvc.perform(auth(bulkRequest(f, route), f.users().get(Role.DEPUTY_WITH_MANAGE))).andReturn();
+        assertThat(allowed.getResponse().getStatus())
+                .as("%s: %s", route, allowed.getResponse().getContentAsString())
+                .isBetween(200, 299);
+        if (route == BulkRoute.CSV) {
+            assertThat(allowed.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains(RECIPIENT_PREFIX + "other");
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 本人の経路
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("本人は管理経路では 403 でも /api/v1/my/receipts/{id}/pdf で自分宛の PDF を 200 で取得できる")
+    void ownReceiptViaMyRoute(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult result = mvc.perform(auth(get("/api/v1/my/receipts/{id}/pdf", f.ownReceiptId()),
+                f.users().get(Role.MEMBER))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(result.getResponse().getContentAsByteArray()).isEqualTo(PDF);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 判定・リクエスト
+    // ═════════════════════════════════════════════════════════════════════
+
+    private MockHttpServletRequestBuilder request(Fixture f, Route route, Long scopeId) {
+        MockHttpServletRequestBuilder builder = switch (route) {
+            case LIST -> get("/api/v1/admin/receipts");
+            case DETAIL_OTHER -> get("/api/v1/admin/receipts/{id}", f.otherReceiptId());
+            case PDF_OTHER -> get("/api/v1/admin/receipts/{id}/pdf", f.otherReceiptId());
+            case DETAIL_OWN -> get("/api/v1/admin/receipts/{id}", f.ownReceiptId());
+            case PDF_OWN -> get("/api/v1/admin/receipts/{id}/pdf", f.ownReceiptId());
+        };
+        return builder.param("scopeType", f.scopeType().name()).param("scopeId", scopeId.toString());
+    }
+
+    private MockHttpServletRequestBuilder bulkRequest(Fixture f, BulkRoute route) {
+        return switch (route) {
+            case CSV -> get("/api/v1/admin/receipts/export")
+                    .param("scopeType", f.scopeType().name()).param("scopeId", f.scopeId().toString());
+            case ZIP -> post("/api/v1/admin/receipts/download-zip").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"scopeType\":\"" + f.scopeType().name() + "\",\"scopeId\":" + f.scopeId() + "}");
+            case QUEUE -> get("/api/v1/admin/receipt-queue")
+                    .param("scopeType", f.scopeType().name()).param("scopeId", f.scopeId().toString());
+        };
+    }
+
+    private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder builder, Long actor) {
+        return builder.header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("MEMBER")));
+    }
+
+    /** 403 COMMON_002 で、宛名・金額・PDF 本体を含まないこと。本文を返す。 */
+    private String expectForbidden(MvcResult result) throws Exception {
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(result.getResponse().getStatus()).as("403 であること: %s", body).isEqualTo(403);
+        assertThat(body).contains("COMMON_002")
+                .doesNotContain(RECIPIENT_PREFIX)
+                .doesNotContain(AMOUNT)
+                .doesNotContain("%PDF");
+        return body;
+    }
+
+    private static String errorCode(String body) {
+        return com.jayway.jsonpath.JsonPath.read(body, "$.error.code");
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // フィクスチャ
+    // ═════════════════════════════════════════════════════════════════════
+
+    private Fixture build(ReceiptScopeType scopeType, long userBase) throws Exception {
+        boolean team = scopeType == ReceiptScopeType.TEAM;
+        Long scopeId = team ? team("被害側") : organization("被害側");
+        Long foreignScopeId = team ? team("他テナント") : organization("他テナント");
+        ScopeType membershipScope = team ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+        Map<Role, Long> users = new EnumMap<>(Role.class);
+        long seq = userBase;
+        for (Role role : Role.values()) {
+            long userId = ++seq;
+            MembershipTestHelper.insertActiveUser(em, userId);
+            users.put(role, userId);
+        }
+        long otherRecipient = ++seq;
+        MembershipTestHelper.insertActiveUser(em, otherRecipient);
+
+        assignRole(users.get(Role.ADMIN), "ADMIN", team, scopeId);
+        assignRole(users.get(Role.DEPUTY_WITH_MANAGE), "DEPUTY_ADMIN", team, scopeId);
+        assignRole(users.get(Role.DEPUTY_WITHOUT_MANAGE), "DEPUTY_ADMIN", team, scopeId);
+        assignRole(users.get(Role.OTHER_TENANT_ADMIN), "ADMIN", team, foreignScopeId);
+        MembershipTestHelper.insertUserRole(em, users.get(Role.SYSTEM_ADMIN_ONLY), "SYSTEM_ADMIN", null, null);
+        for (Role role : List.of(Role.ADMIN, Role.DEPUTY_WITH_MANAGE, Role.DEPUTY_WITHOUT_MANAGE, Role.MEMBER,
+                Role.MEMBER_WITH_MEMBER_GROUP)) {
+            MembershipTestHelper.insertMembership(em, users.get(role), membershipScope, scopeId, RoleKind.MEMBER);
+        }
+        MembershipTestHelper.insertMembership(em, otherRecipient, membershipScope, scopeId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, users.get(Role.SUPPORTER), membershipScope, scopeId, RoleKind.SUPPORTER);
+        MembershipTestHelper.insertMembership(em, users.get(Role.OTHER_TENANT_ADMIN), membershipScope, foreignScopeId,
+                RoleKind.MEMBER);
+
+        if (team) {
+            MembershipTestHelper.grantTeamDeputyPermission(em, users.get(Role.DEPUTY_WITH_MANAGE), scopeId, RECEIPT_MANAGE);
+        } else {
+            MembershipTestHelper.grantOrganizationDeputyPermission(em, users.get(Role.DEPUTY_WITH_MANAGE), scopeId,
+                    RECEIPT_MANAGE);
+        }
+        grantMemberTargetGroup(users.get(Role.MEMBER_WITH_MEMBER_GROUP), team, scopeId);
+
+        Long admin = users.get(Role.ADMIN);
+        Long otherReceiptId = receipt(scopeType, scopeId, otherRecipient, "other", admin, true);
+        Long ownReceiptId = receipt(scopeType, scopeId, users.get(Role.MEMBER), "own", admin, true);
+        Long unarchivedReceiptId = receipt(scopeType, scopeId, otherRecipient, "unarchived", admin, false);
+        Long foreignReceiptId = receipt(scopeType, foreignScopeId, otherRecipient, "foreign",
+                users.get(Role.OTHER_TENANT_ADMIN), true);
+        return new Fixture(scopeType, scopeId, foreignScopeId, otherReceiptId, ownReceiptId, unarchivedReceiptId,
+                foreignReceiptId, users);
+    }
+
+    private void assignRole(Long userId, String roleName, boolean team, Long scopeId) {
+        MembershipTestHelper.insertUserRole(em, userId, roleName, team ? scopeId : null, team ? null : scopeId);
+    }
+
+    /** RECEIPT_MANAGE を権限カタログへ登録する（テストスキーマは Flyway を当てないため空表）。 */
+    private void ensureReceiptManagePermission() {
+        em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                        + "SELECT :pn, '領収書の管理', 'TEAM', NOW(), NOW() FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :pn)")
+                .setParameter("pn", RECEIPT_MANAGE).executeUpdate();
+    }
+
+    /** 対象ロールが MEMBER の権限グループに RECEIPT_MANAGE を入れて付ける（DEPUTY_ADMIN でないので効かない）。 */
+    private void grantMemberTargetGroup(Long userId, boolean team, Long scopeId) {
+        String groupName = "receipt1107-member-pg-" + UUID.randomUUID();
+        em.createNativeQuery("INSERT INTO permission_groups (team_id, organization_id, target_role, name, "
+                        + "created_at, updated_at) VALUES (:tid, :oid, 'MEMBER', :name, NOW(), NOW())")
+                .setParameter("tid", team ? scopeId : null)
+                .setParameter("oid", team ? null : scopeId)
+                .setParameter("name", groupName).executeUpdate();
+        Long groupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
+                .setParameter("name", groupName).getSingleResult()).longValue();
+        em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                        + "SELECT :gid, p.id, NOW() FROM permissions p WHERE p.name = :pn")
+                .setParameter("gid", groupId).setParameter("pn", RECEIPT_MANAGE).executeUpdate();
+        em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) VALUES (:uid, :gid, NOW())")
+                .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+    }
+
+    private Long organization(String name) {
+        return organizations.save(OrganizationEntity.builder().slug(slug()).name("1107" + name)
+                .orgType(OrganizationEntity.OrgType.COMMUNITY).visibility(OrganizationEntity.Visibility.PRIVATE)
+                .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE).supporterEnabled(true).build()).getId();
+    }
+
+    private Long team(String name) {
+        return teams.save(TeamEntity.builder().slug(slug()).name("1107" + name)
+                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(true).build()).getId();
+    }
+
+    private static String slug() {
+        return "cmp1107-" + UUID.randomUUID().toString().substring(0, 16);
+    }
+
+    private Long receipt(ReceiptScopeType scope, Long scopeId, long recipient, String label, Long issuedBy,
+                         boolean archived) throws Exception {
+        Long id = receipts.save(ReceiptEntity.builder().scopeType(scope).scopeId(scopeId)
+                .receiptNumber("1107-" + UUID.randomUUID()).recipientUserId(recipient)
+                .recipientName(RECIPIENT_PREFIX + label).recipientAddress("1107検証専用住所")
+                .issuerName("1107発行元").description("1107検証領収")
+                .amount(new BigDecimal(AMOUNT)).taxAmount(new BigDecimal("7000"))
+                .amountExclTax(new BigDecimal("70001")).paymentDate(LocalDate.of(2026, 1, 1)).issuedBy(issuedBy)
+                .build()).getId();
+        if (archived) {
+            String key = "cmp1107/" + id + ".pdf";
+            storedPdf.put(key, PDF);
+            archives.save(ReceiptPdfArchiveEntity.builder().receiptId(id).archiveKind(ReceiptArchiveKind.ORIGINAL)
+                    .storageKey(key)
+                    .contentSha256(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(PDF)))
+                    .byteSize((long) PDF.length).retentionUntil(LocalDate.of(2033, 1, 1))
+                    .retentionBackend("APP_ONLY").build());
+        }
+        return id;
+    }
+}
