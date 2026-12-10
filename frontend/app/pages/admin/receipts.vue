@@ -36,8 +36,13 @@ const scopeType = computed(
 )
 // 領収書はチーム／組織スコープのみが対象（F08.4 §2）。個人スコープでは案内を出して終える。
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
-// 操作は checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
+// 直リンク防御（CMP-260917-1351 課題B）。MEMBER 以下はダッシュボードへ戻す。
 useAdminScopeGuard('DEPUTY_ADMIN')
+// CMP-261208-1107: 領収書の管理は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（BE の ReceiptManageAccessGuard と同じ判定）。
+// 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」と自分の領収書の画面を案内する。
+const manageAccess = useReceiptManageAccess(computed(() => scopeStore.current.type), scopeId)
+const manageState = manageAccess.state
+const canManage = computed(() => manageState.value === 'allowed')
 const scopeReady = computed(() => !isPersonalScope.value && !!scopeId.value)
 
 const receipts = ref<ReceiptResponse[]>([])
@@ -74,7 +79,7 @@ function currentScopeKey() {
 }
 
 async function load() {
-  if (!scopeReady.value) return
+  if (!scopeReady.value || !canManage.value) return
   loading.value = true
   try {
     // BE は 0 起点の `page` と `size` を受ける（1 起点の page / per_page ではない）。
@@ -103,10 +108,26 @@ watch(
     reissuePreview.value = null
     showReissuePreview.value = false
     page.value = 0
-    load()
+    receipts.value = []
+    totalRecords.value = 0
+    void refresh()
   },
   { immediate: true },
 )
+
+/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。 */
+async function refresh() {
+  let access
+  try {
+    access = await manageAccess.check()
+  } catch (err) {
+    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由を利用者に見せる。
+    console.error('[receipts] 権限の取得に失敗しました', err)
+    handleApiError(err, 'receipts.permission')
+    return
+  }
+  if (access === 'allowed') await load()
+}
 
 function onPage(event: { page: number; rows: number }) {
   page.value = event.page
@@ -287,6 +308,8 @@ function statusLabel(status: string): string {
           />
         </NuxtLink>
         <Button
+          v-if="canManage"
+          data-testid="receipt-issue-button"
           :label="t('receipt.list.issueButton')"
           icon="pi pi-plus"
           :disabled="!scopeReady"
@@ -310,6 +333,45 @@ function statusLabel(status: string): string {
     >
       <i class="pi pi-info-circle mr-1" />
       {{ t('receipt.list.notice.scopeNotReady') }}
+    </div>
+
+    <div
+      v-else-if="manageState === 'forbidden'"
+      data-testid="receipt-forbidden"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <p data-testid="receipt-forbidden-title" class="mb-2 font-semibold text-surface-800 dark:text-surface-100">
+        <i class="pi pi-lock mr-1" />{{ t('receipt.list.forbidden.title') }}
+      </p>
+      <p data-testid="receipt-forbidden-message" class="mb-3">
+        {{ t('receipt.list.forbidden.message') }}
+      </p>
+      <NuxtLink to="/me/payments/receipts" data-testid="receipt-forbidden-my-receipts">
+        <Button
+          :label="t('receipt.list.forbidden.toMyReceipts')"
+          icon="pi pi-receipt"
+          severity="secondary"
+          outlined
+          class="min-h-11"
+        />
+      </NuxtLink>
+    </div>
+
+    <div
+      v-else-if="manageState === 'error'"
+      data-testid="receipt-permission-error"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-exclamation-triangle mr-1" />
+      {{ t('receipt.list.notice.permissionLoadFailed') }}
+    </div>
+
+    <div
+      v-else-if="manageState !== 'allowed'"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-spin pi-spinner mr-1" />
+      {{ t('receipt.list.notice.checkingPermission') }}
     </div>
 
     <DataTable

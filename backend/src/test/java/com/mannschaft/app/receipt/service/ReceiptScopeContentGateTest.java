@@ -24,8 +24,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * CMP-261124-0159 PR-W4（AC-0159-25）: 領収書プリセット一覧の門の結線テスト。
  *
  * <p>TEAM スコープだけが門（親チーム上限）を通る。ORGANIZATION スコープは従来どおり ADMIN 以上（挙動不変）。
- * 管理用の詳細／PDF は CMP-261208-1107 で門を外し、RECEIPT_MANAGE の判定（{@link ReceiptAccessPolicy}）へ
- * 一本化した（結線は {@code ReceiptAccessPolicyTest}）。
+ * 管理用の詳細／PDF は CMP-261208-1107 で門を外し、RECEIPT_MANAGE の判定（{@link ReceiptManageAccessGuard}）へ
+ * 一本化した（結線は {@code ReceiptManageAccessGuardTest}）。
  * 実 DB での 8 区分は {@code BudgetScopeContentAccessMatrixIT} 内の領収書の追加検証。</p>
  */
 @ExtendWith(MockitoExtension.class)

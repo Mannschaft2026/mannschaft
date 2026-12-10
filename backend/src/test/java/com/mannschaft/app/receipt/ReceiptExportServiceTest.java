@@ -1,6 +1,6 @@
 package com.mannschaft.app.receipt;
 
-import com.mannschaft.app.receipt.service.ReceiptAccessPolicy;
+import com.mannschaft.app.receipt.service.ReceiptManageAccessGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.receipt.repository.ReceiptRepository;
 import com.mannschaft.app.receipt.service.ReceiptExportService;
@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ReceiptExportServiceTest {
 
     @Mock private ReceiptRepository receiptRepository;
-    @Mock private ReceiptAccessPolicy receiptAccessPolicy;
+    @Mock private ReceiptManageAccessGuard receiptManageAccessGuard;
 
     @InjectMocks
     private ReceiptExportService service;

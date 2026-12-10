@@ -78,10 +78,17 @@
       },
       "notice": {
         "personalScopeUnsupported": "Receipt management is not available in the personal scope. Please switch to a team or organization scope.",
-        "scopeNotReady": "Select a scope to display the receipt list."
+        "scopeNotReady": "Select a scope to display the receipt list.",
+        "checkingPermission": "Checking your permissions…",
+        "permissionLoadFailed": "We could not check your permissions. Please try again later."
       },
       "validation": {
         "voidReasonRequired": "Please enter the reason for voiding"
+      },
+      "forbidden": {
+        "title": "You do not have permission",
+        "message": "Receipts can be managed by administrators and by deputy administrators who have the receipt management permission. If you need access, ask an administrator to grant it. You can view receipts addressed to you in \"My receipts\".",
+        "toMyReceipts": "Open my receipts"
       }
     },
     "settings": {

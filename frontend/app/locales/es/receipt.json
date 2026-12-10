@@ -78,10 +78,17 @@
       },
       "notice": {
         "personalScopeUnsupported": "La gestión de recibos no está disponible en el ámbito personal. Cambie al ámbito de equipo u organización.",
-        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos."
+        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos.",
+        "checkingPermission": "Comprobando tus permisos…",
+        "permissionLoadFailed": "No se pudieron comprobar tus permisos. Inténtalo de nuevo más tarde."
       },
       "validation": {
         "voidReasonRequired": "Introduzca el motivo de la anulación"
+      },
+      "forbidden": {
+        "title": "No tienes permiso",
+        "message": "Los recibos solo pueden gestionarlos los administradores y los subadministradores con el permiso de gestión de recibos. Si lo necesitas, pide a un administrador que te lo conceda. Puedes ver los recibos emitidos a tu nombre en \"Mis recibos\".",
+        "toMyReceipts": "Abrir mis recibos"
       }
     },
     "settings": {

@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * CMP-261208-1107: 領収書の管理権限 {@code RECEIPT_MANAGE} の判定（{@link ReceiptAccessPolicy}）と、
+ * CMP-261208-1107: 領収書の管理権限 {@code RECEIPT_MANAGE} の判定（{@link ReceiptManageAccessGuard}）と、
  * 管理用の詳細・PDF の入口（{@link ReceiptManagementReadFacade}）の結線の単体テスト。
  *
  * <p>マスター裁定: 「領収書を確認できるのは、管理者と、権限を委譲された副管理者のみ」。
@@ -42,7 +42,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("CMP-261208-1107 領収書の管理権限 RECEIPT_MANAGE の判定")
-class ReceiptAccessPolicyTest {
+class ReceiptManageAccessGuardTest {
 
     private static final Long USER_ID = 7L;
     private static final Long SCOPE_ID = 11L;
@@ -50,12 +50,12 @@ class ReceiptAccessPolicyTest {
 
     @Mock private AccessControlService accessControlService;
 
-    @InjectMocks private ReceiptAccessPolicy policy;
+    @InjectMocks private ReceiptManageAccessGuard policy;
 
     @Test
     @DisplayName("権限名は RECEIPT_MANAGE（Flyway の permissions 登録と一致させる）")
     void permissionName() {
-        assertThat(ReceiptAccessPolicy.RECEIPT_MANAGE).isEqualTo("RECEIPT_MANAGE");
+        assertThat(ReceiptManageAccessGuard.RECEIPT_MANAGE).isEqualTo("RECEIPT_MANAGE");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -102,12 +102,12 @@ class ReceiptAccessPolicyTest {
         AccessControlService other = mock(AccessControlService.class);
         doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(other)
                 .checkAdminOrHasPermissionInScope(USER_ID, SCOPE_ID, "TEAM", "RECEIPT_MANAGE");
-        assertForbidden(() -> ReceiptAccessPolicy.requireManage(other, USER_ID, ReceiptScopeType.TEAM, SCOPE_ID));
+        assertForbidden(() -> ReceiptManageAccessGuard.requireManage(other, USER_ID, ReceiptScopeType.TEAM, SCOPE_ID));
 
-        assertThatCode(() -> ReceiptAccessPolicy.requireManage(other, USER_ID, ReceiptScopeType.ORGANIZATION, SCOPE_ID))
+        assertThatCode(() -> ReceiptManageAccessGuard.requireManage(other, USER_ID, ReceiptScopeType.ORGANIZATION, SCOPE_ID))
                 .doesNotThrowAnyException();
         verify(other).checkAdminOrHasPermissionInScope(USER_ID, SCOPE_ID, "ORGANIZATION", "RECEIPT_MANAGE");
-        assertForbidden(() -> ReceiptAccessPolicy.requireManage(other, USER_ID, ReceiptScopeType.PLATFORM, 0L));
+        assertForbidden(() -> ReceiptManageAccessGuard.requireManage(other, USER_ID, ReceiptScopeType.PLATFORM, 0L));
         verifyNoInteractions(accessControlService);
     }
 
@@ -116,7 +116,7 @@ class ReceiptAccessPolicyTest {
     class ReadFacade {
 
         @Mock private ReceiptService receiptService;
-        @Mock private ReceiptAccessPolicy accessPolicy;
+        @Mock private ReceiptManageAccessGuard accessPolicy;
 
         private ReceiptManagementReadFacade facade() {
             return new ReceiptManagementReadFacade(receiptService, accessPolicy);

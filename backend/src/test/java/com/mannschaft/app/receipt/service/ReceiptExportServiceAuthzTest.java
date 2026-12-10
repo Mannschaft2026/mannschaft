@@ -29,7 +29,7 @@ import static org.mockito.Mockito.doThrow;
  * {@code GET /api/v1/admin/receipts/export} を含む閲覧系4メソッドが checkMembership 止まりで
  * ORGANIZATION の MEMBER にも開いていることを想定し、checkAdminOrAbove に是正した。
  * CMP-261208-1107 で「ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ」
- * （{@link ReceiptAccessPolicy#requireManage}）へ絞った。
+ * （{@link ReceiptManageAccessGuard#requireManage}）へ絞った。
  * {@code getZipJob} はジョブ作成時に固定したスコープを使うため {@link ReceiptExportServiceTest}
  * の既存テスト（ジョブ不存在系）と重複しない別クラスにした。</p>
  */
@@ -38,7 +38,7 @@ import static org.mockito.Mockito.doThrow;
 class ReceiptExportServiceAuthzTest {
 
     @Mock private ReceiptRepository receiptRepository;
-    @Mock private ReceiptAccessPolicy receiptAccessPolicy;
+    @Mock private ReceiptManageAccessGuard receiptManageAccessGuard;
 
     @InjectMocks
     private ReceiptExportService service;
@@ -55,7 +55,7 @@ class ReceiptExportServiceAuthzTest {
         @DisplayName("ORGANIZATIONスコープ: RECEIPT_MANAGE の無い者（委譲なし DEPUTY_ADMIN・MEMBER）は403（COMMON_002）で拒否される")
         void member_isForbidden() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+                    .when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
 
             assertThatThrownBy(() -> service.exportCsv(SCOPE_TYPE, SCOPE_ID, null, null, null, false, ACTOR_ID))
                     .isInstanceOf(BusinessException.class)
@@ -66,7 +66,7 @@ class ReceiptExportServiceAuthzTest {
         @Test
         @DisplayName("ORGANIZATIONスコープ: ADMIN・RECEIPT_MANAGE 付き DEPUTY_ADMIN は200相当で取得できる")
         void admin_isAllowed() {
-            doNothing().when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+            doNothing().when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
             given(receiptRepository.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.mannschaft.app.receipt.entity.ReceiptEntity>>any()))
                     .willReturn(java.util.List.of());
 
@@ -83,7 +83,7 @@ class ReceiptExportServiceAuthzTest {
         @DisplayName("ORGANIZATIONスコープ: RECEIPT_MANAGE の無い者（委譲なし DEPUTY_ADMIN・MEMBER）は403（COMMON_002）で拒否される")
         void member_isForbidden() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+                    .when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
 
             DownloadZipRequest request = new DownloadZipRequest("ORGANIZATION", SCOPE_ID, null, null);
 
@@ -96,7 +96,7 @@ class ReceiptExportServiceAuthzTest {
         @Test
         @DisplayName("ORGANIZATIONスコープ: ADMIN・RECEIPT_MANAGE 付き DEPUTY_ADMIN は200相当で取得できる")
         void admin_isAllowed() {
-            doNothing().when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+            doNothing().when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
             given(receiptRepository.count(any(org.springframework.data.jpa.domain.Specification.class))).willReturn(0L);
 
             DownloadZipRequest request = new DownloadZipRequest("ORGANIZATION", SCOPE_ID, null, null);
@@ -113,7 +113,7 @@ class ReceiptExportServiceAuthzTest {
         @DisplayName("ORGANIZATIONスコープ: RECEIPT_MANAGE の無い者（委譲なし DEPUTY_ADMIN・MEMBER）は403（COMMON_002）で拒否される")
         void member_isForbidden() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+                    .when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
 
             assertThatThrownBy(() -> service.getDescriptionSuggestions(SCOPE_TYPE, SCOPE_ID, null, ACTOR_ID))
                     .isInstanceOf(BusinessException.class)
@@ -124,7 +124,7 @@ class ReceiptExportServiceAuthzTest {
         @Test
         @DisplayName("ORGANIZATIONスコープ: ADMIN・RECEIPT_MANAGE 付き DEPUTY_ADMIN は200相当で取得できる")
         void admin_isAllowed() {
-            doNothing().when(receiptAccessPolicy).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
+            doNothing().when(receiptManageAccessGuard).requireManage(eq(ACTOR_ID), eq(SCOPE_TYPE), eq(SCOPE_ID));
 
             assertThatCode(() -> service.getDescriptionSuggestions(SCOPE_TYPE, SCOPE_ID, null, ACTOR_ID))
                     .doesNotThrowAnyException();
