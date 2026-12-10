@@ -10,9 +10,17 @@ import com.mannschaft.app.member.MemberMapper;
 import com.mannschaft.app.member.dto.MemberProfileResponse;
 import com.mannschaft.app.member.dto.SelfEditMemberProfileRequest;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
+import com.mannschaft.app.member.entity.MemberProfileFieldEntity;
+import com.mannschaft.app.member.entity.TeamPageEntity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Map;
+import java.util.function.Function;
 import com.mannschaft.app.member.repository.MemberProfileFieldRepository;
 import com.mannschaft.app.member.repository.MemberProfileRepository;
-import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,13 +34,28 @@ public class MemberProfileSelfEditWriter {
     private final MemberProfileFieldRepository fields;
     private final MemberMapper mapper;
     private final ObjectMapper objectMapper;
+    private final EntityManager entityManager;
 
     @Transactional
-    public MemberProfileResponse write(MemberProfileEntity entity, Long teamId, SelfEditMemberProfileRequest request) {
+    public MemberProfileResponse write(Long profileId, Long actorUserId, Long pageId, Long teamId,
+                                       SelfEditMemberProfileRequest request) {
+        MemberProfileEntity entity = entityManager.find(MemberProfileEntity.class, profileId, LockModeType.PESSIMISTIC_WRITE);
+        if (entity == null) throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
+        TeamPageEntity page = entityManager.find(TeamPageEntity.class, pageId, LockModeType.PESSIMISTIC_WRITE);
+        if (page == null) throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        entityManager.refresh(page, LockModeType.PESSIMISTIC_WRITE);
+        if (!pageId.equals(entity.getTeamPageId()) || !actorUserId.equals(entity.getUserId())
+                || !Boolean.TRUE.equals(entity.getIsVisible()) || !teamId.equals(page.getTeamId())) {
+            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        }
+        if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {
+            throw new BusinessException(MemberErrorCode.SELF_EDIT_NOT_ALLOWED);
+        }
         String custom = request.getCustomFieldValues() == null ? entity.getCustomFieldValues()
                 : mergeSelfFields(teamId, entity.getCustomFieldValues(), request.getCustomFieldValues());
         entity.selfEdit(request.getBio() == null ? entity.getBio() : request.getBio(), entity.getPhotoS3Key(), custom);
-        return mapper.toMemberProfileResponse(profiles.save(entity));
+        return mapper.toMemberProfileResponse(entity);
     }
 
     private String mergeSelfFields(Long teamId, String original, String changes) {
@@ -42,15 +65,17 @@ public class MemberProfileSelfEditWriter {
             if (updates == null || !updates.isObject() || existing == null || !existing.isObject()) {
                 throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
             }
-            Set<String> allowed = fields.findByTeamIdAndIsActiveTrueOrderBySortOrder(teamId).stream()
-                    .map(field -> field.getId().toString()).collect(Collectors.toSet());
+            Map<String, MemberProfileFieldEntity> allowed = fields.findByTeamIdAndIsActiveTrueOrderBySortOrder(teamId)
+                    .stream().collect(Collectors.toMap(field -> field.getId().toString(), Function.identity()));
             ObjectNode merged = (ObjectNode) existing.deepCopy();
             var entries = updates.fields();
             while (entries.hasNext()) {
                 var entry = entries.next();
-                if (!allowed.contains(entry.getKey()) || !entry.getValue().isTextual()) {
+                MemberProfileFieldEntity field = allowed.get(entry.getKey());
+                if (field == null || !entry.getValue().isTextual()) {
                     throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
                 }
+                validateValue(field, entry.getValue().textValue());
                 merged.set(entry.getKey(), entry.getValue());
             }
             return objectMapper.writeValueAsString(merged);
@@ -58,4 +83,28 @@ public class MemberProfileSelfEditWriter {
             throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
         }
     }
+    private void validateValue(MemberProfileFieldEntity field, String value) throws JsonProcessingException {
+        if (value.isBlank()) {
+            if (Boolean.TRUE.equals(field.getIsRequired())) throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
+            return;
+        }
+        try {
+            switch (field.getFieldType()) {
+                case TEXT -> { }
+                case NUMBER -> new BigDecimal(value);
+                case DATE -> LocalDate.parse(value);
+                case SELECT -> {
+                    JsonNode options = field.getOptions() == null ? null : objectMapper.readTree(field.getOptions());
+                    boolean found = false;
+                    if (options != null && options.isArray()) {
+                        for (JsonNode option : options) if (option.isTextual() && value.equals(option.textValue())) found = true;
+                    }
+                    if (!found) throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
+                }
+            }
+        } catch (NumberFormatException | DateTimeParseException ex) {
+            throw new BusinessException(MemberErrorCode.INVALID_CUSTOM_FIELD);
+        }
+    }
+
 }

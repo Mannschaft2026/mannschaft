@@ -154,7 +154,7 @@ public class MemberProfileService {
         if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {
             throw new BusinessException(MemberErrorCode.SELF_EDIT_NOT_ALLOWED);
         }
-        return selfEditWriter.write(entity, page.getTeamId(), request);
+        return selfEditWriter.write(profileId, actorUserId, page.getId(), page.getTeamId(), request);
     }
 
     /**

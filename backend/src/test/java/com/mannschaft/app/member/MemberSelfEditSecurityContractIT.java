@@ -222,6 +222,40 @@ class MemberSelfEditSecurityContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        void カスタム項目の型と必須と選択肢を検証する() throws Exception {
+            Long id = 自分の紹介を用意する(true);
+            MemberProfileFieldEntity number = fieldRepository.saveAndFlush(MemberProfileFieldEntity.builder()
+                    .teamId(teamAId).fieldName("数値").fieldType(FieldType.NUMBER).isRequired(true).build());
+            MemberProfileFieldEntity date = fieldRepository.saveAndFlush(MemberProfileFieldEntity.builder()
+                    .teamId(teamAId).fieldName("日付").fieldType(FieldType.DATE).build());
+            MemberProfileFieldEntity select = fieldRepository.saveAndFlush(MemberProfileFieldEntity.builder()
+                    .teamId(teamAId).fieldName("選択").fieldType(FieldType.SELECT).options("[\"A\",\"B\"]").build());
+            String token = "Bearer " + tokens.issueAccessToken(memberAId, List.of("MEMBER"));
+            for (Map<String, String> invalid : List.of(Map.of(number.getId().toString(), ""),
+                    Map.of(number.getId().toString(), "abc"), Map.of(date.getId().toString(), "2026-02-30"),
+                    Map.of(select.getId().toString(), "C"))) {
+                String body = objectMapper.writeValueAsString(Map.of("customFieldValues", objectMapper.writeValueAsString(invalid)));
+                mockMvc.perform(patch("/api/v1/team/members/{id}/self", id).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+            }
+        }
+
+        @Test
+        void 非表示プロフィールは本人でも編集できない() throws Exception {
+            Long id = 自分の紹介を用意する(true);
+            MemberProfileEntity profile = profileRepository.findById(id).orElseThrow();
+            profile.update(profile.getDisplayName(), profile.getMemberNumber(), profile.getPhotoS3Key(),
+                    profile.getBio(), profile.getPosition(), profile.getCustomFieldValues(), profile.getSortOrder(), false);
+            em.flush(); em.clear();
+            mockMvc.perform(patch("/api/v1/team/members/{id}/self", id)
+                    .header("Authorization", "Bearer " + tokens.issueAccessToken(memberAId, List.of("MEMBER")))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"bio\":\"不許可\"}"))
+                    .andExpect(status().isNotFound());
+            em.clear();
+            assertThat(profileRepository.findById(id).orElseThrow().getBio()).isEqualTo("変更前");
+        }
+
+        @Test
         @DisplayName("本人は表示名と任意の写真キーを指定できない")
         void 管理項目と任意画像キーは拒否される() throws Exception {
             Long id = 自分の紹介を用意する(true);
