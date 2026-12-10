@@ -321,7 +321,7 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("ALIC-1: 運営アカウント（立場 SYSTEM_ADMIN）も公開詳細と同じく課金結果に従い、titleHidden の未課金記事を一覧から除く（戦役 Z-A PR4・§3.6）")
+        @DisplayName("ALIC-1: 所属のない運営アカウント（戦役 Z-C1 で立場 SYSTEM_ADMIN を削除し nonMember に解決）も公開詳細と同じく課金結果に従い、titleHidden の未課金記事を一覧から除く（戦役 Z-A PR4・§3.6）")
         void ALIC1_システム管理者も課金結果に従う() {
             given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
             Pageable pageable = PageRequest.of(0, 10);
@@ -332,7 +332,7 @@ class PublicPostQueryServiceTest {
                     .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
 
             Page<PublicPostSummary> result = service.listPublicPostsByTeam(
-                    TEAM_ID, pageable, new ViewerContext(9L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of()));
+                    TEAM_ID, pageable, ViewerContext.nonMember(9L));
 
             assertThat(result.getContent()).isEmpty();
             assertThat(result.getTotalElements()).isZero();
