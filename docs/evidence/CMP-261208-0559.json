@@ -11,11 +11,11 @@
         "check": "Install",
         "failedRunId": 47941423360,
         "baseEvidenceRunIds": [
-          48011358449,
-          48010489642
+          47946241079,
+          47949559790
         ],
         "fixPr": 5508,
-        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で落ちた（「許可されない脆弱性: high @mapbox/node-pre-gyp」。同じ時間帯の別ブランチ feature/CMP-261125-2120-blog-id-oracle・feature/cmp-261205-2113-chart-authz の run も同じステップ・同じ理由で失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR #5508（2026-12-08T08:39:50Z に main へマージ）で修正。注意: 失敗 run は 2026-12-07T23:08Z に作られた run の 3 回目の再実行（run_started_at 2026-12-08T08:44:49Z）で、再実行は元の merge ref を使うため #5508 を含まない。run_started_at が #5508 のマージより後なので、ゲートの「修正 PR は失敗 run の開始より後にマージ」の照合は通らない見込み"
+        "reason": "Frontend — CI の Install ジョブの npm audit が、tar の新しい high 脆弱性（@mapbox/node-pre-gyp 経由、GHSA-5qxq-cgm8-6j7r / GHSA-343g-5v7x-x325）で main 由来で落ちた（「許可されない脆弱性: high @mapbox/node-pre-gyp」。失敗 run の作成（2026-12-07T23:08:53Z）の前後の別ブランチ feature/cmp-261124-0159-pr-f2d（run 47946241079、23:37:57Z 作成）・fix/cmp-261001-0632-attendance-display（run 47949559790、23:59:24Z 作成）の run も同じステップ・同じ理由で失敗）。PR の変更とは無関係。CMP-261202-1157 の免除追加 PR #5508（2026-12-08T08:39:50Z に main へマージ）で修正。注意: 失敗 run は 2026-12-07T23:08:53Z に作られた run の 3 回目の再実行（run_started_at 2026-12-08T08:44:49Z、#5502 のマージ 2026-12-09T11:41:14Z より前）で、再実行は元の merge ref を使うため #5508 を含まない。ゲートは CMP-261210-0003（#5611）以降、修正 PR のマージ・比較 run の窓を run の作成時刻（created_at）で照合する"
       }
     ]
   },
