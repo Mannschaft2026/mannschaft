@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS shift_budget_publication_audit_receipts;
