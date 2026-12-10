@@ -95,9 +95,15 @@ public class StompAccessRevoker implements DisposableBean {
                 log.warn("WebSocket 再認可の判定に失敗したため購読を外す: destination={}", target.destination(), failure);
                 permitted = Set.of();
             }
+            List<String> refreshedKeys = refreshKeys(target);
             for (StompSubscriptionLedger.Binding binding : entry.getValue()) {
-                if (!containsUser(permitted, binding.userId()) && revokeBinding(binding)) {
-                    revoked++;
+                if (!containsUser(permitted, binding.userId())) {
+                    if (revokeBinding(binding)) {
+                        revoked++;
+                    }
+                } else if (refreshedKeys != null && !refreshedKeys.equals(binding.keys())) {
+                    // 宛先の帰属が変わった（試合の対戦相手の変更など）。以後の失効を新しい帰属で受けられるようにする
+                    ledger.replaceKeys(binding, refreshedKeys);
                 }
             }
         }
@@ -126,6 +132,16 @@ public class StompAccessRevoker implements DisposableBean {
         handler.handleMessage(MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders()));
         log.debug("WebSocket 購読を解除: destination={}", binding.destination());
         return true;
+    }
+
+    /** 宛先の失効キーを引き直す（宛先ごとに 1 回。引けなければ null で据え置く）。 */
+    private List<String> refreshKeys(Target target) {
+        try {
+            return target.authorizer().invalidationKeys(target.destination()).stream().sorted().toList();
+        } catch (RuntimeException failure) {
+            log.warn("WebSocket 失効キーの引き直しに失敗（据え置く）: destination={}", target.destination());
+            return null;
+        }
     }
 
     /** 未ログイン（null）を含みうる判定結果に利用者が含まれるか（不変集合の contains(null) は例外のため分ける）。 */

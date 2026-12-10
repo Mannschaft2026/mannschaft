@@ -111,6 +111,42 @@ public class ChatChannelStompAccess implements StompDestinationAuthorizer {
                 .orElse(Set.of());
     }
 
+    /** 終了通知の本文を読む（宛先 /events の {@code ChatChannelEventPayload}）。 */
+    private static final com.fasterxml.jackson.databind.ObjectMapper NOTICE_READER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** 画面を閉じる・無効化する合図として、閲覧資格を失った購読者にも届ける通知の種別（F04.2.1 §3.10）。 */
+    private static final Set<String> CHANNEL_TERMINAL_TYPES = Set.of("CHANNEL_DELETED", "CHANNEL_ARCHIVED");
+
+    /** 本人にだけ届ける除外通知の種別。 */
+    private static final String MEMBER_KICKED = "MEMBER_KICKED";
+
+    /**
+     * {@code /topic/channels/{id}/events} の終了通知だけを、閲覧資格を失った購読者へも届ける（本文・入力中は通さない）。
+     * チャンネルの削除・アーカイブはその購読者へ、{@code MEMBER_KICKED} は外された本人の購読へだけ。
+     */
+    @Override
+    public boolean permitsTerminalNotice(Long userId, String destination, byte[] payload) {
+        if (userId == null || destination == null || payload == null) {
+            return false;
+        }
+        Matcher matcher = CHANNEL_DESTINATION.matcher(destination);
+        if (!matcher.matches() || matcher.group(2) == null) {
+            return false;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode notice = NOTICE_READER.readTree(payload);
+            String type = notice.path("type").asText("");
+            if (CHANNEL_TERMINAL_TYPES.contains(type)) {
+                return true;
+            }
+            return MEMBER_KICKED.equals(type) && notice.path("userId").isIntegralNumber()
+                    && userId.equals(notice.path("userId").asLong());
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private static Optional<Long> channelIdOf(String destination) {
         if (destination == null) {
             return Optional.empty();

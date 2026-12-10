@@ -48,6 +48,8 @@ public class MatchLiveStompAccess implements StompDestinationAuthorizer {
     public Set<String> invalidationKeys(String destination) {
         return matchIdOf(destination).flatMap(matchRepository::findById).map(match -> {
             Set<String> keys = new HashSet<>();
+            // 試合単位のキー（対戦相手の変更で失効させ、既存購読を再判定し、失効キーを引き直す）
+            keys.add(StompAccessKeys.match(match.getId()));
             if (match.getTeamId() != null) {
                 keys.add(StompAccessKeys.team(match.getTeamId()));
             }

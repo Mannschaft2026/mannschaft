@@ -69,7 +69,15 @@ public class StompSubscriptionLedger implements ChannelInterceptor {
     private static final class SessionState {
         private final ConcurrentMap<String, Binding> bindings = new ConcurrentHashMap<>();
         private final ConcurrentMap<String, Memo> memos = new ConcurrentHashMap<>();
+        /** 外した直後の購読（終了通知だけを届けるため。{@link #REVOKED_RETENTION_NANOS} で忘れる）。 */
+        private final ConcurrentMap<String, Revoked> revoked = new ConcurrentHashMap<>();
     }
+
+    private record Revoked(Binding binding, long expiresAtNanos) {
+    }
+
+    /** 外した購読を、終了通知（タブを閉じる合図）のために覚えておく時間。 */
+    static final long REVOKED_RETENTION_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
 
     /** 宛先を受け持つ判定器（無ければ空。チームに帰属しない宛先）。 */
     public Optional<StompDestinationAuthorizer> authorizerFor(String destination) {
@@ -104,6 +112,7 @@ public class StompSubscriptionLedger implements ChannelInterceptor {
             SessionState state = sessions.get(sessionId);
             if (state != null) {
                 state.bindings.remove(subscriptionId);
+                state.revoked.remove(subscriptionId);
             }
         }
         return message;
@@ -170,7 +179,40 @@ public class StompSubscriptionLedger implements ChannelInterceptor {
             return false;
         }
         state.memos.remove(binding.destination());
-        return state.bindings.remove(binding.subscriptionId(), binding);
+        boolean removed = state.bindings.remove(binding.subscriptionId(), binding);
+        if (removed) {
+            long now = System.nanoTime();
+            state.revoked.values().removeIf(r -> now - r.expiresAtNanos() >= 0);
+            state.revoked.put(binding.subscriptionId(), new Revoked(binding, now + REVOKED_RETENTION_NANOS));
+        }
+        return removed;
+    }
+
+    /**
+     * 外した直後の購読（終了通知を届けてよいかの判定にだけ使う。本文の配送には使わない）。
+     */
+    public Optional<Binding> revokedBinding(String sessionId, String subscriptionId, String destination) {
+        if (sessionId == null || subscriptionId == null || destination == null) {
+            return Optional.empty();
+        }
+        SessionState state = sessions.get(sessionId);
+        Revoked revoked = state == null ? null : state.revoked.get(subscriptionId);
+        if (revoked == null || System.nanoTime() - revoked.expiresAtNanos() >= 0
+                || !revoked.binding().destination().equals(destination)) {
+            return Optional.empty();
+        }
+        return Optional.of(revoked.binding());
+    }
+
+    /**
+     * 購読の失効キーを置き換える（宛先の帰属が変わったとき。台帳の購読が同じものであるときだけ）。
+     */
+    public void replaceKeys(Binding binding, List<String> keys) {
+        SessionState state = sessions.get(binding.sessionId());
+        if (state != null) {
+            state.bindings.replace(binding.subscriptionId(), binding, new Binding(binding.sessionId(),
+                    binding.subscriptionId(), binding.destination(), binding.userId(), binding.authorizer(), keys));
+        }
     }
 
     /** 記録している購読の数（試験・観測用）。 */

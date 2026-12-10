@@ -1,5 +1,6 @@
 package com.mannschaft.app.corkboard.ws;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.websocket.StompAccessKeys;
 import com.mannschaft.app.common.websocket.StompDestinationAuthorizer;
@@ -47,6 +48,8 @@ public class CorkboardStompAccess implements StompDestinationAuthorizer {
 
     private final CorkboardRepository corkboardRepository;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 組織のボードの一括判定（在籍者 ID の一括取得。単体の {@code canAccessScopeContent} と同じ在籍の判定）。 */
+    private final AccessControlService accessControlService;
 
     @Override
     public boolean handles(String destination) {
@@ -83,6 +86,14 @@ public class CorkboardStompAccess implements StompDestinationAuthorizer {
         if (SCOPE_TEAM.equals(entity.getScopeType()) && entity.getScopeId() != null) {
             // チームのボードは購読者数に比例しない一括判定（結果は canAccessScopeContent と一致）
             return scopeContentAccessGate.filterAccessibleUserIdsInTeam(entity.getScopeId(), ids);
+        }
+        if (SCOPE_ORGANIZATION.equals(entity.getScopeType()) && entity.getScopeId() != null) {
+            // 組織のボードは在籍だけで決まる（親チーム上限は TEAM だけ）。在籍者 ID の一括取得 1 本と突き合わせる
+            Set<Long> members = new HashSet<>(
+                    accessControlService.listActiveMemberIds(entity.getScopeId(), SCOPE_ORGANIZATION));
+            Set<Long> permitted = new HashSet<>(ids);
+            permitted.retainAll(members);
+            return permitted;
         }
         Set<Long> permitted = new HashSet<>();
         for (Long userId : ids) {

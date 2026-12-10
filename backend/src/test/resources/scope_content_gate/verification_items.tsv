@@ -50,3 +50,9 @@ V-0159-96-2	AC-0159-96	世代不一致時の再判定は 1 セッション × �
 V-0159-100-1	AC-0159-100	在籍を残したまま組織ボード B の共有先から外すと B は 0 件・再購読拒否、チームのボード C は受信継続	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	実装済み
 V-0159-100-2	AC-0159-100	公開チームでロールを下げた直後から、ロール限定の宛先の受信が 0 件	PR-WS	TeamContentWebSocketRevocationIT#ロール変更の直後から届かない	実装済み
 V-0159-100-3	AC-0159-100	解除は購読単位で、失効キーに依存しない同じ利用者の別の宛先は外さない	PR-WS	StompAccessRevokerTest#別の宛先は受信を続ける	実装済み
+V-0159-37-9	AC-0159-37	受信資格を失った・外した直後の購読へは本人宛ての終了通知だけを届け、本文と他人宛ては落とす	PR-WS	TeamContentOutboundGuardInterceptorTest#終了通知だけは本人へ届く	実装済み
+V-0159-37-10	AC-0159-37	一括退出の再発行では世代を上げない（一括イベントで失効済み）	PR-WS	StompAccessInvalidationListenerTest#一括退出の再発行は重ねない	実装済み
+V-0159-95-5	AC-0159-95	世代を読めなかったノードはメモを全て捨て、復旧直後は DB で再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#不通の後は再判定する	実装済み
+V-0159-95-6	AC-0159-95	コミット前の世代更新が共有ストアへ届かなければ発行元を巻き戻す	PR-WS	StompAccessInvalidationListenerTest#コミット前に書けなければ巻き戻す	実装済み
+V-0159-95-7	AC-0159-95	二ノードで、コミット後の世代更新が届かなくても復旧直後に旧許可を再利用せず、未送の失効は再送される	PR-WS	StompAccessInvalidationListenerTest#復旧直後に旧許可を再利用しない	実装済み
+V-0159-100-4	AC-0159-100	受信資格が残る購読は宛先の帰属の変更に合わせて失効キーを引き直す	PR-WS	StompAccessRevokerTest#失効キーを引き直す	実装済み

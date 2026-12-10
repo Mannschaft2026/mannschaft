@@ -69,6 +69,19 @@ class StompAccessRevokerTest {
         assertThat(ledger.binding("s2", "b", "/topic/channels/10")).isPresent();
     }
 
+    @Test
+    @DisplayName("V-0159-100-4: 受信資格が残る購読は、宛先の帰属の変更（試合の対戦相手の変更など）に合わせて失効キーを引き直す")
+    void 失効キーを引き直す() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "a", "/topic/channels/10", 1L);
+        authorizer.extraKey = "TEAM:9";
+
+        revoker(true).revokeNow(Set.of("CHANNEL:10"));
+
+        assertThat(ledger.binding("s1", "a", "/topic/channels/10").orElseThrow().keys()).contains("TEAM:9");
+        assertThat(ledger.bindingsFor(Set.of("TEAM:9"))).hasSize(1);
+    }
+
     private StompAccessRevoker revoker(boolean proceed) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("hook", (StompRevocationDelayHook) keys -> proceed);

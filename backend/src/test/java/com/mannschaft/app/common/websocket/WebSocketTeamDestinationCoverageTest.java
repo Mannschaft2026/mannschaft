@@ -50,7 +50,7 @@ class WebSocketTeamDestinationCoverageTest {
     /** 判定器（handles は宛先の形だけを見るため依存は不要）。 */
     private static final List<StompDestinationAuthorizer> AUTHORIZERS = List.of(
             new ChatChannelStompAccess(null),
-            new CorkboardStompAccess(null, null),
+            new CorkboardStompAccess(null, null, null),
             new MatchLiveStompAccess(null, null, null),
             new EmergencyClosureStompAccess(null, null));
 

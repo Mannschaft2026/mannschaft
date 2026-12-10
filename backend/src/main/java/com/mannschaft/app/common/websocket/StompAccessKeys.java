@@ -28,6 +28,16 @@ public final class StompAccessKeys {
     }
 
     /**
+     * 試合のキー。試合の帰属（対戦相手など閲覧資格を決める値）の変更で失効する。
+     *
+     * @param matchId 試合 ID
+     * @return キー
+     */
+    public static String match(java.util.UUID matchId) {
+        return "MATCH:" + matchId;
+    }
+
+    /**
      * チャンネルのキー。チャンネルメンバー行の削除（kick・退出）で失効する。
      *
      * @param channelId チャンネル ID

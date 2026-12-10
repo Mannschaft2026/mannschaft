@@ -52,6 +52,21 @@ public interface StompDestinationAuthorizer {
      * @param userIds     利用者 ID（未ログインの {@code null} を含みうる）
      * @return 受信してよい利用者 ID（{@code null} を含みうる）
      */
+    /**
+     * 受信資格を失った（または外した直後の）購読者へも届けてよい<b>終了通知</b>か（CMP-261124-0159 PR-WS）。
+     *
+     * <p>本文の認可は緩めない。チャットの {@code /events} の削除・アーカイブ通知と、本人宛ての {@code MEMBER_KICKED} のように、
+     * 購読していた画面を閉じる合図だけを、その購読（または本人）に限って通す。既定は通さない。</p>
+     *
+     * @param userId      購読者（未ログインは null）
+     * @param destination STOMP 宛先
+     * @param payload     フレームの本文
+     * @return 終了通知として届けてよければ {@code true}
+     */
+    default boolean permitsTerminalNotice(Long userId, String destination, byte[] payload) {
+        return false;
+    }
+
     default Set<Long> filterPermitted(String destination, Collection<Long> userIds) {
         Set<Long> permitted = new HashSet<>();
         for (Long userId : new HashSet<>(userIds)) {

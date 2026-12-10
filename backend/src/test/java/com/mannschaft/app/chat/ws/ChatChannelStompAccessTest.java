@@ -69,4 +69,23 @@ class ChatChannelStompAccessTest {
         assertThat(access.decide(5L, 88L)).isEqualTo(ChatChannelStompAccess.Decision.DENIED);
         verify(chatChannelAccessGuard, never()).isClosedForViewer(anyLong(), any());
     }
+    @Test
+    @DisplayName("PR-WS: /events の終了通知は、削除・アーカイブは購読者へ、MEMBER_KICKED は本人へだけ。本文・他人宛て・本文の宛先は通さない")
+    void 終了通知の判定() {
+        String events = "/topic/channels/5/events";
+        assertThat(access.permitsTerminalNotice(77L, events, json("{\"type\":\"CHANNEL_DELETED\"}"))).isTrue();
+        assertThat(access.permitsTerminalNotice(77L, events, json("{\"type\":\"CHANNEL_ARCHIVED\"}"))).isTrue();
+        assertThat(access.permitsTerminalNotice(77L, events, json("{\"type\":\"MEMBER_KICKED\",\"userId\":77}"))).isTrue();
+        assertThat(access.permitsTerminalNotice(88L, events, json("{\"type\":\"MEMBER_KICKED\",\"userId\":77}"))).isFalse();
+        assertThat(access.permitsTerminalNotice(77L, events, json("{\"type\":\"CHANNEL_UNARCHIVED\"}"))).isFalse();
+        assertThat(access.permitsTerminalNotice(77L, "/topic/channels/5", json("{\"type\":\"CHANNEL_DELETED\"}")))
+                .as("本文の宛先は終了通知の扱いをしない").isFalse();
+        assertThat(access.permitsTerminalNotice(null, events, json("{\"type\":\"CHANNEL_DELETED\"}"))).isFalse();
+        assertThat(access.permitsTerminalNotice(77L, events, json("not-json"))).isFalse();
+        verifyNoInteractions(chatChannelAccessGuard);
+    }
+
+    private static byte[] json(String value) {
+        return value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
 }

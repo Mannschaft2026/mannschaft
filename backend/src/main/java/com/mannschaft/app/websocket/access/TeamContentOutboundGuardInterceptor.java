@@ -83,9 +83,30 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
         Optional<StompSubscriptionLedger.Binding> binding =
                 ledger.binding(accessor.getSessionId(), accessor.getSubscriptionId(), destination);
         if (binding.isEmpty()) {
+            // 外した直後の購読へは、画面を閉じる終了通知だけを届ける（本文は届けない）
+            Optional<StompSubscriptionLedger.Binding> revoked =
+                    ledger.revokedBinding(accessor.getSessionId(), accessor.getSubscriptionId(), destination);
+            if (revoked.isPresent() && terminalNotice(revoked.get(), message)) {
+                return message;
+            }
             return drop("unbound");
         }
-        return permits(binding.get()) ? message : null;
+        if (permits(binding.get())) {
+            return message;
+        }
+        return terminalNotice(binding.get(), message) ? message : null;
+    }
+
+    /** 受信資格の無い購読者へも届けてよい終了通知か（判定器に委ねる。判定できなければ届けない）。 */
+    private static boolean terminalNotice(StompSubscriptionLedger.Binding binding, Message<?> message) {
+        if (!(message.getPayload() instanceof byte[] payload)) {
+            return false;
+        }
+        try {
+            return binding.authorizer().permitsTerminalNotice(binding.userId(), binding.destination(), payload);
+        } catch (RuntimeException failure) {
+            return false;
+        }
     }
 
     /** 購読 1 件について、今送ってよいか（メモ命中時は DB を引かない）。 */
@@ -96,6 +117,8 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
         } catch (RuntimeException failure) {
             log.warn("WebSocket 送出ガード: 世代番号を読めないため送らない（fail-closed）: {}",
                     failure.getClass().getSimpleName());
+            // 不通の間に失効を取りこぼしうる。復旧直後に旧許可を再利用しないよう、このノードのメモを全て捨てる
+            ledger.evictAllMemos();
             drop("generation-unavailable");
             return false;
         }
