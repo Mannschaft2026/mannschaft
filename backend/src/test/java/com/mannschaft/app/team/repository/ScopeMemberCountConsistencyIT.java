@@ -141,7 +141,7 @@ class ScopeMemberCountConsistencyIT extends AbstractMySqlIntegrationTest {
     @DisplayName("組織階層一覧は親の人数を合算せず子ごとの直属人数を表示する")
     void childOrganizationsKeepTheirOwnCounts() {
         var withMembers = persistOrganization("child", keyword, organization.getId());
-        var emptyChild = persistOrganization("empty-child", keyword, organization.getId());
+        var emptyChild = persistOrganization("child0", keyword, organization.getId());
         seed(ScopeType.ORGANIZATION, withMembers.getId(), organization.getId());
         Long requesterId = activeUser();
         flushClear();
