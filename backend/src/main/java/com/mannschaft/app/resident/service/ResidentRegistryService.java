@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.resident.ResidentErrorCode;
@@ -37,6 +38,8 @@ public class ResidentRegistryService {
     private final EncryptionService encryptionService;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * 居室の居住者一覧を取得する。
      * 認可: 居室が実在するスコープ（entity由来）のメンバーのみ閲覧可能。
@@ -44,7 +47,7 @@ public class ResidentRegistryService {
     public List<ResidentResponse> listByUnit(Long actorUserId, Long unitId) {
         DwellingUnitEntity unit = dwellingUnitRepository.findById(unitId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
-        accessControlService.checkMembership(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
 
         List<ResidentRegistryEntity> entities =
                 residentRepository.findByDwellingUnitIdOrderByIsPrimaryDescMoveInDateAsc(unitId);

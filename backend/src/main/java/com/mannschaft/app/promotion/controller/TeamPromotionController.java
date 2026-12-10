@@ -2,6 +2,7 @@ package com.mannschaft.app.promotion.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.promotion.dto.AudienceEstimateResponse;
 import com.mannschaft.app.promotion.dto.CreatePromotionRequest;
@@ -39,6 +40,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class TeamPromotionController {
 
     private final PromotionService promotionService;
+    /** 親チーム上限の門（CMP-261124-0159 PR-W7）。PromotionService は凍結ストアの照合キーに載るため、門はトランザクションの外のここで通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @GetMapping("/api/v1/teams/{teamId}/promotions")
     @Operation(summary = "プロモーション一覧")
@@ -47,6 +50,7 @@ public class TeamPromotionController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        requireContentAccess(teamId);
         Page<PromotionResponse> result = promotionService.list("TEAM", teamId, status,
                 PageRequest.of(page, Math.min(size, 50)), SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
@@ -67,6 +71,7 @@ public class TeamPromotionController {
     @Operation(summary = "プロモーション詳細")
     public ResponseEntity<ApiResponse<PromotionResponse>> get(
             @PathVariable Long teamId, @PathVariable Long id) {
+        requireContentAccess(teamId);
         return ResponseEntity.ok(ApiResponse.of(promotionService.get("TEAM", teamId, id, SecurityUtils.getCurrentUserId())));
     }
 
@@ -118,6 +123,7 @@ public class TeamPromotionController {
     @Operation(summary = "効果測定")
     public ResponseEntity<ApiResponse<PromotionStatsResponse>> getStats(
             @PathVariable Long teamId, @PathVariable Long id) {
+        requireContentAccess(teamId);
         return ResponseEntity.ok(ApiResponse.of(promotionService.getStats("TEAM", teamId, id, SecurityUtils.getCurrentUserId())));
     }
 
@@ -126,6 +132,15 @@ public class TeamPromotionController {
     public ResponseEntity<ApiResponse<AudienceEstimateResponse>> estimateAudience(
             @PathVariable Long teamId,
             @RequestBody EstimateAudienceRequest request) {
+        requireContentAccess(teamId);
         return ResponseEntity.ok(ApiResponse.of(promotionService.estimateAudience("TEAM", teamId, request, SecurityUtils.getCurrentUserId())));
+    }
+
+    /**
+     * 読み取り（一覧・詳細・統計・配信対象見積）の入口で親チーム上限を判定する（存在確認より先。拒否は部外者と同一の 403 COMMON_002）。
+     * 見積は件数（人数）を返す読み取り用の POST のため、同じ門を通す。
+     */
+    private void requireContentAccess(Long teamId) {
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
     }
 }

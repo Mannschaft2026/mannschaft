@@ -39,6 +39,7 @@ const schedules = ref<ShiftScheduleResponse[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 /** 公開が拒否されたときの案内（時給未設定 400 / 競合 409）。null なら非表示。 */
 const publishError = ref<ShiftPublishErrorInfo | null>(null)
 
@@ -68,6 +69,8 @@ async function load() {
     schedules.value = data
   } catch (error) {
     schedules.value = []
+    // 非在籍・権限なし（403/404）は共通の「見つかりません」へ。トーストも再試行も出さない（CMP-261010-1814）
+    if (markIfDenied(error)) return
     loadFailed.value = true
     handleApiError(error, t('shift.scheduleList.fetchContext'))
   } finally {
