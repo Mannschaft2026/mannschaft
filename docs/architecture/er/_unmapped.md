@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 11
+- テーブル数: 12
 - ビュー数: 8
 
 ## ER 図
@@ -62,6 +62,10 @@ erDiagram
     shedlock {
         varchar name PK
     }
+    shift_budget_publication_audit_receipts {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+    }
     support_access_request_locks {
         bigint operator_user_id PK "ID参照"
     }
@@ -70,6 +74,7 @@ erDiagram
     billing_customers
     billing_price_band_versions
     organizations
+    shift_schedules
     users
     billing_contract_operations ||--o| billing_customer_migrations : "operation_id"
     billing_contracts ||--o| billing_customer_migrations : "contract_id"
@@ -89,6 +94,7 @@ erDiagram
     organizations |o..o{ notifications_archive : "ID参照(FKなし) organization_id"
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
+    shift_schedules ||..o{ shift_budget_publication_audit_receipts : "ID参照(FKなし) shift_schedule_id"
     users ||..o| support_access_request_locks : "ID参照(FKなし) operator_user_id"
 ```
 
@@ -129,6 +135,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `event_publication` | `listener_id` | 参照先テーブルを特定できない |
 | `notifications_archive` | `actor_id` | 参照先テーブルを特定できない |
 | `report_actions_archive` | `report_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_audit_receipts` | `execution_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -321,6 +328,17 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `lock_until` | `timestamp(3)` | NO | （なし） |  |
 | `locked_at` | `timestamp(3)` | NO | `CURRENT_TIMESTAMP(3)` （式） |  |
 | `locked_by` | `varchar(255)` | NO | （なし） |  |
+
+### `shift_budget_publication_audit_receipts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+| `event_type` | `varchar(100)` | NO | （なし） |  |
+| `organization_key` | `varchar(22)` | NO | （なし） |  |
 
 ### `support_access_request_locks`
 

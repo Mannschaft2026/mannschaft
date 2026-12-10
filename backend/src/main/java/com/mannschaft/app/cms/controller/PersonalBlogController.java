@@ -200,7 +200,7 @@ public class PersonalBlogController {
     @DeleteMapping("/me/blog/posts/{id}/shares/{shareId}")
     @Operation(summary = "共有取消")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "取消成功")
-    @AuthorizedInService // BlogPostShareService#revokeShare の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人/スコープADMIN以上を検証する（閲覧不可は不存在と同一の404）
+    @AuthorizedInService // BlogPostShareService#revokeShare の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<Void> revokeShare(
             @PathVariable Long id,
             @PathVariable Long shareId) {
