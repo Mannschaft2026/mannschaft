@@ -3,6 +3,7 @@ package com.mannschaft.app.shiftbudget.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.mannschaft.app.shiftbudget.view.BudgetView;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -31,6 +32,8 @@ public record UserConsumptionDto(
 
         @JsonView(BudgetView.BudgetAdmin.class)
         @JsonProperty("currency")
+        // 内訳に通貨が混在するときは null（OpenAPI 3.1 では nullable ではなく types で null を宣言する）
+        @Schema(types = {"string", "null"})
         String currency,
 
         @JsonView(BudgetView.BudgetAdmin.class)
