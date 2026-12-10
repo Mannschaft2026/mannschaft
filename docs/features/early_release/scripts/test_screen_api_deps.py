@@ -7,6 +7,7 @@ composable、BE の Controller を変えたのに TSV を再生成し忘れる�
 
     python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 """
+import ntpath
 import os
 import sys
 import unittest
@@ -15,8 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_screen_api_deps as deps  # noqa: E402
 
 TSV = os.path.join(deps.ROOT, "docs/features/early_release/scope-in-screen-apis.tsv")
-REGEN = ("python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv "
-         "> docs/features/early_release/scope-in-screen-apis.tsv")
+REGEN = "python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv"
 
 
 class ScreenApiDepsTsvTest(unittest.TestCase):
@@ -34,21 +34,27 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
 
 
 class PathNormalizationTest(unittest.TestCase):
-    """Windows で範囲外 API の行が丸ごと消えた事故（パスの区切りの混在）の再発防止。"""
+    """Windows で範囲外 API の行が丸ごと消えた事故（パス区切りの混在）の再発防止。
+    ntpath（Windows のパス規則）を注入するので、ubuntu の CI でも修正を外せば赤になる。"""
 
-    def test_基準パスは正規化済み(self):
+    ROOT_WIN = "C:\\repo\\mannschaft"
+
+    def test_基準パスは区切り混在にならない(self):
+        fe, pages = deps.base_paths(self.ROOT_WIN, ntpath)
+        self.assertEqual(fe, "C:\\repo\\mannschaft\\frontend\\app")
+        self.assertEqual(pages, "C:\\repo\\mannschaft\\frontend\\app\\pages")
+
+    def test_import解決の結果は辞書キー_walk由来_と同じ表記(self):
+        fe, _ = deps.base_paths(self.ROOT_WIN, ntpath)
+        walked = ntpath.join(fe, "composables", "useApi.ts")  # os.walk(FE) が作るキー
+        src = ntpath.join(fe, "pages", "index.vue")
+        for spec in ("~/composables/useApi", "../composables/useApi"):
+            r = deps._resolve_import(spec, src, pm=ntpath, fe=fe, isfile=lambda p: p == walked)
+            self.assertEqual(r, walked, spec)
+
+    def test_実環境の基準パスは正規化済み(self):
         self.assertEqual(deps.FE, os.path.normpath(deps.FE))
         self.assertEqual(deps.FE_PAGES, os.path.normpath(deps.FE_PAGES))
-        self.assertTrue(deps.FE_PAGES.startswith(deps.FE + os.sep))
-
-    def test_import解決の結果は画面ファイル辞書のキーと同じ表記(self):
-        src = os.path.join(deps.FE_PAGES, "index.vue")
-        r = deps._resolve_import("~/composables/useApi", src)
-        if r is None:
-            self.skipTest("composables/useApi が無い")
-        self.assertEqual(r, os.path.normpath(r))
-        self.assertTrue(r.startswith(deps.FE + os.sep))
-        self.assertIn(r, {os.path.join(dp, f) for dp, _, fs in os.walk(os.path.dirname(r)) for f in fs})
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲�
     python3 docs/features/early_release/scripts/extract_inventory.py > docs/features/early_release/inventory.md
     # 閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）の入力
     python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv \
-        > docs/features/early_release/scope-in-screen-apis.tsv
+        --out docs/features/early_release/scope-in-screen-apis.tsv   # `>` ではなく --out（PowerShell の `>` は UTF-16）
 
 標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ出す。出力は OS に依らず UTF-8・LF（Windows の py / python でも Linux と同じバイト列。
 実行時間は数十秒かかる）。
@@ -40,8 +40,12 @@ APP = inv.APP
 # パスは「画面ファイルの辞書キー」「import の解決結果（normpath）」「os.walk の列挙」を文字列で突き合わせる。Windows では
 # os.path.join(ROOT, "frontend/app") が "\\" と "/" の混在になり、normpath を通る import の解決結果とキーが一致せず
 # 画面から composable へ辿れなくなる（範囲外 API が丸ごと消える）。基準のパスは必ず normpath で正規化する。
-FE = os.path.normpath(os.path.join(ROOT, "frontend/app"))
-FE_PAGES = os.path.normpath(inv.FE_PAGES)
+def base_paths(root, pm=os.path):
+    """FE と FE_PAGES の基準パス（pm はパス規則。テストが ntpath を渡して Windows の挙動を Linux でも検証する）。"""
+    return pm.normpath(pm.join(root, "frontend/app")), pm.normpath(pm.join(root, "frontend/app/pages"))
+
+
+FE, FE_PAGES = base_paths(ROOT)
 SCOPE_IN_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-in-routes.txt")
 SCOPE_OUT_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-out-routes.txt")
 SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = inv.SCOPE_IN, inv.SCOPE_CONTROLLER_EXCEPTIONS
@@ -468,15 +472,17 @@ def resolve_import(spec, src_path):
     return _IMPORT_CACHE[key]
 
 
-def _resolve_import(spec, src_path):
+def _resolve_import(spec, src_path, pm=os.path, fe=None, isfile=None):
+    fe = FE if fe is None else fe
+    isfile = pm.isfile if isfile is None else isfile
     if spec.startswith("~/") or spec.startswith("@/"):
-        base = os.path.normpath(os.path.join(FE, spec[2:]))
+        base = pm.normpath(pm.join(fe, spec[2:]))
     elif spec.startswith("."):
-        base = os.path.normpath(os.path.join(os.path.dirname(src_path), spec))
+        base = pm.normpath(pm.join(pm.dirname(src_path), spec))
     else:
         return None
-    for cand in (base, base + ".ts", base + ".vue", os.path.join(base, "index.ts")):
-        if os.path.isfile(cand):
+    for cand in (base, base + ".ts", base + ".vue", pm.join(base, "index.ts")):
+        if isfile(cand):
             return cand
     return None
 
@@ -842,7 +848,7 @@ def emit_section(d):
 def emit_tsv(d):
     """巡回 IT の入力。範囲内画面が叩く API（範囲内・範囲外の両方）。"""
     o = ["# 範囲内画面が叩く API（戦役 CMP-261201-2347、陣 A3-0）。機械生成: "
-         "python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv > docs/features/early_release/scope-in-screen-apis.tsv",
+         "python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv",
          "# 手で書き換えない。閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）が GET の行を読む。",
          "# method\tpath\tscope\tpackage\tcontroller\tcamp\tscreens"]
     for r in in_rows(d):
@@ -855,9 +861,15 @@ def emit_tsv(d):
 if __name__ == "__main__":
     data = analyze()
     if "--tsv" in sys.argv:
-        # OS の既定（Windows は CP932・CRLF）に依らず UTF-8・LF で出す（リダイレクト先も同じ）
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-        sys.stdout.write(emit_tsv(data))
+        # OS・シェルの既定（Windows は CP932、PowerShell 5.1 の `>` は BOM 付き UTF-16LE・CRLF）に依らず、
+        # --out <path> で UTF-8・LF のバイト列をファイルへ直接書く（`>` は使わない）。--out なしは標準出力へ UTF-8・LF。
+        text = emit_tsv(data)
+        if "--out" in sys.argv:
+            with open(sys.argv[sys.argv.index("--out") + 1], "wb") as f:
+                f.write(text.encode("utf-8"))
+        else:
+            sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+            sys.stdout.write(text)
     else:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
         print(emit_section(data))
