@@ -10,11 +10,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -33,7 +36,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class MemberProfilePhotoService {
 
     private static final long MAX_PHOTO_SIZE_BYTES = 5L * 1024 * 1024;
-    private static final int MAX_PHOTO_SIZE_PX = 2000;
+    /** 入力画像の最大辺。一般的なスマートフォン写真を許容しつつ異常な展開を防ぐ。 */
+    private static final int MAX_INPUT_PHOTO_SIZE_PX = 8192;
+    /** 保存する再エンコード後JPEGの最大辺。 */
+    private static final int MAX_OUTPUT_PHOTO_SIZE_PX = 2000;
+    private static final long MAX_PHOTO_PIXELS = 16_000_000L;
     static final Duration PHOTO_URL_TTL = Duration.ofMinutes(5);
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "image/jpeg", "image/png", "image/webp");
@@ -61,8 +68,21 @@ public class MemberProfilePhotoService {
         byte[] sanitized = sanitizeToJpeg(source);
         String key = buildPhotoKey(authorized.page().getTeamId(), profileId);
 
-        storageService.upload(key, sanitized, "image/jpeg");
-        photoWriter.updatePhotoKey(authorized.profile(), key);
+        // R2書込み直前にも再確認する。認可後に退会・非表示化されたプロフィールへは保存しない。
+        authorized = accessPolicy.requireSelfEditableTeamProfile(profileId, actorUserId);
+        try {
+            storageService.upload(key, sanitized, "image/jpeg");
+            photoWriter.updatePhotoKey(profileId, authorized.profile().getTeamPageId(), actorUserId, key);
+        } catch (BusinessException e) {
+            // 保存条件が書込み直後に変わった場合、この呼出しだけで生成した未参照キーは安全に回収する。
+            try {
+                storageService.delete(key);
+            } catch (RuntimeException cleanupFailure) {
+                log.warn("紹介写真の未参照キー削除に失敗: profileId={}, reason={}",
+                        profileId, cleanupFailure.getClass().getSimpleName());
+            }
+            throw e;
+        }
 
         log.info("紹介写真を更新: profileId={}, teamId={}", profileId, authorized.page().getTeamId());
         return new MemberProfilePhotoResponse(storageService.generateDownloadUrl(key, PHOTO_URL_TTL));
@@ -103,6 +123,7 @@ public class MemberProfilePhotoService {
                 throw new BusinessException(bytes.length > MAX_PHOTO_SIZE_BYTES
                         ? MemberErrorCode.PROFILE_PHOTO_SIZE_EXCEEDED : MemberErrorCode.INVALID_PROFILE_PHOTO);
             }
+            validateDimensionsBeforeDecode(bytes);
             return bytes;
         } catch (IOException e) {
             log.warn("紹介写真の読込に失敗: reason={}", e.getClass().getSimpleName());
@@ -116,7 +137,7 @@ public class MemberProfilePhotoService {
             if (original == null || original.getWidth() <= 0 || original.getHeight() <= 0) {
                 throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
             }
-            BufferedImage sanitized = ImageConverter.resizeOnWhiteBackground(original, MAX_PHOTO_SIZE_PX);
+            BufferedImage sanitized = ImageConverter.resizeOnWhiteBackground(original, MAX_OUTPUT_PHOTO_SIZE_PX);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!ImageIO.write(sanitized, "jpeg", output)) {
                 throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
@@ -124,6 +145,35 @@ public class MemberProfilePhotoService {
             return output.toByteArray();
         } catch (IOException e) {
             log.warn("紹介写真の再エンコードに失敗: reason={}", e.getClass().getSimpleName());
+            throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
+        }
+    }
+
+    /** デコード前にImageReaderのヘッダ情報で圧縮画像のピクセル数を制限する。 */
+    private void validateDimensionsBeforeDecode(byte[] source) {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(source))) {
+            if (input == null) {
+                throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0 || width > MAX_INPUT_PHOTO_SIZE_PX || height > MAX_INPUT_PHOTO_SIZE_PX
+                        || (long) width * height > MAX_PHOTO_PIXELS) {
+                    throw new BusinessException(MemberErrorCode.PROFILE_PHOTO_SIZE_EXCEEDED);
+                }
+            } finally {
+                reader.dispose();
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (IOException e) {
             throw new BusinessException(MemberErrorCode.INVALID_PROFILE_PHOTO);
         }
     }

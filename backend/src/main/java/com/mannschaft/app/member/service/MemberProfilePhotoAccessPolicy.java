@@ -25,7 +25,11 @@ class MemberProfilePhotoAccessPolicy {
     AuthorizedProfile requireSelfEditableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
         pageService.checkPageMembershipOrNotFound(actorUserId, authorized.page());
+        pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
         if (!actorUserId.equals(authorized.profile().getUserId())) {
+            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        }
+        if (!Boolean.TRUE.equals(authorized.profile().getIsVisible())) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }
         if (!Boolean.TRUE.equals(authorized.page().getAllowSelfEdit())) {
@@ -38,6 +42,10 @@ class MemberProfilePhotoAccessPolicy {
     AuthorizedProfile requireViewableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
         pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
+        if (!Boolean.TRUE.equals(authorized.profile().getIsVisible())
+                && !pageService.isPageAdmin(actorUserId, authorized.page())) {
+            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        }
         return authorized;
     }
 

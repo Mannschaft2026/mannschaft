@@ -52,6 +52,7 @@ class MemberProfilePhotoAccessPolicyTest {
         policy.requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID);
 
         verify(pageService).checkPageMembershipOrNotFound(MEMBER_ID, teamPage);
+        verify(pageService).checkPageViewableOrNotFound(MEMBER_ID, teamPage);
     }
 
     @Test
@@ -79,5 +80,14 @@ class MemberProfilePhotoAccessPolicyTest {
         policy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID);
 
         verify(pageService).checkPageViewableOrNotFound(MEMBER_ID, teamPage);
+    }
+
+    @Test
+    @DisplayName("非表示プロフィールは非管理者への写真署名を拒否する")
+    void 非表示プロフィールを拒否する() {
+        profile.update("紹介対象", null, null, null, null, null, 0, false);
+
+        assertThatThrownBy(() -> policy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID))
+                .isInstanceOf(BusinessException.class);
     }
 }

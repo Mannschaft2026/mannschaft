@@ -20,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -80,9 +82,9 @@ class MemberProfilePhotoServiceTest {
             ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
             verify(storageService).upload(key.capture(), any(byte[].class), anyString());
             assertThat(key.getValue()).matches("teams/17/member-profiles/41/[0-9a-f-]{36}\\.jpg");
-            verify(photoWriter).updatePhotoKey(profile, key.getValue());
+            verify(photoWriter).updatePhotoKey(PROFILE_ID, PAGE_ID, MEMBER_ID, key.getValue());
             assertThat(result.getSignedUrl()).isNull();
-            verify(accessPolicy).requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID);
+            verify(accessPolicy, times(2)).requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID);
         }
 
         @Test
@@ -123,6 +125,34 @@ class MemberProfilePhotoServiceTest {
 
             verify(storageService, never()).upload(anyString(), any(byte[].class), anyString());
         }
+
+        @Test
+        @DisplayName("小さく圧縮された過大ピクセル画像はデコード前に拒否する")
+        void 過大ピクセル画像をデコード前に拒否する() {
+            MockMultipartFile bomb = new MockMultipartFile(
+                    "file", "large.png", "image/png", oversizedPngHeader());
+
+            assertThatThrownBy(() -> service.uploadPhoto(PROFILE_ID, MEMBER_ID, bomb))
+                    .isInstanceOf(BusinessException.class);
+
+            verify(storageService, never()).upload(anyString(), any(byte[].class), anyString());
+        }
+
+        @Test
+        @DisplayName("最終条件付き更新が競合で失敗したら今回生成したキーだけを回収する")
+        void 条件付き更新失敗時は未参照キーを回収する() {
+            doThrow(new BusinessException(com.mannschaft.app.member.MemberErrorCode.PROFILE_NOT_FOUND))
+                    .when(photoWriter).updatePhotoKey(
+                            org.mockito.ArgumentMatchers.eq(PROFILE_ID),
+                            org.mockito.ArgumentMatchers.eq(PAGE_ID),
+                            org.mockito.ArgumentMatchers.eq(MEMBER_ID), anyString());
+
+            assertThatThrownBy(() -> service.uploadPhoto(
+                    PROFILE_ID, MEMBER_ID, new MockMultipartFile("file", "portrait.png", "image/png", PNG)))
+                    .isInstanceOf(BusinessException.class);
+
+            verify(storageService).delete(anyString());
+        }
     }
 
     @Nested
@@ -153,5 +183,14 @@ class MemberProfilePhotoServiceTest {
             assertThat(result.getSignedUrl()).isNull();
             verify(storageService, never()).generateDownloadUrl(anyString(), any());
         }
+    }
+
+    private static byte[] oversizedPngHeader() {
+        return new byte[]{
+                (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+                0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+                0, 0, 0x13, (byte) 0x88, 0, 0, 0x13, (byte) 0x88,
+                8, 6, 0, 0, 0
+        };
     }
 }
