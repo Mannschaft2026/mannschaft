@@ -246546,6 +246546,9 @@
           "amount": {
             "type": "number"
           },
+          "currency": {
+            "type": "string"
+          },
           "hourly_rate_snapshot": {
             "type": "number"
           },
@@ -246559,6 +246562,9 @@
         "properties": {
           "amount": {
             "type": "number"
+          },
+          "currency": {
+            "type": "string"
           },
           "hours": {
             "type": "number"

@@ -82604,11 +82604,13 @@ export interface components {
         };
         HourlyRateConsumptionDto: {
             amount?: number;
+            currency?: string;
             hourly_rate_snapshot?: number;
             hours?: number;
         };
         UserConsumptionDto: {
             amount?: number;
+            currency?: string;
             hours?: number;
             rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
             /** Format: int64 */
