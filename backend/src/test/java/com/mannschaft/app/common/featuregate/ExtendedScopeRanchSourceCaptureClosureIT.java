@@ -23,6 +23,7 @@ import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.schedule.service.ScheduleRanchEnabledQueueFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.timeline.dto.CreatePostRequest;
 import com.mannschaft.app.timeline.service.TimelineRanchEnabledQueueFacade;
@@ -92,8 +93,11 @@ class ExtendedScopeRanchSourceCaptureClosureIT extends AbstractMySqlIntegrationT
         owner = users.saveAndFlush(UserEntity.builder().email(UUID.randomUUID() + "@ranch-closure.invalid")
                 .lastName("検証").firstName("本人").displayName("検証").isSearchable(false)
                 .locale("ja").timezone("UTC").status(UserEntity.UserStatus.ACTIVE).build()).getId();
-        transactionTemplate.executeWithoutResult(status ->
-                teamId = TeamOrgFixtureHelper.insertTeam(em, "牧場閉鎖チーム", "ranch-closure-" + key));
+        // CMP-261207-0832: チーム記事を書けるのはスコープ管理者だけなので、blog の操作者はチーム ADMIN にする
+        transactionTemplate.executeWithoutResult(status -> {
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "牧場閉鎖チーム", "ranch-closure-" + key);
+            MembershipTestHelper.insertUserRole(em, owner, "ADMIN", teamId, null);
+        });
         scheduleId = schedules.saveAndFlush(ScheduleEntity.builder().userId(owner).title("牧場閉鎖の予定")
                 .startAt(LocalDateTime.of(2026, 10, 10, 0, 0)).eventType(EventType.OTHER)
                 .visibility(ScheduleVisibility.MEMBERS_ONLY).minViewRole(MinViewRole.ANYONE)
@@ -114,6 +118,7 @@ class ExtendedScopeRanchSourceCaptureClosureIT extends AbstractMySqlIntegrationT
         if (attendanceId != null) jdbc.update("DELETE FROM schedule_attendances WHERE id = ?", attendanceId);
         if (scheduleId != null) jdbc.update("DELETE FROM schedules WHERE id = ?", scheduleId);
         if (teamId != null) jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ?", owner);
         jdbc.update("DELETE FROM users WHERE id = ?", owner);
     }
 
