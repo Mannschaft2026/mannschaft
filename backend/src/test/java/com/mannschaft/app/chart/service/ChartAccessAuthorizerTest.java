@@ -1,5 +1,6 @@
 package com.mannschaft.app.chart.service;
 
+import com.mannschaft.app.chart.ChartErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -75,5 +76,39 @@ class ChartAccessAuthorizerTest {
         InOrder order = inOrder(scopeContentAccessGate);
         order.verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         order.verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHARTS");
+    }
+
+    // ─── CMP-261205-2114: カルテの顧客はチームに在籍する有効な正式メンバーに限る ───
+
+    private static final Long CUSTOMER_ID = 200L;
+
+    @Test
+    @DisplayName("顧客がチームに在籍する有効な正式メンバーでなければ 422 CHART_015（CMP-261205-2114）")
+    void 顧客が在籍していない_CHART015() {
+        given(scopeContentAccessGate.isActiveRegularTeamMember(CUSTOMER_ID, TEAM_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> authorizer.requireCustomerInTeam(CUSTOMER_ID, TEAM_ID))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(ChartErrorCode.CUSTOMER_NOT_IN_TEAM));
+        verify(scopeContentAccessGate).isActiveRegularTeamMember(CUSTOMER_ID, TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("顧客 ID が null（匿名化済み）なら 422 CHART_015（CMP-261205-2114）")
+    void 顧客null_CHART015() {
+        assertThatThrownBy(() -> authorizer.requireCustomerInTeam(null, TEAM_ID))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(ChartErrorCode.CUSTOMER_NOT_IN_TEAM));
+    }
+
+    @Test
+    @DisplayName("顧客がチームに在籍する有効な正式メンバーなら通す（判定は門の委譲だけ）（CMP-261205-2114）")
+    void 顧客が在籍している_通過() {
+        given(scopeContentAccessGate.isActiveRegularTeamMember(CUSTOMER_ID, TEAM_ID)).willReturn(true);
+
+        assertThatCode(() -> authorizer.requireCustomerInTeam(CUSTOMER_ID, TEAM_ID)).doesNotThrowAnyException();
+        verify(scopeContentAccessGate).isActiveRegularTeamMember(CUSTOMER_ID, TEAM_ID);
     }
 }
