@@ -277,6 +277,37 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("CMP-261207-0832: ブログへの書き出し（公開）は MANAGE_CONTENT の無い DEPUTY_ADMIN では 403、持つ DEPUTY_ADMIN は 200")
+        void ブログ書き出しはDEPUTYにMANAGE_CONTENTを求める() throws Exception {
+            Long deputyNoContent = insertUser("dg-authz-deputy-nc@example.com");
+            Long deputy = insertUser("dg-authz-deputy@example.com");
+            // DEPUTY_ADMIN の MANAGE_CONTENT の既定付与を外し（トランザクション内）、片方にだけ権限グループで付ける
+            em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                            + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = 0 "
+                            + "WHERE r.name = 'DEPUTY_ADMIN' AND p.name = 'MANAGE_CONTENT'").executeUpdate();
+            for (Long user : java.util.List.of(deputyNoContent, deputy)) {
+                MembershipTestHelper.insertUserRole(em, user, "DEPUTY_ADMIN", teamAId, null);
+                MembershipTestHelper.insertMembership(em, user, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.grantTeamDeputyPermission(em, deputy, teamAId, "MANAGE_CONTENT");
+            Long digestId = insertDigest(teamAId, "GENERATED");
+            em.flush();
+
+            setAuthentication(deputyNoContent);
+            mockMvc.perform(post("/api/v1/timeline-digest/{id}/publish", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+
+            setAuthentication(deputy);
+            mockMvc.perform(post("/api/v1/timeline-digest/{id}/publish", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isCreated());
+        }
+
+        @Test
         @DisplayName("非ADMINメンバーの破棄は403")
         void 非ADMINメンバーの破棄は403() throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
