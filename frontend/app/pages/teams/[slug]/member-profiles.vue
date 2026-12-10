@@ -264,6 +264,36 @@ const selfFields = ref<MemberProfileField[]>([])
 const selfValues = ref<Record<string, string>>({})
 const originalValues = ref<Record<string, string>>({})
 const selfSaving = ref(false)
+const photoFile = ref<File | null>(null)
+const photoSaving = ref(false)
+const photoRevision = ref(0)
+function choosePhoto(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+    photoFile.value = null
+    notification.error(t('memberProfile.selfEdit.photoInvalid'))
+    return
+  }
+  photoFile.value = file
+}
+async function uploadSelfPhoto() {
+  const target = selfTarget.value
+  const file = photoFile.value
+  const generation = selfGeneration
+  const actorId = authStore.user?.id
+  if (!target || !file || !canEditSelf.value || target.userId !== actorId || photoSaving.value) return
+  photoSaving.value = true
+  try {
+    await memberProfileApi.uploadPhoto(target.id, file)
+    if (generation === selfGeneration && authStore.user?.id === actorId) {
+      photoFile.value = null
+      photoRevision.value++
+      notification.success(t('memberProfile.selfEdit.photoSuccess'))
+    }
+  } catch {
+    if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.photoFailed'))
+  } finally { photoSaving.value = false }
+}
 let selfGeneration = 0
 watch(() => [authStore.user?.id, teamSlug.value], () => {
   selfGeneration++
@@ -283,6 +313,7 @@ async function openSelfEdit(profile: MemberProfile) {
     selfValues.value = Object.fromEntries(selfFields.value.map(field => [String(field.id), typeof values[field.id] === 'string' ? values[field.id] : '']))
     originalValues.value = { ...selfValues.value }
     selfTarget.value = profile
+    photoFile.value = null
     selfBio.value = profile.bio ?? ''
     showSelfEditDialog.value = true
   } catch {
@@ -514,6 +545,7 @@ onMounted(loadData)
       <MemberProfileList
         v-else
         :profiles="visibleMembers"
+        :photo-revision="photoRevision"
         :editable="isAdmin"
         :can-delete="canDeleteProfile"
         :can-self-edit="canEditSelf"
@@ -534,6 +566,9 @@ onMounted(loadData)
       </template>
     </Dialog>
     <Dialog v-model:visible="showSelfEditDialog" :header="t('memberProfile.selfEdit.open')" modal class="w-full max-w-md">
+      <label for="member-self-edit-photo" class="mb-1 block text-sm font-medium">{{ t('memberProfile.selfEdit.photo') }}</label>
+      <input id="member-self-edit-photo" :key="photoRevision" data-testid="member-self-edit-photo" type="file" accept="image/jpeg,image/png,image/webp" class="mb-2 block w-full" @change="choosePhoto">
+      <Button data-testid="member-self-edit-photo-upload" :label="t('memberProfile.selfEdit.photoUpload')" :disabled="!photoFile || photoSaving" size="small" class="mb-4" @click="uploadSelfPhoto" />
       <label for="member-self-edit-bio" class="mb-1 block text-sm font-medium">{{ t('memberProfile.selfEdit.bio') }}</label>
       <Textarea id="member-self-edit-bio" v-model="selfBio" data-testid="member-self-edit-bio" class="w-full" rows="4" maxlength="500" />
       <div v-for="field in selfFields" :key="field.id" class="mt-3">

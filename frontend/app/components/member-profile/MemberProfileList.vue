@@ -6,10 +6,11 @@ withDefaults(defineProps<{
   editable?: boolean
   canDelete?: boolean
   canSelfEdit?: boolean
+  photoRevision?: number
   currentUserId?: number | null
   /** F08.10 §G.9: 各メンバー行に試合分析リンクを出すための teamId */
   teamId?: string
-}>(), { canDelete: undefined, currentUserId: null, teamId: undefined })
+}>(), { canDelete: undefined, currentUserId: null, teamId: undefined, photoRevision: 0 })
 
 const detailVisible = ref(false)
 const selectedProfile = ref<MemberProfile | null>(null)
@@ -45,6 +46,7 @@ const emit = defineEmits<{
         v-for="profile in profiles"
         :key="profile.id"
         :profile="profile"
+        :photo-revision="photoRevision"
         :editable="editable"
         :can-delete="canDelete"
         :can-self-edit="canSelfEdit"

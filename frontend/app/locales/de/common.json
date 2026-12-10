@@ -3166,7 +3166,14 @@
       "saveSuccess": "Profil gespeichert",
       "saveFailed": "Profil konnte nicht gespeichert werden",
       "settingOn": "Eigene Bearbeitung: erlaubt",
-      "settingOff": "Eigene Bearbeitung: deaktiviert"
+      "settingOff": "Eigene Bearbeitung: deaktiviert",
+      "photo": "Foto",
+      "photoUpload": "Foto speichern",
+      "photoAlt": "Foto von {name}",
+      "photoLoadFailed": "Foto konnte nicht geladen werden",
+      "photoInvalid": "JPEG, PNG oder WebP bis 5 MB auswählen",
+      "photoSuccess": "Foto gespeichert",
+      "photoFailed": "Foto konnte nicht gespeichert werden"
     }
   },
   "memberPermissions": {

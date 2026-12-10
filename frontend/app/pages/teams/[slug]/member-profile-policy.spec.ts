@@ -5,7 +5,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamPage from '~/pages/teams/[slug]/member-profiles.vue'
 
 const state = vi.hoisted(() => ({ role: 'ADMIN', delegated: false, allowSelfEdit: false }))
-const mocks = vi.hoisted(() => ({ updatePage: vi.fn(), setPageSelfEdit: vi.fn(), listFields: vi.fn(), deleteMember: vi.fn(), selfEdit: vi.fn(), listPages: vi.fn(), listMembers: vi.fn(), getTeam: vi.fn(), showError: vi.fn() }))
+const mocks = vi.hoisted(() => ({ updatePage: vi.fn(), setPageSelfEdit: vi.fn(), listFields: vi.fn(), getPhoto: vi.fn(), uploadPhoto: vi.fn(), deleteMember: vi.fn(), selfEdit: vi.fn(), listPages: vi.fn(), listMembers: vi.fn(), getTeam: vi.fn(), showError: vi.fn() }))
 const page = { id: 5, teamId: 1, organizationId: null, title: '歴代紹介', slug: 'history', pageType: 'MAIN', status: 'PUBLISHED', visibility: 'MEMBERS_ONLY', allowSelfEdit: false, description: '保存する説明', coverImageS3Key: 'cover-key', sortOrder: 3 }
 const member = { id: 51, teamPageId: 5, userId: 42, displayName: '本人', memberNumber: null, photoS3Key: null, bio: '既存紹介', position: '担当', customFieldValues: null, sortOrder: 0, isVisible: true, createdAt: '', updatedAt: '' }
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
@@ -21,7 +21,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 mockNuxtImport('useAuthStore', () => () => ({ user: { id: 42 }, currentUser: { id: 42 } }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
-mockNuxtImport('useMemberProfileApi', () => () => ({ listPages: mocks.listPages, listMembers: mocks.listMembers, updatePage: mocks.updatePage, setPageSelfEdit: mocks.setPageSelfEdit, listFields: mocks.listFields, deleteMember: mocks.deleteMember, selfEdit: mocks.selfEdit }))
+mockNuxtImport('useMemberProfileApi', () => () => ({ listPages: mocks.listPages, listMembers: mocks.listMembers, updatePage: mocks.updatePage, setPageSelfEdit: mocks.setPageSelfEdit, listFields: mocks.listFields, getPhoto: mocks.getPhoto, uploadPhoto: mocks.uploadPhoto, deleteMember: mocks.deleteMember, selfEdit: mocks.selfEdit }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: mocks.showError }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 
@@ -32,6 +32,8 @@ beforeEach(() => {
   mocks.listPages.mockImplementation(async () => ({ data: [{ ...page, allowSelfEdit: state.allowSelfEdit }] }))
   mocks.listMembers.mockResolvedValue({ data: [member] })
   mocks.listFields.mockResolvedValue([])
+  mocks.getPhoto.mockResolvedValue({ signedUrl: "https://example.test/photo" })
+  mocks.uploadPhoto.mockResolvedValue({ signedUrl: "https://example.test/new-photo" })
   mocks.setPageSelfEdit.mockImplementation(async (_id, value) => { state.allowSelfEdit = value })
   mocks.updatePage.mockResolvedValue({ ...page, allowSelfEdit: true })
 })
@@ -121,6 +123,24 @@ describe('CMP-260918-0508 チーム紹介管理', () => {
     await w.get('[data-testid="member-delete-confirm-submit"]').trigger('click')
     await flushPromises()
     expect(mocks.deleteMember).toHaveBeenCalledWith(51)
+  })
+
+  it('本人の写真を独立してアップロードし、署名 URL の写真を表示する', async () => {
+    state.role = 'MEMBER'; state.allowSelfEdit = true
+    const w = await mountPage()
+    await openPage(w)
+    expect(mocks.getPhoto).toHaveBeenCalledWith(51)
+    expect(w.get('[data-testid="member-profile-photo-51"]').attributes('src')).toBe('https://example.test/photo')
+    await w.get('[data-testid="member-profile-self-edit-51"]').trigger('click')
+    await flushPromises()
+    const input = w.get('[data-testid="member-self-edit-photo"]')
+    const file = new File(['image'], 'profile.png', { type: 'image/png' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await w.get('[data-testid="member-self-edit-photo-upload"]').trigger('click')
+    await flushPromises()
+    expect(mocks.uploadPhoto).toHaveBeenCalledWith(51, file)
+    expect(mocks.selfEdit).not.toHaveBeenCalled()
   })
 
 })

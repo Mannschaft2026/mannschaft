@@ -116,6 +116,18 @@ export function useMemberProfileApi() {
     return res.data
   }
 
+  async function getPhoto(id: number) {
+    const res = await api<{ data: { signedUrl: string | null } }>(`/api/v1/team/members/${id}/photo`)
+    return res.data
+  }
+
+  async function uploadPhoto(id: number, file: File) {
+    const body = new FormData()
+    body.append('file', file)
+    const res = await api<{ data: { signedUrl: string | null } }>(`/api/v1/team/members/${id}/photo`, { method: 'POST', body })
+    return res.data
+  }
+
   async function selfEdit(id: number, body: { bio?: string, customFieldValues?: string }) {
     const res = await api<{ data: MemberProfile }>(`/api/v1/team/members/${id}/self`, { method: 'PATCH', body })
     return res.data
@@ -217,6 +229,8 @@ export function useMemberProfileApi() {
     listMembers,
     getMember,
     selfEdit,
+    getPhoto,
+    uploadPhoto,
     createMember,
     updateMember,
     deleteMember,

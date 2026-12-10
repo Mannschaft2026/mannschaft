@@ -3166,7 +3166,14 @@
       "saveSuccess": "紹介を保存しました",
       "saveFailed": "紹介を保存できませんでした",
       "settingOn": "本人編集：許可",
-      "settingOff": "本人編集：不許可"
+      "settingOff": "本人編集：不許可",
+      "photo": "写真",
+      "photoUpload": "写真を保存",
+      "photoAlt": "{name}さんの写真",
+      "photoLoadFailed": "写真を読み込めませんでした",
+      "photoInvalid": "JPEG、PNG、WebP の 5MB 以下を選択してください",
+      "photoSuccess": "写真を保存しました",
+      "photoFailed": "写真を保存できませんでした"
     }
   },
   "memberPermissions": {

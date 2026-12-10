@@ -6,10 +6,11 @@ const props = withDefaults(defineProps<{
   editable?: boolean
   canDelete?: boolean
   canSelfEdit?: boolean
+  photoRevision?: number
   currentUserId?: number | null
   /** F08.10 §G.9: 指定時、userId を持つメンバー行に試合分析リンクを表示する */
   teamId?: string
-}>(), { canDelete: undefined, currentUserId: null, teamId: undefined })
+}>(), { canDelete: undefined, currentUserId: null, teamId: undefined, photoRevision: 0 })
 
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
@@ -19,6 +20,24 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const memberProfileApi = useMemberProfileApi()
+const authStore = useAuthStore()
+const photoUrl = ref<string | null>(null)
+const photoError = ref(false)
+let photoGeneration = 0
+watch(() => [props.profile.id, props.profile.isVisible, props.teamId, props.photoRevision, authStore.user?.id] as const, async ([id, visible, teamId], _old, onCleanup) => {
+  const generation = ++photoGeneration
+  onCleanup(() => { photoGeneration++ })
+  photoUrl.value = null
+  photoError.value = false
+  if (!teamId || !visible) return
+  try {
+    const photo = await memberProfileApi.getPhoto(id)
+    if (generation === photoGeneration) photoUrl.value = photo.signedUrl
+  } catch {
+    if (generation === photoGeneration) photoError.value = true
+  }
+}, { immediate: true })
 
 /**
  * バックエンドの customFieldValues は JSON 文字列（{"fieldId": "value"}）。
@@ -46,7 +65,8 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
   <Card class="w-full">
     <template #content>
       <div class="flex items-center gap-4">
-        <div class="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-xl text-primary">
+        <img v-if="photoUrl" :data-testid="`member-profile-photo-${profile.id}`" :src="photoUrl" :alt="t('memberProfile.selfEdit.photoAlt', { name: profile.displayName })" class="h-16 w-16 rounded-full object-cover" @error="photoUrl = null; photoError = true">
+        <div v-else class="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-xl text-primary" :title="photoError ? t('memberProfile.selfEdit.photoLoadFailed') : undefined">
           {{ profile.displayName.charAt(0) }}
         </div>
         <button type="button" :disabled="profile.isVisible !== true" class="min-w-0 flex-1 rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :data-testid="`member-profile-card-open-${profile.id}`" @click="emit('select', profile)">
