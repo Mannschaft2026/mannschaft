@@ -103,7 +103,8 @@ class ShiftPositionFacadeTest {
     @Test
     @DisplayName("一覧_非メンバー・SUPPORTERは403 COMMON_002でtx本体を呼ばない／メンバーは通る")
     void 一覧_認可() {
-        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false, true, true);
+        // 在籍の判定は共通の門（ShiftManageAccessGate#canAccessContent。親チーム上限込み。CMP-261124-0159 PR-W5）
+        given(manageGate.canAccessContent(USER_ID, TEAM_ID)).willReturn(false, true, true);
         given(accessControlService.isSupporter(USER_ID, TEAM_ID, "TEAM")).willReturn(true, false);
 
         // 非メンバー

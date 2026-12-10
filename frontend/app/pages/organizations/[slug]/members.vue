@@ -14,7 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
+const { org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
 type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }
 const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
 const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
@@ -57,6 +57,7 @@ async function onOfferResolved() {
       ref="memberTable"
       scope-type="organization"
       :scope-id="orgSlug"
+      :profile-scope-id="org?.numericId"
       :can-change-role="isAdminOrDeputy"
       :can-remove="isAdminOrDeputy"
       :can-assign-permission-groups="isAdmin && adminLens"
