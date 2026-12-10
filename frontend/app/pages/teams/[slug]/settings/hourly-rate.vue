@@ -32,11 +32,10 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 const notification = useNotification()
 const { markIfDenied, markDenied } = useScopeNotFound()
-const teamApi = useTeamApi()
 const { loadAll } = useHourlyRateMemberPage()
 const { getHourlyRate, setHourlyRate } = useShiftHourlyRateApi()
 // CMP-261125-2114: 時給の閲覧は ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・時給閲覧切替が ON の DEPUTY_ADMIN、
@@ -85,10 +84,9 @@ const missingCount = computed(() => rows.value.filter(r => r.rate === null).leng
 /** 1 ページに収まらないならページャーを出す（出ないと 101 人目以降へ到達できない）。 */
 const showPaginator = computed(() => shouldShowPaginator(totalRecords.value))
 
-/** 数値 teamId を解決する。時給 API は slug ではなく数値 ID を要求するため必須。 */
-async function resolveTeamNumericId(): Promise<number> {
-  const res = await teamApi.getTeam(teamSlug)
-  const numericId = Number(res.data.numericId)
+/** 数値 teamId。時給 API は slug ではなく数値 ID を要求する。ゲート（useTeamAccessGate）が取得済みのチーム詳細から得て、getTeam を再取得しない。 */
+function resolveTeamNumericId(): number {
+  const numericId = Number(gateTeam.value?.numericId)
   if (!Number.isInteger(numericId) || numericId <= 0) {
     throw new Error('team_numeric_id_missing')
   }
@@ -98,7 +96,7 @@ async function resolveTeamNumericId(): Promise<number> {
 async function loadRows() {
   loading.value = true
   try {
-    const teamId = teamNumericId.value ?? (await resolveTeamNumericId())
+    const teamId = teamNumericId.value ?? resolveTeamNumericId()
     teamNumericId.value = teamId
     const today = dayjs().format('YYYY-MM-DD')
     const result = await loadAll(teamSlug, teamId, today)
