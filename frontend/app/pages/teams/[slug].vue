@@ -81,7 +81,15 @@ const {
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
+  can,
 } = useRoleAccess('team', teamSlug)
+
+/**
+ * ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。ブログ一覧の canWriteBlog と同じ判定）。
+ * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
+ */
+const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
 const {
   settings: widgetVisibilitySettings,
@@ -89,16 +97,20 @@ const {
 } = useDashboardWidgetVisibility('team', teamSlug)
 
 const reservationEnabled = ref(false)
+const memberIntroductionEnabled = ref(false)
 
-async function fetchReservationEnabled() {
+/** サイドバーと同じモジュール有効条件を、上部の紹介導線にも適用する。 */
+async function fetchModuleAvailability() {
   try {
     const { getTeamModules } = useModuleApi()
     const res = await getTeamModules(teamSlug.value)
     reservationEnabled.value = res.data.some(m => m.moduleSlug === 'reservation' && m.isEnabled)
+    memberIntroductionEnabled.value = res.data.some(m => m.moduleSlug === 'member_intro' && m.isEnabled)
   }
   catch {
     // 取得失敗はモジュール未有効と同義（false フォールバック）
     reservationEnabled.value = false
+    memberIntroductionEnabled.value = false
   }
 }
 
@@ -298,6 +310,7 @@ async function refresh() {
 const SEGMENT_TO_TAB: Record<string, string> = {
   info: 'info',
   members: 'members',
+  'member-profiles': 'members',
   affiliations: 'affiliations',
   'permission-groups': 'permission-groups',
   invites: 'invites',
@@ -429,7 +442,7 @@ async function loadShellData() {
     if (shellDenied.value) return
     await fetchFollowStatus()
     await fetchJoinRequestStatus()
-    // ウィジェット可視性設定と予約モジュール有効フラグを並列取得。
+    // ウィジェット可視性設定とモジュール有効フラグを並列取得。
     // 非メンバー・サポーターは 403/401 が想定内（装飾的な visible:false のみ失われ、ロールゲートは
     // defaultMinRole で生存）なので静かにフォールバック。それ以外の実エラーはログで表面化する。
     fetchWidgetVisibility().catch((e) => {
@@ -440,7 +453,7 @@ async function loadShellData() {
         console.warn('[shell] ウィジェット可視性の取得に失敗（既定表示にフォールバック）', e)
       }
     })
-    fetchReservationEnabled()
+    fetchModuleAvailability()
   }
   finally {
     shellSlowLoading.value = false
@@ -510,6 +523,7 @@ watch(teamSlug, () => {
   // followStatus の初期化は useScopeFollowWiring が slug 変更時に同期的に行う。
   joinRequestStatus.value = 'UNKNOWN'
   reservationEnabled.value = false
+  memberIntroductionEnabled.value = false
   if (isShellRoute.value) void loadShellData()
 })
 
@@ -591,6 +605,39 @@ watch(
 // =============================================================================
 const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
 
+/**
+ * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
+ * それ以外は member_intro が有効な場合だけ紹介導線を出す。
+ */
+const canViewMemberProfiles = computed(() =>
+  featureVisibility.isVisible('member-profiles')
+  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+)
+const canViewMembers = computed(() => featureVisibility.isVisible('members'))
+const memberTabs = computed<ScopeTab[]>(() => {
+  const base = `/teams/${teamSlug.value}`
+  return [
+    {
+      key: 'members',
+      to: `${base}/members`,
+      icon: 'pi pi-users',
+      labelKey: 'teamShell.tab.members',
+      visible: canViewMembers.value,
+    },
+    {
+      key: 'member-profiles',
+      to: `${base}/member-profiles`,
+      icon: 'pi pi-id-card',
+      labelKey: 'teamSidebar.item.member_profiles',
+      visible: canViewMemberProfiles.value,
+    },
+  ]
+})
+const hasMemberTab = computed(() => memberTabs.value.some(tab => tab.visible !== false))
+const memberTabActive = computed(() =>
+  matchedShellSegment.value === 'member-profiles' ? 'member-profiles' : 'members',
+)
+
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
   return [
@@ -609,10 +656,10 @@ const tabs = computed<ScopeTab[]>(() => {
     },
     {
       key: 'members',
-      to: `${base}/members`,
+      to: memberTabs.value.find(tab => tab.visible !== false)?.to ?? `${base}/members`,
       icon: 'pi pi-users',
       labelKey: 'teamShell.tab.members',
-      visible: featureVisibility.isVisible('members'),
+      visible: hasMemberTab.value,
     },
     {
       key: 'invites',
@@ -751,6 +798,9 @@ provideTeamShellContext({
         v-else-if="team"
         :tabs="tabs"
         :active-tab="activeTab"
+        :member-tabs="activeTab === 'members' ? memberTabs : []"
+        :member-tab-active="memberTabActive"
+        member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
         :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
         :show-sidebar="showSidebar"
@@ -765,6 +815,7 @@ provideTeamShellContext({
             :role-name="roleName"
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
+            :can-post-blog="canPostBlog"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

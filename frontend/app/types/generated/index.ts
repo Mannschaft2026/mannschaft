@@ -16450,13 +16450,13 @@ export interface paths {
         };
         /**
          * 公開投稿コメント一覧取得（未ログイン公開）
-         * @description 未ログインでも実行可能。public_visible=true かつ visibility=PUBLIC かつ status=PUBLISHED の BlogPost のコメント一覧を返す。 対象投稿が存在しないか非公開の場合は 404。
+         * @description 未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。
          */
         get: operations["getComments"];
         put?: never;
         /**
          * 公開投稿コメント投稿（ログイン必須）
-         * @description ログイン済みユーザーのみ実行可能。 対象投稿が存在しないか非公開の場合は 404（PUBLIC_008）。 未ログインの場合は 401。
+         * @description ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。
          */
         post: operations["postComment"];
         delete?: never;
@@ -32365,7 +32365,7 @@ export interface paths {
         head?: never;
         /**
          * 投稿公開設定変更
-         * @description 投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。
+         * @description 個人記事は投稿者本人、チーム・組織の記事はスコープ管理者が public_visible フラグを切り替える（F19.1 Phase 7）。
          */
         patch: operations["patchPublicVisible"];
         trace?: never;

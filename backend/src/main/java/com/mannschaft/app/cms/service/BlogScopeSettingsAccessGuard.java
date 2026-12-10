@@ -14,7 +14,9 @@ import org.springframework.stereotype.Component;
  * チーム／組織のブログ設定（承認不要設定）の門（CMP-261207-0833。仕様 F06.1 {@code blog_scope_settings}）。
  *
  * <p>設定を取得・変更できるのは<b>スコープ管理者</b>（そのスコープの ADMIN、または {@code MANAGE_CONTENT} を持つ
- * DEPUTY_ADMIN）だけ。判定は {@link AccessControlService#hasAdminOrPermissionInScope}（SYSTEM_ADMIN を特別扱いしない）。
+ * DEPUTY_ADMIN）だけ。判定は {@link AccessControlService#hasAdminOrPermissionInScope}（SYSTEM_ADMIN を特別扱いしない）で、
+ * 書込の門（{@code BlogPostViewAccessGuard#canWrite}）・{@link BlogScopeAccessGuard#isScopeManager} と同じ権限
+ * （{@link BlogPostViewAccessGuard#MANAGE_CONTENT}）を使う（CMP-261207-0832 と揃える）。
  * 判定の順は次のとおり。</p>
  * <ol>
  *   <li>スコープが無い・論理削除済み・ACTIVE でない → 404（チームは {@link CmsErrorCode#TEAM_NOT_FOUND}、組織は
@@ -31,9 +33,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class BlogScopeSettingsAccessGuard {
-
-    /** ブログ設定の変更に DEPUTY_ADMIN が要する権限（F06.1 §2。直接書込と同じ）。 */
-    static final String MANAGE_CONTENT = "MANAGE_CONTENT";
 
     private final TeamService teamService;
     private final OrganizationService organizationService;
@@ -61,7 +60,8 @@ public class BlogScopeSettingsAccessGuard {
             // 不存在・削除済み・ACTIVE でないの区別を応答に出さない（部外者の 404 とそろえる）
             throw new BusinessException(notFound);
         }
-        if (accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, MANAGE_CONTENT)) {
+        if (accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType,
+                BlogPostViewAccessGuard.MANAGE_CONTENT)) {
             return;
         }
         if (scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {

@@ -52,6 +52,12 @@ const TOURNAMENT_ENTRY_I18N_KEYS: Record<string, string> = {
   TOUR_064: 'tournament.roster.error.TOUR_064',
 }
 
+// カルテは領域別キー（chart_record.json）を使い、BEの日本語messageより利用言語を優先する（CMP-261205-2114 ALIC-1）。
+const CHART_I18N_KEYS: Record<string, string> = {
+  // 顧客がチームに在籍する有効な正式メンバーでない（422）。存在の有無を漏らさないよう理由はぼかす
+  CHART_015: 'chartRecord.error.CHART_015',
+}
+
 // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、
 // 汎用 i18n キー（例: error.COMMON_001）で上書きして理由を握りつぶさない。
 // BE message を最優先し、無ければ従来どおり i18n キー→汎用文言にフォールバックする。
@@ -67,6 +73,8 @@ export function resolveApiErrorMessage(
     ? TOURNAMENT_ENTRY_I18N_KEYS[code]
     : undefined
   if (tournamentKey && te(tournamentKey)) return t(tournamentKey)
+  const chartKey = Object.hasOwn(CHART_I18N_KEYS, code) ? CHART_I18N_KEYS[code] : undefined
+  if (chartKey && te(chartKey)) return t(chartKey)
   // 機能の閉鎖は権限拒否と区別し、BE の日本語 message より利用言語の文言を優先する。
   if (code === 'FEATURE_GATE_001' && te('error.featureDisabled')) return t('error.featureDisabled')
   if (code === 'COMMON_003' && context === 'team-loyalty') return t('loyalty.error.changed')
@@ -94,13 +102,15 @@ export function resolveApiErrorMessage(
     if (loyaltyKey) return t(loyaltyKey)
   }
   // CMP-260920-1040 AC-36: 確認通知は errorCode ごとの6言語文言を表示する。
-  // 確認通知とチームの固定不在/復元409・取り消し済みシフトToDo（TODO_090）だけ登録済みi18nを優先し、
+  // 確認通知・チームの固定不在/復元409・取り消し済みシフトToDo（TODO_090）・運営アカウントの所属禁止だけ登録済みi18nを優先し、
   // 他codeの具体的理由は維持する。
   if (
     (FRIEND_I18N_CODES.has(code) ||
       code.startsWith('CONFIRMABLE_NOTIFICATION_') ||
       code === 'TEAM_001' ||
       code === 'TEAM_006' ||
+      // 戦役 Z-A PR2: 運営アカウントの所属禁止（参加・フォロー等で BE が 403）。BE の日本語 message より6言語文言を優先する。
+      code === 'MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN' ||
       // CMP-261202-1548 ALZ-1: 取り消し済みシフトToDoの状態変更・復元（409）
       code === 'TODO_090') &&
     te(key)

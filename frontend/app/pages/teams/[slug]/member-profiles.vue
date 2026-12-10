@@ -13,7 +13,7 @@ const memberProfileApi = useMemberProfileApi()
 const teamApi = useTeamApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const { isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdmin, canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 const { t } = useI18n()
 
 // F06.2: メンバー紹介はページ（team_pages）単位の二段構え。組織版
@@ -25,6 +25,8 @@ const loading = ref(true)
 const loadError = ref(false)
 
 const pages = ref<TeamPage[]>([])
+const visiblePages = computed(() => isAdmin.value || canManageScope?.value ? pages.value : pages.value.filter(page => page.status === 'PUBLISHED'))
+const visibleMembers = computed(() => isAdmin.value ? members.value : members.value.filter(member => member.isVisible === true))
 const selectedPage = ref<TeamPage | null>(null)
 const members = ref<MemberProfile[]>([])
 const membersLoading = ref(false)
@@ -298,13 +300,13 @@ onMounted(loadData)
         />
       </div>
 
-      <div v-if="pages.length === 0" class="py-12 text-center text-surface-500">
+      <div v-if="visiblePages.length === 0" class="py-12 text-center text-surface-500">
         <i class="pi pi-book mb-2 text-4xl" />
         <p>{{ t('memberProfile.pages.empty') }}</p>
       </div>
 
       <div v-else class="grid gap-4 md:grid-cols-2">
-        <Card v-for="page in pages" :key="page.id" class="w-full">
+        <Card v-for="page in visiblePages" :key="page.id" class="w-full">
           <template #content>
             <div class="flex items-start justify-between gap-2">
               <div>
@@ -401,7 +403,7 @@ onMounted(loadData)
       <PageLoading v-if="membersLoading" />
       <MemberProfileList
         v-else
-        :profiles="members"
+        :profiles="visibleMembers"
         :editable="isAdmin"
         :team-id="teamSlug"
         @create="openCreateMember"

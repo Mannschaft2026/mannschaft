@@ -1,0 +1,334 @@
+package com.mannschaft.app.shift;
+
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
+import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome.ABORTED;
+import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome.COMMITTED;
+import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.ACTIVE;
+import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.BUSY;
+import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.UNAVAILABLE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+/** シフト親ロックと同じ行で直列化する公開予約を実MySQLで検証する。 */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
+    private static final long GENERATION = 3;
+    private static final long MISSING_SCHEDULE_ID = Long.MAX_VALUE;
+
+    @Autowired private ShiftPublicationReservationApi reservations;
+    @Autowired private ShiftPublicationReservationService reservationService;
+    @Autowired private ShiftScheduleRepository scheduleRepository;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private final List<Long> schedules = new ArrayList<>();
+    private final List<UUID> attempts = new ArrayList<>();
+
+    @BeforeEach
+    void applyReservationMigration() {
+        // 共通MySQL基底はFlyway無効のため、予約表だけ製品DDLを適用する。
+        Integer exists = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name = 'shift_publication_reservations'
+                """, Integer.class);
+        if (exists != null && exists == 0) {
+            new ResourceDatabasePopulator(new ClassPathResource(
+                    "db/migration/V290.20261208044200__create_shift_publication_reservations.sql"))
+                    .execute(dataSource);
+        }
+    }
+
+    @AfterEach
+    void cleanup() {
+        for (UUID attempt : attempts) {
+            jdbc.update("DELETE FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)", attempt.toString());
+        }
+        for (Long schedule : schedules) {
+            jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
+        }
+    }
+
+    @Test
+    void livePublishedGenerationIsReservedAndTerminalReplayDoesNotReopen() {
+        long schedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        assertThat(reservations.reserve(schedule, GENERATION, createAttempt())).isEqualTo(BUSY);
+        assertThat(reservations.close(schedule, GENERATION, attempt, COMMITTED)).isEqualTo(ShiftPublicationReservationApi.ReservationState.COMMITTED);
+        assertThat(reservations.close(schedule, GENERATION, attempt, COMMITTED)).isEqualTo(ShiftPublicationReservationApi.ReservationState.COMMITTED);
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ShiftPublicationReservationApi.ReservationState.COMMITTED);
+        assertThatThrownBy(() -> reservations.close(schedule, GENERATION, attempt, ABORTED))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(reservations.reserve(schedule, GENERATION, createAttempt())).isEqualTo(ACTIVE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void reservationAndTerminalTimesAreUtcAndReplaysKeepBothTimes(Outcome outcome) {
+        long schedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        UUID otherAttempt = createAttempt();
+
+        inNonUtcSession(service -> {
+            Instant beforeReserve = utcNow();
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            var reserved = reservationTimes(attempt);
+            assertThat(reserved.createdAt()).isBetween(beforeReserve, utcNow());
+            assertThat(reserved.updatedAt()).isEqualTo(reserved.createdAt());
+
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            assertThat(service.reserve(schedule, GENERATION, otherAttempt)).isEqualTo(BUSY);
+            assertThat(reservationTimes(attempt)).isEqualTo(reserved);
+
+            Instant beforeClose = utcNow();
+            var terminal = ShiftPublicationReservationApi.ReservationState.valueOf(outcome.name());
+            assertThat(service.close(schedule, GENERATION, attempt, outcome)).isEqualTo(terminal);
+            var closed = reservationTimes(attempt);
+            assertThat(closed.createdAt()).isEqualTo(reserved.createdAt());
+            assertThat(closed.updatedAt()).isBetween(beforeClose, utcNow()).isAfter(reserved.updatedAt());
+
+            assertThat(service.close(schedule, GENERATION, attempt, outcome)).isEqualTo(terminal);
+            assertThat(service.reserve(schedule, GENERATION, attempt)).isEqualTo(terminal);
+            assertThat(reservationTimes(attempt)).isEqualTo(closed);
+        });
+    }
+
+    @Test
+    void abortBeforeReservationCreatesUtcTimesAndKeepsThemOnReplay() {
+        UUID attempt = createAttempt();
+        inNonUtcSession(service -> {
+            Instant beforeAbort = utcNow();
+            assertThat(service.close(MISSING_SCHEDULE_ID, GENERATION, attempt, ABORTED))
+                    .isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+            var aborted = reservationTimes(attempt);
+            assertThat(aborted.createdAt()).isBetween(beforeAbort, utcNow());
+            assertThat(aborted.updatedAt()).isEqualTo(aborted.createdAt());
+
+            assertThat(service.close(MISSING_SCHEDULE_ID, GENERATION, attempt, ABORTED))
+                    .isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+            assertThat(reservationTimes(attempt)).isEqualTo(aborted);
+        });
+    }
+
+    @Test
+    void stalePrivateDeletedAndMissingParentsDoNotCreateReservation() {
+        long published = createSchedule("PUBLISHED");
+        long draft = createSchedule("DRAFT");
+        long deleted = createSchedule("PUBLISHED");
+        jdbc.update("UPDATE shift_schedules SET deleted_at = UTC_TIMESTAMP() WHERE id = ?", deleted);
+
+        assertUnavailable(published, GENERATION - 1);
+        assertUnavailable(draft, GENERATION);
+        assertUnavailable(deleted, GENERATION);
+        assertUnavailable(MISSING_SCHEDULE_ID, GENERATION);
+    }
+
+    @Test
+    void abortCanArriveFirstWithoutAParentAndDoesNotReleaseAnotherAttempt() {
+        UUID missing = createAttempt();
+        assertThat(reservations.close(MISSING_SCHEDULE_ID, GENERATION, missing, ABORTED))
+                .isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+        assertThat(reservations.reserve(MISSING_SCHEDULE_ID, GENERATION, missing)).isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+
+        long schedule = createSchedule("PUBLISHED");
+        UUID held = createAttempt();
+        UUID delayed = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, held)).isEqualTo(ACTIVE);
+        assertThatThrownBy(() -> reservations.close(schedule, GENERATION, delayed, COMMITTED))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(reservations.close(schedule, GENERATION, delayed, ABORTED)).isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+        assertThat(reservations.reserve(schedule, GENERATION, delayed)).isEqualTo(ShiftPublicationReservationApi.ReservationState.ABORTED);
+        assertThat(reservations.reserve(schedule, GENERATION, held)).isEqualTo(ACTIVE);
+    }
+
+    @Test
+    void sameAttemptCannotBeReusedForAnotherParentOrGeneration() {
+        long first = createSchedule("PUBLISHED");
+        long second = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(first, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        assertThatThrownBy(() -> reservations.reserve(second, GENERATION, attempt))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.close(first, GENERATION + 1, attempt, ABORTED))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(reservations.reserve(first, GENERATION, attempt)).isEqualTo(ACTIVE);
+    }
+
+    @Test
+    void competingAttemptsCreateOneActiveReservation() throws Exception {
+        long schedule = createSchedule("PUBLISHED");
+        List<UUID> contenders = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            contenders.add(createAttempt());
+        }
+
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(contenders.size())) {
+            var futures = contenders.stream().map(attempt -> pool.submit(() -> {
+                assertThat(start.await(30, TimeUnit.SECONDS)).isTrue();
+                return reservations.reserve(schedule, GENERATION, attempt);
+            })).toList();
+            start.countDown();
+
+            var states = new ArrayList<ShiftPublicationReservationApi.ReservationState>();
+            for (var future : futures) {
+                states.add(future.get(30, TimeUnit.SECONDS));
+            }
+            assertThat(states).containsOnly(ACTIVE, BUSY).containsOnlyOnce(ACTIVE);
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
+                    """, Integer.class, schedule)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void publicationChangeHoldingParentLockWinsBeforeReservation() throws Exception {
+        long schedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        var transaction = new TransactionTemplate(transactionManager);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            Future<ShiftPublicationReservationApi.ReservationState> result = transaction.execute(status -> {
+                jdbc.update("UPDATE shift_schedules SET status = 'ARCHIVED' WHERE id = ?", schedule);
+                var pending = pool.submit(() -> reservations.reserve(schedule, GENERATION, attempt));
+                await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM performance_schema.data_lock_waits w
+                        JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                        WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'shift_schedules'
+                          AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_DATA = ?
+                        """, Integer.class, String.valueOf(schedule)) > 0);
+                return pending;
+            });
+            assertThat(result).isNotNull();
+            assertThat(result.get(30, TimeUnit.SECONDS)).isEqualTo(UNAVAILABLE);
+        }
+    }
+
+    @Test
+    void parentLockHolderSeesReservationEvenWithAnEarlierMySqlSnapshot() {
+        long schedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        var transaction = new TransactionTemplate(transactionManager);
+
+        transaction.executeWithoutResult(status -> {
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
+                    """, Integer.class, schedule)).isZero();
+            assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            assertThat(scheduleRepository.findByIdForUpdate(schedule)).isPresent();
+            assertThat(reservationService.hasActiveReservation(schedule)).isTrue();
+        });
+
+        reservations.close(schedule, GENERATION, attempt, COMMITTED);
+        transaction.executeWithoutResult(status -> {
+            assertThat(scheduleRepository.findByIdForUpdate(schedule)).isPresent();
+            assertThat(reservationService.hasActiveReservation(schedule)).isFalse();
+        });
+    }
+
+    private void inNonUtcSession(Consumer<ShiftPublicationReservationService> exercise) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            String originalZone = jdbc.queryForObject("SELECT @@session.time_zone", String.class);
+            jdbc.execute("SET SESSION time_zone = '-04:00'");
+            try {
+                assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("-04:00");
+                // 試験がTZを変えた接続で製品SQLを実行する。REQUIRES_NEWの境界は既存のAPI試験が別途検証する。
+                exercise.accept(AopTestUtils.getUltimateTargetObject(reservationService));
+            } finally {
+                jdbc.update("SET SESSION time_zone = ?", originalZone);
+            }
+        });
+    }
+
+    private Instant utcNow() {
+        return jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)",
+                (rs, row) -> rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC));
+    }
+
+    private ReservationTimes reservationTimes(UUID attemptId) {
+        return jdbc.queryForObject("""
+                SELECT created_at, updated_at FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
+                """, (rs, row) -> new ReservationTimes(
+                rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getObject("updated_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)), attemptId.toString());
+    }
+
+    private record ReservationTimes(Instant createdAt, Instant updatedAt) {
+    }
+
+    private void assertUnavailable(long schedule, long generation) {
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, generation, attempt)).isEqualTo(UNAVAILABLE);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
+                """, Integer.class, attempt.toString())).isZero();
+    }
+
+    private UUID createAttempt() {
+        UUID id = UUID.randomUUID();
+        attempts.add(id);
+        return id;
+    }
+
+    private long createSchedule(String status) {
+        Long id = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Long>) connection -> {
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO shift_schedules
+                        (team_id, title, period_type, start_date, end_date, status, published_at, publication_generation,
+                         version, is_reminder_sent, is_reminder_sent_48h, is_low_submission_alerted, created_at, updated_at)
+                    VALUES (95, '4308 予約試練', 'WEEKLY', '2026-12-07', '2026-12-13', ?, UTC_TIMESTAMP(), ?,
+                            0, FALSE, FALSE, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+                    """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+                statement.setString(1, status);
+                statement.setLong(2, GENERATION);
+                statement.executeUpdate();
+                try (var keys = statement.getGeneratedKeys()) {
+                    if (!keys.next()) {
+                        throw new IllegalStateException("試練データの採番失敗");
+                    }
+                    return keys.getLong(1);
+                }
+            }
+        });
+        assertThat(id).isNotNull();
+        schedules.add(id);
+        return id;
+    }
+}

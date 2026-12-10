@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.ContentGateSetResponse;
 import com.mannschaft.app.payment.dto.ContentPaymentGateRequest;
@@ -31,7 +32,8 @@ import com.mannschaft.app.common.SecurityUtils;
  *
  * <p><b>認可根治戦役 Wave6（B3・2026-07-21）:</b> 双子の {@link OrganizationContentPaymentGateController}
  * （Wave5早馬B1b で敷設済み）と同水準へ揃える。閲覧系（GET）は
- * {@link AccessControlService#checkMembership}、変更系（PUT）は
+ * 共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess}（CMP-261124-0159 PR-W4。従来の {@code checkMembership} に
+ * 親チーム上限を足したもの）、変更系（PUT）は
  * {@link AccessControlService#checkAdminOrAbove} を "TEAM" スコープで要求する。
  * 変更前の状態に関する詳細はマージ後に戦役台帳へ記録する。</p>
  */
@@ -44,6 +46,8 @@ public class TeamContentPaymentGateController {
 
     private final ContentPaymentGateService contentPaymentGateService;
     private final AccessControlService accessControlService;
+    /** 閲覧は親チーム上限（非公開チームの中身は正式メンバーだけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     /**
@@ -56,7 +60,7 @@ public class TeamContentPaymentGateController {
             @RequestParam(required = false) String contentType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), id, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), id, "TEAM");
         Page<ContentPaymentGateResponse> result = contentPaymentGateService.listTeamContentGates(
                 id, contentType, PageRequest.of(page, Math.min(size, 100)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
