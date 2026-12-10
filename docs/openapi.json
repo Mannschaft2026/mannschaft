@@ -246564,7 +246564,10 @@
             "type": "number"
           },
           "currency": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "hours": {
             "type": "number"

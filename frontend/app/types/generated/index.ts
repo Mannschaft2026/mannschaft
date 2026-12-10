@@ -82610,7 +82610,7 @@ export interface components {
         };
         UserConsumptionDto: {
             amount?: number;
-            currency?: string;
+            currency?: string | null;
             hours?: number;
             rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
             /** Format: int64 */
