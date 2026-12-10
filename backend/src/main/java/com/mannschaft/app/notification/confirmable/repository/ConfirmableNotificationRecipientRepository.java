@@ -498,4 +498,32 @@ public interface ConfirmableNotificationRecipientRepository
             @Param("userId") Long userId,
             @Param("bellSourceType") String bellSourceType,
             @Param("bellNotificationTypes") Collection<String> bellNotificationTypes);
+
+    /**
+     * CMP-261124-0159: {@link #findActiveNotificationIdsNotExcludedForUserInScope} のうち、受信者行が指定時刻以前に届いたもの
+     * （脱退前に届いたもの）だけ。脱退の後始末が遅れて届く間に再加入して届いた通知を除外しないために使う。
+     */
+    @Query("SELECT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.excludedAt IS NULL AND r.createdAt <= :deliveredUpTo " +
+           "AND n.status = 'ACTIVE' AND n.scopeType = :scopeType AND n.scopeId = :scopeId " +
+           "ORDER BY n.id ASC")
+    List<Long> findActiveNotificationIdsNotExcludedForUserInScopeDeliveredUpTo(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId,
+            @Param("deliveredUpTo") java.time.LocalDateTime deliveredUpTo);
+
+    /**
+     * CMP-261124-0159: {@link #findNotificationIdsForUserInScope} のうち、受信者行が指定時刻以前に届いたものだけ。
+     */
+    @Query("SELECT DISTINCT n.id FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN r.confirmableNotification n " +
+           "WHERE r.user.id = :userId AND r.createdAt <= :deliveredUpTo " +
+           "AND n.scopeType = :scopeType AND n.scopeId = :scopeId")
+    List<Long> findNotificationIdsForUserInScopeDeliveredUpTo(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userId") Long userId,
+            @Param("deliveredUpTo") java.time.LocalDateTime deliveredUpTo);
 }

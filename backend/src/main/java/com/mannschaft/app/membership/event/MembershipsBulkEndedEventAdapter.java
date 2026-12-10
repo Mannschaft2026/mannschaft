@@ -82,9 +82,9 @@ public class MembershipsBulkEndedEventAdapter {
     }
 
     /**
-     * 1 区切りぶんを発行する。退出から後始末までの間に同じスコープへ再加入した利用者は、利用者単位の後始末
-     * （{@link MembershipChangedEvent}・{@link MembershipEndedEvent}。購読側はユーザー ID とスコープだけで消すため、
-     * 再加入後のチャット参加行などを消してしまう）から外す。再加入の判定は {@code FOR SHARE} で読み、この区切りの
+     * 1 区切りぶんを発行する。退出から後始末までの間に同じスコープへ再加入した利用者には {@link MembershipChangedEvent}
+     * （REMOVED。購読側はユーザー ID とスコープだけで今の状態を消すため、再加入後の状態を消してしまう）を渡さない。
+     * {@link MembershipEndedEvent} は終了時刻つきで常に渡す（購読側が終えた加入期間に限る）。再加入の判定は {@code FOR SHARE} で読み、この区切りの
      * トランザクションが終わるまで新しい再加入と直列化する。終えた加入期間に束縛された失効
      * （{@link TeamEffortMembershipRevokedEvent}。在籍 ID で対象を限る）は再加入しても発行する。
      */
@@ -107,8 +107,11 @@ public class MembershipsBulkEndedEventAdapter {
         if (!rejoined) {
             eventPublisher.publishEvent(new MembershipChangedEvent(m.userId(), event.scopeType(), event.scopeId(),
                     MembershipChangedEvent.ChangeType.REMOVED, true));
-            eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId()));
         }
+        // 在籍終了の後始末は再加入しても渡す。購読側は終了時刻（endedAt）で「終えた加入期間に由来するもの」に限るか
+        //（確認通知・行事／予定の代理）、自分の書き込みと同じ tx で今の在籍を確かめて再加入済みなら何もしない
+        //（マイスコープフォルダ・Google カレンダー連携。期間に依らない今の状態の後始末）。
+        eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId(), event.endedAt()));
         if (scopeType == ScopeType.TEAM) {
             eventPublisher.publishEvent(new TeamEffortMembershipRevokedEvent(event.scopeId(), m.userId(), m.membershipId()));
         }

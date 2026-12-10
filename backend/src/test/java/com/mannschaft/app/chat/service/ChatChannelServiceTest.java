@@ -278,6 +278,25 @@ class ChatChannelServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261124-0159: 作成者と指定メンバーの在籍行は重複を除き利用者 ID の昇順で 1 回ずつロックする（相互指定の同時作成で循環待ちを作らない）")
+        void creatorAndMembersAreLockedInAscendingIdOrder() {
+            Long creator = 500L;
+            Long member = 100L;
+            given(membershipService.isActiveMemberForUpdate(any(), eq(ScopeType.TEAM), eq(TEAM_ID))).willReturn(false);
+            given(membershipService.isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID)).willReturn(true);
+            CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
+                    "相互指定", null, null, false, List.of(creator, member, member));
+
+            assertThatThrownBy(() -> chatChannelService.createChannel(req, creator))
+                    .isInstanceOf(BusinessException.class);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membershipService);
+            order.verify(membershipService).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(creator, ScopeType.TEAM, TEAM_ID);
+            verify(membershipService, times(1)).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);
+        }
+
+        @Test
         @DisplayName("TEAM channel 作成時、非在籍の指定メンバーは保存前に拒否する")
         void teamOutsiderIsRejectedBeforeChannelSave() {
             Long outsiderId = 400L;

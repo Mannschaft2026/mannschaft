@@ -15,13 +15,20 @@ import java.util.Objects;
  * @param scopeId   スコープ ID
  * @param ended     終えた在籍（user_id と在籍 ID）。空にしない
  * @param reason    一括で終えた理由
+ * @param endedAt   在籍を終えた瞬間（{@code left_at} と同じ時刻。null 可）。遅れて届く後始末を終えた加入期間に限るために使う
  */
 public record MembershipsBulkEndedEvent(
         String scopeType,
         Long scopeId,
         List<EndedMembership> ended,
-        Reason reason
+        Reason reason,
+        java.time.Instant endedAt
 ) {
+
+    /** 終了時刻を載せない形（購読側は終了時刻で絞らない）。 */
+    public MembershipsBulkEndedEvent(String scopeType, Long scopeId, List<EndedMembership> ended, Reason reason) {
+        this(scopeType, scopeId, ended, reason, null);
+    }
 
     public MembershipsBulkEndedEvent {
         Objects.requireNonNull(scopeType, "scopeType must not be null");

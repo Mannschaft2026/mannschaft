@@ -42,8 +42,6 @@ public class ConfirmableMembershipEndedListener {
     private final ConfirmableNotificationMembershipEndedService membershipEndedService;
     /** CMP-261002-1602: 抜けたスコープを含む上位の組織 ID を求める（organization ドメインの公開窓口・ID のみ）。 */
     private final OrganizationHierarchyService organizationHierarchyService;
-    /** 退出後の再加入の確認（CMP-261124-0159）。 */
-    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 脱退した本人の、そのスコープの確認通知の受信者行を除外し、ベルの通知の行を消す。
@@ -54,16 +52,15 @@ public class ConfirmableMembershipEndedListener {
             reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。脱退者に旧所属スコープの確認通知を見せない後始末で、停止すると脱退後も確認通知の閲覧・確認ができてしまい、イベントは再生されない")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMembershipEnded(MembershipEndedEvent event) {
-        if (rejoinedSinceEnded(event)) {
-            return;
-        }
         ScopeType scopeType = switch (event.scopeType()) {
             case TEAM -> ScopeType.TEAM;
             case ORGANIZATION -> ScopeType.ORGANIZATION;
         };
         try {
+            // CMP-261124-0159: 再加入していても後始末は飛ばさない。脱退した瞬間（endedAt）以前に届いた受信者行だけを
+            // 除外・ベルの行を消し、後始末が遅れて届く間に再加入して届いた通知は残す（F04.9「脱退した人の扱い」）
             membershipEndedService.handleMembershipEnded(event.userId(), scopeType, event.scopeId(),
-                    findEnclosingOrganizationIds(scopeType, event.scopeId()));
+                    findEnclosingOrganizationIds(scopeType, event.scopeId()), event.endedAt());
         } catch (RuntimeException ex) {
             log.error("脱退に伴う確認通知の後始末に失敗: userId={}, scopeType={}, scopeId={}",
                     event.userId(), event.scopeType(), event.scopeId(), ex);
@@ -88,20 +85,5 @@ public class ConfirmableMembershipEndedListener {
             enclosing.remove(scopeId);
         }
         return enclosing;
-    }
-
-    /**
-     * 退出の後、この後始末より前に同じスコープへ再加入しているか（CMP-261124-0159）。後始末の直前に
-     * 今の在籍を確かめ、再加入していれば再加入後の状態を消さないよう何もしない（非公開化の一括退出は後始末がコミット後に
-     * 遅れて届くため、その間の再加入を取り違えない。通常の退会でも同じ）。判定は共通の門（読み取り専用の認可境界）に委ねる。
-     */
-    private boolean rejoinedSinceEnded(MembershipEndedEvent event) {
-        boolean rejoined = scopeContentAccessGate.canAccessScopeContent(
-                event.userId(), event.scopeId(), event.scopeType().name());
-        if (rejoined) {
-            log.info("ConfirmableMembershipEndedListener: 退出後に再加入済みのため後始末を見送る: userId={}, scopeType={}, scopeId={}",
-                    event.userId(), event.scopeType(), event.scopeId());
-        }
-        return rejoined;
     }
 }

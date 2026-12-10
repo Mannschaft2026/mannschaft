@@ -589,7 +589,13 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-0159-53: ロール変更 API で GUEST にした利用者（GUEST の割当が在籍を伴う）も、非公開化で在籍が終わり非公開チームを閲覧できない")
     void ロール変更で作ったゲストも在籍ごと外れる() throws Exception {
-        Long changed = fixture.user(Actor.MEMBER);
+        // ロール変更 API は既存のロール割当を要するので、DEPUTY_ADMIN の割当と在籍を持つ利用者を用意して GUEST へ変える
+        Long changed = tx.execute(t -> {
+            Long id = newUser();
+            MembershipTestHelper.insertUserRole(em, id, "DEPUTY_ADMIN", fixture.teamId, null);
+            MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, fixture.teamId, RoleKind.MEMBER);
+            return id;
+        });
         Long guestRoleId = roleRepository.findByName("GUEST").orElseThrow().getId();
         roleService.changeRole(fixture.teamId, "TEAM", changed, new RoleChangeRequest(guestRoleId),
                 fixture.user(Actor.ADMIN));

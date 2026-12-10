@@ -47,6 +47,7 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
 
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private SupporterService supporterService;
+    @Autowired private com.mannschaft.app.role.service.RoleService roleService;
     @Autowired private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private SupporterApplicationRepository applicationRepository;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
@@ -212,6 +213,44 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
             assertThat(usedCount(tokenId)).as("round=%s 使用回数＝在籍の有無（二重計上なし）", round)
                     .isEqualTo((int) memberships);
             assertThat(revokedAt(tokenId)).as("非公開化で SUPPORTER トークンは失効").isNotNull();
+        }
+        assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-45/53: GUEST から DEPUTY_ADMIN への昇格と非公開化を 2 スレッドで 20 回並行しても、昇格した人の在籍は残り（外された人はロールも在籍も無い）、デッドロック 0 回")
+    void GUESTからの昇格と非公開化の並行() {
+        Long deputyRole = roleId(scope("TEAM"), "DEPUTY_ADMIN", 3);
+        int deadlocks = 0;
+        for (int round = 0; round < ROUNDS; round++) {
+            Scope team = raceTeam();
+            Long admin = admin(team);
+            Long guest = actorWithRole(team, "GUEST", 0);
+            raceUsers.add(guest);
+            insertMembership(team, guest, "MEMBER"); // GUEST の割当が作った在籍（joinMembershipForRoleGrant）を模す
+            UpdateTeamRequest req = toMembersOnly(team);
+
+            Outcomes outcomes = race(() -> roleService.changeRole(team.id(), "TEAM", guest,
+                            new com.mannschaft.app.role.dto.RoleChangeRequest(deputyRole), admin),
+                    () -> facade.updateTeam(team.id(), req, admin));
+
+            if (isDeadlock(outcomes.entry()) || isDeadlock(outcomes.transition())) {
+                deadlocks++;
+            }
+            assertThat(outcomes.transition()).as("round=%s 非公開化は成功する", round).isNull();
+            assertThat(outcomes.entry()).as("round=%s 昇格は成功するか業務上の拒否（非公開化が先なら ROLE_001）", round)
+                    .satisfiesAnyOf(e -> assertThat(e).isNull(),
+                            e -> assertThat(e).isInstanceOf(com.mannschaft.app.common.BusinessException.class));
+            List<String> roles = jdbc.queryForList("SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                    + "WHERE ur.user_id = ? AND ur.team_id = ?", String.class, guest, team.id());
+            long active = jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                    + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id());
+            if (roles.contains("DEPUTY_ADMIN")) {
+                assertThat(active).as("round=%s 昇格した人の在籍は残る", round).isEqualTo(1);
+            } else {
+                assertThat(roles).as("round=%s 外された人の GUEST の割当は消える", round).isEmpty();
+                assertThat(active).as("round=%s 外された人の在籍は終わる", round).isZero();
+            }
         }
         assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
     }

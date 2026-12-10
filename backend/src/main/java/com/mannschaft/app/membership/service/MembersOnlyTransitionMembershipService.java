@@ -125,7 +125,8 @@ public class MembersOnlyTransitionMembershipService {
                     + teamId + ", locked=" + ended.size() + ", updated=" + updated);
         }
         eventPublisher.publishEvent(new MembershipsBulkEndedEvent(
-                ScopeType.TEAM.name(), teamId, ended, MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+                ScopeType.TEAM.name(), teamId, ended, MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION,
+                now.atZone(wallClock.getZone()).toInstant()));
         log.info("非公開化に伴う一括退出: teamId={}, supporters={}, guestMemberships={}, positionsEnded={}",
                 teamId, supporterUserIds.size(), guestMemberships.size(), positions);
         return new Result(List.copyOf(supporterUserIds), List.copyOf(new LinkedHashSet<>(guestMemberships.values())));

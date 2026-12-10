@@ -328,6 +328,16 @@ public class RoleService {
         // （CMP-261124-0159）。対象のロール行の有無（ROLE_001）より前に判定する。
         // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の降格権限（ADMIN のみ）を先に確認してから関所を通す。
         Optional<UserRoleEntity> currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+        if ("TEAM".equals(scopeType) && currentOpt.isPresent()
+                && !MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName())
+                && roleRepository.findById(currentOpt.get().getRoleId()).map(RoleEntity::getName)
+                        .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
+            // CMP-261124-0159: GUEST / SUPPORTER からの変更（昇格）も、ロール行を変える前にチーム行を FOR SHARE で取り、
+            // 非公開化（チーム行 FOR UPDATE → GUEST の利用者を引いて在籍ごと外す）と直列化する（F01.2 03 のロック順:
+            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、取り直して従来どおり ROLE_001。
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+            currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+        }
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
