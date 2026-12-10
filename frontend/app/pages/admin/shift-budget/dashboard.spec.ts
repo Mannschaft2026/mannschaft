@@ -40,10 +40,10 @@ function summary(userId = 6) {
     planned_amount: 9600, remaining_amount: 20400, consumption_rate: 0.32, status: 'OK',
     alerts: [], flags: [],
     by_user: [{
-      user_id: userId, amount: 9600, hours: 16,
+      user_id: userId, currency: 'JPY', amount: 9600, hours: 16,
       rate_breakdown: [
-        { hourly_rate_snapshot: 0, hours: 8, amount: 0 },
-        { hourly_rate_snapshot: 1200, hours: 8, amount: 9600 },
+        { currency: 'JPY', hourly_rate_snapshot: 0, hours: 8, amount: 0 },
+        { currency: 'JPY', hourly_rate_snapshot: 1200, hours: 8, amount: 9600 },
       ],
     }],
   }
@@ -97,6 +97,47 @@ describe('記録時給別の消化内訳', () => {
     expect(history).toBe('0円で記録された履歴（時給要確認）')
     expect(history).not.toContain('未設定')
     expect(wrapper.get('[data-testid="consumption-summary-user-6"]').text()).toContain('1,200')
+  })
+
+  it('記録時給と消化額には割当ではなく消化記録の通貨を付ける', async () => {
+    // 割当は JPY、消化記録は USD。BE は消化記録の通貨を内訳と人に載せて返す（CMP-260910-1559 検分 P2）
+    getConsumptionSummary.mockResolvedValueOnce({
+      ...summary(),
+      by_user: [{
+        user_id: 6, currency: 'USD', amount: 30, hours: 3,
+        rate_breakdown: [{ currency: 'USD', hourly_rate_snapshot: 10, hours: 3, amount: 30 }],
+      }],
+    })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    const user = wrapper.get('[data-testid="consumption-summary-user-6"]').text()
+    expect(wrapper.get('[data-testid="consumption-summary-total-6"]').text()).toContain('USD')
+    expect(user).toContain('10 USD')
+    expect(user).toContain('30 USD')
+    expect(user).not.toContain('JPY')
+  })
+
+  it('内訳の通貨が混在するときは合計に通貨を付けない', async () => {
+    getConsumptionSummary.mockResolvedValueOnce({
+      ...summary(),
+      by_user: [{
+        user_id: 6, currency: null, amount: 1220, hours: 3,
+        rate_breakdown: [
+          { currency: 'JPY', hourly_rate_snapshot: 1200, hours: 1, amount: 1200 },
+          { currency: 'USD', hourly_rate_snapshot: 10, hours: 2, amount: 20 },
+        ],
+      }],
+    })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    const total = wrapper.get('[data-testid="consumption-summary-total-6"]').text()
+    expect(total).not.toContain('JPY')
+    expect(total).not.toContain('USD')
+    const user = wrapper.get('[data-testid="consumption-summary-user-6"]').text()
+    expect(user).toContain('1,200 JPY')
+    expect(user).toContain('20 USD')
   })
 
   it('取得失敗を0円の内訳として表示しない', async () => {

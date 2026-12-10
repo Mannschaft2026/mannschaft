@@ -17,7 +17,8 @@ import java.util.List;
  * Phase 9-δ 第3段で {@code by_user} 集計が有効化され、{@code BUDGET_ADMIN} 保有時のみ実データが返る。</p>
  *
  * @param userId ユーザーID
- * @param amount 消化額（円）
+ * @param currency 内訳の通貨（消化記録の通貨）。内訳に複数の通貨が混在するときは null
+ * @param amount 消化額（内訳の金額の和）
  * @param hours  勤務時間
  * @param rateBreakdown 記録時給別の内訳（時給の昇順）
  */
@@ -27,6 +28,10 @@ public record UserConsumptionDto(
         @JsonView(BudgetView.BudgetAdmin.class)
         @JsonProperty("user_id")
         Long userId,
+
+        @JsonView(BudgetView.BudgetAdmin.class)
+        @JsonProperty("currency")
+        String currency,
 
         @JsonView(BudgetView.BudgetAdmin.class)
         @JsonProperty("amount")

@@ -64,7 +64,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
                 .organizationId(organizationId).fiscalYearId(1L).budgetCategoryId(1L)
                 .periodStart(LocalDate.of(2026, 6, 1)).periodEnd(LocalDate.of(2026, 6, 30))
                 .allocatedAmount(new BigDecimal("50000")).consumedAmount(new BigDecimal("9600"))
-                .confirmedAmount(BigDecimal.ZERO).currency("JPY").createdBy(userId).build();
+                .confirmedAmount(BigDecimal.ZERO).currency("USD").createdBy(userId).build(); // 割当の通貨は消化記録（JPY）と異ならせ、内訳が記録の通貨を返すことを確かめる
         em.persist(allocation);
         em.flush();
         allocationId = allocation.getId();
@@ -83,7 +83,10 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(0))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hours").value(8))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[1].hourly_rate_snapshot").value(1200))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[1].amount").value(9600));
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[1].amount").value(9600))
+                // 通貨は割当ではなく保存済みの消化記録の値を返す（CMP-260910-1559 検分 P2）
+                .andExpect(jsonPath("$.data.by_user[0].currency").value("JPY"))
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].currency").value("JPY"));
     }
 
     @Test

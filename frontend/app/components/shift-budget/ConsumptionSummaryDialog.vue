@@ -81,7 +81,8 @@ onBeforeUnmount(() => { generation++ })
           <p :data-testid="`consumption-summary-total-${user.user_id}`" class="mb-2 text-sm">
             {{ t('shiftBudget.consumption.total', {
               amount: user.amount.toLocaleString(),
-              currency: allocation?.currency,
+              // 割当の通貨ではなく、集計した消化記録の通貨を付ける（混在時は BE が null を返すので付けない）
+              currency: user.currency ?? '',
               hours: user.hours.toLocaleString(),
             }) }}
           </p>
@@ -95,15 +96,15 @@ onBeforeUnmount(() => { generation++ })
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="rate in user.rate_breakdown" :key="rate.hourly_rate_snapshot">
+                <tr v-for="rate in user.rate_breakdown" :key="`${rate.currency}-${rate.hourly_rate_snapshot}`">
                   <td class="p-2">
                     <span v-if="rate.hourly_rate_snapshot === 0" data-testid="consumption-summary-zero-history">
                       {{ t('shiftBudget.consumption.zeroHistory') }}
                     </span>
-                    <span v-else>{{ rate.hourly_rate_snapshot.toLocaleString() }} {{ allocation?.currency }}</span>
+                    <span v-else>{{ rate.hourly_rate_snapshot.toLocaleString() }} {{ rate.currency }}</span>
                   </td>
                   <td class="p-2">{{ rate.hours.toLocaleString() }}</td>
-                  <td class="p-2">{{ rate.amount.toLocaleString() }} {{ allocation?.currency }}</td>
+                  <td class="p-2">{{ rate.amount.toLocaleString() }} {{ rate.currency }}</td>
                 </tr>
               </tbody>
             </table>

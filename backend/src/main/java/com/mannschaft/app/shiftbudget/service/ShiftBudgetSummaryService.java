@@ -137,10 +137,12 @@ public class ShiftBudgetSummaryService {
      * user_id 別の消化額・勤務時間集計を返す（{@code BUDGET_ADMIN} 保有時のみ呼ばれる）。
      *
      * <p>集計対象: {@code allocation_id} 配下の status PLANNED/CONFIRMED かつ生存レコード。
-     * user_id と保存済み時給ごとに SUM(amount) と SUM(hours) を採る。
-     * 現在の時給の検索や金額の再計算は行わない。</p>
+     * user_id・消化記録の通貨・保存済み時給ごとに SUM(amount) と SUM(hours) を採る。
+     * 現在の時給の検索や金額の再計算は行わない。通貨は割当ではなく消化記録に保存された値を使う
+     * （割当の通貨と消化記録の通貨は別の列で、消化記録は記録時の通貨で保存される）。</p>
      *
-     * <p>並び順は user_id 昇順、各人の内訳は記録時給の昇順。</p>
+     * <p>並び順は user_id 昇順、各人の内訳は通貨の昇順・記録時給の昇順。
+     * 人の通貨は内訳の通貨が1種類のときだけ入れ、複数混在するときは null にする（異なる通貨の和に通貨を付けない）。</p>
      */
     private List<UserConsumptionDto> aggregateByUser(Long allocationId) {
         List<ShiftBudgetConsumptionEntity> consumptions = consumptionRepository
@@ -151,10 +153,11 @@ public class ShiftBudgetSummaryService {
 
         // TreeMapはBigDecimalを数値で比較するため、1200.0と1200.00も同じ内訳にまとまる。
         // 取得は従来どおり1回。配列は [保存済み金額の和, 保存済み時間の和]。
-        Map<Long, Map<BigDecimal, BigDecimal[]>> grouped = new TreeMap<>();
+        Map<Long, Map<String, Map<BigDecimal, BigDecimal[]>>> grouped = new TreeMap<>();
         for (ShiftBudgetConsumptionEntity consumption : consumptions) {
-            Map<BigDecimal, BigDecimal[]> rates = grouped.computeIfAbsent(
-                    consumption.getUserId(), key -> new TreeMap<>());
+            Map<BigDecimal, BigDecimal[]> rates = grouped
+                    .computeIfAbsent(consumption.getUserId(), key -> new TreeMap<>())
+                    .computeIfAbsent(consumption.getCurrency(), key -> new TreeMap<>());
             BigDecimal[] sums = rates.computeIfAbsent(consumption.getHourlyRateSnapshot(),
                     key -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
             sums[0] = sums[0].add(consumption.getAmount());
@@ -164,14 +167,17 @@ public class ShiftBudgetSummaryService {
         return grouped.entrySet().stream()
                 .map(user -> {
                     List<HourlyRateConsumptionDto> breakdown = user.getValue().entrySet().stream()
-                            .map(rate -> HourlyRateConsumptionDto.builder()
-                                    .hourlyRateSnapshot(rate.getKey())
-                                    .amount(rate.getValue()[0])
-                                    .hours(rate.getValue()[1])
-                                    .build())
+                            .flatMap(currency -> currency.getValue().entrySet().stream()
+                                    .map(rate -> HourlyRateConsumptionDto.builder()
+                                            .currency(currency.getKey())
+                                            .hourlyRateSnapshot(rate.getKey())
+                                            .amount(rate.getValue()[0])
+                                            .hours(rate.getValue()[1])
+                                            .build()))
                             .toList();
                     return UserConsumptionDto.builder()
                             .userId(user.getKey())
+                            .currency(user.getValue().size() == 1 ? user.getValue().keySet().iterator().next() : null)
                             .amount(breakdown.stream().map(HourlyRateConsumptionDto::amount)
                                     .reduce(BigDecimal.ZERO, BigDecimal::add))
                             .hours(breakdown.stream().map(HourlyRateConsumptionDto::hours)
