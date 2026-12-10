@@ -106,11 +106,11 @@
     },
     "real": {
       "status": "passed",
-      "evidence": "docs/evidence/CMP-261017-1315.md"
+      "evidence": "docs/evidence/CMP-261017-1315-real-20261210.md"
     },
     "exploratory": {
       "status": "passed",
-      "evidence": "docs/evidence/CMP-261017-1315.md"
+      "evidence": "docs/evidence/CMP-261017-1315-real-20261210.md"
     }
   },
   "regressions": [
