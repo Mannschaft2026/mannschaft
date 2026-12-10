@@ -2335,6 +2335,7 @@
     "addRecord": "Add Record",
     "participantCount": "{count} participants",
     "noRecords": "No activity records",
+    "membersOnly": "Only members of this team or organization can view its activity list.",
     "loadError": "Failed to load activity records",
     "create": {
       "dialogTitle": "Add Activity Record",

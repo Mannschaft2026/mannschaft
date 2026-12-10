@@ -2335,6 +2335,7 @@
     "addRecord": "添加记录",
     "participantCount": "{count} 名参与者",
     "noRecords": "暂无活动记录",
+    "membersOnly": "只有该团队或组织的成员可以查看其活动列表。",
     "loadError": "获取活动记录失败",
     "create": {
       "dialogTitle": "添加活动记录",
