@@ -443,6 +443,23 @@ public class TeamPageService {
         }
     }
 
+    /** 役割が残っていても在籍が終了した本人は編集不可。 */
+    void checkActiveTeamMemberOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null || !accessControlService.isMember(actorUserId, page.getTeamId(), SCOPE_TEAM)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
+    /** TEAM の個別紹介削除のみ、対象スコープの管理者または委任済み副管理者に限る。 */
+    void checkProfileDeleteOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null) {
+            checkPageAdminOrNotFound(actorUserId, page);
+        } else if (!accessControlService.hasAdminOrPermissionInScope(
+                actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
     private Long resolveScopeId(TeamPageEntity page) {
         return page.getTeamId() != null ? page.getTeamId() : page.getOrganizationId();
     }

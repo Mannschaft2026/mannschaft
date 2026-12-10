@@ -11,6 +11,7 @@ import com.mannschaft.app.member.dto.CreateMemberProfileRequest;
 import com.mannschaft.app.member.dto.MemberLookupResponse;
 import com.mannschaft.app.member.dto.MemberProfileResponse;
 import com.mannschaft.app.member.dto.ReorderRequest;
+import com.mannschaft.app.member.dto.SelfEditMemberProfileRequest;
 import com.mannschaft.app.member.dto.ReorderResponse;
 import com.mannschaft.app.member.dto.UpdateMemberProfileRequest;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
@@ -45,6 +46,7 @@ public class MemberProfileService {
     private final MemberProfileRepository profileRepository;
     private final TeamPageService pageService;
     private final MemberMapper memberMapper;
+    private final MemberProfileSelfEditWriter selfEditWriter;
 
     private static final int BULK_LIMIT = 100;
     private static final int REORDER_LIMIT = 100;
@@ -139,6 +141,22 @@ public class MemberProfileService {
         return memberMapper.toMemberProfileResponse(saved);
     }
 
+    /** 本人の在籍・閲覧権限とページ設定を確認し、許可項目だけを部分更新する。 */
+    public MemberProfileResponse selfEditProfile(Long actorUserId, Long profileId, SelfEditMemberProfileRequest request) {
+        MemberProfileEntity entity = findProfileOrThrow(profileId);
+        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
+        if (page.getTeamId() == null || !actorUserId.equals(entity.getUserId())) {
+            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        }
+        pageService.checkActiveTeamMemberOrNotFound(actorUserId, page);
+        pageService.checkPageMemberRoleOrNotFound(actorUserId, page);
+        pageService.checkPageViewableOrNotFound(actorUserId, page);
+        if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {
+            throw new BusinessException(MemberErrorCode.SELF_EDIT_NOT_ALLOWED);
+        }
+        return selfEditWriter.write(entity, page.getTeamId(), request);
+    }
+
     /**
      * メンバープロフィールを削除する。
      */
@@ -146,7 +164,7 @@ public class MemberProfileService {
     public void deleteProfile(Long actorUserId, Long profileId) {
         MemberProfileEntity entity = findProfileOrThrow(profileId);
         TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        pageService.checkProfileDeleteOrNotFound(actorUserId, page);
         profileRepository.delete(entity);
         log.info("プロフィール削除: profileId={}", profileId);
     }
