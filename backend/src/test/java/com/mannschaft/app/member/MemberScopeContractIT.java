@@ -208,6 +208,22 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isBadRequest());
         }
+
+        @Test
+        void 副管理者は旧ページ更新でも許可を変更できない() throws Exception {
+            Long deputy = insertUser("mmauthz-no-self-edit-setting@example.com");
+            MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamAId, null);
+            em.flush();
+            TeamPageEntity page = pageRepository.findById(pageAId).orElseThrow();
+            setAuth(deputy);
+            mockMvc.perform(put("/api/v1/team/pages/{id}", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "title", page.getTitle(), "slug", page.getSlug(), "allowSelfEdit", true))))
+                    .andExpect(status().isNotFound());
+            assertThat(page.getAllowSelfEdit()).isFalse();
+        }
     }
 
     @Nested

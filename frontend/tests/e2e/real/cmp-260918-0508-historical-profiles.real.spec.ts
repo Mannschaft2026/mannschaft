@@ -21,7 +21,7 @@ test.use({ storageState: { cookies: [], origins: [] }, trace: 'off', video: 'off
 let fixture: HistoricalFixture
 test.beforeAll(async () => {
   const data = JSON.parse(await readFile(fixturePath!, 'utf-8')) as HistoricalFixture
-  expect(data.team.slug).toMatch(/^cmp0508-/)
+  expect(data.team.slug).toMatch(/^cmp2609180508-/)
   expect(new Set(Object.values(data.actors).map(actor => actor.accountId)).size).toBe(5)
   fixture = data
 })
@@ -99,13 +99,13 @@ test('個別削除は紹介管理を委任された副管理者だけに表示�
   const remove = `member-card-delete-${fixture.profiles.deleteTarget.id}`
   await useActor(browser, fixture.actors.plainDeputy, async (page) => {
     await openIntroductions(page)
-    await openIntroductionPage(page, fixture.pages.main.id)
+    await openIntroductionPage(page, fixture.pages.yearly.id)
     await expect(page.getByTestId(target)).toBeVisible()
     await expect(page.getByTestId(remove)).toHaveCount(0)
   })
   await useActor(browser, fixture.actors.delegatedDeputy, async (page) => {
     await openIntroductions(page)
-    await openIntroductionPage(page, fixture.pages.main.id)
+    await openIntroductionPage(page, fixture.pages.yearly.id)
     await page.getByTestId(remove).click()
     await expect(page.getByTestId('member-delete-confirm-dialog')).toBeVisible()
     await page.getByTestId('member-delete-confirm-cancel').click()
@@ -113,7 +113,7 @@ test('個別削除は紹介管理を委任された副管理者だけに表示�
     await page.getByTestId(remove).click()
     await page.getByTestId('member-delete-confirm-submit').click()
     await expect(page.getByTestId(target)).toHaveCount(0)
-    await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)).toBeVisible()
+    await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.yearly.id}`)).toBeVisible()
   })
 })
 
