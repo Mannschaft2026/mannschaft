@@ -243,6 +243,7 @@ Query: contentType, contentId   # 受益者はログインユーザー本人に�
 - 判定：`contentType,contentId` に紐づく全 `content_payment_gates` の payment_items について `existsValidPaidPayment(beneficiaryUserId, itemId)`。全充足で `accessible=true`。
 - F00 連結：blog/お知らせのリゾルバ（`evaluateCustom`）が `PaymentGateService.isAccessibleByBeneficiary(viewerUserId, ref)` を内部呼び。可視性(visibility) と ペイウォール の **AND**。
 - 既存の content gate 設定 API（`Team/OrganizationContentPaymentGateController`）は流用、受益者キー判定に統一。
+- **先行リリース中（決済無効＝閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` OFF）は無料扱い（戦役 CMP-261201-2347 陣 A3-2）**：`PaymentGateService` の全入口（`checkAccess`・`checkAccessForPreview`・`checkAccessBatch`・`checkAccessBatchForPreview`・`findGatedContentIds`・`hasGate`）は、閉鎖中はゲートが無いコンテンツと同じ `accessible=true, titleHidden=false, requiredItems=[]` を返し、決済系テーブルを読まない（対象が不正なときの HIDDEN・可視性の 404 はそのまま）。gate-check は範囲内のブログ・お知らせの閲覧判定なので閉じない（`@AlwaysReachable`）。閉鎖キー ON では本節の契約どおり。閉鎖中は支払い項目の妥当性を見ず無料扱いで、ON に戻すと従来の fail-closed（HIDDEN）に戻る。ただし visibility=CUSTOM（有料会員限定）の可否は、閉鎖中は所有スコープの所属者（MEMBER 以上・組織は配下チームの MEMBER 以上）だけを可とし、非所属・他テナントには 404 で存在を伏せる（`ClosedPaywallAudience`。検分【高】・マスター裁可 2026-12-06）。
 
 ---
 
