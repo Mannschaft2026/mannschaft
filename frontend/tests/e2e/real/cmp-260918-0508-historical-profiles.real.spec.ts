@@ -81,9 +81,9 @@ test('管理者の許可がある本人だけが自己紹介を編集できる',
   await useActor(browser, fixture.actors.admin, async (page) => {
     await openIntroductions(page)
     const toggle = page.getByTestId(`member-page-self-edit-${fixture.pages.main.id}`)
-    await expect(toggle).not.toBeChecked()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     await toggle.click()
-    await expect(toggle).toBeChecked()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   })
   await useActor(browser, fixture.actors.selfMember, async (page) => {
     await openIntroductions(page)
