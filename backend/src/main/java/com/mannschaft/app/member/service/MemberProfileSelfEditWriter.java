@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.member.MemberErrorCode;
 import com.mannschaft.app.member.MemberMapper;
+import com.mannschaft.app.member.PageStatus;
 import com.mannschaft.app.member.dto.MemberProfileResponse;
 import com.mannschaft.app.member.dto.SelfEditMemberProfileRequest;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
@@ -46,7 +47,8 @@ public class MemberProfileSelfEditWriter {
         if (page == null) throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         entityManager.refresh(page, LockModeType.PESSIMISTIC_WRITE);
         if (!pageId.equals(entity.getTeamPageId()) || !actorUserId.equals(entity.getUserId())
-                || !Boolean.TRUE.equals(entity.getIsVisible()) || !teamId.equals(page.getTeamId())) {
+                || !Boolean.TRUE.equals(entity.getIsVisible()) || !teamId.equals(page.getTeamId())
+                || page.getStatus() != PageStatus.PUBLISHED) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }
         if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {

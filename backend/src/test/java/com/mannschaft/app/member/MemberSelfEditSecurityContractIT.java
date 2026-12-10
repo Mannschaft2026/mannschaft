@@ -146,6 +146,7 @@ class MemberSelfEditSecurityContractIT extends AbstractMySqlIntegrationTest {
             TeamPageEntity page = pageRepository.findById(pageAId).orElseThrow();
             page.update(page.getTitle(), page.getSlug(), page.getDescription(), page.getCoverImageS3Key(),
                     page.getVisibility(), enabled, page.getSortOrder());
+            page.changeStatus(PageStatus.PUBLISHED);
             pageRepository.saveAndFlush(page);
             MemberProfileEntity profile = profileRepository.saveAndFlush(MemberProfileEntity.builder()
                     .teamPageId(pageAId).userId(memberAId).displayName("変更不可")
@@ -238,6 +239,20 @@ class MemberSelfEditSecurityContractIT extends AbstractMySqlIntegrationTest {
                 mockMvc.perform(patch("/api/v1/team/members/{id}/self", id).header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
             }
+        }
+
+        @Test
+        void 下書きページは本人でも編集できない() throws Exception {
+            Long id = 自分の紹介を用意する(true);
+            TeamPageEntity page = pageRepository.findById(pageAId).orElseThrow();
+            page.changeStatus(PageStatus.DRAFT);
+            em.flush(); em.clear();
+            mockMvc.perform(patch("/api/v1/team/members/{id}/self", id)
+                    .header("Authorization", "Bearer " + tokens.issueAccessToken(memberAId, List.of("MEMBER")))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"bio\":\"不許可\"}"))
+                    .andExpect(status().isNotFound());
+            em.clear();
+            assertThat(profileRepository.findById(id).orElseThrow().getBio()).isEqualTo("変更前");
         }
 
         @Test
