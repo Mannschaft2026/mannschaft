@@ -38,6 +38,9 @@ public class CorkboardStompAccess implements StompDestinationAuthorizer {
     /** コルクボードの宛先（末尾厳密一致。boardId は数値）。 */
     static final Pattern BOARD_DESTINATION = Pattern.compile("^/topic/corkboard/(\\d+)$");
 
+    /** コルクボードの名前空間（{@code /topic/corkboard} とその配下）。 */
+    private static final Pattern BOARD_NAMESPACE = Pattern.compile("^/topic/corkboard(?:/.*)?$");
+
     private static final String SCOPE_PERSONAL = "PERSONAL";
     private static final String SCOPE_TEAM = "TEAM";
     private static final String SCOPE_ORGANIZATION = "ORGANIZATION";
@@ -92,8 +95,7 @@ public class CorkboardStompAccess implements StompDestinationAuthorizer {
 
     /** 購読の宛先がコルクボードの名前空間（{@code /topic/corkboard} とその配下）に入るか。 */
     static boolean inNamespace(String destination) {
-        return destination != null
-                && (destination.equals("/topic/corkboard") || destination.startsWith("/topic/corkboard/"));
+        return destination != null && BOARD_NAMESPACE.matcher(destination).matches();
     }
 
     private boolean permits(CorkboardEntity board, Long userId) {

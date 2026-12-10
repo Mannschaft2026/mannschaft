@@ -33,7 +33,6 @@ import java.util.Set;
 @Component
 public class StompAccessInvalidationListener {
 
-    private static final String REASON = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）";
 
     private final StompAccessGenerationStore generationStore;
     private final StompSubscriptionLedger ledger;
@@ -48,49 +47,57 @@ public class StompAccessInvalidationListener {
         this.relay = relay;
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     public void beforeCommit(TeamMembersOnlyTransitionedEvent event) {
         bump(Set.of(StompAccessKeys.team(event.teamId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void afterCommit(TeamMembersOnlyTransitionedEvent event) {
         invalidate(Set.of(StompAccessKeys.team(event.teamId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     public void beforeCommit(MembershipChangedEvent event) {
         bump(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void afterCommit(MembershipChangedEvent event) {
         invalidate(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     public void beforeCommit(MembershipsBulkEndedEvent event) {
         bump(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void afterCommit(MembershipsBulkEndedEvent event) {
         invalidate(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     public void beforeCommit(StompAccessInvalidatedEvent event) {
         bump(event.keys());
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = REASON)
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void afterCommit(StompAccessInvalidatedEvent event) {
         invalidate(event.keys());
