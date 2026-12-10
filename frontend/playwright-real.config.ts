@@ -60,6 +60,8 @@ export default defineConfig({
         '**/real/cmp-261118-0900-*.real.spec.ts',
         // CMP-260903-0658 は専用環境でのみ実行する（共有 DB への混在を防ぐ）。
         '**/real/cmp-260903-0658-shift-transition.real.spec.ts',
+        // 専用設定 playwright-cmp261124-0159.config.ts でのみ実行（非公開チーム・閲覧者 4 種の seed と環境変数が前提。前提不足は赤で未実施を知らせる設計）
+        '**/real/team-access-gate/**',
         // CMP-260930-2346 は専用DBを明示する専用設定でのみ実行する（共有DBへの混在を防ぐ）。
         '**/real/cmp-260930-2346-attendance-start.real.spec.ts',
         // CMP-260910-1608 は専用DB・専用コンテナを検証する設定でのみ実行する（共有DBへの混在を防ぐ）。
