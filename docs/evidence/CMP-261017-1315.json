@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261017-1315",
+  "scope": "app",
+  "implementation": {
+    "pr": 3954,
+    "sha": "0b67099ecdcf6d970a46264e9656dba8d809fff3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "Z1",
+      "description": "全entry AES-256 AE-2・空/Unicode・正/無/誤password・改ざん",
+      "tests": [
+        {
+          "name": "DataExportZipContractTest",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z2",
+      "description": "通常/fallbackの暗号化・平文tempなし（500MB実体負荷は未検証）",
+      "tests": [
+        {
+          "name": "DataExportServiceのsource確認と局所試験",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z3",
+      "description": "既存12文字生成・bcrypt・暗号化outboxのpassword整合",
+      "tests": [
+        {
+          "name": "DataExportServiceTest",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z4",
+      "description": "FAILED/READYの同一TX・呼出元TX隔離",
+      "tests": [
+        {
+          "name": "DataExportCompletionTransactionIT",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z5",
+      "description": "配送失敗時の既存再送契約（実SMTP再送は未検証）",
+      "tests": [
+        {
+          "name": "EmailOutboxProcessOneTest / EmailOutboxBackoffTest",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z6",
+      "description": "旧ZIP互換と24時間制限（厳密24時間両端は未検証）",
+      "tests": [
+        {
+          "name": "期限内の旧plain ZIP DL確認と局所試験",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z7",
+      "description": "本人scopeと既存認証経路",
+      "tests": [
+        {
+          "name": "GdprControllerTest",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    },
+    {
+      "id": "Z8",
+      "description": "6言語案内・独立展開・実機/探索（限定受入）",
+      "tests": [
+        {
+          "name": "6言語案内と旧製品ZIP独立展開",
+          "evidence": "docs/evidence/CMP-261017-1315.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 39211725428
+    },
+    {
+      "runId": 39211725539
+    },
+    {
+      "runId": 39211725689
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3954"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261017-1315.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261017-1315.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "非暗号ZIPと、READY失敗後にFAILEDではなくPENDINGへ戻る不具合",
+      "test": "DataExportZipContractTest / DataExportCompletionTransactionIT",
+      "redEvidence": "docs/evidence/CMP-261017-1315.md",
+      "greenEvidence": "docs/evidence/CMP-261017-1315.md"
+    }
+  ]
+}
