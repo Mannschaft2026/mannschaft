@@ -13,8 +13,8 @@
           48405267185,
           48413399534
         ],
-        "fixPr": 5623,
-        "reason": "#5511 のマージ（2026-12-09T21:04Z、メンバー画面の統合）で main の画面→API 正本 TSV（scope-in-screen-apis.tsv）が抽出結果とずれたのに巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合。ずれた行は member-subtab-visibility・team/members・team/pages で、#5536 の変更は auth の BE だけ）。同時間帯に別ブランチ（台帳・文書だけの PR）の同ジョブも同じ2ステップで落ち、#5623 で TSV を再生成して main が直った"
+        "fixPr": 5645,
+        "reason": "#5511 のマージ（2026-12-09T21:04Z、メンバー画面の統合）で main の画面→API 正本 TSV（scope-in-screen-apis.tsv）が抽出結果とずれたのに巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合。ずれた行は member-subtab-visibility・team/members・team/pages で、#5536 の変更は auth の BE だけ）。同時間帯に別ブランチ（台帳・文書だけの PR）の同ジョブも同じ2ステップで落ち、#5645（CMP-261210-2345）で TSV を最新 main で再生成して main が直った"
       }
     ]
   },
