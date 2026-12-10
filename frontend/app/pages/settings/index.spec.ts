@@ -10,9 +10,10 @@ import SettingsRanchSection from '~/components/settings/SettingsRanchSection.vue
 import { useAuthStore } from '~/stores/useAuthStore'
 
 const external = vi.hoisted(() => ({ api: vi.fn() }))
-// 認証時の共通フラグ取得は設定ハブ自身のAPI呼出として数えない。
-mockNuxtImport('useApi', () => () => (url: string, ...args: unknown[]) =>
-  url === '/api/v1/feature-flags' ? Promise.resolve({ data: [] }) : external.api(url, ...args))
+mockNuxtImport('useApi', () => () => external.api)
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（CMP-261014-1425）。
+// この画面の外部HTTP境界とは別系統なので、フラグ読取APIだけを差し替えて画面のHTTP計数に混ぜない。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 let originalLocale: string
 beforeEach(async () => {

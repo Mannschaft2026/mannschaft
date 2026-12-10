@@ -24,6 +24,8 @@ const confirmAction = vi.fn((options: { onAccept: () => void | Promise<void> }) 
 })
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/timetable' }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useTimetableApi', () => () => ({
   list,
   listTerms,

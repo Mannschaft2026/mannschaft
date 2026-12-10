@@ -13,21 +13,16 @@ import type { RanchCareRulePublicationRequest, RanchPublicationAck } from '~/typ
 const external = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), report: vi.fn() }))
 vi.mock('ofetch', async importOriginal => {
   const original = await importOriginal<typeof import('ofetch')>()
-  return { ...original, ofetch: original.ofetch.create({}, {
-    // 認証時の共通フラグ取得は画面固有のHTTP呼出数に含めない。
-    fetch: async (request, options) => {
-      if (new URL(String(request)).pathname === '/api/v1/feature-flags' && (options?.method ?? 'GET') === 'GET') {
-        return Response.json({ data: [] })
-      }
-      return external.fetch(request, options)
-    },
-  }) }
+  return { ...original, ofetch: original.ofetch.create({}, { fetch: external.fetch }) }
 })
 vi.mock('~/composables/useApiBaseUrl', () => ({ resolveApiBaseUrl: () => 'http://synthetic.invalid' }))
 mockNuxtImport('useErrorReport', () => () => ({ capture: external.report }))
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
 mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（CMP-261014-1425）。
+// この画面の外部HTTP境界とは別系統なので、フラグ読取APIだけを差し替えて画面のHTTP計数に混ぜない。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 const wrappers: { unmount: () => void }[] = []
 const publications: { resolve: (value: Response) => void; signal?: AbortSignal }[] = []

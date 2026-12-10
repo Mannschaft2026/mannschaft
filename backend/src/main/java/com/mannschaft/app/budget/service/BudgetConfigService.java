@@ -32,7 +32,12 @@ public class BudgetConfigService {
     private static final short DEFAULT_CRITICAL_PERCENT = 95;
 
     /**
-     * スコープの予算設定を取得する。存在しない場合はデフォルト値で作成する。
+     * スコープの予算設定を取得する。存在しない場合は既定値の DTO を返すだけで、行は作らない。
+     *
+     * <p>読み取り専用トランザクションの中で既定値を INSERT していたため、設定が無いチームの初回取得が 500 になっていた
+     * （CMP-261124-0159 PR-W4 で是正）。書き込みトランザクションにすると同時 GET が一意制約違反（uq_bconf_scope）で
+     * 500 になるため、GET は INSERT せず、行の作成は更新時の upsert（{@link #update}）で行う。
+     * 既定の DTO は未保存なので {@code id}・{@code createdAt}・{@code updatedAt} は null。</p>
      */
     public BudgetConfigResponse getByScope(String scopeType, Long scopeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
@@ -43,10 +48,9 @@ public class BudgetConfigService {
         // 予算はスコープ問わずDEPUTY_ADMIN限定のためサービス層でも揃えてcheckAdminOrAboveにする。
         accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
 
-        BudgetConfigEntity config = configRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElseGet(() -> createDefault(scopeType, scopeId));
-
-        return budgetMapper.toConfigResponse(config);
+        return configRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
+                .map(budgetMapper::toConfigResponse)
+                .orElseGet(() -> defaultResponse(scopeType, scopeId));
     }
 
     /**
@@ -57,8 +61,11 @@ public class BudgetConfigService {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
 
+        // 行が無ければ既定値で作る（同時更新でも一意制約違反にしない upsert）。その後に取得して更新する
+        configRepository.insertDefaultIfAbsent(scopeType, scopeId, DEFAULT_APPROVAL_THRESHOLD,
+                DEFAULT_WARNING_PERCENT, DEFAULT_CRITICAL_PERCENT);
         BudgetConfigEntity config = configRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElseGet(() -> createDefault(scopeType, scopeId));
+                .orElseThrow(() -> new IllegalStateException("予算設定の upsert 後に行が無い"));
 
         config.update(
                 request.approvalThreshold() != null ? request.approvalThreshold() : config.getApprovalThreshold(),
@@ -78,15 +85,10 @@ public class BudgetConfigService {
     // ヘルパー
     // ========================================
 
-    private BudgetConfigEntity createDefault(String scopeType, Long scopeId) {
-        BudgetConfigEntity config = BudgetConfigEntity.builder()
-                .scopeType(scopeType)
-                .scopeId(scopeId)
-                .approvalThreshold(DEFAULT_APPROVAL_THRESHOLD)
-                .budgetWarningThreshold(DEFAULT_WARNING_PERCENT)
-                .budgetCriticalThreshold(DEFAULT_CRITICAL_PERCENT)
-                .autoRecordPayments(true)
-                .build();
-        return configRepository.save(config);
+    /** 未保存の既定値（GET 用。行は作らない）。 */
+    private BudgetConfigResponse defaultResponse(String scopeType, Long scopeId) {
+        return new BudgetConfigResponse(null, scopeId, scopeType, DEFAULT_APPROVAL_THRESHOLD,
+                BigDecimal.valueOf(DEFAULT_WARNING_PERCENT), BigDecimal.valueOf(DEFAULT_CRITICAL_PERCENT),
+                true, null, null);
     }
 }
