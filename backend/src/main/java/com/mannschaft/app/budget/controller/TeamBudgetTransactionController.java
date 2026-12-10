@@ -42,6 +42,8 @@ public class TeamBudgetTransactionController {
             Pageable pageable) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // 親チーム上限は listByScope の門が会計年度の実スコープで判定する（在籍が無ければ拒否。ここで先に判定すると
+        // 不在の年度 ID の応答が公開範囲で変わるため置かない）
         return budgetTransactionService.listByScope(fiscalYearId, pageable);
     }
 }
