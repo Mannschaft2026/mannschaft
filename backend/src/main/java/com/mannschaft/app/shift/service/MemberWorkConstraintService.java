@@ -1,6 +1,5 @@
 package com.mannschaft.app.shift.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
@@ -39,11 +38,8 @@ import java.util.Optional;
 @Transactional(readOnly = true)
 public class MemberWorkConstraintService {
 
-    private static final String SCOPE_TEAM = "TEAM";
-
     private final MemberWorkConstraintRepository constraintRepository;
     private final ShiftMapper shiftMapper;
-    private final AccessControlService accessControlService;
     private final ShiftManageAccessGate manageGate;
 
     // ========================================
@@ -79,7 +75,7 @@ public class MemberWorkConstraintService {
             throw new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         }
         // 閲覧者自身はチームメンバーである必要がある
-        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
+        manageGate.requireContentAccess(currentUserId, teamId);
 
         MemberWorkConstraintEntity resolved = resolveConstraint(teamId, userId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_NOT_FOUND));
@@ -96,7 +92,7 @@ public class MemberWorkConstraintService {
      */
     public MemberWorkConstraintResponse getTeamDefault(Long teamId, Long currentUserId) {
         // チームデフォルトは透明性のため全メンバーが閲覧可能
-        accessControlService.checkMembership(currentUserId, teamId, SCOPE_TEAM);
+        manageGate.requireContentAccess(currentUserId, teamId);
 
         MemberWorkConstraintEntity entity = constraintRepository.findTeamDefault(teamId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_NOT_FOUND));

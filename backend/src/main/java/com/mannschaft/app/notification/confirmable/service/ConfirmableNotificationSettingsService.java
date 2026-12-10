@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.membership.ScopeType;
+import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationSettingsResponse;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationSettingsEntity;
 import com.mannschaft.app.notification.confirmable.entity.UnconfirmedVisibility;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationSettingsRepository;
@@ -30,6 +31,27 @@ public class ConfirmableNotificationSettingsService {
      * @param scopeId   スコープID
      * @return 確認通知設定エンティティ（既存または新規作成）
      */
+    /**
+     * 設定を読み取り専用で取得する。未設定なら既定値の（保存しない）Entity を返す。
+     *
+     * <p>GET 経路で既定値の行を INSERT しない（読み取り専用トランザクションでの失敗や、同時取得での
+     * 一意制約違反を作らない）。行の作成は {@link #update} が {@link #getOrCreate} で行う。</p>
+     */
+    public ConfirmableNotificationSettingsResponse findOrDefault(ScopeType scopeType, Long scopeId) {
+        ConfirmableNotificationSettingsEntity settings = settingsRepository
+                .findByScopeTypeAndScopeId(scopeType, scopeId)
+                .orElseGet(() -> ConfirmableNotificationSettingsEntity.builder()
+                        .scopeType(scopeType)
+                        .scopeId(scopeId)
+                        .build());
+        return ConfirmableNotificationSettingsResponse.builder()
+                .defaultFirstReminderMinutes(settings.getDefaultFirstReminderMinutes())
+                .defaultSecondReminderMinutes(settings.getDefaultSecondReminderMinutes())
+                .senderAlertThresholdPercent(settings.getSenderAlertThresholdPercent())
+                .defaultUnconfirmedVisibility(settings.getDefaultUnconfirmedVisibility())
+                .build();
+    }
+
     @Transactional
     public ConfirmableNotificationSettingsEntity getOrCreate(ScopeType scopeType, Long scopeId) {
         return settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
