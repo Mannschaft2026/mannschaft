@@ -33,5 +33,23 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
                       + "\nTSV にだけある行（先頭20）:\n" + "\n".join(removed))
 
 
+class PathNormalizationTest(unittest.TestCase):
+    """Windows で範囲外 API の行が丸ごと消えた事故（パスの区切りの混在）の再発防止。"""
+
+    def test_基準パスは正規化済み(self):
+        self.assertEqual(deps.FE, os.path.normpath(deps.FE))
+        self.assertEqual(deps.FE_PAGES, os.path.normpath(deps.FE_PAGES))
+        self.assertTrue(deps.FE_PAGES.startswith(deps.FE + os.sep))
+
+    def test_import解決の結果は画面ファイル辞書のキーと同じ表記(self):
+        src = os.path.join(deps.FE_PAGES, "index.vue")
+        r = deps._resolve_import("~/composables/useApi", src)
+        if r is None:
+            self.skipTest("composables/useApi が無い")
+        self.assertEqual(r, os.path.normpath(r))
+        self.assertTrue(r.startswith(deps.FE + os.sep))
+        self.assertIn(r, {os.path.join(dp, f) for dp, _, fs in os.walk(os.path.dirname(r)) for f in fs})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,8 @@ BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲�
     python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv \
         > docs/features/early_release/scope-in-screen-apis.tsv
 
-標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ出す。
+標準ライブラリのみ。ファイルは一切書き換えず、標準出力へ出す。出力は OS に依らず UTF-8・LF（Windows の py / python でも Linux と同じバイト列。
+実行時間は数十秒かかる）。
 
 近似の性質（inventory.md (f) の「抽出規則」にも書く）:
 - 画面の範囲判定: 陣 A4-0 のページ棚卸しの正本（scope-in-routes.txt / scope-out-routes.txt。page_inventory.py が生成）を
@@ -36,8 +37,11 @@ import extract_inventory as inv  # noqa: E402
 
 ROOT = inv.ROOT
 APP = inv.APP
-FE = os.path.join(ROOT, "frontend/app")
-FE_PAGES = inv.FE_PAGES
+# パスは「画面ファイルの辞書キー」「import の解決結果（normpath）」「os.walk の列挙」を文字列で突き合わせる。Windows では
+# os.path.join(ROOT, "frontend/app") が "\\" と "/" の混在になり、normpath を通る import の解決結果とキーが一致せず
+# 画面から composable へ辿れなくなる（範囲外 API が丸ごと消える）。基準のパスは必ず normpath で正規化する。
+FE = os.path.normpath(os.path.join(ROOT, "frontend/app"))
+FE_PAGES = os.path.normpath(inv.FE_PAGES)
 SCOPE_IN_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-in-routes.txt")
 SCOPE_OUT_ROUTES = os.path.join(ROOT, "docs/features/early_release/scope-out-routes.txt")
 SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = inv.SCOPE_IN, inv.SCOPE_CONTROLLER_EXCEPTIONS
@@ -466,7 +470,7 @@ def resolve_import(spec, src_path):
 
 def _resolve_import(spec, src_path):
     if spec.startswith("~/") or spec.startswith("@/"):
-        base = os.path.join(FE, spec[2:])
+        base = os.path.normpath(os.path.join(FE, spec[2:]))
     elif spec.startswith("."):
         base = os.path.normpath(os.path.join(os.path.dirname(src_path), spec))
     else:
@@ -851,6 +855,9 @@ def emit_tsv(d):
 if __name__ == "__main__":
     data = analyze()
     if "--tsv" in sys.argv:
+        # OS の既定（Windows は CP932・CRLF）に依らず UTF-8・LF で出す（リダイレクト先も同じ）
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
         sys.stdout.write(emit_tsv(data))
     else:
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
         print(emit_section(data))
