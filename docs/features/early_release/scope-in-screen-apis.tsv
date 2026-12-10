@@ -379,7 +379,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		39
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		67
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		68
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		42
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -545,23 +545,23 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	Survey
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		5
-GET	/api/v1/teams/search	in	team	TeamController		55
-GET	/api/v1/teams/slug-available	in	team	TeamController		57
+GET	/api/v1/teams/search	in	team	TeamController		60
+GET	/api/v1/teams/slug-available	in	team	TeamController		61
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		17
-GET	/api/v1/teams/{slug}	in	team	TeamController		51
+GET	/api/v1/teams/{slug}	in	team	TeamController		56
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		18
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/blocks	in	team	TeamController		50
+POST	/api/v1/teams/{slug}/blocks	in	team	TeamController		55
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 PUT	/api/v1/teams/{slug}/custom-fields/reorder	in	team	TeamExtendedProfileController		1
 DELETE	/api/v1/teams/{slug}/custom-fields/{fieldId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/custom-fields/{fieldId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		56
+POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		61
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		65
-GET	/api/v1/teams/{slug}/members	in	team	TeamController		67
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		66
+GET	/api/v1/teams/{slug}/members	in	team	TeamController		72
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
 PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	in	team	TeamController		2
@@ -571,8 +571,8 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
-POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		54
-PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		54
+POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		59
+PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		59
 PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
@@ -697,8 +697,8 @@ POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
 DELETE	/api/v1/teams/{slug}/follow	out	team	TeamController	A4	1
 POST	/api/v1/teams/{slug}/follow	out	team	TeamController	A4	2
 GET	/api/v1/teams/{slug}/follow/status	out	team	TeamController	A4	2
-GET	/api/v1/teams/{slug}/supporter-applications	out	team	TeamController	A4	50
-GET	/api/v1/teams/{slug}/supporters	out	team	TeamController	A4	50
+GET	/api/v1/teams/{slug}/supporter-applications	out	team	TeamController	A4	55
+GET	/api/v1/teams/{slug}/supporters	out	team	TeamController	A4	55
 POST	/api/v1/{scopeType}/{scopeId}/workflow-requests	out	workflow	WorkflowRequestController	A4	14
 DELETE	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	9
 GET	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	9

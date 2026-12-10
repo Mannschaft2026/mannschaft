@@ -95,10 +95,12 @@ public class BlogScopeAccessGuard {
     }
 
     /**
-     * 一覧用: 閲覧者がチーム（{@code team=true}）または組織の ADMIN/DEPUTY_ADMIN か（CMP-261202-1047）。
+     * 一覧用: 閲覧者がチーム（{@code team=true}）または組織のスコープ管理者（ADMIN、または {@code MANAGE_CONTENT} を
+     * 持つ DEPUTY_ADMIN）か（CMP-261202-1047、CMP-261207-0832 で書込の門に揃えた）。
      *
-     * <p>書込の門（{@code BlogPostViewAccessGuard#canWrite}）と同じ {@link AccessControlService#isAdminOrAbove} で
-     * 判定する。SYSTEM_ADMIN だけを持つ人は false（書込の門と同じく、スコープの管理者ではない）。
+     * <p>書込の門（{@code BlogPostViewAccessGuard#canWrite}）と同じ
+     * {@link AccessControlService#hasAdminOrPermissionInScope}（{@code MANAGE_CONTENT}）で判定する。
+     * {@code MANAGE_CONTENT} を持たない DEPUTY_ADMIN と SYSTEM_ADMIN だけを持つ人は false（一覧に非公開の記事を出さない）。
      * {@code BlogPostService} の取引の中でロールを引くと、取引が role ドメインの Repository へ越境する（D-3T）ため、
      * 取引の外の本部品で判定して結果の真偽だけを渡す。</p>
      *
@@ -110,7 +112,8 @@ public class BlogScopeAccessGuard {
         if (viewerUserId == null || scopeId == null) {
             return false;
         }
-        return accessControlService.isAdminOrAbove(viewerUserId, scopeId, team ? "TEAM" : "ORGANIZATION");
+        return accessControlService.hasAdminOrPermissionInScope(viewerUserId, scopeId, team ? "TEAM" : "ORGANIZATION",
+                BlogPostViewAccessGuard.MANAGE_CONTENT);
     }
 
     private Long resolveVisible(String idStr, boolean team, Long viewerUserId, CmsErrorCode notFound) {
