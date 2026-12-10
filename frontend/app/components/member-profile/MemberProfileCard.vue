@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import type { MemberProfile } from '~/types/member-profile'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   profile: MemberProfile
   editable?: boolean
+  canDelete?: boolean
+  canSelfEdit?: boolean
+  currentUserId?: number | null
   /** F08.10 §G.9: 指定時、userId を持つメンバー行に試合分析リンクを表示する */
   teamId?: string
-}>()
+}>(), { canDelete: undefined, currentUserId: null, teamId: undefined })
 
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
+  selfEdit: [profile: MemberProfile]
   delete: [id: number]
   select: [profile: MemberProfile]
 }>()
@@ -83,6 +87,14 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
               :aria-label="t('memberProfile.members.edit')"
               @click="emit('edit', profile)"
             />
+          </template>
+          <Button
+            v-if="canSelfEdit && currentUserId != null && profile.userId === currentUserId && profile.isVisible"
+            :data-testid="`member-profile-self-edit-${profile.id}`"
+            :label="t('memberProfile.selfEdit.open')"
+            size="small" text @click="emit('selfEdit', profile)"
+          />
+          <template v-if="canDelete ?? editable">
             <Button
               icon="pi pi-trash"
               size="small"

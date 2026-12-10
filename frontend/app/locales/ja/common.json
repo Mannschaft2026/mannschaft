@@ -3157,6 +3157,16 @@
       "title": "メンバー紹介",
       "retry": "再試行",
       "fieldsError": "カスタム項目を読み込めませんでした"
+    },
+    "selfEdit": {
+      "setting": "本人による編集を許可",
+      "open": "紹介を編集",
+      "bio": "自己紹介",
+      "loadFailed": "編集項目を読み込めませんでした",
+      "saveSuccess": "紹介を保存しました",
+      "saveFailed": "紹介を保存できませんでした",
+      "settingOn": "本人編集：許可",
+      "settingOff": "本人編集：不許可"
     }
   },
   "memberPermissions": {

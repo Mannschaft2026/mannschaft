@@ -3157,6 +3157,16 @@
       "title": "Mitgliederprofil",
       "retry": "Erneut versuchen",
       "fieldsError": "Benutzerdefinierte Felder konnten nicht geladen werden"
+    },
+    "selfEdit": {
+      "setting": "Eigene Bearbeitung erlauben",
+      "open": "Mein Profil bearbeiten",
+      "bio": "Vorstellung",
+      "loadFailed": "Felder konnten nicht geladen werden",
+      "saveSuccess": "Profil gespeichert",
+      "saveFailed": "Profil konnte nicht gespeichert werden",
+      "settingOn": "Eigene Bearbeitung: erlaubt",
+      "settingOff": "Eigene Bearbeitung: deaktiviert"
     }
   },
   "memberPermissions": {

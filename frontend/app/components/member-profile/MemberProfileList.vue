@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { MemberProfile } from '~/types/member-profile'
 
-defineProps<{
+withDefaults(defineProps<{
   profiles: MemberProfile[]
   editable?: boolean
+  canDelete?: boolean
+  canSelfEdit?: boolean
+  currentUserId?: number | null
   /** F08.10 §G.9: 各メンバー行に試合分析リンクを出すための teamId */
   teamId?: string
-}>()
+}>(), { canDelete: undefined, currentUserId: null, teamId: undefined })
 
 const detailVisible = ref(false)
 const selectedProfile = ref<MemberProfile | null>(null)
@@ -20,6 +23,7 @@ function restoreFocus() { returnFocus?.focus({ preventScroll: true }) }
 
 const emit = defineEmits<{
   edit: [profile: MemberProfile]
+  selfEdit: [profile: MemberProfile]
   delete: [id: number]
   create: []
 }>()
@@ -42,9 +46,13 @@ const emit = defineEmits<{
         :key="profile.id"
         :profile="profile"
         :editable="editable"
+        :can-delete="canDelete"
+        :can-self-edit="canSelfEdit"
+        :current-user-id="currentUserId"
         :team-id="teamId"
         @select="openProfile"
         @edit="emit('edit', $event)"
+        @self-edit="emit('selfEdit', $event)"
         @delete="emit('delete', $event)"
       />
     </div>

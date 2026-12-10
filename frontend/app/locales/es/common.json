@@ -3157,6 +3157,16 @@
       "title": "Perfil del miembro",
       "retry": "Reintentar",
       "fieldsError": "No se pudieron cargar los campos personalizados"
+    },
+    "selfEdit": {
+      "setting": "Permitir editar el propio perfil",
+      "open": "Editar mi perfil",
+      "bio": "Presentación",
+      "loadFailed": "No se pudieron cargar los campos",
+      "saveSuccess": "Perfil guardado",
+      "saveFailed": "No se pudo guardar el perfil",
+      "settingOn": "Edición propia: permitida",
+      "settingOff": "Edición propia: desactivada"
     }
   },
   "memberPermissions": {
