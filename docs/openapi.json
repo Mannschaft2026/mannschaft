@@ -114480,7 +114480,7 @@
           "ブログ"
         ],
         "summary": "投稿公開設定変更",
-        "description": "投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。",
+        "description": "個人記事は投稿者本人、チーム・組織の記事はスコープ管理者が public_visible フラグを切り替える（F19.1 Phase 7）。",
         "operationId": "patchPublicVisible",
         "parameters": [
           {
@@ -200024,6 +200024,7 @@
               "type": "integer",
               "format": "int64"
             },
+            "maxItems": 100,
             "minItems": 1
           }
         }

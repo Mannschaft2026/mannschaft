@@ -2,7 +2,7 @@
 import { computed, defineComponent, ref, type Ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDashboardWidgets } from './useDashboardWidgets'
+import { backendKeyForWidget, useDashboardWidgets } from './useDashboardWidgets'
 import type { ViewerRole } from '~/types/dashboard'
 
 const external = vi.hoisted(() => ({ api: vi.fn(), settings: vi.fn(), auth: vi.fn() }))
@@ -41,6 +41,15 @@ beforeEach(() => {
 })
 
 describe('useDashboardWidgets 表示ポリシーとのANDと設定保持', () => {
+  it('廃止したメンバーカードは候補から外し、既存の永続キー対応は保持する', () => {
+    const view = render()
+
+    expect(view.widgets.sortedWidgets.value.some((widget) => widget.key === 'members')).toBe(false)
+    expect(backendKeyForWidget('members', 'team')).toBe('TEAM_MEMBERS')
+    expect(backendKeyForWidget('members', 'organization')).toBe('ORG_MEMBERS')
+    view.wrapper.unmount()
+  })
+
   it.each(['ref', 'getter'])(
     '%sのロール変更を反映しADMINからSUPPORTER/PUBLICへ昇格させない',
     (kind) => {
