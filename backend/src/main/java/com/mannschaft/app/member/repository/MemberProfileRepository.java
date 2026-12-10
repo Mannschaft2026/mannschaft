@@ -4,6 +4,7 @@ import com.mannschaft.app.member.entity.MemberProfileEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +15,12 @@ import java.util.Optional;
  * メンバープロフィールリポジトリ。
  */
 public interface MemberProfileRepository extends JpaRepository<MemberProfileEntity, Long> {
+
+    /** 論理削除されたページも含むチーム紹介から、完全削除済みアカウントの参照だけを解除する。 */
+    @Modifying
+    @Query(value = "UPDATE member_profiles SET user_id = NULL WHERE user_id = :userId "
+            + "AND team_page_id IN (SELECT id FROM team_pages WHERE team_id IS NOT NULL)", nativeQuery = true)
+    int unlinkPurgedTeamMember(@Param("userId") Long userId);
 
     /**
      * ページ内メンバーを表示順で取得する。
