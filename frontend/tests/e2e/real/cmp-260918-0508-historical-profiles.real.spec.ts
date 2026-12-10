@@ -14,6 +14,7 @@ interface HistoricalFixture {
 
 const apiBase = process.env.API_BASE_URL ?? 'http://localhost:18089'
 const fixturePath = process.env.CMP_0508_FIXTURE_FILE
+const fixturePhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOQqYojCTGMahjVMHw1AAB26/QBRINvEAAAAABJRU5ErkJggg==', 'base64')
 test.describe.configure({ mode: 'serial' })
 test.skip(!fixturePath, '専用テナントと使い捨てアカウントの fixture が必要')
 test.use({ storageState: { cookies: [], origins: [] }, trace: 'off', video: 'off' })
@@ -67,6 +68,12 @@ async function openIntroductionPage(page: Page, pageId: number) {
   await page.getByTestId(`member-profile-page-${pageId}`).getByRole('button', { name: /開く|Open/ }).click()
 }
 
+async function expectLoadedPhoto(page: Page, profileId: number) {
+  const photo = page.getByTestId(`member-profile-photo-${profileId}`).first()
+  await expect(photo).toBeVisible()
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
+}
+
 test('管理者の許可がある本人だけが自己紹介を編集できる', async ({ browser }) => {
   test.setTimeout(180_000)
   const edit = `member-profile-self-edit-${fixture.profiles.main.id}`
@@ -86,6 +93,16 @@ test('管理者の許可がある本人だけが自己紹介を編集できる',
     await page.getByTestId('member-self-edit-save').click()
     await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.main.id}`)).toContainText(bio)
     await expect(page.getByTestId(`member-card-delete-${fixture.profiles.main.id}`)).toHaveCount(0)
+    await page.getByTestId(edit).click()
+    await page.getByTestId('member-self-edit-photo').setInputFiles({ name: 'historical-fixture.png', mimeType: 'image/png', buffer: fixturePhoto })
+    const [upload] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST'
+        && new URL(response.url()).pathname.endsWith(`/team/members/${fixture.profiles.main.id}/photo`)),
+      page.getByTestId('member-self-edit-photo-upload').click(),
+    ])
+    expect(upload.ok()).toBe(true)
+    await page.keyboard.press('Escape')
+    await expectLoadedPhoto(page, fixture.profiles.main.id)
     await openIntroductions(page)
     await openIntroductionPage(page, fixture.pages.yearly.id)
     await expect(page.getByTestId(`member-profile-card-open-${fixture.profiles.yearly.id}`)).toContainText(fixture.profiles.yearly.bioTag)
@@ -162,5 +179,8 @@ test('チーム退出後も公開中の年度紹介は残り、元会員はチ�
     await openIntroductions(page)
     await openIntroductionPage(page, fixture.pages.yearly.id)
     await expect(page.getByTestId(annual)).toContainText(fixture.profiles.yearly.bioTag)
+    await openIntroductions(page)
+    await openIntroductionPage(page, fixture.pages.main.id)
+    await expectLoadedPhoto(page, fixture.profiles.main.id)
   })
 })
