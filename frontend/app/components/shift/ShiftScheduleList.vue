@@ -33,12 +33,13 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const shiftApi = useShiftApi()
 const notification = useNotification()
-const confirm = useConfirm()
+const { confirmPublish, confirmArchive } = useShiftScheduleTransitionConfirm()
 
 const schedules = ref<ShiftScheduleResponse[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 /** 公開が拒否されたときの案内（時給未設定 400 / 競合 409）。null なら非表示。 */
 const publishError = ref<ShiftPublishErrorInfo | null>(null)
 
@@ -68,6 +69,8 @@ async function load() {
     schedules.value = data
   } catch (error) {
     schedules.value = []
+    // 非在籍・権限なし（403/404）は共通の「見つかりません」へ。トーストも再試行も出さない（CMP-261010-1814）
+    if (markIfDenied(error)) return
     loadFailed.value = true
     handleApiError(error, t('shift.scheduleList.fetchContext'))
   } finally {
@@ -75,35 +78,39 @@ async function load() {
   }
 }
 
+/**
+ * 公開・アーカイブの共通処理。確認（useShiftScheduleTransitionConfirm）→ 遷移 → 再読込。
+ * 失敗は握りつぶさず利用者に見せる（CMP-261203-1211 / 1212）。
+ */
 async function publish(id: number) {
-  confirm.require({
-    message: t('shift.scheduleList.publishConfirmMessage'),
-    header: t('shift.scheduleList.publishConfirmHeader'),
-    icon: 'pi pi-send',
-    acceptLabel: t('shift.scheduleList.publishAccept'),
-    rejectLabel: t('common.cancel'),
-    accept: async () => {
-      try {
-        await shiftApi.transitionStatus(id, 'PUBLISHED')
-      } catch (error) {
-        const info = parseShiftPublishError(error)
-        if (!info) {
-          handleApiError(error, t('shift.scheduleList.publishContext'))
-          return
-        }
-        publishError.value = info
-        // 競合（409）は表示が古い可能性が高いので、案内と同時に最新の状態へ読み込み直す。
-        if (info.kind === 'conflict') await load()
-        return
-      }
-      notification.success(t('shift.notification.publishSuccess'))
-      await load()
-    },
-  })
+  if (!(await confirmPublish(id))) return
+  try {
+    await shiftApi.transitionStatus(id, 'PUBLISHED')
+  } catch (error) {
+    const info = parseShiftPublishError(error)
+    if (!info) {
+      handleApiError(error, t('shift.scheduleList.publishContext'))
+      return
+    }
+    publishError.value = info
+    // 競合（409）は表示が古い可能性が高いので、案内と同時に最新の状態へ読み込み直す。
+    if (info.kind === 'conflict') await load()
+    return
+  }
+  notification.success(t('shift.notification.publishSuccess'))
+  await load()
 }
 
 async function archive(id: number) {
-  await shiftApi.transitionStatus(id, 'ARCHIVED')
+  if (!(await confirmArchive(id))) return
+  try {
+    await shiftApi.transitionStatus(id, 'ARCHIVED')
+  } catch (error) {
+    handleApiError(error, t('shift.scheduleList.archiveContext'))
+    // 409（SHIFT_012）は表示が古い（他の管理者が先に状態を変えた）可能性が高いので読み込み直す。
+    await load()
+    return
+  }
   notification.success(t('shift.scheduleList.archived'))
   await load()
 }
@@ -195,7 +202,7 @@ onMounted(load)
               />
               <Button
                 v-if="canTransitionShiftSchedule(s.status.status, 'ARCHIVED')"
-                v-tooltip="t('shift.status.archived')"
+                v-tooltip="t('shift.scheduleList.tooltipArchive')"
                 icon="pi pi-box"
                 text
                 rounded

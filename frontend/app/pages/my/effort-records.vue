@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * F06.4.1 個人の頑張り記録（PR-1: 個人の記録・集計）。`/my/effort-records`。
- * 導線（メニュー・ダッシュボード）は PR-4 まで出さない。URL 直打ちでのみ到達する。
+ * PR-4: チーム共有ステップ（EffortSharePanel）と共有状態の表示を足し、個人メニューから到達できる。
  */
 import type { ActivityFieldValue } from '~/utils/activityFields'
 import ActivityFieldInputs from '~/components/activity/ActivityFieldInputs.vue'
@@ -14,9 +14,11 @@ import {
   fromEffortWireValue,
   reconcileUpdateAfter409,
   restoreEffortInputs,
+  sameEffortContent,
   toEffortFormFields,
   toEffortUnitLabel,
   toInputFields,
+  effortPresetNameKey,
   type EffortSnapshotField,
 } from '~/utils/effortFields'
 import { createLatestGuard } from '~/utils/latestRequest'
@@ -27,11 +29,13 @@ import {
   type EffortChartTarget,
   type EffortPeriodKind,
 } from '~/utils/effortPeriod'
+import { effortShareStatus, isStaleOwnerRecord } from '~/utils/effortShare'
 import type {
   EffortDefinitionSnapshotResponse,
   EffortRecordResponse,
   EffortStatsResult,
 } from '~/composables/useEffortRecordApi'
+import type { EffortOwnerRecord } from '~/composables/useEffortShareApi'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -43,7 +47,17 @@ const confirm = useConfirm()
 const { userTimezone } = useDatetime()
 
 type Tab = 'record' | 'review'
-const tab = ref<Tab>('record')
+const route = useRoute()
+const router = useRouter()
+/** 表示モードはクエリ `?tab=review` で表す（ダッシュボードの「振り返る」から直接開ける。FE 規約 §4a）。 */
+const tab = ref<Tab>(route.query.tab === 'review' ? 'review' : 'record')
+watch(tab, (v) => {
+  const query = { ...route.query }
+  if (v === 'review') query.tab = 'review'
+  else delete query.tab
+  void router.replace({ query })
+})
+watch(() => route.query.tab, (q) => { tab.value = q === 'review' ? 'review' : 'record' })
 
 // ---------------------------------------------------------------- 共通
 function statusOf(e: unknown): number | undefined {
@@ -63,7 +77,7 @@ function unitName(code: string): string | null {
 }
 
 function presetName(d: EffortDefinitionSnapshotResponse): string {
-  const key = d.presetCode ? `effort.preset.${d.presetCode.replace(/_V\d+$/, '').toLowerCase()}` : ''
+  const key = effortPresetNameKey(d.presetCode)
   if (key && te(key)) return t(key)
   return d.templateName ?? ''
 }
@@ -136,6 +150,7 @@ function createKeyFor(signature: string): string {
 
 function onPresetChange() {
   editing.value = null
+  shareMode.value = false
   recordedOn.value = new Date()
   resetInputs()
   clearNotices()
@@ -212,10 +227,59 @@ function adopt(record: EffortRecordResponse) {
   privateNote.value = record.privateNote ?? ''
 }
 
+/** 共有ステップを開いているか（「チームに共有する」）。 */
+const shareMode = ref(false)
+
+/** 入力が保存済みの原本と食い違うか（新規なら常に true）。共有確認ボタンの文言と、確認前の保存の要否に使う。 */
+const isDirty = computed(() => {
+  const rec = editing.value
+  if (!rec) return true
+  // 記録日が空・不正なら変換せず変更ありとする（必須エラーは確認操作の入力検証で出す）。
+  if (!(recordedOn.value instanceof Date) || Number.isNaN(recordedOn.value.getTime())) return true
+  return !sameEffortContent(toInputFields(rec.definition?.fields), currentBody(), rec)
+})
+
 async function save() {
+  const saved = await persist()
+  if (saved) await loadRecords(true)
+}
+
+/** 共有確認の前に原本を保存する（API 順序は親設計 §2.1）。変更が無ければ保存せず、保存済みの原本を返す。失敗は null。 */
+async function saveBeforeSharePreview(): Promise<EffortOwnerRecord | null> {
+  if (editing.value && !isDirty.value) return editing.value
+  const saved = await persist()
+  if (saved) await loadRecords(true)
+  return saved
+}
+
+/**
+ * 共有状態の応答（確定・再試行・取消・ポーリング）を反映する。一覧は該当 ID の行だけを差し替える。
+ * 編集中の原本は、応答の ID が現在編集中の ID と一致するときだけ反映する（別の原本の遅延応答で編集対象を入れ替えない）。
+ * フォームの基準（version と内容）は、応答の内容がフォームの基準と同じときだけ進める。別端末で内容が変わっていたら
+ * 共有状態だけを取り込み、基準の version は維持する（保存は 409 → 照合で、別端末の変更を上書きさせない）。
+ */
+function onShareUpdated(record: EffortOwnerRecord) {
+  // 保存前に始まった確認の応答など、手元の原本より古い応答では一覧もフォームも巻き戻さない。
+  const idx = records.value.findIndex((r) => r.id === record.id)
+  if (idx >= 0 && !isStaleOwnerRecord(record, records.value[idx])) records.value.splice(idx, 1, record)
+  const base = editing.value
+  if (!base || !record.id || base.id !== record.id) return
+  if (isStaleOwnerRecord(record, base)) return
+  const baseBody = {
+    recordedOn: base.recordedOn ?? '',
+    values: (base.values ?? []).map((v) => ({ fieldKey: v.fieldKey, value: v.value ?? null })),
+    privateNote: base.privateNote ?? null,
+  }
+  editing.value = sameEffortContent(toInputFields(base.definition?.fields), baseBody, record)
+    ? record
+    : { ...base, share: record.share }
+}
+
+/** 原本の作成 / 更新。成功したら保存後の原本、失敗したら null。 */
+async function persist(): Promise<EffortOwnerRecord | null> {
   clearNotices()
   const def = activeDefinition.value
-  if (activityFields.value?.hasInvalidDateInput() || !validate() || !def?.definitionUuid) return
+  if (activityFields.value?.hasInvalidDateInput() || !validate() || !def?.definitionUuid) return null
   saving.value = true
   try {
     const body = currentBody()
@@ -234,9 +298,11 @@ async function save() {
     } else {
       await updateExisting(editing.value, body)
     }
-    await loadRecords(true)
+    // 別の編集が先に入っていた（409 照合で CONFLICT）ときは、共有確認へ進めない。
+    return conflictNotice.value ? null : editing.value
   } catch (e) {
     if (!showFieldErrors(e)) handleApiError(e)
+    return null
   } finally {
     saving.value = false
   }
@@ -270,11 +336,13 @@ async function updateExisting(base: EffortRecordResponse, body: ReturnType<typeo
 function startEdit(r: EffortRecordResponse) {
   clearNotices()
   adopt(r)
+  shareMode.value = r.share != null
   tab.value = 'record'
 }
 
 function newRecord() {
   editing.value = null
+  shareMode.value = false
   clearNotices()
   recordedOn.value = new Date()
   recordedOnTyped.value = null
@@ -309,17 +377,35 @@ const recordsLoading = ref(true)
 const recordsError = ref<unknown>(null)
 const nextCursor = ref<string | null>(null)
 
+/** 一覧の要求の世代。保存後の取り直し・追加読み込みが重なっても、最新の要求の応答だけを反映する。 */
+const recordsGuard = createLatestGuard()
+
+/**
+ * 一覧の応答は共有操作・状態確認より前に作られていることがある（一覧の世代は共有の更新では進まない）。
+ * 手元にある同じ原本のほうが新しければ（原本の版、同じ版なら共有の版で比べる）手元を残し、確定済みの共有状態を巻き戻さない。
+ */
+function keepNewerHeld(incoming: EffortRecordResponse[]): EffortRecordResponse[] {
+  const held = new Map(records.value.map((r) => [r.id, r]))
+  return incoming.map((r) => {
+    const current = held.get(r.id)
+    return current && isStaleOwnerRecord(r, current) ? current : r
+  })
+}
+
 async function loadRecords(reset: boolean) {
+  const isLatest = recordsGuard.next()
   recordsLoading.value = true
   recordsError.value = null
   try {
     const page = await api.list({ limit: 20, cursor: reset ? undefined : (nextCursor.value ?? undefined) })
-    records.value = reset ? mergeEffortRecords([], page.data ?? []) : mergeEffortRecords(records.value, page.data ?? [])
+    if (!isLatest()) return
+    const incoming = keepNewerHeld(page.data ?? [])
+    records.value = reset ? mergeEffortRecords([], incoming) : mergeEffortRecords(records.value, incoming)
     nextCursor.value = page.meta?.hasNext ? (page.meta.nextCursor ?? null) : null
   } catch (e) {
-    recordsError.value = e
+    if (isLatest()) recordsError.value = e
   } finally {
-    recordsLoading.value = false
+    if (isLatest()) recordsLoading.value = false
   }
 }
 
@@ -479,10 +565,30 @@ onMounted(async () => {
 
           <div class="flex flex-wrap gap-2">
             <Button :label="t('effort.privateSave')" :loading="saving" class="min-h-11" data-testid="effort-save" @click="save" />
+            <Button
+              v-if="!shareMode"
+              :label="t('effort.shareSave')"
+              icon="pi pi-share-alt"
+              severity="secondary"
+              outlined
+              class="min-h-11"
+              data-testid="effort-share-toggle"
+              @click="shareMode = true"
+            />
             <Button v-if="editing" :label="t('effort.newRecord')" severity="secondary" outlined class="min-h-11" @click="newRecord" />
           </div>
         </div>
       </SectionCard>
+
+      <EffortSharePanel
+        v-if="shareMode || editing?.share"
+        class="mb-4"
+        :record="editing"
+        :dirty="isDirty"
+        :save-before-preview="saveBeforeSharePreview"
+        :form-fields="activeDefinition?.fields ?? null"
+        @updated="onShareUpdated"
+      />
 
       <SectionCard :title="t('effort.list.title')">
         <PageLoading v-if="recordsLoading && records.length === 0" size="32px" />
@@ -493,6 +599,9 @@ onMounted(async () => {
             <div class="min-w-0">
               <div class="text-sm font-semibold">{{ r.recordedOn }} <span class="font-normal text-surface-500">{{ presetName(r.definition ?? {}) }}</span></div>
               <div class="break-words text-sm text-surface-600">{{ summaryOf(r) }}</div>
+              <div v-if="effortShareStatus(r.share)" class="mt-1 text-xs text-surface-500" :data-testid="`effort-list-share-${r.id}`">
+                {{ t(effortShareStatus(r.share)!.key) }}
+              </div>
             </div>
             <div class="flex gap-2">
               <Button :label="t('effort.edit')" size="small" severity="secondary" outlined class="min-h-11" @click="startEdit(r)" />

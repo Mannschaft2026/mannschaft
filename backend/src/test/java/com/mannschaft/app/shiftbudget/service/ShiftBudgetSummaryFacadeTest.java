@@ -79,7 +79,7 @@ class ShiftBudgetSummaryFacadeTest {
         context.registerBean(PlatformTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
         context.registerBean(ShiftBudgetSummaryService.class, () -> new ShiftBudgetSummaryService(
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository, alertRepository,
-                featureService, accessControlService));
+                featureService, accessControlService, scopeContentAccessGate));
         context.registerBean(ShiftBudgetSummaryAccessPolicy.class,
                 () -> new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate));
         context.registerBean(ShiftBudgetSummaryFacade.class, () -> new ShiftBudgetSummaryFacade(

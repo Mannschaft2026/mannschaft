@@ -170,11 +170,15 @@ function confirmReload() {
   })
 }
 
+const effortSection = ref<{ confirmDiscard: () => Promise<boolean> } | null>(null)
+
 async function handleSave() {
   if (!name.value.trim()) {
     showError(t('activity.template.name_required'))
     return
   }
+  // 本体の保存は指標設定を保存せずにダイアログを閉じる。未保存の指標設定があれば、保存前に破棄してよいか確認する（E20）。
+  if (effortSection.value && !(await effortSection.value.confirmDiscard())) return
   saving.value = true
   try {
     const rows = fields.value.map((f) => ({
@@ -218,8 +222,19 @@ async function handleSave() {
   }
 }
 
-function handleCancel() {
+/** 閉じる操作。指標設定に未保存の変更があれば、破棄してよいか確認してから閉じる（E20）。 */
+async function requestClose() {
+  if (effortSection.value && !(await effortSection.value.confirmDiscard())) return
   emit('update:visible', false)
+}
+
+function handleCancel() {
+  void requestClose()
+}
+
+function onDialogVisible(v: boolean) {
+  if (v) emit('update:visible', true)
+  else void requestClose()
 }
 </script>
 
@@ -229,7 +244,7 @@ function handleCancel() {
     modal
     style="width: 700px; max-width: 95vw"
     :header="template ? $t('activity.template.dialog_title_edit') : $t('activity.template.dialog_title_create')"
-    @update:visible="emit('update:visible', $event)"
+    @update:visible="onDialogVisible"
   >
     <div class="flex flex-col gap-4">
       <Message v-if="badKeyRows.size > 0" severity="error" :closable="false">
@@ -345,6 +360,7 @@ function handleCancel() {
       <!-- 頑張り記録の指標（保存済みテンプレートのみ・別 API で別保存） -->
       <EffortTemplateSettingsSection
         v-if="template && canManageEffortSettings && template.scopeType === 'TEAM'"
+        ref="effortSection"
         :team-id="template.scopeId"
         :template-id="template.id"
       />

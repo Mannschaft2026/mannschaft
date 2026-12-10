@@ -439,6 +439,7 @@
     "notFound": "Nicht gefunden",
     "TEAM_001": "Das Team wurde nicht gefunden.",
     "TEAM_006": "Dieses Team kann nicht wiederhergestellt werden, da es nicht gelöscht wurde.",
+    "MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN": "Betreiberkonten können keinem Team, keiner Organisation, keinem Komitee und keinem Dorf beitreten und ihnen auch nicht folgen oder sie unterstützen.",
     "TODO_090": "Diese Aufgabe wurde seitens des Schichtplans storniert. Ihr Status kann nicht geändert und sie kann nicht wiederhergestellt werden.",
     "COMMON_001": "Die Eingaben sind fehlerhaft",
     "COMMON_002": "Sie haben keine Berechtigung für diese Aktion",
@@ -877,7 +878,10 @@
       "emptyList": "Du hast niemanden ausgeblendet.",
       "unmuteAction": "Wieder anzeigen",
       "unknownTarget": "{type} (ID: {id})"
-    }
+    },
+    "feedInterrupted": "Weitere Beiträge konnten nicht geladen werden",
+    "feedRetry": "Erneut laden",
+    "feedOpenAll": "Gesamte Timeline anzeigen"
   },
   "gallery": {
     "title": "Galerie",
@@ -933,6 +937,8 @@
       "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
       "versionConflict": "Der Beitrag wurde anderswo geändert, daher konnten Ihre Änderungen nicht gespeichert werden. Ihre Eingaben sind weiterhin auf dieser Seite. Das automatische Speichern wurde angehalten.",
+      "saveFailed": "Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie erneut auf „Speichern“.",
+      "saveInvalid": "Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite.",
       "versionConflictReload": "Neueste Version laden",
       "versionConflictReloadConfirm": "Ihre aktuellen Eingaben werden durch die neueste Version ersetzt. Neu laden?",
       "listHeading": "Beiträge",
@@ -977,7 +983,9 @@
       "disabled": "Automatisches Speichern deaktiviert",
       "suspendedWhilePublished": "Veröffentlichte Artikel werden nicht automatisch gespeichert. Mit „Speichern“ aktualisieren Sie den veröffentlichten Inhalt (die vorherige Fassung bleibt im Verlauf erhalten)",
       "suspendedWhileArchived": "Archivierte Artikel werden nicht automatisch gespeichert. Übernehmen Sie Änderungen mit „Speichern“",
-      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“"
+      "suspendedNotice": "Dieser Artikel ist veröffentlicht, daher wurde das automatische Speichern angehalten. Laden Sie den neuesten Inhalt neu, um den Status des Artikels zu prüfen, und aktualisieren Sie ihn dann mit „Speichern“",
+      "failed": "Automatisches Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie auf „Speichern“.",
+      "failedInvalid": "Automatisches Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite."
     },
     "tag": {
       "heading": "Tags",
@@ -3049,7 +3057,25 @@
       "datetime": "Datum und Uhrzeit",
       "user": "Benutzer",
       "category": "Kategorie",
-      "event": "Ereignis"
+      "event": "Ereignis",
+      "ipAddress": "IP-Adresse",
+      "target": "Ziel"
+    },
+    "filter": {
+      "category": "Kategorie",
+      "from": "Von",
+      "to": "Bis",
+      "apply": "Filter anwenden",
+      "invalidRange": "Das Startdatum muss am oder vor dem Enddatum liegen",
+      "invalidInput": "Bitte überprüfe die Filterbedingungen"
+    },
+    "categoryOption": {
+      "all": "Alle",
+      "AUTH": "Authentifizierung",
+      "MEMBER": "Mitglieder",
+      "CONTENT": "Inhalte",
+      "ADMIN": "Verwaltung",
+      "SYSTEM": "System"
     }
   },
   "memberProfile": {
@@ -3125,6 +3151,12 @@
       "customFieldsError": "Die benutzerdefinierten Felder konnten nicht geladen werden",
       "optionsInvalidFormat": "Das Format der Auswahldaten ist ungültig",
       "optionsLoadFailed": "Die Auswahldaten konnten nicht geladen werden"
+    },
+    "detail": {
+      "open": "Profil ansehen",
+      "title": "Mitgliederprofil",
+      "retry": "Erneut versuchen",
+      "fieldsError": "Benutzerdefinierte Felder konnten nicht geladen werden"
     }
   },
   "memberPermissions": {

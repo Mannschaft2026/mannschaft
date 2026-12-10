@@ -321,7 +321,7 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
         @DisplayName("AC-X1(FILE): X で ADMIN・Y で SUPPORTER の利用者に、Y の管理者限定・メンバー以上のファイルは出ず、X の同等ファイルは出る（スコープごとのロールで判定し和集合で判定しない）")
         void AC_X1_FILE_スコープごとのロールで判定() throws Exception {
             Long teamX = privateTeam("X1X-" + kw);
-            Long teamY = privateTeam("X1Y-" + kw);
+            Long teamY = supportersTeam("X1Y-" + kw);
             Long me = viewer("x1-me");
             teamMember(me, teamX);
             teamAdmin(me, teamX);
@@ -353,7 +353,7 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-F1: ファイル自身の min_visible_role。ADMINS_AND_ABOVE は ADMIN のみ（DEPUTY_ADMIN にも出ない）、MEMBERS_AND_ABOVE は SUPPORTER に出ない、NULL / SUPPORTERS_AND_ABOVE は全所属者に出る")
         void AC_F1_ファイル自身の最低可視ロール() throws Exception {
-            Long team = privateTeam("F1-" + kw);
+            Long team = supportersTeam("F1-" + kw);
             Roles r = rolesIn(team);
             Long folder = teamFolder(team, null);
             Long plain = fileIn(folder, r.admin(), kw + " 全員.pdf", null, null);
@@ -372,7 +372,7 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-F1: フォルダからの継承（ファイル値 NULL）。管理者限定フォルダのファイルは ADMIN のみ、メンバー以上フォルダのファイルは SUPPORTER に出ない")
         void AC_F1_フォルダからの継承() throws Exception {
-            Long team = privateTeam("F1I-" + kw);
+            Long team = supportersTeam("F1I-" + kw);
             Roles r = rolesIn(team);
             Long inAdmins = fileIn(teamFolder(team, FileVisibilityRole.ADMINS_AND_ABOVE), r.admin(),
                     kw + " 管理者フォルダ.pdf", null, null);
@@ -390,7 +390,7 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-F1: ファイル値がフォルダ値より緩くても、フォルダ値を満たさなければ出ない（一覧経路はフォルダ認可の後にファイル値で絞る）。厳しい方が効く")
         void AC_F1_ファイルとフォルダの両方を満たす() throws Exception {
-            Long team = privateTeam("F1B-" + kw);
+            Long team = supportersTeam("F1B-" + kw);
             Roles r = rolesIn(team);
             Long looserFile = fileIn(teamFolder(team, FileVisibilityRole.ADMINS_AND_ABOVE), r.admin(),
                     kw + " 管理者フォルダの応援者以上.pdf", null, FileVisibilityRole.SUPPORTERS_AND_ABOVE);
@@ -408,7 +408,7 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-F1（多段）: 祖先フォルダの min_visible_role も満たす必要がある。管理者限定フォルダ配下の NULL サブフォルダのファイルは ADMIN のみ、メンバー以上の根の孫フォルダのファイルは SUPPORTER に出ない")
         void AC_F1_祖先フォルダの最低可視ロール() throws Exception {
-            Long team = privateTeam("F1M-" + kw);
+            Long team = supportersTeam("F1M-" + kw);
             Roles r = rolesIn(team);
             Long adminsRoot = teamFolder(team, FileVisibilityRole.ADMINS_AND_ABOVE);
             Long underAdmins = fileIn(teamSubFolder(team, adminsRoot, null), r.admin(),

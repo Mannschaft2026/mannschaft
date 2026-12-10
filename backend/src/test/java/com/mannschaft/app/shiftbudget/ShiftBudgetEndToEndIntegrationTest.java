@@ -118,7 +118,7 @@ class ShiftBudgetEndToEndIntegrationTest {
     void setUp() throws Exception {
         ShiftBudgetSummaryService calculationService = new ShiftBudgetSummaryService(
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository,
-                alertRepository, featureService, accessControlService);
+                alertRepository, featureService, accessControlService, scopeContentAccessGate);
         summaryService = new ShiftBudgetSummaryFacade(featureService,
                 new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), calculationService);
 

@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -76,13 +75,14 @@ class ShiftBudgetSummaryServiceTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
 
-    @InjectMocks
     private ShiftBudgetSummaryService service;
 
     private ShiftBudgetSummaryFacade facade;
 
     @BeforeEach
     void setUpSecurity() {
+        service = new ShiftBudgetSummaryService(allocationRepository, consumptionRepository, todoBudgetLinkRepository,
+                alertRepository, featureService, accessControlService, scopeContentAccessGate);
         facade = new ShiftBudgetSummaryFacade(featureService,
                 new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), service);
         SecurityContextHolder.getContext().setAuthentication(

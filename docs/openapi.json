@@ -54181,7 +54181,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化",
-        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。",
+        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement",
         "parameters": [
           {
@@ -64306,7 +64306,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント一覧取得（未ログイン公開）",
-        "description": "未ログインでも実行可能。public_visible\u003dtrue かつ visibility\u003dPUBLIC かつ status\u003dPUBLISHED の BlogPost のコメント一覧を返す。 対象投稿が存在しないか非公開の場合は 404。",
+        "description": "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible\u003dtrue・visibility\u003dPUBLIC・status\u003dPUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。",
         "operationId": "getComments",
         "parameters": [
           {
@@ -64345,7 +64345,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント投稿（ログイン必須）",
-        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が存在しないか非公開の場合は 404（PUBLIC_008）。 未ログインの場合は 401。",
+        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。",
         "operationId": "postComment",
         "parameters": [
           {
@@ -78940,7 +78940,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化（組織）",
-        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。",
+        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement_2",
         "parameters": [
           {
@@ -152985,6 +152985,48 @@
         }
       }
     },
+    "/api/v1/charts/me/{id}": {
+      "get": {
+        "tags": [
+          "マイカルテ"
+        ],
+        "summary": "マイカルテ詳細",
+        "operationId": "getMyChart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyChartDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人に共有されたカルテが無い",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMyChartDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/care-links/invitations/{token}": {
       "get": {
         "tags": [
@@ -199987,6 +200029,7 @@
               "type": "integer",
               "format": "int64"
             },
+            "maxItems": 100,
             "minItems": 1
           }
         }
@@ -257034,7 +257077,12 @@
               "format": "int64"
             }
           }
-        }
+        },
+        "required": [
+          "byPriority",
+          "bySourceType",
+          "byState"
+        ]
       },
       "ApiResponseListLabelDto": {
         "type": "object",
@@ -259708,6 +259756,82 @@
             "items": {
               "$ref": "#/components/schemas/FolderItemResponse"
             }
+          }
+        }
+      },
+      "ApiResponseMyChartDetailResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MyChartDetailResponse"
+          }
+        }
+      },
+      "MyChartDetailResponse": {
+        "type": "object",
+        "properties": {
+          "allergyInfo": {
+            "type": "string"
+          },
+          "chiefComplaint": {
+            "type": "string"
+          },
+          "customerUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nextRecommendation": {
+            "type": "string"
+          },
+          "nextVisitRecommendedDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyChartPhotoResponse"
+            }
+          },
+          "staffDisplayName": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          },
+          "treatmentNote": {
+            "type": "string"
+          },
+          "visitDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "MyChartPhotoResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "photoType": {
+            "type": "string"
+          },
+          "signedUrl": {
+            "type": "string"
+          },
+          "signedUrlExpiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
