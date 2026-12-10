@@ -4,7 +4,10 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
-import java.util.Base64;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -20,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -37,10 +41,8 @@ class MemberProfilePhotoServiceTest {
     private static final Long TEAM_ID = 17L;
     private static final Long MEMBER_ID = 59L;
 
-    /** 1x1 PNG。画像デコーダを通す正当な最小入力。 */
-    private static final byte[] PNG = Base64.getDecoder().decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
-                    + "m9+O8QAAAABJRU5ErkJggg==");
+    /** ImageIO自身で生成した1x1 PNG。実デコーダを通す正当な最小入力。 */
+    private static final byte[] PNG = createPng();
 
     @Mock private MemberProfilePhotoAccessPolicy accessPolicy;
     @Mock private MemberProfilePhotoWriter photoWriter;
@@ -62,10 +64,10 @@ class MemberProfilePhotoServiceTest {
                 .teamId(TEAM_ID)
                 .allowSelfEdit(true)
                 .build();
-        given(accessPolicy.requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID))
-                .willReturn(new MemberProfilePhotoAccessPolicy.AuthorizedProfile(profile, teamPage));
-        given(accessPolicy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID))
-                .willReturn(new MemberProfilePhotoAccessPolicy.AuthorizedProfile(profile, teamPage));
+        lenient().when(accessPolicy.requireSelfEditableTeamProfile(PROFILE_ID, MEMBER_ID))
+                .thenReturn(new MemberProfilePhotoAccessPolicy.AuthorizedProfile(profile, teamPage));
+        lenient().when(accessPolicy.requireViewableTeamProfile(PROFILE_ID, MEMBER_ID))
+                .thenReturn(new MemberProfilePhotoAccessPolicy.AuthorizedProfile(profile, teamPage));
     }
 
     @Nested
@@ -192,5 +194,15 @@ class MemberProfilePhotoServiceTest {
                 0, 0, 0x13, (byte) 0x88, 0, 0, 0x13, (byte) 0x88,
                 8, 6, 0, 0, 0
         };
+    }
+
+    private static byte[] createPng() {
+        try {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", output);
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("テスト画像を生成できません", e);
+        }
     }
 }
