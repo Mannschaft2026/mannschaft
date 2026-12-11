@@ -334,9 +334,11 @@ public class RoleService {
                         .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
             // CMP-261124-0159: GUEST / SUPPORTER からの変更（昇格）も、ロール行を変える前にチーム行を FOR SHARE で取り、
             // 非公開化（チーム行 FOR UPDATE → GUEST の利用者を引いて在籍ごと外す）と直列化する（F01.2 03 のロック順:
-            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、取り直して従来どおり ROLE_001。
+            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、最新の行を取り直して ROLE_001。
             membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
-            currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+            // REPEATABLE READ の外側スナップショットではなく、チーム行の取得後の最新のロール行を読む（ロックつき）。
+            // 非公開化が先に GUEST の割当を消してコミットしていれば空になり、下で ROLE_001 になる
+            currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
         }
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);

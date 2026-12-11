@@ -72,7 +72,7 @@ class MembershipsBulkEndedEventAdapterTest {
     }
 
     @Test
-    @DisplayName("退出から後始末までに同じスコープへ再加入した利用者には REMOVED・在籍終了を渡さず、終えた加入期間の失効だけを渡す")
+    @DisplayName("退出から後始末までに同じスコープへ再加入した利用者には REMOVED を渡さず、終了時刻つきの在籍終了と終えた加入期間の失効は渡す")
     void 再加入した利用者の後始末は渡さない() {
         ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
         PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
@@ -82,17 +82,21 @@ class MembershipsBulkEndedEventAdapterTest {
                 org.mockito.ArgumentMatchers.eq(10L), any())).thenReturn(List.of(1001L));
         MembershipsBulkEndedEventAdapter adapter = new MembershipsBulkEndedEventAdapter(publisher, tm, repository);
 
+        java.time.Instant endedAt = java.time.Instant.parse("2026-12-10T03:00:00Z");
         adapter.onMembershipsBulkEnded(new MembershipsBulkEndedEvent("TEAM", 10L, List.of(
                 new MembershipsBulkEndedEvent.EndedMembership(1001L, 5001L),
                 new MembershipsBulkEndedEvent.EndedMembership(1002L, 5002L)),
-                MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+                MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION, endedAt));
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(4)).publishEvent(events.capture());
+        verify(publisher, times(5)).publishEvent(events.capture());
         assertThat(events.getAllValues()).containsExactly(
+                new MembershipEndedEvent(1001L, ScopeType.TEAM, 10L, endedAt),
                 new TeamEffortMembershipRevokedEvent(10L, 1001L, 5001L),
                 new MembershipChangedEvent(1002L, "TEAM", 10L, MembershipChangedEvent.ChangeType.REMOVED, true),
-                new MembershipEndedEvent(1002L, ScopeType.TEAM, 10L),
+                new MembershipEndedEvent(1002L, ScopeType.TEAM, 10L, endedAt),
                 new TeamEffortMembershipRevokedEvent(10L, 1002L, 5002L));
+        assertThat(events.getAllValues()).as("再加入者（1001）には REMOVED を渡さない")
+                .noneMatch(e -> e instanceof MembershipChangedEvent c && c.userId().equals(1001L));
     }
 }
