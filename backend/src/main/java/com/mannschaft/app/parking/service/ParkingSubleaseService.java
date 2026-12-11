@@ -39,6 +39,9 @@ import java.util.List;
  * {@code subleaseApplicationRepository.findById} で無条件取得しており、対象 applicationId が
  * 自スコープ外・別サブリースの申請でも紐付け検証なく承認・照合（scope串刺しBOLA兼データ破損）できた欠陥を
  * 修正した。取得した申請の {@code subleaseId} が対象 subleaseId と一致するかを検証する。</p>
+ *
+ * <p>CMP-261209-0503: 更新・削除・承認・終了は ADMIN または MANAGE_PARKING 保有者のみ（F09.3 §2）。
+ * 判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、結果を {@code canManage} で受ける。</p>
  */
 @Slf4j
 @Service
@@ -110,10 +113,13 @@ public class ParkingSubleaseService {
     }
 
     /**
-     * サブリースを更新する。
+     * サブリースを更新する（ADMIN または MANAGE_PARKING 保有者のみ。CMP-261209-0503）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public SubleaseResponse update(List<Long> spaceIds, Long id, UpdateSubleaseRequest request) {
+    public SubleaseResponse update(List<Long> spaceIds, Long id, UpdateSubleaseRequest request, boolean canManage) {
+        requireManage(canManage);
         ParkingSubleaseEntity entity = subleaseRepository.findByIdAndSpaceIdIn(id, spaceIds)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
         if (entity.getStatus() != SubleaseStatus.OPEN) {
@@ -128,10 +134,13 @@ public class ParkingSubleaseService {
     }
 
     /**
-     * サブリースを削除する。
+     * サブリースを削除する（ADMIN または MANAGE_PARKING 保有者のみ。CMP-261209-0503）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public void delete(List<Long> spaceIds, Long id) {
+    public void delete(List<Long> spaceIds, Long id, boolean canManage) {
+        requireManage(canManage);
         ParkingSubleaseEntity entity = subleaseRepository.findByIdAndSpaceIdIn(id, spaceIds)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
         entity.softDelete();
@@ -163,10 +172,14 @@ public class ParkingSubleaseService {
     }
 
     /**
-     * サブリース申請を承認する。
+     * サブリース申請を承認する（ADMIN または MANAGE_PARKING 保有者のみ。CMP-261209-0503）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public SubleaseDetailResponse approve(List<Long> spaceIds, Long subleaseId, ApproveSubleaseRequest request) {
+    public SubleaseDetailResponse approve(List<Long> spaceIds, Long subleaseId, ApproveSubleaseRequest request,
+                                          boolean canManage) {
+        requireManage(canManage);
         ParkingSubleaseEntity sublease = subleaseRepository.findByIdAndSpaceIdIn(subleaseId, spaceIds)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
         if (sublease.getStatus() != SubleaseStatus.OPEN) {
@@ -200,10 +213,13 @@ public class ParkingSubleaseService {
     }
 
     /**
-     * サブリースを終了する。
+     * サブリースを終了する（ADMIN または MANAGE_PARKING 保有者のみ。CMP-261209-0503）。
+     *
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public SubleaseDetailResponse terminate(List<Long> spaceIds, Long subleaseId) {
+    public SubleaseDetailResponse terminate(List<Long> spaceIds, Long subleaseId, boolean canManage) {
+        requireManage(canManage);
         ParkingSubleaseEntity sublease = subleaseRepository.findByIdAndSpaceIdIn(subleaseId, spaceIds)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
         sublease.cancel();
@@ -252,5 +268,15 @@ public class ParkingSubleaseService {
                 .filter(app -> subleaseId.equals(app.getSubleaseId()))
                 .map(app -> userId.equals(app.getUserId()))
                 .orElse(false);
+    }
+
+    /**
+     * 管理操作（更新・削除・承認・終了）の権限を要求する（CMP-261209-0503）。非該当は 403（COMMON_002）。
+     * サブリース ID の存在を問わず同じ 403 にするため、サブリースの取得より前に呼ぶ（存在オラクルを作らない）。
+     */
+    private static void requireManage(boolean canManage) {
+        if (!canManage) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

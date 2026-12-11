@@ -330,7 +330,7 @@ class ParkingSubleaseServiceTest {
             given(parkingMapper.toSubleaseResponse(any())).willReturn(null);
 
             // When
-            parkingSubleaseService.update(spaceIds, SUBLEASE_ID, request);
+            parkingSubleaseService.update(spaceIds, SUBLEASE_ID, request, true);
 
             // Then
             assertThat(entity.getTitle()).isEqualTo("新タイトル");
@@ -349,7 +349,7 @@ class ParkingSubleaseServiceTest {
             given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds)).willReturn(Optional.of(entity));
 
             // When / Then
-            assertThatThrownBy(() -> parkingSubleaseService.update(spaceIds, SUBLEASE_ID, request))
+            assertThatThrownBy(() -> parkingSubleaseService.update(spaceIds, SUBLEASE_ID, request, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_027"));
@@ -373,7 +373,7 @@ class ParkingSubleaseServiceTest {
             given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds)).willReturn(Optional.of(entity));
 
             // When
-            parkingSubleaseService.delete(spaceIds, SUBLEASE_ID);
+            parkingSubleaseService.delete(spaceIds, SUBLEASE_ID, true);
 
             // Then
             assertThat(entity.getDeletedAt()).isNotNull();
@@ -388,7 +388,7 @@ class ParkingSubleaseServiceTest {
             given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingSubleaseService.delete(spaceIds, SUBLEASE_ID))
+            assertThatThrownBy(() -> parkingSubleaseService.delete(spaceIds, SUBLEASE_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_025"));
@@ -489,7 +489,7 @@ class ParkingSubleaseServiceTest {
             given(parkingMapper.toSubleaseDetailResponse(any())).willReturn(null);
 
             // When
-            parkingSubleaseService.approve(spaceIds, SUBLEASE_ID, request);
+            parkingSubleaseService.approve(spaceIds, SUBLEASE_ID, request, true);
 
             // Then
             assertThat(approvedApp.getStatus()).isEqualTo(SubleaseApplicationStatus.APPROVED);
@@ -507,7 +507,7 @@ class ParkingSubleaseServiceTest {
 
             // When / Then
             assertThatThrownBy(() -> parkingSubleaseService.approve(spaceIds, SUBLEASE_ID,
-                    new ApproveSubleaseRequest(APPLICATION_ID)))
+                    new ApproveSubleaseRequest(APPLICATION_ID), true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_027"));
@@ -524,7 +524,7 @@ class ParkingSubleaseServiceTest {
 
             // When / Then
             assertThatThrownBy(() -> parkingSubleaseService.approve(spaceIds, SUBLEASE_ID,
-                    new ApproveSubleaseRequest(APPLICATION_ID)))
+                    new ApproveSubleaseRequest(APPLICATION_ID), true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_026"));
@@ -544,7 +544,7 @@ class ParkingSubleaseServiceTest {
 
             // When / Then
             assertThatThrownBy(() -> parkingSubleaseService.approve(spaceIds, SUBLEASE_ID,
-                    new ApproveSubleaseRequest(APPLICATION_ID)))
+                    new ApproveSubleaseRequest(APPLICATION_ID), true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_026"));
@@ -563,7 +563,7 @@ class ParkingSubleaseServiceTest {
 
             // When / Then
             assertThatThrownBy(() -> parkingSubleaseService.approve(spaceIds, SUBLEASE_ID,
-                    new ApproveSubleaseRequest(APPLICATION_ID)))
+                    new ApproveSubleaseRequest(APPLICATION_ID), true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_028"));
@@ -589,7 +589,7 @@ class ParkingSubleaseServiceTest {
             given(parkingMapper.toSubleaseDetailResponse(any())).willReturn(null);
 
             // When
-            parkingSubleaseService.terminate(spaceIds, SUBLEASE_ID);
+            parkingSubleaseService.terminate(spaceIds, SUBLEASE_ID, true);
 
             // Then
             assertThat(sublease.getStatus()).isEqualTo(SubleaseStatus.CANCELLED);
@@ -604,10 +604,41 @@ class ParkingSubleaseServiceTest {
             given(subleaseRepository.findByIdAndSpaceIdIn(SUBLEASE_ID, spaceIds)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingSubleaseService.terminate(spaceIds, SUBLEASE_ID))
+            assertThatThrownBy(() -> parkingSubleaseService.terminate(spaceIds, SUBLEASE_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_025"));
+        }
+    }
+
+    // ========================================
+    // 管理操作の権限（CMP-261209-0503）
+    // ========================================
+
+    @Nested
+    @DisplayName("更新・削除・承認・終了の権限")
+    class ManagePermission {
+
+        @Test
+        @DisplayName("異常系: canManage=false ならサブリースを引く前に COMMON_002 で拒否し、保存しない")
+        void canManageなしはCOMMON002() {
+            List<Long> spaceIds = List.of(SPACE_ID);
+            UpdateSubleaseRequest update = new UpdateSubleaseRequest("t", null, BigDecimal.valueOf(1000), null,
+                    LocalDate.of(2030, 1, 1), null);
+            List<org.junit.jupiter.api.function.Executable> calls = List.of(
+                    () -> parkingSubleaseService.update(spaceIds, SUBLEASE_ID, update, false),
+                    () -> parkingSubleaseService.delete(spaceIds, SUBLEASE_ID, false),
+                    () -> parkingSubleaseService.approve(spaceIds, SUBLEASE_ID, new ApproveSubleaseRequest(APPLICATION_ID), false),
+                    () -> parkingSubleaseService.terminate(spaceIds, SUBLEASE_ID, false));
+
+            for (org.junit.jupiter.api.function.Executable call : calls) {
+                assertThatThrownBy(call::execute)
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                                .isEqualTo("COMMON_002"));
+            }
+            verify(subleaseRepository, never()).findByIdAndSpaceIdIn(any(), any());
+            verify(subleaseRepository, never()).save(any());
         }
     }
 
