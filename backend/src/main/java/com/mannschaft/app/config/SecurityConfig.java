@@ -1,6 +1,7 @@
 package com.mannschaft.app.config;
 
 import com.mannschaft.app.admin.filter.AdminImpersonationFilter;
+import com.mannschaft.app.activity.ActivityStatsRateLimitFilter;
 import com.mannschaft.app.advertising.campaign.filter.AdPublicEndpointRateLimitFilter;
 import com.mannschaft.app.analytics.filter.PageViewBeaconRateLimitFilter;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -69,6 +70,8 @@ public class SecurityConfig {
     private final DashboardScopeTabRateLimitFilter dashboardScopeTabRateLimitFilter;
     private final VillageAffinityRateLimitFilter villageAffinityRateLimitFilter;
     private final ObjectProvider<MarketMutationRateLimitFilter> marketMutationRateLimitFilterProvider;
+    /** 活動統計の集計 API（毎分30件/ユーザー）。縮小構成では不在になり得るため遅延解決。 */
+    private final ObjectProvider<ActivityStatsRateLimitFilter> activityStatsRateLimitFilterProvider;
     /** 早期拒否（403 COMMON_002）の訳付き応答部品（CMP-261113-1507。縮小構成では不在になり得るため遅延解決）。 */
     private final ObjectProvider<EarlyErrorResponseWriter> earlyErrorResponseWriterProvider;
 
@@ -239,6 +242,20 @@ public class SecurityConfig {
     public FilterRegistrationBean<MarketMutationRateLimitFilter>
             marketMutationRateLimitFilterRegistration(MarketMutationRateLimitFilter filter) {
         FilterRegistrationBean<MarketMutationRateLimitFilter> registration =
+                new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    /**
+     * 活動統計 {@link ActivityStatsRateLimitFilter} の @Component によるサーブレットフィルター自動登録を無効化。
+     * Spring Security フィルターチェーン経由（addFilterAfter）のみで動作させ、JWT 認証後の userId でユーザー別に制限する。
+     */
+    @Bean
+    @ConditionalOnBean(ActivityStatsRateLimitFilter.class)
+    public FilterRegistrationBean<ActivityStatsRateLimitFilter>
+            activityStatsRateLimitFilterRegistration(ActivityStatsRateLimitFilter filter) {
+        FilterRegistrationBean<ActivityStatsRateLimitFilter> registration =
                 new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
@@ -608,6 +625,12 @@ public class SecurityConfig {
                 marketMutationRateLimitFilterProvider.getIfAvailable();
         if (marketMutationRateLimitFilter != null) {
             http.addFilterAfter(marketMutationRateLimitFilter, JwtAuthenticationFilter.class);
+        }
+
+        // 活動統計の集計 API（F06.4 §15.2・毎分30件/ユーザー）。JWT 認証後に動かし、認可・集計の前に 429 で拒否する。
+        ActivityStatsRateLimitFilter activityStatsRateLimitFilter = activityStatsRateLimitFilterProvider.getIfAvailable();
+        if (activityStatsRateLimitFilter != null) {
+            http.addFilterAfter(activityStatsRateLimitFilter, JwtAuthenticationFilter.class);
         }
 
         http
