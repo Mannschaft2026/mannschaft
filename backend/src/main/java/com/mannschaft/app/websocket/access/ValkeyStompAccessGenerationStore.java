@@ -49,4 +49,16 @@ public class ValkeyStompAccessGenerationStore implements StompAccessGenerationSt
         }
         redisTemplate.opsForValue().multiSet(next);
     }
+
+    @Override
+    public void bumpTo(Collection<String> keys, String generation) {
+        if (keys.isEmpty()) {
+            return;
+        }
+        Map<String, String> next = new LinkedHashMap<>();
+        for (String key : keys) {
+            next.put(KEY_PREFIX + key, generation);
+        }
+        redisTemplate.opsForValue().multiSet(next);
+    }
 }

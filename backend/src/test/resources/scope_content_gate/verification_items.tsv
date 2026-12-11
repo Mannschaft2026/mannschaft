@@ -63,3 +63,9 @@ V-0159-95-5	AC-0159-95	世代を読めなかったノードはメモを全て捨
 V-0159-95-6	AC-0159-95	コミット前の世代更新が共有ストアへ届かなければ発行元を巻き戻す	PR-WS	StompAccessInvalidationListenerTest#コミット前に書けなければ巻き戻す	実装済み
 V-0159-95-7	AC-0159-95	二ノードで、コミット後の世代更新が届かなくても復旧直後に旧許可を再利用せず、未送の失効は再送される	PR-WS	StompAccessInvalidationListenerTest#復旧直後に旧許可を再利用しない	実装済み
 V-0159-100-4	AC-0159-100	受信資格が残る購読は宛先の帰属の変更に合わせて失効キーを引き直す	PR-WS	StompAccessRevokerTest#失効キーを引き直す	実装済み
+V-0159-37-11	AC-0159-37	失効処理中のキーに依存する購読へは許可メモがあっても送らず購読も外さない。確定後は再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#失効処理中は送らない	実装済み
+V-0159-37-12	AC-0159-37	判定が一時的に失敗したフレームは送らないが購読は外さず次のフレームで再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#判定失敗では購読を外さない	実装済み
+V-0159-37-13	AC-0159-37	再認可の判定が一時的に失敗したら購読は外さない（不許可が確定した購読だけを外す）	PR-WS	StompAccessRevokerTest#判定失敗では外さない	実装済み
+V-0159-37-14	AC-0159-37	再認可の予約は失効キーにまとめて重複を除き、処理中に届いた予約も失わずまとめる（有界）	PR-WS	StompAccessRevokerTest#予約をまとめる	実装済み
+V-0159-95-8	AC-0159-95	二ノードで、コミット直前〜確定の間は旧資格の許可メモで送らず、確定後は新しい資格で判定し、ロールバックなら元どおり届く	PR-WS	StompAccessInvalidationListenerTest#確定までは旧資格で送らない	実装済み
+V-0159-100-5	AC-0159-100	送出時の再判定でも現在の帰属から失効キーを引き直し、新しい帰属の失効で再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#送出時に失効キーを引き直す	実装済み

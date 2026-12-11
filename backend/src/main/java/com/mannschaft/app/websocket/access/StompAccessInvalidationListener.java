@@ -11,8 +11,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.context.event.EventListener;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.Set;
@@ -28,9 +29,11 @@ import java.util.concurrent.TimeUnit;
  * (2) 在籍の終了とロール変更（{@link MembershipChangedEvent}・{@link MembershipsBulkEndedEvent}）、
  * (3) 関連 ACL の変更（{@link StompAccessInvalidatedEvent}。チャンネルメンバー行の削除など）。</p>
  *
- * <p>世代は<b>コミット前と AFTER_COMMIT の 2 回</b>上げる。コミット前の世代で旧状態を読んで作ったメモは、コミット後の
- * 世代で必ず失効する。AFTER_COMMIT では自ノードの既存購読を再認可し（非同期）、relay 有効時は他ノードへ配る。
- * 一括退出をコミット後に 1 人ずつ再発行する {@code MembershipChangedEvent}（{@code appliedInIssuingTransaction}）は、
+ * <p>発行元のトランザクションの中でイベントを受けたら、<b>コミット直前</b>にキーを「失効処理中」にし（{@link
+ * StompAccessGenerationStore#markPending}）、<b>コミットかロールバックが確定した後</b>に通常の新しい世代へ戻す。失効処理中の
+ * キーに依存する購読へは、送出ガードが許可メモを使わず送らない（コミット前の DB を読んだ旧資格のメモで、コミット後の
+ * 世代更新までの間に本文を届けない）。コミット後は自ノードの既存購読を再認可し（非同期）、relay 有効時は他ノードへ配る。
+ * トランザクションの外で発行されたイベントはその場で失効させる。一括退出をコミット後に 1 人ずつ再発行する {@code MembershipChangedEvent}（{@code appliedInIssuingTransaction}）は、
  * 一括イベントで失効済みのため処理しない（人数分の世代更新・再認可を重ねない）。</p>
  *
  * <p><b>共有ストア（Valkey）に書けないとき</b>: コミット前の更新に失敗したら例外で発行元のトランザクションを巻き戻す
@@ -49,7 +52,7 @@ public class StompAccessInvalidationListener implements DisposableBean {
     private final StompSubscriptionLedger ledger;
     private final StompAccessRevoker revoker;
     private final ObjectProvider<StompAccessRevocationRelay> relay;
-    /** コミット後の世代更新が共有ストア（Valkey）に届かなかった失効キー。届くまで再送する。 */
+    /** 確定後の世代更新が共有ストア（Valkey）に届かなかった失効キー。届くまで再送する。 */
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
     private final ScheduledExecutorService retryExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "stomp-access-invalidation-retry");
@@ -69,77 +72,83 @@ public class StompAccessInvalidationListener implements DisposableBean {
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
-    public void beforeCommit(TeamMembersOnlyTransitionedEvent event) {
-        bumpBeforeCommit(Set.of(StompAccessKeys.team(event.teamId())));
+    @EventListener
+    public void on(TeamMembersOnlyTransitionedEvent event) {
+        handle(Set.of(StompAccessKeys.team(event.teamId())));
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void afterCommit(TeamMembersOnlyTransitionedEvent event) {
-        invalidate(Set.of(StompAccessKeys.team(event.teamId())));
-    }
-
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
-    public void beforeCommit(MembershipChangedEvent event) {
+    @EventListener
+    public void on(MembershipChangedEvent event) {
         if (event.appliedInIssuingTransaction()) {
             // 一括退出の再発行（コミット後に 1 人ずつ届く）は、発行元の MembershipsBulkEndedEvent で失効済み。人数分重ねない
             return;
         }
-        bumpBeforeCommit(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
+        handle(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void afterCommit(MembershipChangedEvent event) {
-        if (event.appliedInIssuingTransaction()) {
+    @EventListener
+    public void on(MembershipsBulkEndedEvent event) {
+        handle(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
+    @EventListener
+    public void on(StompAccessInvalidatedEvent event) {
+        handle(event.keys());
+    }
+
+    /** 発行元のトランザクションに合わせて失効させる（トランザクションの外ならその場で失効させる）。 */
+    void handle(Set<String> keys) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            invalidate(keys);
             return;
         }
-        invalidate(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
-    }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void beforeCommit(boolean readOnly) {
+                StompAccessInvalidationListener.this.beforeCommit(keys);
+            }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
-    public void beforeCommit(MembershipsBulkEndedEvent event) {
-        bumpBeforeCommit(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
-    }
-
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void afterCommit(MembershipsBulkEndedEvent event) {
-        invalidate(Set.of(StompAccessKeys.scope(event.scopeType(), event.scopeId())));
-    }
-
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
-    public void beforeCommit(StompAccessInvalidatedEvent event) {
-        bumpBeforeCommit(event.keys());
-    }
-
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "WebSocket の既存購読へ、受信資格を失った利用者向けの本文を送らないため（F00 §20.5.5）")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void afterCommit(StompAccessInvalidatedEvent event) {
-        invalidate(event.keys());
+            @Override
+            public void afterCompletion(int status) {
+                StompAccessInvalidationListener.this.afterCompletion(keys, status == STATUS_COMMITTED);
+            }
+        });
     }
 
     /**
-     * コミット前の世代更新。共有ストアへ書けなければ例外で発行元のトランザクションを巻き戻す
+     * コミット直前: キーを「失効処理中」にする。共有ストアへ書けなければ例外で発行元のトランザクションを巻き戻す
      * （失効を他ノードへ反映できないまま、受信資格を減らす変更だけをコミットしない。fail-closed）。
      */
-    private void bumpBeforeCommit(Set<String> keys) {
+    void beforeCommit(Set<String> keys) {
+        try {
+            generationStore.markPending(keys);
+        } catch (RuntimeException failure) {
+            ledger.evictAllMemos();
+            throw new IllegalStateException("WebSocket 受信資格の世代番号を共有ストアへ書けないため、変更をコミットしない", failure);
+        }
+    }
+
+    /**
+     * コミット・ロールバックの確定後: 「失効処理中」を通常の新しい世代へ戻す。コミットなら既存購読を再認可し他ノードへ配る。
+     * 共有ストアへ書けなければ、キーは失効処理中のまま（送出ガードは送らない）で、届くまで再送する。
+     */
+    void afterCompletion(Set<String> keys, boolean committed) {
+        if (committed) {
+            invalidate(keys);
+            return;
+        }
         try {
             generationStore.bump(keys);
         } catch (RuntimeException failure) {
             ledger.evictAllMemos();
-            throw new IllegalStateException("WebSocket 受信資格の世代番号を共有ストアへ書けないため、変更をコミットしない", failure);
+            pending.addAll(keys);
+            log.error("WebSocket 受信資格の失効処理中の印をロールバック後に戻せない（届くまで再送する）: keys={}", keys, failure);
         }
     }
 
@@ -149,7 +158,7 @@ public class StompAccessInvalidationListener implements DisposableBean {
         try {
             generationStore.bump(keys);
         } catch (RuntimeException failure) {
-            // コミット後の更新が届かなかった。旧許可を再利用させないよう、このノードのメモを捨て、届くまで再送する
+            // 確定後の更新が届かなかった。キーは失効処理中のまま（送出ガードは送らない）。このノードのメモを捨て、届くまで再送する
             ledger.evictAllMemos();
             pending.addAll(keys);
             log.error("WebSocket 受信資格の世代番号を上げられない（このノードのメモを全て破棄し、共有ストアへ届くまで再送する）: keys={}",

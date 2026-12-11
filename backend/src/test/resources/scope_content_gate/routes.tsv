@@ -39,6 +39,7 @@ R-aud-13	AUD	findUserIdsByScope	com.mannschaft.app.visibility.service.Visibility
 R-aud-14	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	宛先	PR-N		未移行
 R-aud-15	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	宛先	PR-N		未移行
 R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds	宛先	PR-N		未移行
+R-aud-17	AUD	listActiveMemberIds	com.mannschaft.app.corkboard.ws.CorkboardStompAccess#filterPermitted	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	対象外	PR-Z		未移行
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z		未移行
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z		未移行

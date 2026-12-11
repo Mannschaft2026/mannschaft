@@ -82,6 +82,62 @@ class StompAccessRevokerTest {
         assertThat(ledger.bindingsFor(Set.of("TEAM:9"))).hasSize(1);
     }
 
+    @Test
+    @DisplayName("V-0159-37-13: 再認可の判定が一時的に失敗したら購読は外さない（不許可が確定した購読だけを外す）")
+    void 判定失敗では外さない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "a", "/topic/channels/10", 1L);
+        subscribe("s2", "b", "/topic/channels/10", 2L);
+        authorizer.failing = true;
+
+        int revoked = revoker(true).revokeNow(Set.of("TEAM:1"));
+
+        assertThat(revoked).isZero();
+        assertThat(ledger.binding("s1", "a", "/topic/channels/10")).isPresent();
+        assertThat(ledger.binding("s2", "b", "/topic/channels/10")).as("判定できない間は外さず、送出時の再判定に任せる").isPresent();
+    }
+
+    @Test
+    @DisplayName("V-0159-37-14: 再認可の予約は失効キーにまとめて重複を除き、処理中に届いた大量の予約も失わず 1 回の追加処理にまとめる")
+    void 予約をまとめる() throws Exception {
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.List<Set<String>> batches = new java.util.concurrent.CopyOnWriteArrayList<>();
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("hook", (StompRevocationDelayHook) keys -> {
+            batches.add(Set.copyOf(keys));
+            if (runs.incrementAndGet() == 1) {
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return true;
+        });
+        StompAccessRevoker revoker = new StompAccessRevoker(ledger, beans.getBeanProvider(SimpleBrokerMessageHandler.class),
+                beans.getBeanProvider(StompRevocationDelayHook.class));
+        try {
+            revoker.revokeAsync(Set.of("TEAM:1"));
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            for (int i = 0; i < 1_000; i++) {
+                revoker.revokeAsync(Set.of("TEAM:2", "TEAM:" + (i % 3 + 3)));
+            }
+            assertThat(revoker.queuedKeyCount()).as("重複を除いて有界").isEqualTo(4);
+            release.countDown();
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5))
+                    .until(() -> runs.get() >= 2 && revoker.queuedKeyCount() == 0);
+            Thread.sleep(200);
+            assertThat(runs.get()).as("処理中に届いた予約は 1 回の追加処理にまとめる").isEqualTo(2);
+            assertThat(batches.get(1)).containsExactlyInAnyOrder("TEAM:2", "TEAM:3", "TEAM:4", "TEAM:5");
+        } finally {
+            release.countDown();
+            revoker.destroy();
+        }
+    }
+
     private StompAccessRevoker revoker(boolean proceed) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("hook", (StompRevocationDelayHook) keys -> proceed);

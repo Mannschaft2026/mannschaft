@@ -26,4 +26,11 @@ public class LocalStompAccessGenerationStore implements StompAccessGenerationSto
             generations.put(key, UUID.randomUUID().toString());
         }
     }
+
+    @Override
+    public void bumpTo(Collection<String> keys, String generation) {
+        for (String key : keys) {
+            generations.put(key, generation);
+        }
+    }
 }

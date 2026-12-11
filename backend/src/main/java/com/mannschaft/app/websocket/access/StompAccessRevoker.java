@@ -15,8 +15,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 既存購読の再認可と解除（CMP-261124-0159 PR-WS・F00 §20.5.5）。
@@ -35,11 +38,21 @@ public class StompAccessRevoker implements DisposableBean {
     private final StompSubscriptionLedger ledger;
     private final ObjectProvider<SimpleBrokerMessageHandler> broker;
     private final ObjectProvider<StompRevocationDelayHook> delayHook;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "stomp-access-revoker");
-        thread.setDaemon(true);
-        return thread;
-    });
+    /**
+     * 再認可の専用スレッド。待ち行列は有界（実行中 1 件＋待ち 2 件まで）。予約は失効キーの集合
+     * {@link #queuedKeys} にまとめて重複を除くため、待ち行列に積むのは「まとめて処理する」1 件だけで足りる。
+     * 万一満杯なら呼び出し元のスレッドで処理する（失効を捨てない）。
+     */
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(2), runnable -> {
+                Thread thread = new Thread(runnable, "stomp-access-revoker");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.CallerRunsPolicy());
+    /** 再認可を待つ失効キー（重複を除いてまとめる。キーはチーム・組織・チャンネル・試合の数までしか増えない）。 */
+    private final Set<String> queuedKeys = ConcurrentHashMap.newKeySet();
+    /** まとめて処理する 1 件が予約済み（または実行中）か。 */
+    private final AtomicBoolean drainScheduled = new AtomicBoolean();
 
     public StompAccessRevoker(StompSubscriptionLedger ledger, ObjectProvider<SimpleBrokerMessageHandler> broker,
                               ObjectProvider<StompRevocationDelayHook> delayHook) {
@@ -53,15 +66,40 @@ public class StompAccessRevoker implements DisposableBean {
         if (keys.isEmpty()) {
             return;
         }
-        Set<String> copy = Set.copyOf(keys);
-        executor.execute(() -> {
-            try {
-                revokeNow(copy);
-            } catch (RuntimeException failure) {
-                // 再認可に失敗しても送出ガードが世代で止めている。沈黙させず記録する
-                log.error("WebSocket 既存購読の再認可に失敗: keys={}", copy, failure);
+        queuedKeys.addAll(keys);
+        scheduleDrain();
+    }
+
+    private void scheduleDrain() {
+        if (drainScheduled.compareAndSet(false, true)) {
+            executor.execute(this::drain);
+        }
+    }
+
+    /** 待っている失効キーをまとめて再認可する（処理中に届いたキーは次の周回でまとめる）。 */
+    private void drain() {
+        try {
+            while (!queuedKeys.isEmpty()) {
+                Set<String> batch = Set.copyOf(queuedKeys);
+                queuedKeys.removeAll(batch);
+                try {
+                    revokeNow(batch);
+                } catch (RuntimeException failure) {
+                    // 再認可に失敗しても送出ガードが世代で止めている（メモは捨て済み）。沈黙させず記録する
+                    log.error("WebSocket 既存購読の再認可に失敗: keys={}", batch, failure);
+                }
             }
-        });
+        } finally {
+            drainScheduled.set(false);
+            if (!queuedKeys.isEmpty()) {
+                scheduleDrain();
+            }
+        }
+    }
+
+    /** 再認可を待つ失効キーの数（観測・試験用）。 */
+    int queuedKeyCount() {
+        return queuedKeys.size();
     }
 
     /**
@@ -91,9 +129,10 @@ public class StompAccessRevoker implements DisposableBean {
                 permitted = target.authorizer().filterPermitted(target.destination(),
                         entry.getValue().stream().map(StompSubscriptionLedger.Binding::userId).toList());
             } catch (RuntimeException failure) {
-                // 判定できない購読は外す（fail-closed）
-                log.warn("WebSocket 再認可の判定に失敗したため購読を外す: destination={}", target.destination(), failure);
-                permitted = Set.of();
+                // 判定できなかった（一時的な DB 障害など）。不許可は確定していないので購読は外さない。
+                // メモは捨ててあるため、送出ガードが次のフレームで再判定し、判定できない間は送らない（漏らさない）
+                log.warn("WebSocket 再認可の判定に失敗（購読は外さず送出時に再判定）: destination={}", target.destination(), failure);
+                continue;
             }
             List<String> refreshedKeys = refreshKeys(target);
             for (StompSubscriptionLedger.Binding binding : entry.getValue()) {

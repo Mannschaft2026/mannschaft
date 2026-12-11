@@ -190,6 +190,55 @@ class TeamContentOutboundGuardInterceptorTest {
     }
 
     @Test
+    @DisplayName("V-0159-37-11: 失効処理中のキーに依存する購読へは、許可メモがあっても送らず購読も外さない。確定後は再判定する")
+    void 失効処理中は送らない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
+
+        store.markPending(Set.of("TEAM:1"));
+
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).as("失効処理中は送らない").isNull();
+        assertThat(ledger.binding("s1", "sub-1", DEST)).as("不許可は確定していないので外さない").isPresent();
+        store.bump(Set.of("TEAM:1"));
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).as("確定後は再判定して送る").isNotNull();
+        assertThat(authorizer.permitsCalls.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("V-0159-37-12: 判定が一時的に失敗したフレームは送らないが購読は外さず、次のフレームで再判定する")
+    void 判定失敗では購読を外さない() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        authorizer.failing = true;
+
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNull();
+        assertThat(ledger.binding("s1", "sub-1", DEST)).isPresent();
+
+        authorizer.failing = false;
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-100-5: 送出時の再判定でも現在の帰属から失効キーを引き直し、新しい帰属の失効で再判定する")
+    void 送出時に失効キーを引き直す() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        // 帰属が変わった（試合の対戦相手の変更など）。旧帰属のキーの失効で再判定が走る
+        authorizer.extraKey = "TEAM:9";
+        store.bump(Set.of("TEAM:1"));
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        assertThat(ledger.binding("s1", "sub-1", DEST).orElseThrow().keys()).contains("TEAM:9");
+        int before = authorizer.permitsCalls.get();
+
+        store.bump(Set.of("TEAM:9"));
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+
+        assertThat(authorizer.permitsCalls.get()).as("新しい帰属のキーの失効で再判定する").isEqualTo(before + 1);
+    }
+
+    @Test
     @DisplayName("チームに帰属しない宛先（本人宛て通知など）は判定しない")
     void 対象外の宛先は素通し() {
         Message<?> message = frame("s1", "sub-1", "/user/queue/notifications-user1");
@@ -253,15 +302,24 @@ class TeamContentOutboundGuardInterceptorTest {
             return userId != null && ("NOTICE:" + userId).equals(new String(payload, java.nio.charset.StandardCharsets.UTF_8));
         }
 
+        /** 判定の一時的な失敗（DB 障害）を模す。 */
+        volatile boolean failing;
+
         @Override
         public boolean permits(Long userId, String destination) {
             permitsCalls.incrementAndGet();
+            if (failing) {
+                throw new IllegalStateException("DB 一時障害");
+            }
             return userId != null && allowed.contains(userId);
         }
 
         @Override
         public Set<Long> filterPermitted(String destination, Collection<Long> userIds) {
             filterCalls.incrementAndGet();
+            if (failing) {
+                throw new IllegalStateException("DB 一時障害");
+            }
             Set<Long> permitted = new java.util.HashSet<>();
             for (Long userId : userIds) {
                 if (userId != null && allowed.contains(userId)) {
@@ -296,6 +354,14 @@ class TeamContentOutboundGuardInterceptorTest {
                 throw new IllegalStateException("Valkey 不通");
             }
             delegate.bump(keys);
+        }
+
+        @Override
+        public void bumpTo(Collection<String> keys, String generation) {
+            if (unavailable) {
+                throw new IllegalStateException("Valkey 不通");
+            }
+            delegate.bumpTo(keys, generation);
         }
     }
 }

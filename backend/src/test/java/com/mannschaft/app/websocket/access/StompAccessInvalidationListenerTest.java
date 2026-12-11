@@ -49,7 +49,7 @@ class StompAccessInvalidationListenerTest {
         Node a = new Node();
         shared.unavailable = true;
 
-        assertThatThrownBy(() -> a.listener.beforeCommit(new StompAccessInvalidatedEvent(Set.of("TEAM:1"))))
+        assertThatThrownBy(() -> a.listener.beforeCommit(Set.of("TEAM:1")))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -62,20 +62,47 @@ class StompAccessInvalidationListenerTest {
         b.subscribe("s2", "sub-2", 2L);
         assertThat(b.send("s2", "sub-2")).as("前提: 失効前は届く").isNotNull();
 
-        // ノード A: コミット前の更新は届き、DB をコミット（資格を失う）、コミット後の更新は届かない
-        a.listener.beforeCommit(new StompAccessInvalidatedEvent(Set.of("TEAM:1")));
+        // ノード A: コミット直前に失効処理中にし、DB をコミット（資格を失う）、確定後の更新は届かない
+        a.listener.beforeCommit(Set.of("TEAM:1"));
         b.authorizer.allowed.remove(2L);
         shared.unavailable = true;
-        a.listener.afterCommit(new StompAccessInvalidatedEvent(Set.of("TEAM:1")));
+        a.listener.afterCompletion(Set.of("TEAM:1"), true);
         assertThat(a.listener.pendingKeys()).containsExactly("TEAM:1");
         assertThat(b.send("s2", "sub-2")).as("不通の間は送らない").isNull();
 
-        // 復旧直後（再送より前）でも、ノード B は旧許可を使わない
+        // 復旧直後（再送より前）でも、ノード B は旧許可を使わない（キーは失効処理中のまま）
         shared.unavailable = false;
         assertThat(b.send("s2", "sub-2")).as("復旧直後も資格を失った購読者へは届かない").isNull();
 
         assertThat(a.listener.retryPending()).as("未送の失効は届くまで再送する").isEqualTo(1);
         assertThat(a.listener.pendingKeys()).isEmpty();
+        assertThat(b.send("s2", "sub-2")).as("再送後も、資格を失った購読者へは届かない").isNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-95-8: 二ノードで、コミット直前〜確定の間はノード B が旧資格の許可メモで送らない。確定後は新しい資格で判定し、ロールバックなら元どおり届く")
+    void 確定までは旧資格で送らない() {
+        Node a = new Node();
+        Node b = new Node();
+        b.authorizer.allowed.addAll(Set.of(2L, 3L));
+        b.subscribe("s2", "sub-2", 2L);
+        b.subscribe("s3", "sub-3", 3L);
+        assertThat(b.send("s2", "sub-2")).isNotNull();
+        assertThat(b.send("s3", "sub-3")).isNotNull();
+
+        // 除名のトランザクション: コミット直前に失効処理中。コミット前の DB では利用者 2 はまだ資格がある
+        a.listener.beforeCommit(Set.of("TEAM:1"));
+        assertThat(b.send("s2", "sub-2")).as("コミット前の DB を読んでも、確定までは送らない").isNull();
+        b.authorizer.allowed.remove(2L);
+        a.listener.afterCompletion(Set.of("TEAM:1"), true);
+        assertThat(b.send("s2", "sub-2")).as("コミット後は資格を失った購読者へ届かない").isNull();
+        assertThat(b.send("s3", "sub-3")).as("資格のある購読者には確定後に届く").isNotNull();
+
+        // 別の変更はロールバックした: 失効処理中の印を戻し、元どおり届く
+        a.listener.beforeCommit(Set.of("TEAM:1"));
+        assertThat(b.send("s3", "sub-3")).isNull();
+        a.listener.afterCompletion(Set.of("TEAM:1"), false);
+        assertThat(b.send("s3", "sub-3")).as("ロールバック後は元どおり届く").isNotNull();
     }
 
     @Test
@@ -86,15 +113,13 @@ class StompAccessInvalidationListenerTest {
         MembershipChangedEvent reissued = new MembershipChangedEvent(5L, "TEAM", 1L,
                 MembershipChangedEvent.ChangeType.REMOVED, true);
 
-        a.listener.beforeCommit(reissued);
-        a.listener.afterCommit(reissued);
+        a.listener.on(reissued);
         assertThat(shared.bumpCalls.get()).isEqualTo(before);
 
         MembershipChangedEvent single = new MembershipChangedEvent(5L, "TEAM", 1L,
                 MembershipChangedEvent.ChangeType.REMOVED);
-        a.listener.beforeCommit(single);
-        a.listener.afterCommit(single);
-        assertThat(shared.bumpCalls.get()).isEqualTo(before + 2);
+        a.listener.on(single);
+        assertThat(shared.bumpCalls.get()).as("トランザクションの外では、その場で 1 回失効させる").isEqualTo(before + 1);
     }
 
     /** 1 ノード分の台帳・送出ガード・失効の契機。 */

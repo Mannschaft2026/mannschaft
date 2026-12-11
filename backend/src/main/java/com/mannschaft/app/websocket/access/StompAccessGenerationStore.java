@@ -33,4 +33,55 @@ public interface StompAccessGenerationStore {
      * @throws RuntimeException 書き込めない（Valkey 不通など）
      */
     void bump(Collection<String> keys);
+
+    /** 失効処理中の世代の接頭辞（{@code PENDING:<作成時刻ミリ秒>:<乱数>}）。 */
+    String PENDING_PREFIX = "PENDING:";
+
+    /**
+     * 失効処理中の世代の有効時間。発行元のトランザクションがこの時間内にコミットもロールバックも確定させずにノードが落ちた
+     * 場合でも、配信を永久に止めない（過ぎたら通常の世代と同じく DB で再判定する）。
+     */
+    long PENDING_TTL_MILLIS = 120_000L;
+
+    /**
+     * キーを「失効処理中」にする（コミット前に呼ぶ。コミットかロールバックが確定したら {@link #bump} で通常の世代へ戻す）。
+     * 失効処理中のキーに依存する購読へは、許可メモがあっても送らない（fail-closed。CMP-261124-0159 PR-WS）。
+     *
+     * @param keys 失効キー
+     * @throws RuntimeException 書き込めない（Valkey 不通など）
+     */
+    default void markPending(Collection<String> keys) {
+        bumpTo(keys, PENDING_PREFIX + System.currentTimeMillis() + ":" + java.util.UUID.randomUUID());
+    }
+
+    /**
+     * キーの世代を指定した値にする（{@link #markPending} の実装用）。
+     *
+     * @param keys       失効キー
+     * @param generation 世代
+     */
+    void bumpTo(Collection<String> keys, String generation);
+
+    /**
+     * 世代が「失効処理中」で、まだ有効時間内か。
+     *
+     * @param generation 世代
+     * @param nowMillis  現在時刻（ミリ秒）
+     * @return 失効処理中なら true
+     */
+    static boolean isActivePending(String generation, long nowMillis) {
+        if (generation == null || !generation.startsWith(PENDING_PREFIX)) {
+            return false;
+        }
+        int end = generation.indexOf(':', PENDING_PREFIX.length());
+        if (end < 0) {
+            return true;
+        }
+        try {
+            long createdAt = Long.parseLong(generation.substring(PENDING_PREFIX.length(), end));
+            return nowMillis - createdAt < PENDING_TTL_MILLIS;
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
 }

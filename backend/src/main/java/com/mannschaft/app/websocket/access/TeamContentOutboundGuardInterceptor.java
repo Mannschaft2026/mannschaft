@@ -109,6 +109,9 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
         }
     }
 
+    /** 再判定の結果。 */
+    private enum Outcome { ALLOWED, DENIED, UNDECIDED }
+
     /** 購読 1 件について、今送ってよいか（メモ命中時は DB を引かない）。 */
     boolean permits(StompSubscriptionLedger.Binding binding) {
         List<String> generations;
@@ -122,6 +125,11 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
             drop("generation-unavailable");
             return false;
         }
+        if (anyPending(generations)) {
+            // 失効処理中（発行元のコミット・ロールバックが未確定）。許可メモがあっても送らない（fail-closed）
+            drop("revocation-in-progress");
+            return false;
+        }
         Optional<StompSubscriptionLedger.Memo> hit = validMemo(binding, generations);
         if (hit.isPresent()) {
             if (!hit.get().allowed()) {
@@ -129,23 +137,74 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
             }
             return hit.get().allowed();
         }
-        boolean allowed;
+        Outcome outcome;
         // 同じ購読の並行フレームで再判定を重ねない（世代不一致時の再判定は 1 セッション × 宛先あたり 1 回）
         synchronized (binding) {
             hit = validMemo(binding, generations);
-            if (hit.isPresent()) {
-                allowed = hit.get().allowed();
-            } else {
-                allowed = evaluate(binding);
-                ledger.putMemo(binding.sessionId(), binding.destination(),
-                        new StompSubscriptionLedger.Memo(allowed, generations, nanoClock.getAsLong() + ttlNanos));
+            outcome = hit.isPresent()
+                    ? (hit.get().allowed() ? Outcome.ALLOWED : Outcome.DENIED)
+                    : reevaluate(binding, generations);
+        }
+        switch (outcome) {
+            case ALLOWED -> {
+                return true;
+            }
+            case DENIED -> {
+                // 不許可が確定したときだけ購読を外す
+                revoker.revokeBinding(binding);
+                drop("denied");
+                return false;
+            }
+            default -> {
+                // 判定できなかった（一時的な DB 障害・失効処理中）。送らない（漏らさない）が購読は外さず、次のフレームで再判定する
+                drop("undecided");
+                return false;
             }
         }
-        if (!allowed) {
-            revoker.revokeBinding(binding);
-            drop("denied");
+    }
+
+    /**
+     * DB で再判定し、結果をメモする。失効キーは<b>現在の帰属から引き直し</b>（試合の対戦相手の変更など）、
+     * 引き直したキーの世代（判定の前に読む）に対してだけ判定を保存する。
+     */
+    private Outcome reevaluate(StompSubscriptionLedger.Binding binding, List<String> generations) {
+        List<String> keys;
+        List<String> keyGenerations;
+        try {
+            keys = binding.authorizer().invalidationKeys(binding.destination()).stream().sorted().toList();
+            keyGenerations = keys.equals(binding.keys()) ? generations : generationStore.current(keys);
+        } catch (RuntimeException failure) {
+            log.warn("WebSocket 送出ガード: 失効キーを引き直せないため送らない（fail-closed）: {}",
+                    failure.getClass().getSimpleName());
+            return Outcome.UNDECIDED;
         }
-        return allowed;
+        if (anyPending(keyGenerations)) {
+            return Outcome.UNDECIDED;
+        }
+        boolean allowed;
+        try {
+            allowed = binding.authorizer().permits(binding.userId(), binding.destination());
+        } catch (RuntimeException failure) {
+            log.warn("WebSocket 送出ガード: 受信資格を判定できないため送らない（fail-closed・購読は外さない）: {}",
+                    failure.getClass().getSimpleName());
+            return Outcome.UNDECIDED;
+        }
+        if (!keys.equals(binding.keys())) {
+            ledger.replaceKeys(binding, keys);
+        }
+        ledger.putMemo(binding.sessionId(), binding.destination(),
+                new StompSubscriptionLedger.Memo(allowed, keyGenerations, nanoClock.getAsLong() + ttlNanos));
+        return allowed ? Outcome.ALLOWED : Outcome.DENIED;
+    }
+
+    private static boolean anyPending(List<String> generations) {
+        long now = System.currentTimeMillis();
+        for (String generation : generations) {
+            if (StompAccessGenerationStore.isActivePending(generation, now)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Optional<StompSubscriptionLedger.Memo> validMemo(StompSubscriptionLedger.Binding binding,
@@ -153,16 +212,6 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
         return ledger.memo(binding.sessionId(), binding.destination())
                 .filter(memo -> memo.generations().equals(generations))
                 .filter(memo -> nanoClock.getAsLong() - memo.expiresAtNanos() < 0);
-    }
-
-    private boolean evaluate(StompSubscriptionLedger.Binding binding) {
-        try {
-            return binding.authorizer().permits(binding.userId(), binding.destination());
-        } catch (RuntimeException failure) {
-            log.warn("WebSocket 送出ガード: 受信資格を判定できないため送らない（fail-closed）: {}",
-                    failure.getClass().getSimpleName());
-            return false;
-        }
     }
 
     private Message<?> drop(String reason) {
