@@ -186,6 +186,17 @@ public interface MembershipSubscriptionRepository
     List<UUID> findEligibilityCandidateIdsByBeneficiary(@Param("beneficiaryUserId") Long beneficiaryUserId,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
 
+    /**
+     * 複数の受益者の ACTIVE/PAST_DUE 契約の ID（CMP-261124-0159: 非公開化の一括退出の再判定。1 本で引き、件数で
+     * その場で処理するか日次バッチへ委ねるかを決める）。
+     */
+    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+            + "WHERE s.beneficiaryUserId IN :beneficiaryUserIds AND s.status IN :statuses AND s.deletedAt IS NULL "
+            + "ORDER BY s.id ASC")
+    List<UUID> findEligibilityCandidateIdsByBeneficiaries(
+            @Param("beneficiaryUserIds") Collection<Long> beneficiaryUserIds,
+            @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
+
     /** スコープ（TEAM/ORG）の ACTIVE/PAST_DUE 契約の ID（適格喪失の再判定・CMP-261203-1520）。 */
     @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
             + "WHERE s.scopeKind = :scopeKind AND s.scopeId = :scopeId AND s.status IN :statuses "

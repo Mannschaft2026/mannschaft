@@ -116,6 +116,38 @@ class MembershipEligibilityLossServiceTest {
         verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
+    @Test
+    @DisplayName("CMP-261124-0159: 一括退出の再判定は対象の契約が閾値を超えると event-pool で処理せず日次バッチへ委ねる")
+    void 一括退出の大量再判定はバッチへ委ねる() {
+        ReflectionTestUtils.setField(service, "scopeInlineLimit", 3);
+        when(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(ids(4));
+
+        assertThat(service.reevaluateBeneficiaries(List.of(21L, 22L))).isEmpty();
+
+        verifyNoInteractions(runner);
+        verify(membershipSubscriptionRepository, never()).findEligibilityCandidateIdsByBeneficiary(anyLong(), anyCollection());
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 一括退出の再判定は受益者を重複除去して 1,000 人単位で 1 本ずつ引き、閾値以下ならその場で処理する")
+    void 一括退出の再判定は1000人単位で引く() {
+        ReflectionTestUtils.setField(service, "scopeInlineLimit", 3);
+        List<Long> users = new java.util.ArrayList<>(java.util.stream.LongStream.rangeClosed(1, 1001).boxed().toList());
+        users.add(1L);
+        UUID only = UUID.randomUUID();
+        when(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(List.of(only), List.of());
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Outcome.SCHEDULED);
+
+        assertThat(service.reevaluateBeneficiaries(users)).containsExactly(only);
+
+        org.mockito.ArgumentCaptor<java.util.Collection<Long>> captor = org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(membershipSubscriptionRepository, times(2)).findEligibilityCandidateIdsByBeneficiaries(captor.capture(), anyCollection());
+        assertThat(captor.getAllValues()).extracting(java.util.Collection::size).containsExactly(1000, 1);
+        verify(runner, times(1)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
     private static final String UNRESERVED = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.KEY_UNRESERVED;
     private static final String RESERVED = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.KEY_RESERVED;
 

@@ -17,6 +17,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.List;
+
 /**
  * 受益者の適格喪失のきっかけを受けて、会費契約の再判定（期末解約の予約）を起動する（CMP-261203-1520）。
  *
@@ -46,39 +48,37 @@ public class MembershipEligibilityLossListener {
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    // 一括退出の再発行は onMembershipsBulkEnded が 1 件のタスクでまとめて見直す（CMP-261124-0159）。@Async はメソッド本体より前に
+    // タスクを投入するので、本体の早期 return ではなく condition で投入前に除く（人数分の空タスクを event-pool に積まない）
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, condition = "!#event.bulkReplay()")
     public void onMembershipEnded(MembershipEndedEvent event) {
-        if (event.bulkReplay()) {
-            return; // 一括退出の再発行は onMembershipsBulkEnded が 1 件のタスクでまとめて見直す（CMP-261124-0159）
-        }
         run("所属終了", event.userId(), () -> eligibilityLossService.reevaluateBeneficiary(event.userId()));
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    // 一括退出の再発行（appliedInIssuingTransaction）は投入前に除く（上と同じ。CMP-261124-0159）
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, condition = "!#event.appliedInIssuingTransaction()")
     public void onMembershipChanged(MembershipChangedEvent event) {
         // 新規付与（ASSIGNED）は適格が広がる方向のため対象外。
         if (event.changeType() == MembershipChangedEvent.ChangeType.ASSIGNED) {
             return;
         }
-        if (event.appliedInIssuingTransaction()) {
-            return; // 一括退出の再発行は onMembershipsBulkEnded が 1 件のタスクでまとめて見直す（CMP-261124-0159）
-        }
         run("所属変更", event.userId(), () -> eligibilityLossService.reevaluateBeneficiary(event.userId()));
     }
 
     /**
-     * 非公開化の一括退出（CMP-261124-0159）: 外した人の受益者適格を、1 件の非同期タスクの中で 1 人ずつ見直す
+     * 非公開化の一括退出（CMP-261124-0159）: 外した人の受益者適格を 1 件の非同期タスクでまとめて見直す
      * （1 件ずつのイベントにすると最大 1,000 人ぶんのタスクが event-pool の待ち行列を溢れさせ、拒否された分が見直されない）。
+     * 対象の契約が上限を超えるときは event-pool を長時間占有しないよう日次整合バッチへ委ねる（reevaluateScope と同じ）。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMembershipsBulkEnded(com.mannschaft.app.membership.event.MembershipsBulkEndedEvent event) {
-        new java.util.LinkedHashSet<>(event.ended().stream()
-                .map(com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership::userId).toList())
-                .forEach(userId -> run("一括退出", userId, () -> eligibilityLossService.reevaluateBeneficiary(userId)));
+        List<Long> userIds = event.ended().stream()
+                .map(com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership::userId).toList();
+        run("一括退出", event.scopeId(), () -> eligibilityLossService.reevaluateBeneficiaries(userIds));
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")

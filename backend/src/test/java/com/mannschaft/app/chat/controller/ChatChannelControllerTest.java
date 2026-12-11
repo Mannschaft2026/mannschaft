@@ -226,4 +226,22 @@ class ChatChannelControllerTest {
                     .andExpect(jsonPath("$.error.code").value("CHAT_003"));
         }
     }
+
+    @Nested
+    @DisplayName("POST /chat/channels/{id}/members（CMP-261124-0159）")
+    class AddMembers {
+
+        @Test
+        @DisplayName("異常系: user_ids に null を含むと入力エラー（400）で拒否し、在籍確認・追加へ進まない")
+        void 異常系_nullを含む() throws Exception {
+            String body = """
+                    {"user_ids": [200, null]}
+                    """;
+            mockMvc.perform(post("/api/v1/chat/channels/{id}/members", CHANNEL_ID)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+
+            org.mockito.Mockito.verifyNoInteractions(channelFacade, memberService);
+        }
+    }
 }

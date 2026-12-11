@@ -110,6 +110,33 @@ public class MembershipEligibilityLossService {
                 beneficiaryUserId, MembershipEligibilityLossTxService.TARGET_STATUSES));
     }
 
+    /**
+     * 複数の受益者の契約をまとめて再判定する（CMP-261124-0159: 非公開化の一括退出のきっかけ）。
+     *
+     * <p>{@link #reevaluateScope} と同じく、対象の契約がその場で処理する上限（{@code scope-inline-limit}）を超えるときは
+     * event-pool を長時間占有しない（受益者ごとの DB と Stripe の呼び出しを直列に積まない）よう、日次整合バッチへ委ねる。
+     * 候補は 1,000 人単位で 1 本ずつ引く。</p>
+     */
+    public List<UUID> reevaluateBeneficiaries(java.util.Collection<Long> beneficiaryUserIds) {
+        if (beneficiaryUserIds == null || beneficiaryUserIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(beneficiaryUserIds));
+        ids.removeIf(java.util.Objects::isNull);
+        List<UUID> candidates = new java.util.ArrayList<>();
+        for (int from = 0; from < ids.size(); from += 1000) {
+            candidates.addAll(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(
+                    ids.subList(from, Math.min(from + 1000, ids.size())), MembershipEligibilityLossTxService.TARGET_STATUSES));
+        }
+        if (candidates.size() > scopeInlineLimit) {
+            // 日次整合バッチ（MembershipEligibilityReconcileBatchService）が拾う前提の意図的な委譲（reevaluateScope と同じ）。
+            log.warn("適格喪失の再判定: 一括退出の対象が閾値を超えるため日次バッチへ委ねます 受益者={}, 対象={}, 閾値={}",
+                    ids.size(), candidates.size(), scopeInlineLimit);
+            return List.of();
+        }
+        return process(candidates);
+    }
+
     /** スコープ全体の ACTIVE/PAST_DUE 契約を再判定する（スコープの削除・アーカイブ・設定変更のきっかけ）。 */
     public List<UUID> reevaluateScope(ScopeKind scopeKind, Long scopeId) {
         if (scopeKind == null || scopeId == null) {

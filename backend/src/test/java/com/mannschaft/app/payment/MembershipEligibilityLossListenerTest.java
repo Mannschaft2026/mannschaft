@@ -139,18 +139,27 @@ class MembershipEligibilityLossListenerTest {
     }
 
     @Test
-    @DisplayName("CMP-261124-0159: 一括退出は 1 件のタスクで外した人ごとに 1 回だけ見直し、1 件ずつ再発行されたイベントでは積まない")
+    @DisplayName("CMP-261124-0159: 一括退出は 1 件のタスクで外した人をまとめて見直す（件数の上限判定はサービスが行う）")
     void 一括退出は1件のタスクで見直す() {
         listener.onMembershipsBulkEnded(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent("TEAM", 50L,
                 java.util.List.of(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 101L),
                         new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(22L, 102L),
                         new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 103L)),
                 com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
-        listener.onMembershipEnded(new MembershipEndedEvent(21L, ScopeType.TEAM, 50L, null, true));
-        listener.onMembershipChanged(new MembershipChangedEvent(
-                22L, "TEAM", 50L, MembershipChangedEvent.ChangeType.REMOVED, true));
 
-        verify(eligibilityLossService, org.mockito.Mockito.times(1)).reevaluateBeneficiary(21L);
-        verify(eligibilityLossService, org.mockito.Mockito.times(1)).reevaluateBeneficiary(22L);
+        verify(eligibilityLossService).reevaluateBeneficiaries(List.of(21L, 22L, 21L));
+        verifyNoInteractionsForBeneficiary();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 1 件ずつ再発行されたイベントは condition で投入前に除く（@Async は本体の前に投入するため）")
+    void 再発行は投入前に除く() throws Exception {
+        assertThat(MembershipEligibilityLossListener.class
+                .getDeclaredMethod("onMembershipEnded", MembershipEndedEvent.class)
+                .getAnnotation(TransactionalEventListener.class).condition()).isEqualTo("!#event.bulkReplay()");
+        assertThat(MembershipEligibilityLossListener.class
+                .getDeclaredMethod("onMembershipChanged", MembershipChangedEvent.class)
+                .getAnnotation(TransactionalEventListener.class).condition())
+                .isEqualTo("!#event.appliedInIssuingTransaction()");
     }
 }
