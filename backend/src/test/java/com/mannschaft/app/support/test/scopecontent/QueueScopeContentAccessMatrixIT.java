@@ -144,9 +144,12 @@ class QueueScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
         em.createNativeQuery("INSERT INTO queue_tickets (category_id, counter_id, ticket_number, user_id, "
                         + "party_size, source, status, position, hold_used, issued_date, created_at, updated_at) "
                         + "VALUES (:categoryId, :counterId, :ticketNumber, :userId, "
-                        + "1, 'ONLINE', 'WAITING', 1, 0, CURDATE(), NOW(), NOW())")
+                        + "1, 'ONLINE', 'WAITING', 1, 0, :issuedDate, NOW(), NOW())")
                 .setParameter("categoryId", category).setParameter("counterId", counter)
-                .setParameter("ticketNumber", ticketNumber).setParameter("userId", userId).executeUpdate();
+                .setParameter("ticketNumber", ticketNumber).setParameter("userId", userId)
+                // 発券日はアプリ（サービスの LocalDate.now()）と同じ日付で入れる。DB の CURDATE() は DB セッションの
+                // タイムゾーンで、JST の 0〜9 時台にはアプリの「今日」と 1 日ずれて一覧が空になる
+                .setParameter("issuedDate", java.time.LocalDate.now()).executeUpdate();
         return ((Number) em.createNativeQuery("SELECT MAX(id) FROM queue_tickets").getSingleResult()).longValue();
     }
 
