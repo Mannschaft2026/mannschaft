@@ -894,8 +894,7 @@ class DashboardControllerTest {
         @DisplayName("正常系: 自分の投稿一覧が200で返る")
         void getMyPosts_正常_200() {
             // Given
-            given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
-                    .willReturn(List.of());
+            given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(USER_ID, 10)).willReturn(List.of());
 
             // When
             ResponseEntity<ApiResponse<Map<String, Object>>> response =

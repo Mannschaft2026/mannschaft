@@ -1,8 +1,10 @@
 package com.mannschaft.app.gdpr.service;
 
+import com.mannschaft.app.activity.event.ActivityStatsSettingsPurgeEventListener;
 import com.mannschaft.app.dashboard.event.DashboardSettingsPurgeEventListener;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
+import com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +42,10 @@ class GdprSettingsPurgeRetryServiceTest {
     private AccountPurgeCompletionStatusRepository completionStatusRepository;
     @Mock
     private DashboardSettingsPurgeEventListener dashboardSettingsPurgeEventListener;
+    @Mock
+    private ActivityStatsSettingsPurgeEventListener activityStatsSettingsPurgeEventListener;
+    @Mock
+    private TeamMemberProfilePurgeEventListener teamMemberProfilePurgeEventListener;
     @Mock
     private Clock clock;
 
@@ -114,6 +120,31 @@ class GdprSettingsPurgeRetryServiceTest {
         assertThat(entity.getLastRetriedAt()).isEqualTo(RETRIED_AT_SERVER);
         assertThat(entity.getCompletedAt()).isEqualTo(COMPLETED_AT_SERVER);
         verify(completionStatusRepository).save(entity);
+    }
+
+    @Test
+    @DisplayName("活動統計と歴代紹介の再試行は共存し、それぞれの所有リスナーに委譲される")
+    void activityAndHistoricalProfilesCanBothRetry() {
+        Long userId = 912L;
+        var activity = buildPendingEntity(userId, "activity");
+        var member = buildPendingEntity(userId, "member");
+        given(completionStatusRepository.findByUserIdAndDomainName(userId, "activity"))
+                .willReturn(Optional.of(activity));
+        given(completionStatusRepository.findByUserIdAndDomainName(userId, "member"))
+                .willReturn(Optional.of(member));
+        given(clock.instant()).willReturn(RETRIED_AT);
+        given(activityStatsSettingsPurgeEventListener.retryPurge(userId)).willReturn(true);
+        given(teamMemberProfilePurgeEventListener.retryPurge(userId)).willReturn(true);
+
+        assertThat(service.supports("activity")).isTrue();
+        assertThat(service.supports("member")).isTrue();
+        assertThat(service.retryDomainPurge(userId, "activity").succeeded()).isTrue();
+        assertThat(service.retryDomainPurge(userId, "member").succeeded()).isTrue();
+
+        verify(activityStatsSettingsPurgeEventListener).retryPurge(userId);
+        verify(teamMemberProfilePurgeEventListener).retryPurge(userId);
+        assertThat(activity.getStatus()).isEqualTo("SUCCESS");
+        assertThat(member.getStatus()).isEqualTo("SUCCESS");
     }
 
     @Test
