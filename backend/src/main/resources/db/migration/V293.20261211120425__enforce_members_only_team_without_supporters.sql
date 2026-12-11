@@ -139,6 +139,25 @@ JOIN tmp_cmp0159_target_team tt ON tt.team_id = d.team_id
 SET l.is_active = FALSE
 WHERE d.scope_type = 'TEAM' AND l.is_active = TRUE;
 
+-- 7. teams.member_count の再集計（外した利用者がいたチームだけ）。ランタイム（TeamMemberCountListener / TeamRepository#countLiveMembers）と同じ条件:
+--    user_roles ∪ 在籍中の memberships のうち、生存している ACTIVE な利用者の人数。論理削除済みチームは更新しない
+UPDATE teams t
+JOIN (SELECT DISTINCT ru.team_id AS team_id FROM tmp_cmp0159_removed_user ru) rt ON rt.team_id = t.id
+LEFT JOIN (
+    SELECT cand.team_id AS team_id, COUNT(*) AS live_count
+    FROM (
+        SELECT ur.team_id AS team_id, ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id IS NOT NULL
+        UNION
+        SELECT ms.scope_id AS team_id, ms.user_id AS user_id FROM memberships ms
+        WHERE ms.scope_type = 'TEAM' AND ms.left_at IS NULL
+    ) cand
+    JOIN users u ON u.id = cand.user_id
+    WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+    GROUP BY cand.team_id
+) live ON live.team_id = t.id
+SET t.member_count = COALESCE(live.live_count, 0)
+WHERE t.deleted_at IS NULL;
+
 DROP TEMPORARY TABLE IF EXISTS tmp_cmp0159_affected_team;
 DROP TEMPORARY TABLE IF EXISTS tmp_cmp0159_removed_user;
 DROP TEMPORARY TABLE IF EXISTS tmp_cmp0159_ended_membership;

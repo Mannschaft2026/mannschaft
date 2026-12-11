@@ -116,6 +116,8 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         });
         seed(privateTeam);
         seed(publicTeam);
+        // member_count は是正前の値（在籍実勢と異なる 10）に置く。是正が再集計することを確かめる
+        jdbc.update("UPDATE teams SET member_count = 10 WHERE id IN (?, ?)", privateTeam.teamId, publicTeam.teamId);
     }
 
     @AfterEach
@@ -143,6 +145,10 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
                 jdbc.update("DELETE FROM supporter_applications WHERE scope_type = 'TEAM' AND scope_id = ?", f.teamId);
                 jdbc.update("DELETE FROM role_permission_cache_generations WHERE scope_type = 'TEAM' AND scope_id = ?",
                         f.teamId);
+            }
+            for (ScopeContentFixture f : fixtures) {
+                jdbc.update("DELETE FROM member_positions WHERE membership_id IN (SELECT id FROM memberships "
+                        + "WHERE scope_type = 'TEAM' AND scope_id = ?)", f.teamId);
             }
             for (Long userId : extraUsers) {
                 jdbc.update("DELETE FROM memberships WHERE user_id = ?", userId);
@@ -187,6 +193,11 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         assertThat(after.get("activeSignageTokens")).as("期限あり・期限なしの両方が無効").isZero();
         assertThat(after.get("chatMembers")).as("外した 2 人の参加行が消え MEMBER の 1 行が残る").isEqualTo(1L);
         assertThat(after.get("permissionAssignments")).as("外した 2 人の割当が消え MEMBER の 1 行が残る").isEqualTo(1L);
+        assertThat(before.get("activePositions")).as("前提: 現役役職 3").isEqualTo(3L);
+        assertThat(after.get("activePositions")).as("サポーター・GUEST 由来の在籍の役職は離任し、ADMIN の役職は残る").isEqualTo(1L);
+        assertThat(after.get("endedPositions")).isEqualTo(2L);
+        assertThat(before.get("memberCount")).isEqualTo(10L);
+        assertThat(after.get("memberCount")).as("在籍実勢（ADMIN・DEPUTY_ADMIN・MEMBER）で再集計").isEqualTo(3L);
         assertThat(after.get("badEndedMemberships")).as("終えた在籍は REMOVED・REVOKED で left_at >= joined_at").isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM role_permission_cache_generations "
                 + "WHERE scope_type = 'TEAM' AND scope_id = ?", Long.class, privateTeam.teamId))
@@ -232,6 +243,7 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         delta.put("無効にしたサイネージのトークン", before.get("activeSignageTokens") - after.get("activeSignageTokens"));
         delta.put("無効にした共有リンク", before.get("activeLinks") - after.get("activeLinks"));
         assertThat(delta.values()).as("%s", delta).containsExactly(2L, 2L, 2L, 1L, 2L, 2L);
+        assertThat(before.get("memberCount") - after.get("memberCount")).as("member_count の減少（10 → 3）").isEqualTo(7L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM signage_access_tokens t JOIN signage_screens s "
                 + "ON s.id = t.screen_id WHERE s.scope_type = 'TEAM' AND s.scope_id = ? AND t.expired_at IS NULL "
                 + "AND t.is_active = FALSE", Long.class, privateTeam.teamId)).as("期限なしも無効").isEqualTo(1L);
@@ -299,6 +311,12 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         s.put("badEndedMemberships", count("SELECT COUNT(*) FROM memberships WHERE scope_type = 'TEAM' AND scope_id = ? "
                 + "AND left_at IS NOT NULL AND leave_reason = 'REMOVED' AND (effort_share_disposition IS NULL "
                 + "OR effort_share_disposition <> 'REVOKED' OR left_at < joined_at)", teamId));
+        s.put("memberCount", count("SELECT member_count FROM teams WHERE id = ?", teamId));
+        s.put("activePositions", count("SELECT COUNT(*) FROM member_positions p JOIN memberships m ON m.id = p.membership_id "
+                + "WHERE m.scope_type = 'TEAM' AND m.scope_id = ? AND p.ended_at IS NULL", teamId));
+        s.put("endedPositions", count("SELECT COUNT(*) FROM member_positions p JOIN memberships m ON m.id = p.membership_id "
+                + "WHERE m.scope_type = 'TEAM' AND m.scope_id = ? AND p.ended_at IS NOT NULL AND p.ended_at >= p.started_at",
+                teamId));
         s.put("guests", count("SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
                 + "WHERE ur.team_id = ? AND r.name = 'GUEST'", teamId));
         s.put("formalRoles", count("SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
@@ -353,6 +371,12 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
             MembershipTestHelper.insertMembership(em, guestWithMembership[0], ScopeType.TEAM, f.teamId, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, guestWithMembership[0], "GUEST", f.teamId, null);
             em.flush();
+            // 現役役職: サポーター・GUEST 由来の在籍・正式メンバー（ADMIN。離任されない対照）
+            for (Long holder : List.of(supporterA, guestWithMembership[0], admin)) {
+                jdbc.update("INSERT INTO member_positions (membership_id, position_id, started_at, created_at) "
+                        + "SELECT m.id, 1, m.joined_at, m.joined_at FROM memberships m WHERE m.scope_type = 'TEAM' "
+                        + "AND m.scope_id = ? AND m.user_id = ? AND m.left_at IS NULL", f.teamId, holder);
+            }
             for (SupporterApplicationStatus status : List.of(SupporterApplicationStatus.PENDING,
                     SupporterApplicationStatus.PENDING, SupporterApplicationStatus.APPROVED)) {
                 applicationRepository.saveAndFlush(SupporterApplicationEntity.builder()

@@ -318,7 +318,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
   4. SUPPORTER 招待トークンの無効化: `UPDATE invite_tokens t JOIN roles r ON r.id = t.role_id AND r.name = 'SUPPORTER' SET t.revoked_at = UTC_TIMESTAMP() WHERE t.team_id IN (対象チーム) AND t.revoked_at IS NULL`（MEMBER のトークンは触らない）。
   5. サイネージのアクセストークンの無効化: 対象チームの画面（`signage_screens.scope_type = 'TEAM'`）の `signage_access_tokens` を `is_active = FALSE` にする（期限なしを含む。`is_active = TRUE` の行だけ）。
   6. 共有ファイルリンクの無効化: 対象チームのフォルダ（`shared_folders.scope_type = 'TEAM'`）にあるファイルの `shared_file_links` を `is_active = FALSE` にする（`is_active = TRUE` の行だけ）。F00 §20.5.3。
-  7. 非公開化の後始末（T のランタイム）と同じ範囲の追加処理（上の 1〜6 の前後に同じ集合で行う）: 現役役職の離任（`member_positions.ended_at`。在籍の終了より前）・GUEST の割当が作った在籍（`role_kind = MEMBER`）の退出（1 と同じ列を同じ値で確定）・外した利用者のチーム系チャンネル（`TEAM_PUBLIC` / `TEAM_PRIVATE`）の参加行の削除・そのチームのパーミッショングループ割当の削除・認可キャッシュ世代（`role_permission_cache_generations`）を進める。外す利用者は処理 1・2 の前に一時表へ確定する（処理の途中で集合が変わらない）。
+  7. 非公開化の後始末（T のランタイム）と同じ範囲の追加処理（上の 1〜6 の前後に同じ集合で行う）: 現役役職の離任（`member_positions.ended_at`。在籍の終了より前）・GUEST の割当が作った在籍（`role_kind = MEMBER`）の退出（1 と同じ列を同じ値で確定）・外した利用者のチーム系チャンネル（`TEAM_PUBLIC` / `TEAM_PRIVATE`）の参加行の削除・そのチームのパーミッショングループ割当の削除・認可キャッシュ世代（`role_permission_cache_generations`）を進める・`teams.member_count` の再集計（外した利用者がいたチームだけ。ランタイムの `countLiveMembers` と同じ条件）。外す利用者は処理 1・2 の前に一時表へ確定する（処理の途中で集合が変わらない）。
   - 退出時刻は `GREATEST(UTC_TIMESTAMP(), joined_at)`（`chk_memberships_period`・`member_positions` の期間 CHECK を満たす）。
 - **件数監査**: migration には件数出力を置かない。番人 IT がフィクスチャを置いて適用前後の件数（6 種）を検証する。本番に実データが無いため監査表は作らない。
 - **冪等**: 条件に「在籍中」「PENDING」「未失効」「GUEST 行が存在」「リンク・トークンが有効」を含むため、2 回目以降は 0 件更新。
