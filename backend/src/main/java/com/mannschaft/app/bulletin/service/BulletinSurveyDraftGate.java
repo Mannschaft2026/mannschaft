@@ -13,7 +13,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Set;
 
 /**
  * アンケートの専用スレッドを、親アンケートが下書きの間だけ隠すゲート（CMP-261126-2258 / MC-261201-1917 論点1 (a)・論点3）。
@@ -91,13 +90,10 @@ public class BulletinSurveyDraftGate {
         List<Long> ids = new ArrayList<>();
         if (accessGate != null && viewerUserId != null && type != null
                 && candidateScopeIds != null && !candidateScopeIds.isEmpty()) {
-            Set<Long> adminOrAbove = accessGate.findScopeAdminOrAboveScopeIds(viewerUserId, type);
-            for (Long scopeId : candidateScopeIds) {
-                if (scopeId != null && adminOrAbove.contains(scopeId) && accessGate
-                        .hasScopeAdminOrPermission(viewerUserId, scopeId, type, PERMISSION_MANAGE_SURVEYS)) {
-                    ids.add(scopeId);
-                }
-            }
+            // 管理系ロールの一括取得・permission 確認・親チーム上限の一括判定を門の横断版で行う（候補チームごとに公開範囲の
+            // 照会を増やさない。CMP-261124-0159 PR-SA）
+            ids.addAll(accessGate.filterScopeAdminOrPermissionScopeIds(
+                    viewerUserId, type, candidateScopeIds, PERMISSION_MANAGE_SURVEYS));
         }
         return withSentinel(ids);
     }

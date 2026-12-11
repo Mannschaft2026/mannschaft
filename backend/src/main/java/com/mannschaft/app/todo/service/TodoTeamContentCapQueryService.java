@@ -64,7 +64,8 @@ public class TodoTeamContentCapQueryService {
         if (teamIds.isEmpty()) {
             return PersonalTodoExclusion.NONE;
         }
-        Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        // 担当行は現在の在籍を保証しないため、SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+        Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
         if (beyond.isEmpty()) {
             return PersonalTodoExclusion.NONE;
         }
