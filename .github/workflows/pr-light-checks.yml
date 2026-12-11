@@ -182,6 +182,16 @@ jobs:
         timeout-minutes: 5
         run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 
+      # 先行リリース戦役（陣 A4-2 / AC-6）: 範囲内ページから辿れる部品の、閉鎖先（範囲外ルート）への直書きリンクが
+      # 凍結台帳 scope-in-closed-links.tsv と完全一致することを検査する（新規の直書きも、直したのに台帳から消さない陳腐化も赤）。
+      # 番人の単体テスト（test_scope_in_closed_links.py）は上の「ページ棚卸しの整合」の discover でも走るが、失敗箇所を分けるため明示する。
+      - name: "[Harness] 先行リリースの閉鎖先直書きリンクの凍結台帳"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        timeout-minutes: 5
+        run: |
+          python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
+          python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
+
       # -----------------------------------------------------------------------
       # 秘密情報スキャン（gitleaks）PR 差分（全 PR が対象）
       # バイナリ・レポートをワークスペース直下に置くため、Harness / Worktree guard の後に走らせる。
