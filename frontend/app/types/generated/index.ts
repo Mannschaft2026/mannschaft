@@ -41549,6 +41549,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 匿名公開フィーチャーフラグ取得 */
+        get: operations["getAnonymousFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/billing/plans": {
         parameters: {
             query?: never;
@@ -53729,6 +53746,7 @@ export interface components {
             /** Format: int32 */
             visitorReservationMaxDaysAhead?: number;
             visitorReservationRequiresApproval?: boolean;
+            visitorSelfCheckInAllowed?: boolean;
         };
         UpdateListingRequest: {
             /** Format: date */
@@ -83671,6 +83689,22 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponseListPublicFeatureFlagResponse: {
+            data?: components["schemas"]["PublicFeatureFlagResponse"][];
+        };
+        /** @description 公開フィーチャーフラグ */
+        PublicFeatureFlagResponse: {
+            /**
+             * @description 有効フラグ
+             * @example true
+             */
+            enabled?: boolean;
+            /**
+             * @description フラグキー
+             * @example FEATURE_NEW_UI
+             */
+            flagKey?: string;
+        };
         PagePublicPostCommentResponse: {
             content?: components["schemas"]["PublicPostCommentResponse"][];
             empty?: boolean;
@@ -86930,22 +86964,6 @@ export interface components {
         };
         ApiResponseListPermissionResponse: {
             data?: components["schemas"]["PermissionResponse"][];
-        };
-        ApiResponseListPublicFeatureFlagResponse: {
-            data?: components["schemas"]["PublicFeatureFlagResponse"][];
-        };
-        /** @description 公開フィーチャーフラグ */
-        PublicFeatureFlagResponse: {
-            /**
-             * @description 有効フラグ
-             * @example true
-             */
-            enabled?: boolean;
-            /**
-             * @description フラグキー
-             * @example FEATURE_NEW_UI
-             */
-            flagKey?: string;
         };
         ApiResponseListFamilyPersonalTimetableResponse: {
             data?: components["schemas"]["FamilyPersonalTimetableResponse"][];
@@ -170507,6 +170525,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRecruitmentCategoryResponse"];
+                };
+            };
+        };
+    };
+    getAnonymousFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicFeatureFlagResponse"];
                 };
             };
         };
