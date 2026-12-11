@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.dto.ClassHomeroomCreateRequest;
@@ -33,6 +34,7 @@ public class ClassHomeroomService {
 
     private final ClassHomeroomRepository classHomeroomRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ObjectMapper objectMapper;
 
     // ========================================
@@ -56,6 +58,11 @@ public class ClassHomeroomService {
      * 他人の担任設定が見えない保証が絞り込みロジックの正しさに依存してしまうため。</p>
      */
     public List<ClassHomeroomResponse> listHomerooms(Long teamId, Integer academicYear, Long currentUserId) {
+        // (0) 親チーム上限: 非公開チームでは、特権・担任の高速パスにも上限を AND する（在籍を失ってロール・権限だけ残った者を通さない。
+        //     CMP-261124-0159）。拒否は権限なしと同じ 403 COMMON_002。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         // (1) 認可ゲート: 特権保持者か、当該チームの担任本人か。
         boolean privileged = hasHomeroomViewPrivilege(currentUserId, teamId);
         if (!privileged && !isHomeroomTeacherOfTeam(currentUserId, teamId)) {

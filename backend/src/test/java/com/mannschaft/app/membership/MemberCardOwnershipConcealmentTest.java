@@ -1,6 +1,7 @@
 package com.mannschaft.app.membership;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.membership.entity.MemberCardEntity;
@@ -51,6 +52,7 @@ class MemberCardOwnershipConcealmentTest {
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private NameResolverService nameResolverService;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks private MemberCardService service;
 
