@@ -91,7 +91,7 @@ public class MembersOnlyTransitionRoleService {
 
         Set<Long> removedUsers = new LinkedHashSet<>(removedSupporterIds);
         removedUsers.addAll(guestUserIds);
-        int permissionAssignments = removePermissionGroupAssignments(teamId, removedUsers);
+        int permissionAssignments = removePermissionGroupAssignments(teamId, removedSupporterIds, guestUserIds);
 
         int guests = 0;
         if (!guestUserIds.isEmpty()) {
@@ -107,8 +107,12 @@ public class MembersOnlyTransitionRoleService {
         return new Result(List.copyOf(guestUserIds), revokedTokens);
     }
 
-    private int removePermissionGroupAssignments(Long teamId, Set<Long> userIds) {
-        if (userIds.isEmpty()) {
+    /**
+     * 外したサポーター・ゲストのパーミッショングループ割当を削除する。区分（サポーター・ゲスト）ごとに 1,000 人単位で 1 文
+     * （区分をまとめると、サポーター 1,000 人＋ゲストで区切りが 1 つ増え、在籍サポーター数ぶんの本数が一定にならない。AC-0159-106）。
+     */
+    private int removePermissionGroupAssignments(Long teamId, Collection<Long> supporterIds, Collection<Long> guestIds) {
+        if (supporterIds.isEmpty() && guestIds.isEmpty()) {
             return 0;
         }
         List<Long> groupIds = permissionGroupRepository.findByTeamId(teamId).stream()
@@ -117,11 +121,17 @@ public class MembersOnlyTransitionRoleService {
         if (groupIds.isEmpty()) {
             return 0;
         }
-        List<Long> all = new ArrayList<>(userIds);
+        Set<Long> guestsOnly = new LinkedHashSet<>(guestIds);
+        guestsOnly.removeAll(new LinkedHashSet<>(supporterIds));
+        return deleteAssignmentsInChunks(groupIds, new ArrayList<>(new LinkedHashSet<>(supporterIds)))
+                + deleteAssignmentsInChunks(groupIds, new ArrayList<>(guestsOnly));
+    }
+
+    private int deleteAssignmentsInChunks(List<Long> groupIds, List<Long> userIds) {
         int removed = 0;
-        for (int from = 0; from < all.size(); from += USER_CHUNK_SIZE) {
+        for (int from = 0; from < userIds.size(); from += USER_CHUNK_SIZE) {
             removed += userPermissionGroupRepository.deleteByGroupIdInAndUserIdIn(
-                    groupIds, all.subList(from, Math.min(from + USER_CHUNK_SIZE, all.size())));
+                    groupIds, userIds.subList(from, Math.min(from + USER_CHUNK_SIZE, userIds.size())));
         }
         return removed;
     }

@@ -149,9 +149,10 @@ public class TeamVisibilityTransitionFacade {
             endedUsers.addAll(ended.guestMemberUserIds());
             // 1 件ずつの退出なら同期で行う後始末のうち、遅れて届くと再加入と取り違えるものは同じトランザクションで確定する:
             // チーム系チャンネルの参加行（旧在籍由来）。コミット後の再発行イベントは重ねて処理しない
-            Set<Long> chatUsers = new LinkedHashSet<>(endedUsers);
-            chatUsers.addAll(guestUserIds);
-            int revokedChatMemberships = chatTransition.revokeTeamChannelMemberships(teamId, chatUsers);
+            // サポーターと GUEST は区分ごとに 1,000 人単位で消す（区分をまとめると、サポーター 1,000 人＋GUEST で区切りが増え、
+            // 在籍サポーターの人数ぶんの本数が 1,000 人までで一定にならない。AC-0159-106）
+            int revokedChatMemberships = chatTransition.revokeTeamChannelMemberships(teamId, removedSupporters)
+                    + chatTransition.revokeTeamChannelMemberships(teamId, guestUserIds);
             MembersOnlyTransitionRoleService.Result role =
                     roleTransition.cleanUpForMembersOnlyTransition(teamId, endedUsers);
             removedGuests = role.removedGuestUserIds();

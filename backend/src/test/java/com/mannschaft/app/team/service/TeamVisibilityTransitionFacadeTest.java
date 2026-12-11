@@ -130,7 +130,8 @@ class TeamVisibilityTransitionFacadeTest {
         assertThat(body.getVisibilityTransition())
                 .isEqualTo(new TeamResponse.TeamVisibilityTransitionDto(3, 1, 2, 1));
         verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
-        verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, java.util.Set.of(21L, 22L, 23L, 31L));
+        verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(21L, 22L, 23L));
+        verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(31L));
         verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, java.util.Set.of(21L, 22L, 23L, 31L));
         verify(teamRepository).setMemberCount(TEAM_ID, 5L);
         verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
