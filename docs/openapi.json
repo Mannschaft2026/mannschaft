@@ -331,6 +331,10 @@
       "description": "F03.15 ユーザー定義カスタムメモ項目"
     },
     {
+      "name": "フィーチャーフラグ（匿名公開）",
+      "description": "未ログインでも読める公開フラグ（許可リストのキーのみ）"
+    },
+    {
       "name": "シフト枠管理",
       "description": "F03.5 シフト枠のCRUD・一括操作"
     },
@@ -973,6 +977,10 @@
     {
       "name": "予約設定管理",
       "description": "F03.4 営業時間・ブロック時間・設定管理"
+    },
+    {
+      "name": "メンバー紹介写真",
+      "description": "チーム紹介プロフィール写真の安全なアップロード・表示"
     },
     {
       "name": "領収書プリセット",
@@ -28998,6 +29006,94 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          }
+        }
+      }
+    },
+    "/api/v1/activities/stats/settings": {
+      "get": {
+        "tags": [
+          "活動統計"
+        ],
+        "summary": "活動統計の設定取得",
+        "operationId": "getStatsSettings",
+        "parameters": [
+          {
+            "name": "scope_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseActivityStatsSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "活動統計"
+        ],
+        "summary": "活動統計の設定更新",
+        "operationId": "updateStatsSettings",
+        "parameters": [
+          {
+            "name": "scope_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateActivityStatsSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseActivityStatsSettingsResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -57171,6 +57267,86 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMemberProfileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team/members/{id}/photo": {
+      "get": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "紹介写真の署名URLを取得",
+        "operationId": "getMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "本人の紹介写真をアップロード",
+        "operationId": "uploadMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
                 }
               }
             }
@@ -103779,6 +103955,48 @@
         }
       }
     },
+    "/api/v1/team/pages/{id}/self-edit": {
+      "patch": {
+        "tags": [
+          "メンバー紹介ページ"
+        ],
+        "summary": "チーム紹介ページの本人編集許可を変更",
+        "operationId": "updateSelfEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePageSelfEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "変更成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/team/pages/{id}/publish": {
       "patch": {
         "tags": [
@@ -103814,6 +104032,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team/members/{id}/self": {
+      "patch": {
+        "tags": [
+          "メンバープロフィール"
+        ],
+        "summary": "本人のメンバー紹介を更新",
+        "operationId": "selfEditMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfEditMemberProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfileResponse"
                 }
               }
             }
@@ -138275,6 +138535,27 @@
         }
       }
     },
+    "/api/v1/public/feature-flags": {
+      "get": {
+        "tags": [
+          "フィーチャーフラグ（匿名公開）"
+        ],
+        "summary": "匿名公開フィーチャーフラグ取得",
+        "operationId": "getAnonymousFlags",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/billing/plans": {
       "get": {
         "tags": [
@@ -155884,15 +156165,6 @@
             }
           },
           {
-            "name": "period",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "MONTH"
-            }
-          },
-          {
             "name": "date_from",
             "in": "query",
             "required": false,
@@ -155908,6 +156180,14 @@
             "schema": {
               "type": "string",
               "format": "date"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -167287,6 +167567,9 @@
             "format": "int32"
           },
           "visitorReservationRequiresApproval": {
+            "type": "boolean"
+          },
+          "visitorSelfCheckInAllowed": {
             "type": "boolean"
           }
         }
@@ -181635,6 +181918,56 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ActivityCommentResponse"
+          }
+        }
+      },
+      "UpdateActivityStatsSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "topParticipantsVisibleToMembers": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "読み取った版。設定行が未作成（新規作成）なら null"
+          }
+        },
+        "required": [
+          "topParticipantsVisibleToMembers"
+        ]
+      },
+      "ActivityStatsSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "topParticipantsVisibleToMembers": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "楽観ロックの版。設定行が未作成なら null"
+          }
+        }
+      },
+      "ApiResponseActivityStatsSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActivityStatsSettingsResponse"
           }
         }
       },
@@ -201125,6 +201458,22 @@
         "required": [
           "teamPageId"
         ]
+      },
+      "ApiResponseMemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MemberProfilePhotoResponse"
+          }
+        }
+      },
+      "MemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "signedUrl": {
+            "type": "string"
+          }
+        }
       },
       "BulkCreateMemberRequest": {
         "type": "object",
@@ -225330,6 +225679,30 @@
           "isPublic"
         ]
       },
+      "UpdatePageSelfEditRequest": {
+        "type": "object",
+        "properties": {
+          "allowSelfEdit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowSelfEdit"
+        ]
+      },
+      "SelfEditMemberProfileRequest": {
+        "type": "object",
+        "properties": {
+          "bio": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "customFieldValues": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseReorderResponse": {
         "type": "object",
         "properties": {
@@ -249064,6 +249437,33 @@
           }
         }
       },
+      "ApiResponseListPublicFeatureFlagResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
+            }
+          }
+        }
+      },
+      "PublicFeatureFlagResponse": {
+        "type": "object",
+        "description": "公開フィーチャーフラグ",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "有効フラグ",
+            "example": true
+          },
+          "flagKey": {
+            "type": "string",
+            "description": "フラグキー",
+            "example": "FEATURE_NEW_UI"
+          }
+        }
+      },
       "PagePublicPostCommentResponse": {
         "type": "object",
         "properties": {
@@ -257331,33 +257731,6 @@
           }
         }
       },
-      "ApiResponseListPublicFeatureFlagResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
-            }
-          }
-        }
-      },
-      "PublicFeatureFlagResponse": {
-        "type": "object",
-        "description": "公開フィーチャーフラグ",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "有効フラグ",
-            "example": true
-          },
-          "flagKey": {
-            "type": "string",
-            "description": "フラグキー",
-            "example": "FEATURE_NEW_UI"
-          }
-        }
-      },
       "ApiResponseListFamilyPersonalTimetableResponse": {
         "type": "object",
         "properties": {
@@ -261491,10 +261864,17 @@
       "ActivityStatsResponse": {
         "type": "object",
         "properties": {
-          "byMonth": {
+          "averageParticipants": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "平均参加人数（小数 1 桁）。対象 0 件なら null"
+          },
+          "byPeriod": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MonthCount"
+              "$ref": "#/components/schemas/PeriodCount"
             }
           },
           "byTemplate": {
@@ -261503,13 +261883,46 @@
               "$ref": "#/components/schemas/TemplateCount"
             }
           },
+          "dateFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "dateTo": {
+            "type": "string",
+            "format": "date"
+          },
+          "granularity": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string"
+          },
           "topParticipants": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "上位参加者。この閲覧者に見せない場合は null（空配列と区別する）",
             "items": {
               "$ref": "#/components/schemas/TopParticipant"
             }
           },
+          "topParticipantsVisible": {
+            "type": "boolean"
+          },
           "totalActivities": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalParticipations": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uniqueParticipants": {
             "type": "integer",
             "format": "int64"
           }
@@ -261523,15 +261936,23 @@
           }
         }
       },
-      "MonthCount": {
+      "PeriodCount": {
         "type": "object",
         "properties": {
           "count": {
             "type": "integer",
             "format": "int64"
           },
-          "month": {
+          "participations": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "periodLabel": {
             "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -261543,11 +261964,19 @@
             "format": "int64"
           },
           "templateId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "テンプレート ID。テンプレート無し（別スコープのテンプレートを含む）は null"
           },
           "templateName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "テンプレート名。テンプレート無しは null"
           }
         }
       },
@@ -261555,15 +261984,23 @@
         "type": "object",
         "properties": {
           "displayName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "表示名。退会受付済みは null"
           },
           "participationCount": {
             "type": "integer",
             "format": "int64"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "利用者 ID。退会受付済みは null"
           }
         }
       },

@@ -389,8 +389,23 @@ public class ChatChannelAccessGuard {
     }
 
     /**
-     * チャンネルのスコープ（チーム優先・無ければ組織）の中身を読めるかを判定する（共通の門。CMP-261124-0159）。
-     * 組織・公開側のチームでは従来の所属判定と同じ。非公開チームでは正式メンバー以上だけが真。
+     * チャンネルのスコープ（チーム優先・無ければ組織）へ自己参加できる所属者かを判定する（共通の門の区分 (b)。CMP-261124-0159）。
+     * 組織・公開側のチームでは従来の所属判定と同じ。非公開チームでは正式メンバー以上だけが真（SYSTEM_ADMIN も免除しない）。
+     */
+    private boolean canJoinScopeContent(ChatChannelEntity channel, Long userId) {
+        if (channel.getTeamId() != null) {
+            return scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, channel.getTeamId(), "TEAM");
+        }
+        if (channel.getOrganizationId() != null) {
+            return scopeContentAccessGate.canAccessScopeContentWithoutExemption(
+                    userId, channel.getOrganizationId(), "ORGANIZATION");
+        }
+        return false;
+    }
+
+    /**
+     * チャンネルのスコープの中身を、閲覧者本人として読めるか（区分 (a)。CMP-261124-0159）。
+     * 自己参加の資格には使わない（{@link #canJoinScopeContent}）。
      */
     private boolean canReadScopeContent(ChatChannelEntity channel, Long userId) {
         if (channel.getTeamId() != null) {
@@ -497,7 +512,8 @@ public class ChatChannelAccessGuard {
         }
         // 公開チャンネルは「スコープ内に対する公開」。当該チーム/組織の中身を読める所属者であることを要求する
         // （CMP-261124-0159: 非公開チームでは正式メンバー以上。上限を越える者は存在を知り得ないため不在と同一応答）。
-        if (userId == null || !canReadScopeContent(channel, userId)) {
+        // 参加の資格なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+        if (userId == null || !canJoinScopeContent(channel, userId)) {
             throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
         }
     }

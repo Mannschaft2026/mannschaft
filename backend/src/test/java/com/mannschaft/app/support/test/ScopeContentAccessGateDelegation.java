@@ -25,6 +25,20 @@ public final class ScopeContentAccessGateDelegation {
         lenient().when(gate.canAccessScopeContent(any(), any(), any())).thenAnswer(invocation ->
                 accessControlService.isMember(invocation.getArgument(0), invocation.getArgument(1),
                         invocation.getArgument(2)));
+        // 管理者判定（isScopeAdminOrAbove）は checkAdminOrAbove のスタブ（拒否の例外）に従わせる
+        lenient().when(gate.isScopeAdminOrAbove(any(), any(), any())).thenAnswer(invocation -> {
+            try {
+                accessControlService.checkAdminOrAbove(invocation.getArgument(0), invocation.getArgument(1),
+                        invocation.getArgument(2));
+                return true;
+            } catch (com.mannschaft.app.common.BusinessException e) {
+                return false;
+            }
+        });
+        // CMP-261124-0159 PR-SA: 免除なしの区分 (b) も公開側のチームでは所属判定と同一
+        lenient().when(gate.canAccessScopeContentWithoutExemption(any(), any(), any())).thenAnswer(invocation ->
+                accessControlService.isMember(invocation.getArgument(0), invocation.getArgument(1),
+                        invocation.getArgument(2)));
         lenient().doAnswer(invocation -> {
             accessControlService.checkMembership(invocation.getArgument(0), invocation.getArgument(1),
                     invocation.getArgument(2));

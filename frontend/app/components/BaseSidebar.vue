@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { featureForSidebar } from '~/constants/featureDisplay'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receiptAccess'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -81,6 +82,17 @@ function isItemVisible(item: SidebarItem): boolean {
   if (item.access === 'shift-budget-view'
     && (props.scopeType !== 'organization' || props.memberLensActive
       || (roleName.value !== 'SYSTEM_ADMIN' && !can('BUDGET_VIEW')))) return false
+  // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。BE（ReceiptManageAccessGuard）は
+  // MEMBER に付いた RECEIPT_MANAGE も、スコープの管理者でない SYSTEM_ADMIN も 403 にするため出さない。モジュール判定は残す。
+  if (item.access === 'receipt-manage') {
+    if (props.memberLensActive) return false
+    if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
+    return resolveReceiptManage({
+      isScopeAdmin: isScopeAdmin.value,
+      roleName: roleName.value,
+      permissions: can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
+    })
+  }
   // レンズが「メンバー」プレビュー中は SYSTEM_ADMIN バイパスも効かせない（実ロールを問わず
   // メンバー項目のみに絞る＝プレビューとして機能させる）。
   if (roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive) return true

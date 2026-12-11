@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.TimetableErrorCode;
 import com.mannschaft.app.timetable.entity.TimetablePeriodTemplateEntity;
@@ -28,6 +29,8 @@ public class TimetablePeriodTemplateService {
 
     private final TimetablePeriodTemplateRepository periodTemplateRepository;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 認可根治Wave2: F00.5 メンバーシップ・ロール判定のスコープ種別（組織）。 */
     private static final String SCOPE_ORGANIZATION = "ORGANIZATION";
@@ -36,7 +39,7 @@ public class TimetablePeriodTemplateService {
      * 組織の時限テンプレート一覧を取得する。
      */
     public List<TimetablePeriodTemplateEntity> getByOrganization(Long orgId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, orgId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, SCOPE_ORGANIZATION);
         return periodTemplateRepository.findByOrganizationIdOrderByPeriodNumber(orgId);
     }
 
