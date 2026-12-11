@@ -375,6 +375,9 @@ public class SecurityConfig {
                 // BlogPreviewQueryService で必ず通し、外れたら一律 404 CMS_001。総当りは PublicApiRateLimitFilter の
                 // PUBLIC_API zone（60/min/IP・200/min/user）で抑止する。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/blog-posts/preview/*").permitAll()
+                // 先行リリース A4-1: 範囲外ページの閉鎖状態を未ログイン（SSR 含む）で読む exact GET。
+                // 返すのは匿名許可リストのキーの開閉のみ（PublicFeatureFlagController）。
+                .requestMatchers(HttpMethod.GET, "/api/v1/public/feature-flags").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts/*").permitAll()
