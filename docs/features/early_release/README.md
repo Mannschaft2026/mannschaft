@@ -70,7 +70,7 @@
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し（実装済み: 下記「A3-1」） / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード（実装済み: 下記「A3-3」） → A3-4 follow・supporter・支援者名の開示（実装済み: 下記「A3-4」） / A3-5 範囲外 ScopeType の裏口（実装済み。下記「A3-5」） → A3-6 範囲確定（編入。下記「A3-6」節） | 実装中（A3-6 は本 PR、A3-0 は PR #5411 でマージ済み。A3-1: PR #5425、A3-3 ダッシュボードは PR #5434） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
-| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。他は未着手） |
+| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。A4-1 ルート閉鎖: 公開フラグ API・閉鎖表の生成・FE の判定と閉鎖表示を実装（下の「A4-1」節）。導線の除去 A4-2 ほかは未着手） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -205,6 +205,49 @@
 - **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細はキャッシュ（`team-detail`）を通った後ろの層（`TeamClosurePolicy`。Controller から適用）で 0 にするため、開放中に温めた値が残っていても閉鎖中は 0 を返す。組織は `OrganizationDetailFacade`。
 - 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。**閉鎖中に新規の応援者は発生しない。既存の応援者は対象外**（本番に既存の応援者は無い。既存の SUPPORTER が限定コンテンツ・告知を受け取ること、メンバー一覧に表示されることは本陣では扱わず、既知の許容事項とする。検分 L1・L2）。
 
+## A4-1（範囲外ルートの閉鎖）
+
+マスター裁可（2026-12-11）の見え方: 閉鎖ページは全画面の「現在この機能は提供していません」＋ホームへ戻るボタン（HTTP 404）。ロールの抜け道なし（SYSTEM_ADMIN も同じ）。未ログインでログイン必須の範囲外ページを直打ちしても、ログインさせず先に閉鎖表示。チーム・組織画面の範囲外タブも全画面の閉鎖表示（ヘッダーは残さない）。
+
+- **公開フラグ API（T1）**: `GET /api/v1/public/feature-flags`（匿名可・`Cache-Control: no-cache`）。返すのは匿名許可リストのキー（閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` の 1 件）だけで、行が無くても `enabled:false` を返す。
+- **閉鎖表（T2）**: `scope-out-routes.txt` から生成する `frontend/app/constants/extendedScopeRoutes.generated.ts`（下の「機械抽出について」）。
+- **判定（T4）**: `frontend/app/constants/featureGates.ts` の `matchesExtendedScopeClosure`（`prefixCovers` によるセグメント単位の前置き一致）と `decideGate`（入力 `closure: 'open' | 'closed' | 'unknown'`、結果 `ensure-closure`・`deny-closed` を追加）。ルートが開くのは「閉鎖表に当たるなら閉鎖キーが開」かつ「`GATE_ROUTE_MAP` に当たるならその機能別キーが ON」のときだけ（AND。閉鎖キーを先に評価）。どちらにも当たらないパスはストアに触れない。
+- **middleware（T4）**: `feature-gate.global.ts` は閉鎖表に当たるパスだけ SSR・未ログイン・保護者同意待ちでも判定し、閉なら `createError({ statusCode: 404, fatal: true, data: { reason: 'FEATURE_DISABLED' } })`。グローバル middleware はページの named middleware（`auth`）より先に走るので、/login へ誘導される前に閉鎖表示になる。閉鎖状態は `useFeatureFlagStore().loadClosureState()` が公開フラグ API から取る（同時呼び出しは 1 本に束ね、pinia の SSR state でクライアントへ引き継ぐので 1 セッション 1 回、SSR で取れたらクライアントは 0 回）。取得失敗は SSR では判定をクライアントへ持ち越してサーバーログに出し、クライアントでは 503（閉鎖にも素通しにもしない）。閉鎖が開のときの機能別キーの判定（トースト＋/dashboard）は従来どおり。
+- **サーバー側の閉鎖（T4）**: 閉鎖表のうち `GATE_ROUTE_MAP` の静的プレフィクス配下（`/jobs`・`/market`・`/billing/plans` など 71 件）は `buildGateRouteRules()` の `ssr: false` で SSR が動かず、Vue の middleware だけでは閉鎖中も HTTP 200 の SPA 殻になる。そこで Nitro のサーバー middleware `frontend/server/middleware/extended-scope-closure.ts` が、閉鎖表に当たるページ要求（GET/HEAD。`/api/`・`/_nuxt/` など内部パスと拡張子付きの静的資産は除く）について公開フラグ API の閉鎖状態を引き（5 秒だけ使い回す）、閉なら `createError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })` を投げる。Nuxt のエラーハンドラがこれを error.vue の閉鎖表示として HTTP 404 で描く（data を復元するため `nuxt.config.ts` で `experimental.parseErrorData: true`）。`ssr: false` は外さないので、開いているときに未公開機能の枠を HTML に出さない性質（Issue #2888）は保つ。
+- **大文字小文字**: vue-router はパスの大文字小文字を区別しないので、照合（`prefixCovers`）はパスを小文字にしてから行う（`/Pricing`・`/teams/x/Shifts` もすり抜けない。束縛表は全て小文字で、動的セグメントは `*` なので slug の小文字化は結果に影響しない）。機能別キー（`GATE_ROUTE_MAP`）の照合も同じ。
+- **AC-10 の範囲**: SSR の HTTP 404 と枠を HTML に出さないことは、公開フラグ API を取得できた正常系での保証である。SSR（サーバー middleware・SSR の Vue middleware）で取得に失敗したときは素通しにしてサーバーログに残し、クライアントでの判定（失敗なら 503）に任せる。
+- **表示（T4）**: `frontend/app/error.vue` が `error.data.reason === 'FEATURE_DISABLED'` のときだけ閉鎖文言（既存の `loadErrorState.states.featureDisabled.title/message`、6 言語）と「ホームへ戻る」（`error_page.back_home`）を出す。reason 以外の data は描画しない。
+- **モック E2E**: BE を立てないモック E2E で範囲外ページを開く spec は、`tests/e2e/helpers/feature-flags.ts` の `mockExtendedScopeOpen(page)`（`mockFeatureFlags` も内部で呼ぶ）で閉鎖を開にする。spec 独自の catch-all より後に登録する。
+- **API 依存 TSV**: middleware が公開フラグ API を呼ぶため、`scope-in-screen-apis.tsv` に `GET /api/v1/public/feature-flags` の行が加わった（巡回 IT では 200 で、既知の失敗台帳は変えない）。
+- **実機 E2E（T5）**: `frontend/tests/e2e/real/cmp-261201-2347-route-closure.real.spec.ts`（専用設定 `frontend/playwright-cmp261201-2347-closure.config.ts`。BE 8081・FE 3001・seed-e2e-data.js 投入済みが前提）。閉鎖キーと機能別キーを管理 API で切り替えるので `playwright-real.config.ts` からは外し、この設定でだけ流す（開始時に閉鎖へ揃え、終了時に開始前の値へ戻す）。範囲外 API を開いて回す e2e-real-smoke とは別枠。踏むもの: HTTP の 404＋閉鎖文言・枠なし（AC-10）、範囲内の 200（AC-11）、ロール・slug 横断の直打ち（AC-9）、SPA 内遷移と公開フラグ取得回数（AC-13）、閉鎖キー ON での機能別キーとの AND（AC-12）。
+- **未ログインの `/teams/{slug}/**` でログイン画面へ飛ぶ不具合（T5 で是正）**: `plugins/scope.client.ts` の `useScopeRouteSync` が未ログインでも認証必須の `/api/v1/me/teams` を叩き、401 を受けた `useApi` が `/login` へ誘導していた（閉鎖表示がハイドレーション直後にログイン画面で上書きされる）。所属スコープはログイン済みにしか無いので、未ログインでは同期しない。
+- **SPA 内遷移の閉鎖で URL と画面が食い違う不具合（T5 で是正）**: クライアント遷移の middleware で閉鎖（fatal エラー）になると、Nuxt はルーターの遷移を中断したまま表示だけをエラーにし、ルーターの現在地は遷移元に残る。そのため (1) ハイドレーション完了前のクリックでは URL が遷移元のまま（Nuxt の `pushErroredRoute` が `isHydrating` 中は URL を書き換えない）、(2)「進む／戻る」で閉鎖ページへ戻ると vue-router が中断を受けて `go(-delta, false)` で URL を遷移元へ巻き戻す、(3)「ホームへ戻る」の `clearError({ redirect: '/' })` が遷移元と同じ地点（`/`、ログイン済みは `/dashboard`）への遷移として何もせず URL が閉鎖ページに残っていた。是正: `app/utils/closedRouteUrl.ts`（プラグイン `extended-scope-closure-url.client.ts`）が閉鎖エラー（`router.onError`）のときだけ URL を閉鎖ページへ合わせる（(1) は vue-router の履歴 API で積む、(2) は巻き戻しの popstate の後に `go(delta, false)` で戻す。戻る／進むの判定は vue-router の履歴リスナー（`history.listen`）が記録した行き先と `onError` の `to.fullPath` を照合して行う。戻し直しの予約は、次の利用者の「戻る／進む」が来たら捨てる。URL の比較は `router.resolve()` で正規化した値どうし（`%20` と `+` の違いで誤って積まない）。初回ナビゲーション（直打ち・再読み込み）では積まない）。error.vue は閉鎖表示のときだけ `router.replace({ path: '/', force: true })` → `clearError()` にした（一般のエラーは従来どおり `clearError({ redirect: '/' })`）。replace が NavigationFailure を返したらエラー表示を残し、例外は `showError` に渡す。「ホームへ戻る」は replace なので、ログイン済みでダッシュボードから閉鎖した場合の履歴は [/dashboard, /dashboard] になる（`clearError({ redirect })` と同じ契約）。遷移を完了させてからエラーを出す方式は、Nuxt の afterEach がエラーを消し、named middleware（`auth` の /login 誘導）も走るため採らない。
+
+## A4-2（範囲内ページの閉鎖先導線）
+
+### 静的番人（T2）: 閉鎖先への直書きリンクの凍結台帳
+
+- **番人**: [`scripts/scope_in_closed_links.py`](scripts/scope_in_closed_links.py)。範囲内ページ（`scope-in-routes.txt` のパターンに当たる `frontend/app/pages/**`）と `layouts/*.vue`・`app.vue`・`error.vue` を起点に、タグ名（Nuxt の自動 import。`pathPrefix: false` なのでタグ名＝ファイル名）・静的 import で届く `.vue`（到達判定は `extract_screen_api_deps.walk_components` を共用）と、そこから静的 import・自動 import（composables / utils / stores の export 名）で届く `.ts` を辿り、閉鎖表（`extendedScopeRoutes.generated.ts`。`featureGates.ts` の `prefixCovers` と同じセグメント単位の前置き・大文字小文字を区別しない照合）に当たる文字列を列挙する。
+- **位置を問わず数える（保守側）**: スクリプトの全ての文字列と、テンプレートの属性値（静的な値と、`:` / `@` / `v-` 束縛の式の中の文字列）を候補にする。`linkTo()` の対応表（`Record<string, string>`）のように、遷移先の位置から離れた値も取りこぼさないため。遷移先でない文字列（STOMP の宛先・比較など）は台帳の理由欄に書いて残す。出力の種別（`navigate` / `to:` / `:to` / `literal` 等）は確認用の目印で、判定には使わない。
+  - `${base}/x` は先頭の変数を同じファイルの束縛（`const base = '/teams/..'`、`computed(() => ...)` の値・`return`・三項の枝、`const base = basePath.value!` のような別名）で展開してから照合する。解けないもの（props で受け取る基底パスなど）は数えず件数だけ出す（`--unresolved`）。
+  - `'/teams/' + slug + '/x'` の `+` 連結は 1 つの値にまとめる。自ドメインの絶対 URL（`https://mannschaft.app/x`、`${location.origin}/x` など origin・baseUrl・siteUrl を含む先頭変数）はパス部分で照合する。動的セグメント `${id}` は閉鎖表の `*` にだけ当たる。
+- **違反にしないもの（共通部品を通している）**。T3〜T7 はこの型で直す。ガードの型（下の 3〜6）は、**ガードの引数と導線が同じ閉鎖パターンに当たるときだけ**除外する（`<NuxtLink v-if="isRouteAvailable('/teams')" to="/pricing">` は除外しない）。否定（`!isRouteAvailable(..)`）は 6 の早期 return 以外ではガードと見なさない。
+  1. `<GuardedLink>` の属性。
+  2. `isRouteAvailable(` / `filterAvailable(` の引数の中（入れ子も含む）。`filterAvailable(NAME)` に渡される・`NAME.filter(.. isRouteAvailable ..)` で絞られる配列 NAME の要素、`[..].filter(.. isRouteAvailable ..)` の要素。
+  3. 自身または祖先の要素の `v-if` / `v-show` / `v-else-if` が `isRouteAvailable('/p')` を呼ぶ（`<section v-if="isRouteAvailable(`${base}/x`)"><div><NuxtLink :to="`${base}/x`">`）。
+  4. `const canX = computed(() => isRouteAvailable('/p'))` を `v-if="canX"` や `if (canX.value)` で使う。
+  5. `if (isRouteAvailable('/p')) navigateTo('/p')`（波括弧の本体も可。条件に `||` を含むものは除外しない）。
+  6. `if (!isRouteAvailable('/p')) return`（`throw` も可）の後ろ、囲むブロックの終わりまで（条件に `&&` を含むものは除外しない）。
+- **サイドバー定義**: `<BaseSidebar>` に項目を渡すファイル（`TeamSidebar.vue`・`OrganizationSidebar.vue`）の `path:` / `absolutePath:` は、`BaseSidebar.vue` が `isRouteAvailable(` を通している（T1 で `isItemVisible` を一本化した）ときだけ違反にしない。通していない間は違反として台帳に載り、T1 のマージ後に台帳から消す（陳腐化で赤になるので消し忘れない）。相対パス（`path: 'shifts'`）は閉鎖表に当たらないので数えない。
+- **除外**: 陣 A3-3 のウィジェット部品表（`utils/extendedScopeWidgets.ts`）に載る部品は辿らない（BE のウィジェット一覧で閉鎖中は描画しない）。
+- **凍結台帳**: [`scope-in-closed-links.tsv`](scope-in-closed-links.tsv)（列: ファイル・リテラル・件数・理由。照合キーは (ファイル, リテラル)。行番号は揺れるので持たない）。作成時点（2026-12-11）で 117 件・113 行・43 ファイル。T3〜T7 が直すたびに行を消し（件数を減らし）、目標 0 行。
+- **検査（PR 軽量検査 `.github/workflows/pr-light-checks.yml`）**:
+  - `--check`: 台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）のどちらでも非 0（AC-6）。
+  - `--no-increase-from <基点の SHA>`: 基点（pull_request は PR の base、merge_group は `merge_group.base_sha`）の台帳より行・件数が増えたら非 0。`--write` で黙って増やせないようにするためで、逃げ道は設けない。基点に台帳が無い（新設）ときは比較を飛ばす。閉鎖表が広がって正当に増える場合も赤になるので、その PR で導線を共通部品に置き換える。
+  - 単体テスト `scripts/test_scope_in_closed_links.py`。
+- **再生成**: `python3 docs/features/early_release/scripts/scope_in_closed_links.py --write`（既存行の理由は保ち、新しい行には既定の理由を入れる）。直したら行が消えるだけなので、増やす方向に使わない。引数なしで違反一覧（`ファイル:行: リテラル`）。
+- **既知の取りこぼし（T8 の Playwright 巡回で補う）**: 名前付きルート（`{ name: 'teams-slug-shifts' }`）、別ファイルの export 定数を導線に渡すもの、props で受け取る基底パスに足すもの、`{{ }}` のテキスト補間。
+
 ## 機械抽出について
 
 - 数値は [`inventory.md`](inventory.md) の「抽出規則」の手順で得た。手作業の列挙は含まない。
@@ -212,5 +255,5 @@
 - 範囲外 Controller への閉鎖キーの一括付与は [`scripts/apply_closure_annotation.py`](scripts/apply_closure_annotation.py)（冪等。`--check` で付与漏れの列挙だけ）。付与漏れは番人 `EarlyReleaseClosureGuardTest` が CI で検出する。
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。
 - FE 全ページの棚卸しは [`scripts/page_inventory.py`](scripts/page_inventory.py)（`--write` で正本 2 ファイルを再生成、`--check` で一致検査、`--report` でページ単位の根拠）。機械判定はページが呼ぶ API の BE パッケージ、人手判定（裁可・用途）は [`scripts/page_route_rules.py`](scripts/page_route_rules.py) に理由つきで置く。ページを足した・消したら再生成する。全ページがちょうど一方に属すること・範囲外パターンが範囲内パターンの前置きにならないことは `scripts/test_page_inventory.py`（PR 軽量検査）が検出する。
-- **範囲外ルートの FE 定数（陣 A4-1 T2）**: `page_inventory.py --write` は正本 2 ファイルに加え、`scope-out-routes.txt` の閉鎖対象パターン（具体値の閉鎖を含む。`#?` の要判断行は除く）を [`frontend/app/constants/extendedScopeRoutes.generated.ts`](../../../frontend/app/constants/extendedScopeRoutes.generated.ts)（`export const EXTENDED_SCOPE_CLOSED_ROUTES = [...] as const`）へ出力する。自動生成・手書き禁止で、再生成は `python3 docs/features/early_release/scripts/page_inventory.py --write`（`--check` で一致検査）。`**` が混ざる・0 件のときは生成失敗。生成 TS と正本の完全一致は `scripts/test_page_inventory.py`（PR 軽量検査）が、閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を「route 束縛あり」と認める条件（閉鎖表が空でなく正本と一致し `**` を含まない）は BE の番人 `FeatureGateRouteMapGuardTest` が検査する（閉鎖表が壊れると閉鎖キーの束縛漏れ (ii)・不一致 (viii) で赤。`feature-inventory.yaml` の `route_binding_exclusions` から閉鎖キーの除外行は削除済みで、残すと陳腐化 (v) で赤）。閉鎖表は `GATE_ROUTE_MAP` には混ぜない（機能別キーとは別表で AND 評価する）。FE の判定・表示は A4-1 T4。
+- **範囲外ルートの FE 定数（陣 A4-1 T2）**: `page_inventory.py --write` は正本 2 ファイルに加え、`scope-out-routes.txt` の閉鎖対象パターン（具体値の閉鎖を含む。`#?` の要判断行は除く）を [`frontend/app/constants/extendedScopeRoutes.generated.ts`](../../../frontend/app/constants/extendedScopeRoutes.generated.ts)（`export const EXTENDED_SCOPE_CLOSED_ROUTES = [...] as const`）へ出力する。自動生成・手書き禁止で、再生成は `python3 docs/features/early_release/scripts/page_inventory.py --write`（`--check` で一致検査）。`**` が混ざる・0 件のときは生成失敗。生成 TS と正本の完全一致は `scripts/test_page_inventory.py`（PR 軽量検査）が、閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を「route 束縛あり」と認める条件（閉鎖表が空でなく正本と一致し `**` を含まない）は BE の番人 `FeatureGateRouteMapGuardTest` が検査する（閉鎖表が壊れると閉鎖キーの束縛漏れ (ii)・不一致 (viii) で赤。`feature-inventory.yaml` の `route_binding_exclusions` から閉鎖キーの除外行は削除済みで、残すと陳腐化 (v) で赤）。閉鎖表は `GATE_ROUTE_MAP` には混ぜない（機能別キーとは別表で AND 評価する）。FE の判定・表示は A4-1 T4（上の「A4-1」節）。
 - 範囲外の `SKIP_WHEN_DISABLED` への閉鎖キーの一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)（冪等。`--check` で追記漏れの列挙だけ）。範囲外 `@Scheduled` の閉鎖・keep-running 一覧・STOMP 宛先表の整合は番人 `EarlyReleaseBackgroundClosureGuardTest` が CI で検出する。
