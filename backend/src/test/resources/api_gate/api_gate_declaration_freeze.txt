@@ -7,7 +7,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5
-HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|3
+HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|5
 HTTP|com.mannschaft.app.activity.controller.ActivityTemplateController|7|7
 HTTP|com.mannschaft.app.activity.controller.SystemActivityPresetController|4|4
 HTTP|com.mannschaft.app.admin.controller.AdminActionTemplateController|4|4
@@ -19,6 +19,7 @@ HTTP|com.mannschaft.app.admin.controller.AdminModuleController|4|4
 HTTP|com.mannschaft.app.admin.controller.AdminPermissionGroupController|7|7
 HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
+HTTP|com.mannschaft.app.admin.controller.PublicFeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
@@ -317,10 +318,11 @@ HTTP|com.mannschaft.app.matching.controller.MatchRequestController|0|7
 HTTP|com.mannschaft.app.matching.controller.MatchReviewController|0|2
 HTTP|com.mannschaft.app.matching.controller.MatchTemplateController|0|4
 HTTP|com.mannschaft.app.matching.controller.NgTeamController|0|3
-HTTP|com.mannschaft.app.member.controller.MemberProfileController|9|9
+HTTP|com.mannschaft.app.member.controller.MemberProfileController|10|10
 HTTP|com.mannschaft.app.member.controller.MemberProfileFieldController|4|4
+HTTP|com.mannschaft.app.member.controller.MemberProfilePhotoController|2|2
 HTTP|com.mannschaft.app.member.controller.MemberSubtabVisibilityController|2|2
-HTTP|com.mannschaft.app.member.controller.TeamPageController|8|8
+HTTP|com.mannschaft.app.member.controller.TeamPageController|9|9
 HTTP|com.mannschaft.app.member.controller.TeamPageSectionController|4|4
 HTTP|com.mannschaft.app.memberinfo.controller.TeamMemberInfoController|9|9
 HTTP|com.mannschaft.app.membership.controller.MemberCardController|9|10

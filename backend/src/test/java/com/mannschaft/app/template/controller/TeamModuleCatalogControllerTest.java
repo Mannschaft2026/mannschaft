@@ -48,6 +48,7 @@ class TeamModuleCatalogControllerTest {
     @Mock private ModuleService moduleService;
     @Mock private TeamService teamService;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private TeamModuleController controller;
@@ -67,7 +68,7 @@ class TeamModuleCatalogControllerTest {
     @DisplayName("MEMBER がカタログを取得 – slug 解決＋認可後 200")
     void getTeamModuleCatalog_member_200() {
         willDoNothing().given(teamService).assertActiveTeamExists(TEAM_ID);
-        willDoNothing().given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        willDoNothing().given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         TeamModuleCatalogResponse body = TeamModuleCatalogResponse.builder()
                 .planLimit(10).enabledCount(0L).hasPaidPlan(false).modules(List.of()).build();
         given(moduleService.getTeamModuleCatalog(TEAM_ID)).willReturn(body);
@@ -77,7 +78,7 @@ class TeamModuleCatalogControllerTest {
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(teamService).assertActiveTeamExists(TEAM_ID);
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         verify(moduleService).getTeamModuleCatalog(TEAM_ID);
     }
 
@@ -86,7 +87,7 @@ class TeamModuleCatalogControllerTest {
     void getTeamModuleCatalog_nonMember_403() {
         willDoNothing().given(teamService).assertActiveTeamExists(TEAM_ID);
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
         assertThatThrownBy(() -> controller.getTeamModuleCatalog(TEAM_SCOPE))
                 .isInstanceOf(BusinessException.class)

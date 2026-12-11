@@ -29,7 +29,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   can: (p: string) => access.permissions.includes(p),
 }))
 
-const stubs = { Paginator: true, ParkingApplicationForm: true, ParkingSpaceGrid: true }
+const stubs = { Paginator: true, ParkingApplicationForm: true, ParkingSpaceGrid: true, ParkingSettingsForm: true }
 
 async function mountPage() {
   return mountSuspended(ParkingScopePage, {
@@ -63,6 +63,17 @@ describe('ParkingScopePage の権限出し分け', () => {
     expect((await mountPage()).text()).toContain('parking.applications.titleAll')
     Object.assign(access, { permissions: [] })
     expect((await mountPage()).text()).not.toContain('parking.applications.titleAll')
+  })
+
+  it('駐車場設定のカードは ADMIN・MANAGE_PARKING 保有者にだけ出す（CMP-261209-0440）', async () => {
+    Object.assign(access, { roleName: 'ADMIN', isScopeAdmin: true, isAdmin: true, permissions: [] })
+    expect((await mountPage()).text()).toContain('parking.settings.title')
+    Object.assign(access, { roleName: 'DEPUTY_ADMIN', isScopeAdmin: false, isAdmin: false, permissions: ['MANAGE_PARKING'] })
+    expect((await mountPage()).text()).toContain('parking.settings.title')
+    Object.assign(access, { roleName: 'DEPUTY_ADMIN', isScopeAdmin: false, isAdmin: false, permissions: [] })
+    expect((await mountPage()).text()).not.toContain('parking.settings.title')
+    Object.assign(access, { roleName: 'MEMBER', isScopeAdmin: false, isAdmin: false, permissions: [] })
+    expect((await mountPage()).text()).not.toContain('parking.settings.title')
   })
 
   it('死んだ「区画を追加」ボタンは存在しない', async () => {

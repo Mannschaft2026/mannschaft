@@ -3,6 +3,7 @@ import type {
   TeamPage,
   MemberProfile,
   CreateMemberProfileRequest,
+  MemberProfileField,
 } from '~/types/member-profile'
 
 definePageMeta({ middleware: 'auth' })
@@ -13,8 +14,11 @@ const memberProfileApi = useMemberProfileApi()
 const teamApi = useTeamApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const { isAdmin, canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdmin, isScopeAdmin, roleName, can, canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canDeleteProfile = computed(() => isScopeAdmin.value || (canManageScope.value && can('MANAGE_CONTENT')))
+const canEditSelf = computed(() => selectedPage.value?.status === 'PUBLISHED' && selectedPage.value.allowSelfEdit === true && selectedPage.value.teamId === teamId.value && authStore.user?.id != null && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(roleName.value ?? ''))
 
 // F06.2: メンバー紹介はページ（team_pages）単位の二段構え。組織版
 // （organizations/[slug]/member-profiles.vue）と同じ実装パターンをチームスコープに適用する。
@@ -102,6 +106,21 @@ async function savePage() {
   }
 }
 
+const updatingSelfEditPageId = ref<number | null>(null)
+async function toggleSelfEdit(page: TeamPage) {
+  if (!isScopeAdmin.value || updatingSelfEditPageId.value != null || page.teamId !== teamId.value) return
+  updatingSelfEditPageId.value = page.id
+  try {
+    await memberProfileApi.setPageSelfEdit(page.id, !page.allowSelfEdit)
+    await loadPages()
+    notification.success(t('memberProfile.pages.updateSuccess'))
+  } catch {
+    notification.error(t('memberProfile.pages.statusChangeFailed'))
+  } finally {
+    updatingSelfEditPageId.value = null
+  }
+}
+
 async function togglePublish(page: TeamPage) {
   try {
     const nextStatus = page.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
@@ -138,6 +157,8 @@ async function openPage(page: TeamPage) {
 }
 
 function backToPages() {
+  selfGeneration++
+  showSelfEditDialog.value = false
   view.value = 'pages'
   selectedPage.value = null
   members.value = []
@@ -211,14 +232,135 @@ async function saveMember() {
   }
 }
 
-async function handleDeleteMember(id: number) {
+const showDeleteMemberDialog = ref(false)
+const deleteTargetMember = ref<MemberProfile | null>(null)
+const deletingMember = ref(false)
+function handleDeleteMember(id: number) {
+  if (!canDeleteProfile.value) return
+  deleteTargetMember.value = members.value.find(member => member.id === id) ?? null
+  showDeleteMemberDialog.value = deleteTargetMember.value != null
+}
+async function executeDeleteMember() {
+  const target = deleteTargetMember.value
+  const pageId = selectedPage.value?.id
+  if (!target || !canDeleteProfile.value || deletingMember.value) return
+  deletingMember.value = true
   try {
-    await memberProfileApi.deleteMember(id)
-    notification.success('メンバーを削除しました')
-    await loadMembers()
+    await memberProfileApi.deleteMember(target.id)
+    showDeleteMemberDialog.value = false
+    notification.success(t('memberProfile.members.deleteSuccess'))
+    if (selectedPage.value?.id === pageId) await loadMembers()
   } catch {
     notification.error(t('memberProfile.deleteFailed'))
+  } finally {
+    deletingMember.value = false
   }
+}
+
+const showSelfEditDialog = ref(false)
+const selfTarget = ref<MemberProfile | null>(null)
+const selfBio = ref('')
+const selfFields = ref<MemberProfileField[]>([])
+const selfValues = ref<Record<string, string>>({})
+const originalValues = ref<Record<string, string>>({})
+const selfSaving = ref(false)
+const photoFile = ref<File | null>(null)
+const photoSaving = ref(false)
+const photoRevision = ref(0)
+const photoRevisions = ref<Record<number, number>>({})
+function choosePhoto(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+    photoFile.value = null
+    notification.error(t('memberProfile.selfEdit.photoInvalid'))
+    return
+  }
+  photoFile.value = file
+}
+async function uploadSelfPhoto() {
+  const target = selfTarget.value
+  const file = photoFile.value
+  const generation = selfGeneration
+  const actorId = authStore.user?.id
+  if (!target || !file || !canEditSelf.value || target.userId !== actorId || photoSaving.value) return
+  photoSaving.value = true
+  try {
+    await memberProfileApi.uploadPhoto(target.id, file)
+    if (generation === selfGeneration && authStore.user?.id === actorId) {
+      photoFile.value = null
+      photoRevision.value++
+      notification.success(t('memberProfile.selfEdit.photoSuccess'))
+      try {
+        const refreshed = await memberProfileApi.getMember(target.id)
+        if (generation === selfGeneration && authStore.user?.id === actorId && selectedPage.value?.id === target.teamPageId) {
+          members.value = members.value.map(member => member.id === target.id ? refreshed : member)
+          photoRevisions.value = { ...photoRevisions.value, [target.id]: (photoRevisions.value[target.id] ?? 0) + 1 }
+        }
+      } catch {
+        if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.photoLoadFailed'))
+      }
+    }
+  } catch {
+    if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.photoFailed'))
+  } finally { photoSaving.value = false }
+}
+let selfGeneration = 0
+watch(() => [authStore.user?.id, teamSlug.value], () => {
+  selfGeneration++
+  showSelfEditDialog.value = false
+  selfTarget.value = null
+})
+async function openSelfEdit(profile: MemberProfile) {
+  if (!canEditSelf.value || profile.userId !== authStore.user?.id || !profile.isVisible || teamId.value == null) return
+  const generation = ++selfGeneration
+  const pageId = selectedPage.value?.id
+  try {
+    const values = profile.customFieldValues ? JSON.parse(profile.customFieldValues) : {}
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid custom field values')
+    const fields = await memberProfileApi.listFields(teamId.value)
+    if (generation !== selfGeneration || selectedPage.value?.id !== pageId || !canEditSelf.value || profile.userId !== authStore.user?.id) return
+    selfFields.value = fields.filter(field => field.teamId === teamId.value && field.organizationId == null && field.isActive)
+    selfValues.value = Object.fromEntries(selfFields.value.map(field => [String(field.id), typeof values[field.id] === 'string' ? values[field.id] : '']))
+    originalValues.value = { ...selfValues.value }
+    selfTarget.value = profile
+    photoFile.value = null
+    selfBio.value = profile.bio ?? ''
+    showSelfEditDialog.value = true
+  } catch {
+    if (generation === selfGeneration) notification.error(t('memberProfile.selfEdit.loadFailed'))
+  }
+}
+function fieldOptions(field: MemberProfileField): string[] {
+  try {
+    const options: unknown = JSON.parse(field.options ?? '[]')
+    return Array.isArray(options) ? options.filter((value): value is string => typeof value === 'string') : []
+  } catch {
+    notification.error(t('memberProfile.selfEdit.loadFailed'))
+    return []
+  }
+}
+async function saveSelfEdit() {
+  const target = selfTarget.value
+  const pageId = selectedPage.value?.id
+  const actorId = authStore.user?.id
+  const generation = selfGeneration
+  if (!target || !canEditSelf.value || target.userId !== authStore.user?.id || selfSaving.value) return
+  const body: { bio?: string, customFieldValues?: string } = {}
+  if (selfBio.value !== (target.bio ?? '')) body.bio = selfBio.value
+  const changed = Object.fromEntries(Object.entries(selfValues.value).filter(([key, value]) => value !== originalValues.value[key]))
+  if (Object.keys(changed).length) body.customFieldValues = JSON.stringify(changed)
+  if (!Object.keys(body).length) { showSelfEditDialog.value = false; return }
+  selfSaving.value = true
+  try {
+    await memberProfileApi.selfEdit(target.id, body)
+    if (generation === selfGeneration && authStore.user?.id === actorId && selectedPage.value?.id === pageId) {
+      showSelfEditDialog.value = false
+      notification.success(t('memberProfile.selfEdit.saveSuccess'))
+      await loadMembers()
+    }
+  } catch {
+    if (generation === selfGeneration && authStore.user?.id === actorId) notification.error(t('memberProfile.selfEdit.saveFailed'))
+  } finally { selfSaving.value = false }
 }
 
 const showBulkDialog = ref(false)
@@ -305,14 +447,15 @@ onMounted(loadData)
         <p>{{ t('memberProfile.pages.empty') }}</p>
       </div>
 
-      <div v-else class="grid gap-4 md:grid-cols-2">
-        <Card v-for="page in visiblePages" :key="page.id" class="w-full">
+      <div v-else class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+        <Card v-for="page in visiblePages" :key="page.id" :data-testid="`member-profile-page-${page.id}`" class="min-w-0 w-full">
           <template #content>
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2">
-                  <p class="font-semibold">{{ page.title }}</p>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ page.title }}</p>
                   <Tag
+                    class="shrink-0 whitespace-nowrap"
                     :value="page.status === 'PUBLISHED'
                       ? t('memberProfile.pages.statusPublished')
                       : t('memberProfile.pages.statusDraft')"
@@ -328,6 +471,15 @@ onMounted(loadData)
                 icon="pi pi-users"
                 size="small"
                 @click="openPage(page)"
+              />
+              <Button
+                v-if="isScopeAdmin"
+                :data-testid="`member-page-self-edit-${page.id}`"
+                :label="t(page.allowSelfEdit ? 'memberProfile.selfEdit.settingOn' : 'memberProfile.selfEdit.settingOff')"
+                :aria-pressed="page.allowSelfEdit"
+                :disabled="updatingSelfEditPageId != null"
+                size="small" severity="secondary" outlined
+                @click="toggleSelfEdit(page)"
               />
               <template v-if="isAdmin">
                 <Button
@@ -369,7 +521,7 @@ onMounted(loadData)
 
     <template v-else-if="view === 'members' && selectedPage">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-3">
           <Button
             icon="pi pi-arrow-left"
             :label="t('memberProfile.members.back')"
@@ -404,13 +556,45 @@ onMounted(loadData)
       <MemberProfileList
         v-else
         :profiles="visibleMembers"
+        :photo-revisions="photoRevisions"
         :editable="isAdmin"
+        :can-delete="canDeleteProfile"
+        :can-self-edit="canEditSelf"
+        :current-user-id="authStore.user?.id"
         :team-id="teamSlug"
         @create="openCreateMember"
         @edit="openEditMember"
+        @self-edit="openSelfEdit"
         @delete="handleDeleteMember"
       />
     </template>
+
+    <Dialog v-model:visible="showDeleteMemberDialog" data-testid="member-delete-confirm-dialog" :header="t('memberProfile.members.delete')" modal class="w-full max-w-sm">
+      <p>{{ t('memberProfile.members.deleteConfirm', { name: deleteTargetMember?.displayName }) }}</p>
+      <template #footer>
+        <Button data-testid="member-delete-confirm-cancel" :label="t('button.cancel')" severity="secondary" :disabled="deletingMember" @click="showDeleteMemberDialog = false" />
+        <Button data-testid="member-delete-confirm-submit" :label="t('button.delete')" severity="danger" :disabled="deletingMember" @click="executeDeleteMember" />
+      </template>
+    </Dialog>
+    <Dialog v-model:visible="showSelfEditDialog" :header="t('memberProfile.selfEdit.open')" modal class="w-full max-w-md">
+      <label for="member-self-edit-photo" class="mb-1 block text-sm font-medium">{{ t('memberProfile.selfEdit.photo') }}</label>
+      <input id="member-self-edit-photo" :key="photoRevision" data-testid="member-self-edit-photo" type="file" accept="image/jpeg,image/png,image/webp" class="mb-2 block w-full" @change="choosePhoto">
+      <Button data-testid="member-self-edit-photo-upload" :label="t('memberProfile.selfEdit.photoUpload')" :disabled="!photoFile || photoSaving" size="small" class="mb-4" @click="uploadSelfPhoto" />
+      <label for="member-self-edit-bio" class="mb-1 block text-sm font-medium">{{ t('memberProfile.selfEdit.bio') }}</label>
+      <Textarea id="member-self-edit-bio" v-model="selfBio" data-testid="member-self-edit-bio" class="w-full" rows="4" maxlength="500" />
+      <div v-for="field in selfFields" :key="field.id" class="mt-3">
+        <label :for="`self-field-${field.id}`" class="mb-1 block text-sm font-medium">{{ field.fieldName }}</label>
+        <select v-if="field.fieldType === 'SELECT'" :id="`self-field-${field.id}`" v-model="selfValues[String(field.id)]" class="w-full rounded border p-2">
+          <option value="" />
+          <option v-for="option in fieldOptions(field)" :key="option" :value="option">{{ option }}</option>
+        </select>
+        <InputText v-else :id="`self-field-${field.id}`" v-model="selfValues[String(field.id)]" :type="field.fieldType === 'NUMBER' ? 'number' : field.fieldType === 'DATE' ? 'date' : 'text'" class="w-full" />
+      </div>
+      <template #footer>
+        <Button :label="t('button.cancel')" severity="secondary" :disabled="selfSaving" @click="showSelfEditDialog = false" />
+        <Button data-testid="member-self-edit-save" :label="t('button.save')" :disabled="selfSaving" @click="saveSelfEdit" />
+      </template>
+    </Dialog>
 
     <Dialog
       v-model:visible="showPageDialog"
