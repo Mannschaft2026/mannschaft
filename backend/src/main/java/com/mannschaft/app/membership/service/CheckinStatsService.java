@@ -1,6 +1,6 @@
 package com.mannschaft.app.membership.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
@@ -37,7 +37,7 @@ public class CheckinStatsService {
 
     private final MemberCardCheckinRepository checkinRepository;
     private final MemberCardRepository memberCardRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * チェックイン統計を取得する。
@@ -56,7 +56,7 @@ public class CheckinStatsService {
      */
     public ApiResponse<CheckinStatsResponse> getStats(
             ScopeType scopeType, Long scopeId, LocalDate from, LocalDate to) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
         if (from == null || to == null) {
             throw new BusinessException(MembershipErrorCode.MEMBERSHIP_022);

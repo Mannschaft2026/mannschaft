@@ -1,6 +1,8 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.service.ServiceRecordErrorCode;
 import com.mannschaft.app.service.ServiceRecordMapper;
@@ -50,6 +52,7 @@ public class ServiceRecordTemplateService {
     private final ServiceRecordFieldRepository fieldRepository;
     private final ServiceRecordMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -65,7 +68,7 @@ public class ServiceRecordTemplateService {
      */
     public List<TemplateResponse> listTeamTemplates(Long teamId, Long organizationId, Long actorUserId) {
         // 認可: 対象チームのメンバーのみテンプレート一覧を参照可。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<TemplateResponse> result = new ArrayList<>();
 
@@ -73,7 +76,7 @@ public class ServiceRecordTemplateService {
         if (organizationId != null) {
             // 認可: organizationId が指定された場合は当該組織のメンバーであることも要求する
             // （path の teamId 認可だけでは任意の organizationId を渡して越境閲覧できてしまう）。
-            accessControlService.checkMembership(actorUserId, organizationId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, organizationId, SCOPE_ORGANIZATION);
             List<ServiceRecordTemplateEntity> orgTemplates =
                     templateRepository.findByOrganizationIdOrderBySortOrder(organizationId);
             for (ServiceRecordTemplateEntity t : orgTemplates) {
@@ -95,10 +98,11 @@ public class ServiceRecordTemplateService {
      * テンプレート詳細を取得する。
      */
     public TemplateResponse getTeamTemplate(Long teamId, Long id, Long actorUserId) {
+        // 認可（読み取りの共通の門）を存在確認より先に行い、非所属者には対象の有無によらず同一応答にする
+        // （取得は findByIdAndTeamId で path の teamId に束縛されるため、認可対象と取得対象のスコープは一致する）。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         return buildTemplateResponse(entity);
     }
 
@@ -108,7 +112,7 @@ public class ServiceRecordTemplateService {
     @Transactional
     public TemplateResponse createTeamTemplate(Long teamId, Long userId, CreateTemplateRequest request) {
         // 認可: 作成先スコープ（path の teamId）の管理者のみテンプレートを作成可。
-        accessControlService.checkAdminOrAbove(userId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(userId, teamId, SCOPE_TEAM);
 
         long count = templateRepository.countByTeamId(teamId);
         if (count >= DEFAULT_TEMPLATE_LIMIT) {
@@ -143,7 +147,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getName(),
@@ -171,7 +175,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         entity.softDelete();
         templateRepository.save(entity);
         log.info("チームテンプレート削除: templateId={}", id);
@@ -184,7 +188,7 @@ public class ServiceRecordTemplateService {
      */
     public List<TemplateResponse> listOrgTemplates(Long orgId, Long actorUserId) {
         // 認可: 対象組織のメンバーのみテンプレート一覧を参照可。
-        accessControlService.checkMembership(actorUserId, orgId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, SCOPE_ORGANIZATION);
         return templateRepository.findByOrganizationIdOrderBySortOrder(orgId)
                 .stream()
                 .map(this::buildTemplateResponse)
@@ -197,7 +201,7 @@ public class ServiceRecordTemplateService {
     @Transactional
     public TemplateResponse createOrgTemplate(Long orgId, Long userId, CreateTemplateRequest request) {
         // 認可: 作成先スコープ（path の orgId）の管理者のみテンプレートを作成可。
-        accessControlService.checkAdminOrAbove(userId, orgId, SCOPE_ORGANIZATION);
+        requireAdminWithinCap(userId, orgId, SCOPE_ORGANIZATION);
 
         long count = templateRepository.countByOrganizationId(orgId);
         if (count >= DEFAULT_TEMPLATE_LIMIT) {
@@ -232,7 +236,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 organizationId で認可する（path orgId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
+        requireAdminWithinCap(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
 
         entity.update(
                 request.getName(),
@@ -260,7 +264,7 @@ public class ServiceRecordTemplateService {
         ServiceRecordTemplateEntity entity = templateRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 organizationId で認可する（path orgId 鵜呑み禁止）。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
+        requireAdminWithinCap(actorUserId, entity.getOrganizationId(), SCOPE_ORGANIZATION);
         entity.softDelete();
         templateRepository.save(entity);
         log.info("組織テンプレート削除: templateId={}", id);
@@ -313,5 +317,19 @@ public class ServiceRecordTemplateService {
                     .build();
             templateValueRepository.save(value);
         });
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
+        // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
+        // 非公開チームの上限（在籍の無いロールだけの管理者の拒否）は門の isScopeAdminOrAbove が AND する（CMP-261124-0159 PR-SA）。
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

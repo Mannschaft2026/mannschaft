@@ -3,6 +3,7 @@ package com.mannschaft.app.recruitment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -46,6 +47,8 @@ import java.util.stream.Collectors;
 public class RecruitmentNoShowController {
 
     private final RecruitmentNoShowService noShowService;
+    /** 管理者専用の閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9。ロールだけが残った元管理者を弾く）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 管理者が参加者を NO_SHOW としてマーク（仮マーク = confirmed=false）。
@@ -76,6 +79,10 @@ public class RecruitmentNoShowController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         RecruitmentScopeType scope = parseScopeType(scopeType);
+        // 在籍を失いロールだけが残った管理者に、非公開チーム（MEMBERS_AND_ABOVE）の中身を読ませない（拒否は従来と同じ 403 COMMON_002）。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scope.name())) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         List<RecruitmentNoShowRecordEntity> records =
                 noShowService.getNoShowsByScope(scope, scopeId, SecurityUtils.getCurrentUserId());
 

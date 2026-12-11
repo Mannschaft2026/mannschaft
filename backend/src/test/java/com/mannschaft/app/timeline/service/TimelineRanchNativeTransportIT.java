@@ -157,6 +157,7 @@ class TimelineRanchNativeTransportIT extends AbstractMySqlIntegrationTest {
     }
     private int nativeCount() { return jdbc.queryForObject("SELECT COUNT(*) FROM timeline_posts WHERE user_id=?",Integer.class,owner); }
     @Autowired private TimelineRanchCaptureTelemetry utcTelemetry;
+    @Autowired private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScope;
     /** native JPAで確定した不変事実を接続別zoneでも保存・読取する。共有pool/設定は変更しない。 */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"UTC","Pacific/Honolulu"})
@@ -199,7 +200,7 @@ class TimelineRanchNativeTransportIT extends AbstractMySqlIntegrationTest {
         var entered = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         // 共有contextの受付停止値は変更せず、専有の本番queueだけを有限capacity1で作る。
-        var queue = new TimelineRanchCaptureQueue(delivery, transport, utcTelemetry, 1);
+        var queue = new TimelineRanchCaptureQueue(delivery, transport, utcTelemetry, extendedScope, 1);
         var executor = (java.util.concurrent.ThreadPoolExecutor)
                 org.springframework.test.util.ReflectionTestUtils.getField(queue, "executor");
         assertThat(executor).isNotNull();

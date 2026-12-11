@@ -44,6 +44,8 @@ import java.util.Set;
  *                                （閲覧者のロールが既に MEMBER 以上のチームは上限が発動し得ないため問い合わせず、含まれないことがある）
  *                                （CMP-261124-0159・F00 §20.2 規則 4/5）。{@link #isBeyondMembersOnlyTeamCap} が
  *                                親チーム上限の判定に使う。SystemAdmin のスナップショットでは常に空（上限を課さない。規則 6）。
+ * @param roleOnlyTeamIds         direct の TEAM のうち、{@code user_roles} の権限ロールはあるが在籍（memberships）が無いチームの ID
+ *                                （CMP-261124-0159 PR-SA。非公開チームでは上限の内側に数えない）
  */
 public record UserScopeRoleSnapshot(
         boolean systemAdmin,
@@ -54,7 +56,8 @@ public record UserScopeRoleSnapshot(
         Set<Long> descendantMemberOfOrgIds,
         Map<ScopeKey, String> orgRoleByScope,
         Map<Long, String> descendantRoleByOrgId,
-        Set<Long> membersOnlyTeamIds) {
+        Set<Long> membersOnlyTeamIds,
+        Set<Long> roleOnlyTeamIds) {
 
     /**
      * 防御的コピーは行わない（呼び出し元が不変 Map/Set を渡す前提）。
@@ -62,6 +65,7 @@ public record UserScopeRoleSnapshot(
      */
     public UserScopeRoleSnapshot {
         membersOnlyTeamIds = membersOnlyTeamIds != null ? membersOnlyTeamIds : Set.of();
+        roleOnlyTeamIds = roleOnlyTeamIds != null ? roleOnlyTeamIds : Set.of();
         roleByScope = roleByScope != null ? roleByScope : Map.of();
         parentOrgByScope = parentOrgByScope != null ? parentOrgByScope : Map.of();
         orgMemberOf = orgMemberOf != null ? orgMemberOf : Set.of();
@@ -69,6 +73,24 @@ public record UserScopeRoleSnapshot(
         descendantMemberOfOrgIds = descendantMemberOfOrgIds != null ? descendantMemberOfOrgIds : Set.of();
         orgRoleByScope = orgRoleByScope != null ? orgRoleByScope : Map.of();
         descendantRoleByOrgId = descendantRoleByOrgId != null ? descendantRoleByOrgId : Map.of();
+    }
+
+    /**
+     * CMP-261124-0159 PR-SA 以前の 9 引数呼び出しとの後方互換コンストラクタ。
+     * {@code roleOnlyTeamIds} を空集合（在籍の無いロールなし）で補完してカノニカルコンストラクタへ委譲する。
+     */
+    public UserScopeRoleSnapshot(
+            boolean systemAdmin,
+            Map<ScopeKey, String> roleByScope,
+            Map<ScopeKey, Set<Long>> parentOrgByScope,
+            Set<ScopeKey> orgMemberOf,
+            Set<Long> suspendedOrgIds,
+            Set<Long> descendantMemberOfOrgIds,
+            Map<ScopeKey, String> orgRoleByScope,
+            Map<Long, String> descendantRoleByOrgId,
+            Set<Long> membersOnlyTeamIds) {
+        this(systemAdmin, roleByScope, parentOrgByScope, orgMemberOf, suspendedOrgIds,
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, membersOnlyTeamIds, Set.of());
     }
 
     /**
@@ -167,7 +189,7 @@ public record UserScopeRoleSnapshot(
     public UserScopeRoleSnapshot withMembersOnlyTeamIds(Set<Long> teamIds) {
         return new UserScopeRoleSnapshot(systemAdmin, roleByScope, parentOrgByScope, orgMemberOf, suspendedOrgIds,
                 descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId,
-                teamIds != null ? Set.copyOf(teamIds) : Set.of());
+                teamIds != null ? Set.copyOf(teamIds) : Set.of(), roleOnlyTeamIds);
     }
 
     /**
@@ -179,6 +201,10 @@ public record UserScopeRoleSnapshot(
      * {@link #hasRoleOrAbove(ScopeKey, String)} で評価する）と同じ規則で、二つ目の判定器を作らない（規則 2）。
      * 公開側のチーム・TEAM 以外のスコープでは常に false（規則 3）。SystemAdmin は false（規則 6）。
      * 親組織の ADMIN であっても、そのチームでのロールが無ければ true（規則 7）。</p>
+     *
+     * <p>在籍（memberships）を伴わない権限ロール（{@link #roleOnlyTeamIds}。在籍を失って {@code user_roles} の
+     * ADMIN / DEPUTY_ADMIN だけが残った元管理者）は、非公開チームでは上限の内側に数えない（true）。共通の門の
+     * {@code isRegularMemberOrAbove}（在籍したうえでの ADMIN / DEPUTY_ADMIN）と同じ規則（CMP-261124-0159 PR-SA）。</p>
      */
     public boolean isBeyondMembersOnlyTeamCap(ScopeKey scope) {
         if (systemAdmin || scope == null || scope.scopeId() == null) {
@@ -187,7 +213,7 @@ public record UserScopeRoleSnapshot(
         if (!"TEAM".equals(scope.scopeType()) || !membersOnlyTeamIds.contains(scope.scopeId())) {
             return false;
         }
-        return !hasRoleOrAbove(scope, "MEMBER");
+        return !hasRoleOrAbove(scope, "MEMBER") || roleOnlyTeamIds.contains(scope.scopeId());
     }
 
     /**

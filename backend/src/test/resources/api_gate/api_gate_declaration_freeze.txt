@@ -7,7 +7,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5
-HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|3
+HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|5
 HTTP|com.mannschaft.app.activity.controller.ActivityTemplateController|7|7
 HTTP|com.mannschaft.app.activity.controller.SystemActivityPresetController|4|4
 HTTP|com.mannschaft.app.admin.controller.AdminActionTemplateController|4|4
@@ -19,6 +19,7 @@ HTTP|com.mannschaft.app.admin.controller.AdminModuleController|4|4
 HTTP|com.mannschaft.app.admin.controller.AdminPermissionGroupController|7|7
 HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
+HTTP|com.mannschaft.app.admin.controller.PublicFeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
@@ -357,7 +358,7 @@ HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
 HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
-HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|4|4
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|4
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingMeController|0|3
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetAdminController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetCatalogController|0|1
@@ -372,7 +373,7 @@ HTTP|com.mannschaft.app.organization.controller.OrgTeamAffiliationRestrictionCon
 HTTP|com.mannschaft.app.organization.controller.OrgTeamApplicationController|0|3
 HTTP|com.mannschaft.app.organization.controller.OrgTeamInviteController|0|3
 HTTP|com.mannschaft.app.organization.controller.OrgTeamMembershipRemovalController|0|1
-HTTP|com.mannschaft.app.organization.controller.OrganizationController|40|40
+HTTP|com.mannschaft.app.organization.controller.OrganizationController|30|40
 HTTP|com.mannschaft.app.organization.controller.OrganizationExtendedProfileController|12|12
 HTTP|com.mannschaft.app.organization.controller.TeamAffiliationSettingsController|0|3
 HTTP|com.mannschaft.app.organization.teamgroup.controller.OrgTeamGroupAssignmentController|0|2
@@ -460,9 +461,9 @@ HTTP|com.mannschaft.app.proxyvote.controller.ProxyVoteExportController|4|4
 HTTP|com.mannschaft.app.proxyvote.controller.ProxyVoteMotionController|10|10
 HTTP|com.mannschaft.app.proxyvote.controller.ProxyVoteSessionController|14|14
 HTTP|com.mannschaft.app.publicview.controller.AdminPublicSettingsController|2|4
-HTTP|com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController|4|4
+HTTP|com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController|0|4
 HTTP|com.mannschaft.app.publicview.controller.PublicDiscoverController|2|2
-HTTP|com.mannschaft.app.publicview.controller.PublicEventController|2|2
+HTTP|com.mannschaft.app.publicview.controller.PublicEventController|0|2
 HTTP|com.mannschaft.app.publicview.controller.PublicOrganizationController|1|1
 HTTP|com.mannschaft.app.publicview.controller.PublicOrganizationPostController|2|2
 HTTP|com.mannschaft.app.publicview.controller.PublicPostCommentController|3|3
@@ -656,7 +657,7 @@ HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
-HTTP|com.mannschaft.app.social.controller.UserFollowController|5|5
+HTTP|com.mannschaft.app.social.controller.UserFollowController|4|5
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
 HTTP|com.mannschaft.app.succession.controller.SuccessionCovenantController|0|5
@@ -670,7 +671,7 @@ HTTP|com.mannschaft.app.survey.controller.SurveyThreadController|1|1
 HTTP|com.mannschaft.app.sync.controller.OfflineSyncController|0|5
 HTTP|com.mannschaft.app.team.controller.OrganizationTeamSearchController|1|1
 HTTP|com.mannschaft.app.team.controller.PublicTeamController|1|1
-HTTP|com.mannschaft.app.team.controller.TeamController|39|39
+HTTP|com.mannschaft.app.team.controller.TeamController|29|39
 HTTP|com.mannschaft.app.team.controller.TeamExtendedProfileController|12|12
 HTTP|com.mannschaft.app.team.controller.TeamOrgAffiliationRestrictionController|0|2
 HTTP|com.mannschaft.app.team.controller.TeamOrgApplicationController|3|3

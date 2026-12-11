@@ -114,7 +114,12 @@ public enum ParkingErrorCode implements ErrorCode {
     INVALID_TIME_SLOT("PARKING_034", "時刻は30分単位で指定してください", Severity.WARN),
 
     /** Stripe Connect セットアップ失敗 */
-    STRIPE_CONNECT_SETUP_FAILED("PARKING_035", "Stripe Connectのセットアップに失敗しました", Severity.ERROR);
+    STRIPE_CONNECT_SETUP_FAILED("PARKING_035", "Stripe Connectのセットアップに失敗しました", Severity.ERROR),
+
+    // PARKING_036 は権限保有者による来場者予約の自己承認（別の台帳行）用に予約済み。
+
+    /** 来場者予約のチェックイン・完了が受付・管理者に限定されている（CMP-261209-0440） */
+    VISITOR_SELF_CHECK_IN_DISABLED("PARKING_037", "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます", Severity.WARN);
 
     private final String code;
     private final String message;
