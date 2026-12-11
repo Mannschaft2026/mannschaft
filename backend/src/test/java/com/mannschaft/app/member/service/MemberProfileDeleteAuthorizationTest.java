@@ -2,6 +2,7 @@ package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.member.MemberMapper;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
@@ -34,6 +35,7 @@ class MemberProfileDeleteAuthorizationTest {
     @Mock private MemberMapper mapper;
     @Mock private MemberProfileSelfEditWriter writer;
     @Mock private AccessControlService access;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService visibility;
     private MemberProfileService service;
     private MemberProfileEntity profile;
@@ -41,7 +43,8 @@ class MemberProfileDeleteAuthorizationTest {
     @BeforeEach
     void setUp() {
         TeamPageService pageService = new TeamPageService(
-                pages, sections, profiles, mapper, access, visibility, new TeamPageSelfEditWriter(pages));
+                pages, sections, profiles, mapper, access, scopeContentAccessGate, visibility,
+                new TeamPageSelfEditWriter(pages));
         service = new MemberProfileService(profiles, pageService, mapper, writer);
         profile = MemberProfileEntity.builder().teamPageId(PAGE_ID).userId(101L).displayName("紹介").build();
         TeamPageEntity page = TeamPageEntity.builder().teamId(TEAM_ID).build();
