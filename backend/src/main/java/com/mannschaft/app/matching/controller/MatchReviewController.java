@@ -1,6 +1,9 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.matching.dto.CreateReviewRequest;
@@ -35,6 +38,8 @@ public class MatchReviewController {
     private final MatchReviewService reviewService;
     /** 応募の閲覧可否の門（閲覧できない者には不在と同一応答。CMP-260821-1027）。 */
     private final MatchProposalViewAccessGuard proposalViewGuard;
+    /** チームのレビュー一覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     /**
@@ -70,6 +75,13 @@ public class MatchReviewController {
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // 公開側のチームのレビューは従来どおり全認証ユーザーに見せる。非公開チーム（MEMBERS_AND_ABOVE）では正式メンバー未満
+        // （在籍サポーター・部外者・他チーム・他組織）に見せない。
+        // Z-C1: main #5590 の SYSTEM_ADMIN の上限免除は撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用。非所属なら部外者と同一）。
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        if (scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         TeamReviewSummaryResponse response = reviewService.getTeamReviews(teamId, PageRequest.of(page, Math.min(size, 50)));
         return ResponseEntity.ok(ApiResponse.of(response));
     }

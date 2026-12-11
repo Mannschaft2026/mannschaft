@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -67,6 +68,8 @@ public class RecruitmentListingFacade {
     private final RecruitmentTemplateService templateService;
     private final AccessControlService accessControlService;
     private final ContentVisibilityChecker visibilityChecker;
+    /** 在籍・存在を知り得る者の判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ===========================================
     // 募集の書込系
@@ -129,7 +132,7 @@ public class RecruitmentListingFacade {
      * @return 配信対象
      */
     public List<RecruitmentDistributionTargetResponse> getDistributionTargets(Long listingId, Long userId) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), true);
+        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), true);
         return listingService.getDistributionTargets(listingId);
     }
 
@@ -156,7 +159,7 @@ public class RecruitmentListingFacade {
      * @return 参加者のページ
      */
     public Page<RecruitmentParticipantResponse> listParticipants(Long listingId, Long userId, Pageable pageable) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
+        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), false);
         return participantService.listParticipants(listingId, pageable);
     }
 
@@ -250,12 +253,14 @@ public class RecruitmentListingFacade {
     public RecruitmentTemplateResponse getTemplate(Long templateId, Long userId) {
         TemplateAccessScope scope = templateService.resolveTemplateScope(templateId);
         String accessScope = accessScopeName(scope.scopeType());
-        if (accessScope != null && accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
+        // 在籍の判定は共通の門（非公開チーム MEMBERS_AND_ABOVE では正式メンバー以上だけ。在籍サポーターは通らない）。
+        if (accessScope != null && scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
             return templateService.getTemplate(templateId);
         }
         // 拒否: スコープ管理者（user_roles）は存在を知り得るので 403、それ以外は不在と同一の 404。
+        // 非公開チームで在籍を失いロールだけが残った管理者・上限越えの在籍者は、存在を知り得る者に含めず 404（部外者と同一）。
         // Z-C1: 運営アカウント（SYSTEM_ADMIN）にだけ 403 で存在を知らせる特別扱いは除去した（404 になる）。
-        if (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
+        if (accessScope != null && isAdminWithinCap(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
@@ -313,10 +318,28 @@ public class RecruitmentListingFacade {
             return;
         }
         if (scope.isPublicObject()
-                || accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
+                || scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+    }
+
+    /**
+     * 読み取り（参加者一覧・配信対象）用の管理者要求。書き込み専用の {@link #requireListingAdmin} を通したうえで、
+     * 非公開チーム（MEMBERS_AND_ABOVE）の親チーム上限を AND する（CMP-261124-0159 PR-W9）。
+     *
+     * <p>在籍を失いロール（user_roles）だけが残った ADMIN/DEPUTY_ADMIN は上限越えとなり、部外者と同一の応答
+     * （公開物なら 403 COMMON_002、それ以外は不在と同一の 404）にする。SYSTEM_ADMIN は管理者判定を通らないため従来どおり。</p>
+     */
+    private void requireListingAdminForRead(Long userId, ListingAccessScope scope, boolean personalOwnerPasses) {
+        requireListingAdmin(userId, scope, personalOwnerPasses);
+        String accessScope = accessScopeName(scope.scopeType());
+        if (accessScope != null && scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)) {
+            if (scope.isPublicObject()) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
     }
 
     /**
@@ -334,10 +357,14 @@ public class RecruitmentListingFacade {
             }
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
-        if (creator || accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
+        // 下書きの中身は作成者・管理者にだけ見せるが、非公開チーム（MEMBERS_AND_ABOVE）では親チーム上限を AND する
+        // （在籍を失った作成者・ロールだけが残った管理者にも下書きを見せない）。
+        if ((creator || accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope))
+                // main #5590 が足した SYSTEM_ADMIN の上限免除は Z-C1 で撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用）。
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)) {
             return;
         }
-        if (accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
+        if (scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
         }
         throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -347,8 +374,17 @@ public class RecruitmentListingFacade {
     private boolean isScopeInsider(Long userId, ListingAccessScope scope) {
         String accessScope = accessScopeName(scope.scopeType());
         return accessScope != null
-                && (accessControlService.isMember(userId, scope.scopeId(), accessScope)
-                || accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope));
+                && (scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)
+                || isAdminWithinCap(userId, scope.scopeId(), accessScope));
+    }
+
+    /**
+     * ロール（user_roles）の ADMIN/DEPUTY_ADMIN で、かつ親チーム上限を越えない者か。非公開チーム（MEMBERS_AND_ABOVE）で
+     * 在籍を失いロールだけが残った管理者は、募集・テンプレートの存在を知り得る者に含めない。
+     */
+    private boolean isAdminWithinCap(Long userId, Long scopeId, String accessScope) {
+        return accessControlService.isAdminOrAbove(userId, scopeId, accessScope)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, accessScope);
     }
 
     /**
@@ -360,7 +396,8 @@ public class RecruitmentListingFacade {
         if (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
             return;
         }
-        if (accessScope != null && accessControlService.isMember(userId, scope.scopeId(), accessScope)) {
+        if (accessScope != null
+                && scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);

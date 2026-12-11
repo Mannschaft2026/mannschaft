@@ -110,6 +110,10 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
     void setUp() {
         doReturn(true).when(accessGuard)
                 .isScopeMember(any(Authentication.class), anyLong(), eq("TEAM"));
+        // CMP-261124-0159 PR-W9: マッチングの自チーム一覧の @PreAuthorize は親チーム上限つきの判定へ移った
+        // （戦役 Z-A PR3 で SYSTEM_ADMIN の短絡つきの判定を撤去し、canAccessScopeContent へ一本化）
+        doReturn(true).when(accessGuard)
+                .canAccessScopeContent(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
         // 代表経路が共通の門（ScopeContentAccessGate）を通るようになった経路（CMP-261124-0159）は、門が isMember /
         // isRegularMemberOrAbove を呼ぶ。checkMembership だけのスタブでは在籍なし＝403 になるため、同じ前提を足す

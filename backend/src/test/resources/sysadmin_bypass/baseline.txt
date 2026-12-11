@@ -63,6 +63,7 @@ com/mannschaft/app/common/ScopeContentAccessGate.java	isSystemAdmin( @ isSystemA
 com/mannschaft/app/common/activityschedule/AutomaticActivityActualPolicy.java	isSystemAdmin( @ filterEligible	1
 com/mannschaft/app/common/pdf/verify/PdfSignatureVerifyController.java	checkSystemAdmin( @ verify	1
 com/mannschaft/app/common/pdf/verify/PdfSignatureVerifyController.java	hasRole('SYSTEM_ADMIN') @ -	1
+com/mannschaft/app/common/security/AccessGuard.java	canAccessScopeContentOrSystemAdmin( @ canAccessScopeContentOrSystemAdmin	1
 com/mannschaft/app/common/security/AccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ withinContentCapForRead	1
 com/mannschaft/app/common/visibility/AbstractContentVisibilityResolver.java	systemAdmin( @ withDelegatedRole	1
 com/mannschaft/app/common/visibility/MembershipBatchQueryService.java	existsSystemAdminByUserId( @ snapshotForUser	1
@@ -87,6 +88,8 @@ com/mannschaft/app/errorreport/service/ErrorReportTimelineService.java	checkSyst
 com/mannschaft/app/errorreport/service/ErrorReportTimelineService.java	isSystemAdmin( @ assign	1
 com/mannschaft/app/errorreport/service/ErrorReportWeeklySummaryService.java	findSystemAdminUserIds( @ sendWeeklySummary	1
 com/mannschaft/app/event/controller/EventDelegationController.java	isSystemAdmin( @ isScopeAdmin	1
+com/mannschaft/app/event/controller/EventRollCallController.java	isSystemAdmin( @ requireAdminWithinContentCap	1
+com/mannschaft/app/event/controller/EventRsvpController.java	isSystemAdmin( @ requireAdminWithinContentCap	1
 com/mannschaft/app/event/service/EventRegistrationService.java	isSystemAdmin( @ requireOwnerOrAdmin	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertAdmin	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertMember	1
@@ -111,6 +114,7 @@ com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ re
 com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ requireVisibleOrConceal	1
 com/mannschaft/app/match/service/MatchAccessService.java	isSystemAdmin( @ findTeamIdsBeyondContentCap	1
 com/mannschaft/app/match/visibility/MatchVisibilityResolver.java	isSystemAdmin( @ authorizedMatchIds	1
+com/mannschaft/app/matching/controller/MatchReviewController.java	isSystemAdmin( @ getTeamReviews	1
 com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ checkProposalReadAccess	1
 com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ listProposals	1
 com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ checkPageMemberRoleOrNotFound	1
@@ -236,6 +240,7 @@ com/mannschaft/app/team/service/TeamService.java	findDeletedTeamsForSystemAdmin(
 com/mannschaft/app/team/service/TeamService.java	getDeletedTeamsForSystemAdmin( @ getDeletedTeamsForSystemAdmin	1
 com/mannschaft/app/template/service/ScopeFeatureDisplayPolicyService.java	isSystemAdmin( @ checkReadAccess	1
 com/mannschaft/app/template/service/ScopeFeatureDisplayPolicyService.java	isSystemAdmin( @ updateSettings	1
+com/mannschaft/app/tournament/controller/StandingsController.java	isSystemAdmin( @ requireWithinTeamContentCap	1
 com/mannschaft/app/tournament/entry/TournamentEntryMemberService.java	isSystemAdmin( @ checkEntryManageable	1
 com/mannschaft/app/tournament/entry/TournamentEntryMemberService.java	isSystemAdmin( @ checkEntryViewable	1
 com/mannschaft/app/tournament/entry/TournamentEntryMemberService.java	isSystemAdmin( @ checkOrganizerAdmin	1
@@ -245,6 +250,7 @@ com/mannschaft/app/tournament/fee/TournamentFeeService.java	isSystemAdmin( @ req
 com/mannschaft/app/tournament/leaguetransfer/LeagueTransferService.java	isSystemAdmin( @ requireOrganizerAdmin	1
 com/mannschaft/app/tournament/leaguetransfer/LeagueTransferService.java	isSystemAdmin( @ requireRespondAdmin	1
 com/mannschaft/app/tournament/leaguetransfer/LeagueTransferService.java	isSystemAdmin( @ requireTeamMember	1
+com/mannschaft/app/tournament/leaguetransfer/TeamLeagueTransferController.java	isSystemAdmin( @ listTeamTransfers	1
 com/mannschaft/app/tournament/roster/FixtureRosterService.java	isSystemAdmin( @ requireOrganizerAdmin	1
 com/mannschaft/app/tournament/scorekeeper/TournamentFixtureAccessService.java	isSystemAdmin( @ hasTournamentWidePermission	1
 com/mannschaft/app/tournament/scorekeeper/TournamentScorekeeperService.java	isSystemAdmin( @ requireOrganizerAdmin	1

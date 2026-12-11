@@ -705,7 +705,10 @@ class RecruitmentNoShowWaiverLifecycleIT extends AbstractMySqlIntegrationTest {
             String slug = "c09-reason-" + actor;
             Long id = type == RecruitmentScopeType.TEAM
                     ? teams.saveAndFlush(TeamEntity.builder().slug(slug).name(slug)
-                            .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(false).build()).getId()
+                            // 本 IT の主題は免除のライフサイクル。管理者は user_roles のみ（在籍なし）なので、非公開チーム
+                            // （MEMBERS_AND_ABOVE）では親チーム上限（CMP-261124-0159 PR-W9）で仕様どおり拒否される。
+                            // 上限の確認は Matrix IT（在籍なし・ロール残存）が担うため、ここでは公開側のチームにする。
+                            .visibility(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE).supporterEnabled(false).build()).getId()
                     : organizations.saveAndFlush(OrganizationEntity.builder().slug(slug).name(slug)
                             .orgType(OrganizationEntity.OrgType.COMMUNITY).visibility(OrganizationEntity.Visibility.PUBLIC)
                             .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE).supporterEnabled(false)

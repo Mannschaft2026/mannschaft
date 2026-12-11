@@ -257,4 +257,37 @@ class AccessGuardTest {
                     org.mockito.ArgumentMatchers.any());
         }
     }
+
+    @Nested
+    @DisplayName("isScopeAdminWithinContentCap: 管理者判定に親チーム上限を AND する（CMP-261124-0159 PR-W9）")
+    class IsScopeAdminWithinContentCap {
+
+        @Test
+        @DisplayName("上限内の ADMIN / DEPUTY_ADMIN は true")
+        void adminWithinCap() {
+            given(accessControlService.isAdminOrAbove(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(false);
+
+            assertThat(accessGuard.isScopeAdminWithinContentCap(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isTrue();
+        }
+
+        @Test
+        @DisplayName("在籍を失いロールだけが残った管理者（親チーム上限越え）は false")
+        void roleOnlyAdminBeyondCap() {
+            given(accessControlService.isAdminOrAbove(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(true);
+
+            assertThat(accessGuard.isScopeAdminWithinContentCap(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isFalse();
+        }
+
+        @Test
+        @DisplayName("管理者でなければ false。非所属の SYSTEM_ADMIN も短絡で通さず false（戦役 Z-A PR3 で #5590 の短絡を撤去）")
+        void nonAdminAndSystemAdmin() {
+            given(accessControlService.isAdminOrAbove(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(false);
+            assertThat(accessGuard.isScopeAdminWithinContentCap(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isFalse();
+
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+            assertThat(accessGuard.isScopeAdminWithinContentCap(authedAs(USER_ID), SCOPE_ID, SCOPE_TYPE)).isFalse();
+        }
+    }
 }

@@ -63,6 +63,10 @@ class StandingsControllerTeamSlugContractTest {
     @Mock
     private TeamTournamentHistoryFacade teamTournamentHistoryFacade;
 
+    /** 親チーム上限の共通の門（CMP-261124-0159 PR-W9）。canAccessScopeContent・isBeyondTeamContentCap・isSystemAdmin の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private StandingsController controller;
 
@@ -122,5 +126,33 @@ class StandingsControllerTeamSlugContractTest {
         org.assertj.core.api.Assertions.assertThat(body).isNotNull();
         org.assertj.core.api.Assertions.assertThat(body.getData().getTeamId())
                 .isEqualTo(RESOLVED_TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-W9: 非公開チーム（親チーム上限越え）の閲覧者には、大会履歴・通算成績を返さず 403 COMMON_002（サービスへ進まない）")
+    void teamStatsAndHistory_beyondCap_forbidden() throws Exception {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(RESOLVED_TEAM_ID);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(null, RESOLVED_TEAM_ID, "TEAM")).willReturn(true);
+
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-stats")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-history")).andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(standingsQueryService);
+    }
+
+    @Test
+    @DisplayName("Z-C1: SYSTEM_ADMIN も上限を免除されず、上限越えなら 403 COMMON_002（サービスへ進まない）")
+    void teamStats_systemAdmin_beyondCap_forbidden() throws Exception {
+        // 戦役 Z-C1: 旧テスト（main #5590）は SYSTEM_ADMIN を上限の対象外として通していた。SYSTEM_ADMIN はチーム・組織に入らない
+        // 運用管理専用（マスター決定 2026-12-11）のため、上限越えなら在籍を失った管理者・部外者と同じ拒否にする。
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(RESOLVED_TEAM_ID);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isSystemAdmin(null)).thenReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(null, RESOLVED_TEAM_ID, "TEAM")).willReturn(true);
+
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-stats")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-history")).andExpect(status().isForbidden());
+
+        verify(scopeContentAccessGate, org.mockito.Mockito.never()).isSystemAdmin(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(standingsQueryService);
     }
 }
