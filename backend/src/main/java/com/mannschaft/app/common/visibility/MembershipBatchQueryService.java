@@ -169,6 +169,10 @@ public class MembershipBatchQueryService {
         // direct スコープの roleByScope を構築（user_roles 由来）
         Map<ScopeKey, String> roleByScope = buildDirectRoleByScope(directRoles, roleIdToName);
 
+        // CMP-261124-0159 PR-SA: user_roles の権限ロールはあるが在籍（memberships）が無い TEAM（在籍を失ってロールだけ
+        // 残った元管理者）。非公開チームでは上限の内側に数えない（門の isRegularMemberOrAbove と同じ規則）。追加の照会なし。
+        Set<Long> roleOnlyTeamIds = collectRoleOnlyTeamIds(safeDirect, roleByScope, membershipRoleKinds);
+
         // direct スコープに該当する MEMBER / SUPPORTER のみを roleByScope へマージする。
         // （親 ORG 専属の所属は roleByScope を汚さず orgMemberOf 側に振り分ける）
         applyDirectMembershipRoleKinds(safeDirect, membershipRoleKinds, roleByScope);
@@ -197,11 +201,38 @@ public class MembershipBatchQueryService {
         //        閲覧者がそのチームで既に MEMBER 以上なら上限は発動し得ない（isBeyondMembersOnlyTeamCap が常に偽）ため
         //        問い合わせに載せない。direct の TEAM すべてで MEMBER 以上なら 1 本も撃たない（在籍メンバーの閲覧で本数不変）。
         Set<Long> membersOnlyTeamIds = fetchMembersOnlyTeamIds(
-                excludeTeamsWithMemberOrAbove(safeDirect, roleByScope));
+                excludeTeamsWithMemberOrAbove(safeDirect, roleByScope, roleOnlyTeamIds));
 
         return new UserScopeRoleSnapshot(
                 sysAdmin, roleByScope, parentOrgs, orgMemberOf, suspendedOrgIds,
-                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, membersOnlyTeamIds);
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, membersOnlyTeamIds, roleOnlyTeamIds);
+    }
+
+    /**
+     * direct の TEAM のうち、{@code user_roles} の ADMIN / DEPUTY_ADMIN（{@code roleByScope} に入った user_roles 由来の行）は
+     * あるが、在籍（{@code memberships} の離脱していない行）が無いチームの ID を返す（CMP-261124-0159 PR-SA）。
+     *
+     * <p>{@link #applyDirectMembershipRoleKinds} で在籍ロールをマージする<b>前</b>の {@code roleByScope} を渡すこと。</p>
+     */
+    private static Set<Long> collectRoleOnlyTeamIds(Set<ScopeKey> directScopes, Map<ScopeKey, String> userRoleByScope,
+                                                    List<MembershipScopeRoleProjection> membershipRoleKinds) {
+        Set<Long> roleTeams = new HashSet<>();
+        for (Map.Entry<ScopeKey, String> e : userRoleByScope.entrySet()) {
+            ScopeKey s = e.getKey();
+            if ("TEAM".equals(s.scopeType()) && s.scopeId() != null && directScopes.contains(s)
+                    && ("ADMIN".equals(e.getValue()) || "DEPUTY_ADMIN".equals(e.getValue()))) {
+                roleTeams.add(s.scopeId());
+            }
+        }
+        if (roleTeams.isEmpty()) {
+            return Set.of();
+        }
+        for (MembershipScopeRoleProjection m : membershipRoleKinds) {
+            if (m.getScopeType() != null && "TEAM".equals(m.getScopeType().name()) && m.getScopeId() != null) {
+                roleTeams.remove(m.getScopeId());
+            }
+        }
+        return roleTeams.isEmpty() ? Set.of() : Set.copyOf(roleTeams);
     }
 
     /**
@@ -213,11 +244,14 @@ public class MembershipBatchQueryService {
      * {@link #supplementMembersOnlyTeamCapForRoleOverride} で外したチームを引き直す。</p>
      */
     private static Set<ScopeKey> excludeTeamsWithMemberOrAbove(Set<ScopeKey> directScopes,
-                                                               Map<ScopeKey, String> roleByScope) {
+                                                               Map<ScopeKey, String> roleByScope,
+                                                               Set<Long> roleOnlyTeamIds) {
         Set<ScopeKey> result = new HashSet<>();
         for (ScopeKey s : directScopes) {
             String role = roleByScope.get(s);
-            if ("TEAM".equals(s.scopeType()) && role != null && RolePriority.isAtLeast(role, "MEMBER")) {
+            // 在籍の無いロールだけのチーム（PR-SA）は上限が発動し得るため問い合わせに載せる
+            if ("TEAM".equals(s.scopeType()) && role != null && RolePriority.isAtLeast(role, "MEMBER")
+                    && !roleOnlyTeamIds.contains(s.scopeId())) {
                 continue;
             }
             result.add(s);
@@ -248,7 +282,9 @@ public class MembershipBatchQueryService {
             return delegated;
         }
         String originalRole = original.roleByScope().get(scope);
-        if (originalRole == null || !RolePriority.isAtLeast(originalRole, "MEMBER")) {
+        if (originalRole == null || !RolePriority.isAtLeast(originalRole, "MEMBER")
+                || original.roleOnlyTeamIds().contains(scope.scopeId())) {
+            // 本人が MEMBER 未満、または在籍の無いロールだけ（PR-SA）のチームは既に問い合わせ済み
             return delegated;
         }
         Set<Long> membersOnly = new HashSet<>(delegated.membersOnlyTeamIds());

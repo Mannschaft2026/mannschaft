@@ -26,6 +26,7 @@ import com.mannschaft.app.organization.teamgroup.entity.OrgTeamGroupEntity;
 import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -1147,6 +1148,151 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private static String teamPreviewPath(Long scopeId, Long feedId) {
         return "/api/v1/teams/" + scopeId + "/announcements/" + feedId + "/preview";
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 戦役 CMP-261201-2347 陣 A3-2（検分【高】・マスター裁可 2026-12-06）:
+    //   決済無効（範囲外の閉鎖中）の「無料扱い」は所属者だけ。visibility=CUSTOM（有料会員限定）の記事・お知らせは、
+    //   閉鎖中は所有スコープの MEMBER 以上（ON なら購入できた受益者）にだけ本文を見せ、非所属・他テナントには
+    //   存在を伏せて 404 にする。PUBLIC の有料記事は閉鎖中は誰にでも全文（裁可【中】）なので対象外。
+    // ═════════════════════════════════════════════════════════════════════
+
+    private Long saveOtherTenantMember() {
+        Long other = saveUser("other-tenant-" + UUID.randomUUID());
+        MembershipTestHelper.insertMembership(em, other, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        return other;
+    }
+
+    /** お知らせ（feed）の閲覧判定（F00 の AnnouncementFeedVisibilityResolver を通る）。不可視は 404 PAYMENT_015。 */
+    private ResultActions feedGateCheck(AnnouncementFeedEntity item, Long viewerId) throws Exception {
+        em.flush();
+        String path = "/api/v1/content-gates/check";
+        return mockMvc.perform(get(path).servletPath(path).param("contentType", "ANNOUNCEMENT")
+                .param("contentId", String.valueOf(item.getId())).with(user(viewerId.toString())));
+    }
+
+    private AnnouncementFeedEntity saveCustomFeed() {
+        BlogPostEntity open = saveBlog(teamId, null, "有料お知らせの本文", Visibility.PUBLIC,
+                PostStatus.PUBLISHED, PostType.BLOG);
+        AnnouncementFeedEntity custom = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BLOG_POST, open.getId());
+        custom.updateVisibility("CUSTOM");
+        return custom;
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("[A3-2 閉鎖中] CUSTOM の有料お知らせ: 所属 MEMBER は閲覧可（無料扱い）、非所属・他テナントは 404")
+    void 閉鎖中のCUSTOM有料お知らせは所属者だけ() throws Exception {
+        AnnouncementFeedEntity custom = saveCustomFeed();
+        addGate("ANNOUNCEMENT", custom.getId(), false);
+        Long otherTenant = saveOtherTenantMember();
+
+        feedGateCheck(custom, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessible").value(true))
+                .andExpect(jsonPath("$.data.requiredItems.length()").value(0));
+        for (Long viewer : java.util.List.of(outsiderId, otherTenant)) {
+            feedGateCheck(custom, viewer).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_015"));
+        }
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("[A3-2 閉鎖中] CUSTOM の有料記事（公開お知らせ経由）: 所属 MEMBER は本文、非所属・他テナントは 404")
+    void 閉鎖中のCUSTOM有料記事は所属者だけ() throws Exception {
+        BlogPostEntity custom = saveBlog(teamId, null, "有料記事の本文", Visibility.CUSTOM,
+                PostStatus.PUBLISHED, PostType.BLOG);
+        AnnouncementFeedEntity publicFeed = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BLOG_POST, custom.getId());
+        publicFeed.updateVisibility(AnnouncementVisibility.PUBLIC);
+        addGate("POST", custom.getId(), false);
+        Long otherTenant = saveOtherTenantMember();
+
+        preview(publicFeed, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.blogPost.content.body").value("有料記事の本文"));
+        assertHidden(publicFeed, outsiderId);
+        assertHidden(publicFeed, otherTenant);
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("[A3-2 閉鎖中] CUSTOM の有料記事の詳細 API: 所属 MEMBER は本文、非所属・他テナントは 404")
+    void 閉鎖中のCUSTOM有料記事の詳細は所属者だけ() throws Exception {
+        BlogPostEntity custom = saveBlog(teamId, null, "詳細の有料本文", Visibility.CUSTOM,
+                PostStatus.PUBLISHED, PostType.BLOG);
+        addGate("POST", custom.getId(), false);
+        Long otherTenant = saveOtherTenantMember();
+        em.flush();
+        String path = "/api/v1/blog/posts/" + custom.getSlug();
+
+        mockMvc.perform(get(path).servletPath(path).param("teamId", String.valueOf(teamId))
+                        .with(user(memberId.toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.body").value(containsString("詳細の有料本文")));
+        for (Long viewer : java.util.List.of(outsiderId, otherTenant)) {
+            mockMvc.perform(get(path).servletPath(path).param("teamId", String.valueOf(teamId))
+                            .with(user(viewer.toString())))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("[A3-2 閉鎖中] 個人ブログの CUSTOM 有料記事: 作成者本人は本文を取得でき、他人（所属の有無を問わない）は 404")
+    void 閉鎖中の個人CUSTOM有料記事は作成者だけ() throws Exception {
+        // 個人ブログは blog_posts.user_id（所有者）で引く（team/org なし）。作成者＝所有者。
+        BlogPostEntity personal = BlogPostEntity.builder().userId(authorId).authorId(authorId)
+                .title("個人の有料記事").slug("post-" + UUID.randomUUID()).body("個人の有料本文")
+                .visibility(Visibility.CUSTOM).status(PostStatus.PUBLISHED).postType(PostType.BLOG).build();
+        em.persist(personal);
+        addGate("POST", personal.getId(), false);
+        em.flush();
+        String path = "/api/v1/blog/posts/" + personal.getSlug();
+
+        mockMvc.perform(get(path).servletPath(path).param("userId", String.valueOf(authorId))
+                        .with(user(authorId.toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.body").value(containsString("個人の有料本文")));
+        for (Long viewer : java.util.List.of(memberId, outsiderId)) {
+            mockMvc.perform(get(path).servletPath(path).param("userId", String.valueOf(authorId))
+                            .with(user(viewer.toString())))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    @DisplayName("[A3-2 回帰・ON] CUSTOM の有料お知らせは未払いなら所属 MEMBER でも 404、支払い済みなら閲覧可")
+    void 開放中のCUSTOM有料お知らせは支払い済みだけ() throws Exception {
+        AnnouncementFeedEntity custom = saveCustomFeed();
+        PaymentItemEntity payment = addGate("ANNOUNCEMENT", custom.getId(), false);
+
+        feedGateCheck(custom, memberId).andExpect(status().isNotFound());
+        feedGateCheck(custom, outsiderId).andExpect(status().isNotFound());
+
+        em.persist(MemberPaymentEntity.builder().userId(memberId).paymentItemId(payment.getId())
+                .amountPaid(BigDecimal.valueOf(100)).paymentMethod(PaymentMethod.CASH)
+                .status(PaymentStatus.PAID).payerUserId(memberId).payerRelationship(PayerRelationship.SELF)
+                .validFrom(java.time.LocalDate.now().minusYears(1))
+                .validUntil(java.time.LocalDate.now().plusYears(1))
+                .paidAt(LocalDateTime.now(wallClock)).recordedBy(authorId).build());
+        feedGateCheck(custom, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessible").value(true));
+    }
+
+    @Test
+    @DisplayName("[A3-2 回帰・ON] CUSTOM の有料記事（公開お知らせ経由）は未払いの非所属者にはタイトルだけ（LOCKED）")
+    void 開放中のCUSTOM有料記事は未払いならLOCKED() throws Exception {
+        BlogPostEntity custom = saveBlog(teamId, null, "有料記事の本文", Visibility.CUSTOM,
+                PostStatus.PUBLISHED, PostType.BLOG);
+        AnnouncementFeedEntity publicFeed = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BLOG_POST, custom.getId());
+        publicFeed.updateVisibility(AnnouncementVisibility.PUBLIC);
+        addGate("POST", custom.getId(), false);
+        preview(publicFeed, outsiderId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("LOCKED"))
+                .andExpect(jsonPath("$.data.blogPost").value(nullValue()));
     }
 
     private long countReads() {
