@@ -167,7 +167,7 @@ describe('featureGates 定数と純関数', () => {
   })
 
   it('(AC-8) SSR ではフラグを評価できないため ssr-defer を返す（素通り=pass にしない）', () => {
-    const decision = decideGate({
+    const decision = decideGate({ closure: 'open', 
       path: '/shift/1',
       isServer: true,
       isAuthenticated: true,
@@ -180,14 +180,14 @@ describe('featureGates 定数と純関数', () => {
   })
 
   it('ガード対象外パスは SSR/CSR とも pass', () => {
-    expect(decideGate({ path: '/dashboard', isServer: true, isAuthenticated: true, publicLoaded: false, enabled: () => false }))
+    expect(decideGate({ closure: 'open',  path: '/dashboard', isServer: true, isAuthenticated: true, publicLoaded: false, enabled: () => false }))
       .toEqual({ action: 'pass' })
-    expect(decideGate({ path: '/dashboard', isServer: false, isAuthenticated: true, publicLoaded: false, enabled: () => false }))
+    expect(decideGate({ closure: 'open',  path: '/dashboard', isServer: false, isAuthenticated: true, publicLoaded: false, enabled: () => false }))
       .toEqual({ action: 'pass' })
   })
 
   it('未認証のガード対象パスは pass（後段の auth に委ねる。503 に化けさせない）', () => {
-    expect(decideGate({
+    expect(decideGate({ closure: 'open', 
       path: '/contracts/123',
       isServer: false,
       isAuthenticated: false,
@@ -199,14 +199,14 @@ describe('featureGates 定数と純関数', () => {
   })
 
   it('未取得のガード対象パスは ensure（fail-open にしない）', () => {
-    expect(decideGate({ path: '/market', isServer: false, isAuthenticated: true, publicLoaded: false, enabled: () => true }))
+    expect(decideGate({ closure: 'open',  path: '/market', isServer: false, isAuthenticated: true, publicLoaded: false, enabled: () => true }))
       .toEqual({ action: 'ensure' })
   })
 
   it('取得済みなら enabled の真偽で pass / deny に分かれる', () => {
-    expect(decideGate({ path: '/market', isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => true }))
+    expect(decideGate({ closure: 'open',  path: '/market', isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => true }))
       .toEqual({ action: 'pass' })
-    expect(decideGate({ path: '/market', isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }))
+    expect(decideGate({ closure: 'open',  path: '/market', isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }))
       .toEqual({ action: 'deny', gateKey: 'FEATURE_MARKET_ENABLED' })
   })
 
@@ -214,12 +214,12 @@ describe('featureGates 定数と純関数', () => {
     const gateKey = 'FEATURE_SUCCESSION_PROXY_ENABLED'
     expect(matchGateKey(path)).toBe(gateKey)
     const input = { path, isServer: false, isAuthenticated: true, publicLoaded: true }
-    expect(decideGate({ ...input, enabled: (key) => key === gateKey })).toEqual({ action: 'pass' })
-    expect(decideGate({ ...input, enabled: () => false })).toEqual({ action: 'deny', gateKey })
+    expect(decideGate({ closure: 'open',  ...input, enabled: (key) => key === gateKey })).toEqual({ action: 'pass' })
+    expect(decideGate({ closure: 'open',  ...input, enabled: () => false })).toEqual({ action: 'deny', gateKey })
     const mustNotEvaluate = () => { throw new Error('未確定・SSR・未認証ではフラグを評価しない') }
-    expect(decideGate({ ...input, publicLoaded: false, enabled: mustNotEvaluate })).toEqual({ action: 'ensure' })
-    expect(decideGate({ ...input, isServer: true, enabled: mustNotEvaluate })).toEqual({ action: 'ssr-defer' })
-    expect(decideGate({ ...input, isAuthenticated: false, enabled: mustNotEvaluate })).toEqual({ action: 'pass' })
+    expect(decideGate({ closure: 'open',  ...input, publicLoaded: false, enabled: mustNotEvaluate })).toEqual({ action: 'ensure' })
+    expect(decideGate({ closure: 'open',  ...input, isServer: true, enabled: mustNotEvaluate })).toEqual({ action: 'ssr-defer' })
+    expect(decideGate({ closure: 'open',  ...input, isAuthenticated: false, enabled: mustNotEvaluate })).toEqual({ action: 'pass' })
     const rules = buildGateRouteRules()
     expect(prefixCovers('/admin/proxy', path)).toBe(true)
     expect(rules['/admin/proxy']).toEqual({ ssr: false })
@@ -244,9 +244,9 @@ describe('欠席免除のroute境界', () => {
     expect(matchGateKey('/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
     expect(matchGateKey('/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc')).toBeNull()
     const common = { isServer: false, isAuthenticated: true, publicLoaded: true, enabled: () => false }
-    expect(decideGate({ ...common, path: '/scopes/TEAM/101/no-show-waivers' }).action).toBe('deny')
-    expect(decideGate({ ...common, path: '/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
-    expect(decideGate({ ...common, path: '/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
-    expect(decideGate({ ...common, path: '/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ closure: 'open',  ...common, path: '/scopes/TEAM/101/no-show-waivers' }).action).toBe('deny')
+    expect(decideGate({ closure: 'open',  ...common, path: '/notifications/recruitment-waivers/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ closure: 'open',  ...common, path: '/scopes/TEAM/101/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
+    expect(decideGate({ closure: 'open',  ...common, path: '/system-admin/waiver-audit/12345678-1234-1234-1234-123456789abc' }).action).toBe('pass')
   })
 })
