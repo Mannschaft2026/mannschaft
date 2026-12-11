@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261205-2114",
+  "scope": "app",
+  "implementation": {
+    "pr": 5581,
+    "sha": "0ae249ab1926957be9e642efce8ac7b07483bfb3",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48186015422,
+        "baseEvidenceRunIds": [48179158439, 48189461976],
+        "fixPr": 5565,
+        "reason": "PR 軽量検査（run 48186015422、2026-12-08T23:22:16Z（UTC）開始）が「[Harness] harness と guard coverage の試験」「[Harness] 先行リリースのページ棚卸しの整合」「[Harness] 先行リリースの範囲内画面→API 正本の整合」の 3 ステップで failure した。原因は main 側の 2 件で、scripts/completion-evidence.test.mjs の AC-3 が CMP-261007-1125 の証拠 .claude/commands/出陣.md を日本語パスのため見つけられなかったことと、docs/features/early_release/scope-in-screen-apis.tsv が抽出結果と一致しなかったこと（ずれた行は effort-records・TeamController・ActivityTemplateController・BlogPostController・PostalCodePolicyController などで、カルテの経路は含まれず、#5581 の変更ファイルにも TSV・抽出対象の Controller は無い）。同じ時間帯に別ブランチの PR（run 48179158439、2026-12-08T22:42:03Z 開始。run 48189461976、2026-12-08T23:43:52Z 開始）も同じジョブの同じ 3 ステップで、同じ 2 つのメッセージで落ちている。#5565（日本語の完了証拠と画面 API 一覧を同期して PR 軽量検査を復旧、2026-12-09T18:05:05Z（UTC）マージ）で直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "顧客がチームに有効な正式メンバーとして在籍していれば作成は 201。MEMBER として在籍する ADMIN 自身・MANAGE_CHARTS 付き DEPUTY_ADMIN 自身も 201（jintate AC1・AC7）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC1: 在籍中の MEMBER を顧客にした作成は 201」「AC7: MEMBER として在籍する ADMIN 自身・MANAGE_CHARTS 付き DEPUTY_ADMIN 自身を顧客にした作成は 201」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" },
+        { "name": "ScopeContentAccessGateActiveRegularTeamMemberTest「在籍中の正式メンバーで、本人が有効（未削除かつ ACTIVE）なら true」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveRegularTeamMemberTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "他チームにだけ在籍・どこにも所属しない・存在しない ID・当チームの SUPPORTER・GUEST・脱退済み（left_at あり）を顧客にした作成は 422 CHART_015。存在しない ID も 404 にせず 422 にそろえる（jintate AC2〜AC6、マスター裁可 (a)(b)）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC2」「AC3」「AC4: 存在しない利用者 ID…404 でなく 422 CHART_015」「AC5: SUPPORTER」「AC5: GUEST」「AC6: 脱退済み」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" },
+        { "name": "ChartAccessAuthorizerTest「顧客がチームに在籍する有効な正式メンバーでなければ 422 CHART_015」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" },
+        { "name": "ScopeContentAccessGateActiveRegularTeamMemberTest「在籍が正式メンバー以上でない（SUPPORTER）なら false」「在籍が無い（非所属・GUEST・脱退済み・在籍のアーカイブ）なら false」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveRegularTeamMemberTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "在籍行が残っていても、退会猶予中（users.deleted_at あり）・凍結中（status=FROZEN）・アーカイブ済み（status=ARCHIVED）の利用者、在籍がアーカイブされた利用者を顧客にした作成は 422 CHART_015（マスター裁可 (e)）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「裁可(e)」4 件", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" },
+        { "name": "ScopeContentAccessGateActiveRegularTeamMemberTest「在籍中の正式メンバーでも、本人が無効（退会猶予中・凍結・アーカイブ済み）なら false」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveRegularTeamMemberTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "コピー: 元カルテの顧客が在籍中なら 201。現在チーム外（脱退済み・他チームにだけ在籍・退会猶予中・凍結・実在しない ID）や NULL（匿名化済み）なら 422 CHART_015（jintate AC8、マスター裁可 (c)）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC8: 元カルテの顧客が在籍中ならコピーは 201」「AC8・裁可(c)」「裁可(c)」2 件", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" },
+        { "name": "ChartAccessAuthorizerTest「顧客 ID が null（匿名化済み）なら 422 CHART_015」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" },
+        { "name": "ScopeContentAccessGateActiveRegularTeamMemberTest「顧客 ID が null（匿名化済みのカルテ）なら照会せずに false」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveRegularTeamMemberTest.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "422 のとき chart_records の行が増えない。Service は顧客の検証に落ちたら何も保存しない（jintate AC9）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC2: …422 CHART_015 で、行が増えない」「AC8・裁可(c): …422 CHART_015 で、行が増えない」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" },
+        { "name": "ChartRecordServiceTest$CustomerMembership", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "判定の順序: 管理権限の無い操作者には顧客がチーム外でも 403 COMMON_002 が先。作成は顧客の検証（422）がテンプレートの 404 より先、コピーは元カルテの 404 が顧客の検証より先（jintate AC10、軍議検分）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC10」2 件「順序: 作成は顧客の検証がテンプレートの 404 より先」「順序: コピーは元カルテの 404 が顧客の検証より先」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "更新の本文に customerUserId を入れても顧客は変わらない（jintate AC11、回帰）",
+      "tests": [
+        { "name": "ChartCustomerMembershipIT「AC11: 更新の本文に customerUserId を入れても顧客は変わらない（回帰）」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartCustomerMembershipIT.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "CHART_015 は HTTP 422 に対応づけられ、ErrorCode の JavaDoc の 422 の宣言と照合される。既存の ChartScopeContractIT は顧客を MEMBER として在籍させる前提に直して緑",
+      "tests": [
+        { "name": "GlobalExceptionHandlerTest「正常系: CHART_015（カルテの顧客がチームに在籍していない）で422 Unprocessable Entityが返る」", "evidence": "backend/src/test/java/com/mannschaft/app/common/GlobalExceptionHandlerTest.java" },
+        { "name": "ErrorCodeHttpStatusDeclarationGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ErrorCodeHttpStatusDeclarationGuardTest.java" },
+        { "name": "ChartScopeContractIT", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "FE: CHART_015 のトーストは利用中の言語の文言を BE の日本語 message より優先する（アリシゼーションで見つけた ALIC-1）。6 言語の chart_record.json に文言がある",
+      "tests": [
+        { "name": "resolveApiErrorMessage.chart.spec.ts「ALIC-1 CHART_015 は利用中の言語の文言を BE の message より優先する」", "evidence": "frontend/tests/unit/utils/resolveApiErrorMessage.chart.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "実機（実 BE・実 FE（dev）・実 DB、モックなし。2026-12-06 18:52〜19:01（JST）、統合前・ALIC-1 修正前のブランチ）: ADMIN が在籍 MEMBER・ADMIN 自身を顧客にした作成とそのコピーが 201、非所属・e2e-dummy-6（スクリプトの見出しによると別チームのみ）・存在しない ID・SYSTEM_ADMIN が 422 CHART_015、MEMBER と部外者の操作は 403、422 のあと件数が増えない、画面からの作成 201（1440px・375px でコンソールエラー 0）。他チームの URL での API 直打ち（team 2・43・99999・abc・slug）はアリシゼーションで実施。SUPPORTER・脱退済み・凍結中・退会猶予中、顧客がチーム外になったカルテのコピー、統合後の head での再実施、ALIC-1 修正後の画面確認、画面の URL 直打ち（MEMBER・部外者・他チームの ADMIN。画面側の認可は CMP-261205-2113 の範囲で本 PR は変えていない）、アリシゼーションで作ったカルテ 184〜198 の削除の確認は未実施（理由は実機ログ・探索ログ）",
+      "tests": [
+        { "name": "実機E2E（API の顧客マトリクス・画面）", "evidence": "docs/evidence/CMP-261205-2114-real.md" },
+        { "name": "アリシゼーション（3 ペルソナ）", "evidence": "docs/evidence/CMP-261205-2114-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48186015467, "note": "実装 PR #5581 head 0ae249ab に対する Backend — CI (PR Check) が success（Test shard 0〜7・ArchUnit・Non-JST timezone contract・Compile & Test。ログの ci-class-end で ChartCustomerMembershipIT（shard 7）・ChartScopeContractIT（shard 4）・ChartRoleMatrixIT・ChartRecordServiceTest（shard 6）・ChartAccessAuthorizerTest・ScopeContentAccessGateActiveRegularTeamMemberTest（shard 3）・GlobalExceptionHandlerTest（shard 2）・ErrorCodeHttpStatusDeclarationGuardTest（shard 5）が result=SUCCESS）" },
+    { "runId": 48186015432, "note": "PR #5581: Frontend — CI (PR Check) success（npm audit・Lint・Type check・Unit test (vitest)。vitest のログで tests/unit/utils/resolveApiErrorMessage.chart.spec.ts の 8 件が通過）" },
+    { "runId": 48186015473, "note": "PR #5581: Frontend — E2E (PR Check)（Smoke E2E）success" },
+    { "runId": 48186015538, "note": "PR #5581: OpenAPI Drift Check success" },
+    { "runId": 48186015431, "note": "PR #5581: ER Diagram Drift Check success" },
+    { "runId": 48186015444, "note": "PR #5581: API Drift — Check (PR) success" },
+    { "runId": 48186015433, "note": "PR #5581: Lighthouse CI success。同じ head の PR 軽量検査（run 48186015422）は main 側の故障で failure（baseFailureWaivers）" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5581" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261205-2114-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261205-2114-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、カルテの作成（createChart）が customerUserId を検証せず保存し、コピー（copyChart）は元カルテの customerUserId をそのまま引き継いでいたため、他テナントの利用者・存在しない ID・SUPPORTER などを顧客にでき、共有するとその人のマイカルテに出ていた",
+      "test": "ChartCustomerMembershipIT ほか（PR #5581 本文によると、試練の commit 6ea46e5b で新しく書いたテスト 37 件のうち 27 件が assertion の失敗で落ちた）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/6ea46e5bee396248c9fabdb3fe81a9eb02b5d408",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48186015467/job/147903545991"
+    },
+    {
+      "description": "英語の画面で、顧客がチーム外のときの 422 のトーストに BE の日本語メッセージ「顧客がこのチームに所属していません」が出ていた（アリシゼーション ALIC-1）",
+      "test": "resolveApiErrorMessage.chart.spec.ts（PR #5581 本文によると、修正前に 8 件中 7 件が落ちた。回帰テストを足した試練の commit は 9aa96a64）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/9aa96a64546cfb8c70f54ea438c6daf24b383ab6",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48186015432/job/147901133597"
+    }
+  ]
+}

@@ -53,7 +53,7 @@ public enum ChartErrorCode implements ErrorCode {
     /** カルテテンプレート上限超過 */
     RECORD_TEMPLATE_LIMIT_EXCEEDED("CHART_014", "カルテテンプレートの上限（20件）を超えています", Severity.WARN),
 
-    /** 顧客がチームに所属していない */
+    /** 顧客がチームに在籍する有効な正式メンバーでない（422。存在しない利用者も同一） */
     CUSTOMER_NOT_IN_TEAM("CHART_015", "顧客がこのチームに所属していません", Severity.WARN),
 
     /** ピン留め上限超過 */
