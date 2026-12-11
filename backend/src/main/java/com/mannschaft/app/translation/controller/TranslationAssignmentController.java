@@ -1,6 +1,7 @@
 package com.mannschaft.app.translation.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.translation.service.TranslationAssignmentService;
@@ -31,6 +32,8 @@ public class TranslationAssignmentController {
 
     private final TranslationAssignmentService translationAssignmentService;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身（翻訳本文・一覧・設定）を返す経路の在籍確認は共通の門（非公開チームは正式メンバー以上）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // チームスコープ
@@ -74,7 +77,7 @@ public class TranslationAssignmentController {
             @RequestParam Long translationId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return translationAssignmentService.listAssignments("TEAM", teamId, translationId);
     }
@@ -91,7 +94,7 @@ public class TranslationAssignmentController {
             @PathVariable Long teamId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return translationAssignmentService.listMyAssignments("TEAM", teamId, userId);
     }
@@ -158,7 +161,7 @@ public class TranslationAssignmentController {
             @RequestParam Long translationId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return translationAssignmentService.listAssignments("ORGANIZATION", orgId, translationId);
     }
@@ -175,7 +178,7 @@ public class TranslationAssignmentController {
             @PathVariable Long orgId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return translationAssignmentService.listMyAssignments("ORGANIZATION", orgId, userId);
     }

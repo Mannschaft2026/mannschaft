@@ -1,0 +1,32 @@
+# CMP-261124-0159 PR-W10 template（チームの機能表示設定・モジュール）と analytics（チームのアクセス解析）。
+# 権限あり=既存の認可どおり、権限なし=部外者と同一応答（アクセス解析は非メンバーと同じ 404 TEAMANALYTICS_001）。
+package: template_analytics
+routes:
+  - id: R-template-1
+    method: GET
+    path: /api/v1/teams/{slug}/feature-display-policies
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-template-2
+    method: GET
+    path: /api/v1/teams/{slug}/modules/catalog
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-template-3
+    method: GET
+    path: /api/v1/teams/{slug}/modules
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-analytics-1
+    method: GET
+    path: /api/v1/teams/{slug}/analytics
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

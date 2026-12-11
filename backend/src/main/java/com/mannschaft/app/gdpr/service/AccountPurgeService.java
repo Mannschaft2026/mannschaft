@@ -245,7 +245,7 @@ public class AccountPurgeService {
                 // F06.4 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。CMP-261124-0159）
                 "activity",
                 // CMP-261126-1558: 確認通知の下書き（本人の作成フォーム保存）の強消去
-                "confirmabledraft",
+                "confirmabledraft", "member",
                 // CMP-261115-1834: 再開監査の匿名化が未完了なら管理画面から再試行できるようにする。
                 "moduleevent");
         LocalDateTime purgeAttemptedAt = LocalDateTime.now();
