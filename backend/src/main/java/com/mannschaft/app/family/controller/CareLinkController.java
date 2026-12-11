@@ -3,6 +3,8 @@ package com.mannschaft.app.family.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
@@ -52,7 +54,8 @@ import java.util.Map;
  *
  * <p>契約は {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+// 先行リリース 陣 A3-6: マスター裁可 2026-12-06（論点5）で範囲内へ編入したため閉鎖キーを外した。
+// A1 より前と同じくクラス単位の機能別キーは持たず、各メソッドを常時到達（CORE）として宣言する。
 @RestController
 @RequestMapping("/api/v1/me/care-links")
 @Tag(name = "ケアリンク", description = "F03.12 ケア対象者イベント参加見守り通知システム")
@@ -82,6 +85,8 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("当事者の自分側 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定"
             + "（CareLinkService#getActiveLinksForWatcher）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/recipients")
     @Operation(summary = "ケア対象者一覧取得（見守り者視点）")
     public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients(HttpServletRequest request) {
@@ -121,6 +126,8 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("当事者の自分側 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定"
             + "（CareLinkService#getPendingInvitationsForUser）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/invitations")
     @Operation(summary = "保留中招待一覧取得")
     public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getPendingInvitations() {
@@ -134,6 +141,8 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("自分側の当事者 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定であり、"
             + "PENDING で作成されるだけで相手の承認がない限り成立しない（CareLinkService#inviteWatcher）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/invite-watcher")
     @Operation(summary = "見守り者招待（ケア対象者から）")
     public ResponseEntity<ApiResponse<CareLinkResponse>> inviteWatcher(
@@ -149,6 +158,8 @@ public class CareLinkController {
     @SelfScopedEndpoint("自分側の当事者 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定であり、"
             + "PENDING で作成されるだけで相手の承認がない限り成立しない"
             + "（CareLinkService#inviteCareRecipient）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/invite-recipient")
     @Operation(summary = "ケア対象者招待（見守り者から）")
     public ResponseEntity<ApiResponse<CareLinkResponse>> inviteRecipient(
@@ -167,6 +178,8 @@ public class CareLinkController {
      * 不存在の linkId は {@code FAMILY_025}（404）。</p>
      */
     @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PatchMapping("/{linkId}")
     @Operation(summary = "ケアリンク通知設定更新")
     public ResponseEntity<ApiResponse<CareLinkResponse>> updateNotifySettings(
@@ -186,6 +199,8 @@ public class CareLinkController {
      * 不存在の linkId は {@code FAMILY_025}（404）。解除は当事者のどちらからでも行える。</p>
      */
     @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @DeleteMapping("/{linkId}")
     @Operation(summary = "ケアリンク解除")
     public ResponseEntity<Void> revokeLink(@PathVariable Long linkId) {
