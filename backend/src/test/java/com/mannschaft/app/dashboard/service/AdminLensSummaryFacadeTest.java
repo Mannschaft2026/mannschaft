@@ -73,6 +73,16 @@ class AdminLensSummaryFacadeTest {
     @Mock
     private BudgetAdminSummaryQueryService budgetAdminSummaryQueryService;
 
+    /** 先行リリース 陣 A3-3: 範囲外の開閉。既定は開（従来の振る舞い。閉鎖中は AdminFacadeExtendedScopeClosureTest で検証）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
+    @org.junit.jupiter.api.BeforeEach
+    void extendedScopeOpenByDefault() {
+        org.mockito.Mockito.lenient().when(extendedScopeGate.isOpen()).thenReturn(true);
+        org.mockito.Mockito.lenient().when(extendedScopeGate.isClosed()).thenReturn(false);
+    }
+
     @InjectMocks
     private AdminLensSummaryFacade facade;
 

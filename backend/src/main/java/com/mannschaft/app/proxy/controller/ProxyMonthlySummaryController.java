@@ -2,7 +2,8 @@ package com.mannschaft.app.proxy.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.proxy.service.ProxyMonthlySummaryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,7 +29,8 @@ import java.util.Map;
  * {@code ProxyInputConsentController#generateScanDownloadUrl} と同じ作法）。</p>
  */
 @Tag(name = "代理入力", description = "F14.1 非デジタル住民対応・代理入力 月次サマリ")
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+// 先行リリース 陣 A3-6: マスター裁可 2026-12-06（論点5）で範囲内へ編入したため閉鎖キーを外した。
+// A1 より前と同じくクラス単位の機能別キーは持たず、各メソッドを常時到達（CORE）として宣言する。
 @RestController
 @RequestMapping("/api/v1/proxy-input/monthly-summaries")
 @RequiredArgsConstructor
@@ -50,6 +52,8 @@ public class ProxyMonthlySummaryController {
      * @return {@code { "downloadUrl": "https://..." }}
      */
     @Operation(summary = "代理入力月次サマリPDF ダウンロードURL取得")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の代理操作（代理入力の月次サマリ）。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/{year}/{month}/{subjectUserId}/download-url")
     public ApiResponse<Map<String, String>> getDownloadUrl(
             @PathVariable int year,

@@ -15,6 +15,8 @@ const form = ref({ title: '', scopeType: 'PERSONAL', scopeId: null as string | n
  * （BE は MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN を 403。掲載申請モデル CMP-261207-0832）。
  * ADMIN のスコープはそのまま並べ、DEPUTY_ADMIN のスコープは既存の /me/permissions で MANAGE_CONTENT を確かめてから並べる
  * （所属一覧には権限が無いため）。確かめられなかったスコープは出さない（出しても作成で 403 になるため）。
+ * /me/permissions は `/{slug}/me/permissions` で slug でしか解決できない（数値 ID だと 404 TEAM_001 / ORG_001）ため、
+ * 所属一覧の slug で問い合わせる（CMP-261210-2021）。選択肢・作成リクエストのスコープ ID は従来どおり数値 ID。
  */
 const api = useApi()
 const MANAGE_CONTENT = 'MANAGE_CONTENT'
@@ -22,9 +24,13 @@ const MANAGE_CONTENT = 'MANAGE_CONTENT'
 const deputyWritableKeys = ref<Set<string>>(new Set())
 let permissionRequestSeq = 0
 
-async function deputyCanWrite(base: 'teams' | 'organizations', id: number | string): Promise<boolean> {
+async function deputyCanWrite(base: 'teams' | 'organizations', slug: string | undefined): Promise<boolean> {
+  // slug が無ければ権限 API を引けない。確かめられないスコープは出さない（fail closed）
+  if (!slug) return false
   try {
-    const res = await api<{ data: { permissions?: string[] } }>(`/api/v1/${base}/${id}/me/permissions`)
+    const res = await api<{ data: { permissions?: string[] } }>(
+      `/api/v1/${base}/${encodeURIComponent(slug)}/me/permissions`,
+    )
     return (res.data?.permissions ?? []).includes(MANAGE_CONTENT)
   } catch (error) {
     captureQuiet(error, { context: 'BlogCreateDialog: 投稿先の権限確認' })
@@ -36,11 +42,11 @@ async function loadDeputyPermissions() {
   const seq = ++permissionRequestSeq
   const targets = [
     ...teamStore.myTeams.filter(team => team.role === 'DEPUTY_ADMIN')
-      .map(team => ({ key: `TEAM:${team.id}`, base: 'teams' as const, id: team.id })),
+      .map(team => ({ key: `TEAM:${team.id}`, base: 'teams' as const, slug: team.slug })),
     ...orgStore.myOrganizations.filter(org => org.role === 'DEPUTY_ADMIN')
-      .map(org => ({ key: `ORGANIZATION:${org.id}`, base: 'organizations' as const, id: org.id })),
+      .map(org => ({ key: `ORGANIZATION:${org.id}`, base: 'organizations' as const, slug: org.slug })),
   ]
-  const results = await Promise.all(targets.map(async t => (await deputyCanWrite(t.base, t.id)) ? t.key : null))
+  const results = await Promise.all(targets.map(async t => (await deputyCanWrite(t.base, t.slug)) ? t.key : null))
   if (seq !== permissionRequestSeq) return
   deputyWritableKeys.value = new Set(results.filter((k): k is string => k !== null))
 }
