@@ -2,8 +2,8 @@
 """FE 全ページの範囲内／範囲外の棚卸し（戦役 CMP-261201-2347・陣 A4-0）。
 
 使い方（リポジトリルートで）:
-    python3 docs/features/early_release/scripts/page_inventory.py --write   # scope-in-routes.txt / scope-out-routes.txt を再生成
-    python3 docs/features/early_release/scripts/page_inventory.py --check   # 正本 2 ファイルが生成結果と一致するか検査（不一致で終了コード 1）
+    python3 docs/features/early_release/scripts/page_inventory.py --write   # scope-in-routes.txt / scope-out-routes.txt と FE 定数 extendedScopeRoutes.generated.ts を再生成
+    python3 docs/features/early_release/scripts/page_inventory.py --check   # 正本 2 ファイルと生成 TS が生成結果と一致するか検査（不一致で終了コード 1）
     python3 docs/features/early_release/scripts/page_inventory.py --report  # ページ単位の判定と根拠を TSV で出す（調査用）
 
 - `frontend/app/pages/` の全 `.vue`（`e2e/` を除く）を列挙し、ファイルパスから Nuxt のルートを作り、
@@ -35,6 +35,8 @@ PAGES = os.path.join(FE_APP, "pages")
 OUT_DIR = os.path.join(ROOT, "docs/features/early_release")
 SCOPE_IN_ROUTES = os.path.join(OUT_DIR, "scope-in-routes.txt")
 SCOPE_OUT_ROUTES = os.path.join(OUT_DIR, "scope-out-routes.txt")
+# 範囲外ルートの FE 定数（陣 A4-1。scope-out-routes.txt の閉鎖対象パターンをそのまま TS のリテラル配列にしたもの）
+CLOSED_ROUTES_TS = os.path.join(ROOT, "frontend/app/constants/extendedScopeRoutes.generated.ts")
 
 MASTER_DATA = "matching/MasterData"
 
@@ -419,6 +421,43 @@ def parse_routes(text):
     return pats, und
 
 
+TS_HEADER = """/**
+ * 先行リリースの範囲外ルート（閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED で閉じるページ）。
+ *
+ * 自動生成ファイル。手書き禁止（手で直しても番人 docs/features/early_release/scripts/test_page_inventory.py が赤になる）。
+ * 正本は docs/features/early_release/scope-out-routes.txt。再生成コマンド（リポジトリルートで）:
+ *   python3 docs/features/early_release/scripts/page_inventory.py --write
+ *
+ * 書式: Nuxt のルートパターン。動的セグメントは `*`（1 セグメント）。`**` は含まない（含むと生成失敗）。
+ * 判定は featureGates.ts の prefixCovers（セグメント単位の前置き）で行う。
+ */
+"""
+TS_OPEN = "export const EXTENDED_SCOPE_CLOSED_ROUTES = ["
+TS_CLOSE = "] as const\n"
+
+
+def render_closed_routes_ts(patterns):
+    """範囲外パターン（scope-out-routes.txt の閉鎖対象）から FE 定数の TS 本文を作る。
+    空、`**` の混入、TS リテラルに載せられない文字を含むときは ValueError（生成失敗）。"""
+    if not patterns:
+        raise ValueError("範囲外ルートが 0 件のため FE 定数を生成できない")
+    for p in patterns:
+        if "**" in p:
+            raise ValueError(f"範囲外ルートに ** は使えない（FE の prefixCovers で解釈できない）: {p}")
+        if not p.startswith("/") or not re.fullmatch(r"[A-Za-z0-9_\-./*]+", p):
+            raise ValueError(f"範囲外ルートの書式が不正: {p!r}")
+    body = "".join(f"  '{p}',\n" for p in patterns)
+    return TS_HEADER + "\n" + TS_OPEN + "\n" + body + TS_CLOSE
+
+
+def parse_closed_routes_ts(text):
+    """生成 TS のリテラル配列を読む（番人・BE 番人と同じ解釈）。"""
+    m = re.search(re.escape(TS_OPEN) + r"\n(.*?)\n\] as const", text, re.S)
+    if not m:
+        raise ValueError("EXTENDED_SCOPE_CLOSED_ROUTES の配列が見つからない")
+    return re.findall(r"'([^']*)'", m.group(1))
+
+
 def generate():
     rows = classify()
     return rows, group_by_route(rows)
@@ -536,9 +575,12 @@ def main(argv):
             f.write(tin)
         with open(SCOPE_OUT_ROUTES, "w", encoding="utf-8") as f:
             f.write(tout)
+        with open(CLOSED_ROUTES_TS, "w", encoding="utf-8") as f:
+            f.write(render_closed_routes_ts(parse_routes(tout)[0]))
         return 0
     if "--check" in argv:
-        bad = [p for p, t in ((SCOPE_IN_ROUTES, tin), (SCOPE_OUT_ROUTES, tout))
+        ts = render_closed_routes_ts(parse_routes(tout)[0])
+        bad = [p for p, t in ((SCOPE_IN_ROUTES, tin), (SCOPE_OUT_ROUTES, tout), (CLOSED_ROUTES_TS, ts))
                if not os.path.exists(p) or ei.rd(p) != t]
         for p in bad:
             print(f"再生成が必要: {os.path.relpath(p, ROOT)}", file=sys.stderr)
