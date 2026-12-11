@@ -6,15 +6,25 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 const requestId = Number(route.params.requestId)
 </script>
 
 <template>
   <div>
-    <div class="mb-4">
-      <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div>
+        <div class="mb-4">
+          <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+        </div>
 
-    <WorkflowRequestDetail scope-type="team" :scope-id="teamSlug" :request-id="requestId" />
+        <WorkflowRequestDetail scope-type="team" :scope-id="teamSlug" :request-id="requestId" />
+      </div>
+    </template>
   </div>
 </template>

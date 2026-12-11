@@ -20,6 +20,7 @@ const calls: { path: string, method: string, body?: Record<string, unknown> }[] 
 let serverVersion = 3
 let postStatus = 'DRAFT'
 let postAuthorId = 999
+let postScope: { teamId: number | null, organizationId: number | null } = { teamId: 5, organizationId: null }
 
 const stubs = {
   PageLoading: true, MarkdownEditor: true, BlogMediaUploader: true, AnnouncementToggle: true, PublicVisibleToggle: { template: '<button data-testid="toggle" />' },
@@ -31,6 +32,7 @@ beforeEach(() => {
   serverVersion = 3
   postStatus = 'DRAFT'
   postAuthorId = 999
+  postScope = { teamId: 5, organizationId: null }
   auth.currentUser = { id: 100 }
   external.api.mockReset()
   external.api.mockImplementation(async (path: string, opts?: { method?: string, body?: Record<string, unknown> }) => {
@@ -45,7 +47,7 @@ beforeEach(() => {
         id: POST_ID,
         content: { title: '他人の記事', body: '本文', slug: 's' },
         meta: { status: postStatus },
-        scope: { teamId: 5, organizationId: null, authorId: postAuthorId },
+        scope: { ...postScope, authorId: postAuthorId },
         audit: { version: serverVersion },
       },
     }
@@ -94,28 +96,50 @@ describe('ブログ編集画面の取得元（CMP-261202-1046）', () => {
     expect(gets.every(isEditSource)).toBe(true)
   })
 
-  describe('作者だけの操作（公開表示の切替・セルフレビュー）', () => {
-    it('管理者（作者でない）が他人の記事を開くと、公開表示の切替は出さず、投稿者のみの案内を出す', async () => {
-      const wrapper = await mountEdit()
-      expect(wrapper.find('[data-testid="toggle"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="blog-public-visible-author-only"]').exists()).toBe(true)
-    })
-
-    it('作者本人が開くと、公開表示の切替を出す', async () => {
-      postAuthorId = 100
+  // CMP-261207-0832: 公開表示の切替は書込の門と同じ人（チーム・組織の記事はスコープ管理者、個人記事は作者本人）。
+  // 編集画面は書込の門（edit-source）を通った人だけが開けるので、チーム・組織の記事を開けた人には切替を出す。
+  // セルフレビューは個人記事の作者だけ（チーム・組織の記事は BE が 409 CMS_008）。
+  describe('公開表示の切替・セルフレビュー（CMP-261207-0832）', () => {
+    it('チーム記事を開いたスコープ管理者（作者でない）には、公開表示の切替を出す', async () => {
       const wrapper = await mountEdit()
       expect(wrapper.find('[data-testid="toggle"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="blog-public-visible-author-only"]').exists()).toBe(false)
     })
 
-    it('セルフレビュー欄は、作者本人にだけ出す（管理者には出さない）', async () => {
+    it('組織記事を開いたスコープ管理者（作者でない）にも、公開表示の切替を出す', async () => {
+      postScope = { teamId: null, organizationId: 7 }
+      const wrapper = await mountEdit()
+      expect(wrapper.find('[data-testid="toggle"]').exists()).toBe(true)
+    })
+
+    it('個人記事は作者本人にだけ切替を出し、それ以外には案内を出す', async () => {
+      postScope = { teamId: null, organizationId: null }
+      const asOther = await mountEdit()
+      expect(asOther.find('[data-testid="toggle"]').exists()).toBe(false)
+      expect(asOther.find('[data-testid="blog-public-visible-author-only"]').exists()).toBe(true)
+
+      postAuthorId = 100
+      const asAuthor = await mountEdit()
+      expect(asAuthor.find('[data-testid="toggle"]').exists()).toBe(true)
+      expect(asAuthor.find('[data-testid="blog-public-visible-author-only"]').exists()).toBe(false)
+    })
+
+    it('セルフレビュー欄は個人記事の作者本人にだけ出す', async () => {
       postStatus = 'PENDING_SELF_REVIEW'
-      const asAdmin = await mountEdit()
-      expect(asAdmin.find('[data-testid="blog-self-review"]').exists()).toBe(false)
+      postScope = { teamId: null, organizationId: null }
+      const asOther = await mountEdit()
+      expect(asOther.find('[data-testid="blog-self-review"]').exists()).toBe(false)
 
       postAuthorId = 100
       const asAuthor = await mountEdit()
       expect(asAuthor.find('[data-testid="blog-self-review"]').exists()).toBe(true)
+    })
+
+    it('チーム記事のセルフレビュー欄は作者本人にも出さない（BE は 409 CMS_008）', async () => {
+      postStatus = 'PENDING_SELF_REVIEW'
+      postAuthorId = 100
+      const wrapper = await mountEdit()
+      expect(wrapper.find('[data-testid="blog-self-review"]').exists()).toBe(false)
     })
   })
 })

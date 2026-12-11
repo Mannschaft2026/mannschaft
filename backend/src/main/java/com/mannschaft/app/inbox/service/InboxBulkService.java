@@ -89,6 +89,9 @@ public class InboxBulkService {
     }
 
     private void applyOne(Long userId, BulkInboxRequest request, TriageTargetRequest item) {
+        // 閉鎖中の範囲外スコープ（委員会）の通知は 403 FEATURE_GATE_001 でスキップ計上（陣 A3-5b）。
+        // notification ドメインを照会するので、委譲先の @Transactional 入口より前（トランザクションの外）で問う（D-3T）
+        inboxAccessGuard.requireSourceInScope(userId, item.getSourceType(), item.getSourceId());
         switch (request.getAction()) {
             case ARCHIVE -> triageService.archive(userId, item.getSourceType(), item.getSourceId());
             case UNARCHIVE -> triageService.unarchive(userId, item.getSourceType(), item.getSourceId());

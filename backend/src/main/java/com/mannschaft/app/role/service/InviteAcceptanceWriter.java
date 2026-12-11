@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.organization.event.OrganizationMemberAuditEvent;
@@ -79,6 +80,7 @@ public class InviteAcceptanceWriter {
     private final UserRoleRepository userRoleRepository;
     private final InviteScopeStateService scopeStates;
     private final ApplicationEventPublisher eventPublisher;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 招待の所属先を射影で返す（T2）。招待行をロックしない読み取りで、Entity は読まない。
@@ -246,6 +248,10 @@ public class InviteAcceptanceWriter {
         if (grantRole != null && !InviteRolePolicy.isInvitable(grantRole.getName())) {
             throw new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
         }
+        // 閉鎖中は閉鎖前に発行された SUPPORTER 招待も承諾させない（陣 A3-4 追補）。
+        if (grantRole != null) {
+            InviteRolePolicy.requireOpenFor(grantRole.getName(), extendedScopeGate);
+        }
         if (!scopeStates.isCurrent(token.scopeType(), token.scopeId(), token.scopeClosureGeneration())) {
             throw new BusinessException(RoleErrorCode.ROLE_002);
         }
@@ -282,6 +288,10 @@ public class InviteAcceptanceWriter {
         RoleEntity grantRole = roleRepository.findById(token.roleId()).orElse(null);
         if (grantRole != null && !InviteRolePolicy.isInvitable(grantRole.getName())) {
             throw new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        // 閉鎖中は閉鎖前に発行された SUPPORTER 招待も承諾させない（陣 A3-4 追補）。
+        if (grantRole != null) {
+            InviteRolePolicy.requireOpenFor(grantRole.getName(), extendedScopeGate);
         }
 
         String scopeType = token.scopeType();
