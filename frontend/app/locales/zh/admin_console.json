@@ -63,6 +63,7 @@
       "admin": "管理员",
       "backToMember": "返回成员视图",
       "openConsole": "打开管理控制台",
+      "widgetListFetchFailed": "无法获取管理员小组件列表。部分卡片无法显示。",
       "widgets": {
         "approvals": "待审批",
         "console": "管理控制台",
