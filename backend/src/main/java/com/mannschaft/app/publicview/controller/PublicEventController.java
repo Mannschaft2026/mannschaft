@@ -4,6 +4,7 @@ import com.mannschaft.app.common.security.IntentionallyPublic;
 import com.mannschaft.app.publicview.dto.PublicEventResponse;
 import com.mannschaft.app.publicview.service.PublicEventQueryService;
 import com.mannschaft.app.publicview.service.PublicOrganizationQueryService;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -73,6 +74,7 @@ public class PublicEventController {
             summary = "チームの公開イベント一覧（未ログイン公開）",
             description = "PUBLIC チームで public_events_enabled=true の場合のみ PUBLIC 可視性の PUBLISHED イベント一覧を返す。"
                     + " フラグが false / PRIVATE チームの場合は 404（IDOR 対策で隠蔽）。")
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
     public Page<PublicEventResponse> listTeamEvents(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "0") int page,
@@ -93,6 +95,7 @@ public class PublicEventController {
             summary = "組織の公開イベント一覧（未ログイン公開）",
             description = "PUBLIC 組織で public_events_enabled=true の場合のみ PUBLIC 可視性の PUBLISHED イベント一覧を返す。"
                     + " フラグが false / PRIVATE 組織の場合は 404（IDOR 対策で隠蔽）。")
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
     public Page<PublicEventResponse> listOrganizationEvents(
             @PathVariable String slug,
             @RequestParam(defaultValue = "0") int page,

@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentMapper;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
@@ -30,18 +31,20 @@ public class RecruitmentSubcategoryService {
     private final RecruitmentSubcategoryRepository subcategoryRepository;
     private final RecruitmentCategoryRepository categoryRepository;
     private final AccessControlService accessControlService;
+    /** 閲覧の在籍確認に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final RecruitmentMapper mapper;
 
     /**
      * 指定スコープのサブカテゴリを取得する。
      *
      * <p>認可根治戦役 Wave7: 兄弟の {@link #create}/{@link #archive} と同一スコープの
-     * {@link AccessControlService#checkMembership} で会員に限定する
-     * （読取＝会員・変更＝ADMINの通例。書込系は checkAdminOrAbove）。</p>
+     * 共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）で
+     * 会員に限定する（読取＝会員・変更＝ADMINの通例。書込系は checkAdminOrAbove）。</p>
      */
     public List<RecruitmentSubcategoryResponse> listByScope(
             RecruitmentScopeType scopeType, Long scopeId, Long categoryId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
         List<RecruitmentSubcategoryEntity> entities;
         if (categoryId != null) {
             entities = subcategoryRepository

@@ -12,6 +12,7 @@ import com.mannschaft.app.notification.fanout.NotificationFanoutJobStatus;
 import com.mannschaft.app.notification.fanout.NotificationFanoutWorker;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.RoleSeedSupport;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -20,6 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -69,6 +72,51 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
     private PlatformTransactionManager transactionManager;
     @Autowired
     private JdbcTemplate jdbc;
+
+    // このクラスは @Transactional でなく（Worker の配信を commit 済みの行で通すため）、フィクスチャは commit されて残る。
+    // 退会済み（deleted_at あり）の users 行を残すと、AUTO_INCREMENT の採番が後続 IT の固定 userId
+    // （MembershipTestHelper.insertActiveUser）と重なったとき「固定ユーザーが ACTIVE ではない」で
+    // 実行順依存に落とす（TeamOrgSingleParentResponseParityIT の userId=3842 で実発生）。作った行は必ず消す。
+    private final List<Long> createdUsers = Collections.synchronizedList(new ArrayList<>());
+    private final List<Long> createdTeams = Collections.synchronizedList(new ArrayList<>());
+    private final List<Long> createdOrganizations = Collections.synchronizedList(new ArrayList<>());
+    private final List<Long> createdPermissionGroups = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> createdNotificationTypes = Collections.synchronizedList(new ArrayList<>());
+
+    @AfterEach
+    void removeCommittedFixtures() {
+        for (String notificationType : List.copyOf(createdNotificationTypes)) {
+            jdbc.update("DELETE m FROM notification_fanout_job_messages m "
+                    + "JOIN notification_fanout_jobs j ON j.id = m.job_id WHERE j.notification_type = ?", notificationType);
+            jdbc.update("DELETE FROM notification_fanout_jobs WHERE notification_type = ?", notificationType);
+            jdbc.update("DELETE FROM notifications WHERE notification_type = ?", notificationType);
+        }
+        for (Long userId : List.copyOf(createdUsers)) {
+            jdbc.update("DELETE FROM notifications WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM user_permission_groups WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", userId);
+        }
+        for (Long groupId : List.copyOf(createdPermissionGroups)) {
+            jdbc.update("DELETE FROM user_permission_groups WHERE group_id = ?", groupId);
+            jdbc.update("DELETE FROM permission_group_permissions WHERE group_id = ?", groupId);
+            jdbc.update("DELETE FROM permission_groups WHERE id = ?", groupId);
+        }
+        for (Long userId : List.copyOf(createdUsers)) {
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        }
+        for (Long teamId : List.copyOf(createdTeams)) {
+            jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+        }
+        for (Long orgId : List.copyOf(createdOrganizations)) {
+            jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
+        }
+        createdNotificationTypes.clear();
+        createdUsers.clear();
+        createdPermissionGroups.clear();
+        createdTeams.clear();
+        createdOrganizations.clear();
+    }
 
     // =====================================================================
     // ORGANIZATION_ADMINS
@@ -142,6 +190,7 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
     void 組織ADMIN宛てのジョブはWorkerが組織ADMINにだけaction_url付きで配信する() {
         OrgFixture f = seedOrganization();
         String notificationType = "F0121_IT_G117_" + UUID.randomUUID().toString().substring(0, 8);
+        createdNotificationTypes.add(notificationType);
         String actionUrl = "/organizations/f0121-it/member-teams?view=applications";
 
         UUID jobId = new TransactionTemplate(transactionManager).execute(status ->
@@ -351,7 +400,9 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
                         + "VALUES (?, 'G117', 'テスト', 'G117テスト', 'ACTIVE', " + (deleted ? "NOW()" : "NULL") + ", "
                         + "1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
                 email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        long id = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        createdUsers.add(id);
+        return id;
     }
 
     private long insertOrganization() {
@@ -360,7 +411,9 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
                 + "supporter_enabled, version, slug, created_at, updated_at) "
                 + "VALUES (?, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
                 + "CONCAT('g117o-', LEFT(REPLACE(UUID(),'-',''),10)), NOW(), NOW())", name);
-        return jdbc.queryForObject("SELECT id FROM organizations WHERE name = ?", Long.class, name);
+        long id = jdbc.queryForObject("SELECT id FROM organizations WHERE name = ?", Long.class, name);
+        createdOrganizations.add(id);
+        return id;
     }
 
     private long insertTeam() {
@@ -368,7 +421,9 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
         jdbc.update("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                 + "created_at, updated_at) VALUES (?, 'PUBLIC', 1, 0, 0, "
                 + "CONCAT('g117t-', LEFT(REPLACE(UUID(),'-',''),10)), NOW(), NOW())", name);
-        return jdbc.queryForObject("SELECT id FROM teams WHERE name = ?", Long.class, name);
+        long id = jdbc.queryForObject("SELECT id FROM teams WHERE name = ?", Long.class, name);
+        createdTeams.add(id);
+        return id;
     }
 
     private void grantOrgRole(long userId, long orgId, String roleName) {
@@ -408,6 +463,7 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
                 + "deleted_at, created_at, updated_at) VALUES (?, NULL, ?, ?, NULL, "
                 + (deleted ? "NOW()" : "NULL") + ", NOW(), NOW())", teamId, targetRole, name);
         long groupId = jdbc.queryForObject("SELECT id FROM permission_groups WHERE name = ?", Long.class, name);
+        createdPermissionGroups.add(groupId);
         jdbc.update("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) VALUES (?, ?, NOW())",
                 groupId, permissionId);
         return groupId;

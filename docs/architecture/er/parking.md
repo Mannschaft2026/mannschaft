@@ -206,6 +206,7 @@ erDiagram
 | `max_visitor_reservations_per_day` | `smallint unsigned` | NO | `2` |  |
 | `visitor_reservation_max_days_ahead` | `smallint unsigned` | NO | `30` |  |
 | `visitor_reservation_requires_approval` | `tinyint(1)` | NO | `1` |  |
+| `visitor_self_check_in_allowed` | `tinyint(1)` | NO | `1` |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 

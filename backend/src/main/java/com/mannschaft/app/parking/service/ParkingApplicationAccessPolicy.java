@@ -34,8 +34,9 @@ public class ParkingApplicationAccessPolicy {
     }
 
     /**
-     * 来場者予約の承認・却下・チェックイン・完了ができるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
+     * 来場者予約の承認・却下と、他人の予約のチェックイン・完了ができるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
      * F09.3 §2 権限表どおり、申請の承認・却下と同じ判定（CMP-261209-0439）。結果は Service へ boolean で渡す。
+     * 予約者本人によるチェックイン・完了（CMP-261209-0440）は Service が本人性とスコープ設定で判定する。
      */
     public boolean canManage(String scopeType, Long scopeId, Long userId) {
         return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, MANAGE_PARKING);
