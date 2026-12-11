@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.tournament.StatAggregationType;
 import com.mannschaft.app.tournament.StatDataType;
 import com.mannschaft.app.tournament.TiebreakerCriteria;
@@ -58,12 +59,14 @@ public class TournamentTemplateService {
     private final SystemTournamentPresetStatDefRepository presetStatDefRepository;
     private final TournamentMapper mapper;
     private final AccessControlService accessControlService;
+    /** 閲覧の在籍確認を共通の門へ（組織スコープでは checkMembership と同一。CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * テンプレート一覧を取得する（閲覧系）。組織メンバーであることを要求する。
      */
     public Page<TemplateResponse> listTemplates(Long orgId, Long userId, Pageable pageable) {
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
         return templateRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId, pageable)
                 .map(entity -> mapper.toTemplateResponse(entity,
                         List.of(), List.of()));
@@ -74,7 +77,7 @@ public class TournamentTemplateService {
      * templateId が path orgId 配下であることを束縛検証する（他組織 templateId の越境を 404 で遮断）。
      */
     public TemplateResponse getTemplate(Long orgId, Long templateId, Long userId) {
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
         findTemplateInOrgOrThrow(orgId, templateId);
         return buildTemplateResponse(templateId);
     }

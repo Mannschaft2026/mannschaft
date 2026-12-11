@@ -23,7 +23,13 @@ import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.notification.service.NotificationBulkFanoutService;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.repository.InviteTokenRepository;
+import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.repository.RoleRepository;
+import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.membership.repository.MembershipRepository;
+import org.mockito.AdditionalAnswers;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
 import com.mannschaft.app.signage.entity.SignageScreenEntity;
 import com.mannschaft.app.signage.repository.SignageAccessTokenRepository;
@@ -107,6 +113,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SignageAccessTokenRepository signageTokenRepository;
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private MembershipsBulkEndedEventAdapter bulkEndedAdapter;
+    @Autowired private RoleService roleService;
     @Autowired private ChatChannelRepository chatChannelRepository;
     @Autowired private ChatChannelMemberRepository chatChannelMemberRepository;
     @Autowired private com.mannschaft.app.notification.event.TeamMembersOnlyTransitionNotificationListener notificationListener;
@@ -502,7 +509,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     // ───────── 一括退出の後始末（アダプタ） ─────────
 
     @Test
-    @DisplayName("AC-0159-53: 旧在籍由来のチーム系チャンネル参加と在籍数は退出と同じトランザクションで確定し、遅れた後始末は再加入後の参加行・人数を変えず認可キャッシュ世代も進めない")
+    @DisplayName("AC-0159-53: 実際の後始末を止めた状態で、退出直後に旧在籍由来のチャンネル参加と在籍数が確定し、再加入・再招待の後に後始末を流しても再加入後の参加行は残り認可キャッシュ世代も進めない")
     void 一括退出の後始末は再加入と取り違えない() throws Exception {
         Long rejoined = supporters.get(0);
         Long gone = supporters.get(1);
@@ -516,45 +523,104 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         }
         jdbc.update("UPDATE teams SET member_count = 10 WHERE id = ?", fixture.teamId);
 
-        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
-                Actor.ADMIN).status()).isEqualTo(200);
-
-        assertThat(chatMemberships(channel)).as("旧在籍由来の招待制チャンネル参加は退出と同時に消える").isEmpty();
-        assertThat(memberCount()).as("在籍数は退出と同じトランザクションで 3 人ぶん減る").isEqualTo(7);
-        awaitEventPoolIdle();
-        assertThat(memberCount()).as("非同期の後始末で重ねて減らさない").isEqualTo(7);
-
-        // 遅れた後始末より前に 1 人が再加入し、招待制チャンネルへ再招待された状態を作る（再加入の ASSIGNED で +1 相当）
-        List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
-        for (Long userId : List.of(rejoined, gone)) {
-            ended.add(new MembershipsBulkEndedEvent.EndedMembership(userId, jdbc.queryForObject(
-                    "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? "
-                            + "AND left_at IS NOT NULL", Long.class, userId, fixture.teamId)));
-        }
-        tx.executeWithoutResult(t -> {
-            ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE");
-            MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, fixture.teamId, RoleKind.SUPPORTER);
-        });
-        tx.executeWithoutResult(t -> chatChannelMemberRepository.saveAndFlush(ChatChannelMemberEntity.builder()
-                .channelId(channel).userId(rejoined).build()));
-        jdbc.update("UPDATE teams SET member_count = 8 WHERE id = ?", fixture.teamId);
+        // 実際の一括退出のアダプタを、区切りの最初の問い合わせ（再加入の判定）の手前で止める
         MembershipsBulkEndedEventAdapter target = AopTestUtils.getUltimateTargetObject(bulkEndedAdapter);
+        Object realRepository = ReflectionTestUtils.getField(target, "membershipRepository");
+        CountDownLatch reached = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        MembershipRepository paused = Mockito.mock(MembershipRepository.class,
+                AdditionalAnswers.delegatesTo(realRepository));
+        Mockito.doAnswer(inv -> {
+            reached.countDown();
+            assertThat(release.await(60, TimeUnit.SECONDS)).as("試練がアダプタを解放する").isTrue();
+            return ((MembershipRepository) realRepository).lockActiveUserIdsInScope(
+                    inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+        }).when(paused).lockActiveUserIdsInScope(any(), any(), any());
+        List<String> sqls = new ArrayList<>();
+        try {
+            ReflectionTestUtils.setField(target, "membershipRepository", paused);
 
-        List<String> sqls;
-        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
-            target.onMembershipsBulkEnded(new MembershipsBulkEndedEvent("TEAM", fixture.teamId, ended,
-                    MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
-            sqls = capture.capturedSqls();
+            assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true,
+                    teamVersion(fixture.teamId))), Actor.ADMIN).status()).isEqualTo(200);
+            assertThat(reached.await(30, TimeUnit.SECONDS)).as("アダプタが止まった位置に着いた").isTrue();
+
+            // 後始末が走る前の DB: 旧在籍由来の参加行は消え、在籍数は在籍実勢（ADMIN・DEPUTY_ADMIN・MEMBER の 3 人）
+            assertThat(chatMemberships(channel)).as("旧在籍由来の招待制チャンネル参加は退出と同時に消える").isEmpty();
+            assertThat(memberCount()).as("在籍数は退出と同じトランザクションで再集計される").isEqualTo(3);
+
+            // 後始末より前に 1 人が再加入し、招待制チャンネルへ再招待された状態を作る
+            tx.executeWithoutResult(t -> {
+                ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE");
+                MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, fixture.teamId, RoleKind.SUPPORTER);
+            });
+            tx.executeWithoutResult(t -> chatChannelMemberRepository.saveAndFlush(ChatChannelMemberEntity.builder()
+                    .channelId(channel).userId(rejoined).build()));
+            jdbc.update("UPDATE teams SET member_count = 4 WHERE id = ?", fixture.teamId);
+        } finally {
+            release.countDown();
+            try {
+                awaitEventPoolIdle();
+            } finally {
+                ReflectionTestUtils.setField(target, "membershipRepository", realRepository);
+            }
         }
 
-        assertThat(chatMemberships(channel)).as("再加入後に付いた参加行は残る").containsExactly(rejoined);
-        assertThat(memberCount()).as("遅れた後始末は在籍数を変えない").isEqualTo(8);
+        assertThat(chatMemberships(channel)).as("再加入後に付いた参加行は遅れた後始末で消えない").containsExactly(rejoined);
+        assertThat(memberCount()).as("遅れた後始末は在籍数を変えない（発行元で確定済み）").isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, rejoined, fixture.teamId))
                 .as("再加入後の在籍はそのまま").isEqualTo(1);
-        assertThat(sqls.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT)
+
+        // 認可キャッシュ世代: 後始末を同期で流しても世代の SQL は 0 本（発行元で 1 回だけ進めて確定済み）
+        List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
+        ended.add(new MembershipsBulkEndedEvent.EndedMembership(gone, jdbc.queryForObject(
+                "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? "
+                        + "AND left_at IS NOT NULL", Long.class, gone, fixture.teamId)));
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            target.onMembershipsBulkEnded(new MembershipsBulkEndedEvent("TEAM", fixture.teamId, ended,
+                    MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+            sqls.addAll(capture.capturedSqls());
+        }
+        assertThat(sqls.stream().filter(sql -> sql.toLowerCase(java.util.Locale.ROOT)
                 .contains("role_permission_cache_generations")).count())
-                .as("認可キャッシュ世代は発行元で確定済みなので後始末では 0 本").isZero();
+                .as("認可キャッシュ世代は後始末では 0 本").isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-53: ロール変更 API で GUEST にした利用者（GUEST の割当が在籍を伴う）も、非公開化で在籍が終わり非公開チームを閲覧できない")
+    void ロール変更で作ったゲストも在籍ごと外れる() throws Exception {
+        // ロール変更 API は既存のロール割当を要するので、DEPUTY_ADMIN の割当と在籍を持つ利用者を用意して GUEST へ変える
+        Long changed = tx.execute(t -> {
+            Long id = newUser();
+            MembershipTestHelper.insertUserRole(em, id, "DEPUTY_ADMIN", fixture.teamId, null);
+            MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, fixture.teamId, RoleKind.MEMBER);
+            return id;
+        });
+        Long guestRoleId = roleRepository.findByName("GUEST").orElseThrow().getId();
+        roleService.changeRole(fixture.teamId, "TEAM", changed, new RoleChangeRequest(guestRoleId),
+                fixture.user(Actor.ADMIN));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, changed, fixture.teamId))
+                .as("前提: GUEST への変更でも在籍（MEMBER）が残る").isEqualTo(1);
+
+        Resp resp = perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
+                Actor.ADMIN);
+
+        assertThat(resp.status()).as("%s", resp).isEqualTo(200);
+        assertThat(resp.data().path("visibilityTransition").path("removedGuests").asInt())
+                .as("フィクスチャの GUEST とロール変更で作ったゲスト").isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, changed, fixture.teamId))
+                .as("GUEST 由来の在籍も終わる").isZero();
+        assertThat(guestRows()).isZero();
+        Resp asChanged = performAs(get("/api/v1/teams/{slug}", fixture.teamSlug), changed);
+        Resp asOutsider = perform(get("/api/v1/teams/{slug}", fixture.teamSlug), Actor.OUTSIDER);
+        assertThat(asChanged.status()).as("非公開チームを閲覧できない（部外者と同一）").isEqualTo(asOutsider.status())
+                .isEqualTo(403);
+        assertThat(asChanged.code()).isEqualTo(asOutsider.code());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, fixture.user(Actor.DEPUTY_ADMIN), fixture.teamId))
+                .as("正式メンバー（DEPUTY_ADMIN）の在籍は外さない").isEqualTo(1);
     }
 
     private List<Long> chatMemberships(Long channelId) {

@@ -89,16 +89,24 @@ public class ChatMemberService {
         return chatMapper.toMemberResponseList(added);
     }
 
-    /** スコープ連動チャネルへの追加対象が当該スコープに在籍していることを確認する。 */
+    /**
+     * スコープ連動チャネルへの追加対象が当該スコープに在籍していることを確認する。
+     *
+     * <p>CMP-261124-0159: 在籍行のロックは重複を除いて利用者 ID の昇順で取る（チャンネル作成
+     * {@code ChatChannelService#createChannel} と同じ順序。リクエスト順でロックすると、作成と追加・追加どうしで
+     * 逆順になり循環待ちになり得る）。</p>
+     */
     private void requireScopeMembership(ChatChannelEntity channel, List<Long> userIds) {
+        java.util.SortedSet<Long> ordered = new java.util.TreeSet<>();
+        userIds.stream().filter(java.util.Objects::nonNull).forEach(ordered::add);
         if (channel.getChannelType() == ChannelType.TEAM_PUBLIC
                 || channel.getChannelType() == ChannelType.TEAM_PRIVATE) {
-            for (Long userId : userIds) {
+            for (Long userId : ordered) {
                 requireActiveMembershipForUpdate(userId, ScopeType.TEAM, channel.getTeamId());
             }
         } else if (channel.getChannelType() == ChannelType.ORG_PUBLIC
                 || channel.getChannelType() == ChannelType.ORG_PRIVATE) {
-            for (Long userId : userIds) {
+            for (Long userId : ordered) {
                 requireActiveMembershipForUpdate(userId, ScopeType.ORGANIZATION, channel.getOrganizationId());
             }
         }

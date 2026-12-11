@@ -47,6 +47,7 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
 
     @Autowired private TeamVisibilityTransitionFacade facade;
     @Autowired private SupporterService supporterService;
+    @Autowired private com.mannschaft.app.role.service.RoleService roleService;
     @Autowired private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @Autowired private SupporterApplicationRepository applicationRepository;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
@@ -212,6 +213,125 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
             assertThat(usedCount(tokenId)).as("round=%s 使用回数＝在籍の有無（二重計上なし）", round)
                     .isEqualTo((int) memberships);
             assertThat(revokedAt(tokenId)).as("非公開化で SUPPORTER トークンは失効").isNotNull();
+        }
+        assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-45/53: GUEST から DEPUTY_ADMIN への昇格と非公開化を 2 スレッドで 20 回並行しても、昇格した人の在籍は残り（外された人はロールも在籍も無い）、デッドロック 0 回")
+    void GUESTからの昇格と非公開化の並行() {
+        Long deputyRole = roleId(scope("TEAM"), "DEPUTY_ADMIN", 3);
+        int deadlocks = 0;
+        for (int round = 0; round < ROUNDS; round++) {
+            Scope team = raceTeam();
+            Long admin = admin(team);
+            Long guest = actorWithRole(team, "GUEST", 0);
+            raceUsers.add(guest);
+            insertMembership(team, guest, "MEMBER"); // GUEST の割当が作った在籍（joinMembershipForRoleGrant）を模す
+            UpdateTeamRequest req = toMembersOnly(team);
+
+            Outcomes outcomes = race(() -> roleService.changeRole(team.id(), "TEAM", guest,
+                            new com.mannschaft.app.role.dto.RoleChangeRequest(deputyRole), admin),
+                    () -> facade.updateTeam(team.id(), req, admin));
+
+            if (isDeadlock(outcomes.entry()) || isDeadlock(outcomes.transition())) {
+                deadlocks++;
+            }
+            assertThat(outcomes.transition()).as("round=%s 非公開化は成功する", round).isNull();
+            assertThat(outcomes.entry()).as("round=%s 昇格は成功するか業務上の拒否（非公開化が先なら ROLE_001）", round)
+                    .satisfiesAnyOf(e -> assertThat(e).isNull(),
+                            e -> assertThat(e).isInstanceOf(com.mannschaft.app.common.BusinessException.class));
+            List<String> roles = jdbc.queryForList("SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                    + "WHERE ur.user_id = ? AND ur.team_id = ?", String.class, guest, team.id());
+            long active = jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                    + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id());
+            if (roles.contains("DEPUTY_ADMIN")) {
+                assertThat(active).as("round=%s 昇格した人の在籍は残る", round).isEqualTo(1);
+            } else {
+                assertThat(roles).as("round=%s 外された人の GUEST の割当は消える", round).isEmpty();
+                assertThat(active).as("round=%s 外された人の在籍は終わる", round).isZero();
+            }
+        }
+        assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-53: 非公開化がチーム行を持って GUEST の割当を消している間に昇格が待ち、非公開化の確定後は最新のロール行を読んで ROLE_001 になる（順序を固定）")
+    void 非公開化が先に確定したGUESTの昇格はROLE_001() throws Exception {
+        Long deputyRole = roleId(scope("TEAM"), "DEPUTY_ADMIN", 3);
+        Scope team = raceTeam();
+        Long admin = admin(team);
+        Long guest = actorWithRole(team, "GUEST", 0);
+        raceUsers.add(guest);
+        insertMembership(team, guest, "MEMBER");
+        UpdateTeamRequest req = toMembersOnly(team);
+
+        // 非公開化のトランザクションを、チーム行の排他ロックと GUEST の削除を済ませた状態で止める
+        CountDownLatch transitionHolding = new CountDownLatch(1);
+        CountDownLatch releaseTransition = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            org.springframework.transaction.support.TransactionTemplate tx =
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            Future<?> transition = pool.submit(() -> tx.executeWithoutResult(status -> {
+                facade.updateTeam(team.id(), req, admin);
+                transitionHolding.countDown();
+                await(releaseTransition);
+            }));
+            await(transitionHolding);
+            Future<?> promotion = pool.submit(() -> roleService.changeRole(team.id(), "TEAM", guest,
+                    new com.mannschaft.app.role.dto.RoleChangeRequest(deputyRole), admin));
+            // 昇格がチーム行の共有ロックを待っていることを確かめてから、非公開化を確定させる
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(20)).until(() ->
+                    jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits", Long.class) > 0);
+            releaseTransition.countDown();
+
+            assertThat(outcome(transition)).as("非公開化は成功する").isNull();
+            Throwable denied = outcome(promotion);
+            assertThat(denied).as("昇格は最新のロール行を読み ROLE_001（楽観ロック競合・500 にならない）")
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            assertThat(((com.mannschaft.app.common.BusinessException) denied).getErrorCode().getCode())
+                    .isEqualTo("ROLE_001");
+        } finally {
+            releaseTransition.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForList("SELECT ur.id FROM user_roles ur WHERE ur.user_id = ? AND ur.team_id = ?",
+                Long.class, guest, team.id())).as("ロールは残らない").isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id())).isZero();
+    }
+
+    @Test
+    @DisplayName("AC-0159-45: GUEST の除名・自主退会と非公開化を 2 スレッドで 20 回ずつ並行しても、デッドロック 0 回・GUEST の割当も在籍も残らない")
+    void GUESTの除名と自主退会と非公開化の並行() {
+        int deadlocks = 0;
+        for (int round = 0; round < ROUNDS * 2; round++) {
+            boolean selfLeave = round % 2 == 1;
+            Scope team = raceTeam();
+            Long admin = admin(team);
+            Long guest = actorWithRole(team, "GUEST", 0);
+            raceUsers.add(guest);
+            insertMembership(team, guest, "MEMBER"); // GUEST の割当が作った在籍（joinMembershipForRoleGrant）を模す
+            UpdateTeamRequest req = toMembersOnly(team);
+
+            Outcomes outcomes = race(selfLeave
+                            ? () -> roleService.leaveScope(guest, team.id(), "TEAM")
+                            : () -> roleService.removeMember(team.id(), "TEAM", guest, admin),
+                    () -> facade.updateTeam(team.id(), req, admin));
+
+            if (isDeadlock(outcomes.entry()) || isDeadlock(outcomes.transition())) {
+                deadlocks++;
+            }
+            assertThat(outcomes.transition()).as("round=%s 非公開化は成功する", round).isNull();
+            assertThat(outcomes.entry()).as("round=%s 除名・退会は成功するか業務上の拒否（非公開化が先なら ROLE_001）", round)
+                    .satisfiesAnyOf(e -> assertThat(e).isNull(),
+                            e -> assertThat(e).isInstanceOf(com.mannschaft.app.common.BusinessException.class));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_roles WHERE user_id = ? AND team_id = ?",
+                    Long.class, guest, team.id())).as("round=%s GUEST の割当は残らない", round).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                    + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id()))
+                    .as("round=%s 在籍は残らない", round).isZero();
         }
         assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
     }

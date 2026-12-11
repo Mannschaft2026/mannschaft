@@ -19,12 +19,13 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * <p>RoleService の {@code assignRole / changeRole / removeMember / leaveScope /
  * transferOwnership} が発火する {@link MembershipChangedEvent} を
  * {@link TransactionPhase#AFTER_COMMIT} で受信し、TEAM スコープの場合のみ
- * {@code teams.member_count} を +1 / -1 する。</p>
+ * {@code teams.member_count} をチーム行のロック下で在籍実勢から再集計する（CMP-261124-0159 で ±1 の相対更新から変更。
+ * 非公開化の一括退出が同じ tx で再集計するため、反映の順序に依らず同じ値に収束させる）。</p>
  *
  * <h3>イベント種別ごとの挙動</h3>
  * <ul>
- *   <li>{@link MembershipChangedEvent.ChangeType#ASSIGNED} — +1（新規ロール割当）</li>
- *   <li>{@link MembershipChangedEvent.ChangeType#REMOVED}  — -1（除名・退会）</li>
+ *   <li>{@link MembershipChangedEvent.ChangeType#ASSIGNED} — 再集計（新規ロール割当）</li>
+ *   <li>{@link MembershipChangedEvent.ChangeType#REMOVED}  — 再集計（除名・退会）</li>
  *   <li>{@link MembershipChangedEvent.ChangeType#CHANGED}  — no-op（既存メンバーのロール変更で人数不変）</li>
  * </ul>
  *
@@ -68,27 +69,22 @@ public class TeamMemberCountListener {
             return; // ORGANIZATION スコープは対象外
         }
         if (event.appliedInIssuingTransaction()) {
-            // 一括退出の再発行（CMP-261124-0159）: 減算は退出と同じトランザクションで人数分まとめて確定済み
-            //（再加入の有無にかかわらず旧在籍の終了を反映する。ここで重ねて減らさない）
+            // 一括退出の再発行（CMP-261124-0159）: 在籍数は退出と同じトランザクションで再集計して確定済み
             return;
         }
 
+        if (event.changeType() == MembershipChangedEvent.ChangeType.CHANGED) {
+            return; // 既存メンバーのロール変更は人数不変のためカウント更新不要
+        }
         try {
-            switch (event.changeType()) {
-                case ASSIGNED -> {
-                    int updated = teamRepository.incrementMemberCount(event.scopeId());
-                    log.debug("TeamMemberCountListener: +1 (teamId={}, userId={}, updated={})",
-                            event.scopeId(), event.userId(), updated);
-                }
-                case REMOVED -> {
-                    int updated = teamRepository.decrementMemberCount(event.scopeId());
-                    log.debug("TeamMemberCountListener: -1 (teamId={}, userId={}, updated={})",
-                            event.scopeId(), event.userId(), updated);
-                }
-                case CHANGED -> {
-                    // 既存メンバーのロール変更は人数不変のためカウント更新不要
-                }
-            }
+            // CMP-261124-0159: ±1 の相対更新をやめ、チーム行をロックした下で在籍実勢から再集計する。
+            // 加入の反映（この AFTER_COMMIT）と非公開化の一括退出（同じ tx で再集計）がどの順で確定しても同じ値に収束する
+            //（相対更新では、反映待ちの加入者を一括退出で外すと減算の後に加算が走り過大になる）。
+            teamRepository.lockForMemberCount(event.scopeId());
+            long count = teamRepository.countLiveMembers(event.scopeId());
+            int updated = teamRepository.setMemberCount(event.scopeId(), count);
+            log.debug("TeamMemberCountListener: 再集計 (teamId={}, userId={}, changeType={}, count={}, updated={})",
+                    event.scopeId(), event.userId(), event.changeType(), count, updated);
         } catch (Exception ex) {
             // best-effort 同期。失敗してもサービス全体は止めず夜次バッチで補正する
             log.warn("TeamMemberCountListener: member_count 同期更新失敗 "

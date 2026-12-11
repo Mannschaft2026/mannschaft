@@ -34,7 +34,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | ドメイン | テーブル数 | ビュー数 |
 | --- | --- | --- |
 | [actionmemo](actionmemo.md) | 5 | 0 |
-| [activity](activity.md) | 6 | 0 |
+| [activity](activity.md) | 7 | 0 |
 | [admin](admin.md) | 9 | 0 |
 | [advertising](advertising.md) | 29 | 0 |
 | [analytics](analytics.md) | 11 | 0 |
@@ -123,7 +123,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [search](search.md) | 2 | 0 |
 | [securityincident](securityincident.md) | 1 | 0 |
 | [service](service.md) | 8 | 0 |
-| [shift](shift.md) | 12 | 0 |
+| [shift](shift.md) | 13 | 0 |
 | [shiftbudget](shiftbudget.md) | 10 | 0 |
 | [signage](signage.md) | 5 | 0 |
 | [skill](skill.md) | 3 | 0 |
@@ -147,9 +147,9 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [weather](weather.md) | 4 | 0 |
 | [webhook](webhook.md) | 5 | 0 |
 | [workflow](workflow.md) | 8 | 0 |
-| [_unmapped](_unmapped.md) | 10 | 8 |
+| [_unmapped](_unmapped.md) | 11 | 8 |
 
 - ドメイン数（`_unmapped` を除く）: 114
-- テーブル合計: 856（`flyway_schema_history` を除く）
+- テーブル合計: 859（`flyway_schema_history` を除く）
 - ビュー合計: 8
-- Entity 未紐付け（`_unmapped.md`）: テーブル 10 件 / ビュー 8 件
+- Entity 未紐付け（`_unmapped.md`）: テーブル 11 件 / ビュー 8 件

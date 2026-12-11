@@ -229,7 +229,8 @@ interface RawAdminPaymentSummary {
 }
 
 interface RawAdminBusinessAlert {
-  new_reservations: number
+  /** 範囲外（予約）が閉じている間は BE が省略する（先行リリース 陣 A3-3）。 */
+  new_reservations?: number
   unread_inquiries: number
 }
 
@@ -271,7 +272,8 @@ function toAdminPaymentSummary(r: RawAdminPaymentSummary): AdminPaymentSummary {
 
 function toAdminBusinessAlert(r: RawAdminBusinessAlert): AdminBusinessAlert {
   return {
-    newReservations: r.new_reservations ?? 0,
+    // 省略（閉鎖中）は 0 で埋めず undefined のまま渡す。画面は行ごと隠す
+    newReservations: r.new_reservations ?? undefined,
     unreadInquiries: r.unread_inquiries ?? 0,
   }
 }

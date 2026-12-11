@@ -586,11 +586,32 @@ public interface TeamRepository
             java.util.Collection<String> slugs, TeamEntity.LifecycleStatus lifecycleStatus);
 
     /**
-     * 非公開化フロー（CMP-261124-0159）: 一括退出した人数ぶん {@code member_count} を減らす（UPDATE 1 本）。
-     * 1 件ずつの退出では {@code TeamMemberCountListener} が REMOVED ごとに 1 ずつ減らす処理の一括版。
+     * 在籍数の再集計の直列化（CMP-261124-0159）: チーム行を {@code FOR UPDATE} で取る（1 本）。
+     * 再集計はこのロックの下で、ロック取得後の確定済みの状態から数える（在籍の増減とその反映の順序に依らず収束させる）。
+     *
+     * @return ロックした行数（0 = 存在しない）
      */
+    @Query(value = "SELECT COUNT(*) FROM teams WHERE id = :teamId FOR UPDATE", nativeQuery = true)
+    long lockForMemberCount(@Param("teamId") Long teamId);
+
+    /**
+     * 1 チームの在籍実勢（{@link #recalculateMemberCounts} と同じ条件: user_roles ∪ 在籍中の memberships、
+     * 生存している ACTIVE な利用者）を数える（1 本。CMP-261124-0159）。
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM (
+                SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                UNION
+                SELECT ms.user_id AS user_id FROM memberships ms
+                  WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
+            ) cand
+            JOIN users u ON u.id = cand.user_id
+            WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+            """, nativeQuery = true)
+    long countLiveMembers(@Param("teamId") Long teamId);
+
+    /** 在籍数を確定値で書き込む（{@link #lockForMemberCount} の下で {@link #countLiveMembers} の結果を入れる）。 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "UPDATE teams SET member_count = GREATEST(member_count - :count, 0) "
-            + "WHERE id = :teamId AND deleted_at IS NULL", nativeQuery = true)
-    int decrementMemberCountBy(@Param("teamId") Long teamId, @Param("count") int count);
+    @Query(value = "UPDATE teams SET member_count = :count WHERE id = :teamId AND deleted_at IS NULL", nativeQuery = true)
+    int setMemberCount(@Param("teamId") Long teamId, @Param("count") long count);
 }

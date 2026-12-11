@@ -2,6 +2,7 @@ package com.mannschaft.app.school.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.school.dto.DisclosedEvaluationResponse;
 import com.mannschaft.app.school.dto.DisclosureRequest;
 import com.mannschaft.app.school.dto.DisclosureResponse;
@@ -38,6 +39,7 @@ public class DisclosureService {
     private final AttendanceRequirementEvaluationRepository evaluationRepository;
     private final AttendanceRequirementRuleRepository ruleRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 評価結果を生徒・保護者へ開示する。
@@ -167,7 +169,9 @@ public class DisclosureService {
         if (accessControlService.isSystemAdmin(userId)) {
             return;
         }
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // 非公開チームでは、在籍を失ってロールだけ残った元管理者にも親チーム上限を AND する（CMP-261124-0159）。
+        // SYSTEM_ADMIN の短絡は従来どおり（共通の扱いは別 PR で一元化する）。
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, teamId, "TEAM");
     }
 
     /**

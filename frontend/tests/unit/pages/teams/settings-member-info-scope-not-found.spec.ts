@@ -16,6 +16,8 @@ const { mainApi, notifyError, handleApiError } = vi.hoisted(() => ({
 }))
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/settings/member-info' }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useMemberInfoApi', () => () => ({ getFields: mainApi, getResponseStatus: vi.fn().mockResolvedValue({ data: [] }), createField: vi.fn(), updateField: vi.fn(), deleteField: vi.fn(), reorderFields: vi.fn(), sendRemind: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => true), isAdminOrDeputy: computed(() => true), can: () => true, loadPermissions: vi.fn().mockResolvedValue(undefined) }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: notifyError, warn: vi.fn(), info: vi.fn() }))

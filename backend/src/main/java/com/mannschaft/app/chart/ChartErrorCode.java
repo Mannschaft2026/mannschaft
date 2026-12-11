@@ -53,7 +53,7 @@ public enum ChartErrorCode implements ErrorCode {
     /** カルテテンプレート上限超過 */
     RECORD_TEMPLATE_LIMIT_EXCEEDED("CHART_014", "カルテテンプレートの上限（20件）を超えています", Severity.WARN),
 
-    /** 顧客がチームに所属していない */
+    /** 顧客がチームに在籍する有効な正式メンバーでない（422。存在しない利用者も同一） */
     CUSTOMER_NOT_IN_TEAM("CHART_015", "顧客がこのチームに所属していません", Severity.WARN),
 
     /** ピン留め上限超過 */
@@ -72,7 +72,10 @@ public enum ChartErrorCode implements ErrorCode {
     OPTIMISTIC_LOCK_CONFLICT("CHART_020", "他のユーザーによって更新されています。再読み込みしてください", Severity.WARN),
 
     /** デフォルトテンプレート重複 */
-    DUPLICATE_DEFAULT_TEMPLATE("CHART_021", "同じ種別のデフォルトテンプレートが既に存在します", Severity.WARN);
+    DUPLICATE_DEFAULT_TEMPLATE("CHART_021", "同じ種別のデフォルトテンプレートが既に存在します", Severity.WARN),
+
+    /** 担当者がチームの管理者として在籍する有効な利用者でない（422。存在しない利用者も同一。CMP-261206-1753） */
+    STAFF_NOT_IN_TEAM("CHART_022", "この利用者はこのチームのカルテの担当者に指定できません", Severity.WARN);
 
     private final String code;
     private final String message;

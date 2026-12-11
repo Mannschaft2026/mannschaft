@@ -31,6 +31,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -114,9 +115,12 @@ class TeamVisibilityTransitionFacadeTest {
     void 了承した非公開化は後始末とイベント1件() {
         given(teamRepository.findByIdForUpdate(TEAM_ID))
                 .willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 3L)));
-        given(membershipTransition.endActiveSupporters(TEAM_ID)).willReturn(List.of(21L, 22L, 23L));
-        given(roleTransition.cleanUpForMembersOnlyTransition(TEAM_ID, List.of(21L, 22L, 23L)))
+        given(roleTransition.findGuestUserIds(TEAM_ID)).willReturn(List.of(31L));
+        given(membershipTransition.endForMembersOnlyTransition(TEAM_ID, List.of(31L)))
+                .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(21L, 22L, 23L), List.of(31L)));
+        given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
                 .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(31L), 1));
+        given(teamRepository.countLiveMembers(TEAM_ID)).willReturn(5L);
         given(supporterTransition.rejectPendingApplications(TEAM_ID)).willReturn(2);
         UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
         given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
@@ -127,7 +131,9 @@ class TeamVisibilityTransitionFacadeTest {
                 .isEqualTo(new TeamResponse.TeamVisibilityTransitionDto(3, 1, 2, 1));
         verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
         verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(21L, 22L, 23L));
-        verify(teamRepository).decrementMemberCountBy(TEAM_ID, 3);
+        verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(31L));
+        verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, java.util.Set.of(21L, 22L, 23L, 31L));
+        verify(teamRepository).setMemberCount(TEAM_ID, 5L);
         verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher, times(1)).publishEvent(events.capture());
@@ -176,8 +182,10 @@ class TeamVisibilityTransitionFacadeTest {
     void 外した人が0人でも遷移イベントを発行する() {
         given(teamRepository.findByIdForUpdate(TEAM_ID))
                 .willReturn(Optional.of(team(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE, 3L)));
-        given(membershipTransition.endActiveSupporters(TEAM_ID)).willReturn(List.of());
-        given(roleTransition.cleanUpForMembersOnlyTransition(TEAM_ID, List.of()))
+        given(roleTransition.findGuestUserIds(TEAM_ID)).willReturn(List.of());
+        given(membershipTransition.endForMembersOnlyTransition(TEAM_ID, List.of()))
+                .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(), List.of()));
+        given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
                 .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(), 0));
         UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
         given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());

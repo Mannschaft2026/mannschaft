@@ -19,6 +19,7 @@
  *  - pageTransition(out-in) 対応でルート直下は単一 <div>。
  */
 import type { ViewerRole } from '~/types/dashboard'
+import type { MemberSubtabMinRole } from '~/composables/useOrganizationApi'
 import type { ScopeTab } from '~/types/scopeShell'
 import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
@@ -46,12 +47,68 @@ const {
   isScopeAdmin,
   canGrantAdminOnlyPermissionsConfirmed: canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
+  can,
 } = useRoleAccess('organization', orgSlug)
+
+/**
+ * ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。ブログ一覧の canWriteBlog と同じ判定）。
+ * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
+ */
+const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
 const {
   settings: widgetVisibilitySettings,
   fetch: fetchWidgetVisibility,
 } = useDashboardWidgetVisibility('organization', orgSlug)
+
+const memberIntroductionEnabled = ref(false)
+const memberSubtabMinRoles = ref<Record<'member_list' | 'member_profiles', MemberSubtabMinRole> | null>(null)
+const memberSubtabsLoading = ref(false)
+let memberSubtabRequest = 0
+
+/** サイドバーと同じ member_intro の有効条件を、上部の紹介導線にも適用する。 */
+async function fetchMemberIntroductionEnabled() {
+  const requestedSlug = orgSlug.value
+  try {
+    const { getOrganizationModules } = useOrganizationModuleApi()
+    const modules = await getOrganizationModules(orgSlug.value)
+    if (orgSlug.value !== requestedSlug) return
+    memberIntroductionEnabled.value = modules.some(module => module.moduleSlug === 'member_intro' && module.isEnabled)
+  }
+  catch {
+    if (orgSlug.value !== requestedSlug) return
+    memberIntroductionEnabled.value = false
+  }
+}
+
+/** Phase 1 の組織サブタブ個別 minRole を正本として取得する。失敗時は導線を安全側に閉じる。 */
+async function fetchMemberSubtabVisibility() {
+  const request = ++memberSubtabRequest
+  const requestedSlug = orgSlug.value
+  memberSubtabsLoading.value = true
+  try {
+    const response = await organizationApi.getMemberSubtabVisibility(requestedSlug)
+    if (request !== memberSubtabRequest || orgSlug.value !== requestedSlug) return
+    const settings: Partial<Record<'member_list' | 'member_profiles', MemberSubtabMinRole>> = {}
+    for (const subtab of response.data.subtabs ?? []) {
+      if ((subtab.subtabKey === 'member_list' || subtab.subtabKey === 'member_profiles') && subtab.minRole) {
+        settings[subtab.subtabKey] = subtab.minRole
+      }
+    }
+    memberSubtabMinRoles.value = {
+      member_list: settings.member_list ?? 'MEMBER',
+      member_profiles: settings.member_profiles ?? 'MEMBER',
+    }
+  }
+  catch {
+    if (request !== memberSubtabRequest || orgSlug.value !== requestedSlug) return
+    memberSubtabMinRoles.value = null
+  }
+  finally {
+    if (request === memberSubtabRequest) memberSubtabsLoading.value = false
+  }
+}
 
 const {
   org,
@@ -198,6 +255,7 @@ async function retryJoinRequestStatus() {
 const SEGMENT_TO_TAB: Record<string, string> = {
   info: 'info',
   members: 'members',
+  'member-profiles': 'members',
   'member-teams': 'member-teams',
   children: 'children',
   invites: 'invites',
@@ -341,6 +399,8 @@ async function loadShellData() {
       console.warn('[shell] ウィジェット可視性の取得に失敗（既定表示にフォールバック）', e)
     }
   })
+    void fetchMemberIntroductionEnabled()
+    await fetchMemberSubtabVisibility()
 }
 
 // 破棄されたインスタンスの解決待ち応答を失効させる。
@@ -386,6 +446,9 @@ watch(orgSlug, () => {
   org.value = null
   // followStatus の初期化は useScopeFollowWiring が slug 変更時に同期的に行う。
   joinRequestStatus.value = 'UNKNOWN'
+  memberIntroductionEnabled.value = false
+  memberSubtabMinRoles.value = null
+  memberSubtabsLoading.value = false
   if (isShellRoute.value) void loadShellData()
 })
 
@@ -413,6 +476,45 @@ useAdminSegmentGuard({
 // =============================================================================
 const featureVisibility = useScopeFeatureVisibility('organization', orgSlug, roleName, () => !adminLens.value)
 
+function canViewMemberSubtab(subtab: 'member_list' | 'member_profiles') {
+  if (roleName.value === 'SYSTEM_ADMIN' || isAdminOrDeputy.value) return true
+  const minRole = memberSubtabMinRoles.value?.[subtab]
+  if (!minRole) return false
+  const viewerLevel = roleName.value === 'MEMBER' ? 2 : roleName.value === 'SUPPORTER' ? 1 : 0
+  const requiredLevel = minRole === 'MEMBER' ? 2 : minRole === 'SUPPORTER' ? 1 : 0
+  return viewerLevel >= requiredLevel
+}
+
+/** 組織は Phase 1 個別 minRole を正本にし、紹介だけ既存 member_intro 条件を AND する。 */
+const canViewMemberProfiles = computed(() =>
+  canViewMemberSubtab('member_profiles')
+  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+)
+const canViewMembers = computed(() => canViewMemberSubtab('member_list'))
+const memberTabs = computed<ScopeTab[]>(() => {
+  const base = `/organizations/${orgSlug.value}`
+  return [
+    {
+      key: 'members',
+      to: `${base}/members`,
+      icon: 'pi pi-users',
+      labelKey: 'orgShell.tab.members',
+      visible: canViewMembers.value,
+    },
+    {
+      key: 'member-profiles',
+      to: `${base}/member-profiles`,
+      icon: 'pi pi-id-card',
+      labelKey: 'orgSidebar.memberProfiles',
+      visible: canViewMemberProfiles.value,
+    },
+  ]
+})
+const hasMemberTab = computed(() => memberTabs.value.some(tab => tab.visible !== false))
+const memberTabActive = computed(() =>
+  matchedShellSegment.value === 'member-profiles' ? 'member-profiles' : 'members',
+)
+
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/organizations/${orgSlug.value}`
   return [
@@ -431,10 +533,10 @@ const tabs = computed<ScopeTab[]>(() => {
     },
     {
       key: 'members',
-      to: `${base}/members`,
+      to: memberTabs.value.find(tab => tab.visible !== false)?.to ?? `${base}/members`,
       icon: 'pi pi-users',
       labelKey: 'orgShell.tab.members',
-      visible: featureVisibility.isVisible('members'),
+      visible: hasMemberTab.value,
     },
     {
       key: 'member-teams',
@@ -537,7 +639,7 @@ provideOrgShellContext({
 
     <!-- シェル対象ルート（8 タブ + ウィジェット遷移先）: 永続シェルで包む -->
     <template v-else>
-      <div v-if="loading || roleLoading" class="flex justify-center px-6 py-12">
+      <div v-if="loading || roleLoading || memberSubtabsLoading" class="flex justify-center px-6 py-12">
         <LoadingBounce />
       </div>
 
@@ -545,6 +647,9 @@ provideOrgShellContext({
         v-else-if="org"
         :tabs="tabs"
         :active-tab="activeTab"
+        :member-tabs="activeTab === 'members' ? memberTabs : []"
+        :member-tab-active="memberTabActive"
+        member-navigation-label-key="orgShell.tab.members"
         :sidebar="OrganizationSidebar"
         :sidebar-props="{ orgId: orgSlug, memberLensActive: !adminLens }"
         :show-sidebar="showSidebar"
@@ -559,6 +664,7 @@ provideOrgShellContext({
             :role-name="roleName"
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
+            :can-post-blog="canPostBlog"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

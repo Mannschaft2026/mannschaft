@@ -4,6 +4,8 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.PagedResponse.PageMeta;
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
+import com.mannschaft.app.translation.TranslationSourceType;
 import com.mannschaft.app.translation.TranslationErrorCode;
 import com.mannschaft.app.translation.TranslationStatus;
 import com.mannschaft.app.translation.entity.ContentTranslationEntity;
@@ -52,6 +54,12 @@ public class ContentTranslationService {
     private final ContentTranslationQueryRepository contentTranslationQueryRepository;
     private final TranslationConfigRepository translationConfigRepository;
     private final ContentTranslationStatusService contentTranslationStatusService;
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 原文種別（contentType）が範囲外パッケージ（ナレッジベース）の翻訳は、
+     * 閉鎖中は作成・閲覧・更新させず（スコープの所属者＝見える人に 403 {@code FEATURE_GATE_001}）、一覧から外す。
+     * スコープの所属確認は Controller が先に行う（所属しない人は従来どおりの拒否）。
+     */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     // ========================================
     // リクエスト DTO
@@ -236,6 +244,9 @@ public class ContentTranslationService {
     public ApiResponse<ContentTranslationResponse> createTranslation(
             Long createdBy, CreateTranslationRequest req) {
 
+        // 閉鎖中は範囲外の原文種別（ナレッジベース）の翻訳を作らせない（陣 A3-5b）
+        extendedScopeTypeGuard.requireContentTypeInScope(req.getContentType());
+
         // 言語有効チェック
         validateLanguageEnabled(req.getScopeType(), req.getScopeId(), req.getLanguage());
 
@@ -283,7 +294,7 @@ public class ContentTranslationService {
      * @throws BusinessException TRANSLATION_002: 対象が見つからない、またはscope不一致（越境）の場合
      */
     public ApiResponse<ContentTranslationResponse> getTranslation(String scopeType, Long scopeId, Long id) {
-        ContentTranslationEntity entity = findOrThrow(id, scopeType, scopeId);
+        ContentTranslationEntity entity = findInScopeOrThrow(id, scopeType, scopeId);
         return ApiResponse.of(new ContentTranslationResponse(entity));
     }
 
@@ -301,6 +312,7 @@ public class ContentTranslationService {
     public ApiResponse<ContentTranslationResponse> getTranslationForContent(
             String scopeType, Long scopeId, String contentType, Long contentId, String language) {
 
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         ContentTranslationEntity entity =
                 contentTranslationRepository
                         .findBySourceTypeAndSourceIdAndLanguageAndScopeTypeAndScopeIdAndDeletedAtIsNull(
@@ -322,6 +334,7 @@ public class ContentTranslationService {
     public ApiResponse<List<TranslationSummaryResponse>> listTranslationsForContent(
             String scopeType, Long scopeId, String contentType, Long contentId) {
 
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         List<ContentTranslationEntity> entities =
                 contentTranslationRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(
                         contentType, contentId, scopeType, scopeId);
@@ -352,9 +365,13 @@ public class ContentTranslationService {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
 
-        Page<ContentTranslationEntity> entityPage =
-                contentTranslationRepository.findByScope(
-                        scopeType, scopeId, status, language, sourceType, pageable);
+        // 閉鎖中は範囲外の原文種別（ナレッジベース）の翻訳を一覧から外す（拒否ではなく除外。陣 A3-5b）
+        List<String> closedSourceTypes = closedSourceTypes();
+        Page<ContentTranslationEntity> entityPage = closedSourceTypes.isEmpty()
+                ? contentTranslationRepository.findByScope(
+                        scopeType, scopeId, status, language, sourceType, pageable)
+                : contentTranslationRepository.findByScopeExcludingSourceTypes(
+                        scopeType, scopeId, status, language, sourceType, closedSourceTypes, pageable);
 
         List<TranslationSummaryResponse> responses = entityPage.getContent().stream()
                 .map(TranslationSummaryResponse::new)
@@ -385,7 +402,7 @@ public class ContentTranslationService {
     public ApiResponse<ContentTranslationResponse> updateTranslation(
             Long id, String scopeType, Long scopeId, Long updatedBy, UpdateTranslationRequest req) {
 
-        ContentTranslationEntity entity = findOrThrow(id, scopeType, scopeId);
+        ContentTranslationEntity entity = findInScopeOrThrow(id, scopeType, scopeId);
 
         // 楽観的ロック: バージョンチェック
         checkVersion(entity, req.getVersion());
@@ -423,6 +440,7 @@ public class ContentTranslationService {
      */
     public ApiResponse<ContentTranslationResponse> changeStatus(
             Long id, String scopeType, Long scopeId, ChangeStatusRequest req) {
+        findInScopeOrThrow(id, scopeType, scopeId);
         return contentTranslationStatusService.changeStatus(id, scopeType, scopeId, req);
     }
 
@@ -438,6 +456,7 @@ public class ContentTranslationService {
      * @throws BusinessException TRANSLATION_002: 対象が見つからない、またはscope不一致（越境）の場合
      */
     public ApiResponse<ContentTranslationResponse> publishTranslation(Long id, String scopeType, Long scopeId) {
+        findInScopeOrThrow(id, scopeType, scopeId);
         return contentTranslationStatusService.publishTranslation(id, scopeType, scopeId);
     }
 
@@ -454,6 +473,7 @@ public class ContentTranslationService {
      * @return 更新件数
      */
     public int markAsStale(String scopeType, Long scopeId, String contentType, Long contentId) {
+        extendedScopeTypeGuard.requireContentTypeInScope(contentType);
         return contentTranslationStatusService.markAsStale(scopeType, scopeId, contentType, contentId);
     }
 
@@ -467,7 +487,7 @@ public class ContentTranslationService {
      */
     @Transactional
     public void deleteTranslation(Long id, String scopeType, Long scopeId) {
-        ContentTranslationEntity entity = findOrThrow(id, scopeType, scopeId);
+        ContentTranslationEntity entity = findInScopeOrThrow(id, scopeType, scopeId);
         entity.softDelete();
         contentTranslationRepository.save(entity);
         log.info("翻訳コンテンツ論理削除: id={}", id);
@@ -481,14 +501,37 @@ public class ContentTranslationService {
      * @return ダッシュボードレスポンス
      */
     public ApiResponse<TranslationDashboardResponse> getDashboard(String scopeType, Long scopeId) {
-        Map<String, Long> statusCounts =
-                contentTranslationQueryRepository.countByStatusGrouped(scopeType, scopeId);
+        // 閉鎖中は範囲外の原文種別（ナレッジベース）の翻訳を集計から外す（陣 A3-5b）
+        List<String> closedSourceTypes = closedSourceTypes();
+        Map<String, Long> statusCounts = closedSourceTypes.isEmpty()
+                ? contentTranslationQueryRepository.countByStatusGrouped(scopeType, scopeId)
+                : contentTranslationQueryRepository.countByStatusGrouped(scopeType, scopeId, closedSourceTypes);
         return ApiResponse.of(new TranslationDashboardResponse(statusCounts));
     }
 
     // ========================================
     // 内部メソッド
     // ========================================
+
+    /**
+     * 閉鎖中の範囲外の原文種別（ナレッジベース）の名前（正規化済み: 大文字・アンダースコア）。開放中は空（陣 A3-5b）。
+     * 一覧・集計の除外条件は保存値を同じ正規化にかけて比較する（表記揺れの行も外すため）。
+     */
+    private List<String> closedSourceTypes() {
+        return extendedScopeTypeGuard.closedContentTypesOf(TranslationSourceType.class).stream()
+                .map(Enum::name)
+                .toList();
+    }
+
+    /**
+     * スコープ配下の翻訳を取得し（不在・越境は従来どおり TRANSLATION_002）、閉鎖中に原文種別が範囲外（ナレッジベース）なら
+     * 403 {@code FEATURE_GATE_001} を投げる（陣 A3-5b）。
+     */
+    private ContentTranslationEntity findInScopeOrThrow(Long id, String scopeType, Long scopeId) {
+        ContentTranslationEntity entity = findOrThrow(id, scopeType, scopeId);
+        extendedScopeTypeGuard.requireContentTypeInScope(entity.getSourceType());
+        return entity;
+    }
 
     /**
      * IDとスコープで翻訳コンテンツを取得する。見つからない、またはscope不一致（BOLA越境）の場合は

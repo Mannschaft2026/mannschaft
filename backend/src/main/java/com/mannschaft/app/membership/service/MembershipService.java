@@ -265,7 +265,8 @@ public class MembershipService {
 
             // F15.3 §6.5: マイスコープフォルダ等の dangling 防止用イベント
             eventPublisher.publishEvent(new MembershipEndedEvent(
-                    entity.getUserId(), entity.getScopeType(), entity.getScopeId()));
+                    entity.getUserId(), entity.getScopeType(), entity.getScopeId(),
+                    now.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
         }
 
         // 監査ログ用イベント発行（SUPPORTER の退会は対象外 — MEMBER/ADMIN 等のみ）

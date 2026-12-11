@@ -101,7 +101,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.entity.UserInterestTagEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.entity.WebAuthnCredentialEntity|3
 NO_ARG_NOW|com.mannschaft.app.auth.guardianship.GuardianshipTransitionNotificationEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuditLogArchiveDbService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthCleanupBatchService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthOAuthService|3
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthPasswordResetService|2
@@ -404,8 +404,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.confirmable.service.ConfirmableNotifi
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditExpiryBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditMonthlyResetBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity|2
-NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity|1
-NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|3
+NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationSettingsEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.PushSubscriptionEntity|2
