@@ -94,13 +94,18 @@ public class ChatMemberService {
      *
      * <p>CMP-261124-0159: 在籍行のロックは重複を除いて利用者 ID の昇順で取る（チャンネル作成
      * {@code ChatChannelService#createChannel} と同じ順序。リクエスト順でロックすると、作成と追加・追加どうしで
-     * 逆順になり循環待ちになり得る）。</p>
+     * 逆順になり循環待ちになり得る）。チーム系では在籍行より先にチーム行を {@code FOR SHARE} で取る（非公開化は GUEST と
+     * サポーターを区分ごとにロックするので、ID の昇順だけでは非公開化と逆順になり得る）。</p>
      */
     private void requireScopeMembership(ChatChannelEntity channel, List<Long> userIds) {
         java.util.SortedSet<Long> ordered = new java.util.TreeSet<>();
         userIds.stream().filter(java.util.Objects::nonNull).forEach(ordered::add);
         if (channel.getChannelType() == ChannelType.TEAM_PUBLIC
                 || channel.getChannelType() == ChannelType.TEAM_PRIVATE) {
+            if (!ordered.isEmpty()) {
+                // 在籍行より先にチーム行を FOR SHARE で取り、非公開化（チーム行 FOR UPDATE → 在籍行）と直列化する
+                membershipService.lockTeamRowBeforeMembershipCheck(channel.getTeamId());
+            }
             for (Long userId : ordered) {
                 requireActiveMembershipForUpdate(userId, ScopeType.TEAM, channel.getTeamId());
             }

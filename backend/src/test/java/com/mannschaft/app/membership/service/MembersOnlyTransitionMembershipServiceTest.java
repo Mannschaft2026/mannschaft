@@ -133,6 +133,7 @@ class MembersOnlyTransitionMembershipServiceTest {
         MembersOnlyTransitionMembershipService.Result result = service.endForMembersOnlyTransition(TEAM_ID, List.of());
 
         assertThat(result.supporterUserIds()).containsExactly(22L);
+        assertThat(result.endedSupporterMemberships()).as("応答に使う終えたサポーター在籍の数は匿名化済みの行も数える").isEqualTo(2);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher, times(1)).publishEvent(events.capture());
         assertThat(((MembershipsBulkEndedEvent) events.getValue()).ended())

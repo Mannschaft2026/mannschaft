@@ -85,7 +85,7 @@ public class MembersOnlyTransitionMembershipService {
                     guests.subList(from, Math.min(from + USER_CHUNK_SIZE, guests.size()))));
         }
         if (supporterRows.isEmpty() && guestRows.isEmpty()) {
-            return new Result(List.of(), List.of());
+            return new Result(List.of(), List.of(), 0);
         }
         List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
         Map<Long, Long> guestMemberships = new LinkedHashMap<>();
@@ -137,7 +137,8 @@ public class MembersOnlyTransitionMembershipService {
         }
         log.info("非公開化に伴う一括退出: teamId={}, supporters={}, guestMemberships={}, positionsEnded={}",
                 teamId, supporterUserIds.size(), guestMemberships.size(), positions);
-        return new Result(List.copyOf(supporterUserIds), List.copyOf(new LinkedHashSet<>(guestMemberships.values())));
+        return new Result(List.copyOf(supporterUserIds), List.copyOf(new LinkedHashSet<>(guestMemberships.values())),
+                supporterRows.size());
     }
 
     /**
@@ -145,6 +146,14 @@ public class MembersOnlyTransitionMembershipService {
      *
      * @param supporterUserIds   外したサポーターの user_id（在籍 ID の昇順）
      * @param guestMemberUserIds 在籍を終えた GUEST の user_id（GUEST の割当が作った在籍を持っていた人）
+     * @param endedSupporterMemberships 一括 UPDATE で実際に終えたサポーター在籍の数（匿名化済みで user_id の無い行も含む。
+     *                                  応答の removedSupporters に使う）
      */
-    public record Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds) { }
+    public record Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds, int endedSupporterMemberships) {
+
+        /** 匿名化済みの行が無い場合の形（終えたサポーター在籍の数＝通知の宛先の数）。 */
+        public Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds) {
+            this(supporterUserIds, guestMemberUserIds, supporterUserIds.size());
+        }
+    }
 }
