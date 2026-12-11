@@ -137,4 +137,29 @@ class MembershipEligibilityLossListenerTest {
         }
         assertThat(handlers).as("購読するイベントの種類").isEqualTo(7);
     }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 一括退出は 1 件のタスクで外した人をまとめて見直す（件数の上限判定はサービスが行う）")
+    void 一括退出は1件のタスクで見直す() {
+        listener.onMembershipsBulkEnded(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent("TEAM", 50L,
+                java.util.List.of(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 101L),
+                        new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(22L, 102L),
+                        new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 103L)),
+                com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+
+        verify(eligibilityLossService).reevaluateBeneficiaries(List.of(21L, 22L, 21L));
+        verifyNoInteractionsForBeneficiary();
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 1 件ずつ再発行されたイベントは condition で投入前に除く（@Async は本体の前に投入するため）")
+    void 再発行は投入前に除く() throws Exception {
+        assertThat(MembershipEligibilityLossListener.class
+                .getDeclaredMethod("onMembershipEnded", MembershipEndedEvent.class)
+                .getAnnotation(TransactionalEventListener.class).condition()).isEqualTo("!#event.bulkReplay()");
+        assertThat(MembershipEligibilityLossListener.class
+                .getDeclaredMethod("onMembershipChanged", MembershipChangedEvent.class)
+                .getAnnotation(TransactionalEventListener.class).condition())
+                .isEqualTo("!#event.appliedInIssuingTransaction()");
+    }
 }

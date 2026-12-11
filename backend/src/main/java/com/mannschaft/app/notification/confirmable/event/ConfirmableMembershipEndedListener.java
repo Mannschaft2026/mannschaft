@@ -57,8 +57,10 @@ public class ConfirmableMembershipEndedListener {
             case ORGANIZATION -> ScopeType.ORGANIZATION;
         };
         try {
+            // CMP-261124-0159: 再加入していても後始末は飛ばさない。脱退した瞬間（endedAt）以前に届いた受信者行だけを
+            // 除外・ベルの行を消し、後始末が遅れて届く間に再加入して届いた通知は残す（F04.9「脱退した人の扱い」）
             membershipEndedService.handleMembershipEnded(event.userId(), scopeType, event.scopeId(),
-                    findEnclosingOrganizationIds(scopeType, event.scopeId()));
+                    findEnclosingOrganizationIds(scopeType, event.scopeId()), event.endedAt());
         } catch (RuntimeException ex) {
             log.error("脱退に伴う確認通知の後始末に失敗: userId={}, scopeType={}, scopeId={}",
                     event.userId(), event.scopeType(), event.scopeId(), ex);
