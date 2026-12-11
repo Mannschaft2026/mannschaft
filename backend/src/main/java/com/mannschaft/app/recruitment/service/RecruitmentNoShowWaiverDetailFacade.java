@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.RecruitmentNoShowWaiverScopeAuditDetailResponse;
@@ -26,6 +27,8 @@ public class RecruitmentNoShowWaiverDetailFacade {
     private static final String PERMISSION = "MANAGE_RECRUITMENT_PENALTIES";
 
     private final AccessControlService accessControlService;
+    /** 管理者判定に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final RecruitmentNoShowWaiverDetailQueryService details;
     private final TeamWaiverScopeLifecycleQuery teamLifecycle;
     private final OrganizationWaiverScopeLifecycleQuery organizationLifecycle;
@@ -46,7 +49,9 @@ public class RecruitmentNoShowWaiverDetailFacade {
             UUID operationId, RecruitmentScopeType scopeType, Long scopeId, Long viewerUserId) {
         if ((scopeType != RecruitmentScopeType.TEAM && scopeType != RecruitmentScopeType.ORGANIZATION)
                 || !accessControlService.isAdminOrAbove(viewerUserId, scopeId, scopeType.name())
-                || !accessControlService.hasAdminOrPermissionInScope(viewerUserId, scopeId, scopeType.name(), PERMISSION)) {
+                || !accessControlService.hasAdminOrPermissionInScope(viewerUserId, scopeId, scopeType.name(), PERMISSION)
+                // 在籍を失いロールだけが残った管理者には、非公開チーム（MEMBERS_AND_ABOVE）の監査を読ませない（不在と同一の 404）。
+                || scopeContentAccessGate.isBeyondTeamContentCap(viewerUserId, scopeId, scopeType.name())) {
             throw notFound();
         }
         RecruitmentNoShowWaiverReference reference = details.findScopeAuditDetailReference(operationId, scopeType, scopeId)

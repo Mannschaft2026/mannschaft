@@ -45,6 +45,14 @@ public class ParkingSettingsEntity extends BaseEntity {
     private Boolean visitorReservationRequiresApproval = true;
 
     /**
+     * 来場者予約のチェックイン・完了を予約者本人にも許可するか（CMP-261209-0440）。
+     * false なら ADMIN / MANAGE_PARKING 保有者（受付・管理者）だけが操作できる。
+     */
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean visitorSelfCheckInAllowed = true;
+
+    /**
      * 設定を更新する。
      */
     public void update(Integer maxSpacesPerUser, Integer maxVisitorReservationsPerDay,
@@ -53,5 +61,14 @@ public class ParkingSettingsEntity extends BaseEntity {
         this.maxVisitorReservationsPerDay = maxVisitorReservationsPerDay;
         this.visitorReservationMaxDaysAhead = visitorReservationMaxDaysAhead;
         this.visitorReservationRequiresApproval = visitorReservationRequiresApproval;
+    }
+
+    /**
+     * 来場者予約の本人チェックイン・完了の可否を変更する。null は「指定なし」として現在値を保つ（CMP-261209-0440）。
+     */
+    public void changeVisitorSelfCheckInAllowed(Boolean visitorSelfCheckInAllowed) {
+        if (visitorSelfCheckInAllowed != null) {
+            this.visitorSelfCheckInAllowed = visitorSelfCheckInAllowed;
+        }
     }
 }

@@ -331,6 +331,10 @@
       "description": "F03.15 ユーザー定義カスタムメモ項目"
     },
     {
+      "name": "フィーチャーフラグ（匿名公開）",
+      "description": "未ログインでも読める公開フラグ（許可リストのキーのみ）"
+    },
+    {
       "name": "シフト枠管理",
       "description": "F03.5 シフト枠のCRUD・一括操作"
     },
@@ -138511,6 +138515,27 @@
         }
       }
     },
+    "/api/v1/public/feature-flags": {
+      "get": {
+        "tags": [
+          "フィーチャーフラグ（匿名公開）"
+        ],
+        "summary": "匿名公開フィーチャーフラグ取得",
+        "operationId": "getAnonymousFlags",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/billing/plans": {
       "get": {
         "tags": [
@@ -167522,6 +167547,9 @@
             "format": "int32"
           },
           "visitorReservationRequiresApproval": {
+            "type": "boolean"
+          },
+          "visitorSelfCheckInAllowed": {
             "type": "boolean"
           }
         }
@@ -249386,6 +249414,33 @@
           }
         }
       },
+      "ApiResponseListPublicFeatureFlagResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
+            }
+          }
+        }
+      },
+      "PublicFeatureFlagResponse": {
+        "type": "object",
+        "description": "公開フィーチャーフラグ",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "有効フラグ",
+            "example": true
+          },
+          "flagKey": {
+            "type": "string",
+            "description": "フラグキー",
+            "example": "FEATURE_NEW_UI"
+          }
+        }
+      },
       "PagePublicPostCommentResponse": {
         "type": "object",
         "properties": {
@@ -257650,33 +257705,6 @@
             "items": {
               "$ref": "#/components/schemas/PermissionResponse"
             }
-          }
-        }
-      },
-      "ApiResponseListPublicFeatureFlagResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
-            }
-          }
-        }
-      },
-      "PublicFeatureFlagResponse": {
-        "type": "object",
-        "description": "公開フィーチャーフラグ",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "有効フラグ",
-            "example": true
-          },
-          "flagKey": {
-            "type": "string",
-            "description": "フラグキー",
-            "example": "FEATURE_NEW_UI"
           }
         }
       },
