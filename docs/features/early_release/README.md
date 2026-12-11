@@ -70,7 +70,7 @@
 | A2b | keep-running 一覧の F 区分（gate_key 無し 25 件）の監査と停止。A2b-1（再開時の下限是正: #5348 予約、#5341 村・単発）と A2b-2（閉鎖キーへの切替）の 2 段。先行リリース前に終える | A2b-1 マージ済み／A2b-2 実装中 |
 | A3 | 範囲内→範囲外の依存の切り離し（下記「残る懸念」を含む）。A3-0 偵察・`ExtendedScopeGate`・閉鎖中の範囲内 API 巡回 IT → A3-1 告知 committee 切り離し（実装済み: 下記「A3-1」） / A3-2 決済無効＝無料扱い / A3-3 ダッシュボード（実装済み: 下記「A3-3」） → A3-4 follow・supporter・支援者名の開示（実装済み: 下記「A3-4」） / A3-5 範囲外 ScopeType の裏口（実装済み。下記「A3-5」） → A3-6 範囲確定（編入。下記「A3-6」節） | 実装中（A3-6 は本 PR、A3-0 は PR #5411 でマージ済み。A3-1: PR #5425、A3-3 ダッシュボードは PR #5434） |
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
-| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。A4-1 ルート閉鎖: 公開フラグ API・閉鎖表の生成・FE の判定と閉鎖表示を実装（下の「A4-1」節）。導線の除去 A4-2 ほかは未着手） |
+| A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | 一部実装（A4-4 文言: PR #5415。A4-1 ルート閉鎖: 公開フラグ API・閉鎖表の生成・FE の判定と閉鎖表示を実装（下の「A4-1」節）。導線の除去 A4-2 は基盤（共通部品・起動時取得・5 出口の一本化）を実装、個別画面の置き換えほかは未着手（下の「A4-2」節）） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -220,6 +220,20 @@
 - **モック E2E**: BE を立てないモック E2E で範囲外ページを開く spec は、`tests/e2e/helpers/feature-flags.ts` の `mockExtendedScopeOpen(page)`（`mockFeatureFlags` も内部で呼ぶ）で閉鎖を開にする。spec 独自の catch-all より後に登録する。
 - **API 依存 TSV**: middleware が公開フラグ API を呼ぶため、`scope-in-screen-apis.tsv` に `GET /api/v1/public/feature-flags` の行が加わった（巡回 IT では 200 で、既知の失敗台帳は変えない）。
 - **未実施**: 閉鎖の実機 E2E（SSR の HTTP 404・範囲内ページの 200 の確認。AC-10・AC-11）は T5。
+
+## A4-2（範囲内画面から範囲外への導線を消す）
+
+マスター裁可（2026-12-11）: 閉鎖状態が未取得・取得失敗のときは、範囲外への導線を隠す（fail-closed）。開放中は従来どおり出す。
+
+- **規則（全画面共通）**: 範囲外（閉鎖表・機能別キーの対象）へ向く可能性があるリンク・タブ・カード・ナビ項目は、必ず共通部品を通して出し分ける。画面ごとに `matchGateKey`・`matchesExtendedScopeClosure`・`isEnabled` を組み合わせない（規約は `frontend/FRONTEND_CODING_CONVENTION.md` §3a）。
+  - `<GuardedLink :to>`（`frontend/app/components/GuardedLink.vue`）: `NuxtLink` のラッパ。遷移先が不可ならリンクごと描かない。
+  - `useRouteAvailability()`（`frontend/app/composables/useRouteAvailability.ts`）: `isRouteAvailable(to)`（文字列・`RouteLocationRaw`。クエリ・ハッシュは落とし、アプリ外の URL は対象外）と `filterAvailable(items, getPath)`。判定は純関数 `isLinkTargetOpen`（`featureGates.ts`）で、「閉鎖表に当たらない、または閉鎖が `open`」かつ「`GATE_ROUTE_MAP` に当たらない、またはその機能別キーが ON」のとき可。route 層の feature-gate ミドルウェアが通す先とそろえ、見えるものは必ず踏める。
+  - `useExtendedScopeOpen()`: 閉鎖状態が `open` のときだけ `true`。リンク以外の範囲外要素（ボタン・取得処理）の出し分けに使う。
+- **起動時の取得（T1）**: プラグイン `frontend/app/plugins/extended-scope-closure.ts` が SSR・クライアントの両方で `loadClosureState()` を呼ぶ（A4-1 までは閉鎖表に当たるパスを開いたときだけ取っていたため、範囲内ページでは `unknown` のまま残っていた）。SSR では取得を待ってから描画し、値は pinia の state でクライアントへ引き継ぐ（確定済みならクライアントは取り直さない）。SSR で取れなかったときはハイドレーション後（`app:mounted`）に取り直す。失敗は console.error に出して `unknown`（導線は隠す）のまま保持し、次の画面遷移（`page:finish`）で再試行する。
+- **5 出口の一本化（T1）**: グローバルナビ（`useAppNavGroups`）・スコープサイドバー（`BaseSidebar` の `isItemVisible`。相対パスはスコープの絶対パスを組み立てて判定）・スコープのタブとメンバー導線（`ScopePageShell`）・マイページのカード（`pages/my/index.vue`）・設定ハブ（`AdminSettingsHub`）を `isRouteAvailable` / `filterAvailable` に寄せた。スコープサイドバーの項目に手書きしていた機能別キー（`SidebarItem.gateKey`）は廃止し、パスから解決する。番人 `frontend/tests/unit/composables/useRouteAvailability.single-entry.spec.ts` が、5 出口が共通部品を通ること・`matchGateKey` を定義元（`featureGates.ts`）の外で直接使わないことを検査する。
+- **モック E2E への影響**: 起動時プラグインがどの画面でも公開フラグ API（`/api/v1/public/feature-flags`）を呼ぶ。モック E2E で範囲外への導線を検証する spec は、A4-1 と同じく `mockExtendedScopeOpen(page)` で閉鎖を開にする（返さないと取得失敗で `unknown` となり、範囲外への導線が隠れる）。
+- **API 依存 TSV**: 抽出が拾う公開フラグ API の画面数が 1 → 2 に増えたため `scope-in-screen-apis.tsv` を再生成した（行の増減なし。巡回 IT の既知の失敗台帳は変えない）。
+- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
 
 ## 機械抽出について
 
