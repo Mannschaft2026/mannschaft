@@ -2164,6 +2164,7 @@ public class GlobalExceptionHandler {
             Map.entry("PARKING_027", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_STATUS
             Map.entry("PARKING_028", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_APPLICATION_STATUS
             Map.entry("PARKING_031", HttpStatus.FORBIDDEN),              // NOT_OWN_ASSIGNMENT（存在は隠さず権限拒否）
+            Map.entry("PARKING_037", HttpStatus.FORBIDDEN),              // VISITOR_SELF_CHECK_IN_DISABLED（本人の予約にのみ返す。存在秘匿は PARKING_006 が先に担う）
 
             // F02.5 ポイっとメモ: メモ/添付/音声同意の不在は既存 QM_010 の流儀（BOLA 秘匿）に揃え 404、
             // 変換済み・タグ使用中・同名重複は状態競合のため 409
