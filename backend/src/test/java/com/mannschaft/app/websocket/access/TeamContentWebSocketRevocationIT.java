@@ -162,8 +162,8 @@ class TeamContentWebSocketRevocationIT extends AbstractMySqlIntegrationTest {
         StompSession supporterSession = connect(f.supporter);
         subscribe(memberSession, f.channelDestination(), member);
         subscribe(memberSession, f.boardDestination(), member);
-        subscribe(supporterSession, f.channelDestination(), supporter);
-        subscribe(supporterSession, f.boardDestination(), supporter);
+        String supporterChannelSubscription = subscribe(supporterSession, f.channelDestination(), supporter);
+        String supporterBoardSubscription = subscribe(supporterSession, f.boardDestination(), supporter);
         warmUp(f, member, supporter);
 
         privatize(f.teamId, f.admin);
@@ -171,6 +171,13 @@ class TeamContentWebSocketRevocationIT extends AbstractMySqlIntegrationTest {
 
         assertThat(member.awaitCount(10, Duration.ofSeconds(10))).as("MEMBER は全件受信").isEqualTo(10);
         assertThat(supporter.quietFor(Duration.ofSeconds(2))).as("外したサポーターには非公開化以後 0 件").isZero();
+        // 非公開化のコミット直後の再認可で、非公開化の前から成立していた購読そのものがブローカーから外れる
+        await().atMost(Duration.ofSeconds(10)).until(() -> !subscribed(f.channelDestination(), supporterChannelSubscription)
+                && !subscribed(f.boardDestination(), supporterBoardSubscription));
+        // 外れた後に送った新着も届かない
+        sendBurst(f, 3, Duration.ofMillis(50));
+        assertThat(member.awaitCount(6, Duration.ofSeconds(10))).isEqualTo(6);
+        assertThat(supporter.quietFor(Duration.ofSeconds(1))).as("購読が外れた後の新着も 0 件").isZero();
     }
 
     @Test
@@ -462,18 +469,24 @@ class TeamContentWebSocketRevocationIT extends AbstractMySqlIntegrationTest {
                 connectHeaders, handler).get(10, TimeUnit.SECONDS);
     }
 
-    /** 購読し、ブローカーの購読表に載るまで待つ。 */
-    private void subscribe(StompSession session, String destination, Inbox inbox) {
+    /** 購読し、ブローカーの購読表に載るまで待つ。購読 ID を返す。 */
+    private String subscribe(StompSession session, String destination, Inbox inbox) {
         String subscriptionId = UUID.randomUUID().toString();
         StompHeaders headers = new StompHeaders();
         headers.setId(subscriptionId);
         headers.setDestination(destination);
         session.subscribe(headers, inbox);
+        await().atMost(Duration.ofSeconds(10)).until(() -> subscribed(destination, subscriptionId));
+        return subscriptionId;
+    }
+
+    /** ブローカーの購読表に、その宛先の購読 ID が載っているか。 */
+    private boolean subscribed(String destination, String subscriptionId) {
         var probe = MessageBuilder.withPayload(new byte[0])
                 .setHeader(SimpMessageHeaderAccessor.MESSAGE_TYPE_HEADER, SimpMessageType.MESSAGE)
                 .setHeader(SimpMessageHeaderAccessor.DESTINATION_HEADER, destination).build();
-        await().atMost(Duration.ofSeconds(10)).until(() -> broker.getSubscriptionRegistry().findSubscriptions(probe)
-                .values().stream().anyMatch(ids -> ids.contains(subscriptionId)));
+        return broker.getSubscriptionRegistry().findSubscriptions(probe)
+                .values().stream().anyMatch(ids -> ids.contains(subscriptionId));
     }
 
     /** 受信フレームを積むだけのハンドラ。 */
