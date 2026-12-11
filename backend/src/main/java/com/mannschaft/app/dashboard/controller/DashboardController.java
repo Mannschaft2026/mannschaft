@@ -31,6 +31,7 @@ import com.mannschaft.app.dashboard.service.ActivityFeedService;
 import com.mannschaft.app.dashboard.service.ChatHubService;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
@@ -130,6 +131,11 @@ public class DashboardController {
     private final BulletinUnreadQueryService bulletinUnreadQueryService;
     /** 司令塔第二弾: 個人「今後の予定」への本人予約統合用（ADHD-UX戦役第四陣）。 */
     private final ReservationRepository reservationRepository;
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-3）: シフト・予約は範囲外の機能。範囲外が閉じている間は
+     * 「今後の予定」に統合せず、shift・reservation へ問い合わせない（項目を 0 件で埋めるのではなく、種別ごと出さない）。
+     */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** F22.1 第二波: 統合「要対応」集計の遅延取得（第 2 段階）に使用する。 */
     private final com.mannschaft.app.dashboard.service.ScopeActionRequiredFacade scopeActionRequiredFacade;
@@ -365,13 +371,19 @@ public class DashboardController {
         // 未公開シフト表の遮断は shift ドメイン側のクエリ（FULLY_VISIBLE_SQL）が担う。
         // クエリ本数は「シフト枠1 + シフト表1（shift Service 内）+ 予約1 + チーム名1」の固定 4 本で、
         // items 件数に依存しない（AC-B2-5・N+1回避。旧実装比で +1 本）。
+        // 先行リリース 陣 A3-3: 範囲外（シフト・予約）が閉じている間は問い合わせず、SHIFT・RESERVATION を出さない。
+        boolean extendedScopeOpen = extendedScopeGate.isOpen();
         // CMP-261124-0159（AC-0159-23・殿裁定 2026-12-08）: シフトはチームが作成し本人に割り当てたチームの中身なので、
         // TODO の割り当てと同じく親チーム上限を適用する（外されたチーム・非公開チームで正式メンバー以上でない分を、集計前に
         // 所属チームでまとめて 1 回だけ判定して除く。問い合わせ本数は件数・チーム数に比例しない）。予約は本人が申し込んだ
         // 本人の資産なので上限の対象外。
-        List<UpcomingAssignedSlotResponse> shiftSlots = excludeShiftsBeyondTeamContentCap(userId,
-                shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate));
-        List<Object[]> reservationRows = reservationRepository.findUpcomingByUserIdBetween(userId, fromDate, untilDate);
+        List<UpcomingAssignedSlotResponse> shiftSlots = extendedScopeOpen
+                ? excludeShiftsBeyondTeamContentCap(userId,
+                        shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate))
+                : List.of();
+        List<Object[]> reservationRows = extendedScopeOpen
+                ? reservationRepository.findUpcomingByUserIdBetween(userId, fromDate, untilDate)
+                : List.of();
 
         Set<Long> teamIds = new HashSet<>();
         for (UpcomingAssignedSlotResponse slot : shiftSlots) {

@@ -8,7 +8,8 @@ const loadPermissions = vi.fn(async () => ({ ok: true }))
 
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useTeamShellContext', () => () => ({ team: ref({ numericId: 10 }) }))
-mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn() }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useShiftPermission', () => () => ({
   canManageShift: ref(true), isScopeAdmin: ref(true), isMember: ref(true), isDeputyWithoutManage: ref(false), loadPermissions,
 }))
