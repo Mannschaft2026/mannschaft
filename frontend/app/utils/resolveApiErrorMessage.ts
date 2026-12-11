@@ -56,6 +56,8 @@ const TOURNAMENT_ENTRY_I18N_KEYS: Record<string, string> = {
 const CHART_I18N_KEYS: Record<string, string> = {
   // 顧客がチームに在籍する有効な正式メンバーでない（422）。存在の有無を漏らさないよう理由はぼかす
   CHART_015: 'chartRecord.error.CHART_015',
+  // 担当者がチームの管理者として在籍する有効な利用者でない（422。CMP-261206-1753）。同じく理由はぼかす
+  CHART_022: 'chartRecord.error.CHART_022',
 }
 
 // #2426: BE（CommonErrorCode）が理由入りの具体的な message を返している場合、

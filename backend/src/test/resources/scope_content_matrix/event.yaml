@@ -1,0 +1,67 @@
+# CMP-261124-0159 PR-W9（AC-0159-25）イベント。権限あり=既存の認可どおり。権限なし=部外者と同一応答。
+# 点呼候補・点呼履歴・事前通知一覧は管理者（ADMIN / DEPUTY_ADMIN）専用の経路で、MEMBER は既存の追加認可どおり 403 のまま。
+package: event
+routes:
+  - id: R-event-1
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/dismissal/status
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-event-2
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/roll-call/candidates
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-event-3
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/roll-call/sessions
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-event-4
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/advance-notices
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-event-5
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/rsvp-responses/summary
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-event-6
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}/rsvp-responses
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-event-7
+    method: GET
+    path: /api/v1/teams/{teamId}/events/{eventId}
+    params: { eventId: "@event" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-event-8
+    method: GET
+    path: /api/v1/teams/{teamId}/events
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
