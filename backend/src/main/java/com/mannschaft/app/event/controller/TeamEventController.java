@@ -48,7 +48,7 @@ public class TeamEventController {
      */
     @GetMapping
     @Operation(summary = "チームイベント一覧")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId, 'TEAM')")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<PagedResponse<EventResponse>> listEvents(
             @PathVariable Long teamId,
