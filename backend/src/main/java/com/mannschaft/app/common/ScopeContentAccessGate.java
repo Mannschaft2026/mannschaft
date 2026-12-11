@@ -50,6 +50,10 @@ import java.util.stream.Collectors;
  * <p>{@link #isActiveRegularTeamMember} は、ほかのメソッドと違い<b>閲覧者ではなく対象者</b>（カルテの顧客）が
  * チームに在籍する有効な正式メンバーかを判定する。{@link AccessControlService#getTeamMembershipStates} と
  * {@link AccessControlService#isActiveUser} への委譲の AND で、新しい判定器は作らない。</p>
+ *
+ * <p>{@link #isActiveTeamStaff} も同じく対象者（カルテの担当者）を判定する（CMP-261206-1753）。上の在籍に加え、
+ * MEMBER 種別であること（{@link AccessControlService#isSupporter} の否定）と
+ * {@link AccessControlService#isAdminOrAbove} への委譲を AND する。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -437,6 +441,44 @@ public class ScopeContentAccessGate {
             return false;
         }
         return accessControlService.isActiveUser(userId);
+    }
+
+    /**
+     * 利用者がチームの<b>管理者として在籍する有効な利用者</b>か（CMP-261206-1753。カルテの担当者の検証用）。
+     *
+     * <p>次のすべてを満たすとき true。どれも {@link AccessControlService} の既存の照会への委譲で、新しい判定器は作らない。</p>
+     * <ul>
+     *   <li>{@link AccessControlService#getTeamMembershipStates}: 在籍中（{@code left_at IS NULL} かつ
+     *       {@code archived_at IS NULL}）。{@link AccessControlService#isMember} は {@code archived_at} を見ないので使わない。</li>
+     *   <li>{@link AccessControlService#isSupporter} が false: 在籍が MEMBER 種別（{@code role_kind} は MEMBER か
+     *       SUPPORTER の二値）。SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く（マスター裁可 (f)。
+     *       顧客の判定 {@link #isActiveRegularTeamMember} とは意図的に異なる）。</li>
+     *   <li>{@link AccessControlService#isActiveUser}: 本人が未削除かつ ACTIVE（退会猶予中・凍結・アーカイブ済みを除く）。</li>
+     *   <li>{@link AccessControlService#isAdminOrAbove}（TEAM）: チームの ADMIN / DEPUTY_ADMIN。DEPUTY_ADMIN の
+     *       permission（MANAGE_CHARTS 等）は問わない（裁可 (a)）。組織だけの ADMIN はチームのロールでないので除く。</li>
+     * </ul>
+     *
+     * <p>利用者 ID・チーム ID が null なら照会せずに false。SYSTEM_ADMIN を特別扱いしない。
+     * トランザクションを開かない（D-3T の境界）。</p>
+     */
+    public boolean isActiveTeamStaff(Long userId, Long teamId) {
+        if (userId == null || teamId == null) {
+            return false;
+        }
+        AccessControlService.TeamUserKey key = new AccessControlService.TeamUserKey(teamId, userId);
+        AccessControlService.TeamMembershipState state =
+                accessControlService.getTeamMembershipStates(List.of(key)).get(key);
+        if (state == null || !state.active()) {
+            return false;
+        }
+        if (accessControlService.isSupporter(userId, teamId, TEAM)) {
+            return false;
+        }
+        // isAdminOrAbove の中でも本人の有効性を見ているが、担当者の条件（裁可 (f)）を読み手に明示するため独立の AND として残す
+        if (!accessControlService.isActiveUser(userId)) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, teamId, TEAM);
     }
 
     /**
