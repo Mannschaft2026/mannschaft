@@ -72,7 +72,8 @@ public class TeamOrgApplicationController {
             @PathVariable("teamSlug") TeamScopeId teamId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        accessGuard.requireOperator(SecurityUtils.getCurrentUserId(), teamId.value());
+        // CMP-261124-0159: 一覧の読み取りは権限に親チーム上限を AND する（非公開チームの正式メンバー以上に限る）
+        accessGuard.requireOperatorForRead(SecurityUtils.getCurrentUserId(), teamId.value());
         return ResponseEntity.ok(affiliationService.listApplications(teamId.value(), page, size));
     }
 

@@ -1,6 +1,7 @@
 package com.mannschaft.app.template.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -38,6 +39,7 @@ public class TeamModuleController {
 
     private final ModuleService moduleService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamService teamService;
 
 
@@ -54,8 +56,8 @@ public class TeamModuleController {
             @PathVariable("slug") TeamScopeId scopeId) {
         Long teamId = scopeId.value();
         teamService.assertActiveTeamExists(teamId);
-        // MEMBER 以上であることを確認（SUPPORTER/GUEST/未加入は 403）
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        // 在籍を共通の門で確認する（CMP-261124-0159。非公開チームは正式メンバー以上。在籍サポーター等は部外者と同一の 403）
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
         return ResponseEntity.ok(ApiResponse.of(moduleService.getTeamModules(teamId)));
     }
 
@@ -73,8 +75,8 @@ public class TeamModuleController {
             @PathVariable("slug") TeamScopeId scopeId) {
         Long teamId = scopeId.value();
         teamService.assertActiveTeamExists(teamId);
-        // MEMBER 以上であることを確認（SUPPORTER/GUEST/未加入は 403）
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        // 在籍を共通の門で確認する（CMP-261124-0159。非公開チームは正式メンバー以上。在籍サポーター等は部外者と同一の 403）
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
         return ResponseEntity.ok(ApiResponse.of(moduleService.getTeamModuleCatalog(teamId)));
     }
 

@@ -1,0 +1,68 @@
+# CMP-261124-0159 PR-W6 ゲーミフィケーション（F07.2 派生）。権限あり=既存の認可どおり、権限なし=部外者と同一応答（403 COMMON_002）。
+# バッジ一覧・設定・ポイントルールは管理者専用のため MEMBER は既存の追加認可どおり 403。ランキングは FEATURE_GAMIFICATION_ENABLED を IT が開く。
+package: gamification
+routes:
+  - id: R-gamification-1
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/badges/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-gamification-2
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/badges/users/{userId}
+    params: { userId: "1" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-gamification-3
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/badges
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-gamification-4
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/config
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-gamification-5
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/points/me/history
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-gamification-6
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/points/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-gamification-7
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/point-rules
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-gamification-8
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/rankings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-gamification-9
+    method: GET
+    path: /api/v1/teams/{teamId}/gamification/settings/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

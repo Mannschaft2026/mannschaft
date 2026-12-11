@@ -6,7 +6,6 @@
 ## activity
 
 ## analytics
-com.mannschaft.app.analytics.service.PageViewAnalyticsAccessGuard#isAllowed
 
 ## budget
 
@@ -69,13 +68,6 @@ com.mannschaft.app.facility.service.FacilityAccessGuard#requireScopeMember
 ## gallery
 
 ## gamification
-com.mannschaft.app.gamification.controller.GamificationBadgeController#getMyBadges
-com.mannschaft.app.gamification.controller.GamificationBadgeController#getUserBadges
-com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointHistory
-com.mannschaft.app.gamification.controller.GamificationPointController#getMyPointSummary
-com.mannschaft.app.gamification.controller.GamificationRankingController#getRanking
-com.mannschaft.app.gamification.controller.GamificationSettingController#getMySetting
-com.mannschaft.app.gamification.controller.GamificationSettingController#updateMySetting
 
 ## incident
 com.mannschaft.app.incident.service.IncidentAccessGuard#requireListVisibility
@@ -110,16 +102,6 @@ com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserS
 ## payment
 
 ## performance
-com.mannschaft.app.performance.service.PerformanceExportService#countExportRecords
-com.mannschaft.app.performance.service.PerformanceExportService#exportCsv
-com.mannschaft.app.performance.service.PerformanceMetricService#listLinkableFields
-com.mannschaft.app.performance.service.PerformanceMetricService#listMetrics
-com.mannschaft.app.performance.service.PerformanceRecordService#createSelfRecord
-com.mannschaft.app.performance.service.PerformanceStatsService#getActivityPerformance
-com.mannschaft.app.performance.service.PerformanceStatsService#getMemberPerformance
-com.mannschaft.app.performance.service.PerformanceStatsService#getMyPerformance
-com.mannschaft.app.performance.service.PerformanceStatsService#getSchedulePerformance
-com.mannschaft.app.performance.service.PerformanceStatsService#getTeamStats
 
 ## promotion
 com.mannschaft.app.promotion.service.PromotionService#estimateAudience
@@ -163,19 +145,6 @@ com.mannschaft.app.safetycheck.service.SafetyTemplateService#updateScopedTemplat
 ## school
 
 ## service
-com.mannschaft.app.service.service.ServiceRecordExportService#exportOrNull
-com.mannschaft.app.service.service.ServiceRecordExportService#writeCsv
-com.mannschaft.app.service.service.ServiceRecordFieldService#getSettings
-com.mannschaft.app.service.service.ServiceRecordFieldService#listFields
-com.mannschaft.app.service.service.ServiceRecordService#addReaction
-com.mannschaft.app.service.service.ServiceRecordService#deleteReaction
-com.mannschaft.app.service.service.ServiceRecordService#getMemberHistory
-com.mannschaft.app.service.service.ServiceRecordService#getMemberSummary
-com.mannschaft.app.service.service.ServiceRecordService#getRecord
-com.mannschaft.app.service.service.ServiceRecordService#listRecords
-com.mannschaft.app.service.service.ServiceRecordTemplateService#getTeamTemplate
-com.mannschaft.app.service.service.ServiceRecordTemplateService#listOrgTemplates
-com.mannschaft.app.service.service.ServiceRecordTemplateService#listTeamTemplates
 
 ## shift
 
@@ -185,23 +154,15 @@ com.mannschaft.app.service.service.ServiceRecordTemplateService#listTeamTemplate
 
 ## social
 com.mannschaft.app.social.announcement.AnnouncementBroadcastService#broadcast
-com.mannschaft.app.social.announcement.AnnouncementRangeTemplateService#findAll
 com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver#preview
 com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver#resolveForBroadcast
-com.mannschaft.app.social.service.TeamFriendFolderService#listFolders
 com.mannschaft.app.social.service.TeamFriendQueryService#listFriends
-com.mannschaft.app.social.service.TeamFriendViewAccessGuard#canSeeFrom
 
 ## survey
 
 ## team
-com.mannschaft.app.team.controller.TeamShiftSettingsController#getSettings
-com.mannschaft.app.team.service.TeamExtendedProfileService#getCustomFields
-com.mannschaft.app.team.service.TeamExtendedProfileService#getOfficers
 
 ## template
-com.mannschaft.app.template.controller.TeamModuleController#getTeamModuleCatalog
-com.mannschaft.app.template.controller.TeamModuleController#getTeamModules
 
 ## ticket
 com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
@@ -215,25 +176,5 @@ com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
 ## tournament
 
 ## translation
-com.mannschaft.app.translation.controller.ContentTranslationController#changeOrgTranslationStatus
-com.mannschaft.app.translation.controller.ContentTranslationController#changeTeamTranslationStatus
-com.mannschaft.app.translation.controller.ContentTranslationController#createOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#createTeamTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getOrgTranslationForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#getTeamTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#getTeamTranslationForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#listOrgTranslations
-com.mannschaft.app.translation.controller.ContentTranslationController#listOrgTranslationsForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#listTeamTranslations
-com.mannschaft.app.translation.controller.ContentTranslationController#listTeamTranslationsForContent
-com.mannschaft.app.translation.controller.ContentTranslationController#updateOrgTranslation
-com.mannschaft.app.translation.controller.ContentTranslationController#updateTeamTranslation
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listMyOrgAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listMyTeamAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listOrgAssignments
-com.mannschaft.app.translation.controller.TranslationAssignmentController#listTeamAssignments
-com.mannschaft.app.translation.controller.TranslationConfigController#getOrgConfig
-com.mannschaft.app.translation.controller.TranslationConfigController#getTeamConfig
 
 ## workflow
