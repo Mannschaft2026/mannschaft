@@ -84,7 +84,6 @@ class ReservationDetailFacadeTest {
     void 本人は許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(scopeContentAccessGate.isScopeAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         ReservationResponse result = asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID));
@@ -147,7 +146,6 @@ class ReservationDetailFacadeTest {
     void 上限を越える本人も本人資産として許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(scopeContentAccessGate.isScopeAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         assertThat(asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);

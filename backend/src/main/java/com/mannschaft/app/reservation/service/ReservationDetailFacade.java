@@ -56,12 +56,11 @@ public class ReservationDetailFacade {
 
         // 2. 認可（トランザクションの外）
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 管理者判定は PR-SA の門（isScopeAdminOrAbove）。非公開チームの親チーム上限を AND 済みで、SYSTEM_ADMIN は従来どおり
-        boolean isAdmin = scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, "TEAM");
         boolean isOwner = currentUserId.equals(ownerUserId);
-        // 予約者本人は本人の資産なので上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。管理者として閲覧する経路だけ
-        // 親チーム上限を AND する（AC-0159-94。在籍を失ってロールだけ残った管理者を通さない）。SYSTEM_ADMIN の成否は従来どおり。
-        boolean permitted = isOwner || isAdmin;
+        // 予約者本人は本人の資産なので上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。本人でなければ管理者として
+        // 閲覧できるかを PR-SA の門（isScopeAdminOrAbove。非公開チームの親チーム上限を AND 済みで、SYSTEM_ADMIN は従来どおり）で
+        // 判定する。本人判定を先に評価し、本人には管理者判定（上限）を引かない。
+        boolean permitted = isOwner || scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, "TEAM");
         if (!permitted) {
             throw denyDetailView(currentUserId, teamId);
         }
