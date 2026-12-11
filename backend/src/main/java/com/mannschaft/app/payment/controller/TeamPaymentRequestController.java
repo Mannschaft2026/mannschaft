@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -39,6 +41,8 @@ public class TeamPaymentRequestController {
 
     private final PaymentRequestService paymentRequestService;
     private final PaymentRequestPaymentCoordinator paymentCoordinator;
+    /** サービス内の管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームが受信した請求一覧を取得する（新しい順）。
@@ -46,8 +50,10 @@ public class TeamPaymentRequestController {
     @GetMapping
     @Operation(summary = "受信した協会請求の一覧")
     public ResponseEntity<ApiResponse<List<PaymentRequestResponse>>> list(@PathVariable Long teamId) {
-        List<PaymentRequestEntity> requests = paymentRequestService.findForTeam(
-                teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 上限を越える者は、サービスが非管理者に返す拒否（PAYMENT_REQUEST_NOT_FOR_THIS_TEAM・403）と同一応答にする
+        teamContentCapGuard.requireWithinCap(userId, teamId, MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
+        List<PaymentRequestEntity> requests = paymentRequestService.findForTeam(teamId, userId);
         List<PaymentRequestResponse> content = requests.stream()
                 .map(PaymentRequestResponse::from)
                 .toList();
@@ -62,8 +68,12 @@ public class TeamPaymentRequestController {
     public ResponseEntity<ApiResponse<PaymentRequestResponse>> detail(
             @PathVariable Long teamId,
             @PathVariable UUID id) {
-        PaymentRequestEntity request = paymentRequestService.viewByTeam(
-                teamId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 存在・帰属の確認（不在 404／他チーム宛 403。読み取りのみ）→ 上限 → VIEWED への遷移（書き込み）の順。
+        // 上限を存在確認より先に置くと、不在 ID の応答が公開範囲で変わるため
+        paymentRequestService.requireRequestOfTeam(teamId, id);
+        teamContentCapGuard.requireWithinCap(userId, teamId, MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
+        PaymentRequestEntity request = paymentRequestService.viewByTeam(teamId, id, userId);
         return ResponseEntity.ok(ApiResponse.of(PaymentRequestResponse.from(request)));
     }
 

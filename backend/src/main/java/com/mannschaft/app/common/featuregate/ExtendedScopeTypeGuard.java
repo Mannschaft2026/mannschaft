@@ -44,16 +44,38 @@ public class ExtendedScopeTypeGuard {
             // チャットのチャンネル種別（ChannelType）のうち範囲外パッケージ（村・イベント・大会）に属するもの
             "VILLAGE_LOBBY", "EVENT_CHAT", "TOURNAMENT_CHAT", "TOURNAMENT_DIVISION_CHAT");
 
+    /**
+     * 範囲外パッケージを指す<b>コンテンツ種別</b>（正規化後）。スコープ種別ではないので {@link #OUT_OF_SCOPE} とは分ける
+     * （陣 A3-5b）。インターセプタ・ボディ検査（{@code scopeType}）はこの集合を見ないので、スコープ種別として
+     * {@code KNOWLEDGE_BASE} を渡しても拒否せず、スコープ種別の判定（{@link #isOutOfScopeType}）は同名の別列挙（{@code OnboardingStepType.KNOWLEDGE_BASE} 等）も巻き込まない。
+     * 呼び出し側はコンテンツ種別を受け取る経路（翻訳の原文種別 {@code TranslationSourceType} 等）に限る。
+     */
+    public static final Set<String> OUT_OF_SCOPE_CONTENT_TYPES = Set.of("KNOWLEDGE_BASE");
+
     private final ExtendedScopeGate extendedScopeGate;
 
     /** 値が範囲外のスコープ種別か（閉鎖状態は見ない）。null・空は false。 */
     public static boolean isOutOfScopeType(Object scopeType) {
-        if (scopeType == null) {
-            return false;
+        String normalized = normalize(scopeType);
+        return normalized != null && OUT_OF_SCOPE.contains(normalized);
+    }
+
+    /** 値が範囲外パッケージを指すコンテンツ種別か（閉鎖状態は見ない）。null・空は false（陣 A3-5b）。 */
+    public static boolean isOutOfScopeContentType(Object contentType) {
+        String normalized = normalize(contentType);
+        return normalized != null && OUT_OF_SCOPE_CONTENT_TYPES.contains(normalized);
+    }
+
+    /**
+     * 比較用の正規化（前後空白除去・ハイフンをアンダースコアへ・大文字化）。null は null。
+     * 一覧の除外条件を SQL で書く側も同じ正規化をかけること（{@code UPPER(REPLACE(TRIM(col), '-', '_'))}）。
+     */
+    public static String normalize(Object value) {
+        if (value == null) {
+            return null;
         }
-        String raw = scopeType instanceof Enum<?> e ? e.name() : scopeType.toString();
-        String normalized = raw.trim().replace('-', '_').toUpperCase(Locale.ROOT);
-        return OUT_OF_SCOPE.contains(normalized);
+        String raw = value instanceof Enum<?> e ? e.name() : value.toString();
+        return raw.trim().replace('-', '_').toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -63,9 +85,61 @@ public class ExtendedScopeTypeGuard {
      * @throws BusinessException 閉鎖中かつ範囲外のスコープ種別のとき
      */
     public void requireInScope(Object scopeType) {
-        if (isOutOfScopeType(scopeType) && extendedScopeGate.isClosed()) {
+        if (isOutOfScopeType(scopeType)) {
+            requireOpen();
+        }
+    }
+
+    /**
+     * 閉鎖中に範囲外パッケージを指すコンテンツ種別（ナレッジベース等）が渡されたら 403 {@code FEATURE_GATE_001} を投げる（陣 A3-5b）。
+     *
+     * @param contentType 文字列または列挙。null・範囲内の値・開放中は何もしない
+     * @throws BusinessException 閉鎖中かつ範囲外のコンテンツ種別のとき
+     */
+    public void requireContentTypeInScope(Object contentType) {
+        if (isOutOfScopeContentType(contentType)) {
+            requireOpen();
+        }
+    }
+
+    /** 閉鎖中なら 403 {@code FEATURE_GATE_001}。スコープ種別・コンテンツ種別の判定で共用する。 */
+    private void requireOpen() {
+        if (extendedScopeGate.isClosed()) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
+    }
+
+    /**
+     * 列挙のうち範囲外の定数の集合を返す（閉鎖中だけ。開放中は空）。一覧の除外条件（{@code NOT IN}）に使う（陣 A3-5b）。
+     *
+     * @param type スコープ種別・原文種別などの列挙
+     * @return 閉鎖中なら範囲外の定数、開放中なら空集合（呼び出し側は空なら従来の照会を使う）
+     */
+    public <E extends Enum<E>> Set<E> closedConstantsOf(Class<E> type) {
+        return closedOf(type, ExtendedScopeTypeGuard::isOutOfScopeType);
+    }
+
+    /**
+     * コンテンツ種別の列挙のうち範囲外パッケージを指す定数の集合を返す（閉鎖中だけ。開放中は空）。一覧の除外条件に使う（陣 A3-5b）。
+     *
+     * @param type 翻訳の原文種別などのコンテンツ種別の列挙
+     * @return 閉鎖中なら範囲外の定数、開放中なら空集合
+     */
+    public <E extends Enum<E>> Set<E> closedContentTypesOf(Class<E> type) {
+        return closedOf(type, ExtendedScopeTypeGuard::isOutOfScopeContentType);
+    }
+
+    private <E extends Enum<E>> Set<E> closedOf(Class<E> type, java.util.function.Predicate<Object> outOfScope) {
+        java.util.EnumSet<E> closed = java.util.EnumSet.noneOf(type);
+        if (!shouldExcludeOutOfScope()) {
+            return closed;
+        }
+        for (E constant : type.getEnumConstants()) {
+            if (outOfScope.test(constant)) {
+                closed.add(constant);
+            }
+        }
+        return closed;
     }
 
     /** 範囲外のスコープ種別を集約から除外すべきか（閉鎖中なら true）。 */
