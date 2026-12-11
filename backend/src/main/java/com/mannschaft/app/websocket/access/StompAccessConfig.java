@@ -30,8 +30,15 @@ public class StompAccessConfig {
 
     @Bean
     @ConditionalOnProperty(prefix = RELAY_PROPERTY_PREFIX, name = "enabled", havingValue = "true")
-    public StompAccessGenerationStore valkeyStompAccessGenerationStore(StringRedisTemplate stringRedisTemplate) {
+    public ValkeyStompAccessGenerationStore valkeyStompAccessGenerationStore(StringRedisTemplate stringRedisTemplate) {
         return new ValkeyStompAccessGenerationStore(stringRedisTemplate);
+    }
+
+    /** 期限切れの失効処理中の印の定期回収（relay 有効時だけ）。 */
+    @Bean
+    @ConditionalOnProperty(prefix = RELAY_PROPERTY_PREFIX, name = "enabled", havingValue = "true")
+    public StompAccessPendingSweeper stompAccessPendingSweeper(ValkeyStompAccessGenerationStore store) {
+        return new StompAccessPendingSweeper(store);
     }
 
     @Bean

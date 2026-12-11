@@ -5,6 +5,10 @@ import com.mannschaft.app.role.event.MembershipChangedEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
@@ -166,7 +170,7 @@ class StompAccessInvalidationListenerTest {
     }
 
     @Test
-    @DisplayName("V-0159-95-13: 印の書き込みの結果が分からない（タイムアウト）ときも、同じ印でロールバック後に後始末し、印を残さない")
+    @DisplayName("V-0159-95-13: 実際のトランザクションで、印の書き込みが届いたのに結果が分からない（タイムアウト）とき、巻き戻した後に同期コールバックが同じ印を取り除き、印を残さない")
     void 書き込み結果が不明でも同じ印で後始末する() {
         Node a = new Node();
         Node b = new Node();
@@ -174,15 +178,76 @@ class StompAccessInvalidationListenerTest {
         b.subscribe("s2", "sub-2", 2L);
         assertThat(b.send("s2", "sub-2")).isNotNull();
         shared.timeoutAfterWrite = true;
-        String token = java.util.UUID.randomUUID().toString();
 
-        assertThatThrownBy(() -> a.listener.beforeCommit(Set.of("TEAM:1"), token))
+        assertThatThrownBy(() -> new TransactionTemplate(new NoOpTransactionManager()).executeWithoutResult(status ->
+                a.listener.on(new StompAccessInvalidatedEvent(Set.of("TEAM:1")))))
                 .as("結果が分からなければ発行元を巻き戻す").isInstanceOf(IllegalStateException.class);
-        shared.timeoutAfterWrite = false;
-        assertThat(b.send("s2", "sub-2")).as("書けていた印が残る間は送らない").isNull();
-        a.listener.afterCompletion(Set.of("TEAM:1"), token, false);
 
-        assertThat(b.send("s2", "sub-2")).as("同じ印で後始末した後は元どおり届く（印を残さない）").isNotNull();
+        shared.timeoutAfterWrite = false;
+        assertThat(StompAccessGenerationStore.isPending(shared.current(java.util.List.of("TEAM:1")).get(0)))
+                .as("巻き戻しの同期コールバックが同じ印を取り除いている").isFalse();
+        assertThat(a.listener.retryEntryCount()).isZero();
+        assertThat(b.send("s2", "sub-2")).as("印を残さないので元どおり届く").isNotNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-95-14: 実際のトランザクションで、印の書き込みが実行されずに失敗したら巻き戻し、後始末・再送の対象にしない")
+    void 書き込みが実行されなければ再送しない() {
+        Node a = new Node();
+        shared.unavailable = true;
+
+        assertThatThrownBy(() -> new TransactionTemplate(new NoOpTransactionManager()).executeWithoutResult(status ->
+                a.listener.on(new StompAccessInvalidatedEvent(Set.of("TEAM:1")))))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(a.listener.retryEntryCount()).as("書かれていない印の再送は積まない").isZero();
+        shared.unavailable = false;
+    }
+
+    @Test
+    @DisplayName("V-0159-95-15: ロールバック分の印の再送は有効期限で打ち切り、復旧時の再認可・配信はコミット済みの処理に限る。再送待ちは上限付き")
+    void ロールバック分の再送は期限で打ち切る() {
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+        Node a = new Node(clock::get);
+        shared.unavailable = true;
+        a.listener.afterCompletion(Set.of("TEAM:1"), "rolled-back", false);
+        a.listener.afterCompletion(Set.of("TEAM:2"), "committed", true);
+        assertThat(a.listener.retryEntryCount()).isEqualTo(2);
+
+        clock.addAndGet(StompAccessGenerationStore.PENDING_TTL_MILLIS + 1);
+        shared.unavailable = false;
+        int before = shared.bumpCalls.get();
+
+        assertThat(a.listener.retryPending()).as("コミット済みの処理だけを再送する").isEqualTo(1);
+        assertThat(a.listener.retryEntryCount()).isZero();
+        assertThat(shared.bumpCalls.get()).isEqualTo(before);
+
+        shared.unavailable = true;
+        for (int i = 0; i < StompAccessInvalidationListener.MAX_RETRY_ENTRIES + 5; i++) {
+            a.listener.afterCompletion(Set.of("TEAM:3"), "t-" + i, true);
+        }
+        assertThat(a.listener.retryEntryCount()).as("再送待ちは上限付き").isEqualTo(StompAccessInvalidationListener.MAX_RETRY_ENTRIES);
+        shared.unavailable = false;
+    }
+
+    /** 同期コールバック（beforeCommit / afterCompletion）だけを動かす、何もしないトランザクション管理（構成キーを増やさない）。 */
+    private static final class NoOpTransactionManager extends AbstractPlatformTransactionManager {
+        @Override
+        protected Object doGetTransaction() {
+            return new Object();
+        }
+
+        @Override
+        protected void doBegin(Object transaction, TransactionDefinition definition) {
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+        }
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {
+        }
     }
 
     @Test
@@ -213,10 +278,15 @@ class StompAccessInvalidationListenerTest {
         final TeamContentOutboundGuardInterceptor guard = new TeamContentOutboundGuardInterceptor(ledger, shared,
                 revoker, new StaticListableBeanFactory().getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class),
                 System::nanoTime, Duration.ofSeconds(60));
-        final StompAccessInvalidationListener listener = new StompAccessInvalidationListener(shared, ledger, revoker,
-                new StaticListableBeanFactory().getBeanProvider(StompAccessRevocationRelay.class));
+        final StompAccessInvalidationListener listener;
 
         Node() {
+            this(System::currentTimeMillis);
+        }
+
+        Node(java.util.function.LongSupplier clock) {
+            listener = new StompAccessInvalidationListener(shared, ledger, revoker,
+                    new StaticListableBeanFactory().getBeanProvider(StompAccessRevocationRelay.class), clock);
             listeners.add(listener);
         }
 

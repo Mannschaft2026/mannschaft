@@ -75,3 +75,6 @@ V-0159-95-10	AC-0159-95	失効処理中の印は処理ごとに有効時間で�
 V-0159-95-11	AC-0159-95	印を足すときに世代も上げ、印が失われても印を足す前の世代の許可メモには一致しない	PR-WS	StompAccessInvalidationListenerTest#印が失われても旧世代に戻らない	実装済み
 V-0159-95-12	AC-0159-95	Valkey の失効処理中の印は TTL を持たず、印を足すと世代も上がり、重なった処理は自分の印だけを外す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#Valkeyの印は退避されず世代も上がる	実装済み
 V-0159-95-13	AC-0159-95	印の書き込みの結果が分からないときも同じ印で後始末し、印を残さない	PR-WS	StompAccessInvalidationListenerTest#書き込み結果が不明でも同じ印で後始末する	実装済み
+V-0159-95-14	AC-0159-95	印の書き込みが実行されずに失敗したら巻き戻し、後始末・再送の対象にしない	PR-WS	StompAccessInvalidationListenerTest#書き込みが実行されなければ再送しない	実装済み
+V-0159-95-15	AC-0159-95	ロールバック分の印の再送は有効期限で打ち切り、復旧時の再認可・配信はコミット済みに限る。再送待ちは上限付き	PR-WS	StompAccessInvalidationListenerTest#ロールバック分の再送は期限で打ち切る	実装済み
+V-0159-95-16	AC-0159-95	後続の失効処理が来ないキーの期限切れの印を定期の回収が取り除き、有効な印は残す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#期限切れの印を回収する	実装済み

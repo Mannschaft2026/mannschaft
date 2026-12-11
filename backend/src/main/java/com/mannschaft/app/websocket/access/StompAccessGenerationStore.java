@@ -66,6 +66,17 @@ public interface StompAccessGenerationStore {
     void endPending(Collection<String> keys, String token);
 
     /**
+     * 書き込みの失敗が「<b>書き込みが実行されなかった</b>」と確定しているか（接続できなかった等）。確定していない失敗
+     * （タイムアウトなど結果が分からないもの）は false を返し、呼び出し側は書けていたかもしれない印として後始末する。
+     *
+     * @param failure 書き込みの失敗
+     * @return 実行されなかったと確定していれば true
+     */
+    default boolean isDefinitelyNotWritten(RuntimeException failure) {
+        return false;
+    }
+
+    /**
      * 世代が「失効処理中」か。
      *
      * @param generation {@link #current} が返した世代

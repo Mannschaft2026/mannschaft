@@ -373,6 +373,12 @@ class TeamContentOutboundGuardInterceptorTest {
             delegate.bump(keys);
         }
 
+        /** 不通（コマンドが届いていない）は「実行されなかった」と確定する。タイムアウトは結果不明。 */
+        @Override
+        public boolean isDefinitelyNotWritten(RuntimeException failure) {
+            return "Valkey 不通".equals(failure.getMessage());
+        }
+
         /** 書き込みは届いたのに結果が分からない（タイムアウト）ことを模す。 */
         volatile boolean timeoutAfterWrite;
 

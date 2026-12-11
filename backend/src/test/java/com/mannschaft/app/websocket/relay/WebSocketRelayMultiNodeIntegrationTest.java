@@ -342,9 +342,16 @@ class WebSocketRelayMultiNodeIntegrationTest {
     @DisplayName("V-0159-95-12: Valkey の失効処理中の印は TTL を持たず、印を足すと世代も上がり、重なった処理は自分の印だけを外す")
     void Valkeyの印は退避されず世代も上がる() {
         String key = "TEAM:" + (990_000_000L + System.nanoTime() % 1_000_000L);
-        String before = accessGenerationStore.current(List.of(key)).get(0);
+        String genKey = "mannschaft:ws:access-gen:" + key;
+        // 既存の世代を用意する（印を足す前の世代）
+        accessGenerationStore.bump(java.util.Set.of(key));
+        String before = stringRedisTemplate.opsForValue().get(genKey);
+        assertThat(before).isNotNull();
+        assertThat(accessGenerationStore.current(List.of(key)).get(0)).isEqualTo(before);
 
         accessGenerationStore.beginPending(java.util.Set.of(key), "first");
+        String afterBegin = stringRedisTemplate.opsForValue().get(genKey);
+        assertThat(afterBegin).as("印を足した直後（取り外す前）に Valkey の世代の値が変わっている").isNotEqualTo(before);
         accessGenerationStore.beginPending(java.util.Set.of(key), "second");
 
         Long ttl = stringRedisTemplate.getExpire("mannschaft:ws:access-pending:" + key);
@@ -358,6 +365,23 @@ class WebSocketRelayMultiNodeIntegrationTest {
         accessGenerationStore.endPending(java.util.Set.of(key), "second");
         String after = accessGenerationStore.current(List.of(key)).get(0);
         assertThat(after).doesNotStartWith("PENDING:").isNotEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("V-0159-95-16: 後続の失効処理が来ないキーに残った期限切れの印を、定期の回収が取り除く（有効な印は残す）")
+    void 期限切れの印を回収する() {
+        String key = "TEAM:" + (991_000_000L + System.nanoTime() % 1_000_000L);
+        String pendingKey = "mannschaft:ws:access-pending:" + key;
+        stringRedisTemplate.opsForZSet().add(pendingKey, "expired", 1.0);
+        accessGenerationStore.beginPending(java.util.Set.of(key), "alive");
+        // beginPending は自分のキーの期限切れも掃除するので、期限切れの印を改めて置く（後続の処理が来ない状態）
+        stringRedisTemplate.opsForZSet().add(pendingKey, "expired-later", 1.0);
+
+        new com.mannschaft.app.websocket.access.StompAccessPendingSweeper(
+                (com.mannschaft.app.websocket.access.ValkeyStompAccessGenerationStore) accessGenerationStore).sweep();
+
+        assertThat(stringRedisTemplate.opsForZSet().range(pendingKey, 0, -1)).containsExactly("alive");
+        accessGenerationStore.endPending(java.util.Set.of(key), "alive");
     }
 
     /** 購読し、指定ノードのブローカーの購読表に載るまで待つ。 */
