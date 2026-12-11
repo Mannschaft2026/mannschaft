@@ -2,7 +2,8 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.family.dto.TeamCareOverrideRequest;
 import com.mannschaft.app.family.dto.TeamCareOverrideResponse;
@@ -33,7 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
 @AuthorizedInService
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+// 先行リリース 陣 A3-6: マスター裁可 2026-12-06（論点5）で範囲内へ編入したため閉鎖キーを外した。
+// A1 より前と同じくクラス単位の機能別キーは持たず、各メソッドを常時到達（CORE）として宣言する。
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/care-overrides")
 @Tag(name = "チームケア通知上書き", description = "F03.12 チーム別ケア通知上書き設定")
@@ -47,6 +49,8 @@ public class TeamCareOverrideController {
     /**
      * チームのケア通知上書き設定を取得する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship が依存する CareLink のチーム別ケア通知上書き。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/{careLinkId}")
     @Operation(summary = "チームケア通知上書き設定取得")
     public ResponseEntity<ApiResponse<TeamCareOverrideResponse>> getTeamOverride(
@@ -61,6 +65,8 @@ public class TeamCareOverrideController {
     /**
      * チームのケア通知上書き設定を作成または更新する（upsert）。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship が依存する CareLink のチーム別ケア通知上書き。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PutMapping("/{careLinkId}")
     @Operation(summary = "チームケア通知上書き設定 upsert")
     public ResponseEntity<ApiResponse<TeamCareOverrideResponse>> upsertTeamOverride(
@@ -76,6 +82,8 @@ public class TeamCareOverrideController {
     /**
      * チームのケア通知上書き設定を削除する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship が依存する CareLink のチーム別ケア通知上書き。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @DeleteMapping("/{careLinkId}")
     @Operation(summary = "チームケア通知上書き設定削除")
     public ResponseEntity<Void> deleteTeamOverride(

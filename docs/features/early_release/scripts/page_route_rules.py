@@ -6,10 +6,9 @@ scope-in-routes.txt / scope-out-routes.txt を再生成する（正本 2 ファ�
 
 IN, OUT, UNDECIDED = "in", "out", "undecided"
 
-# 裁可で範囲内へ編入するが、scope-in.txt への反映が後続の陣（A3-6）になるパッケージ。ページ判定では範囲内として扱う。
-EXTRA_IN_PACKAGES = {
-    "scopefolder": "裁可1（2026-12-06）: scopefolder は範囲内へ編入（scope-in.txt への反映は A3-6）",
-}
+# 裁可で範囲内へ編入するが、scope-in.txt への反映が後続の陣になるパッケージ。ページ判定では範囲内として扱う。
+# 陣 A3-6 で scopefolder を scope-in.txt へ反映したので空（scope-in.txt が正本）。
+EXTRA_IN_PACKAGES = {}
 
 # (パターン, 判定, 理由)。パターンはルートパターンと同じ書式で、末尾 `/**` は配下すべて（自身を含む）。
 # 上から順に最初に一致したものを使い、機械判定（API の BE パッケージ）より優先する。

@@ -7,6 +7,7 @@ import com.mannschaft.app.moderation.ReportStatus;
 import com.mannschaft.app.moderation.repository.ContentReportRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,8 @@ public class AdminDashboardService {
     private final UserRoleRepository userRoleRepository;
     private final ContentReportRepository contentReportRepository;
     private final ScheduleRepository scheduleRepository;
+    /** 範囲外（通報＝moderation）の開閉。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * チーム/組織の管理者ダッシュボード情報を取得する。
@@ -41,8 +44,12 @@ public class AdminDashboardService {
                 scopeType, scopeId, FeedbackStatus.OPEN);
 
         long totalMembers = countMembers(scopeType, scopeId);
-        long openReports = contentReportRepository.countByScopeTypeAndScopeIdAndStatus(
-                scopeType, scopeId, ReportStatus.PENDING);
+        // 通報（moderation）は先行リリース（戦役 CMP-261201-2347）の範囲外の機能。範囲外が閉じている間は数えず、
+        // 項目ごと応答から外す（0 埋めにしない。陣 A3-3）
+        Long openReports = extendedScopeGate.isOpen()
+                ? contentReportRepository.countByScopeTypeAndScopeIdAndStatus(
+                scopeType, scopeId, ReportStatus.PENDING)
+                : null;
         long upcomingSchedules = countUpcomingSchedules(scopeType, scopeId);
 
         long activeMembers = countActiveMembers(scopeType, scopeId);
