@@ -134,6 +134,14 @@ class PerformanceScopeContentGateTest {
                 .thenReturn(false);
         assertThatThrownBy(() -> recordService.createRecord(TEAM_ID, USER_ID, null))
                 .satisfies(PerformanceScopeContentGateTest::assertDenied);
+        verifyNoInteractions(recordRepository);
+    }
+
+    @Test
+    @DisplayName("指標の作成（管理者専用の書き込み）: ロールだけ残って上限を越える人は、サービスを呼ぶ前にコントローラーで 403")
+    void metricCreateBeyondCapIsDeniedBeforeService() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                 new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                         String.valueOf(USER_ID), "n/a", java.util.List.of()));
@@ -143,7 +151,7 @@ class PerformanceScopeContentGateTest {
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
-        verifyNoInteractions(recordRepository, metricService);
+        verifyNoInteractions(metricService);
     }
 
     @Test
