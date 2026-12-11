@@ -88,6 +88,42 @@ class CrossDomainTransactionalTransitiveArchTest {
     private static final String DIAGNOSTICS_PROPERTY = "archunit.d3t.diagnostics";
 
     /**
+     * 設計書が 1 トランザクションに閉じることを定めた越境トランザクションの監査済み例外（入口メソッド → 到達してよい Repository）。
+     *
+     * <p>CMP-261124-0159 非公開化フロー（F01.2 03「非公開化フロー」の「@Transactional の越境（理由の明記）」・
+     * {@code domain_db_design_principles.md} 原則 5 の例外）: チームの公開範囲を「メンバー限定」へ変えるとき、
+     * 公開範囲の更新とサポーター・ゲストの後始末を 1 トランザクションで行い、「非公開チームにサポーター・ゲストが在籍しない」
+     * 不変条件をコミットの時点で成立させる（途中失敗では公開範囲ごとロールバックする。AC-0159-55）。各ドメインには
+     * 公開 Service（各ドメインの Repository だけを使う {@code MembersOnlyTransition*Service}・既存の一括無効化メソッド・
+     * 既存の {@code TeamService#updateTeam}）経由でのみ触れる。ここに無い Repository へ届く変更は従来どおり赤になる
+     * （入口全体の免除ではなく、Repository 単位の列挙）。</p>
+     */
+    static final Map<String, Set<String>> AUDITED_CROSS_DOMAIN_TRANSACTIONS = Map.of(
+        "com.mannschaft.app.team.service.TeamVisibilityTransitionFacade.updateTeam("
+                + "java.lang.Long, com.mannschaft.app.team.dto.UpdateTeamRequest, java.lang.Long)",
+        Set.of(
+            // membership: 在籍サポーターの一括退出・現役役職の一括離任（TeamService#updateTeam のサポーター数も）
+            "com.mannschaft.app.membership.repository.MembershipRepository",
+            "com.mannschaft.app.membership.repository.MemberPositionRepository",
+            // role: GUEST の一括削除・パーミッショングループ割当の掃除・SUPPORTER 招待トークンの一括失効・認可キャッシュ世代
+            //（UserRoleRepository は TeamService#updateTeam のメンバー数でも使う）
+            "com.mannschaft.app.role.repository.RoleRepository",
+            "com.mannschaft.app.role.repository.UserRoleRepository",
+            "com.mannschaft.app.role.repository.PermissionGroupRepository",
+            "com.mannschaft.app.role.repository.UserPermissionGroupRepository",
+            "com.mannschaft.app.role.repository.InviteTokenRepository",
+            "com.mannschaft.app.role.repository.RolePermissionCacheGenerationRepository",
+            // supporter: PENDING のサポーター申請の一括却下
+            "com.mannschaft.app.supporter.repository.SupporterApplicationRepository",
+            // filesharing / signage: 共有リンク・サイネージのトークンの一括無効化（F00 §20.5.3）
+            "com.mannschaft.app.filesharing.repository.SharedFileLinkRepository",
+            "com.mannschaft.app.signage.repository.SignageAccessTokenRepository",
+            // social: 既存の TeamService#updateTeam が応答に載せるフレンドチーム数
+            "com.mannschaft.app.social.repository.TeamFriendRepository",
+            // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
+            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"));
+
+    /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。
      *
      * <p>F00 §20 の共通の門 {@code ScopeContentAccessGate} は、各ドメインがドメインの外の認可（在籍・ロール・
@@ -196,7 +232,8 @@ class CrossDomainTransactionalTransitiveArchTest {
                 String targetDomain = DomainPackages.domainOf(targetOwner.getPackageName());
                 if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)
                         && !isAuditedWaiverScopeReadLock(entry.logicalName(), current.codeUnit().getFullName(),
-                                call.getTarget().getFullName())) {
+                                call.getTarget().getFullName())
+                        && !isAuditedCrossDomainTransaction(entry.logicalName(), targetOwner.getName())) {
                     TransitiveViolation violation = new TransitiveViolation(
                         entry.logicalName(), sourceDomain, targetOwner.getName(), targetDomain,
                         String.join(" -> ", path));
@@ -216,6 +253,10 @@ class CrossDomainTransactionalTransitiveArchTest {
                 }
             }
         }
+    }
+
+    static boolean isAuditedCrossDomainTransaction(String entry, String repository) {
+        return AUDITED_CROSS_DOMAIN_TRANSACTIONS.getOrDefault(entry, Set.of()).contains(repository);
     }
 
     static boolean isAuditedWaiverScopeReadLock(String entry, String caller, String repositoryMethod) {
