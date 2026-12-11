@@ -92,6 +92,9 @@ class DashboardWidgetVisibilityServiceTest {
     @Mock
     private Cache cache;
 
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private DashboardWidgetVisibilityService service;
@@ -109,14 +112,75 @@ class DashboardWidgetVisibilityServiceTest {
                 auditLogService,
                 nameResolverService,
                 cacheManager,
-                objectMapper);
+                objectMapper,
+                extendedScopeGate);
 
         given(cacheManager.getCache(anyString())).willReturn(cache);
+        // 先行リリース 陣 A3-3: 既定は範囲外が開いている（従来の振る舞い）。閉鎖中は ExtendedScopeClosed で検証する。
+        given(extendedScopeGate.isOpen()).willReturn(true);
     }
 
     // ════════════════════════════════════════════════
     // getSettings
     // ════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("陣 A3-3: 範囲外が閉じている間")
+    class ExtendedScopeClosed {
+
+        @BeforeEach
+        void closed() {
+            given(extendedScopeGate.isOpen()).willReturn(false);
+        }
+
+        private java.util.Set<String> keys(WidgetVisibilityResponse response) {
+            return response.getWidgets().stream().map(WidgetVisibilityItemDto::getWidgetKey)
+                    .collect(java.util.stream.Collectors.toSet());
+        }
+
+        @Test
+        @DisplayName("メンバー（DB 参照）: 範囲外ウィジェットの可視性設定を出さない（保存行があっても）")
+        void メンバーには範囲外を出さない() {
+            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(repository.findByScopeTypeAndScopeId(ScopeType.TEAM, TEAM_ID)).willReturn(List.of(
+                    DashboardWidgetRoleVisibilityEntity.builder().id(1L).scopeType(ScopeType.TEAM).scopeId(TEAM_ID)
+                            .widgetKey(WidgetKey.TEAM_TOURNAMENT_RECORD.name()).minRole(MinRole.MEMBER)
+                            .updatedBy(10L).build()));
+
+            java.util.Set<String> keys = keys(service.getSettings(USER_ID, ScopeType.TEAM, TEAM_ID));
+
+            assertThat(keys).doesNotContain(WidgetKey.TEAM_TOURNAMENT_RECORD.name(),
+                    WidgetKey.TEAM_DIVISION_STANDINGS.name(), WidgetKey.TEAM_MATCH_SUMMARY.name());
+            assertThat(keys).contains(WidgetKey.TEAM_LATEST_POSTS.name());
+        }
+
+        @Test
+        @DisplayName("非メンバー・他テナント（既定値応答）: 範囲外ウィジェットを出さない")
+        void 非メンバーにも範囲外を出さない() {
+            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+
+            java.util.Set<String> keys = keys(service.getSettings(USER_ID, ScopeType.ORGANIZATION, ORG_ID));
+
+            assertThat(keys).doesNotContain(WidgetKey.ORG_TOURNAMENT_SUMMARY.name());
+            assertThat(keys).contains(WidgetKey.ORG_NOTICES.name());
+        }
+
+        @Test
+        @DisplayName("管理者の更新: 範囲外キーは触らない（保存行を消さない・作らない）")
+        void 更新でも範囲外の保存行に触れない() {
+            willDoNothing().given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(repository.findByScopeTypeAndScopeId(ScopeType.TEAM, TEAM_ID)).willReturn(List.of());
+
+            service.updateSettings(USER_ID, ScopeType.TEAM, TEAM_ID, new UpdateWidgetVisibilityRequest(List.of(
+                    new UpdateWidgetVisibilityRequest.WidgetVisibilityUpdateItem(
+                            WidgetKey.TEAM_TOURNAMENT_RECORD.name(), MinRole.SUPPORTER))));
+
+            verify(repository, never()).findByScopeTypeAndScopeIdAndWidgetKey(any(), any(), any());
+            verify(repository, never()).deleteByScopeTypeAndScopeIdAndWidgetKey(any(), any(), any());
+            verify(repository, never()).save(any());
+        }
+    }
 
     @Nested
     @DisplayName("getSettings")
