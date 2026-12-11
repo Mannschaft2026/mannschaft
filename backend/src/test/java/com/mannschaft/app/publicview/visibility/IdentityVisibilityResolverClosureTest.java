@@ -75,10 +75,11 @@ class IdentityVisibilityResolverClosureTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は従来どおり本名、未ログインは従来どおり汎用ラベル")
-        void 管理者と未ログインは影響を受けない() {
-            assertThat(resolve(resolver, AUTHOR, new ViewerContext(1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of()), NameDisclosureMode.DISPLAY_NAME)
-                    .displayLabel()).isEqualTo("山田 太郎");
+        @DisplayName("運営アカウント（非所属）は非所属者と同じ汎用ラベル（戦役 Z-C1・§3.6）、未ログインは従来どおり汎用ラベル")
+        void 非所属の運営アカウントと未ログインは汎用ラベル() {
+            // 戦役 Z-C1: ViewerStatus.SYSTEM_ADMIN の列挙値を削除した。運営アカウントは公開ページで非所属者（NON_MEMBER）として扱う
+            assertThat(resolve(resolver, AUTHOR, ViewerContext.nonMember(1L), NameDisclosureMode.DISPLAY_NAME)
+                    .displayLabel()).isEqualTo(AnonymousLabels.POSTER);
             assertThat(resolve(resolver, AUTHOR, ViewerContext.anonymous(), NameDisclosureMode.REAL_NAME)
                     .displayLabel()).isEqualTo(AnonymousLabels.POSTER);
         }
