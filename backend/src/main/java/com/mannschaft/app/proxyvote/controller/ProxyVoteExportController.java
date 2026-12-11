@@ -6,6 +6,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
 import com.mannschaft.app.proxyvote.dto.AttachmentResponse;
+import com.mannschaft.app.proxyvote.service.ProxyVoteAccessGuard;
 import com.mannschaft.app.proxyvote.service.ProxyVoteAttachmentService;
 import com.mannschaft.app.proxyvote.service.ProxyVoteExportService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +41,7 @@ public class ProxyVoteExportController {
 
     private final ProxyVoteExportService exportService;
     private final ProxyVoteAttachmentService attachmentService;
+    private final ProxyVoteAccessGuard accessGuard;
 
     /**
      * 投票結果を CSV でダウンロードする。
@@ -48,6 +50,7 @@ public class ProxyVoteExportController {
     @GetMapping("/{id}/results/csv")
     @Operation(summary = "投票結果 CSV エクスポート")
     public ResponseEntity<byte[]> exportResultsCsv(@PathVariable Long id) {
+        accessGuard.requireSessionContentAccess(id, SecurityUtils.getCurrentUserId());
         byte[] csv = exportService.exportResultsCsv(id, SecurityUtils.getCurrentUserId());
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         return ResponseEntity.ok()
@@ -64,6 +67,7 @@ public class ProxyVoteExportController {
     @GetMapping("/{id}/minutes-pdf")
     @Operation(summary = "議事録 PDF エクスポート")
     public ResponseEntity<byte[]> exportMinutesPdf(@PathVariable Long id) {
+        accessGuard.requireSessionContentAccess(id, SecurityUtils.getCurrentUserId());
         byte[] pdf = exportService.exportMinutesPdf(id, SecurityUtils.getCurrentUserId());
 
         String fileName = PdfFileNameBuilder.of("議事録")
