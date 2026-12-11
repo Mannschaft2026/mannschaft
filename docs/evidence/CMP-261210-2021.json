@@ -5,7 +5,20 @@
   "implementation": {
     "pr": 5654,
     "sha": "2371fc2c0ee51dec413a9de4d960211c5b0fd9e0",
-    "note": "sha は実装 PR #5654 の head。main 上の squash commit は c69866bba8b37e5a49f4d8fbc83c78c16a8b1f87。head の Install（Frontend — CI (PR Check)、run 48671022476）は main 由来の vitest 赤（teamAccessShellAll.spec.ts 97 件、#5466 で混入）で failure。修正 PR #5650 が記録時点で未マージのため baseFailureWaivers は宣言していない（docs/evidence/CMP-261210-2021-real.md の「完了証拠の免除」）"
+    "note": "sha は実装 PR #5654 の head。main 上の squash commit は c69866bba8b37e5a49f4d8fbc83c78c16a8b1f87",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48671022476,
+        "baseEvidenceRunIds": [
+          48665076412,
+          48669731878,
+          48673032645
+        ],
+        "fixPr": 5650,
+        "reason": "Frontend — CI (PR Check) の Install ジョブの「Unit test (vitest)」が、main 由来の tests/unit/pages/teamAccessShellAll.spec.ts の 97 件の赤（#5466 で入った spec に useFeatureFlagsApi と useRoleAccess の canManageScope・can のモックが無い）で落ちた（1198 ファイル中この 1 ファイルだけ。#5654 が変えたのは BlogCreateDialog とその spec だけで無関係）。失敗 run の作成（2026-12-10T23:18:08Z、run_attempt 1、#5654 のマージ 23:30:20Z より前）の前後の別ブランチ feature/CMP-261207-0833-blog-scope-settings（run 48665076412、22:42:16Z 作成）・feature/cmp-260903-0658-real-verification（run 48669731878、23:10:18Z 作成）・feature/z-a-sysadmin-bypass-guards（run 48673032645、23:30:33Z 作成）も同じステップで同じ 97 件が落ちた。修正 PR #5650（teamAccessShellAll.spec.ts のモックを現行実装に合わせる。2026-12-11T20:11:15Z に main へマージ）で解消"
+      }
+    ]
   },
   "acceptanceCriteria": [
     {
