@@ -54,8 +54,6 @@ com.mannschaft.app.equipment.service.EquipmentItemService#listByOrganization
 com.mannschaft.app.equipment.service.EquipmentItemService#listByTeam
 
 ## event
-com.mannschaft.app.event.service.EventScopeAccessGuard#assertMember
-com.mannschaft.app.event.service.EventScopeAccessGuard#isEventScopeMember
 
 ## facility
 com.mannschaft.app.facility.service.FacilityAccessGuard#requireBookingMember
@@ -89,8 +87,6 @@ com.mannschaft.app.incident.service.IncidentService#requireMemberOrConceal
 com.mannschaft.app.incident.service.MaintenanceScheduleService#requireMemberOrConceal
 
 ## jobmatching
-com.mannschaft.app.jobmatching.policy.JobPolicy#canApply
-com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 
 ## knowledgebase
 
@@ -100,8 +96,6 @@ com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserStats
 
 ## matching
-com.mannschaft.app.matching.service.MatchProposalService#checkProposalReadAccess
-com.mannschaft.app.matching.service.MatchProposalService#listProposals
 
 ## member
 
@@ -143,16 +137,6 @@ com.mannschaft.app.queue.service.QueueAccessGuard#requireScopeMember
 ## receipt
 
 ## recruitment
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#getTemplate
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#isScopeInsider
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireDraftViewer
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireListingAdmin
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireTemplateAdmin
-com.mannschaft.app.recruitment.service.RecruitmentListingService#listByScope
-com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade#requireScopeAdmin
-com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade#waiveDenial
-com.mannschaft.app.recruitment.service.RecruitmentSubcategoryService#listByScope
-com.mannschaft.app.recruitment.service.RecruitmentTemplateService#listByScope
 
 ## repairplan
 
@@ -229,12 +213,6 @@ com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
 ## todo
 
 ## tournament
-com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
-com.mannschaft.app.tournament.entry.TournamentEntryTemplateService#checkTemplateViewable
-com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#resolveMyParticipant
-com.mannschaft.app.tournament.roster.FixtureRosterService#requireTeamMember
-com.mannschaft.app.tournament.service.TournamentTemplateService#getTemplate
-com.mannschaft.app.tournament.service.TournamentTemplateService#listTemplates
 
 ## translation
 com.mannschaft.app.translation.controller.ContentTranslationController#changeOrgTranslationStatus
