@@ -86,9 +86,7 @@
         "voidReasonRequired": "请输入作废原因"
       },
       "forbidden": {
-        "title": "没有权限",
-        "message": "只有管理员和拥有收据管理权限的副管理员可以管理收据。如有需要，请向管理员申请授予权限。发给您本人的收据可在“我的收据”中查看。",
-        "toMyReceipts": "打开我的收据"
+        "title": "没有权限"
       }
     },
     "settings": {

@@ -86,9 +86,7 @@
         "voidReasonRequired": "Please enter the reason for voiding"
       },
       "forbidden": {
-        "title": "You do not have permission",
-        "message": "Receipts can be managed by administrators and by deputy administrators who have the receipt management permission. If you need access, ask an administrator to grant it. You can view receipts addressed to you in \"My receipts\".",
-        "toMyReceipts": "Open my receipts"
+        "title": "You do not have permission"
       }
     },
     "settings": {

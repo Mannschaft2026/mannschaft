@@ -36,7 +36,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * 管理用の詳細・PDF の入口（{@link ReceiptManagementReadFacade}）の結線の単体テスト。
  *
  * <p>マスター裁定: 「領収書を確認できるのは、管理者と、権限を委譲された副管理者のみ」。
- * 判定は {@code AccessControlService#hasAdminOrPermissionInScope}（ADMIN は通る・SYSTEM_ADMIN のみは通らない・
+ * 判定は {@code AccessControlService#checkAdminOrHasPermissionInScope}（ADMIN は通る・SYSTEM_ADMIN のみは通らない・
  * DEPUTY_ADMIN は権限グループで RECEIPT_MANAGE を持つときだけ通る）に一本化する。
  * 実 DB でのロール横断は {@code ReceiptManageRoleMatrixIT}。</p>
  */
@@ -60,12 +60,8 @@ class ReceiptManageAccessGuardTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
-    @DisplayName("ADMIN または RECEIPT_MANAGE を持つ DEPUTY_ADMIN（hasAdminOrPermissionInScope=true）は通る")
+    @DisplayName("ADMIN または RECEIPT_MANAGE を持つ DEPUTY_ADMIN（checkAdminOrHasPermissionInScope が通る）は通る")
     void allowed(ReceiptScopeType scopeType) {
-        given(accessControlService.hasAdminOrPermissionInScope(USER_ID, SCOPE_ID, scopeType.name(), "RECEIPT_MANAGE"))
-                .willReturn(true);
-
-        assertThat(policy.canManage(USER_ID, scopeType, SCOPE_ID)).isTrue();
         assertThatCode(() -> policy.requireManage(USER_ID, scopeType, SCOPE_ID)).doesNotThrowAnyException();
         verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, SCOPE_ID, scopeType.name(), "RECEIPT_MANAGE");
         // ADMIN/DEPUTY_ADMIN 一律の旧判定へ戻っていないこと
@@ -74,23 +70,17 @@ class ReceiptManageAccessGuardTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
-    @DisplayName("委譲なし DEPUTY_ADMIN・MEMBER・SUPPORTER・SYSTEM_ADMIN のみ（hasAdminOrPermissionInScope=false）は 403 COMMON_002")
+    @DisplayName("委譲なし DEPUTY_ADMIN・MEMBER・SUPPORTER・SYSTEM_ADMIN のみ（checkAdminOrHasPermissionInScope が 403）は 403 COMMON_002")
     void denied(ReceiptScopeType scopeType) {
-        given(accessControlService.hasAdminOrPermissionInScope(USER_ID, SCOPE_ID, scopeType.name(), "RECEIPT_MANAGE"))
-                .willReturn(false);
-
         doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
                 .checkAdminOrHasPermissionInScope(USER_ID, SCOPE_ID, scopeType.name(), "RECEIPT_MANAGE");
 
-        assertThat(policy.canManage(USER_ID, scopeType, SCOPE_ID)).isFalse();
         assertForbidden(() -> policy.requireManage(USER_ID, scopeType, SCOPE_ID));
     }
 
     @Test
     @DisplayName("PLATFORM・null の scope は判定へ回さず 403 COMMON_002（テナント API では扱えない）")
     void platformAndNullScopeAreForbidden() {
-        assertThat(policy.canManage(USER_ID, ReceiptScopeType.PLATFORM, 0L)).isFalse();
-        assertThat(policy.canManage(USER_ID, null, SCOPE_ID)).isFalse();
         assertForbidden(() -> policy.requireManage(USER_ID, ReceiptScopeType.PLATFORM, 0L));
         assertForbidden(() -> policy.requireManage(USER_ID, null, SCOPE_ID));
         verifyNoInteractions(accessControlService);

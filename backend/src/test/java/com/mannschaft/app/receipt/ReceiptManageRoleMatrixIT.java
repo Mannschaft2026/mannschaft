@@ -52,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * CMP-261208-1107（P1）: 領収書の管理経路のロール横断マトリクス（実 MySQL・実 Spring Security・JWT。認可はモックしない）。
@@ -276,6 +277,80 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 委譲の迂回（RECEIPT_MANAGE は ADMIN だけが権限グループへ含められる）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("委譲なし DEPUTY_ADMIN は RECEIPT_MANAGE 入り権限グループを作成できず 403（ADMIN は 201）")
+    void deputyCannotCreateReceiptManageGroup(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        String body = "{\"name\":\"1107自己委譲\",\"targetRole\":\"DEPUTY_ADMIN\",\"permissionIds\":["
+                + receiptManagePermissionId() + "]}";
+        long groupsBefore = countReceiptManageGroups(f);
+
+        MvcResult denied = mvc.perform(auth(post(scopeBase(f) + "/permission-groups")
+                .contentType(MediaType.APPLICATION_JSON).content(body), f.users().get(Role.DEPUTY_WITHOUT_MANAGE)))
+                .andReturn();
+        assertThat(denied.getResponse().getStatus()).as(denied.getResponse().getContentAsString()).isEqualTo(403);
+        assertThat(denied.getResponse().getContentAsString()).contains("COMMON_002");
+        assertThat(countReceiptManageGroups(f)).as("拒否時にグループを作らない").isEqualTo(groupsBefore);
+
+        // 委譲された DEPUTY_ADMIN でも、さらに他者へ委譲するグループは作れない（ADMIN 専用）。
+        MvcResult delegatedDeputy = mvc.perform(auth(post(scopeBase(f) + "/permission-groups")
+                .contentType(MediaType.APPLICATION_JSON).content(body), f.users().get(Role.DEPUTY_WITH_MANAGE)))
+                .andReturn();
+        assertThat(delegatedDeputy.getResponse().getStatus()).isEqualTo(403);
+
+        MvcResult admin = mvc.perform(auth(post(scopeBase(f) + "/permission-groups")
+                .contentType(MediaType.APPLICATION_JSON).content(body), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(admin.getResponse().getStatus()).as(admin.getResponse().getContentAsString()).isEqualTo(201);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("委譲なし DEPUTY_ADMIN は ADMIN が作った RECEIPT_MANAGE 入りグループを自分へ割り当てられず 403、管理経路も 403 のまま")
+    void deputyCannotSelfAssignReceiptManageGroup(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long deputy = f.users().get(Role.DEPUTY_WITHOUT_MANAGE);
+        Long groupId = insertGroup(scopeType == ReceiptScopeType.TEAM, f.scopeId(), "DEPUTY_ADMIN");
+        em.flush();
+
+        MvcResult denied = mvc.perform(auth(put(scopeBase(f) + "/members/{userId}/permission-groups", deputy)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"groupIds\":[" + groupId + "]}"), deputy))
+                .andReturn();
+        assertThat(denied.getResponse().getStatus()).as(denied.getResponse().getContentAsString()).isEqualTo(403);
+        assertThat(denied.getResponse().getContentAsString()).contains("COMMON_002");
+        em.flush();
+        assertThat(((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM user_permission_groups WHERE user_id = :uid AND group_id = :gid")
+                .setParameter("uid", deputy).setParameter("gid", groupId).getSingleResult()).longValue())
+                .as("拒否時に割り当てない").isZero();
+        expectForbidden(mvc.perform(auth(request(f, Route.LIST, f.scopeId()), deputy)).andReturn());
+    }
+
+    private String scopeBase(Fixture f) {
+        return f.scopeType() == ReceiptScopeType.TEAM
+                ? "/api/v1/teams/" + teams.findById(f.scopeId()).orElseThrow().getSlug()
+                : "/api/v1/organizations/" + organizations.findById(f.scopeId()).orElseThrow().getSlug();
+    }
+
+    private Long receiptManagePermissionId() {
+        return ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :pn")
+                .setParameter("pn", RECEIPT_MANAGE).getSingleResult()).longValue();
+    }
+
+    private long countReceiptManageGroups(Fixture f) {
+        em.flush();
+        String column = f.scopeType() == ReceiptScopeType.TEAM ? "team_id" : "organization_id";
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM permission_groups pg "
+                        + "JOIN permission_group_permissions pgp ON pgp.group_id = pg.id "
+                        + "JOIN permissions p ON p.id = pgp.permission_id "
+                        + "WHERE pg." + column + " = :sid AND p.name = :pn")
+                .setParameter("sid", f.scopeId()).setParameter("pn", RECEIPT_MANAGE).getSingleResult()).longValue();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 判定・リクエスト
     // ═════════════════════════════════════════════════════════════════════
 
@@ -385,19 +460,26 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
 
     /** 対象ロールが MEMBER の権限グループに RECEIPT_MANAGE を入れて付ける（DEPUTY_ADMIN でないので効かない）。 */
     private void grantMemberTargetGroup(Long userId, boolean team, Long scopeId) {
-        String groupName = "receipt1107-member-pg-" + UUID.randomUUID();
+        Long groupId = insertGroup(team, scopeId, "MEMBER");
+        em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) VALUES (:uid, :gid, NOW())")
+                .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+    }
+
+    /** RECEIPT_MANAGE だけを含む権限グループを作る（割当はしない）。 */
+    private Long insertGroup(boolean team, Long scopeId, String targetRole) {
+        String groupName = "receipt1107-pg-" + UUID.randomUUID();
         em.createNativeQuery("INSERT INTO permission_groups (team_id, organization_id, target_role, name, "
-                        + "created_at, updated_at) VALUES (:tid, :oid, 'MEMBER', :name, NOW(), NOW())")
+                        + "created_at, updated_at) VALUES (:tid, :oid, :role, :name, NOW(), NOW())")
                 .setParameter("tid", team ? scopeId : null)
                 .setParameter("oid", team ? null : scopeId)
+                .setParameter("role", targetRole)
                 .setParameter("name", groupName).executeUpdate();
         Long groupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
                 .setParameter("name", groupName).getSingleResult()).longValue();
         em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
                         + "SELECT :gid, p.id, NOW() FROM permissions p WHERE p.name = :pn")
                 .setParameter("gid", groupId).setParameter("pn", RECEIPT_MANAGE).executeUpdate();
-        em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) VALUES (:uid, :gid, NOW())")
-                .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+        return groupId;
     }
 
     private Long organization(String name) {

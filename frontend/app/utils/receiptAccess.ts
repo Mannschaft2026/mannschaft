@@ -1,4 +1,4 @@
-/** 領収書の管理権限（BE の ReceiptManageAccessGuard.RECEIPT_MANAGE。V291 で登録）。 */
+/** 領収書の管理権限（BE の ReceiptManageAccessGuard.RECEIPT_MANAGE。V292 で登録）。 */
 export const RECEIPT_MANAGE_PERMISSION = 'RECEIPT_MANAGE'
 
 export interface ReceiptManageInput {

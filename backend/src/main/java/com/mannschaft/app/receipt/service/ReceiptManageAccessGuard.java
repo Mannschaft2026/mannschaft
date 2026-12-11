@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * <p>領収書の管理経路（一覧・詳細・PDF・CSV・ZIP・但し書き候補・発行待ちキュー・発行・一括発行・プレビュー・
  * 再発行プレビュー・承認・メール送信）は、スコープ（TEAM / ORGANIZATION）の <b>ADMIN</b>、または権限グループで
  * {@link #RECEIPT_MANAGE} を委譲された <b>DEPUTY_ADMIN</b> だけに許す。判定は
- * {@link AccessControlService#hasAdminOrPermissionInScope} / {@link AccessControlService#checkAdminOrHasPermissionInScope}
+ * {@link AccessControlService#checkAdminOrHasPermissionInScope}
  * に一本化する（SYSTEM_ADMIN 単独・MEMBER〔MEMBER 向けグループで権限を持っていても〕・SUPPORTER・非所属は 403 COMMON_002）。
  * {@code PLATFORM} はテナント API では扱えないため判定へ回さず 403 にする。</p>
  *
@@ -28,18 +28,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ReceiptManageAccessGuard {
 
-    /** 領収書の管理権限（V291 で登録。ADMIN に既定付与・DEPUTY_ADMIN は権限グループで手動付与）。 */
+    /** 領収書の管理権限（V292 で登録。ADMIN に既定付与・DEPUTY_ADMIN は権限グループで手動付与）。 */
     public static final String RECEIPT_MANAGE = "RECEIPT_MANAGE";
 
     private final AccessControlService accessControlService;
-
-    /** 領収書を管理できるか（ADMIN、または RECEIPT_MANAGE を持つ DEPUTY_ADMIN）。 */
-    public boolean canManage(Long userId, ReceiptScopeType scopeType, Long scopeId) {
-        if (!isTenantScope(scopeType)) {
-            return false;
-        }
-        return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType.name(), RECEIPT_MANAGE);
-    }
 
     /**
      * 領収書の管理権限を要求する。なければ 403（COMMON_002）。

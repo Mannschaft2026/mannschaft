@@ -86,9 +86,7 @@
         "voidReasonRequired": "Introduzca el motivo de la anulación"
       },
       "forbidden": {
-        "title": "No tienes permiso",
-        "message": "Los recibos solo pueden gestionarlos los administradores y los subadministradores con el permiso de gestión de recibos. Si lo necesitas, pide a un administrador que te lo conceda. Puedes ver los recibos emitidos a tu nombre en \"Mis recibos\".",
-        "toMyReceipts": "Abrir mis recibos"
+        "title": "No tienes permiso"
       }
     },
     "settings": {

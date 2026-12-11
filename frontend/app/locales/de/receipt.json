@@ -86,9 +86,7 @@
         "voidReasonRequired": "Bitte geben Sie den Stornierungsgrund ein"
       },
       "forbidden": {
-        "title": "Keine Berechtigung",
-        "message": "Quittungen können nur Administratoren und stellvertretende Administratoren mit der Berechtigung zur Quittungsverwaltung verwalten. Bitte wende dich bei Bedarf an einen Administrator. Quittungen an dich findest du unter „Meine Quittungen“.",
-        "toMyReceipts": "Meine Quittungen öffnen"
+        "title": "Keine Berechtigung"
       }
     },
     "settings": {

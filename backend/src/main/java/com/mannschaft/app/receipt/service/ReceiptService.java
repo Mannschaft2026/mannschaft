@@ -552,8 +552,10 @@ public class ReceiptService {
     }
 
     /**
-     * 認可前に領収書と入力scopeを照合する。自ドメインのscalarだけをTX外へ返す。
-     * 不一致・不在の既存404を認可より先に維持し、entityを持ち出さない。
+     * 管理用の詳細・PDF で、入力 scope の認可（{@code ReceiptManagementReadFacade} が先に
+     * {@link ReceiptManageAccessGuard#requireManage} で行う）を通った後に、領収書と入力 scope を照合する。
+     * 不在・scope 不一致は 404（RECEIPT_002）。権限のない者は照合に届かないため、不在と実在で応答が割れない。
+     * 自ドメインの scalar だけを TX 外へ返し、entity を持ち出さない。
      */
     public ReceiptReadScope resolveManagementReadScope(ReceiptScopeType scopeType, Long scopeId, Long receiptId) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);

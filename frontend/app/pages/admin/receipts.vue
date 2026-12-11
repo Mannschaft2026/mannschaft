@@ -39,7 +39,7 @@ const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 // 直リンク防御（CMP-260917-1351 課題B）。MEMBER 以下はダッシュボードへ戻す。
 useAdminScopeGuard('DEPUTY_ADMIN')
 // CMP-261208-1107: 領収書の管理は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（BE の ReceiptManageAccessGuard と同じ判定）。
-// 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」と自分の領収書の画面を案内する。
+// 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」だけを出す（案内先は置かない。マスター裁定 2026-12-11）。
 const manageAccess = useReceiptManageAccess(computed(() => scopeStore.current.type), scopeId)
 const manageState = manageAccess.state
 const canManage = computed(() => manageState.value === 'allowed')
@@ -340,21 +340,9 @@ function statusLabel(status: string): string {
       data-testid="receipt-forbidden"
       class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
     >
-      <p data-testid="receipt-forbidden-title" class="mb-2 font-semibold text-surface-800 dark:text-surface-100">
+      <p data-testid="receipt-forbidden-title" class="font-semibold text-surface-800 dark:text-surface-100">
         <i class="pi pi-lock mr-1" />{{ t('receipt.list.forbidden.title') }}
       </p>
-      <p data-testid="receipt-forbidden-message" class="mb-3">
-        {{ t('receipt.list.forbidden.message') }}
-      </p>
-      <NuxtLink to="/me/payments/receipts" data-testid="receipt-forbidden-my-receipts">
-        <Button
-          :label="t('receipt.list.forbidden.toMyReceipts')"
-          icon="pi pi-receipt"
-          severity="secondary"
-          outlined
-          class="min-h-11"
-        />
-      </NuxtLink>
     </div>
 
     <div
