@@ -1,6 +1,7 @@
 package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.AbsenceNoticeRequest;
@@ -48,6 +49,8 @@ public class EventRsvpController {
 
     private final EventRsvpService rsvpService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    /** 管理者向けの閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ================================================================
     // 組織スコープ
@@ -233,9 +236,23 @@ public class EventRsvpController {
     public ResponseEntity<ApiResponse<List<AdvanceNoticeResponse>>> getAdvanceNotices(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
+        requireAdminWithinContentCap(SecurityUtils.getCurrentUserId(), teamId, eventId);
         List<AdvanceNoticeResponse> list = rsvpService.getAdvanceNotices(eventId, teamId);
         return ResponseEntity.ok(ApiResponse.of(list));
+    }
+
+    /**
+     * 管理者向けの閲覧（参加予定者の氏名・ケア対象・遅刻欠席の申告を返す）の認可。従来の管理者判定
+     * （{@link EventScopeAccessGuard#requireScopeAdmin}）に、親チーム上限を AND する（CMP-261124-0159 PR-W9）。
+     * 在籍を失いロール（user_roles）だけが残った元管理者は、非公開チーム（{@code MEMBERS_AND_ABOVE}）の中身を読めない
+     * （拒否は部外者と同一の 403 COMMON_002）。SYSTEM_ADMIN は従来どおり。ガードのクラスは @Transactional のため、
+     * 上限の判定は新しい入口を足さず Controller が行う。
+     */
+    private void requireAdminWithinContentCap(Long userId, Long teamId, Long eventId) {
+        if (userId != null && !scopeContentAccessGate.isSystemAdmin(userId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
+        eventScopeAccessGuard.requireScopeAdmin(userId, EventScopeType.TEAM, teamId, eventId);
     }
 }

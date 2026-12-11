@@ -128,6 +128,54 @@ public class AccessGuard {
     }
 
     /**
+     * 当該スコープの中身を読める（共通の門）か、SYSTEM_ADMIN なら true（CMP-261124-0159 PR-W9）。
+     *
+     * <p>{@link #isScopeMember} を {@code @PreAuthorize} に使っていた読み取り経路のうち、SYSTEM_ADMIN の通過が既存の
+     * 結果である経路（大会・募集・イベント・マッチングのチーム一覧など）に使う。{@link #canAccessScopeContent} との差は
+     * SYSTEM_ADMIN を従来どおり通す点だけで（F00 §20.2 規則 6「各経路の結果を変えない」）、SYSTEM_ADMIN の扱いの一元化は
+     * 別 PR（PR-SA）で行う。SYSTEM_ADMIN 以外は、非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけが真。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean canAccessScopeContentOrSystemAdmin(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        if (accessControlService.isSystemAdmin(userId)) {
+            return true;
+        }
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
+    }
+
+    /**
+     * {@link #isScopeAdmin} に親チーム上限を AND した判定（CMP-261124-0159 PR-W9。管理者専用の読み取り経路用）。
+     *
+     * <p>{@link #isScopeAdmin} はロール（user_roles）だけで判定するため、在籍を失って ADMIN / DEPUTY_ADMIN のロールだけが
+     * 残った者でも非公開チームの中身が読めてしまう。ここでは非公開チーム（{@code MEMBERS_AND_ABOVE}）で正式メンバー以上でない者を
+     * 拒否する。SYSTEM_ADMIN は従来どおり通す（結果を変えない）。公開側のチーム・組織では {@link #isScopeAdmin} と同一。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean isScopeAdminWithinContentCap(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        if (accessControlService.isSystemAdmin(userId)) {
+            return true;
+        }
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * SYSTEM_ADMIN もしくは当該スコープで指定 permission を保有するなら true
      *（DEPUTY_ADMIN の細粒度権限用）。
      *
