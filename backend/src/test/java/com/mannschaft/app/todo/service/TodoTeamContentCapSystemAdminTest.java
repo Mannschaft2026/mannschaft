@@ -13,7 +13,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,11 +47,9 @@ class TodoTeamContentCapSystemAdminTest {
     @DisplayName("非公開チームを離脱した SYSTEM_ADMIN の未完了の担当 TODO は除外対象（タイトル・期限・件数を出さない）")
     @SuppressWarnings("unchecked")
     void 離脱したSYSTEM_ADMINの担当TODOは除く() {
-        TypedQuery<Long> teamQuery = mock(TypedQuery.class, RETURNS_SELF);
-        given(teamQuery.getResultList()).willReturn(List.of(TEAM_ID));
+        // 表示候補の行（TODO 90）の所属チームを同じ行の ID で引く投影
         TypedQuery<Object[]> rowQuery = mock(TypedQuery.class, RETURNS_SELF);
-        given(rowQuery.getResultList()).willReturn(List.<Object[]>of(new Object[]{90L, LocalDate.of(2026, 1, 1)}));
-        given(entityManager.createQuery(anyString(), eq(Long.class))).willReturn(teamQuery);
+        given(rowQuery.getResultList()).willReturn(List.<Object[]>of(new Object[]{90L, TEAM_ID}));
         given(entityManager.createQuery(anyString(), eq(Object[].class))).willReturn(rowQuery);
         given(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).willReturn(Set.of(TEAM_ID));
         // 離脱済み（在籍なし）・SYSTEM_ADMIN
@@ -62,10 +59,9 @@ class TodoTeamContentCapSystemAdminTest {
 
         TodoTeamContentCapQueryService service = new TodoTeamContentCapQueryService(entityManager,
                 new ScopeContentAccessGate(accessControlService, membersOnlyTeamQuery));
-        TodoTeamContentCapQueryService.PersonalTodoExclusion exclusion =
-                service.findPersonalTodoExclusion(USER, LocalDate.of(2026, 12, 1));
+        Set<Long> excluded = service.findTodoIdsBeyondTeamContentCap(USER, List.of(90L));
 
-        assertThat(exclusion.todoIds()).containsExactly(90L);
-        assertThat(exclusion.overdueCount()).isEqualTo(1L);
+        // 区分 (b): 担当行は現在の在籍を保証しないため、SYSTEM_ADMIN でも免除せず除外する
+        assertThat(excluded).containsExactly(90L);
     }
 }

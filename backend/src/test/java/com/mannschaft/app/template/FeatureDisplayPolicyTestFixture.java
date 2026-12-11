@@ -16,9 +16,13 @@ final class FeatureDisplayPolicyTestFixture {
                 .locale("ja").timezone("Asia/Tokyo").isSearchable(false).status(UserEntity.UserStatus.ACTIVE).build();
     }
 
+    /**
+     * サポーターが在籍し得る公開側のチーム（SUPPORTERS_AND_ABOVE）。非公開チーム（MEMBERS_AND_ABOVE）では
+     * 親チーム上限（CMP-261124-0159）で在籍サポーターも部外者と同一応答になるため、サポーターの閲覧契約は公開側で固定する。
+     */
     static TeamEntity team() {
         return TeamEntity.builder().name("表示設定試験").slug(slug())
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(true).build();
+                .visibility(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE).supporterEnabled(true).build();
     }
 
     static OrganizationEntity organization() {
