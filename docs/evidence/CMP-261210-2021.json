@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261210-2021",
+  "scope": "app",
+  "implementation": {
+    "pr": 5654,
+    "sha": "2371fc2c0ee51dec413a9de4d960211c5b0fd9e0",
+    "note": "sha は実装 PR #5654 の head。main 上の squash commit は c69866bba8b37e5a49f4d8fbc83c78c16a8b1f87。head の Install（Frontend — CI (PR Check)、run 48671022476）は main 由来の vitest 赤（teamAccessShellAll.spec.ts 97 件、#5466 で混入）で failure。修正 PR #5650 が記録時点で未マージのため baseFailureWaivers は宣言していない（docs/evidence/CMP-261210-2021-real.md の「完了証拠の免除」）"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MANAGE_CONTENT を持つ DEPUTY_ADMIN は、作成ダイアログでそのチーム・組織を投稿先に選べ、そのまま作成できる（ADMIN は従来どおり）",
+      "tests": [
+        {
+          "name": "ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN のスコープだけを並べる（MEMBER・SUPPORTER・権限の無い DEPUTY は出さない）",
+          "evidence": "frontend/app/components/blog/BlogCreateDialog.spec.ts"
+        },
+        {
+          "name": "実機（画面）CD: 部長・副部長（記事の管理あり）の投稿先は 個人＋サッカー部＋後援会（マイブログの「新規記事」とダッシュボードのマイブログ・ウィジェットの「新規作成」の 2 入口）",
+          "evidence": "docs/evidence/CMP-261210-2021-real.md"
+        },
+        {
+          "name": "実機（画面）CR: 副部長（記事の管理あり）がダイアログでサッカー部・後援会を選んで作成 → POST 201・編集画面・DB はそのスコープの DRAFT（作者は副部長）",
+          "evidence": "docs/evidence/CMP-261210-2021-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_CONTENT の無い DEPUTY_ADMIN・MEMBER にはそのスコープを出さない。チームと組織で権限が違う副部長には、持つ方だけを出す",
+      "tests": [
+        {
+          "name": "ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN のスコープだけを並べる（MEMBER・SUPPORTER・権限の無い DEPUTY は出さない）",
+          "evidence": "frontend/app/components/blog/BlogCreateDialog.spec.ts"
+        },
+        {
+          "name": "実機（画面）CD: 副部長（記事の管理なし）・部員の山田さんは 個人だけ、混在の副部長は 個人＋サッカー部、部外者は 個人＋自分の野球部",
+          "evidence": "docs/evidence/CMP-261210-2021-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "権限は所属一覧の slug で /api/v1/{teams|organizations}/{slug}/me/permissions に問い合わせる（数値 ID で代用しない）。問い合わせは DEPUTY_ADMIN のスコープだけ。slug が無い・確かめられないスコープは出さない（fail closed）",
+      "tests": [
+        {
+          "name": "ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN のスコープだけを並べる（MEMBER・SUPPORTER・権限の無い DEPUTY は出さない）",
+          "evidence": "frontend/app/components/blog/BlogCreateDialog.spec.ts"
+        },
+        {
+          "name": "slug の無い DEPUTY_ADMIN のスコープは権限を確かめられないため問い合わせず、並べない（数値 ID で代用しない）",
+          "evidence": "frontend/app/components/blog/BlogCreateDialog.spec.ts"
+        },
+        {
+          "name": "実機（ネットワーク）: /me/permissions 16 件すべて slug の URL で 200、数値 ID の URL は 0 件。ADMIN・MEMBER・部外者は問い合わせない",
+          "evidence": "docs/evidence/CMP-261210-2021-real.md"
+        },
+        {
+          "name": "アリシゼーション F: チームの権限 API が 500・通信断ならサッカー部は出さず、後援会は出す",
+          "evidence": "docs/evidence/CMP-261210-2021-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48671022518,
+      "note": "実装PR head 2371fc2 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 48671022505,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48671022438,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 48671022482,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48671022702,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48671022425,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5654"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261210-2021-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261210-2021-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "CMP-261207-0832（#5499）で入った退行。作成ダイアログが数値 ID で /me/permissions を呼んで 404 TEAM_001 になり、MANAGE_CONTENT を持つ副部長にチーム・組織の投稿先が出なかった（red: 0832 の実機 U4、green: 本件の実機 CD）",
+      "test": "ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN のスコープだけを並べる（MEMBER・SUPPORTER・権限の無い DEPUTY は出さない）",
+      "redEvidence": "docs/evidence/CMP-261207-0832-real.md",
+      "greenEvidence": "docs/evidence/CMP-261210-2021-real.md"
+    }
+  ]
+}
