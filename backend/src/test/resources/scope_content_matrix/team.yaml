@@ -1,0 +1,134 @@
+# CMP-261124-0159 PR-W10 team（チーム本体・メンバー・サポーター・招待・権限グループ・ブロック・拡張プロフィール・加盟・シフト設定）。
+# 権限あり=既存の認可どおり（管理者向けは ADMIN / DEPUTY_ADMIN、加盟の一覧は MANAGE_ORG_AFFILIATION の ADMIN 既定付与）、権限なし=部外者と同一応答。
+# チーム本体・メンバー一覧・所属組織・フォロワー・拡張プロフィールは既存の Resolver（TEAM の可視性ラダー）で上限が掛かる（回帰）。
+package: team
+routes:
+  - id: R-team-1
+    method: GET
+    path: /api/v1/teams/{slug}/members/all
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-2
+    method: GET
+    path: /api/v1/teams/{slug}/blocks
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-4
+    method: GET
+    path: /api/v1/teams/{slug}/invite-tokens
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-5
+    method: GET
+    path: /api/v1/teams/{slug}/members
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-7
+    method: GET
+    path: /api/v1/teams/{slug}/organizations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-8
+    method: GET
+    path: /api/v1/teams/{slug}/permission-groups
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-9
+    method: GET
+    path: /api/v1/teams/{slug}/supporter-applications
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-10
+    method: GET
+    path: /api/v1/teams/{slug}/supporter-settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-11
+    method: GET
+    path: /api/v1/teams/{slug}/supporters
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-team-12
+    method: GET
+    path: /api/v1/teams/{slug}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-13
+    method: GET
+    path: /api/v1/teams/{slug}/followers
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-14
+    method: GET
+    path: /api/v1/teams/{slug}/custom-fields
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-15
+    method: GET
+    path: /api/v1/teams/{slug}/officers
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-16
+    method: GET
+    path: /api/v1/teams/{slug}/profile
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-team-17
+    method: GET
+    path: /api/v1/teams/{teamSlug}/org-affiliation-restrictions
+    params: { teamSlug: "@slug" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-team-18
+    method: GET
+    path: /api/v1/teams/{teamSlug}/org-applications
+    params: { teamSlug: "@slug" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-team-19
+    method: GET
+    path: /api/v1/teams/{teamSlug}/org-invites
+    params: { teamSlug: "@slug" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-team-20
+    method: GET
+    path: /api/v1/teams/{slug}/shift-settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
