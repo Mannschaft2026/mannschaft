@@ -2693,7 +2693,22 @@
     "PUBLIC": "Öffentlich",
     "GUESTS_AND_ABOVE": "Gäste und höher",
     "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-    "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+    "MEMBERS_AND_ABOVE": "Nur Mitglieder",
+    "label": "Sichtbarkeit",
+    "save": "Sichtbarkeit speichern",
+    "confirmRequired": "Für die Änderung auf „Nur Mitglieder\" ist eine Bestätigung nötig. Bitte erneut speichern.",
+    "conflictReload": "Jemand anderes hat das Team aktualisiert. Bitte den aktuellen Stand prüfen und erneut versuchen.",
+    "transitionDone": "Sichtbarkeit geändert ({supporters} Unterstützer und {guests} Gäste entfernt)",
+    "saved": "Sichtbarkeit geändert",
+    "supporterSettingInactive": "Teams nur für Mitglieder nehmen keine Unterstützer auf (die Einstellung gilt wieder, wenn die Sichtbarkeit zurückgesetzt wird)",
+    "supporterInviteDisabled": "Für Teams nur für Mitglieder können keine Unterstützereinladungen erstellt werden",
+    "confirmMembersOnly": {
+      "title": "Sichtbarkeit auf „Nur Mitglieder\" ändern",
+      "body": "{supporters} Unterstützer und {guests} Gäste werden aus dem Team entfernt und benachrichtigt. {applications} ausstehende Unterstützeranträge werden abgelehnt und {tokens} Unterstützereinladungen werden ungültig. Eine spätere Rückänderung stellt sie nicht automatisch wieder her.",
+      "bodyNone": "Niemand wird entfernt, und es gibt keine ausstehenden Unterstützeranträge oder Unterstützereinladungen. Sichtbarkeit auf „Nur Mitglieder\" ändern?",
+      "confirm": "Entfernen und ändern",
+      "cancel": "Abbrechen"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Öffentlich",
@@ -3260,7 +3275,7 @@
       "PUBLIC": "Öffentlich",
       "GUESTS_AND_ABOVE": "Gäste und höher",
       "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-      "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+      "MEMBERS_AND_ABOVE": "Nur Mitglieder"
     }
   },
   "relativeTime": {

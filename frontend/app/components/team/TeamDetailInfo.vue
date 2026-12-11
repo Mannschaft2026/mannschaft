@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CityResponse, PrefectureResponse } from '~/types/matching'
+import type { TeamResponse, TeamVisibility, TeamVisibilityChangePreviewResponse } from '~/types/team'
 
 interface Props {
   teamId: string
@@ -22,6 +23,8 @@ interface Props {
   supporterEnabled: boolean
   description: string | null
   isAdmin: boolean
+  /** 公開範囲を変えてよいか（BE の PATCH /teams/{slug} の認可と同じ判定。ADMIN/DEPUTY_ADMIN）。 */
+  canEditVisibility?: boolean
   // F15.4 Phase 5-β: Google Maps 埋め込み URL
   mapEmbedUrl: string | null
   /** 予約枠の基準タイムゾーン（IANA）。 */
@@ -35,6 +38,10 @@ const emit = defineEmits<{
   // F22.1 Phase2 足場C 第三陣: 地域コード保存後に親へ反映通知
   (e: 'updated:regionCodes', prefectureCode: string | null, cityCode: string | null): void
   (e: 'updated:timezone', value: string): void
+  /** 公開範囲の変更（PATCH）の応答。親シェルの team を差し替える。 */
+  (e: 'updated:team', value: TeamResponse): void
+  /** 他者の更新と衝突した（楽観ロック 409）。親がチームを再取得する。 */
+  (e: 'reload-requested'): void
 }>()
 
 const { t } = useI18n()
@@ -42,6 +49,113 @@ const teamApi = useTeamApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const { getPrefectures, getCities } = useMatchingApi()
+
+// =====================================================================
+// CMP-261124-0159: 公開範囲の変更（事前問い合わせ → 確認 → PATCH）
+// =====================================================================
+const visibilityOptions = computed(() => ([
+  'PUBLIC',
+  'GUESTS_AND_ABOVE',
+  'SUPPORTERS_AND_ABOVE',
+  'MEMBERS_AND_ABOVE',
+] as TeamVisibility[]).map(value => ({ value, label: t(`team_visibility.${value}`) })))
+const selectedVisibility = ref<string>(props.visibility)
+watch(() => props.visibility, (v) => { selectedVisibility.value = v })
+const visibilityChanged = computed(() => selectedVisibility.value !== props.visibility)
+const visibilitySaving = ref(false)
+const visibilityPreview = ref<TeamVisibilityChangePreviewResponse | null>(null)
+const visibilityConfirmVisible = ref(false)
+const isMembersOnly = computed(() => props.visibility === 'MEMBERS_AND_ABOVE')
+const confirmIsEmpty = computed(() => {
+  const p = visibilityPreview.value
+  return !!p && p.supportersToRemove === 0 && p.guestsToRemove === 0
+    && p.pendingApplicationsToReject === 0 && p.supporterInviteTokensToRevoke === 0
+})
+
+function resetVisibilityFlow() {
+  visibilityConfirmVisible.value = false
+  visibilityPreview.value = null
+}
+
+function apiErrorInfo(error: unknown): { status: number | undefined, code: string | undefined } {
+  const e = error as {
+    statusCode?: number
+    status?: number
+    response?: { status?: number }
+    data?: { error?: { code?: string } }
+  } | null
+  return { status: e?.statusCode ?? e?.status ?? e?.response?.status, code: e?.data?.error?.code }
+}
+
+/** 保存: まず事前問い合わせ。確認が要るなら確認ダイアログ、要らなければそのまま PATCH。 */
+async function onVisibilitySave() {
+  if (!visibilityChanged.value || visibilitySaving.value) return
+  visibilitySaving.value = true
+  try {
+    const res = await teamApi.getVisibilityChangePreview(props.teamId, selectedVisibility.value as TeamVisibility)
+    visibilityPreview.value = res.data
+    if (res.data.requiresConfirmation) {
+      visibilityConfirmVisible.value = true
+      return
+    }
+    await commitVisibility(false)
+  } catch (error) {
+    handleApiError(error, t('team_visibility.label'))
+  } finally {
+    visibilitySaving.value = false
+  }
+}
+
+async function onVisibilityConfirm() {
+  if (visibilitySaving.value) return
+  visibilitySaving.value = true
+  try {
+    await commitVisibility(true)
+  } finally {
+    visibilitySaving.value = false
+  }
+}
+
+function onVisibilityCancel() {
+  resetVisibilityFlow()
+}
+
+/** PATCH。version は事前問い合わせの値をそのまま使う（古い version では再送しない）。 */
+async function commitVisibility(confirmed: boolean) {
+  const preview = visibilityPreview.value
+  if (!preview) return
+  try {
+    const body: Record<string, unknown> = { visibility: selectedVisibility.value, version: preview.version }
+    if (confirmed) body.confirmSupporterRemoval = true
+    const res = await teamApi.updateTeam(props.teamId, body)
+    resetVisibilityFlow()
+    emit('updated:team', res.data)
+    const transition = res.data.visibilityTransition
+    if (transition) {
+      notification.success(t('team_visibility.transitionDone', {
+        supporters: transition.removedSupporters,
+        guests: transition.removedGuests,
+      }))
+    } else {
+      notification.success(t('team_visibility.saved'))
+    }
+  } catch (error) {
+    const { status, code } = apiErrorInfo(error)
+    if (status === 409 && code === 'TEAM_074') {
+      // 通常は起きない（確認なしの送信）。確認を出し直す。
+      notification.error(t('team_visibility.confirmRequired'))
+      resetVisibilityFlow()
+    } else if (status === 409) {
+      // 楽観ロック競合: 古い version で再送せず、最新を取り直して事前問い合わせからやり直す。
+      notification.error(t('team_visibility.conflictReload'))
+      resetVisibilityFlow()
+      emit('reload-requested')
+    } else {
+      resetVisibilityFlow()
+      handleApiError(error, t('team_visibility.label'))
+    }
+  }
+}
 
 // =====================================================================
 // F22.1 Phase2 足場C 第三陣: 所在地（地域コード）編集
@@ -267,9 +381,36 @@ async function saveTimezone() {
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">公開設定</label>
-        <p class="mt-1">
+        <p class="mt-1" data-testid="team-visibility-current">
           {{ visibilityLabel }}
         </p>
+      </div>
+      <div
+        v-if="canEditVisibility"
+        class="rounded-lg border border-surface-200 p-4 dark:border-surface-700"
+        data-testid="team-visibility-section"
+      >
+        <label for="team-visibility-select" class="text-sm font-medium text-gray-500">
+          {{ $t('team_visibility.label') }}
+        </label>
+        <Select
+          v-model="selectedVisibility"
+          input-id="team-visibility-select"
+          :options="visibilityOptions"
+          option-label="label"
+          option-value="value"
+          class="mt-2 w-full"
+          data-testid="team-visibility-select"
+        />
+        <Button
+          class="mt-2"
+          size="small"
+          :label="$t('team_visibility.save')"
+          :loading="visibilitySaving"
+          :disabled="!visibilityChanged || visibilitySaving"
+          data-testid="team-visibility-save"
+          @click="onVisibilitySave"
+        />
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">メンバー数</label>
@@ -287,6 +428,13 @@ async function saveTimezone() {
         <label class="text-sm font-medium text-gray-500">サポーター機能</label>
         <p class="mt-1">
           {{ supporterEnabled ? '有効' : '無効' }}
+        </p>
+        <p
+          v-if="isMembersOnly"
+          class="mt-1 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="team-supporter-setting-inactive"
+        >
+          {{ $t('team_visibility.supporterSettingInactive') }}
         </p>
       </div>
       <div v-if="description">
@@ -396,6 +544,45 @@ async function saveTimezone() {
       />
     </div>
   </section>
+
+  <Dialog
+    v-model:visible="visibilityConfirmVisible"
+    modal
+    :header="$t('team_visibility.confirmMembersOnly.title')"
+    :style="{ width: 'min(32rem, calc(100vw - 2rem))' }"
+    data-testid="team-visibility-confirm-dialog"
+    @update:visible="(v: boolean) => { if (!v) onVisibilityCancel() }"
+  >
+    <p class="text-sm" data-testid="team-visibility-confirm-counts">
+      <template v-if="confirmIsEmpty">
+        {{ $t('team_visibility.confirmMembersOnly.bodyNone') }}
+      </template>
+      <template v-else-if="visibilityPreview">
+        {{ $t('team_visibility.confirmMembersOnly.body', {
+          supporters: visibilityPreview.supportersToRemove,
+          guests: visibilityPreview.guestsToRemove,
+          applications: visibilityPreview.pendingApplicationsToReject,
+          tokens: visibilityPreview.supporterInviteTokensToRevoke,
+        }) }}
+      </template>
+    </p>
+    <template #footer>
+      <Button
+        :label="$t('team_visibility.confirmMembersOnly.cancel')"
+        text
+        :disabled="visibilitySaving"
+        data-testid="team-visibility-confirm-cancel"
+        @click="onVisibilityCancel"
+      />
+      <Button
+        :label="$t('team_visibility.confirmMembersOnly.confirm')"
+        severity="danger"
+        :loading="visibilitySaving"
+        data-testid="team-visibility-confirm-ok"
+        @click="onVisibilityConfirm"
+      />
+    </template>
+  </Dialog>
 
   <TeamExtendedProfileDisplay
     :team-id="teamId"

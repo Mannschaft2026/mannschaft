@@ -12,6 +12,8 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /** メンバー限定（MEMBERS_AND_ABOVE）のチームか。GUEST・SUPPORTER への変更先は出さない（CMP-261124-0159）。 */
+  membersOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -197,8 +199,10 @@ async function onChangeRole(userId: number, roleId: number) {
     await loadMembers()
     emit('roleChanged')
   }
-  catch {
-    notification.error('ロール変更に失敗しました')
+  catch (error) {
+    // TEAM_073（メンバー限定のチームに GUEST・SUPPORTER は付与できない）は BE の文言を出し、表は変えない。
+    const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
   }
 }
 

@@ -2693,7 +2693,22 @@
     "PUBLIC": "公開",
     "GUESTS_AND_ABOVE": "ゲスト以上",
     "SUPPORTERS_AND_ABOVE": "サポーター以上",
-    "MEMBERS_AND_ABOVE": "メンバー以上"
+    "MEMBERS_AND_ABOVE": "メンバー限定",
+    "label": "公開範囲",
+    "save": "公開範囲を保存",
+    "confirmRequired": "公開範囲を「メンバー限定」にするには確認が必要です。もう一度保存してください",
+    "conflictReload": "他の人がチームを更新しました。最新の状態で確認し直してください",
+    "transitionDone": "公開範囲を変更しました（サポーター {supporters} 人・ゲスト {guests} 人を外しました）",
+    "saved": "公開範囲を変更しました",
+    "supporterSettingInactive": "メンバー限定のチームではサポーターを受け付けません（設定は公開範囲を戻したときに使われます）",
+    "supporterInviteDisabled": "メンバー限定のチームではサポーター招待を発行できません",
+    "confirmMembersOnly": {
+      "title": "公開範囲を「メンバー限定」にします",
+      "body": "サポーター {supporters} 人とゲスト {guests} 人がチームから外れ、通知が届きます。承認待ちのサポーター申請 {applications} 件は却下され、サポーター招待 {tokens} 件は使えなくなります。元に戻しても自動では戻りません。",
+      "bodyNone": "外れる人はいません。承認待ちのサポーター申請とサポーター招待もありません。公開範囲を「メンバー限定」にしますか。",
+      "confirm": "外して変更する",
+      "cancel": "やめる"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "公開",
@@ -3260,7 +3275,7 @@
       "PUBLIC": "公開",
       "GUESTS_AND_ABOVE": "ゲスト以上",
       "SUPPORTERS_AND_ABOVE": "サポーター以上",
-      "MEMBERS_AND_ABOVE": "メンバー以上"
+      "MEMBERS_AND_ABOVE": "メンバー限定"
     }
   },
   "relativeTime": {
