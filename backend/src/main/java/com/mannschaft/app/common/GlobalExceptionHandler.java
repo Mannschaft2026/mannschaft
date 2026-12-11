@@ -2164,6 +2164,7 @@ public class GlobalExceptionHandler {
             Map.entry("PARKING_027", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_STATUS
             Map.entry("PARKING_028", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_APPLICATION_STATUS
             Map.entry("PARKING_031", HttpStatus.FORBIDDEN),              // NOT_OWN_ASSIGNMENT（存在は隠さず権限拒否）
+            Map.entry("PARKING_036", HttpStatus.FORBIDDEN),              // VISITOR_SELF_APPROVAL_FORBIDDEN（自分の予約の承認。存在秘匿は PARKING_006 が先に担う）
             Map.entry("PARKING_037", HttpStatus.FORBIDDEN),              // VISITOR_SELF_CHECK_IN_DISABLED（本人の予約にのみ返す。存在秘匿は PARKING_006 が先に担う）
             Map.entry("PARKING_038", HttpStatus.FORBIDDEN),              // VISITOR_CANCEL_MANAGER_ONLY（本人の予約にのみ返す。他人の予約の取消は COMMON_002 が先に担う）
 
