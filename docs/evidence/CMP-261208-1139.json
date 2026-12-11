@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-1139",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5531,
+    "sha": "69d70f0883a1064ecd30519b6ab8e509cef95df9",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48061064514,
+        "baseEvidenceRunIds": [
+          48009244461,
+          48009092421
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ls-tree を -z で読み、日本語パスを参照する証拠 JSON が head 存在確認を通る（回帰テスト AC-3c）",
+      "tests": [
+        {
+          "name": "completion-evidence.test.mjs AC-3c",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存 docs/evidence 全件が通る。本体 completion-evidence.mjs に ls-tree 解析は無いことを確認",
+      "tests": [
+        {
+          "name": "completion-evidence.test.mjs AC-3",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48061064305,
+      "note": "PR #5531: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48061064350,
+      "note": "PR #5531: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48061064290,
+      "note": "PR #5531: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5531"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "完了証拠テスト（scripts/）だけの変更で画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "完了証拠テスト（scripts/）だけの変更で画面導線を変えない"
+    }
+  },
+  "regressions": []
+}

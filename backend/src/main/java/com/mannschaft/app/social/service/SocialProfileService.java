@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -25,6 +26,7 @@ public class SocialProfileService {
 
     private final UserSocialProfileRepository profileRepository;
     private final FollowRepository followRepository;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 複数ユーザーの有効なソーシャルプロフィールのハンドルを 1 SQL で解決する。
@@ -181,10 +183,17 @@ public class SocialProfileService {
      * エンティティをレスポンスDTOに変換する。フォロー数を集計する。
      */
     private ProfileResponse toProfileResponse(UserSocialProfileEntity entity) {
-        long followingCount = followRepository.countByFollowerTypeAndFollowerId(
-                FollowerType.USER, entity.getUserId());
-        long followerCount = followRepository.countByFollowedTypeAndFollowedId(
-                FollowerType.USER, entity.getUserId());
+        // 閉鎖中（先行リリース。陣 A3-4 追補）は個人→チーム/組織のフォローが範囲外なので、USER 相手だけで数える
+        // （一覧が TEAM・ORGANIZATION の関係を除くのと件数を合わせる）。
+        boolean closed = extendedScopeGate.isClosed();
+        long followingCount = closed
+                ? followRepository.countByFollowerTypeAndFollowerIdAndFollowedType(
+                        FollowerType.USER, entity.getUserId(), FollowerType.USER)
+                : followRepository.countByFollowerTypeAndFollowerId(FollowerType.USER, entity.getUserId());
+        long followerCount = closed
+                ? followRepository.countByFollowedTypeAndFollowedIdAndFollowerType(
+                        FollowerType.USER, entity.getUserId(), FollowerType.USER)
+                : followRepository.countByFollowedTypeAndFollowedId(FollowerType.USER, entity.getUserId());
 
         return new ProfileResponse(
                 entity.getId(),

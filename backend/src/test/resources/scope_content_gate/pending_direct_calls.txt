@@ -9,13 +9,6 @@
 com.mannschaft.app.analytics.service.PageViewAnalyticsAccessGuard#isAllowed
 
 ## budget
-com.mannschaft.app.budget.service.BudgetCategoryService#copyFromPreviousYear
-com.mannschaft.app.budget.service.BudgetReportService#getDownloadUrl
-com.mannschaft.app.budget.service.BudgetReportService#listByFiscalYear
-com.mannschaft.app.budget.service.BudgetTransactionService#create
-com.mannschaft.app.budget.service.BudgetTransactionService#getById
-com.mannschaft.app.budget.service.BudgetTransactionService#listByScope
-com.mannschaft.app.budget.service.BudgetTransactionService#requireMemberOrConceal
 
 ## bulletin
 
@@ -160,11 +153,6 @@ com.mannschaft.app.membership.service.MemberCardService#requireMemberOrConceal
 ## parking
 
 ## payment
-com.mannschaft.app.payment.controller.TeamAccessRequirementController#getAccessRequirements
-com.mannschaft.app.payment.controller.TeamContentPaymentGateController#listContentGates
-com.mannschaft.app.payment.controller.TeamPaymentController#listPayments
-com.mannschaft.app.payment.controller.TeamPaymentItemController#listPaymentItems
-com.mannschaft.app.payment.controller.TeamPaymentSummaryController#getPaymentSummary
 
 ## performance
 
@@ -194,8 +182,6 @@ com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#listSessions
 com.mannschaft.app.queue.service.QueueAccessGuard#requireScopeMember
 
 ## receipt
-com.mannschaft.app.receipt.service.ReceiptManagementReadFacade#requireReadAccess
-com.mannschaft.app.receipt.service.ReceiptPresetService#listPresets
 
 ## recruitment
 com.mannschaft.app.recruitment.service.RecruitmentListingFacade#getTemplate
