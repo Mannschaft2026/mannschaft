@@ -285,6 +285,7 @@ R-public-36	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}/divi
 R-public-37	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}	com.mannschaft.app.tournament.controller.PublicTournamentController#getPublicTournament	未分類	PR-P		未移行
 R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannschaft.app.tournament.controller.PublicTournamentController#listPublicTournaments	未分類	PR-P		未移行
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	未分類	PR-P		未移行
+R-public-40	HTTP	GET /api/v1/public/feature-flags	com.mannschaft.app.admin.controller.PublicFeatureFlagController#getAnonymousFlags	未分類	PR-P		未移行
 R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	未分類	PR-Z		未移行
 R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	未分類	PR-Z		未移行
 R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2		未移行
