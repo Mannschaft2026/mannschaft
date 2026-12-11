@@ -56,4 +56,24 @@ public class ChartAccessAuthorizer {
             throw new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM);
         }
     }
+
+    /**
+     * カルテの担当者がチームの管理者として在籍する有効な利用者であることを要求する（CMP-261206-1753）。
+     * 満たさなければ 422（CHART_022）。存在しない利用者・他チーム・脱退・SUPPORTER・MEMBER・GUEST・
+     * ACTIVE でない利用者も同じ 422 にし、利用者の有無や理由を漏らさない。
+     *
+     * <p>null は「担当者なし」として照会せずに通す。作成・コピーでは顧客の検証の後、更新では担当者を変えたときだけ、
+     * いずれも {@link #requireManage} の後・保存の前に呼ぶ。</p>
+     *
+     * @param staffUserId 担当者の利用者 ID（null 可）
+     * @param teamId      経路のチーム ID
+     */
+    public void requireStaffInTeam(Long staffUserId, Long teamId) {
+        if (staffUserId == null) {
+            return;
+        }
+        if (!scopeContentAccessGate.isActiveTeamStaff(staffUserId, teamId)) {
+            throw new BusinessException(ChartErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
 }
