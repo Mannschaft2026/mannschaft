@@ -7,8 +7,13 @@ const props = withDefaults(
     scopeId?: string
     canCreate?: boolean
     showCreate?: boolean
-    /** ADMIN/DEPUTY_ADMIN 相当の管理権限。タグ更新・削除、他人の記事の公開切替・削除に使う。 */
+    /**
+     * チーム・組織のブログへ直接書けるスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）。
+     * 記事の作成ボタン・編集・公開切替・削除に使う（掲載申請モデル。作者本人でも MEMBER には出さない。CMP-261207-0832）。
+     */
     canManage?: boolean
+    /** タグ更新・削除の権限（ADMIN/DEPUTY_ADMIN。BE の checkScopeAdmin）。未指定なら canManage と同じ。 */
+    canManageTags?: boolean
   }>(),
   {
     scopeType: undefined,
@@ -16,6 +21,7 @@ const props = withDefaults(
     canCreate: false,
     showCreate: undefined,
     canManage: false,
+    canManageTags: undefined,
   },
 )
 
@@ -32,12 +38,20 @@ const authStore = useAuthStore()
 // 複製（CMP-261206-2114）: 編集できる記事（canEditPost）にだけ出す。確認 → 複製 → 新しい下書きの編集画面へ
 const { duplicate, duplicatingId } = useBlogDuplicate()
 
-// scopeType が未指定（個人ブログ）の場合は常に作成可能。showCreate=false で明示的に非表示化
+const isGroupScope = computed(() => props.scopeType === 'TEAM' || props.scopeType === 'ORGANIZATION')
+
+// scopeType が未指定（個人ブログ）の場合は常に作成可能。showCreate=false で明示的に非表示化。
+// チーム・組織の記事を作れるのはスコープ管理者（canManage）だけ（BE は MEMBER を 403。CMP-261207-0832）。
 const showCreateButton = computed(
   () =>
     props.showCreate !== false &&
-    (props.canCreate || !props.scopeType || props.scopeType === 'PERSONAL'),
+    (isGroupScope.value
+      ? props.canManage
+      : props.canCreate || !props.scopeType || props.scopeType === 'PERSONAL'),
 )
+
+/** タグ削除ボタンの表示権限（未指定なら canManage）。 */
+const canDeleteTags = computed(() => props.canManageTags ?? props.canManage)
 
 // タグ機能はチーム/組織スコープのみ（blog_tags は team_id/organization_id を持つスコープ単位の語彙で、
 // 個人ブログにはタグの概念が無い）。BE のガード実測に合わせ、一覧・作成はメンバー（canCreate）、
@@ -115,12 +129,13 @@ function isOwnPost(post: BlogPostResponse): boolean {
 }
 
 /**
- * 編集入口: 投稿者本人、またはチーム/組織スコープの管理者（canManage）。
- * 編集画面は編集用取得 API（書込の門: 作者 + スコープ ADMIN）で開くので、管理者も他人の記事を編集できる（CMP-261202-1046）。
+ * 編集入口: チーム/組織スコープではスコープ管理者（canManage）だけ（作者本人でも MEMBER は BE の書込の門で 403。
+ * CMP-261207-0832）。それ以外（個人ブログの一覧）は投稿者本人。
+ * 編集画面は編集用取得 API（書込の門）で開くので、管理者も他人の記事を編集できる（CMP-261202-1046）。
  */
 function canEditPost(post: BlogPostResponse): boolean {
   if (!isValidId(post.id)) return false
-  if (isOwnPost(post)) return true
+  if (!isGroupScope.value) return isOwnPost(post)
   if (!props.canManage) return false
   // BE の書込判定（canWrite）は記事ごとにチームを先に見る（team_id があればそのチームの ADMIN、無ければ組織の ADMIN）。
   // canManage は表示中のスコープの管理権限なので、記事が表示中のスコープの判定先であるときだけ編集を出す
@@ -145,7 +160,7 @@ function postReadRoute(post: BlogPostResponse): { path: string; query?: Record<s
 }
 
 /**
- * 投稿者本人、または ADMIN/DEPUTY_ADMIN（canManage）のみ公開切替・削除できる（BE checkWriteAccess 相当）。
+ * スコープ管理者（canManage）だけが公開切替・削除できる（BE の書込の門。作者本人でも MEMBER は 403。CMP-261207-0832）。
  * チーム/組織スコープでのみ表示する。個人ブログ（scopeType 未指定）の「みんなの投稿」には元々この操作が無く、
  * `/blog`（マイブログ）ページ側に専用の自分の投稿管理 UI（/users/me/blog/posts 系）が既にあるため、
  * ここで重複して出すと同じ操作の入口が二重になる。
@@ -153,7 +168,7 @@ function postReadRoute(post: BlogPostResponse): { path: string; query?: Record<s
 function canModeratePost(post: BlogPostResponse): boolean {
   if (props.scopeType !== 'TEAM' && props.scopeType !== 'ORGANIZATION') return false
   if (!isValidId(post.id)) return false
-  return props.canManage || isOwnPost(post)
+  return props.canManage
 }
 
 /**
@@ -466,7 +481,7 @@ defineExpose({ refresh: loadPosts })
         >
           <span>{{ tag.name }}</span>
           <button
-            v-if="canManage"
+            v-if="canDeleteTags"
             class="ml-1 text-surface-400 hover:text-red-500"
             :aria-label="$t('button.delete')"
             :data-testid="`blog-tag-delete-${tag.id}`"

@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.TeamPaymentAdvanceResponse;
@@ -33,6 +35,8 @@ import java.util.UUID;
 public class TeamPaymentAdvanceController {
 
     private final TeamPaymentAdvanceService teamPaymentAdvanceService;
+    /** サービス内の管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの立替/精算記録一覧を取得する（新しい順）。
@@ -40,8 +44,10 @@ public class TeamPaymentAdvanceController {
     @GetMapping
     @Operation(summary = "立替/精算記録の一覧")
     public ResponseEntity<ApiResponse<List<TeamPaymentAdvanceResponse>>> list(@PathVariable Long teamId) {
-        List<TeamPaymentAdvanceEntity> advances = teamPaymentAdvanceService.findForTeam(
-                teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 上限を越える者は、サービスが非管理者に返す拒否（PAYMENT_REQUEST_NOT_FOR_THIS_TEAM・403）と同一応答にする
+        teamContentCapGuard.requireWithinCap(userId, teamId, MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
+        List<TeamPaymentAdvanceEntity> advances = teamPaymentAdvanceService.findForTeam(teamId, userId);
         List<TeamPaymentAdvanceResponse> content = advances.stream()
                 .map(TeamPaymentAdvanceResponse::from)
                 .toList();

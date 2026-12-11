@@ -91,6 +91,9 @@ class BlogPostOptimisticLockIT extends AbstractMySqlIntegrationTest {
             MembershipTestHelper.insertMembership(em, user, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
         }
         MembershipTestHelper.insertMembership(em, foreignId, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
+        // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者は両スコープの ADMIN とする
+        MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", teamId, null);
+        MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", null, orgId);
         em.flush();
     }
 
