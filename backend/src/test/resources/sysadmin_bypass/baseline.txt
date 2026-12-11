@@ -112,6 +112,10 @@ com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( 
 com/mannschaft/app/forms/service/FormCsvExportService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ exportSubmissionsCsv	1
 com/mannschaft/app/forms/service/FormPdfService.java	isBeyondTeamContentCapUnlessSystemAdminForContentRead( @ ensureViewerCanAccess	1
 com/mannschaft/app/forms/service/FormSubmissionService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ listSubmissionsByTemplate	1
+com/mannschaft/app/gamification/controller/GamificationBadgeController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1
+com/mannschaft/app/gamification/controller/GamificationConfigController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1
+com/mannschaft/app/gamification/controller/GamificationPointController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1
+com/mannschaft/app/gamification/controller/GamificationPointRuleController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1
 com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	countSystemAdmins( @ check	1
 com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	countSystemAdmins( @ countSystemAdmins	1
 com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	findSystemAdminUserIds( @ countSystemAdmins	1
