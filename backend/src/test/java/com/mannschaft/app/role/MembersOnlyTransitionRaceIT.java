@@ -301,4 +301,38 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id())).isZero();
     }
+
+    @Test
+    @DisplayName("AC-0159-45: GUEST の除名・自主退会と非公開化を 2 スレッドで 20 回ずつ並行しても、デッドロック 0 回・GUEST の割当も在籍も残らない")
+    void GUESTの除名と自主退会と非公開化の並行() {
+        int deadlocks = 0;
+        for (int round = 0; round < ROUNDS * 2; round++) {
+            boolean selfLeave = round % 2 == 1;
+            Scope team = raceTeam();
+            Long admin = admin(team);
+            Long guest = actorWithRole(team, "GUEST", 0);
+            raceUsers.add(guest);
+            insertMembership(team, guest, "MEMBER"); // GUEST の割当が作った在籍（joinMembershipForRoleGrant）を模す
+            UpdateTeamRequest req = toMembersOnly(team);
+
+            Outcomes outcomes = race(selfLeave
+                            ? () -> roleService.leaveScope(guest, team.id(), "TEAM")
+                            : () -> roleService.removeMember(team.id(), "TEAM", guest, admin),
+                    () -> facade.updateTeam(team.id(), req, admin));
+
+            if (isDeadlock(outcomes.entry()) || isDeadlock(outcomes.transition())) {
+                deadlocks++;
+            }
+            assertThat(outcomes.transition()).as("round=%s 非公開化は成功する", round).isNull();
+            assertThat(outcomes.entry()).as("round=%s 除名・退会は成功するか業務上の拒否（非公開化が先なら ROLE_001）", round)
+                    .satisfiesAnyOf(e -> assertThat(e).isNull(),
+                            e -> assertThat(e).isInstanceOf(com.mannschaft.app.common.BusinessException.class));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_roles WHERE user_id = ? AND team_id = ?",
+                    Long.class, guest, team.id())).as("round=%s GUEST の割当は残らない", round).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                    + "AND scope_id = ? AND left_at IS NULL", Long.class, guest, team.id()))
+                    .as("round=%s 在籍は残らない", round).isZero();
+        }
+        assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
 }

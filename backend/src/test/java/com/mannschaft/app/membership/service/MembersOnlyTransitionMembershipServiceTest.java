@@ -122,4 +122,32 @@ class MembersOnlyTransitionMembershipServiceTest {
         assertThat(((MembershipsBulkEndedEvent) events.getValue()).ended())
                 .extracting(MembershipsBulkEndedEvent.EndedMembership::membershipId).containsExactly(101L, 201L);
     }
+
+    @Test
+    @DisplayName("匿名化済み（user_id NULL）の在籍サポーター行も終了の対象に含め、利用者 ID が要るイベント・戻り値からだけ除く（NPE で全体をロールバックしない）")
+    void 匿名化済みの在籍行も終える() {
+        given(membershipRepository.lockActiveIdAndUserIdByScopeAndRoleKind("TEAM", TEAM_ID, "SUPPORTER"))
+                .willReturn(List.of(new Object[]{101L, null}, new Object[]{102L, 22L}));
+        given(membershipRepository.endActiveByScopeAndRoleKind(any(), any(), any(), any(), any(), any())).willReturn(2);
+
+        MembersOnlyTransitionMembershipService.Result result = service.endForMembersOnlyTransition(TEAM_ID, List.of());
+
+        assertThat(result.supporterUserIds()).containsExactly(22L);
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        assertThat(((MembershipsBulkEndedEvent) events.getValue()).ended())
+                .extracting(MembershipsBulkEndedEvent.EndedMembership::membershipId).containsExactly(102L);
+    }
+
+    @Test
+    @DisplayName("匿名化済みの行だけなら在籍は終えるがイベントは出さない")
+    void 匿名化済みの行だけならイベントなし() {
+        given(membershipRepository.lockActiveIdAndUserIdByScopeAndRoleKind("TEAM", TEAM_ID, "SUPPORTER"))
+                .willReturn(List.<Object[]>of(new Object[]{101L, null}));
+        given(membershipRepository.endActiveByScopeAndRoleKind(any(), any(), any(), any(), any(), any())).willReturn(1);
+
+        assertThat(service.endForMembersOnlyTransition(TEAM_ID, List.of()).supporterUserIds()).isEmpty();
+        verify(membershipRepository).endActiveByScopeAndRoleKind(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(eventPublisher);
+    }
 }

@@ -137,4 +137,20 @@ class MembershipEligibilityLossListenerTest {
         }
         assertThat(handlers).as("購読するイベントの種類").isEqualTo(7);
     }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 一括退出は 1 件のタスクで外した人ごとに 1 回だけ見直し、1 件ずつ再発行されたイベントでは積まない")
+    void 一括退出は1件のタスクで見直す() {
+        listener.onMembershipsBulkEnded(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent("TEAM", 50L,
+                java.util.List.of(new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 101L),
+                        new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(22L, 102L),
+                        new com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership(21L, 103L)),
+                com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION));
+        listener.onMembershipEnded(new MembershipEndedEvent(21L, ScopeType.TEAM, 50L, null, true));
+        listener.onMembershipChanged(new MembershipChangedEvent(
+                22L, "TEAM", 50L, MembershipChangedEvent.ChangeType.REMOVED, true));
+
+        verify(eligibilityLossService, org.mockito.Mockito.times(1)).reevaluateBeneficiary(21L);
+        verify(eligibilityLossService, org.mockito.Mockito.times(1)).reevaluateBeneficiary(22L);
+    }
 }
