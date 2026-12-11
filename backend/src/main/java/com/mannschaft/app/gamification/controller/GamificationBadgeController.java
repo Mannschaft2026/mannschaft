@@ -206,7 +206,7 @@ public class GamificationBadgeController {
      */
     private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

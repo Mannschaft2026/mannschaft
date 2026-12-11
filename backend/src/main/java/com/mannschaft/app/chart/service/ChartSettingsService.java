@@ -341,8 +341,5 @@ public class ChartSettingsService {
         if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 }

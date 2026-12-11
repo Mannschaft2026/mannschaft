@@ -233,8 +233,7 @@ public class PerformanceStatsService {
             // 既存の許可（SYSTEM_ADMIN・管理者ロール・在籍）は変えず、管理者ロールだけで通る経路にも親チーム上限を課す
             // （在籍を失ってロールだけ残った人は、非公開チームでは通さない）。在籍での通過は門が上限を含めて判定する。
             if (!scopeContentAccessGate.isSystemAdmin(currentUserId)
-                    && !(scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, SCOPE_TEAM)
-                            && !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, SCOPE_TEAM))
+                    && !scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, SCOPE_TEAM)
                     && !scopeContentAccessGate.canAccessScopeContent(currentUserId, teamId, SCOPE_TEAM)) {
                 throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
             }

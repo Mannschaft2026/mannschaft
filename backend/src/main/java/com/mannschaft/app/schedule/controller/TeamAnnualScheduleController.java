@@ -161,7 +161,13 @@ public class TeamAnnualScheduleController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<CopyLogResponse>>> getCopyLogs(
             @PathVariable Long teamId) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍を失ってロールだけ残った元管理者に運用管理情報を返さない
+        // （checkAdminOrAbove と同一の 403 COMMON_002。SYSTEM_ADMIN の兼任は上限の対象外）
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(currentUserId, teamId, "TEAM")) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         List<ScheduleAnnualCopyLogEntity> logs = annualCopyService.getCopyLogs(teamId, true);
         List<CopyLogResponse> responses = logs.stream()
                 .map(this::toCopyLogResponse)

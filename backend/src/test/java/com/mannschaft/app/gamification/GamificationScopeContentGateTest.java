@@ -111,7 +111,7 @@ class GamificationScopeContentGateTest {
     @Test
     @DisplayName("管理者専用（バッジ一覧・チーム設定・ポイントルール）: 管理者ロールだけ残って在籍を失った人は、上限を越える非公開チームでは拒否")
     void roleOnlyAdminBeyondCapIsDenied() {
-        when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+        when(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
         assertThatThrownBy(() -> badgeController.list(TEAM_ID))
                 .satisfies(GamificationScopeContentGateTest::assertDenied);
         assertThatThrownBy(() -> configController.get(TEAM_ID))
@@ -129,7 +129,7 @@ class GamificationScopeContentGateTest {
         assertThatThrownBy(() -> badgeController.list(TEAM_ID))
                 .satisfies(GamificationScopeContentGateTest::assertDenied);
         verifyNoInteractions(badgeService);
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
+        verify(scopeContentAccessGate, never()).isBeyondTeamContentCapUnlessSystemAdmin(any(), any(), any());
     }
 
     @Test
@@ -137,7 +137,7 @@ class GamificationScopeContentGateTest {
     void roleOnlyAdminWriteIsDenied() {
         org.mockito.Mockito.lenient().when(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM"))
                 .thenReturn(true);
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM"))
                 .thenReturn(true);
         assertThatThrownBy(() -> ruleController.create(TEAM_ID, null))
                 .satisfies(GamificationScopeContentGateTest::assertDenied);

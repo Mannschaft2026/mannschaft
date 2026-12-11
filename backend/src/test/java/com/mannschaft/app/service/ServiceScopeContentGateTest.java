@@ -127,9 +127,7 @@ class ServiceScopeContentGateTest {
     @DisplayName("管理者専用の書き込み（応答に中身を返す）: 管理者ロールだけ残って上限を越える人は拒否し、何も書かない")
     void roleOnlyAdminWriteIsDenied() {
         org.mockito.Mockito.lenient().when(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM"))
-                .thenReturn(true);
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
-                .thenReturn(true);
+                .thenReturn(false);
         assertThatThrownBy(() -> recordService.createRecord(TEAM_ID, USER_ID, null))
                 .satisfies(ServiceScopeContentGateTest::assertDenied);
         assertThatThrownBy(() -> fieldService.createField(TEAM_ID, USER_ID, null))

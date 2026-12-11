@@ -90,8 +90,8 @@ class PerformanceScopeContentGateTest {
     @Test
     @DisplayName("自分の成績（teamId 指定）: 管理者ロールだけ残って在籍を失った人は、上限を越える非公開チームでは拒否")
     void roleOnlyAdminBeyondCapIsDenied() {
-        when(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
-        when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+        // 在籍を失ってロールだけ残った人は、門の isScopeAdminOrAbove が上限込みで false を返す
+        when(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
         assertThatThrownBy(() -> statsService.getMyPerformance(USER_ID, TEAM_ID, null, null))
                 .satisfies(PerformanceScopeContentGateTest::assertDenied);
         verifyNoInteractions(recordRepository);
@@ -131,9 +131,7 @@ class PerformanceScopeContentGateTest {
     @DisplayName("管理者専用の書き込み（応答に中身を返す）: 管理者ロールだけ残って上限を越える人は拒否し、何も書かない")
     void roleOnlyAdminWriteIsDenied() {
         org.mockito.Mockito.lenient().when(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM"))
-                .thenReturn(true);
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
-                .thenReturn(true);
+                .thenReturn(false);
         assertThatThrownBy(() -> recordService.createRecord(TEAM_ID, USER_ID, null))
                 .satisfies(PerformanceScopeContentGateTest::assertDenied);
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
@@ -151,7 +149,7 @@ class PerformanceScopeContentGateTest {
     @Test
     @DisplayName("指標の更新・無効化: 上限による拒否は不在の指標と同じ 404 METRIC_NOT_FOUND（応答の差でチームの存在を判別させない）")
     void metricUpdateBeyondCapLooksLikeNotFound() {
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM"))
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM"))
                 .thenReturn(true);
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                 new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(

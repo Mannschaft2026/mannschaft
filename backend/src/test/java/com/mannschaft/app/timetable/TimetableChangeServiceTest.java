@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.entity.TimetableChangeEntity;
 import com.mannschaft.app.timetable.entity.TimetableEntity;
@@ -36,6 +37,7 @@ class TimetableChangeServiceTest {
     @Mock private TimetableRepository timetableRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private TimetableChangeService service;
 
     private static final Long ACTOR_USER_ID = 100L;

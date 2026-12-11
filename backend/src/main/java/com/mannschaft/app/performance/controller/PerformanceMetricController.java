@@ -154,7 +154,7 @@ public class PerformanceMetricController {
      * （従来は不在なら 404。非公開チームだけ 403 にすると、応答の差でそのチームの存在が判別できてしまう）。
      */
     private void rejectBeyondCapAsNotFound(Long teamId) {
-        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
             throw new BusinessException(com.mannschaft.app.performance.PerformanceErrorCode.METRIC_NOT_FOUND);
         }
     }
@@ -166,7 +166,7 @@ public class PerformanceMetricController {
      * 拒否は管理者権限なしと同一の 403 COMMON_002。
      */
     private void rejectBeyondCap(Long teamId) {
-        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
