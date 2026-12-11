@@ -23,7 +23,7 @@ import java.time.Instant;
  * 行が無いスコープは既定値（{@code publication_auto_approve = FALSE}）として扱い、スコープ管理者が初めて
  * 保存したときに行を作る（遅延作成）。</p>
  *
- * <p>一意キーは migration（V292）と同じ名前でエンティティにも宣言する。テストのスキーマはエンティティから作る
+ * <p>一意キーは migration（V293）と同じ名前でエンティティにも宣言する。テストのスキーマはエンティティから作る
  * （{@code ddl-auto: create}）ため、宣言しないと初回保存の同時実行で2行できる（並行 IT で検出）。</p>
  */
 @Entity

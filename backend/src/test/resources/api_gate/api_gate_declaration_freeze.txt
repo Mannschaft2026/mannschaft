@@ -7,7 +7,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5
-HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|3
+HTTP|com.mannschaft.app.activity.controller.ActivityStatsController|3|5
 HTTP|com.mannschaft.app.activity.controller.ActivityTemplateController|7|7
 HTTP|com.mannschaft.app.activity.controller.SystemActivityPresetController|4|4
 HTTP|com.mannschaft.app.admin.controller.AdminActionTemplateController|4|4
