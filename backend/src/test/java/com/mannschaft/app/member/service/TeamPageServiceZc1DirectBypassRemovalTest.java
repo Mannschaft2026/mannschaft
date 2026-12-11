@@ -55,6 +55,8 @@ class TeamPageServiceZc1DirectBypassRemovalTest {
     @Mock private MemberProfileRepository profileRepository;
     @Mock private MemberMapper memberMapper;
     @Mock private AccessControlService accessControlService;
+    /** main（CMP-261124-0159 PR-W3）で TeamPageService が依存に加えた門。既定の false＝親チーム上限の内側。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
     @InjectMocks private TeamPageService service;
 

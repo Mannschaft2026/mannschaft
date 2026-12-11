@@ -40,7 +40,7 @@ import static org.mockito.Mockito.verify;
  * resolveViewerMinRole:194 の到達しない枝）に対応する。運営がテナントの公開設定を書き換える使い方は廃止
  * （マスター決定 2026-11-26。チーム・組織の管理者が行う）。運営アカウントは所属の無い一般利用者と同じ応答になる。</p>
  *
- * <p>B（拒否型）の取り違えに注意: updateSettings の {@code if (!isSystemAdmin) { checkMembership; checkUpdatePermission }}
+ * <p>B（拒否型）の取り違えに注意: updateSettings の {@code if (!isSystemAdmin) { checkMembershipForWrite; checkUpdatePermission }}
  * は「囲いの if だけ」を外し、中の 2 判定は残すこと（ブロックごと消すと全員に書換を許す）。下の回帰テストで固定する。</p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -50,6 +50,8 @@ class MemberSubtabVisibilityServiceZc1DirectBypassRemovalTest {
 
     @Mock private MemberSubtabRoleVisibilityRepository repository;
     @Mock private AccessControlService accessControlService;
+    /** main で updateSettings の所属確認が移った書込の門（checkMembershipForWrite）。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private NameResolverService nameResolverService;
     @Mock private MemberSubtabVisibilityWriter writer;
 
@@ -62,17 +64,19 @@ class MemberSubtabVisibilityServiceZc1DirectBypassRemovalTest {
 
     @BeforeEach
     void setUp() {
-        service = new MemberSubtabVisibilityService(repository, accessControlService, nameResolverService, writer);
+        service = new MemberSubtabVisibilityService(repository, accessControlService, scopeContentAccessGate,
+                nameResolverService, writer);
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
         given(accessControlService.isSystemAdmin(ORG_MEMBER)).willReturn(false);
         given(accessControlService.isAdminOrAbove(any(), anyLong(), anyString())).willReturn(false);
         given(accessControlService.isAdmin(any(), anyLong(), anyString())).willReturn(false);
-        // 所属の無い者（運営アカウント・部外者）は checkMembership で 403 COMMON_002。
+        // 所属の無い者（運営アカウント・部外者）は書込の門 checkMembershipForWrite で 403 COMMON_002
+        // （main で updateSettings の所属確認が checkMembership から移った）。
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkMembership(PLATFORM, ORG_ID, "ORGANIZATION");
+                .given(scopeContentAccessGate).checkMembershipForWrite(PLATFORM, ORG_ID, "ORGANIZATION");
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkMembership(OUTSIDER, ORG_ID, "ORGANIZATION");
+                .given(scopeContentAccessGate).checkMembershipForWrite(OUTSIDER, ORG_ID, "ORGANIZATION");
         // 一般 MEMBER は所属するが MEMBER_SUBTAB_VISIBILITY_MANAGE を持たない。
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .given(accessControlService).checkPermission(ORG_MEMBER, ORG_ID, "ORGANIZATION",
@@ -127,7 +131,7 @@ class MemberSubtabVisibilityServiceZc1DirectBypassRemovalTest {
         assertThatThrownBy(() -> service.updateSettings(ORG_MEMBER, ScopeType.ORGANIZATION, ORG_ID, request()))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
-        verify(accessControlService).checkMembership(ORG_MEMBER, ORG_ID, "ORGANIZATION");
+        verify(scopeContentAccessGate).checkMembershipForWrite(ORG_MEMBER, ORG_ID, "ORGANIZATION");
         verify(writer, never()).applyUpdates(any(), any(), any(), any());
     }
 
