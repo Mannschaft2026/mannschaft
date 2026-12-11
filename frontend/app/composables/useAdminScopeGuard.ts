@@ -60,21 +60,31 @@ export interface AdminScopeGuardSource {
 
 /**
  * 要求ロールを満たさなければダッシュボードへ戻す（トースト付き）。
+ * 所属一覧の取得に失敗したとき（通信失敗・5xx）は「権限なし」と断定せず、追い出さずに `loadError` を立てて
+ * エラーのトーストを出す（`ready` は false のまま。本文も読み込みも出さない）。
  * ページの `<script setup>` 冒頭で呼ぶこと。
  *
  * @param minRole 要求する最低ロール（既定 DEPUTY_ADMIN）
  * @param source 明示的なスコープ源（省略時は `useScopeStore().current` を使う）
  */
+export interface AdminScopeGuardOptions {
+  /**
+   * 所属一覧の取得失敗をガード自身のトーストで知らせない（ページが自前でエラーを表示する場合）。
+   * 失敗時に追い出さない・ready を立てない点は変わらない。
+   */
+  silentLoadError?: boolean
+}
+
 export function useAdminScopeGuard(
   minRole: AdminScopeMinRole = 'DEPUTY_ADMIN',
   source?: AdminScopeGuardSource,
+  options: AdminScopeGuardOptions = {},
 ) {
   const scopeStore = useScopeStore()
   const scopeType = source?.scopeType ?? computed(() => scopeStore.current.type)
   const scopeId = source?.scopeId ?? computed(() => scopeStore.current.id ?? '')
 
-  const organizationStore = useOrganizationStore()
-  const teamStore = useTeamStore()
+  const { findMyAffiliation } = useMyAffiliationLookup()
   const nuxtApp = useNuxtApp()
   const { t } = useI18n()
 
@@ -94,28 +104,39 @@ export function useAdminScopeGuard(
   }
 
   const ready = ref(false)
+  /** 所属一覧の取得に失敗し、権限を確認できなかった（権限なしとは別。ページがエラー表示に使える）。 */
+  const loadError = ref(false)
   /** 最後に始めた判定の通し番号。古い判定の結果で ready を立てない。 */
   let latestCheck = 0
 
-  async function isAllowed(type: string, id: string): Promise<boolean> {
-    if (type === 'organization') {
-      if (organizationStore.myOrganizations.length === 0) {
-        await organizationStore.fetchMyOrganizations()
-      }
-      const found = organizationStore.myOrganizations.find(o => String(o.id) === id)
-      return meetsMinRole(found?.role, minRole)
-    }
-    if (teamStore.myTeams.length === 0) {
-      await teamStore.fetchMyTeams()
-    }
-    const found = teamStore.myTeams.find(team => String(team.id) === id)
+  /**
+   * 所属一覧から要求ロールを満たすかを判定する。所属一覧の取得に失敗したら例外（呼び出し元で「確認できなかった」として扱う）。
+   */
+  async function isAllowed(type: 'team' | 'organization', id: string): Promise<boolean> {
+    const found = await findMyAffiliation(type, id)
     return meetsMinRole(found?.role, minRole)
+  }
+
+  /** 所属一覧を取得できなかった（通信失敗・5xx）。権限なしとは区別し、追い出さない。 */
+  function reportLoadError() {
+    loadError.value = true
+    if (options.silentLoadError) return
+    const toast = nuxtApp.$toast as
+      | { add: (opts: Record<string, unknown>) => void }
+      | undefined
+    toast?.add({
+      severity: 'error',
+      summary: t('adminConsole.error.fetchFailedTitle'),
+      detail: t('adminConsole.error.fetchFailedBody'),
+      life: 5000,
+    })
   }
 
   async function check() {
     const request = ++latestCheck
     // 判定が済むまでは本文も読み込みも出さない（スコープ切替の追随漏れもここで閉じる）。
     ready.value = false
+    loadError.value = false
     const type = scopeType.value
     const id = scopeId.value
     // 個人スコープ・未確定はこのガードの対象外（ページ自身の案内に任せる）。
@@ -123,13 +144,17 @@ export function useAdminScopeGuard(
       ready.value = true
       return
     }
-    let allowed = false
+    let allowed: boolean
     try {
       allowed = await isAllowed(type, id)
     }
-    catch {
-      // 所属一覧の取得失敗は権限ありに倒さない（fail closed）。
-      allowed = false
+    catch (error) {
+      // 所属一覧の取得失敗は権限ありに倒さない（ready は false のまま＝本文も読み込みも出さない）。
+      // ただし「権限なし」とも断定できないので、ダッシュボードへ追い出さずにエラーを知らせる。
+      if (request !== latestCheck) return
+      console.error('[useAdminScopeGuard] 所属一覧の取得に失敗しました', error)
+      reportLoadError()
+      return
     }
     if (request !== latestCheck) return
     if (allowed) ready.value = true
@@ -140,7 +165,7 @@ export function useAdminScopeGuard(
     void check()
   })
   watch([scopeType, scopeId], () => { void check() })
-  return { ready }
+  return { ready, loadError }
 }
 
 /**

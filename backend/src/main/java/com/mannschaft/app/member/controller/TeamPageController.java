@@ -6,6 +6,7 @@ import com.mannschaft.app.member.dto.CreateTeamPageRequest;
 import com.mannschaft.app.member.dto.PreviewTokenResponse;
 import com.mannschaft.app.member.dto.PublishRequest;
 import com.mannschaft.app.member.dto.TeamPageResponse;
+import com.mannschaft.app.member.dto.UpdatePageSelfEditRequest;
 import com.mannschaft.app.member.dto.UpdateTeamPageRequest;
 import com.mannschaft.app.member.service.TeamPageService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -94,6 +95,16 @@ public class TeamPageController {
         Long userId = SecurityUtils.getCurrentUserId();
         TeamPageResponse response = pageService.updatePage(userId, id, request);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /** ページの他項目を送らず、チーム管理者が本人編集許可を変更する。 */
+    @PatchMapping("/{id}/self-edit")
+    @Operation(summary = "チーム紹介ページの本人編集許可を変更")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "変更成功")
+    public ResponseEntity<ApiResponse<TeamPageResponse>> updateSelfEdit(
+            @PathVariable Long id, @Valid @RequestBody UpdatePageSelfEditRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(
+                pageService.updateSelfEdit(SecurityUtils.getCurrentUserId(), id, request.allowSelfEdit())));
     }
 
     /**
