@@ -2319,8 +2319,6 @@
     "purchaseCancelled": "Kauf abgebrochen",
     "checkoutFailed": "Fehler beim Erstellen der Checkout-Sitzung",
     "noHistory": "Keine Kaufhistorie",
-    "gracePeriodAlert": "Unzureichendes Guthaben: Kulanzzeit aktiv",
-    "gracePeriodDescription": "Kulanzzeit endet: {endsAt}. Überschuss von {debt} Nachrichten wird am 1. des nächsten Monats verrechnet.",
     "table": {
       "paidAt": "Zahlungsdatum",
       "packageName": "Paketname",
@@ -2334,6 +2332,24 @@
       "paid": "Bezahlt",
       "cancelled": "Abgebrochen",
       "refunded": "Erstattet"
+    },
+    "quota": {
+      "panelTitle": "Benachrichtigungsguthaben (Freikontingent)",
+      "loadFailed": "Das Benachrichtigungsguthaben konnte nicht geladen werden. Bitte später erneut versuchen.",
+      "remaining": "Verbleibendes Freikontingent diesen Monat: {remaining} Nachrichten (Limit {quota})",
+      "nearLimitTitle": "Das Freikontingent dieses Monats ist fast aufgebraucht",
+      "nearLimitBody": "Ist das Freikontingent ({quota} Nachrichten pro Monat) aufgebraucht, wird der darüber hinausgehende Versand (der Guthaben verbraucht) nach einer Kulanzzeit von 72 Stunden gestoppt. Das Freikontingent wird am 1. des nächsten Monats zurückgesetzt.",
+      "nearLimitBodyPurchasable": "Ist das Freikontingent ({quota} Nachrichten pro Monat) aufgebraucht, wird der darüber hinausgehende Versand (der Guthaben verbraucht) nach einer Kulanzzeit von 72 Stunden gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "reachedTitle": "Das Freikontingent dieses Monats ist aufgebraucht",
+      "reachedBody": "Mit der nächsten Nachricht beginnt eine Kulanzzeit von 72 Stunden, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Das Freikontingent wird am 1. des nächsten Monats zurückgesetzt.",
+      "reachedBodyPurchasable": "Mit der nächsten Nachricht beginnt eine Kulanzzeit von 72 Stunden, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "creditsInUse": "Das Freikontingent ist aufgebraucht; Nachrichten werden nun vom Guthaben abgebucht",
+      "graceTitle": "Kulanzzeit aktiv (Versand über das Freikontingent hinaus stoppt nach 72 Stunden)",
+      "graceBody": "Die Kulanzzeit endet am {endsAt}, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Am 1. des nächsten Monats wird das Freikontingent zurückgesetzt und der Versand fortgesetzt.",
+      "graceBodyPurchasable": "Die Kulanzzeit endet am {endsAt}, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "blockedTitle": "Der Versand über das Freikontingent hinaus ist gestoppt",
+      "blockedBody": "Das Freikontingent dieses Monats und die Kulanzzeit von 72 Stunden sind aufgebraucht, daher ist der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Am 1. des nächsten Monats wird das Freikontingent zurückgesetzt und der Versand fortgesetzt.",
+      "blockedBodyPurchasable": "Das Freikontingent dieses Monats und die Kulanzzeit von 72 Stunden sind aufgebraucht, daher ist der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um den Versand fortzusetzen."
     }
   },
   "share": {

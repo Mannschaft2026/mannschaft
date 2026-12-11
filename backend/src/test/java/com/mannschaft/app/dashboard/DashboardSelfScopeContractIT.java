@@ -9,6 +9,7 @@ import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -249,6 +250,35 @@ class DashboardSelfScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(widgetSettingRepository
                     .findByUserIdAndScopeTypeAndScopeIdOrderBySortOrder(ME, ScopeType.TEAM, teamScopeId))
                     .hasSize(1);
+        }
+        @Test
+        @ExtendedScopeClosed
+        @WithMockUser(username = "916501")
+        @DisplayName("resetWidgetSettings は範囲外閉鎖中も自分の範囲内の行だけを消し、自分の範囲外の行と他人の行は全て残す")
+        void resetWidgetSettings_閉鎖中も他人の行は不変() throws Exception {
+            // NOTICES は範囲内、PERFORMANCE_SUMMARY は範囲外（WidgetKey#isExtendedScope）。
+            // 閉鎖中は deleteByUserIdAndScopeTypeAndScopeIdExceptWidgetKeys を通る（陣 A3-3）。
+            assertThat(WidgetKey.NOTICES.isExtendedScope()).isFalse();
+            assertThat(WidgetKey.PERFORMANCE_SUMMARY.isExtendedScope()).isTrue();
+            for (Long userId : new Long[] {ME, OTHER}) {
+                for (String key : new String[] {"NOTICES", "PERFORMANCE_SUMMARY"}) {
+                    widgetSettingRepository.save(DashboardWidgetSettingEntity.builder()
+                            .userId(userId).scopeType(ScopeType.PERSONAL).scopeId(0L)
+                            .widgetKey(key).isVisible(false).sortOrder(0).build());
+                }
+            }
+
+            mockMvc.perform(delete("/api/v1/dashboard/widgets").param("scopeType", "PERSONAL"))
+                    .andExpect(status().isNoContent());
+
+            assertThat(widgetSettingRepository
+                    .findByUserIdAndScopeTypeAndScopeIdOrderBySortOrder(ME, ScopeType.PERSONAL, 0L))
+                    .extracting(DashboardWidgetSettingEntity::getWidgetKey)
+                    .containsExactly("PERFORMANCE_SUMMARY");
+            assertThat(widgetSettingRepository
+                    .findByUserIdAndScopeTypeAndScopeIdOrderBySortOrder(OTHER, ScopeType.PERSONAL, 0L))
+                    .extracting(DashboardWidgetSettingEntity::getWidgetKey)
+                    .containsExactlyInAnyOrder("NOTICES", "PERFORMANCE_SUMMARY");
         }
     }
 
