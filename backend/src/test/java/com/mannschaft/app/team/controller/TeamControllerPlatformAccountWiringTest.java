@@ -60,6 +60,11 @@ class TeamControllerPlatformAccountWiringTest {
     private AccessControlService accessControlService;
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
+    // 先行リリース閉鎖の適用部品（陣 A3-4）。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
+    @org.mockito.Spy
+    private com.mannschaft.app.team.service.TeamClosurePolicy teamClosurePolicy =
+            new com.mannschaft.app.team.service.TeamClosurePolicy(
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class));
 
     @InjectMocks
     private TeamController controller;

@@ -1,9 +1,11 @@
 package com.mannschaft.app.common.featuregate;
 
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.MethodParameter;
@@ -153,6 +156,25 @@ class ExtendedScopeInScopePatrolIT extends AbstractMySqlIntegrationTest {
     private RequestMappingHandlerMapping handlerMapping;
     @PersistenceContext
     private EntityManager em;
+    @Autowired
+    private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private CacheManager cacheManager;
+
+    /**
+     * 本番・開発 DB と同じく、範囲内画面が使う機能別キーは有効にしておく（V187 の seed で全キー有効。試験スキーマは
+     * Flyway の seed を流さないため行が無く、行の無いキーはフェイルクローズで閉じる）。巡回が観測したいのは閉鎖キー
+     * （範囲外）による 403 だけで、seed 済みの機能別キーが行不在で閉じる 403 ではない。
+     * 陣 A3-6 で範囲内へ編入した CareLink のうち見守り者一覧（{@code GET /api/v1/me/care-links/watchers}）は、
+     * A1 より前からメソッド単位で {@code FEATURE_FAMILY_CARE_ENABLED} を宣言している。閉鎖キーは
+     * {@link ExtendedScopeClosed} のまま OFF で、範囲外の family 機能はその閉鎖で閉じる（AND 評価）。
+     */
+    private static final String[] SEEDED_FEATURE_KEYS_USED_IN_SCOPE = {"FEATURE_FAMILY_CARE_ENABLED"};
+
+    @BeforeEach
+    void enableSeededFeatureKeys() {
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, SEEDED_FEATURE_KEYS_USED_IN_SCOPE);
+    }
 
     @BeforeEach
     void ensureFixture() {

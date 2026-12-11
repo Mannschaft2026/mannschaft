@@ -14,6 +14,7 @@ import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
@@ -70,6 +71,8 @@ class AnnouncementSourceResolverConcealmentTest {
     @Mock private SurveyRepository surveyRepository;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private CommitteeDistributionLogRepository committeeDistributionLogRepository;
+    /** 範囲外の閉鎖判定。モックの既定は false（開放）で、閉鎖時の拒否は AnnouncementCommitteeClosureTest が固める。 */
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private AnnouncementSourceResolver resolver;
