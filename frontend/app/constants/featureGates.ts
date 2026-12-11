@@ -298,6 +298,12 @@ export function matchesExtendedScopeClosure(path: string): boolean {
 }
 
 /**
+ * Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が、ページ要求ごとの閉鎖状態を置く
+ * `event.context` のキー（先行リリース A4-2）。Vue 側の起動時プラグイン（`plugins/extended-scope-closure.ts`）が SSR でこれを読む。
+ */
+export const EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY = 'extendedScopeClosure'
+
+/**
  * 閉鎖キーの状態（三値）。`unknown` は未取得で、素通しにも閉鎖にも倒さず取得を促す。
  */
 export type ClosureState = 'open' | 'closed' | 'unknown'

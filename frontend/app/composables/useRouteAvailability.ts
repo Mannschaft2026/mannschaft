@@ -1,5 +1,5 @@
-import type { ComputedRef } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
+import { hasInjectionContext, inject, type ComputedRef } from 'vue'
+import { routerKey, type RouteLocationRaw, type Router } from 'vue-router'
 import { isLinkTargetOpen } from '~/constants/featureGates'
 
 /**
@@ -18,7 +18,13 @@ import { isLinkTargetOpen } from '~/constants/featureGates'
  * 判定は pinia の state を読むので、`computed` やテンプレートの中で呼べば状態の確定に追従する。
  */
 
-/** `https:`・`mailto:`・`//host` のようなアプリ外の URL か。 */
+/**
+ * `https:`・`mailto:`・`//host` のようなアプリ外の URL か。
+ *
+ * 自ドメインの絶対 URL（`https://<自サイト>/my/charts` など）もここでは外部として扱い、判定対象外（`true`）にする。
+ * アプリ内の導線は相対パス（`/` 始まり）か `RouteLocationRaw` で書く前提で、絶対 URL で範囲外へ向けるリンクは
+ * 静的番人（`docs/features/early_release/scripts/scope_in_closed_links.py`）の側で拾う。
+ */
 function isExternal(target: string): boolean {
   return /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//')
 }
@@ -29,8 +35,30 @@ function stripQueryAndHash(target: string): string {
   return cut === -1 ? target : target.slice(0, cut)
 }
 
+/**
+ * 生成時のルーターを取る。コンポーネントの setup 中ならアプリに入っているルーター（Nuxt では Nuxt のルーター）を inject し、
+ * それ以外（プラグイン・ストアなど）では Nuxt のルーターを使う。どちらも無ければ `null`（名前付き・相対の解決時に失敗させる）。
+ */
+function captureRouter(): Router | null {
+  if (hasInjectionContext()) {
+    const injected = inject(routerKey, null)
+    if (injected) return injected
+  }
+  return (tryUseNuxtApp()?.$router as Router | undefined) ?? null
+}
+
 export function useRouteAvailability() {
   const store = useFeatureFlagStore()
+  // ルーターは生成時（setup 文脈）に 1 回だけ取る。判定関数はテンプレート・computed・イベントハンドラなど
+  // setup の外からも呼ばれるため、その中で useRouter() を呼ばない。
+  const router = captureRouter()
+
+  function resolveByRouter(to: string | RouteLocationRaw): string {
+    if (router === null) {
+      throw new Error('useRouteAvailability: 名前付き・相対の遷移先を解決するルーターがありません')
+    }
+    return router.resolve(to).path
+  }
 
   /**
    * 判定対象のパスを得る。アプリ外の URL は `null`（判定対象外）。
@@ -40,10 +68,10 @@ export function useRouteAvailability() {
     if (typeof to === 'string') {
       if (isExternal(to)) return null
       if (to.startsWith('/')) return stripQueryAndHash(to)
-      return useRouter().resolve(to).path
+      return resolveByRouter(to)
     }
     if ('path' in to && typeof to.path === 'string' && to.path.startsWith('/')) return to.path
-    return useRouter().resolve(to).path
+    return resolveByRouter(to)
   }
 
   /**

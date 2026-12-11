@@ -26,6 +26,24 @@ const EXITS = [
 /** `matchGateKey` を直接使ってよいファイル（定義元。共通判定の純関数もここに置く）。 */
 const MATCH_GATE_KEY_ALLOWED = new Set(['constants/featureGates.ts'])
 
+/**
+ * 判定の部品を直接使ってよいファイル（frontend 起点）。これ以外で使うと、共通部品を迂回した出し分けになる。
+ * - `isLinkTargetOpen`（導線判定の純関数）は定義元と composable だけ
+ * - `matchesExtendedScopeClosure`（閉鎖表の照合）は定義元と、ページ要求を 404 にするサーバー側の判定だけ
+ */
+const HELPER_ALLOWED: Record<string, Set<string>> = {
+  isLinkTargetOpen: new Set([
+    'app/constants/featureGates.ts',
+    'app/composables/useRouteAvailability.ts',
+  ]),
+  matchesExtendedScopeClosure: new Set([
+    'app/constants/featureGates.ts',
+    'server/utils/extendedScopeClosure.ts',
+  ]),
+}
+
+const FRONTEND_DIR = resolve(APP_DIR, '..')
+
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = join(dir, name)
@@ -48,7 +66,10 @@ describe('AC-3: 導線判定の一本化', () => {
     '%s は機能別キーを自前で評価しない（isEnabled・gateKey を直接使わない）',
     (rel) => {
       const src = read(rel)
-      expect(src).not.toMatch(/\.isEnabled\(/)
+      // `\bisEnabled\b` の呼び出し（`store.isEnabled(` も分割代入後の `isEnabled(` も）と、ストアからの分割代入を検出する。
+      // `module.isEnabled`（モジュール一覧の項目のプロパティ。機能別キーとは無関係）は呼び出しではないので対象外。
+      expect(src).not.toMatch(/\bisEnabled\s*\(/)
+      expect(src).not.toMatch(/\{[^}]*\bisEnabled\b[^}]*\}\s*=\s*useFeatureFlagStore/)
       expect(src).not.toMatch(/\bgateKey\b/)
     },
   )
@@ -59,6 +80,16 @@ describe('AC-3: 導線判定の一本化', () => {
       .filter((rel) => !MATCH_GATE_KEY_ALLOWED.has(rel))
       .filter((rel) => /\bmatchGateKey\b/.test(read(rel)))
     expect(offenders).toEqual([])
+  })
+
+  it.each(Object.keys(HELPER_ALLOWED))('%s を使うのは許可したファイルだけ', (name) => {
+    const pattern = new RegExp(`\\b${name}\\b`)
+    const used = [...walk(APP_DIR), ...walk(join(FRONTEND_DIR, 'server'))]
+      .map((file) => relative(FRONTEND_DIR, file).split('\\').join('/'))
+      .filter((rel) => pattern.test(readFileSync(join(FRONTEND_DIR, rel), 'utf8')))
+    expect(used.filter((rel) => !HELPER_ALLOWED[name]!.has(rel))).toEqual([])
+    // 許可リストが陳腐化していないこと（実際に使っている）も確かめる。
+    expect(used.sort()).toEqual([...HELPER_ALLOWED[name]!].sort())
   })
 
   it('スコープサイドバーの項目に機能別キーを手書きしない（パスから解決する）', () => {
