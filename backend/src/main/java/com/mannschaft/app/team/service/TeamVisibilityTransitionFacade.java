@@ -137,6 +137,7 @@ public class TeamVisibilityTransitionFacade {
 
         TeamResponse.TeamVisibilityTransitionDto transition = null;
         List<Long> removedSupporters = List.of();
+        int endedSupporterMemberships = 0;
         List<Long> removedGuests = List.of();
         if (toMembersOnly) {
             // GUEST の割当は在籍（role_kind=MEMBER）を伴うことがある（RoleService#changeRole の joinMembershipForRoleGrant）。
@@ -145,6 +146,7 @@ public class TeamVisibilityTransitionFacade {
             MembersOnlyTransitionMembershipService.Result ended =
                     membershipTransition.endForMembersOnlyTransition(teamId, guestUserIds);
             removedSupporters = ended.supporterUserIds();
+            endedSupporterMemberships = ended.endedSupporterMemberships();
             Set<Long> endedUsers = new LinkedHashSet<>(removedSupporters);
             endedUsers.addAll(ended.guestMemberUserIds());
             // 1 件ずつの退出なら同期で行う後始末のうち、遅れて届くと再加入と取り違えるものは同じトランザクションで確定する:
@@ -162,7 +164,8 @@ public class TeamVisibilityTransitionFacade {
             int rejectedApplications = supporterTransition.rejectPendingApplications(teamId);
             int deactivatedLinks = sharedFileLinkService.deactivateLinksForTeam(teamId);
             int deactivatedSignageTokens = signageAccessTokenService.deactivateTokensForTeam(teamId);
-            transition = new TeamResponse.TeamVisibilityTransitionDto(removedSupporters.size(), removedGuests.size(),
+            // 応答の removedSupporters は通知の宛先の数ではなく、実際に終えたサポーター在籍の数（匿名化済みの行も含む）
+            transition = new TeamResponse.TeamVisibilityTransitionDto(endedSupporterMemberships, removedGuests.size(),
                     rejectedApplications, role.revokedSupporterInviteTokens());
             log.info("チームをメンバー限定へ変更: teamId={}, actor={}, supporters={}, guests={}, applications={}, "
                             + "supporterTokens={}, sharedLinks={}, signageTokens={}, chatMemberships={}", teamId, actorUserId,

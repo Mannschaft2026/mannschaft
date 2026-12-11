@@ -427,6 +427,8 @@ class ChatMemberServiceTest {
             chatMemberService.addMembers(CHANNEL_ID, USER_ID, new AddMemberRequest(List.of(500L, 300L, 500L, 400L)));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membershipService);
+            // 在籍行より先にチーム行を FOR SHARE で取る（非公開化と同じ teams → memberships の順。GUEST とサポーターの順の食い違いで循環待ちにしない）
+            order.verify(membershipService).lockTeamRowBeforeMembershipCheck(JOIN_TEAM_ID);
             order.verify(membershipService).isActiveMemberForUpdate(300L, ScopeType.TEAM, JOIN_TEAM_ID);
             order.verify(membershipService).isActiveMemberForUpdate(400L, ScopeType.TEAM, JOIN_TEAM_ID);
             order.verify(membershipService).isActiveMemberForUpdate(500L, ScopeType.TEAM, JOIN_TEAM_ID);

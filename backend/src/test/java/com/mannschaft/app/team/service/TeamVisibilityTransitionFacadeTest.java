@@ -145,6 +145,27 @@ class TeamVisibilityTransitionFacadeTest {
     }
 
     @Test
+    @DisplayName("AC-0159-53: 応答の removedSupporters は通知の宛先の数ではなく、実際に終えたサポーター在籍の数（匿名化済みの行も含む）")
+    void 応答の外したサポーター数は終えた在籍数() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 3L)));
+        given(roleTransition.findGuestUserIds(TEAM_ID)).willReturn(List.of());
+        given(membershipTransition.endForMembersOnlyTransition(TEAM_ID, List.of()))
+                .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(21L), List.of(), 3));
+        given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
+                .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(), 0));
+        UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
+
+        TeamResponse body = facade.updateTeam(TEAM_ID, req, ACTOR).getData();
+
+        assertThat(body.getVisibilityTransition().removedSupporters()).isEqualTo(3);
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        assertThat(((TeamMembersOnlyTransitionedEvent) events.getValue()).removedSupporterUserIds()).containsExactly(21L);
+    }
+
+    @Test
     @DisplayName("AC-0159-57/58: 非公開チームの名前だけの更新・非公開→公開は確認不要で後始末しない（visibilityTransition は null）")
     void 遷移しない更新は後始末しない() {
         given(teamRepository.findByIdForUpdate(TEAM_ID))
