@@ -2302,8 +2302,6 @@
     "purchaseCancelled": "Purchase was cancelled",
     "checkoutFailed": "Failed to create checkout session",
     "noHistory": "No purchase history",
-    "gracePeriodAlert": "Insufficient balance: Grace period active",
-    "gracePeriodDescription": "Grace period ends: {endsAt}. Excess {debt} messages will be offset on the 1st of next month.",
     "table": {
       "paidAt": "Payment Date",
       "packageName": "Package Name",
@@ -2317,6 +2315,24 @@
       "paid": "Paid",
       "cancelled": "Cancelled",
       "refunded": "Refunded"
+    },
+    "quota": {
+      "panelTitle": "Notification credits (free quota)",
+      "loadFailed": "Could not load the notification credit balance. Please try again later.",
+      "remaining": "Free quota left this month: {remaining} messages (limit {quota})",
+      "nearLimitTitle": "You are nearing this month's free quota",
+      "nearLimitBody": "Once the free quota ({quota} messages per month) is used up, sending beyond it (which consumes credits) stops after a 72-hour grace period. The free quota resets on the 1st of next month.",
+      "nearLimitBodyPurchasable": "Once the free quota ({quota} messages per month) is used up, sending beyond it (which consumes credits) stops after a 72-hour grace period. Purchase credits to keep sending.",
+      "reachedTitle": "This month's free quota has been used up",
+      "reachedBody": "A 72-hour grace period starts with the next message, after which sending beyond the free quota (which consumes credits) stops. The free quota resets on the 1st of next month.",
+      "reachedBodyPurchasable": "A 72-hour grace period starts with the next message, after which sending beyond the free quota (which consumes credits) stops. Purchase credits to keep sending.",
+      "creditsInUse": "The free quota is used up, so messages are now drawing on your credit balance",
+      "graceTitle": "Grace period active (sending beyond the free quota stops after 72 hours)",
+      "graceBody": "The grace period ends at {endsAt}, and sending beyond the free quota (which consumes credits) will stop. The free quota resets and sending resumes on the 1st of next month.",
+      "graceBodyPurchasable": "The grace period ends at {endsAt}, and sending beyond the free quota (which consumes credits) will stop. Purchase credits to keep sending.",
+      "blockedTitle": "Sending beyond the free quota is stopped",
+      "blockedBody": "This month's free quota and the 72-hour grace period are used up, so sending beyond the free quota (which consumes credits) is stopped. The free quota resets and sending resumes on the 1st of next month.",
+      "blockedBodyPurchasable": "This month's free quota and the 72-hour grace period are used up, so sending beyond the free quota (which consumes credits) is stopped. Purchase credits to resume sending."
     }
   },
   "share": {
@@ -3158,6 +3174,23 @@
       "title": "Member profile",
       "retry": "Retry",
       "fieldsError": "Could not load custom fields"
+    },
+    "selfEdit": {
+      "setting": "Allow members to edit their own profile",
+      "open": "Edit my profile",
+      "bio": "Introduction",
+      "loadFailed": "Could not load editable fields",
+      "saveSuccess": "Profile saved",
+      "saveFailed": "Could not save profile",
+      "settingOn": "Self-edit: allowed",
+      "settingOff": "Self-edit: disabled",
+      "photo": "Photo",
+      "photoUpload": "Save photo",
+      "photoAlt": "Photo of {name}",
+      "photoLoadFailed": "Could not load photo",
+      "photoInvalid": "Choose a JPEG, PNG or WebP up to 5 MB",
+      "photoSuccess": "Photo saved",
+      "photoFailed": "Could not save photo"
     }
   },
   "memberPermissions": {

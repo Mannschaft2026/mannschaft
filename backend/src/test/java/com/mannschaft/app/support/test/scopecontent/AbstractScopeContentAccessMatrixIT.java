@@ -3,6 +3,7 @@ package com.mannschaft.app.support.test.scopecontent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentMatrixTable.Route;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentMatrixTable.Viewer;
@@ -59,6 +60,8 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
 
     protected ScopeContentFixture fixture;
     private final List<String> snapshot = new ArrayList<>();
+    /** {@link #roleOnlyAdminIsConcealed} が作った「在籍なし・ADMIN ロールだけ残った人」（後始末用）。 */
+    private Long roleOnlyAdminId;
 
     /** 自パッケージの表（{@code src/test/resources/scope_content_matrix/<package>.yaml}）。 */
     protected abstract Path matrixFile();
@@ -84,7 +87,16 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     @AfterEach
     void deleteFixtureAndWriteSnapshot() {
         if (fixture != null) {
-            new TransactionTemplate(transactionManager).executeWithoutResult(t -> fixture.delete(em));
+            new TransactionTemplate(transactionManager).executeWithoutResult(t -> {
+                if (roleOnlyAdminId != null) {
+                    em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id")
+                            .setParameter("id", roleOnlyAdminId).executeUpdate();
+                    em.createNativeQuery("DELETE FROM users WHERE id = :id")
+                            .setParameter("id", roleOnlyAdminId).executeUpdate();
+                    roleOnlyAdminId = null;
+                }
+                fixture.delete(em);
+            });
         }
         writeSnapshot();
     }
@@ -247,6 +259,38 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
         return tests.stream();
     }
 
+    /**
+     * 在籍を失って user_roles に ADMIN だけ残った人（memberships なし）は、非公開チームでも公開チームでも、
+     * 表の全経路で部外者と同一応答であること（ロールだけで通る経路にも上限・在籍確認を AND する。F00 §20.4・AC-0159-94）。
+     * 公開経路（hides / absent を持つ経路）は対象外（所属に依らない経路のため）。
+     */
+    protected Stream<DynamicTest> roleOnlyAdminIsConcealed() {
+        // ScopeContentFixture が使う base+0〜9 の外（base+10〜19 は未使用）に置く
+        Long staleAdmin = fixture.user(Actor.ADMIN) + 10;
+        new TransactionTemplate(transactionManager).executeWithoutResult(t -> {
+            MembershipTestHelper.insertActiveUser(em, staleAdmin);
+            MembershipTestHelper.insertUserRole(em, staleAdmin, "ADMIN", fixture.teamId, null);
+            em.flush();
+        });
+        roleOnlyAdminId = staleAdmin;
+        ScopeContentMatrixTable table = ScopeContentMatrixTable.load(matrixFile());
+        List<DynamicTest> tests = new ArrayList<>();
+        for (Route route : table.routes()) {
+            if (route.isPublicRoute()) {
+                continue;
+            }
+            tests.add(DynamicTest.dynamicTest(route.id() + " 在籍なし・ADMIN ロールだけ残った人は部外者と同一応答", () -> {
+                Response outsider = perform(route, Actor.OUTSIDER);
+                Response stale = performAs(route, staleAdmin);
+                assertThat(isRejection(outsider)).as("%s 部外者の応答は拒否: %s", route.id(), outsider).isTrue();
+                assertThat(sameAsOutsider(stale, outsider))
+                        .as("%s ロールだけ残った ADMIN は部外者と同一応答: stale=%s outsider=%s", route.id(), stale, outsider)
+                        .isTrue();
+            }));
+        }
+        return tests.stream();
+    }
+
     /** 経路が要求する追加ヘッダ等（例: テナント組織の {@code X-Organization-Id}）を派生クラスが足すフック。既定は何もしない。 */
     protected MockHttpServletRequestBuilder customizeRequest(MockHttpServletRequestBuilder builder, Route route) {
         return builder;
@@ -272,6 +316,11 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
     }
 
     protected Response perform(Route route, Actor actor) throws Exception {
+        return performAs(route, actor == null ? null : fixture.user(actor));
+    }
+
+    /** 指定の利用者 ID（null は未認証）として経路を呼ぶ。 */
+    protected Response performAs(Route route, Long userId) throws Exception {
         String path = route.path()
                 .replace("{teamId}", String.valueOf(fixture.teamId))
                 .replace("{id}", String.valueOf(fixture.teamId))
@@ -282,8 +331,8 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
             path = path.replace("{" + p.getKey() + "}", value);
         }
         MockHttpServletRequestBuilder builder = request(HttpMethod.valueOf(route.method()), path);
-        if (actor != null) {
-            builder = builder.with(user(String.valueOf(fixture.user(actor))));
+        if (userId != null) {
+            builder = builder.with(user(String.valueOf(userId)));
         }
         builder = customizeRequest(builder, route);
         MvcResult result = mvc.perform(builder).andReturn();

@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.roster;
 import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.entity.TournamentDivisionEntity;
 import com.mannschaft.app.tournament.entity.TournamentFixtureEntity;
@@ -54,6 +55,8 @@ public class FixtureRosterPlayerFacade {
     private final TournamentFixtureRosterRepository rosterRepository;
     private final FixtureRosterStaffRepository staffRepository;
     private final AccessControlService accessControlService;
+    /** 閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final UserStatusLookupService userStatusLookupService;
 
     // ========================================================================
@@ -239,7 +242,7 @@ public class FixtureRosterPlayerFacade {
             if (pid == null) continue;
             TournamentParticipantEntity participant = participantRepository.findById(pid).orElse(null);
             if (participant != null
-                    && accessControlService.isMember(userId, participant.getTeamId(), TEAM)) {
+                    && scopeContentAccessGate.canAccessScopeContent(userId, participant.getTeamId(), TEAM)) {
                 return participant;
             }
         }

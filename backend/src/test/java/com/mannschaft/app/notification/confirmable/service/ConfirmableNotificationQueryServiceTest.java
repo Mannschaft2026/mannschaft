@@ -52,6 +52,10 @@ class ConfirmableNotificationQueryServiceTest {
     @Mock
     private MediaUrlResolver mediaUrlResolver;
 
+    /** 陣 A3-5b: 既定（false・何もしない）は開放中と同じ振る舞い。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
     @InjectMocks
     private ConfirmableNotificationQueryService queryService;
 

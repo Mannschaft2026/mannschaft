@@ -247,10 +247,12 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
      * 条件は {@code countActiveMemberOf*} と同一（ロールでは絞らない）。0 行なら呼び出し側が 404 TOUR_029。
      * boolean を native で返すと ClassCastException になるため行の射影で返す。</p>
      */
-    @Query(value = "SELECT d.id AS divisionId, d.name AS divisionName, t.name AS tournamentName " +
+    @Query(value = "SELECT d.id AS divisionId, d.name AS divisionName, t.name AS tournamentName, " +
+            "       tm.visibility AS teamVisibility " +
             "FROM tournament_participants p " +
             "JOIN tournament_divisions d ON p.division_id = d.id " +
             "JOIN tournaments t ON t.id = d.tournament_id " +
+            "JOIN teams tm ON tm.id = p.team_id " +
             "JOIN memberships m ON m.scope_type = 'TEAM' AND m.scope_id = p.team_id " +
             "WHERE p.team_id = :teamId " +
             "  AND d.tournament_id = :tournamentId " +
