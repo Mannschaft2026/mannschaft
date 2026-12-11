@@ -18,7 +18,7 @@ class TeamLocationStateContractTest {
     @BeforeEach
     void 準備() {
         locations = mock(CheckinLocationRepository.class);
-        service = new CheckinLocationService(locations, null, null, null, null);
+        service = new CheckinLocationService(locations, null, null, null, null, null);
     }
     @Test
     void nullと空入力は照会せず空を返す() {

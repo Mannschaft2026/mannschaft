@@ -1,0 +1,35 @@
+# CMP-261124-0159 PR-W3（member: メンバー紹介ページ・プロフィール項目の定義）。ページ・項目は /api/v1/team/** で teamId を
+# クエリ／ページ ID で受けるため経路台帳（/teams/{teamId}）の対象外。先頭が _ のため経路台帳との突き合わせ対象外。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前どおり 2xx、在籍サポーター・GUEST・部外者・他チーム・他組織は部外者と同一応答。
+package: _member
+routes:
+  - id: R-member-pages
+    method: GET
+    path: /api/v1/team/pages?teamId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-member-page
+    method: GET
+    path: /api/v1/team/pages/{pageId}
+    params: { pageId: "@page" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-member-sections
+    method: GET
+    path: /api/v1/team/pages/{pageId}/sections
+    params: { pageId: "@page" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-member-fields
+    method: GET
+    path: /api/v1/team/member-fields?teamId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
