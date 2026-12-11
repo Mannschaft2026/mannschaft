@@ -45,7 +45,7 @@ import java.util.Set;
  * 結果を {@code canManage} で受ける）、チェックイン/完了は加えて予約者本人にも許可する（スコープ設定
  * {@code visitorSelfCheckInAllowed} で受付・管理者に絞れる。CMP-261209-0440）、
  * cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを F09.3 のキャンセルポリシーの範囲で許容し、
- * 他人の予約の取消は ADMIN または MANAGE_PARKING 保有者に限る（CMP-261209-0503）。</p>
+ * 他人の予約の取消は ADMIN または MANAGE_PARKING 保有者に限る（それ以外には存在秘匿の 404。CMP-261209-0503）。</p>
  */
 @Slf4j
 @Service
@@ -264,7 +264,8 @@ public class ParkingVisitorReservationService {
      * 判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、結果を {@code canManage} で受ける。</p>
      * <ol>
      *   <li>予約が存在しない・他スコープは {@code VISITOR_RESERVATION_NOT_FOUND}（404）。</li>
-     *   <li>他人の予約は {@code canManage} が無ければ 403（{@code COMMON_002}）。状態は明かさない。</li>
+     *   <li>他人の予約は {@code canManage} が無ければ、存在しない ID と同じ {@code VISITOR_RESERVATION_NOT_FOUND}（404）。
+     *       状態も存在も明かさない（チェックイン・完了と同じ存在秘匿。ユーザー決定 2026-12-11）。</li>
      *   <li>{@code COMPLETED} / {@code NO_SHOW} / {@code REJECTED} / {@code CANCELLED} は誰でも
      *       {@code INVALID_VISITOR_STATUS}（409）。</li>
      *   <li>管理権限の無い予約者本人は、{@code PENDING_APPROVAL} と、予約開始の24時間前より前の {@code CONFIRMED} だけ取り消せる。
@@ -277,9 +278,8 @@ public class ParkingVisitorReservationService {
     @Transactional
     public void cancel(String scopeType, Long scopeId, Long id, Long currentUserId, boolean canManage) {
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        boolean own = entity.getReservedBy().equals(currentUserId);
-        if (!own) {
-            requireManage(canManage);
+        if (!canManage && !entity.getReservedBy().equals(currentUserId)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_RESERVATION_NOT_FOUND);
         }
         VisitorReservationStatus status = entity.getStatus();
         if (!CANCELLABLE_STATUSES.contains(status)) {
@@ -295,7 +295,8 @@ public class ParkingVisitorReservationService {
 
     /**
      * 予約者本人が取り消せる状態か（キャンセルポリシー）。{@code PENDING_APPROVAL} は無条件、
-     * {@code CONFIRMED} は予約開始（予約日＋開始時刻）まで24時間より長く残っているときだけ。{@code CHECKED_IN} は不可。
+     * {@code CONFIRMED} は予約開始（予約日＋開始時刻。起点はユーザー決定 2026-12-11）まで24時間より長く残っているときだけ。
+     * {@code CHECKED_IN} は不可。
      */
     private boolean selfCancellable(ParkingVisitorReservationEntity entity) {
         return switch (entity.getStatus()) {
@@ -307,7 +308,7 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 承認・却下（と他人の予約の取消）の権限を要求する（CMP-261209-0439 / 0503）。非該当は 403（COMMON_002）。
+     * 承認・却下の権限を要求する（CMP-261209-0439）。非該当は 403（COMMON_002）。
      * 予約 ID の存在を問わず同じ 403 にするため、予約の取得より前に呼ぶ（存在オラクルを作らない）。
      */
     private static void requireManage(boolean canManage) {

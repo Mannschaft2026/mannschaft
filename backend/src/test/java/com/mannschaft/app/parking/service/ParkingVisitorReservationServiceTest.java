@@ -809,9 +809,9 @@ class ParkingVisitorReservationServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: canManage でなければ他人の予約は COMMON_002（状態は明かさない）")
-        void cancel_権限なし_他人の予約はCOMMON002() {
-            assertRejectedWithAfterGiven(999L, false, "COMMON_002",
+        @DisplayName("異常系: canManage でなければ他人の予約は不在と同じ PARKING_006（状態も存在も明かさない）")
+        void cancel_権限なし_他人の予約はPARKING006() {
+            assertRejectedWithAfterGiven(999L, false, "PARKING_006",
                     reservationStartingAt(NOW.plusDays(3), VisitorReservationStatus.COMPLETED, USER_ID));
         }
 

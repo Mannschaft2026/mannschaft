@@ -86,10 +86,11 @@ public class OrgParkingSubleaseController {
             @Valid @RequestBody UpdateSubleaseRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（F09.3 §2。CMP-261209-0503。判定は D-3T 回避のため入口）
+        // 管理者（ADMIN / MANAGE_PARKING 保有者）または提供者本人（CMP-261209-0503。管理者の判定は D-3T 回避のため入口、
+        // 提供者本人かは Service が判定する）
         boolean canManage = accessPolicy.canManage(SCOPE_TYPE, organizationId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
-        SubleaseResponse result = subleaseService.update(spaceIds, id, request, canManage);
+        SubleaseResponse result = subleaseService.update(spaceIds, id, request, userId, canManage);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -98,10 +99,11 @@ public class OrgParkingSubleaseController {
     public ResponseEntity<Void> delete(@PathVariable Long organizationId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（F09.3 §2。CMP-261209-0503。判定は D-3T 回避のため入口）
+        // 管理者（ADMIN / MANAGE_PARKING 保有者）または提供者本人（CMP-261209-0503。管理者の判定は D-3T 回避のため入口、
+        // 提供者本人かは Service が判定する）
         boolean canManage = accessPolicy.canManage(SCOPE_TYPE, organizationId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
-        subleaseService.delete(spaceIds, id, canManage);
+        subleaseService.delete(spaceIds, id, userId, canManage);
         return ResponseEntity.noContent().build();
     }
 
@@ -138,10 +140,11 @@ public class OrgParkingSubleaseController {
             @PathVariable Long organizationId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（F09.3 §2。CMP-261209-0503。判定は D-3T 回避のため入口）
+        // 管理者（ADMIN / MANAGE_PARKING 保有者）または提供者本人（CMP-261209-0503。管理者の判定は D-3T 回避のため入口、
+        // 提供者本人かは Service が判定する）
         boolean canManage = accessPolicy.canManage(SCOPE_TYPE, organizationId, userId);
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
-        SubleaseDetailResponse result = subleaseService.terminate(spaceIds, id, canManage);
+        SubleaseDetailResponse result = subleaseService.terminate(spaceIds, id, userId, canManage);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
