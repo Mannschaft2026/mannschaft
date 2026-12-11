@@ -37,6 +37,7 @@ POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGrou
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
 GET	/api/v1/feedbacks/me	in	admin	FeedbackController		1
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		1
 GET	/api/v1/system-admin/feedbacks	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/respond	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/status	in	admin	SystemAdminFeedbackController		1
