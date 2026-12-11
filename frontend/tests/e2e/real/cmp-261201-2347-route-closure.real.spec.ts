@@ -237,11 +237,12 @@ async function gotoAndExpectClosed(page: Page, path: string): Promise<void> {
   page.on('pageerror', (e) => errors.push(String(e)))
   const res = await page.goto(path, { waitUntil: 'domcontentloaded' })
   expect(res?.status(), `${path} の直打ちは HTTP 404`).toBe(404)
+  const nav = watchNavigations(page)
   await waitForHydration(page)
   await expectClosedInBrowser(page, path)
-  // ハイドレーション後のクライアント判定で別画面へ流れない（少し待ってから再確認）。
-  await page.waitForTimeout(1_500)
-  await expectClosedInBrowser(page, path)
+  // ハイドレーション後のクライアント判定で別画面へ流れない（通信が落ち着くまで /login・/dashboard を要求せず、
+  // URL も動かない）。
+  await expectNoNavigationAway(page, nav, path)
   expect(errors, '画面がクラッシュしていない').toEqual([])
 }
 
@@ -264,6 +265,43 @@ async function waitForNuxtReady(page: Page): Promise<void> {
     undefined,
     { timeout: 60_000 },
   )
+}
+
+/**
+ * 監視開始後のページ遷移を記録する。/login・/dashboard への要求（文書・データとも）と、
+ * メインフレームの URL 変化（history API による同一文書の遷移を含む）。
+ */
+function watchNavigations(page: Page): { requests: () => string[]; urls: () => string[] } {
+  const requests: string[] = []
+  const urls: string[] = []
+  page.on('request', (r) => {
+    // BE の API は /api/ 配下なので、ここに掛かるのは FE の画面（文書・ペイロード）への要求だけ。
+    const { pathname } = new URL(r.url())
+    if (/^\/(login|dashboard)(\/|$)/.test(pathname)) requests.push(pathname)
+  })
+  page.on('framenavigated', (f) => {
+    if (f === page.mainFrame()) urls.push(new URL(f.url()).pathname)
+  })
+  return { requests: () => [...requests], urls: () => [...urls] }
+}
+
+/**
+ * 否定の確認（固定時間の待機の代わり）: 通信が落ち着くまで待ち、その間に /login・/dashboard を要求せず、
+ * URL が path から動いていないこと。
+ */
+async function expectNoNavigationAway(
+  page: Page,
+  nav: ReturnType<typeof watchNavigations>,
+  path: string,
+): Promise<void> {
+  const expectedPath = new URL(path, 'http://x').pathname
+  await page.waitForLoadState('networkidle')
+  expect(nav.requests(), '/login・/dashboard を要求しない').toEqual([])
+  expect(
+    nav.urls().filter((u) => u !== expectedPath),
+    `URL が ${expectedPath} から動かない`,
+  ).toEqual([])
+  expect(new URL(page.url()).pathname).toBe(expectedPath)
 }
 
 /** ブラウザから公開フラグ API への要求を数える。 */
@@ -454,10 +492,43 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByTestId('error-page')).toHaveCount(0)
       await waitForNuxtReady(page)
+      const lengthBefore = await page.evaluate(() => history.length)
+      const nav = watchNavigations(page)
       await page.goForward()
       await expectClosedInBrowser(page, '/pricing')
-      await page.waitForTimeout(1_500)
+      // vue-router の巻き戻し（go(-1)）と keeper の戻し直し（go(+1)）が済んでも /pricing のまま
+      await page.waitForLoadState('networkidle')
+      expect(nav.requests(), '/login・/dashboard を要求しない').toEqual([])
       await expectClosedInBrowser(page, '/pricing')
+
+      // もう一度「戻る」→ トップ。閉鎖表示は消え、履歴は増えていない（keeper は push しない）
+      await page.goBack()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      expect(await page.evaluate(() => history.length), '履歴の長さが増えていない').toBe(
+        lengthBefore,
+      )
+    })
+  })
+
+  // 直打ち（初回ナビゲーション）の閉鎖では URL を積まない。クエリに %20 があっても（vue-router は + に正規化する）
+  // 「戻る」1 回で直前のページへ出られる。
+  test('未ログイン: %20 を含むクエリ付きで直打ち → 閉鎖、「戻る」1 回でトップへ戻れる', async ({
+    browser,
+  }) => {
+    await withPage(browser, null, async (page) => {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      await waitForNuxtReady(page)
+      const lengthBefore = await page.evaluate(() => history.length)
+      await gotoAndExpectClosed(page, '/pricing?ref=a%20b')
+      await waitForNuxtReady(page)
+      expect(
+        await page.evaluate(() => history.length),
+        '直打ちで積まれるのはブラウザの 1 件だけ（keeper は積まない）',
+      ).toBe(lengthBefore + 1)
+      await page.goBack()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
     })
   })
 
@@ -484,8 +555,19 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
       // Vue のマウント直後（Suspense 解決前 = nuxtApp.isHydrating が true の間）に押す。
       // Nuxt の pushErroredRoute はこの間 URL を書き換えないので、keeper が積む。
       await waitForHydration(page)
+      const lengthBefore = await page.evaluate(() => history.length)
+      const documentRequests: string[] = []
+      page.on('request', (r) => {
+        if (r.resourceType() === 'document') documentRequests.push(new URL(r.url()).pathname)
+      })
       await page.locator('a[href="/jobs"]').first().click()
       await expectClosedInBrowser(page, '/jobs')
+      await page.waitForLoadState('networkidle')
+      // SPA 内の遷移で閉鎖した（ページ全体の再読み込み＝/jobs の HTTP 404 応答ではない）
+      expect(documentRequests, 'ドキュメント要求が出ていない').toEqual([])
+      expect(await page.evaluate(() => history.length), '閉鎖した URL を 1 つだけ積む').toBe(
+        lengthBefore + 1,
+      )
     })
   })
 
@@ -527,10 +609,10 @@ test.describe('AC-12 閉鎖キーを開くと、機能別キーとの AND で従
       const count = countPublicFlagRequests(page)
       const res = await page.goto('/pricing', { waitUntil: 'domcontentloaded' })
       expect(res?.status()).toBe(200)
+      const nav = watchNavigations(page)
       await waitForHydration(page)
-      await page.waitForTimeout(1_500)
+      await expectNoNavigationAway(page, nav, '/pricing')
       await expect(page.getByTestId('error-page')).toHaveCount(0)
-      expect(new URL(page.url()).pathname).toBe('/pricing')
       expect(count(), 'SSR で取得した閉鎖状態を引き継ぐのでブラウザからは取得しない').toBe(0)
     })
   })
@@ -538,9 +620,9 @@ test.describe('AC-12 閉鎖キーを開くと、機能別キーとの AND で従
   test('閉鎖キー ON・機能別キー ON: /jobs を表示する', async ({ browser }) => {
     await withPage(browser, MEMBER, async (page) => {
       await page.goto('/jobs', { waitUntil: 'domcontentloaded' })
+      const nav = watchNavigations(page)
       await waitForHydration(page)
-      await page.waitForTimeout(2_000)
-      expect(new URL(page.url()).pathname).toBe('/jobs')
+      await expectNoNavigationAway(page, nav, '/jobs')
       await expect(page.getByTestId('error-page')).toHaveCount(0)
       await expect(page.locator('.p-toast-message').filter({ hasText: BLOCKED_TOAST })).toHaveCount(
         0,

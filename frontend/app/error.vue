@@ -48,7 +48,8 @@ const FALLBACK = {
   generic_description: 'しばらくしてからもう一度お試しください。',
   back_home: 'ホームへ戻る',
   feature_disabled_title: '現在この機能は提供していません',
-  feature_disabled_description: 'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
+  feature_disabled_description:
+    'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
 } as const
 
 type FallbackKey = keyof typeof FALLBACK
@@ -78,8 +79,11 @@ const text = (key: FallbackKey): string => {
 /** 範囲外ルートの閉鎖か。data は reason の一致を見るだけで、中身を描画には使わない。 */
 const isFeatureDisabled = computed(() => {
   const data = props.error?.data
-  return typeof data === 'object' && data !== null
-    && (data as { reason?: unknown }).reason === 'FEATURE_DISABLED'
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    (data as { reason?: unknown }).reason === 'FEATURE_DISABLED'
+  )
 })
 const isNotFound = computed(() => props.error?.statusCode === 404)
 const title = computed(() => {
@@ -108,7 +112,16 @@ const router = useRouter()
  */
 const goHome = async () => {
   if (!isFeatureDisabled.value) return clearError({ redirect: '/' })
-  await router.replace({ path: '/', force: true })
+  let failure: Awaited<ReturnType<typeof router.replace>>
+  try {
+    failure = await router.replace({ path: '/', force: true })
+  } catch (error) {
+    // 遷移の例外は握りつぶさない。閉鎖表示は残したまま Nuxt のエラー処理（app:error フック）へ渡す。
+    showError(error as Error)
+    return
+  }
+  // 遷移が中断・取り消し（NavigationFailure）になったら、ホームへ移っていないので閉鎖表示を消さない。
+  if (failure) return
   await clearError()
 }
 </script>
@@ -118,7 +131,10 @@ const goHome = async () => {
     <div class="flex flex-col items-center gap-4 text-center" data-testid="error-page">
       <span v-if="isFeatureDisabled" class="hidden" data-testid="error-page-feature-disabled" />
       <h2 class="text-xl font-bold" data-testid="error-page-title">{{ title }}</h2>
-      <p class="text-sm text-surface-600 dark:text-surface-300" data-testid="error-page-description">
+      <p
+        class="text-sm text-surface-600 dark:text-surface-300"
+        data-testid="error-page-description"
+      >
         {{ description }}
       </p>
       <Button :label="backHome" data-testid="error-page-home" @click="goHome" />

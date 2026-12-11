@@ -32,12 +32,14 @@ import { useNuxtApp } from '#imports'
 const LONG = 300_000
 const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 
-const { clearErrorMock, authStoreAccess } = vi.hoisted(() => ({
+const { clearErrorMock, showErrorMock, authStoreAccess } = vi.hoisted(() => ({
   clearErrorMock: vi.fn(),
+  showErrorMock: vi.fn(),
   authStoreAccess: vi.fn(),
 }))
 
 mockNuxtImport('clearError', () => clearErrorMock)
+mockNuxtImport('showError', () => showErrorMock)
 // AC-9: 認証ストア未初期化でも描画が落ちないこと。error.vue が認証ストアに触れたら即座に例外にする。
 mockNuxtImport('useAuthStore', () => () => {
   authStoreAccess()
@@ -47,15 +49,23 @@ mockNuxtImport('useAuthStore', () => () => {
 const here = dirname(fileURLToPath(import.meta.url))
 
 function commonJson(lang: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(resolve(here, 'locales', lang, 'common.json'), 'utf-8')) as Record<string, unknown>
+  return JSON.parse(readFileSync(resolve(here, 'locales', lang, 'common.json'), 'utf-8')) as Record<
+    string,
+    unknown
+  >
 }
 
 function errorPageMessages(lang: string): Record<string, string> {
   return (commonJson(lang).error_page ?? {}) as Record<string, string>
 }
 
-function featureDisabledMessages(lang: string): { title: string, message: string } {
-  const states = ((commonJson(lang).loadErrorState ?? {}) as { states?: Record<string, { title: string, message: string }> }).states ?? {}
+function featureDisabledMessages(lang: string): { title: string; message: string } {
+  const states =
+    (
+      (commonJson(lang).loadErrorState ?? {}) as {
+        states?: Record<string, { title: string; message: string }>
+      }
+    ).states ?? {}
   return states.featureDisabled ?? { title: '', message: '' }
 }
 
@@ -117,8 +127,12 @@ describe('A4-1 error.vue の閉鎖表示', () => {
         expect(wrapper.find('[data-testid="error-page-feature-disabled"]').exists()).toBe(true)
         expect(wrapper.find('[data-testid="error-page-title"]').text()).toBe(msg.title)
         expect(wrapper.find('[data-testid="error-page-description"]').text()).toBe(msg.message)
-        expect(wrapper.find('[data-testid="error-page-home"]').text()).toContain(errorPageMessages(lang).back_home)
-        expect(wrapper.find('[data-testid="error-page-title"]').text()).not.toBe(errorPageMessages(lang).not_found_title)
+        expect(wrapper.find('[data-testid="error-page-home"]').text()).toContain(
+          errorPageMessages(lang).back_home,
+        )
+        expect(wrapper.find('[data-testid="error-page-title"]').text()).not.toBe(
+          errorPageMessages(lang).not_found_title,
+        )
       },
       LONG,
     )
@@ -130,11 +144,24 @@ describe('A4-1 error.vue の閉鎖表示', () => {
       const wrapper = await mountError({
         statusCode: 404,
         ...SECRET,
-        data: { reason: 'FEATURE_DISABLED', resourceId: 98765, organizationId: 4321, gateKey: 'FEATURE_SHIFT_ENABLED' },
+        data: {
+          reason: 'FEATURE_DISABLED',
+          resourceId: 98765,
+          organizationId: 4321,
+          gateKey: 'FEATURE_SHIFT_ENABLED',
+        },
       })
       expect(wrapper.find('[data-testid="error-page-feature-disabled"]').exists()).toBe(true)
       const html = wrapper.html()
-      for (const leak of ['98765', '4321', 'SQLSTATE', 'TeamService', 'team_secret_table', 'FEATURE_SHIFT_ENABLED', 'FEATURE_DISABLED']) {
+      for (const leak of [
+        '98765',
+        '4321',
+        'SQLSTATE',
+        'TeamService',
+        'team_secret_table',
+        'FEATURE_SHIFT_ENABLED',
+        'FEATURE_DISABLED',
+      ]) {
         expect(html, `内部情報 ${leak} を出さない`).not.toContain(leak)
       }
     },
@@ -144,9 +171,21 @@ describe('A4-1 error.vue の閉鎖表示', () => {
   it(
     'AC-9: 他テナント slug・存在しない slug の閉鎖表示は同一',
     async () => {
-      const mine = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' }, url: '/teams/my-team/shifts' })
-      const other = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' }, url: '/teams/other-tenant-team/shifts' })
-      const missing = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' }, url: '/teams/no-such-team-zzz/shifts' })
+      const mine = await mountError({
+        statusCode: 404,
+        data: { reason: 'FEATURE_DISABLED' },
+        url: '/teams/my-team/shifts',
+      })
+      const other = await mountError({
+        statusCode: 404,
+        data: { reason: 'FEATURE_DISABLED' },
+        url: '/teams/other-tenant-team/shifts',
+      })
+      const missing = await mountError({
+        statusCode: 404,
+        data: { reason: 'FEATURE_DISABLED' },
+        url: '/teams/no-such-team-zzz/shifts',
+      })
       const text = mine.find('[data-testid="error-page"]').text()
       expect(other.find('[data-testid="error-page"]').text()).toBe(text)
       expect(missing.find('[data-testid="error-page"]').text()).toBe(text)
@@ -158,7 +197,12 @@ describe('A4-1 error.vue の閉鎖表示', () => {
     'AC-15: reason が無い・別の値の 404 は従来の「見つかりません」のまま',
     async () => {
       const msg = errorPageMessages('ja')
-      for (const data of [undefined, { reason: 'OTHER' }, { reason: 'feature_disabled' }, 'FEATURE_DISABLED']) {
+      for (const data of [
+        undefined,
+        { reason: 'OTHER' },
+        { reason: 'feature_disabled' },
+        'FEATURE_DISABLED',
+      ]) {
         const wrapper = await mountError({ statusCode: 404, data })
         expect(wrapper.find('[data-testid="error-page-feature-disabled"]').exists()).toBe(false)
         expect(wrapper.find('[data-testid="error-page-title"]').text()).toBe(msg.not_found_title)
@@ -180,7 +224,44 @@ describe('A4-1 error.vue の閉鎖表示', () => {
       expect(replace).toHaveBeenCalledWith({ path: '/', force: true })
       expect(clearErrorMock).toHaveBeenCalledTimes(1)
       expect(clearErrorMock).toHaveBeenCalledWith()
-      expect(replace.mock.invocationCallOrder[0]!).toBeLessThan(clearErrorMock.mock.invocationCallOrder[0]!)
+      expect(replace.mock.invocationCallOrder[0]!).toBeLessThan(
+        clearErrorMock.mock.invocationCallOrder[0]!,
+      )
+      replace.mockRestore()
+    },
+    LONG,
+  )
+
+  it(
+    'AC-15: 閉鎖表示の「ホームへ戻る」で遷移が失敗（NavigationFailure）したらエラーを消さない',
+    async () => {
+      const wrapper = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
+      const failure = Object.assign(new Error('aborted'), { type: 4 })
+      const replace = vi.spyOn(useNuxtApp().$router, 'replace').mockResolvedValue(failure)
+      clearErrorMock.mockClear()
+      showErrorMock.mockClear()
+      await wrapper.find('[data-testid="error-page-home"]').trigger('click')
+      await flushPromises()
+      expect(replace).toHaveBeenCalledWith({ path: '/', force: true })
+      expect(clearErrorMock).not.toHaveBeenCalled()
+      expect(showErrorMock).not.toHaveBeenCalled()
+      replace.mockRestore()
+    },
+    LONG,
+  )
+
+  it(
+    'AC-15: 閉鎖表示の「ホームへ戻る」の遷移が例外を投げたら、握りつぶさず showError へ渡し、エラーは消さない',
+    async () => {
+      const wrapper = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
+      const boom = new Error('navigation crashed')
+      const replace = vi.spyOn(useNuxtApp().$router, 'replace').mockRejectedValue(boom)
+      clearErrorMock.mockClear()
+      showErrorMock.mockClear()
+      await wrapper.find('[data-testid="error-page-home"]').trigger('click')
+      await flushPromises()
+      expect(showErrorMock).toHaveBeenCalledWith(boom)
+      expect(clearErrorMock).not.toHaveBeenCalled()
       replace.mockRestore()
     },
     LONG,
