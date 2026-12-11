@@ -47,6 +47,11 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     @Mock private RecruitmentTemplateService templateService;
     @Mock private AccessControlService accessControlService;
     @Mock private ContentVisibilityChecker visibilityChecker;
+    /**
+     * main #5590（CMP-261124-0159 PR-W9）で RecruitmentListingFacade の依存に加わった共通の門。在籍の判定（canAccessScopeContent）は
+     * 門へ移ったため、在籍メンバーの前提は門のスタブで与える。親チーム上限（isBeyondTeamContentCap）はモックの既定 false（上限の内側）。
+     */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     private RecruitmentListingFacade facade;
 
@@ -61,12 +66,14 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     @BeforeEach
     void setUp() {
         facade = new RecruitmentListingFacade(listingService, participantService, templateService,
-                accessControlService, visibilityChecker);
+                accessControlService, visibilityChecker, scopeContentAccessGate);
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
         given(accessControlService.isSystemAdmin(TEAM_MEMBER)).willReturn(false);
         given(accessControlService.isAdminOrAbove(any(), anyLong(), anyString())).willReturn(false);
         given(accessControlService.isMember(any(), anyLong(), anyString()))
+                .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
+        given(scopeContentAccessGate.canAccessScopeContent(any(), anyLong(), anyString()))
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
         given(listingService.findAuthorizedDraftListing(LISTING_ID))
                 .willReturn(Optional.of(mock(RecruitmentListingResponse.class)));
