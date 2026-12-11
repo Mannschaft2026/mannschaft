@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-1753",
+  "scope": "app",
+  "implementation": {
+    "pr": 5633,
+    "sha": "5348d76293aa90fe7a8c9990e1b1361043648796",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48718366713,
+        "baseEvidenceRunIds": [48717094308, 48720235022, 48682917162],
+        "fixPr": 5650,
+        "reason": "Frontend — CI (PR Check)（run 48718366713、2026-12-11T05:08:08Z（UTC）作成）の Install ジョブが「Unit test (vitest)」ステップで failure した。落ちたのは tests/unit/pages/teamAccessShellAll.spec.ts の 1 ファイルだけ（97 件失敗・13279 件通過。同じジョブで tests/unit/utils/resolveApiErrorMessage.chart.spec.ts の 16 件は通過）。#5633 の変更ファイルに teamAccessShellAll.spec.ts・teams/[slug].vue・feature-flags のプラグインは無い。main の Frontend — CI は push run 48546568258（2026-12-10T12:32:04Z）から失敗が続き、main の run 48682917162（2026-12-11T00:35:29Z）と別ブランチの run 48717094308（04:57:38Z）・48720235022（05:22:52Z）も Install の同じステップで、同じ 1 ファイル・97 件の失敗で落ちている。#5650 の本文によると、原因は #5466 で入った teamAccessShellAll.spec.ts のモックが #5521（feature-flags の取得）と #5499（useRoleAccess の canManageScope・can）に追随していなかったこと。修正 PR #5650 は 2026-12-11T14:10Z（UTC）時点で未マージ（open）であり、この宣言は #5650 のマージ後でなければゲートの照合を通らない"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MEMBER 種別で在籍する ADMIN を担当者にした作成・更新・コピーが成功する（jintate AC1）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC1: MEMBER 種別で在籍する ADMIN を担当者にした作成は 201」「AC1・AC2: 更新で担当者を ADMIN・MANAGE_CHARTS の無い DEPUTY_ADMIN に変えると 200」「AC1・AC2・AC3: コピーで担当者に ADMIN・MANAGE_CHARTS の無い DEPUTY_ADMIN・null を指定すると 201」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ScopeContentAccessGateActiveTeamStaffTest「MEMBER 種別で在籍する ADMIN（本人が有効）は true」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveTeamStaffTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_CHARTS の無い DEPUTY_ADMIN も担当者にできる（jintate AC2、マスター裁可 (a)）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC2: MANAGE_CHARTS の無い DEPUTY_ADMIN も担当者にできる（作成は 201。裁可 (a)）」ほか更新・コピーの AC2", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ScopeContentAccessGateActiveTeamStaffTest「MEMBER 種別で在籍する DEPUTY_ADMIN（MANAGE_CHARTS の有無を問わない）は true（裁可 (a)）」", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveTeamStaffTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "担当者 null（担当者なし）で作成・更新・コピーが成功する。更新で担当者を null にできる（jintate AC3・AC8、マスター裁可 (b)）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC3: 担当者 null（担当者なし）の作成は 201」「AC8: 更新で担当者を null（担当者なし）にできる」「AC1・AC2・AC3: コピー…null を指定すると 201」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ChartAccessAuthorizerTest（requireStaffInTeam は null をそのまま通す）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "他チームの管理者・存在しない ID・MEMBER・管理ロールの無い SUPPORTER・SUPPORTER 種別で明示 ADMIN ロールを持つ人・GUEST・脱退済み・在籍のアーカイブ・退会猶予中・凍結中・組織だけの ADMIN・在籍の無いロールだけの ADMIN を担当者にすると 422 CHART_022（同じ本文。存在しない ID も 404 にしない）（jintate AC4・AC5、軍議検分の追加 AC、マスター裁可 (f)）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC4・AC5: 他チームの管理者・存在しない ID・MEMBER・SUPPORTER・GUEST・脱退・アーカイブ・退会猶予・凍結・…」「AC4・AC5・AC6: 更新で担当者を不正な人に変えると 422 CHART_022…」「AC4・AC5・AC6: コピーで不正な担当者を指定すると 422 CHART_022…」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ScopeContentAccessGateActiveTeamStaffTest（MEMBER・SUPPORTER 種別の ADMIN・在籍アーカイブ・脱退済み・本人が無効・組織だけの ADMIN・ロールだけの ADMIN・null は false）", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveTeamStaffTest.java" },
+        { "name": "ChartAccessAuthorizerTest「担当者がチームの管理者として在籍していなければ 422 CHART_022（CMP-261206-1753）」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" },
+        { "name": "ChartStaffMembershipIT「回帰: SUPPORTER で在籍して脱退し、MEMBER で再加入した ADMIN を担当者にした作成は 201」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "422 のとき chart_records の行が増えない。更新では担当者も本文も変わらない。Service は担当者の検証に落ちたら何も保存しない（jintate AC6）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT（AC4・AC5・AC6 の更新・コピー）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ChartRecordServiceTest$StaffMembership", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "更新は担当者を変えたときだけ検証する。変えずに送れば、その担当者が今は脱退済みでも 200。staffUserId を送らなければ担当者は消える（null への変更として検証しない）（jintate AC7、マスター裁可 (b)、回帰）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC7: 更新で担当者を変えずに送れば、その担当者が今は脱退済みでも 200（回帰。裁可 (b)）」「回帰: 更新で staffUserId を送らなければ担当者は消える（null への変更として検証しない）」", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ChartRecordServiceTest$StaffMembership（変えない・null のときは requireStaffInTeam を呼ばない）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "判定の順序: 管理権限の無い操作者には担当者が不正でも 403 COMMON_002 が先。作成は顧客の 422 CHART_015 が担当者より先で、担当者の検証はテンプレートの 404 より先。更新はカルテの 404 が担当者の検証より先。コピーは元カルテの 404 → 顧客 → 担当者（jintate AC9・AC10）",
+      "tests": [
+        { "name": "ChartStaffMembershipIT「AC9」3 件「AC10: 作成で顧客と担当者が両方とも不正なら、顧客の 422 CHART_015 が先」「順序」3 件", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ChartRecordServiceTest$StaffMembership（InOrder で検証順を確認）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "CHART_022 は HTTP 422 に対応づけられ、ErrorCode の JavaDoc の 422 の宣言と照合される。BE の訳ファイル（en・de・es・ko・zh）に error.chart.022 がある",
+      "tests": [
+        { "name": "GlobalExceptionHandlerTest「正常系: CHART_022（カルテの担当者がチームの管理者として在籍していない）で422 Unprocessable Entityが返る（CMP-261206-1753）」", "evidence": "backend/src/test/java/com/mannschaft/app/common/GlobalExceptionHandlerTest.java" },
+        { "name": "ErrorCodeHttpStatusDeclarationGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ErrorCodeHttpStatusDeclarationGuardTest.java" },
+        { "name": "ErrorMessageI18nGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/ErrorMessageI18nGuardTest.java" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "FE: CHART_022 のトーストは利用中の言語の文言を BE の message より優先する。6 言語の chart_record.json に文言がある",
+      "tests": [
+        { "name": "resolveApiErrorMessage.chart.spec.ts「CHART_022 は利用中の言語の文言を BE の message より優先する」", "evidence": "frontend/tests/unit/utils/resolveApiErrorMessage.chart.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "実機（実 BE・実 FE（dev）・実 DB、モックなし。2026-12-06 22:41〜22:53（JST）、統合前のブランチ（アリシゼーションのまとめでは head 2703171e））: ADMIN 自身・null の作成とコピーが 201、MEMBER・部外者・user 12・存在しない ID・SYSTEM_ADMIN が同じ 422 CHART_022、顧客と担当者が両方不正なら CHART_015、MEMBER の操作は 403 が先、422・403 のあと件数が増えない、更新は不正な担当者で 422 かつ担当者不変・変えずに 200・null に 200、言語設定 en で API の message とトーストが英語、画面からの作成 201（1440px・375px でコンソールエラー 0）。アリシゼーション（2 ペルソナ）で担当者にできない人の登録・他人の表示名の露出はログ上 0 件。未実施: 統合後の head 5348d762 での実機・アリシゼーションの再実施、DEPUTY_ADMIN を担当者にする実機確認（user 10 は team 42 に在籍しておらず DEPUTY の確認にならなかった）、SUPPORTER 種別の ADMIN・GUEST・脱退済み・在籍アーカイブ・凍結中・退会猶予中・組織だけの ADMIN の実機確認、担当者が脱退済みのまま変えずに更新する実機確認（いずれもその状態のテスト利用者が無い。IT で確認）、部外者・他チームの ADMIN を操作者にした確認と他チームの URL・画面の URL 直打ち（操作者側の認可は CMP-261205-2113 の範囲で本 PR は変えていない）",
+      "tests": [
+        { "name": "実機E2E（API の担当者マトリクス・更新・コピー・言語・画面）", "evidence": "docs/evidence/CMP-261206-1753-real.md" },
+        { "name": "アリシゼーション（2 ペルソナ）", "evidence": "docs/evidence/CMP-261206-1753-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48718366708, "note": "実装 PR #5633 head 5348d762 に対する Backend — CI (PR Check)。attempt 2 で success（2026-12-11T08:17:02Z（UTC）完了）。attempt 1 は Test (shard 1) が通知の並行テスト ConfirmableNotificationLockOrderingConcurrentIT の ConditionTimeoutException（20 秒の待ち合わせ超過）で failure し、Compile & Test がその集約で failure した（本 PR の変更とは無関係）。attempt 2 で shard 1 と Compile & Test が success。ログの ci-class-end で ChartStaffMembershipIT（shard 3）・ScopeContentAccessGateActiveTeamStaffTest・ChartCustomerMembershipIT・ChartScopeContractIT・ErrorMessageI18nGuardTest（shard 2）・ChartRecordServiceTest$StaffMembership・MessagesPropertiesTranslationGuardTest（shard 1、attempt 2）・ChartAccessAuthorizerTest（shard 4）・ChartRoleMatrixIT（shard 5）・ErrorCodeHttpStatusDeclarationGuardTest（shard 7）・GlobalExceptionHandlerTest（shard 3）が result=SUCCESS" },
+    { "runId": 48718366662, "note": "PR #5633: Frontend — E2E (PR Check)（Smoke E2E）success" },
+    { "runId": 48718367302, "note": "PR #5633: OpenAPI Drift Check success" },
+    { "runId": 48718366613, "note": "PR #5633: ER Diagram Drift Check success" },
+    { "runId": 48718366680, "note": "PR #5633: API Drift — Check (PR) success" },
+    { "runId": 48718366748, "note": "PR #5633: Lighthouse CI success" },
+    { "runId": 48718366592, "note": "PR #5633: PR 軽量検査 success。同じ head の Frontend — CI（run 48718366713）は main 側の故障（teamAccessShellAll.spec.ts）で Install が failure（baseFailureWaivers）。その run の Lint・Type check・npm audit は success で、vitest のログで tests/unit/utils/resolveApiErrorMessage.chart.spec.ts の 16 件が通過している" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5633" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261206-1753-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261206-1753-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、カルテの作成・更新・コピーが staffUserId を検証せず保存していたため、他テナントの利用者・存在しない ID・MEMBER などを担当者にでき、一覧・詳細・顧客本人のマイカルテの staffDisplayName にその人の名前が出ていた",
+      "test": "ChartStaffMembershipIT ほか（PR #5633 本文と試練時のローカルのログによると、試練の commit 2d77c517 の時点で BE は 211 件中 29 件が失敗した）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/2d77c5176520da40484f91997b04b63d315ecef6",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48718366708/job/149815082477"
+    }
+  ]
+}

@@ -318,10 +318,11 @@ HTTP|com.mannschaft.app.matching.controller.MatchRequestController|0|7
 HTTP|com.mannschaft.app.matching.controller.MatchReviewController|0|2
 HTTP|com.mannschaft.app.matching.controller.MatchTemplateController|0|4
 HTTP|com.mannschaft.app.matching.controller.NgTeamController|0|3
-HTTP|com.mannschaft.app.member.controller.MemberProfileController|9|9
+HTTP|com.mannschaft.app.member.controller.MemberProfileController|10|10
 HTTP|com.mannschaft.app.member.controller.MemberProfileFieldController|4|4
+HTTP|com.mannschaft.app.member.controller.MemberProfilePhotoController|2|2
 HTTP|com.mannschaft.app.member.controller.MemberSubtabVisibilityController|2|2
-HTTP|com.mannschaft.app.member.controller.TeamPageController|8|8
+HTTP|com.mannschaft.app.member.controller.TeamPageController|9|9
 HTTP|com.mannschaft.app.member.controller.TeamPageSectionController|4|4
 HTTP|com.mannschaft.app.memberinfo.controller.TeamMemberInfoController|9|9
 HTTP|com.mannschaft.app.membership.controller.MemberCardController|9|10
