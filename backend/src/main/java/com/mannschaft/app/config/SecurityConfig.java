@@ -370,6 +370,9 @@ public class SecurityConfig {
                 // F20.1: 公開価格はこの exact GET だけを未認証公開する。その他のmethodはdeny-by-defaultで認証必須。
                 // PublicApiRateLimitFilter の PUBLIC_BILLING zone（認証状態によらず60/min/IP）で総当りを抑止する。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/billing/plans").permitAll()
+                // 先行リリース A4-1: 範囲外ページの閉鎖状態を未ログイン（SSR 含む）で読む exact GET。
+                // 返すのは匿名許可リストのキーの開閉のみ（PublicFeatureFlagController）。
+                .requestMatchers(HttpMethod.GET, "/api/v1/public/feature-flags").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts/*").permitAll()
