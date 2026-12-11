@@ -35,12 +35,6 @@ com.mannschaft.app.common.security.AccessGuard#isScopeMember
 com.mannschaft.app.directmail.service.DirectMailService#checkReadAccess
 
 ## disclosure
-com.mannschaft.app.disclosure.service.DisclosureExportService#getExport
-com.mannschaft.app.disclosure.service.DisclosureExportService#listExports
-com.mannschaft.app.disclosure.service.DisclosureFormDraftService#get
-com.mannschaft.app.disclosure.service.DisclosureFormDraftService#list
-com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#get
-com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#listAvailable
 
 ## effortrecord
 
@@ -119,18 +113,6 @@ com.mannschaft.app.promotion.service.PromotionService#list
 ## property
 
 ## proxyvote
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#cancelDelegation
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#delegate
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#getAttendance
-com.mannschaft.app.proxyvote.service.ProxyVoteCastService#castVote
-com.mannschaft.app.proxyvote.service.ProxyVoteCastService#updateVote
-com.mannschaft.app.proxyvote.service.ProxyVoteCommentService#createComment
-com.mannschaft.app.proxyvote.service.ProxyVoteCommentService#listComments
-com.mannschaft.app.proxyvote.service.ProxyVoteExportService#exportMinutesPdf
-com.mannschaft.app.proxyvote.service.ProxyVoteExportService#exportResultsCsv
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#getResults
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#getSession
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#listSessions
 
 ## queue
 
@@ -210,19 +192,6 @@ com.mannschaft.app.template.controller.TeamModuleController#getTeamModules
 ## timeline
 
 ## timetable
-com.mannschaft.app.timetable.service.TimetableChangeService#getChanges
-com.mannschaft.app.timetable.service.TimetablePeriodTemplateService#getByOrganization
-com.mannschaft.app.timetable.service.TimetableService#getById
-com.mannschaft.app.timetable.service.TimetableService#getByIdWithoutTeam
-com.mannschaft.app.timetable.service.TimetableService#getByTeamId
-com.mannschaft.app.timetable.service.TimetableService#getEffective
-com.mannschaft.app.timetable.service.TimetableSlotService#getSlots
-com.mannschaft.app.timetable.service.TimetableSlotService#getSlotsByDay
-com.mannschaft.app.timetable.service.TimetableSlotService#getSubjectSuggestions
-com.mannschaft.app.timetable.service.TimetableSlotService#getTodaySlots
-com.mannschaft.app.timetable.service.TimetableSlotService#getWeeklyView
-com.mannschaft.app.timetable.service.TimetableTermService#getOrganizationTerms
-com.mannschaft.app.timetable.service.TimetableTermService#getTeamTerms
 
 ## todo
 
@@ -257,11 +226,3 @@ com.mannschaft.app.translation.controller.TranslationConfigController#getOrgConf
 com.mannschaft.app.translation.controller.TranslationConfigController#getTeamConfig
 
 ## workflow
-com.mannschaft.app.workflow.service.WorkflowApprovalService#decide
-com.mannschaft.app.workflow.service.WorkflowCommentService#findVisibleRequestOrThrow
-com.mannschaft.app.workflow.service.WorkflowRequestAttachmentService#findVisibleRequestOrThrow
-com.mannschaft.app.workflow.service.WorkflowRequestService#checkRequestVisibility
-com.mannschaft.app.workflow.service.WorkflowRequestService#createRequestAsUser
-com.mannschaft.app.workflow.service.WorkflowRequestService#listRequests
-com.mannschaft.app.workflow.service.WorkflowTemplateService#getTemplate
-com.mannschaft.app.workflow.service.WorkflowTemplateService#listTemplates
