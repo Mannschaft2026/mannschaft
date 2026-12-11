@@ -5,6 +5,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.member.dto.MemberProfilePhotoResponse;
 import com.mannschaft.app.member.service.MemberProfilePhotoService;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -51,7 +52,11 @@ public class MemberProfilePhotoController {
      * <p>認可は {@link MemberProfilePhotoService#getPhoto(Long, Long)} が既存の紹介ページ閲覧境界を通して
      * 実施する。生のストレージキーは返さず、対象TEAM・プロフィールのサーバー生成名前空間に一致する
      * キーだけを署名する。</p>
+     *
+     * <p>応答の短期署名 URL は第三者がそのまま使える資格情報なので、サポート閲覧の代理中は拒否する
+     * （F10.9。{@code PhotoController#downloadPhoto} と同じ扱い）。</p>
      */
+    @SupportAccessDenied
     @AuthorizedInService
     @GetMapping("/{id}/photo")
     @Operation(operationId = "getMemberProfilePhoto", summary = "紹介写真の署名URLを取得")
