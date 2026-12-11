@@ -119,7 +119,10 @@ public enum ParkingErrorCode implements ErrorCode {
     // PARKING_036 は権限保有者による来場者予約の自己承認（別の台帳行）用に予約済み。
 
     /** 来場者予約のチェックイン・完了が受付・管理者に限定されている（CMP-261209-0440） */
-    VISITOR_SELF_CHECK_IN_DISABLED("PARKING_037", "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます", Severity.WARN);
+    VISITOR_SELF_CHECK_IN_DISABLED("PARKING_037", "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます", Severity.WARN),
+
+    /** 予約開始の24時間以内・チェックイン済みの来場者予約は予約者本人では取り消せない（キャンセルポリシー。CMP-261209-0503） */
+    VISITOR_CANCEL_MANAGER_ONLY("PARKING_038", "予約開始の24時間以内またはチェックイン済みの来場者予約は管理者のみが取り消せます", Severity.WARN);
 
     private final String code;
     private final String message;

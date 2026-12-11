@@ -1,6 +1,5 @@
 package com.mannschaft.app.parking.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.parking.ParkingErrorCode;
@@ -25,7 +24,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +44,8 @@ import java.util.Set;
  * （CMP-261209-0439。判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、
  * 結果を {@code canManage} で受ける）、チェックイン/完了は加えて予約者本人にも許可する（スコープ設定
  * {@code visitorSelfCheckInAllowed} で受付・管理者に絞れる。CMP-261209-0440）、
- * cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
+ * cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを F09.3 のキャンセルポリシーの範囲で許容し、
+ * 他人の予約の取消は ADMIN または MANAGE_PARKING 保有者に限る（それ以外には存在秘匿の 404。CMP-261209-0503）。</p>
  */
 @Slf4j
 @Service
@@ -55,13 +57,20 @@ public class ParkingVisitorReservationService {
     private final ParkingSpaceRepository spaceRepository;
     private final ParkingSettingsRepository settingsRepository;
     private final ParkingMapper parkingMapper;
-    private final AccessControlService accessControlService;
 
     @Qualifier("wallClock")
     private final Clock wallClock;
 
     private static final List<VisitorReservationStatus> EXCLUDE_STATUSES = List.of(
             VisitorReservationStatus.CANCELLED, VisitorReservationStatus.REJECTED, VisitorReservationStatus.NO_SHOW);
+
+    /** 取消できる状態（F09.3 キャンセルポリシー。それ以外の COMPLETED / NO_SHOW / REJECTED / CANCELLED は 409。CMP-261209-0503）。 */
+    private static final Set<VisitorReservationStatus> CANCELLABLE_STATUSES = Set.of(
+            VisitorReservationStatus.PENDING_APPROVAL, VisitorReservationStatus.CONFIRMED,
+            VisitorReservationStatus.CHECKED_IN);
+
+    /** 予約者本人が CONFIRMED の予約を取り消せる期限（予約開始のこの時間前まで。F09.3 の設計判断でハードコード）。 */
+    private static final Duration SELF_CANCEL_DEADLINE = Duration.ofHours(24);
 
     /**
      * 予約一覧をページング取得する。
@@ -249,17 +258,53 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 予約をキャンセルする（予約者本人 または ADMIN 以上）。
+     * 予約をキャンセルする（F09.3 キャンセルポリシー。CMP-261209-0503）。
+     *
+     * <p>ポリシー表の「ADMIN」は、承認・却下と同じく ADMIN または MANAGE_PARKING 保有者（{@code canManage}）。
+     * 判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、結果を {@code canManage} で受ける。</p>
+     * <ol>
+     *   <li>予約が存在しない・他スコープは {@code VISITOR_RESERVATION_NOT_FOUND}（404）。</li>
+     *   <li>他人の予約は {@code canManage} が無ければ、存在しない ID と同じ {@code VISITOR_RESERVATION_NOT_FOUND}（404）。
+     *       状態も存在も明かさない（チェックイン・完了と同じ存在秘匿。ユーザー決定 2026-12-11）。</li>
+     *   <li>{@code COMPLETED} / {@code NO_SHOW} / {@code REJECTED} / {@code CANCELLED} は誰でも
+     *       {@code INVALID_VISITOR_STATUS}（409）。</li>
+     *   <li>管理権限の無い予約者本人は、{@code PENDING_APPROVAL} と、予約開始の24時間前より前の {@code CONFIRMED} だけ取り消せる。
+     *       24時間以内の {@code CONFIRMED} と {@code CHECKED_IN} は {@code VISITOR_CANCEL_MANAGER_ONLY}（403）。</li>
+     * </ol>
+     *
+     * @param currentUserId 操作ユーザー（予約者本人かの判定に使う）
+     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public void cancel(String scopeType, Long scopeId, Long id, Long currentUserId) {
+    public void cancel(String scopeType, Long scopeId, Long id, Long currentUserId, boolean canManage) {
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
-        if (!entity.getReservedBy().equals(currentUserId)) {
-            accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
+        if (!canManage && !entity.getReservedBy().equals(currentUserId)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_RESERVATION_NOT_FOUND);
+        }
+        VisitorReservationStatus status = entity.getStatus();
+        if (!CANCELLABLE_STATUSES.contains(status)) {
+            throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
+        }
+        if (!canManage && !selfCancellable(entity)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_CANCEL_MANAGER_ONLY);
         }
         entity.cancel();
         reservationRepository.save(entity);
         log.info("来場者予約キャンセル: id={}", id);
+    }
+
+    /**
+     * 予約者本人が取り消せる状態か（キャンセルポリシー）。{@code PENDING_APPROVAL} は無条件、
+     * {@code CONFIRMED} は予約開始（予約日＋開始時刻。起点はユーザー決定 2026-12-11）まで24時間より長く残っているときだけ。
+     * {@code CHECKED_IN} は不可。
+     */
+    private boolean selfCancellable(ParkingVisitorReservationEntity entity) {
+        return switch (entity.getStatus()) {
+            case PENDING_APPROVAL -> true;
+            case CONFIRMED -> LocalDateTime.now(wallClock)
+                    .isBefore(entity.getReservedDate().atTime(entity.getTimeFrom()).minus(SELF_CANCEL_DEADLINE));
+            default -> false;
+        };
     }
 
     /**
