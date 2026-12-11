@@ -247,10 +247,11 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.activity.event.ActivityStatsSettingsPurgeEventListener` | activity | `activity_stats_settings.updated_by`をNULL化（設定行はスコープの共同業務データとして保持）し、所有TXのcommit後に完了記録（CMP-261124-0159） |
 | AccountPurgedEvent | `com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationDraftPurgeEventListener` | confirmabledraft | `confirmable_notification_drafts`（確認通知の作成フォームの下書き）を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-261126-1558） |
 | AccountPurgedEvent | `com.mannschaft.app.gdpr.service.GdprSettingsPurgeRetryService` | moduleevent | moduleevent の公開 API で本人の再開理由を強匿名化し、同じ所有TXで理由の再生を防止する。所有TXのコミット後に完了記録し、失敗時は PENDING から手動で再試行できる（CMP-261115-1834） |
+| AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |
 | AccountPurgedEvent | `com.mannschaft.app.supportaccess.listener.SupportAccessPurgeEventListener` | supportaccess | 本人が target の `support_access_logs` は消さず `target_user_id`・`grant_id` を外して `request_path` の ID を伏せて残し（匿名化。マスター決定 2026-12-04）、その後 `support_access_grants` を物理削除し（FK 順）、監査 outbox は反映済みのみ削除・未反映は本人の userId を外して残し、通知 outbox と運営者の依頼ロックを削除。保護者としてだけの行は guardian_user_id を外す。commit後に完了記録（戦役Z-B・F10.9） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
-実装同期時点の件数は `UserAnonymizedEvent` 18クラス、`AccountPurgedEvent` 42クラス、両方を購読する11クラス、ユニーク49クラスである。件数は説明用であり、番人は固定件数ではなく購読者の集合そのものを照合する。
+番人は固定件数ではなく購読者の集合そのものを照合する。
 
 この番人が保証するのは、**既に実装された2イベントの購読者と本台帳のドリフトが無いこと**である。新しい個人データ表にリスナー自体を実装し忘れた場合、既存リスナー内の対象表だけを変更した場合、または実装と台帳を同時に誤って削除した場合までは検出できない。「全個人データ表の削除経路が存在すること」の保証には、`@PersonalData`・削除方式・CASCADE・外部リソースを含む別の宣言的マニフェストが必要になる。
 

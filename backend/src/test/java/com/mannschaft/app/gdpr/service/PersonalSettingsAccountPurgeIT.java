@@ -103,7 +103,8 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             "confirmabledraft");
     private static final List<String> EXISTING_DOMAINS = List.of(
             "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing", "ranch", "diagnosis",
-            "effortrecord", "moduleevent",
+            // member は歴代紹介の紐付けだけを解除する。詳細は TeamMemberProfilePurgeRetentionIT で検証。
+            "effortrecord", "moduleevent", "member",
             // 戦役Z-B（F10.9）: サポート閲覧の閲覧記録の匿名化・依頼の物理削除も 30 日後パージの完了状態を登録する
             "supportaccess");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(

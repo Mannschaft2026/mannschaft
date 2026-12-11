@@ -229,7 +229,7 @@ class AccountPurgeServiceTest {
 
             service.purgeExpiredAccounts();
 
-            // 退会パージの全対象ドメイン（CMP-261124-0159 activity・CMP-261115-1834 moduleevent を含む）
+            // 活動統計、歴代チーム紹介、再開監査を含む退会パージの全対象ドメイン。
             List<String> expectedDomains = List.of(
                     "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing",
                     "actionmemo", "pointcard", "timeline", "search", "dashboard",
@@ -239,7 +239,7 @@ class AccountPurgeServiceTest {
                     "knowledgebase", "favorite", "membership", "weather", "inbox",
                     "timetable.notes", "seal", "visibility", "ranch", "diagnosis",
                     "shift", "parking", "advertising", "property", "village", "effortrecord", "supportaccess",
-                    "confirmabledraft", "activity", "moduleevent");
+                    "confirmabledraft", "activity", "member", "moduleevent");
             verify(completionStatusRepository, org.mockito.Mockito.times(expectedDomains.size()))
                     .save(any(AccountPurgeCompletionStatusEntity.class));
             for (String domain : expectedDomains) {

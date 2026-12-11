@@ -11,8 +11,10 @@ interface MyOrganization {
   memberCount: number
 }
 
+export type FetchMyOrganizationsResult = { ok: true } | { ok: false; error: unknown }
+
 // SSRの別リクエストや別Piniaへ、進行中の取得を共有しない。
-const inFlightByStore = new WeakMap<object, Promise<void>>()
+const inFlightByStore = new WeakMap<object, Promise<FetchMyOrganizationsResult>>()
 
 export const useOrganizationStore = defineStore('organization', {
   state: () => ({
@@ -28,19 +30,30 @@ export const useOrganizationStore = defineStore('organization', {
   },
 
   actions: {
+    /** 所属組織を取得する。失敗しても例外は投げず一覧を空にする（既存の呼び出し元の挙動）。 */
     async fetchMyOrganizations(): Promise<void> {
+      await this.fetchMyOrganizationsWithResult()
+    },
+
+    /**
+     * 所属組織を取得し、成否を返す。失敗を「所属なし」と区別したい呼び出し元はこちらを使う。
+     * 進行中の取得は {@link fetchMyOrganizations} と共有する。
+     */
+    fetchMyOrganizationsWithResult(): Promise<FetchMyOrganizationsResult> {
       const inFlight = inFlightByStore.get(this)
       if (inFlight) return inFlight
       const requestId = ++this.fetchRequestId
       this.loading = true
-      const request = (async () => {
+      const request = (async (): Promise<FetchMyOrganizationsResult> => {
         try {
           const api = useApi()
           const response = await api<{ data: MyOrganization[] }>('/api/v1/me/organizations')
           if (requestId === this.fetchRequestId) this.myOrganizations = response.data
+          return { ok: true }
         }
-        catch {
+        catch (error) {
           if (requestId === this.fetchRequestId) this.myOrganizations = []
+          return { ok: false, error }
         }
         finally {
           if (requestId === this.fetchRequestId) this.loading = false
