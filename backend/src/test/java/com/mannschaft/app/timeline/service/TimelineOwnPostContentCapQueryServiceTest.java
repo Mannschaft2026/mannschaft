@@ -54,7 +54,7 @@ class TimelineOwnPostContentCapQueryServiceTest {
     @DisplayName("上限を越えるチームが無ければ従来の取得を使う")
     void 上限を越えるチームが無い() {
         given(timelinePostRepository.findDistinctOwnPostScopeIds(USER_ID, PostScopeType.TEAM)).willReturn(List.of(1L, 2L));
-        given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(1L, 2L))).willReturn(Set.of());
+        given(scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(USER_ID, List.of(1L, 2L))).willReturn(Set.of());
         given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(USER_ID, PageRequest.of(0, 5)))
                 .willReturn(List.of());
 
@@ -67,7 +67,7 @@ class TimelineOwnPostContentCapQueryServiceTest {
     void 上限を越えるチームを除いて取得する() {
         TimelinePostEntity post = TimelinePostEntity.builder().userId(USER_ID).content("残る投稿").build();
         given(timelinePostRepository.findDistinctOwnPostScopeIds(USER_ID, PostScopeType.TEAM)).willReturn(List.of(1L, 2L));
-        given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(1L, 2L))).willReturn(Set.of(2L));
+        given(scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(USER_ID, List.of(1L, 2L))).willReturn(Set.of(2L));
         given(timelinePostRepository.findOwnPostsExcludingScopeIds(USER_ID, PostScopeType.TEAM, Set.of(2L),
                 PageRequest.of(0, 5))).willReturn(List.of(post));
 

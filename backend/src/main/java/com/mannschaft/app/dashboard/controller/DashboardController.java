@@ -419,7 +419,7 @@ public class DashboardController {
         if (shiftTeamIds.isEmpty()) {
             return shiftSlots;
         }
-        Set<Long> beyond = scopeActionRequiredFacade.findTeamIdsBeyondContentCap(userId, shiftTeamIds);
+        Set<Long> beyond = scopeActionRequiredFacade.findShiftTeamIdsBeyondContentCap(userId, shiftTeamIds);
         if (beyond == null || beyond.isEmpty()) {
             return shiftSlots;
         }

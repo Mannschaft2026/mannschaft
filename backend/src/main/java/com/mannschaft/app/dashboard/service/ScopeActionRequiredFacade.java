@@ -106,8 +106,10 @@ public class ScopeActionRequiredFacade {
      * への委譲。判定は門そのもの。CMP-261124-0159・AC-0159-23）。個人ダッシュボードの直近予定のシフト（チームが本人に
      * 割り当てた勤務）を、集計前にまとめて除くために使う。
      */
-    public Set<Long> findTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
-        return scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+    public Set<Long> findShiftTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        // シフトはプラットフォーム権限の短絡を認めない機能で、割り当ては現在の在籍を保証しないため、
+        // SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+        return scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
     }
 
     /**
@@ -173,7 +175,9 @@ public class ScopeActionRequiredFacade {
         accessControlService.checkMembershipOrDescendant(userId, scopeId, scopeType, true);
         // CMP-261124-0159（AC-0159-23）: 非公開チームの「要対応」は正式メンバー以上にだけ見せる。上限を越える在籍者
         // （是正前のサポーター等）への拒否は、入口の所属検証が部外者に返すのと同一の 403（COMMON_002）にする。
-        if ("TEAM".equals(scopeType) && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // 閲覧者本人の読み取り（区分 (a)）: 入口の所属検証を通過した SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・PR-SA）
+        if ("TEAM".equals(scopeType)
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
 

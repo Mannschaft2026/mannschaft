@@ -18,7 +18,7 @@ import java.util.Set;
  *
  * <p>自分の投稿は投稿者 ID だけで取得するため、非公開チーム（{@code MEMBERS_AND_ABOVE}）から外された利用者や、
  * 在籍していても正式メンバー以上でない利用者に、そのチームへの過去の投稿が出てしまう。本照会は、自分の投稿が属する
- * チーム ID を投影で 1 回だけ引き、共通の門 {@link ScopeContentAccessGate#findTeamIdsBeyondContentCap} で一括判定する。
+ * チーム ID を投影で 1 回だけ引き、共通の門 {@link ScopeContentAccessGate#findTeamIdsBeyondContentCapWithoutExemption}（SYSTEM_ADMIN の免除なしの区分 (b)）で一括判定する。
  * 除くチームがあるときは、表示件数の制限を掛ける前にそれらを除いた条件で取得する（除外分で表示枠を欠けさせない）。
  * 問い合わせはチーム数・件数に比例しない。公開側のチーム・TEAM 以外のスコープの投稿は除かない。</p>
  *
@@ -60,7 +60,9 @@ public class TimelineOwnPostContentCapQueryService {
         List<Long> teamIds = timelinePostRepository.findDistinctOwnPostScopeIds(userId, PostScopeType.TEAM);
         Set<Long> beyond = teamIds.isEmpty()
                 ? Set.of()
-                : scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+                // 投稿者であることは現在の在籍を保証しないため、SYSTEM_ADMIN の上限免除をしない区分 (b)
+                // （CMP-261124-0159 PR-SA・F00 §20.2 規則 6。TODO の担当行と同じ扱い）
+                : scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
         List<TimelinePostEntity> posts = beyond.isEmpty()
                 ? timelinePostRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequests.of(0, limit))
                 : timelinePostRepository.findOwnPostsExcludingScopeIds(
