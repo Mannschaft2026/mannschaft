@@ -62,6 +62,8 @@ function setTeams(teams: Array<{ id: number; role: string }>) {
   const store = useTeamStore()
   store.myTeams = teams as never
   vi.spyOn(store, 'fetchMyTeams').mockResolvedValue(undefined as never)
+  // 入口ガードは所属一覧に対象が無いと取り直す（取得の成否を区別する共有取得を使う）。取り直しても一覧は変わらない。
+  vi.spyOn(store, 'fetchMyTeamsShared').mockResolvedValue({ ok: true })
 }
 
 beforeEach(() => {
@@ -143,6 +145,7 @@ describe('pages/admin promotions — 初期スコープと URL 直打ち', () =>
     const orgStore = useOrganizationStore()
     orgStore.myOrganizations = [{ id: 9, role: 'ADMIN' }] as never
     vi.spyOn(orgStore, 'fetchMyOrganizations').mockResolvedValue(undefined as never)
+    vi.spyOn(orgStore, 'fetchMyOrganizationsWithResult').mockResolvedValue({ ok: true })
     await mountSuspended(PromotionsPage, { route: '/admin/promotions' })
     await settle()
     expect(getPromotions).toHaveBeenCalledWith('organization', '9')
@@ -153,6 +156,7 @@ describe('pages/admin promotions — 初期スコープと URL 直打ち', () =>
     const orgStore = useOrganizationStore()
     orgStore.myOrganizations = [{ id: 4, role: 'DEPUTY_ADMIN' }] as never
     vi.spyOn(orgStore, 'fetchMyOrganizations').mockResolvedValue(undefined as never)
+    vi.spyOn(orgStore, 'fetchMyOrganizationsWithResult').mockResolvedValue({ ok: true })
     await mountSuspended(PromotionsPage, {
       route: '/admin/promotions?scopeType=organization&scopeId=4',
     })

@@ -4,6 +4,7 @@ import com.mannschaft.app.analytics.PageViewScopeType;
 import com.mannschaft.app.analytics.TeamOrgAnalyticsErrorCode;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PageViewAnalyticsAccessGuard {
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 集計取得の認可を検証する。非メンバー / 未認証は 404（{@code TEAMANALYTICS_001}）で秘匿する。
@@ -68,6 +70,8 @@ public class PageViewAnalyticsAccessGuard {
         if (scopeType == PageViewScopeType.ORGANIZATION) {
             return accessControlService.isAdminOrAbove(userId, scopeId, scopeType.name());
         }
-        return accessControlService.isMember(userId, scopeId, scopeType.name());
+        // CMP-261124-0159: TEAM の在籍確認は共通の門で行い、非公開チームの中身はそのチームの正式メンバー以上に限る
+        // （在籍サポーター・ロールだけ残った元管理者は非メンバーと同じ 404 TEAMANALYTICS_001。F00 §20.5.2 analytics 行）
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name());
     }
 }
