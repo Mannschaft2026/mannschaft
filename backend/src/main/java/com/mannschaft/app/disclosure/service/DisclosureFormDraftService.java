@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.DraftStatus;
@@ -52,10 +53,23 @@ public class DisclosureFormDraftService {
     private final DisclosureAutoFillService autoFillService;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================================
     // 取得
     // =========================================================================
+
+    /**
+     * 組織スコープの中身を読めることを要求する（共通の門。CMP-261124-0159 PR-W8）。
+     *
+     * <p>出力履歴の {@code DisclosureExportService} のコンストラクタ署名は ArchUnit 凍結ストアの照合キーに載っているため、
+     * 門へはこの協力クラス経由で届かせる。本機能は ORGANIZATION スコープ専用で、門の判定は
+     * {@code AccessControlService#checkMembership} と同一（親チーム上限は TEAM だけに掛かる）。</p>
+     */
+    public void checkScopeContentAccess(Long userId, Long scopeId) {
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
+    }
 
     /**
      * ドラフト詳細を取得する。スコープ不一致は 404 相当（DISCLOSURE_002・存在秘匿）。
@@ -67,7 +81,7 @@ public class DisclosureFormDraftService {
     public DisclosureFormDraftResponse get(Long scopeId, Long userId, Long draftId) {
         DisclosureFormDraftEntity entity = findDraftOrThrow(draftId);
         ensureScope(entity, scopeId);
-        accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         return toResponse(entity);
     }
 
@@ -75,7 +89,7 @@ public class DisclosureFormDraftService {
      * ドラフト一覧をページング取得する。
      */
     public Page<DisclosureFormDraftResponse> list(Long scopeId, Long userId, DraftStatus status, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
         Page<DisclosureFormDraftEntity> page = (status != null)
                 ? draftRepository.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
