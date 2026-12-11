@@ -48,6 +48,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isScopeAdmin: ref(false),
   canGrantAdminOnlyPermissions: ref(false),
   isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
   loadPermissions: async () => ({ ok: true }),
 }))
 mockNuxtImport('useDashboardWidgetVisibility', () => () => ({ settings: ref([]), fetch: async () => {} }))
