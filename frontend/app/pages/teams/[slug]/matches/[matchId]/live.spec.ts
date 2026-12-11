@@ -43,6 +43,8 @@ const testUser = {
 
 beforeAll(async () => {
   // 初回のルート/競技チャンク変換は環境準備として待ち、ケース間に持ち越さない。
+  // 範囲外ルートの閉鎖状態を「開」に固定する（beforeEach より先に遷移するため、ここでも固定が要る）。
+  useFeatureFlagStore().closureState = 'open'
   const auth = useAuthStore()
   const previous = auth.user
   auth.user = testUser
@@ -90,6 +92,9 @@ registerEndpoint(`/api/v1/organizations/124/matches/${matchId}/events`, {
 })
 
 beforeEach(() => {
+  // 範囲外ルートは feature-gate が閉鎖する。本スペックは閉鎖ではなく対象の振る舞いを検証するので、
+  // route 指定の遷移で閉鎖表示（404）に落ちないよう閉鎖状態を「開」に固定する（閉鎖自体は feature-gate.closure.spec.ts が検証）。
+  useFeatureFlagStore().closureState = 'open'
   errors.length = 0
   canRecord = true
   contextTeamsMissing = false
