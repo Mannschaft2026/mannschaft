@@ -244,6 +244,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.advertising.campaign.event.UserAdPreferencePurgeEventListener` | advertising | `user_ad_preferences`を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.property.event.PropertyWorkHistoryViewPurgeEventListener` | property | `property_work_history_views`を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-260822-1243 第2陣） |
 | AccountPurgedEvent | `com.mannschaft.app.village.event.VillagePersonalSettingsPurgeEventListener` | village | `user_village_nicknames`、`user_village_pins`を所有列で一括物理削除し、所有TXのcommit後に完了記録（休眠中の弱側を強側で補う。CMP-260822-1243 第2陣） |
+| AccountPurgedEvent | `com.mannschaft.app.activity.event.ActivityStatsSettingsPurgeEventListener` | activity | `activity_stats_settings.updated_by`をNULL化（設定行はスコープの共同業務データとして保持）し、所有TXのcommit後に完了記録（CMP-261124-0159） |
 | AccountPurgedEvent | `com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationDraftPurgeEventListener` | confirmabledraft | `confirmable_notification_drafts`（確認通知の作成フォームの下書き）を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-261126-1558） |
 | AccountPurgedEvent | `com.mannschaft.app.gdpr.service.GdprSettingsPurgeRetryService` | moduleevent | moduleevent の公開 API で本人の再開理由を強匿名化し、同じ所有TXで理由の再生を防止する。所有TXのコミット後に完了記録し、失敗時は PENDING から手動で再試行できる（CMP-261115-1834） |
 | AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |

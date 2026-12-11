@@ -47,6 +47,7 @@ import com.mannschaft.app.timetable.notes.event.TimetableNoteFieldsPurgeEventLis
 import com.mannschaft.app.timetable.personal.event.PersonalTimetableSettingsPurgeEventListener;
 import com.mannschaft.app.user.event.UserBlockPurgeEventListener;
 import com.mannschaft.app.village.event.VillagePersonalSettingsPurgeEventListener;
+import com.mannschaft.app.activity.event.ActivityStatsSettingsPurgeEventListener;
 import com.mannschaft.app.visibility.event.VisibilityTemplatePurgeEventListener;
 import com.mannschaft.app.weather.event.WeatherLocationCleanupListener;
 import lombok.RequiredArgsConstructor;
@@ -122,6 +123,7 @@ public class GdprSettingsPurgeRetryService {
     private final UserAdPreferencePurgeEventListener userAdPreferencePurgeEventListener;
     private final PropertyWorkHistoryViewPurgeEventListener propertyWorkHistoryViewPurgeEventListener;
     private final VillagePersonalSettingsPurgeEventListener villagePersonalSettingsPurgeEventListener;
+    private final ActivityStatsSettingsPurgeEventListener activityStatsSettingsPurgeEventListener;
     private final ConfirmableNotificationDraftPurgeEventListener confirmableNotificationDraftPurgeEventListener;
 
     /** 受け付けるドメイン名の集合。不明なドメイン名は即時 IllegalArgumentException。 */
@@ -133,8 +135,8 @@ public class GdprSettingsPurgeRetryService {
                     "favorite", "membership", "weather", "inbox", "timetable.notes",
                     "seal", "schedule", "visibility",
                     "shift", "parking", "advertising", "property", "village",
-                    // CMP-261126-1558: 確認通知の下書き
-                    "confirmabledraft", "moduleevent", "member");
+                    // 確認通知の下書き・活動統計の設定・再開理由・歴代チーム紹介
+                    "confirmabledraft", "activity", "moduleevent", "member");
 
     /** 設定専用の retry 対象か判定する。 */
     public boolean supports(String domainName) {
@@ -279,6 +281,7 @@ public class GdprSettingsPurgeRetryService {
                 case "advertising" -> userAdPreferencePurgeEventListener.retryPurge(userId);
                 case "property" -> propertyWorkHistoryViewPurgeEventListener.retryPurge(userId);
                 case "village" -> villagePersonalSettingsPurgeEventListener.retryPurge(userId);
+                case "activity" -> activityStatsSettingsPurgeEventListener.retryPurge(userId);
                 case "confirmabledraft" -> confirmableNotificationDraftPurgeEventListener.retryPurge(userId);
                 default -> throw new IllegalStateException("到達不能: " + domainName);
             };
