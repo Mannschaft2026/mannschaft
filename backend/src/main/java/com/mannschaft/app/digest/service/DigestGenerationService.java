@@ -64,6 +64,9 @@ import java.util.Optional;
 @Transactional(readOnly = true)
 public class DigestGenerationService {
 
+    /** ダイジェストをブログへ書き出すのに DEPUTY_ADMIN が要する権限（F06.1。ブログへ直接書く権限と同じ）。 */
+    private static final String BLOG_WRITE_PERMISSION = "MANAGE_CONTENT";
+
     private final TimelineDigestRepository digestRepository;
     private final TimelineDigestConfigRepository configRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -176,8 +179,11 @@ public class DigestGenerationService {
         TimelineDigestEntity digest = digestRepository.findById(digestId)
                 .orElseThrow(() -> new BusinessException(DigestErrorCode.DIGEST_011));
 
-        // 認可根治戦役 Wave2-2C: entity 由来スコープの ADMIN/DEPUTY_ADMIN のみ公開可（BOLA対策）
-        accessControlService.checkAdminOrAbove(actorUserId, digest.getScopeId(), digest.getScopeType().name());
+        // 認可根治戦役 Wave2-2C: entity 由来スコープの管理者のみ公開可（BOLA対策）。
+        // ブログ記事（チーム・組織の記事）を作るため、ブログへ直接書ける者と揃え、DEPUTY_ADMIN には MANAGE_CONTENT を
+        // 求める（F06.1 掲載申請フロー。CMP-261207-0832）。
+        accessControlService.checkAdminOrHasPermissionInScope(
+                actorUserId, digest.getScopeId(), digest.getScopeType().name(), BLOG_WRITE_PERMISSION);
 
         if (digest.getStatus() != DigestStatus.GENERATED) {
             throw new BusinessException(DigestErrorCode.DIGEST_012);
