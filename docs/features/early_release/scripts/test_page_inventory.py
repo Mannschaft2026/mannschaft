@@ -186,6 +186,27 @@ class RoutesFileFormatTest(unittest.TestCase):
         self.assertIn("# api: 機械判定", r1[0])
 
 
+class ClosedRoutesTsTest(unittest.TestCase):
+    """範囲外ルートの FE 定数（生成 TS）の書式と失敗条件（AC-5）。"""
+
+    def test_生成TSはリテラル配列で手書き禁止の見出しと再生成コマンドを持つ(self):
+        ts = pi.render_closed_routes_ts(["/pricing", "/teams/*/shifts"])
+        self.assertIn("自動生成", ts)
+        self.assertIn("手書き禁止", ts)
+        self.assertIn("page_inventory.py --write", ts)
+        self.assertIn("export const EXTENDED_SCOPE_CLOSED_ROUTES = [", ts)
+        self.assertIn("] as const", ts)
+        self.assertEqual(pi.parse_closed_routes_ts(ts), ["/pricing", "/teams/*/shifts"])
+
+    def test_二重星が混ざったら生成失敗(self):
+        with self.assertRaises(ValueError):
+            pi.render_closed_routes_ts(["/pricing", "/villages/**"])
+
+    def test_空の閉鎖表は生成失敗(self):
+        with self.assertRaises(ValueError):
+            pi.render_closed_routes_ts([])
+
+
 class CommittedRoutesConsistencyTest(unittest.TestCase):
     """実リポジトリの全ページと正本 2 ファイルの整合（番人）。"""
 
@@ -205,6 +226,14 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         tin, tout = pi.render(self.grouped)
         self.assertEqual(self.in_text, tin, "scope-in-routes.txt を page_inventory.py --write で再生成すること")
         self.assertEqual(self.out_text, tout, "scope-out-routes.txt を page_inventory.py --write で再生成すること")
+
+    def test_生成TSが範囲外正本と完全一致する_再生成漏れと二重星の混入(self):
+        self.assertTrue(os.path.exists(pi.CLOSED_ROUTES_TS), "frontend/app/constants/extendedScopeRoutes.generated.ts が無い（page_inventory.py --write）")
+        with open(pi.CLOSED_ROUTES_TS, encoding="utf-8") as f:
+            ts_text = f.read()
+        self.assertEqual(pi.parse_closed_routes_ts(ts_text), self.out_pats, "生成 TS の配列が scope-out-routes.txt と一致しない")
+        self.assertEqual(ts_text, pi.render_closed_routes_ts(self.out_pats), "生成 TS を page_inventory.py --write で再生成すること")
+        self.assertFalse([p for p in self.out_pats if "**" in p], "範囲外パターンに ** が混入している")
 
     def test_全ページがちょうど一方に属する(self):
         concrete = {c for c, _, _ in CONCRETE_OUT}
