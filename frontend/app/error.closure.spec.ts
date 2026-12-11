@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import type { Component } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
 
@@ -167,12 +168,20 @@ describe('A4-1 error.vue の閉鎖表示', () => {
   )
 
   it(
-    'AC-15: 閉鎖表示の「ホームへ戻る」で clearError({ redirect: "/" }) が呼ばれる',
+    'AC-15: 閉鎖表示の「ホームへ戻る」は / へ強制遷移（force）してからエラーを消す（T5: URL と画面をそろえる）',
     async () => {
+      // SPA 内遷移で閉鎖したとき、ルーターの現在地は遷移元（/ や /dashboard）のまま URL だけが閉鎖ページを指す。
+      // clearError({ redirect: '/' }) は遷移元と同じ地点への遷移として何もしないので、force で URL ごと置き換える。
       const wrapper = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
+      const replace = vi.spyOn(useNuxtApp().$router, 'replace').mockResolvedValue(undefined)
       clearErrorMock.mockClear()
       await wrapper.find('[data-testid="error-page-home"]').trigger('click')
-      expect(clearErrorMock).toHaveBeenCalledWith({ redirect: '/' })
+      await flushPromises()
+      expect(replace).toHaveBeenCalledWith({ path: '/', force: true })
+      expect(clearErrorMock).toHaveBeenCalledTimes(1)
+      expect(clearErrorMock).toHaveBeenCalledWith()
+      expect(replace.mock.invocationCallOrder[0]!).toBeLessThan(clearErrorMock.mock.invocationCallOrder[0]!)
+      replace.mockRestore()
     },
     LONG,
   )

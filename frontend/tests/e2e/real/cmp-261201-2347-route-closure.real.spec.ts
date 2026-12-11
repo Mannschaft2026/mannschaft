@@ -247,9 +247,8 @@ async function gotoAndExpectClosed(page: Page, path: string): Promise<void> {
 
 /**
  * Nuxt のハイドレーション完了（`nuxtApp.isHydrating === false`）を待つ。
- * ハイドレーション中（重いページの Suspense 解決前）にリンクを押すと、middleware の fatal エラーで閉鎖表示には
- * なるが Nuxt が URL を遷移先へ書き換えない（router.js の pushErroredRoute が isHydrating 中は動かない）。
- * SPA 内遷移の検証は「表示し終えたページからの遷移」に揃えるため、クリック前にこれを待つ。
+ * SPA 内遷移の検証は「表示し終えたページからの遷移」に揃えるため、クリック前にこれを待つ
+ * （ハイドレーション中のクリックは別のテストで踏む）。
  */
 async function waitForNuxtReady(page: Page): Promise<void> {
   await waitForHydration(page)
@@ -433,15 +432,10 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
     })
   })
 
-  // 既知の不具合（本 PR では直していない。根本原因は PR 本文に記載）: SPA 内遷移で閉鎖（クライアント middleware の fatal エラー）
-  // になると、Nuxt はルーターの遷移を中断したまま表示だけをエラーにする（nuxt/dist/pages/runtime/plugins/router.js）。
-  // ルーターの現在地は遷移元（/）のままなので、
-  // - error.vue の clearError({ redirect: '/' }) は同一地点への遷移として何もせず、画面はトップに戻るが URL は /pricing のまま残る
-  // - 「進む」で /pricing へ戻ると閉鎖表示は出るが、vue-router が中断した遷移の URL を巻き戻すので URL は / になる
-  // - ログイン済みでダッシュボードのサイドバーから閉鎖した場合も、「ホームへ戻る」（/ → /dashboard）が遷移元と同じ地点になり、
-  //   画面はダッシュボードに戻るが URL は /jobs のまま残る
-  // 閉鎖そのもの（範囲外画面を出さない）は守られており、URL と画面の食い違いだけが残る。直したらこれらの fixme を外す。
-  test.fixme('未ログイン: トップから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL も / に戻り、「進む」でも URL が /pricing になる', async ({
+  // SPA 内遷移の閉鎖で URL と画面をそろえる（T5 で根治。`~/utils/closedRouteUrl`・error.vue の閉鎖表示の「ホームへ戻る」）。
+  // Nuxt はクライアント middleware の fatal エラーで遷移を中断し、ルーターの現在地は遷移元のまま残る。その状態でも
+  // 閉鎖表示中の URL は閉鎖したページを指し、「ホームへ戻る」で画面と URL がそろってホームへ移ること。
+  test('未ログイン: トップから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL も / に戻り、「進む」でも URL が /pricing になる', async ({
     browser,
   }) => {
     await withPage(browser, null, async (page) => {
@@ -455,13 +449,19 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
 
       await page.locator('a[href="/pricing"]').first().click()
       await expectClosedInBrowser(page, '/pricing')
+      // 戻る → トップが表示されてから進む（vue-router は巻き戻すが、keeper が URL を /pricing へ戻す）
       await page.goBack()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await waitForNuxtReady(page)
       await page.goForward()
+      await expectClosedInBrowser(page, '/pricing')
+      await page.waitForTimeout(1_500)
       await expectClosedInBrowser(page, '/pricing')
     })
   })
 
-  test.fixme('一般メンバー: ダッシュボードから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL もダッシュボードに戻る', async ({
+  test('一般メンバー: ダッシュボードから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL もダッシュボードに戻る', async ({
     browser,
   }) => {
     await withPage(browser, MEMBER, async (page) => {
@@ -471,7 +471,21 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
       await expectClosedInBrowser(page, '/jobs')
       await page.getByTestId('error-page-home').click()
       await expect(page.getByTestId('error-page')).toHaveCount(0)
-      await expect(page).toHaveURL(/\/(dashboard)?$/)
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.locator('a[href="/jobs"]').first()).toBeVisible()
+    })
+  })
+
+  test('一般メンバー: ハイドレーション完了を待たずにサイドバーから範囲外へ → 閉鎖表示中の URL は /jobs', async ({
+    browser,
+  }) => {
+    await withPage(browser, MEMBER, async (page) => {
+      await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+      // Vue のマウント直後（Suspense 解決前 = nuxtApp.isHydrating が true の間）に押す。
+      // Nuxt の pushErroredRoute はこの間 URL を書き換えないので、keeper が積む。
+      await waitForHydration(page)
+      await page.locator('a[href="/jobs"]').first().click()
+      await expectClosedInBrowser(page, '/jobs')
     })
   })
 

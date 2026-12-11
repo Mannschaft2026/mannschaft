@@ -96,7 +96,21 @@ useHead(() => ({
   htmlAttrs: { lang: localeRef?.value || 'ja' },
 }))
 
-const goHome = () => clearError({ redirect: '/' })
+const router = useRouter()
+
+/**
+ * 「ホームへ戻る」。一般のエラーは clearError({ redirect: '/' })（CMP-261007-2053 の契約）。
+ * 閉鎖表示だけは / へ force 付きで置き換えてからエラーを消す（A4-1 T5）: SPA 内遷移で閉鎖したとき、Nuxt は遷移を
+ * 中断したままなのでルーターの現在地は遷移元（/ や /dashboard）のまま、URL だけが閉鎖ページを指す
+ * （`~/utils/closedRouteUrl`）。clearError({ redirect: '/' }) の router.replace('/') は遷移元と同じ地点として
+ * 何もせず、画面だけがホームに戻って URL が閉鎖ページに残る。force なら同じ地点でも遷移して URL を置き換え、
+ * ログイン済みの / → /dashboard の誘導にも force が引き継がれる。順序は Nuxt の clearError（遷移してから消す）に合わせる。
+ */
+const goHome = async () => {
+  if (!isFeatureDisabled.value) return clearError({ redirect: '/' })
+  await router.replace({ path: '/', force: true })
+  await clearError()
+}
 </script>
 
 <template>
