@@ -1,0 +1,557 @@
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test'
+import { loginViaApi } from '../fixtures/auth'
+import { waitForHydration } from '../helpers/wait'
+
+/**
+ * CMP-261201-2347 陣 A4-1 T5: 先行リリースの範囲外ルート閉鎖の実機E2E（実BE・実FE・MySQL・Valkey。モックなし）。
+ *
+ * 陣立て書の受け入れ条件のうち、実機でしか確かめられないものを踏む。
+ * - AC-10: 閉鎖中の HTTP 応答（ブラウザでなく HTTP）が 404・閉鎖文言・範囲外画面の枠なし（SSR／ssr:false／大文字小文字）
+ * - AC-11: 閉鎖中でも範囲内（/features/{範囲内}・/use-cases/school・/teams/{slug}・/）は 200 で従来どおり
+ * - AC-9 : ブラウザで URL 直打ち → 閉鎖表示が同一（未ログイン／チーム管理者／一般メンバー／他テナントの slug／
+ *          存在しない slug／SYSTEM_ADMIN）。未ログインでもログイン画面へ飛ばない
+ * - AC-13: SPA 内遷移（範囲内ページのリンクから範囲外へ）でも閉鎖。公開フラグ API のブラウザからの取得は
+ *          1 セッション 1 回、SSR 引き継ぎなら 0 回
+ * - AC-12: 閉鎖キーを管理 API で開くと、機能別キー OFF のパスは従来どおりトースト＋/dashboard、両方 ON なら表示（AND）
+ *
+ * 【前提】seed-e2e-data.js 投入済み（e2e-operator / e2e-admin / e2e-user、チーム fc-u-18・fc-a）。閉鎖キーは
+ * seed の既定（OFF＝閉鎖中）を想定するが、開始時に管理 API で OFF に揃え、終了時に開始前の値へ戻す。
+ * 切り替えた機能別キー（FEATURE_MATCHING_ENABLED）も開始前の値へ戻す。
+ * FE のサーバー middleware は閉鎖状態を 5 秒使い回すので、切り替え後は HTTP 応答が変わるまで待つ。
+ */
+
+test.use({ storageState: { cookies: [], origins: [] } })
+test.describe.configure({ mode: 'serial' })
+
+const API = process.env.API_BASE_URL ?? 'http://localhost:8081'
+const PASSWORD = 'TestPass2026!'
+const CLOSURE_KEY = 'FEATURE_EXTENDED_SCOPE_ENABLED'
+const MATCHING_KEY = 'FEATURE_MATCHING_ENABLED'
+const PUBLIC_FLAGS_PATH = '/api/v1/public/feature-flags'
+
+/** 閉鎖文言（ja の loadErrorState.states.featureDisabled）。 */
+const CLOSED_TITLE = '現在この機能は提供していません'
+const CLOSED_MESSAGE = 'この機能は現在提供しておりません。提供を開始するまでお待ちください。'
+/** 機能別キー拒否のトースト（ja の featureGate.blocked.title）。 */
+const BLOCKED_TOAST = '非公開の機能です'
+
+/** 自チーム（e2e-admin が ADMIN、e2e-user が MEMBER）。 */
+const OWN_TEAM = 'fc-u-18'
+/** 他テナントのチーム（e2e-user・e2e-admin とも非所属。実在は前提テストで確かめる）。 */
+const OTHER_TEAM = 'fc-a'
+/** 存在しない slug。 */
+const MISSING_TEAM = 'cmp2347-no-such-team'
+
+interface Account {
+  label: string
+  email: string
+}
+const OPERATOR: Account = { label: 'SYSTEM_ADMIN', email: 'e2e-operator@test.mannschaft.local' }
+const TEAM_ADMIN: Account = {
+  label: 'チーム管理者（権限あり）',
+  email: 'e2e-admin@test.mannschaft.local',
+}
+const MEMBER: Account = {
+  label: '一般メンバー（権限なし）',
+  email: 'e2e-user@test.mannschaft.local',
+}
+
+/** 閉鎖中の HTML の #__nuxt 内に出てよい data-testid（error.vue の閉鎖表示だけ）。 */
+const ERROR_PAGE_TESTIDS = new Set([
+  'error-page',
+  'error-page-feature-disabled',
+  'error-page-title',
+  'error-page-description',
+  'error-page-home',
+])
+
+// ---------------------------------------------------------------------------
+// ログイン状態（AuthService の「同一メール・IP で 1 分 10 回」に当たらないよう、アカウントごとに 1 回だけ作る）
+// ---------------------------------------------------------------------------
+type SessionState = Awaited<ReturnType<BrowserContext['storageState']>>
+const sessionStates = new Map<string, Promise<SessionState>>()
+
+async function createSession(browser: Browser, account: Account): Promise<SessionState> {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    await loginViaApi(
+      await ctx.newPage(),
+      { email: account.email, password: PASSWORD },
+      { apiBaseUrl: API },
+    )
+    return await ctx.storageState()
+  } finally {
+    await ctx.close()
+  }
+}
+
+function stateOf(browser: Browser, account: Account): Promise<SessionState> {
+  let p = sessionStates.get(account.email)
+  if (!p) {
+    p = createSession(browser, account)
+    sessionStates.set(account.email, p)
+  }
+  return p
+}
+
+/** 未ログイン（account 省略）またはログイン済みの独立コンテキストで fn を実行する。 */
+async function withPage(
+  browser: Browser,
+  account: Account | null,
+  fn: (page: Page) => Promise<void>,
+): Promise<void> {
+  const ctx = await browser.newContext({
+    storageState: account ? await stateOf(browser, account) : { cookies: [], origins: [] },
+  })
+  try {
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(30_000)
+    page.setDefaultNavigationTimeout(120_000)
+    await fn(page)
+  } finally {
+    await ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------------------
+// フラグの読み書き（SYSTEM_ADMIN の管理 API）
+// ---------------------------------------------------------------------------
+async function operatorRequest(
+  browser: Browser,
+): Promise<{ ctx: BrowserContext; req: APIRequestContext }> {
+  const ctx = await browser.newContext({ storageState: await stateOf(browser, OPERATOR) })
+  return { ctx, req: ctx.request }
+}
+
+async function readFlag(browser: Browser, key: string): Promise<boolean> {
+  const { ctx, req } = await operatorRequest(browser)
+  try {
+    const res = await req.get(`${API}/api/v1/system-admin/feature-flags`)
+    expect(res.status(), '管理 API のフラグ一覧').toBe(200)
+    const flags = ((await res.json()) as { data: { flagKey: string; isEnabled: boolean }[] }).data
+    const flag = flags.find((f) => f.flagKey === key)
+    expect(flag, `${key} の行が DB にある`).toBeDefined()
+    return flag!.isEnabled
+  } finally {
+    await ctx.close()
+  }
+}
+
+async function writeFlag(browser: Browser, key: string, enabled: boolean): Promise<void> {
+  const { ctx, req } = await operatorRequest(browser)
+  try {
+    const res = await req.put(`${API}/api/v1/system-admin/feature-flags/${key}`, {
+      data: { isEnabled: enabled },
+    })
+    expect(res.status(), `${key} を ${enabled} に更新`).toBe(200)
+  } finally {
+    await ctx.close()
+  }
+}
+
+/** 公開 API（匿名）の閉鎖キー。 */
+async function publicClosureEnabled(request: APIRequestContext): Promise<boolean> {
+  const res = await request.get(`${API}${PUBLIC_FLAGS_PATH}`)
+  expect(res.status()).toBe(200)
+  const data = ((await res.json()) as { data: { flagKey: string; enabled: boolean }[] }).data
+  return data.find((f) => f.flagKey === CLOSURE_KEY)?.enabled === true
+}
+
+/** ブラウザと同じく HTML を要求する（Accept なしだと Nuxt はエラーを JSON で返す）。 */
+function getHtml(request: APIRequestContext, path: string) {
+  return request.get(path, { headers: { Accept: 'text/html' }, maxRedirects: 0 })
+}
+
+/** FE サーバー middleware の 5 秒キャッシュが切り替わり、/pricing の HTTP 応答が期待値になるまで待つ。 */
+async function waitForSsrClosure(request: APIRequestContext, expected: 404 | 200): Promise<void> {
+  await expect
+    .poll(async () => (await getHtml(request, '/pricing')).status(), {
+      message: `FE サーバーの閉鎖判定が切り替わる（/pricing が ${expected}）`,
+      timeout: 60_000,
+      intervals: [1_000, 2_000],
+    })
+    .toBe(expected)
+}
+
+// ---------------------------------------------------------------------------
+// 判定
+// ---------------------------------------------------------------------------
+/** HTML の #__nuxt 内（アプリの描画部分）の data-testid を抜き出す。 */
+function appTestIds(html: string): string[] {
+  const start = html.indexOf('<div id="__nuxt">')
+  const end = html.indexOf('<div id="teleports">')
+  expect(start, '#__nuxt がある').toBeGreaterThanOrEqual(0)
+  const app = html
+    .slice(start, end > start ? end : undefined)
+    .replace(/<script[\s\S]*?<\/script>/g, '')
+  return [...app.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]!)
+}
+
+/** HTTP 応答が閉鎖（404・閉鎖文言・閉鎖表示以外の枠なし）であること。 */
+async function expectClosedHtml(request: APIRequestContext, path: string): Promise<void> {
+  const res = await getHtml(request, path)
+  expect(res.status(), `${path} は HTTP 404`).toBe(404)
+  const html = await res.text()
+  const ids = appTestIds(html)
+  expect(ids, `${path} は閉鎖表示`).toContain('error-page-feature-disabled')
+  expect(
+    ids.filter((id) => !ERROR_PAGE_TESTIDS.has(id)),
+    `${path} の HTML に閉鎖表示以外の画面の枠が出ていない`,
+  ).toEqual([])
+  expect(html).toContain(CLOSED_TITLE)
+  expect(html).toContain(CLOSED_MESSAGE)
+}
+
+/** HTTP 応答が範囲内として従来どおり（200・閉鎖表示でない）であること。 */
+async function expectOpenHtml(request: APIRequestContext, path: string): Promise<void> {
+  const res = await getHtml(request, path)
+  expect(res.status(), `${path} は HTTP 200`).toBe(200)
+  const ids = appTestIds(await res.text())
+  expect(ids, `${path} は閉鎖表示でもエラー表示でもない`).not.toContain('error-page')
+}
+
+/** ブラウザ上で閉鎖表示（ログイン画面にも /dashboard にも飛ばず、アプリの枠なし）であること。 */
+async function expectClosedInBrowser(page: Page, path: string): Promise<void> {
+  const expectedPath = new URL(path, 'http://x').pathname
+  await expect(page.getByTestId('error-page-feature-disabled')).toBeAttached()
+  await expect(page.getByTestId('error-page-title')).toHaveText(CLOSED_TITLE)
+  await expect(page.getByTestId('error-page-description')).toHaveText(CLOSED_MESSAGE)
+  await expect(page.getByTestId('error-page-home')).toBeVisible()
+  expect(new URL(page.url()).pathname, 'URL はそのまま（/login・/dashboard へ飛ばない）').toBe(
+    expectedPath,
+  )
+  // 全画面の閉鎖表示: アプリのサイドバー・チームのヘッダーは残さない。
+  await expect(page.locator('a[href="/dashboard"]')).toHaveCount(0)
+  await expect(page.locator(`a[href^="/teams/"]`)).toHaveCount(0)
+}
+
+async function gotoAndExpectClosed(page: Page, path: string): Promise<void> {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  const res = await page.goto(path, { waitUntil: 'domcontentloaded' })
+  expect(res?.status(), `${path} の直打ちは HTTP 404`).toBe(404)
+  await waitForHydration(page)
+  await expectClosedInBrowser(page, path)
+  // ハイドレーション後のクライアント判定で別画面へ流れない（少し待ってから再確認）。
+  await page.waitForTimeout(1_500)
+  await expectClosedInBrowser(page, path)
+  expect(errors, '画面がクラッシュしていない').toEqual([])
+}
+
+/**
+ * Nuxt のハイドレーション完了（`nuxtApp.isHydrating === false`）を待つ。
+ * ハイドレーション中（重いページの Suspense 解決前）にリンクを押すと、middleware の fatal エラーで閉鎖表示には
+ * なるが Nuxt が URL を遷移先へ書き換えない（router.js の pushErroredRoute が isHydrating 中は動かない）。
+ * SPA 内遷移の検証は「表示し終えたページからの遷移」に揃えるため、クリック前にこれを待つ。
+ */
+async function waitForNuxtReady(page: Page): Promise<void> {
+  await waitForHydration(page)
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('#__nuxt') as
+        | (Element & {
+            __vue_app__?: { config: { globalProperties: { $nuxt?: { isHydrating?: boolean } } } }
+          })
+        | null
+      return el?.__vue_app__?.config.globalProperties.$nuxt?.isHydrating === false
+    },
+    undefined,
+    { timeout: 60_000 },
+  )
+}
+
+/** ブラウザから公開フラグ API への要求を数える。 */
+function countPublicFlagRequests(page: Page): () => number {
+  let n = 0
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === PUBLIC_FLAGS_PATH) n += 1
+  })
+  return () => n
+}
+
+// ---------------------------------------------------------------------------
+// 開始時・終了時のフラグ（開始前の値を覚えて戻す）
+// ---------------------------------------------------------------------------
+let originalClosure: boolean | null = null
+let originalMatching: boolean | null = null
+
+test.beforeAll(async ({ browser, request }) => {
+  originalClosure = await readFlag(browser, CLOSURE_KEY)
+  originalMatching = await readFlag(browser, MATCHING_KEY)
+  if (originalClosure) await writeFlag(browser, CLOSURE_KEY, false)
+  if (!originalMatching) await writeFlag(browser, MATCHING_KEY, true)
+  expect(await publicClosureEnabled(request), '公開 API で閉鎖中').toBe(false)
+  await waitForSsrClosure(request, 404)
+})
+
+test.afterAll(async ({ browser, request }) => {
+  if (originalMatching !== null) await writeFlag(browser, MATCHING_KEY, originalMatching)
+  if (originalClosure !== null) {
+    await writeFlag(browser, CLOSURE_KEY, originalClosure)
+    await waitForSsrClosure(request, originalClosure ? 200 : 404)
+  }
+})
+
+// ---------------------------------------------------------------------------
+test.describe('前提', () => {
+  test('他テナントの slug は実在し閲覧者は非所属、存在しない slug は 404（ラベルだけを信じない）', async ({
+    browser,
+  }) => {
+    for (const account of [TEAM_ADMIN, MEMBER]) {
+      await withPage(browser, account, async (page) => {
+        const teams = (
+          (await (await page.request.get(`${API}/api/v1/me/teams`)).json()) as {
+            data: { slug?: string }[]
+          }
+        ).data
+        const slugs = teams.map((t) => t.slug)
+        expect(slugs, `${account.label} は ${OWN_TEAM} に所属`).toContain(OWN_TEAM)
+        expect(slugs, `${account.label} は ${OTHER_TEAM} に非所属`).not.toContain(OTHER_TEAM)
+        expect((await page.request.get(`${API}/api/v1/teams/${MISSING_TEAM}`)).status()).toBe(404)
+      })
+    }
+    // 他テナントのチームは匿名でも実在が分かる公開チーム（404 ではない）
+    await withPage(browser, null, async (page) => {
+      expect((await page.request.get(`${API}/api/v1/teams/${OTHER_TEAM}`)).status()).not.toBe(404)
+    })
+    // 権限の別: e2e-admin は ADMIN、e2e-user は MEMBER
+    for (const [account, role] of [
+      [TEAM_ADMIN, 'ADMIN'],
+      [MEMBER, 'MEMBER'],
+    ] as const) {
+      await withPage(browser, account, async (page) => {
+        const perm = (await (
+          await page.request.get(`${API}/api/v1/teams/${OWN_TEAM}/me/permissions`)
+        ).json()) as {
+          data?: { roleName?: string }
+        }
+        expect(perm.data?.roleName, `${account.label} の実ロール`).toBe(role)
+      })
+    }
+  })
+})
+
+test.describe('AC-10 閉鎖中の HTTP 応答は 404＋閉鎖文言で、範囲外画面の枠を出さない', () => {
+  for (const path of [
+    '/pricing',
+    '/PRICING',
+    '/features/shift',
+    `/teams/${OWN_TEAM}/shifts`,
+    '/jobs',
+    '/market',
+  ]) {
+    test(path, async ({ request }) => {
+      await expectClosedHtml(request, path)
+    })
+  }
+})
+
+test.describe('AC-11 閉鎖中でも範囲内のページは 200 で従来どおり', () => {
+  for (const path of [
+    '/',
+    '/features/team',
+    '/features/calendar',
+    '/use-cases/school',
+    `/teams/${OWN_TEAM}`,
+  ]) {
+    test(path, async ({ request }) => {
+      await expectOpenHtml(request, path)
+    })
+  }
+
+  test(`ブラウザ: チーム管理者が /teams/${OWN_TEAM} を開くとチームページ（閉鎖表示でない）`, async ({
+    browser,
+  }) => {
+    await withPage(browser, TEAM_ADMIN, async (page) => {
+      const res = await page.goto(`/teams/${OWN_TEAM}`, { waitUntil: 'domcontentloaded' })
+      expect(res?.status()).toBe(200)
+      await waitForHydration(page)
+      await expect(page.locator(`a[href="/teams/${OWN_TEAM}/members"]`).first()).toBeVisible()
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+    })
+  })
+})
+
+test.describe('AC-9 URL 直打ちの閉鎖表示はロール・slug を問わず同一（未ログインでもログインさせない）', () => {
+  const cases: { viewer: Account | null; paths: string[] }[] = [
+    { viewer: null, paths: ['/pricing', `/teams/${OWN_TEAM}/shifts`, '/jobs', '/my/shift'] },
+    { viewer: TEAM_ADMIN, paths: [`/teams/${OWN_TEAM}/shifts`, '/jobs', '/pricing'] },
+    {
+      viewer: MEMBER,
+      paths: [
+        `/teams/${OWN_TEAM}/shifts`,
+        `/teams/${OTHER_TEAM}/shifts`,
+        `/teams/${MISSING_TEAM}/shifts`,
+        '/jobs',
+      ],
+    },
+    {
+      viewer: OPERATOR,
+      paths: [`/teams/${OWN_TEAM}/shifts`, '/jobs', '/system-admin/billing', '/PRICING'],
+    },
+  ]
+  for (const { viewer, paths } of cases) {
+    for (const path of paths) {
+      test(`${viewer?.label ?? '未ログイン'} ${path}`, async ({ browser }) => {
+        await withPage(browser, viewer, async (page) => {
+          await gotoAndExpectClosed(page, path)
+        })
+      })
+    }
+  }
+})
+
+test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 1 セッション 1 回', () => {
+  test('未ログイン: トップの料金リンク → 閉鎖、戻る → トップ、再度 → 閉鎖、取得は 1 回', async ({
+    browser,
+  }) => {
+    await withPage(browser, null, async (page) => {
+      const count = countPublicFlagRequests(page)
+      const res = await page.goto('/', { waitUntil: 'domcontentloaded' })
+      expect(res?.status()).toBe(200)
+      await waitForNuxtReady(page)
+      expect(count(), '範囲内ページの表示では取得しない').toBe(0)
+
+      await page.locator('a[href="/pricing"]').first().click()
+      await expectClosedInBrowser(page, '/pricing')
+      expect(count(), 'SPA 内遷移で 1 回取得').toBe(1)
+
+      // ブラウザの「戻る」→ トップ（範囲内）→ もう一度リンクから → 閉鎖、取り直さない
+      await page.goBack()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await page.locator('a[href="/pricing"]').first().click()
+      await expectClosedInBrowser(page, '/pricing')
+      expect(count(), '同じセッションでは取り直さない').toBe(1)
+    })
+  })
+
+  // 既知の不具合（本 PR では直していない。根本原因は PR 本文に記載）: SPA 内遷移で閉鎖（クライアント middleware の fatal エラー）
+  // になると、Nuxt はルーターの遷移を中断したまま表示だけをエラーにする（nuxt/dist/pages/runtime/plugins/router.js）。
+  // ルーターの現在地は遷移元（/）のままなので、
+  // - error.vue の clearError({ redirect: '/' }) は同一地点への遷移として何もせず、画面はトップに戻るが URL は /pricing のまま残る
+  // - 「進む」で /pricing へ戻ると閉鎖表示は出るが、vue-router が中断した遷移の URL を巻き戻すので URL は / になる
+  // - ログイン済みでダッシュボードのサイドバーから閉鎖した場合も、「ホームへ戻る」（/ → /dashboard）が遷移元と同じ地点になり、
+  //   画面はダッシュボードに戻るが URL は /jobs のまま残る
+  // 閉鎖そのもの（範囲外画面を出さない）は守られており、URL と画面の食い違いだけが残る。直したらこれらの fixme を外す。
+  test.fixme('未ログイン: トップから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL も / に戻り、「進む」でも URL が /pricing になる', async ({
+    browser,
+  }) => {
+    await withPage(browser, null, async (page) => {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      await waitForNuxtReady(page)
+      await page.locator('a[href="/pricing"]').first().click()
+      await expectClosedInBrowser(page, '/pricing')
+      await page.getByTestId('error-page-home').click()
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/$/)
+
+      await page.locator('a[href="/pricing"]').first().click()
+      await expectClosedInBrowser(page, '/pricing')
+      await page.goBack()
+      await page.goForward()
+      await expectClosedInBrowser(page, '/pricing')
+    })
+  })
+
+  test.fixme('一般メンバー: ダッシュボードから SPA 内遷移で閉鎖 →「ホームへ戻る」で URL もダッシュボードに戻る', async ({
+    browser,
+  }) => {
+    await withPage(browser, MEMBER, async (page) => {
+      await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+      await waitForNuxtReady(page)
+      await page.locator('a[href="/jobs"]').first().click()
+      await expectClosedInBrowser(page, '/jobs')
+      await page.getByTestId('error-page-home').click()
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/(dashboard)?$/)
+    })
+  })
+
+  test('一般メンバー: ダッシュボードのサイドバーから範囲外（/jobs・/market）へ → 閉鎖、取得は 1 回', async ({
+    browser,
+  }) => {
+    await withPage(browser, MEMBER, async (page) => {
+      const count = countPublicFlagRequests(page)
+      await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+      await waitForNuxtReady(page)
+      await expect(page.locator('a[href="/jobs"]').first()).toBeVisible()
+      expect(count()).toBe(0)
+
+      await page.locator('a[href="/jobs"]').first().click()
+      await expectClosedInBrowser(page, '/jobs')
+      expect(count()).toBe(1)
+
+      // ブラウザの「戻る」→ ダッシュボード → 同じセッションで別の範囲外へ → 閉鎖、取り直さない
+      await page.goBack()
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await page.locator('a[href="/market"]').first().click()
+      await expectClosedInBrowser(page, '/market')
+      expect(count(), '同じセッションでは取り直さない').toBe(1)
+    })
+  })
+})
+
+test.describe('AC-12 閉鎖キーを開くと、機能別キーとの AND で従来どおり', () => {
+  test('閉鎖キー ON: 範囲外ページは表示、SSR で引き継いだ閉鎖状態は取り直さない（0 回）', async ({
+    browser,
+    request,
+  }) => {
+    await writeFlag(browser, CLOSURE_KEY, true)
+    expect(await publicClosureEnabled(request), '公開 API に直後に反映').toBe(true)
+    await waitForSsrClosure(request, 200)
+
+    await withPage(browser, null, async (page) => {
+      const count = countPublicFlagRequests(page)
+      const res = await page.goto('/pricing', { waitUntil: 'domcontentloaded' })
+      expect(res?.status()).toBe(200)
+      await waitForHydration(page)
+      await page.waitForTimeout(1_500)
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      expect(new URL(page.url()).pathname).toBe('/pricing')
+      expect(count(), 'SSR で取得した閉鎖状態を引き継ぐのでブラウザからは取得しない').toBe(0)
+    })
+  })
+
+  test('閉鎖キー ON・機能別キー ON: /jobs を表示する', async ({ browser }) => {
+    await withPage(browser, MEMBER, async (page) => {
+      await page.goto('/jobs', { waitUntil: 'domcontentloaded' })
+      await waitForHydration(page)
+      await page.waitForTimeout(2_000)
+      expect(new URL(page.url()).pathname).toBe('/jobs')
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await expect(page.locator('.p-toast-message').filter({ hasText: BLOCKED_TOAST })).toHaveCount(
+        0,
+      )
+    })
+  })
+
+  test('閉鎖キー ON・機能別キー OFF: /jobs は従来どおりトースト＋/dashboard', async ({
+    browser,
+  }) => {
+    await writeFlag(browser, MATCHING_KEY, false)
+    await withPage(browser, MEMBER, async (page) => {
+      await page.goto('/jobs', { waitUntil: 'domcontentloaded' })
+      await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 })
+      await expect(
+        page.locator('.p-toast-message').filter({ hasText: BLOCKED_TOAST }),
+      ).toBeVisible()
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+    })
+    await writeFlag(browser, MATCHING_KEY, true)
+  })
+
+  test('閉鎖キーを戻すと再び閉鎖（数秒で反映）', async ({ browser, request }) => {
+    await writeFlag(browser, CLOSURE_KEY, false)
+    await waitForSsrClosure(request, 404)
+    await expectClosedHtml(request, '/jobs')
+  })
+})

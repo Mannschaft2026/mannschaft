@@ -219,7 +219,9 @@
 - **表示（T4）**: `frontend/app/error.vue` が `error.data.reason === 'FEATURE_DISABLED'` のときだけ閉鎖文言（既存の `loadErrorState.states.featureDisabled.title/message`、6 言語）と「ホームへ戻る」（`error_page.back_home`）を出す。reason 以外の data は描画しない。
 - **モック E2E**: BE を立てないモック E2E で範囲外ページを開く spec は、`tests/e2e/helpers/feature-flags.ts` の `mockExtendedScopeOpen(page)`（`mockFeatureFlags` も内部で呼ぶ）で閉鎖を開にする。spec 独自の catch-all より後に登録する。
 - **API 依存 TSV**: middleware が公開フラグ API を呼ぶため、`scope-in-screen-apis.tsv` に `GET /api/v1/public/feature-flags` の行が加わった（巡回 IT では 200 で、既知の失敗台帳は変えない）。
-- **未実施**: 閉鎖の実機 E2E（SSR の HTTP 404・範囲内ページの 200 の確認。AC-10・AC-11）は T5。
+- **実機 E2E（T5）**: `frontend/tests/e2e/real/cmp-261201-2347-route-closure.real.spec.ts`（専用設定 `frontend/playwright-cmp261201-2347-closure.config.ts`。BE 8081・FE 3001・seed-e2e-data.js 投入済みが前提）。閉鎖キーと機能別キーを管理 API で切り替えるので `playwright-real.config.ts` からは外し、この設定でだけ流す（開始時に閉鎖へ揃え、終了時に開始前の値へ戻す）。範囲外 API を開いて回す e2e-real-smoke とは別枠。踏むもの: HTTP の 404＋閉鎖文言・枠なし（AC-10）、範囲内の 200（AC-11）、ロール・slug 横断の直打ち（AC-9）、SPA 内遷移と公開フラグ取得回数（AC-13）、閉鎖キー ON での機能別キーとの AND（AC-12）。
+- **未ログインの `/teams/{slug}/**` でログイン画面へ飛ぶ不具合（T5 で是正）**: `plugins/scope.client.ts` の `useScopeRouteSync` が未ログインでも認証必須の `/api/v1/me/teams` を叩き、401 を受けた `useApi` が `/login` へ誘導していた（閉鎖表示がハイドレーション直後にログイン画面で上書きされる）。所属スコープはログイン済みにしか無いので、未ログインでは同期しない。
+- **既知の不具合（未是正）**: SPA 内遷移で閉鎖（クライアント middleware の fatal エラー）になると、Nuxt はルーターの遷移を中断したまま表示だけをエラーにし、URL は `pushErroredRoute` で遷移先へ書き換える（ハイドレーション中は書き換えない）。ルーターの現在地は遷移元のままなので、「ホームへ戻る」（`clearError({ redirect: '/' })`）が遷移元と同じ地点（`/`、ログイン済みは `/dashboard`）になると何もせず、画面はホームに戻るが URL は範囲外パスのまま残る。ブラウザの「進む」で戻った場合も閉鎖表示のまま URL が遷移元になる。閉鎖そのものは守られている。実機 spec に `test.fixme` で残している。
 
 ## 機械抽出について
 
