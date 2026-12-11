@@ -223,6 +223,31 @@
 - **未ログインの `/teams/{slug}/**` でログイン画面へ飛ぶ不具合（T5 で是正）**: `plugins/scope.client.ts` の `useScopeRouteSync` が未ログインでも認証必須の `/api/v1/me/teams` を叩き、401 を受けた `useApi` が `/login` へ誘導していた（閉鎖表示がハイドレーション直後にログイン画面で上書きされる）。所属スコープはログイン済みにしか無いので、未ログインでは同期しない。
 - **SPA 内遷移の閉鎖で URL と画面が食い違う不具合（T5 で是正）**: クライアント遷移の middleware で閉鎖（fatal エラー）になると、Nuxt はルーターの遷移を中断したまま表示だけをエラーにし、ルーターの現在地は遷移元に残る。そのため (1) ハイドレーション完了前のクリックでは URL が遷移元のまま（Nuxt の `pushErroredRoute` が `isHydrating` 中は URL を書き換えない）、(2)「進む／戻る」で閉鎖ページへ戻ると vue-router が中断を受けて `go(-delta, false)` で URL を遷移元へ巻き戻す、(3)「ホームへ戻る」の `clearError({ redirect: '/' })` が遷移元と同じ地点（`/`、ログイン済みは `/dashboard`）への遷移として何もせず URL が閉鎖ページに残っていた。是正: `app/utils/closedRouteUrl.ts`（プラグイン `extended-scope-closure-url.client.ts`）が閉鎖エラー（`router.onError`）のときだけ URL を閉鎖ページへ合わせる（(1) は vue-router の履歴 API で積む、(2) は巻き戻しの popstate の後に `go(delta, false)` で戻す。戻る／進むの判定は vue-router の履歴リスナー（`history.listen`）が記録した行き先と `onError` の `to.fullPath` を照合して行う。戻し直しの予約は、次の利用者の「戻る／進む」が来たら捨てる。URL の比較は `router.resolve()` で正規化した値どうし（`%20` と `+` の違いで誤って積まない）。初回ナビゲーション（直打ち・再読み込み）では積まない）。error.vue は閉鎖表示のときだけ `router.replace({ path: '/', force: true })` → `clearError()` にした（一般のエラーは従来どおり `clearError({ redirect: '/' })`）。replace が NavigationFailure を返したらエラー表示を残し、例外は `showError` に渡す。「ホームへ戻る」は replace なので、ログイン済みでダッシュボードから閉鎖した場合の履歴は [/dashboard, /dashboard] になる（`clearError({ redirect })` と同じ契約）。遷移を完了させてからエラーを出す方式は、Nuxt の afterEach がエラーを消し、named middleware（`auth` の /login 誘導）も走るため採らない。
 
+## A4-2（範囲内ページの閉鎖先導線）
+
+### 静的番人（T2）: 閉鎖先への直書きリンクの凍結台帳
+
+- **番人**: [`scripts/scope_in_closed_links.py`](scripts/scope_in_closed_links.py)。範囲内ページ（`scope-in-routes.txt` のパターンに当たる `frontend/app/pages/**`）と `layouts/*.vue`・`app.vue`・`error.vue` を起点に、タグ名（Nuxt の自動 import。`pathPrefix: false` なのでタグ名＝ファイル名）・静的 import で届く `.vue`（到達判定は `extract_screen_api_deps.walk_components` を共用）と、そこから静的 import・自動 import（composables / utils / stores の export 名）で届く `.ts` を辿り、閉鎖表（`extendedScopeRoutes.generated.ts`。`featureGates.ts` の `prefixCovers` と同じセグメント単位の前置き・大文字小文字を区別しない照合）に当たる文字列を列挙する。
+- **位置を問わず数える（保守側）**: スクリプトの全ての文字列と、テンプレートの属性値（静的な値と、`:` / `@` / `v-` 束縛の式の中の文字列）を候補にする。`linkTo()` の対応表（`Record<string, string>`）のように、遷移先の位置から離れた値も取りこぼさないため。遷移先でない文字列（STOMP の宛先・比較など）は台帳の理由欄に書いて残す。出力の種別（`navigate` / `to:` / `:to` / `literal` 等）は確認用の目印で、判定には使わない。
+  - `${base}/x` は先頭の変数を同じファイルの束縛（`const base = '/teams/..'`、`computed(() => ...)` の値・`return`・三項の枝、`const base = basePath.value!` のような別名）で展開してから照合する。解けないもの（props で受け取る基底パスなど）は数えず件数だけ出す（`--unresolved`）。
+  - `'/teams/' + slug + '/x'` の `+` 連結は 1 つの値にまとめる。自ドメインの絶対 URL（`https://mannschaft.app/x`、`${location.origin}/x` など origin・baseUrl・siteUrl を含む先頭変数）はパス部分で照合する。動的セグメント `${id}` は閉鎖表の `*` にだけ当たる。
+- **違反にしないもの（共通部品を通している）**。T3〜T7 はこの型で直す。ガードの型（下の 3〜6）は、**ガードの引数と導線が同じ閉鎖パターンに当たるときだけ**除外する（`<NuxtLink v-if="isRouteAvailable('/teams')" to="/pricing">` は除外しない）。否定（`!isRouteAvailable(..)`）は 6 の早期 return 以外ではガードと見なさない。
+  1. `<GuardedLink>` の属性。
+  2. `isRouteAvailable(` / `filterAvailable(` の引数の中（入れ子も含む）。`filterAvailable(NAME)` に渡される・`NAME.filter(.. isRouteAvailable ..)` で絞られる配列 NAME の要素、`[..].filter(.. isRouteAvailable ..)` の要素。
+  3. 自身または祖先の要素の `v-if` / `v-show` / `v-else-if` が `isRouteAvailable('/p')` を呼ぶ（`<section v-if="isRouteAvailable(`${base}/x`)"><div><NuxtLink :to="`${base}/x`">`）。
+  4. `const canX = computed(() => isRouteAvailable('/p'))` を `v-if="canX"` や `if (canX.value)` で使う。
+  5. `if (isRouteAvailable('/p')) navigateTo('/p')`（波括弧の本体も可。条件に `||` を含むものは除外しない）。
+  6. `if (!isRouteAvailable('/p')) return`（`throw` も可）の後ろ、囲むブロックの終わりまで（条件に `&&` を含むものは除外しない）。
+- **サイドバー定義**: `<BaseSidebar>` に項目を渡すファイル（`TeamSidebar.vue`・`OrganizationSidebar.vue`）の `path:` / `absolutePath:` は、`BaseSidebar.vue` が `isRouteAvailable(` を通している（T1 で `isItemVisible` を一本化した）ときだけ違反にしない。通していない間は違反として台帳に載り、T1 のマージ後に台帳から消す（陳腐化で赤になるので消し忘れない）。相対パス（`path: 'shifts'`）は閉鎖表に当たらないので数えない。
+- **除外**: 陣 A3-3 のウィジェット部品表（`utils/extendedScopeWidgets.ts`）に載る部品は辿らない（BE のウィジェット一覧で閉鎖中は描画しない）。
+- **凍結台帳**: [`scope-in-closed-links.tsv`](scope-in-closed-links.tsv)（列: ファイル・リテラル・件数・理由。照合キーは (ファイル, リテラル)。行番号は揺れるので持たない）。作成時点（2026-12-11）で 117 件・113 行・43 ファイル。T3〜T7 が直すたびに行を消し（件数を減らし）、目標 0 行。
+- **検査（PR 軽量検査 `.github/workflows/pr-light-checks.yml`）**:
+  - `--check`: 台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）のどちらでも非 0（AC-6）。
+  - `--no-increase-from <基点の SHA>`: 基点（pull_request は PR の base、merge_group は `merge_group.base_sha`）の台帳より行・件数が増えたら非 0。`--write` で黙って増やせないようにするためで、逃げ道は設けない。基点に台帳が無い（新設）ときは比較を飛ばす。閉鎖表が広がって正当に増える場合も赤になるので、その PR で導線を共通部品に置き換える。
+  - 単体テスト `scripts/test_scope_in_closed_links.py`。
+- **再生成**: `python3 docs/features/early_release/scripts/scope_in_closed_links.py --write`（既存行の理由は保ち、新しい行には既定の理由を入れる）。直したら行が消えるだけなので、増やす方向に使わない。引数なしで違反一覧（`ファイル:行: リテラル`）。
+- **既知の取りこぼし（T8 の Playwright 巡回で補う）**: 名前付きルート（`{ name: 'teams-slug-shifts' }`）、別ファイルの export 定数を導線に渡すもの、props で受け取る基底パスに足すもの、`{{ }}` のテキスト補間。
+
 ## 機械抽出について
 
 - 数値は [`inventory.md`](inventory.md) の「抽出規則」の手順で得た。手作業の列挙は含まない。
