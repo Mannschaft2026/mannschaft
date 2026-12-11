@@ -529,8 +529,11 @@ jobs:
       run:
         working-directory: ./backend
     strategy:
-      # 1 shard が失敗しても他 shard を最後まで走らせ、全失敗を一度に把握できるようにする。
-      fail-fast: false
+      # pull_request: 1 shard が失敗しても他 shard を最後まで走らせ、全失敗を一度に把握できるようにする。
+      # merge_group: 1 shard でも赤ならエントリは外れて判定が確定するため、残り shard を止めてランナーを
+      # 後続エントリへ返す（2026-12-08、外れたグループの shard が約 2 時間ランナーを占有し、後続が最大
+      # 50 分ランナー待ちになった）。失敗の全容は PR 側の run（fail-fast: false）で把握する。
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
