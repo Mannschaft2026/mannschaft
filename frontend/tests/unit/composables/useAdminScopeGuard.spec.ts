@@ -13,7 +13,8 @@ import { useAdminScopeGuard, whenAdminGuardReady } from '~/composables/useAdminS
  *  ASG-003: 他テナント（所属していないチーム ID）→ ready=false・戻す
  *  ASG-004: DEPUTY_ADMIN は最低ロール ADMIN（member-permissions）では戻される
  *  ASG-005: 個人スコープは対象外 → ready=true・戻さない
- *  ASG-006: 所属一覧の取得失敗でも権限ありに倒さない（ready=false）
+ *  ASG-006: 所属一覧の取得失敗でも権限ありに倒さない（ready=false）。ただし権限なしとも断定せず、
+ *           ダッシュボードへ追い出さずに loadError を立てる（チーム・組織）
  *  ASG-007: whenAdminGuardReady は ready が true になるまで load を呼ばない
  *  ASG-008: スコープ切替で再判定中は ready=false に戻り、拒否なら load されない
  */
@@ -28,24 +29,35 @@ async function settle() {
 
 async function run(minRole: 'ADMIN' | 'DEPUTY_ADMIN', load = vi.fn()) {
   let ready!: Ref<boolean>
+  let loadError!: Ref<boolean>
   const C = defineComponent({
     setup() {
-      ready = useAdminScopeGuard(minRole).ready
+      const guard = useAdminScopeGuard(minRole)
+      ready = guard.ready
+      loadError = guard.loadError
       whenAdminGuardReady(ready, load)
       return () => h('div')
     },
   })
   await mountSuspended(C)
   await settle()
-  return { ready, load }
+  return { ready, load, loadError }
 }
 
 function setTeams(teams: Array<{ id: number; role: string }>, fail = false) {
   const store = useTeamStore()
   store.myTeams = teams as never
-  const spy = vi.spyOn(store, 'fetchMyTeams')
-  if (fail) spy.mockRejectedValue(new Error('network'))
-  else spy.mockResolvedValue(undefined as never)
+  const spy = vi.spyOn(store, 'fetchMyTeamsShared')
+  if (fail) spy.mockResolvedValue({ ok: false, error: new Error('network') })
+  else spy.mockResolvedValue({ ok: true })
+}
+
+function setOrganizations(organizations: Array<{ id: number; role: string }>, fail = false) {
+  const store = useOrganizationStore()
+  store.myOrganizations = organizations as never
+  const spy = vi.spyOn(store, 'fetchMyOrganizationsWithResult')
+  if (fail) spy.mockResolvedValue({ ok: false, error: new Error('network') })
+  else spy.mockResolvedValue({ ok: true })
 }
 
 beforeEach(() => {
@@ -94,12 +106,32 @@ describe('useAdminScopeGuard', () => {
     expect(navigateToMock).not.toHaveBeenCalled()
   })
 
-  it('ASG-006: 所属一覧の取得に失敗しても権限ありに倒さない', async () => {
+  it('ASG-006: 所属一覧の取得に失敗したら権限ありに倒さず、追い出しもせず loadError を立てる（チーム）', async () => {
     setTeams([], true)
-    const { ready, load } = await run('DEPUTY_ADMIN')
+    const { ready, load, loadError } = await run('DEPUTY_ADMIN')
     expect(ready.value).toBe(false)
-    expect(navigateToMock).toHaveBeenCalledWith('/dashboard')
+    expect(loadError.value).toBe(true)
+    expect(navigateToMock).not.toHaveBeenCalled()
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it('ASG-006b: 所属一覧の取得に失敗したら追い出さず loadError を立てる（組織）', async () => {
+    useScopeStore().setOrganizationScope(11, '組織')
+    setOrganizations([], true)
+    const { ready, load, loadError } = await run('DEPUTY_ADMIN')
+    expect(ready.value).toBe(false)
+    expect(loadError.value).toBe(true)
+    expect(navigateToMock).not.toHaveBeenCalled()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('ASG-006c: 取得に成功して所属がなければ従来どおり追い出す（組織・非所属）', async () => {
+    useScopeStore().setOrganizationScope(11, '組織')
+    setOrganizations([{ id: 12, role: 'ADMIN' }])
+    const { ready, loadError } = await run('DEPUTY_ADMIN')
+    expect(ready.value).toBe(false)
+    expect(loadError.value).toBe(false)
+    expect(navigateToMock).toHaveBeenCalledWith('/dashboard')
   })
 
   it('ASG-007: whenAdminGuardReady は ready=true になるまで load を呼ばない', async () => {

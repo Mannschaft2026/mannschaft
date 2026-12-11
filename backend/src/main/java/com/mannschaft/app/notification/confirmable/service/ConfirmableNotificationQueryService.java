@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.ScopeType;
@@ -46,6 +47,8 @@ public class ConfirmableNotificationQueryService {
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final MediaUrlResolver mediaUrlResolver;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中は範囲外スコープ（委員会）の確認通知を保留中一覧から外す。 */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     /**
      * 確認通知の詳細を取得する。
@@ -346,7 +349,15 @@ public class ConfirmableNotificationQueryService {
      * @return 未確認受信者エンティティリスト
      */
     public List<ConfirmableNotificationRecipientEntity> listPending(Long userId) {
-        return recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(userId);
+        List<ConfirmableNotificationRecipientEntity> pending =
+                recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(userId);
+        if (!extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            return pending;
+        }
+        // 閉鎖中は範囲外スコープ（委員会）の確認通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
+        return pending.stream()
+                .filter(r -> !ExtendedScopeTypeGuard.isOutOfScopeType(r.getConfirmableNotification().getScopeType()))
+                .toList();
     }
 
     // -------------------------------------------------------------------------

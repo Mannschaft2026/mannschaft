@@ -98,6 +98,13 @@ export default defineNuxtConfig({
     compatibilityVersion: 4,
   },
 
+  // サーバー middleware（server/middleware/extended-scope-closure.ts）が投げる閉鎖の 404 は、Nuxt のエラーハンドラが
+  // クエリ経由でエラーページの描画へ渡すため data が文字列になる。error.vue が data.reason（'FEATURE_DISABLED'）で
+  // 閉鎖表示に分岐できるよう、描画時に data を復元させる（先行リリース A4-1。error.vue は data の中身を描画しない）。
+  experimental: {
+    parseErrorData: true,
+  },
+
   components: [{ path: '~/components', pathPrefix: false }],
 
   imports: {

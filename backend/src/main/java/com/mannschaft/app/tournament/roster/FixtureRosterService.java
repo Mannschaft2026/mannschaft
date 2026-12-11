@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamUniformSetLookupService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.entity.TournamentEntity;
@@ -88,6 +89,8 @@ public class FixtureRosterService {
     private final TournamentEntryTemplateStaffRepository templateStaffRepository;
     private final TeamUniformSetLookupService uniformSetLookupService;
     private final AccessControlService accessControlService;
+    /** 閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     /** 選手・役員 userId の検証・認可解決・表示名（非 @Transactional の窓口。D-3T の入口を増やさない） */
     private final FixtureRosterPlayerFacade playerFacade;
     private final AuditLogService auditLogService;
@@ -313,7 +316,8 @@ public class FixtureRosterService {
     }
 
     private void requireTeamMember(Long userId, Long teamId) {
-        if (userId == null || !accessControlService.isMember(userId, teamId, "TEAM")) {
+        // 非公開チーム（MEMBERS_AND_ABOVE）では正式メンバー以上だけが自チームのメンバー表を読める（共通の門）。
+        if (userId == null || !scopeContentAccessGate.canAccessScopeContent(userId, teamId, "TEAM")) {
             throw new BusinessException(TournamentErrorCode.ROSTER_TEAM_NOT_IN_MATCH);
         }
     }

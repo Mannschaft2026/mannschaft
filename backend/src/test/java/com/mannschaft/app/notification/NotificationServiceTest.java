@@ -73,6 +73,10 @@ class NotificationServiceTest {
     @Mock
     private MyScopeFolderQueryService myScopeFolderQueryService;
 
+    /** 陣 A3-5b: 既定（モックの空集合・何もしない）は開放中と同じ振る舞い。閉鎖中は ExtendedScopeClosure で固める。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
     @InjectMocks
     private NotificationService notificationService;
 
@@ -687,6 +691,57 @@ class NotificationServiceTest {
             // When / Then
             assertThatThrownBy(() -> notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request))
                     .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("NOTIFICATION_001"));
+        }
+    }
+
+    // ========================================
+    // 先行リリースの閉鎖中（陣 A3-5b）
+    // ========================================
+
+    @Nested
+    @DisplayName("閉鎖中（範囲外スコープ＝委員会の通知。陣 A3-5b）")
+    class ExtendedScopeClosure {
+
+        private final java.util.Set<NotificationScopeType> closed = java.util.EnumSet.of(NotificationScopeType.COMMITTEE);
+
+        @Test
+        @DisplayName("一覧・未読件数・全件既読は委員会を除く照会を使う")
+        void 一覧系は委員会を除く() {
+            Pageable pageable = PageRequest.of(0, 20);
+            given(extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class)).willReturn(closed);
+            given(notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(USER_ID, closed, pageable))
+                    .willReturn(Page.empty(pageable));
+            given(notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(USER_ID, closed)).willReturn(2L);
+            given(notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(USER_ID, closed)).willReturn(2);
+
+            notificationService.listNotifications(USER_ID, null, pageable);
+            assertThat(notificationService.getUnreadCount(USER_ID).getUnreadCount()).isEqualTo(2L);
+            assertThat(notificationService.markAllAsRead(USER_ID)).isEqualTo(2);
+
+            verify(notificationRepository, never()).findByUserIdOrderByCreatedAtDesc(any(), any());
+            verify(notificationRepository, never()).countByUserIdAndIsReadFalse(any());
+            verify(notificationRepository, never()).markAllAsReadByUserId(any());
+        }
+
+        @Test
+        @DisplayName("ID 指定の既読化は、本人宛ての確認の後に範囲外スコープを判定する（他人宛は従来の 404）")
+        void ID指定は所有者確認の後に判定() {
+            NotificationEntity entity = createUnreadNotification();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.willThrow(new BusinessException(
+                            com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
+                    .given(extendedScopeTypeGuard).requireInScope(entity.getScopeType());
+
+            assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("FEATURE_GATE_001"));
+            verify(notificationRepository, never()).save(any());
+
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID + 1, USER_ID)).willReturn(Optional.empty());
+            assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID + 1))
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("NOTIFICATION_001"));
         }

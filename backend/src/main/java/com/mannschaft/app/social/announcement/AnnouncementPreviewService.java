@@ -2,6 +2,7 @@ package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -30,19 +31,29 @@ public class AnnouncementPreviewService {
     private final AnnouncementPreviewSourceService sourceService;
     private final PaymentGateService paymentGateService;
     private final Clock clock;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public AnnouncementPreviewService(AnnouncementFeedRepository feedRepository, RoleResolver roleResolver,
             OrgAnnouncementAudienceAccess audienceAccess, AnnouncementPreviewSourceService sourceService,
-            PaymentGateService paymentGateService, @Qualifier("wallClock") Clock clock) {
+            PaymentGateService paymentGateService, @Qualifier("wallClock") Clock clock,
+            ScopeContentAccessGate scopeContentAccessGate) {
         this.feedRepository = feedRepository;
         this.roleResolver = roleResolver;
         this.audienceAccess = audienceAccess;
         this.sourceService = sourceService;
         this.paymentGateService = paymentGateService;
         this.clock = clock;
+        this.scopeContentAccessGate = scopeContentAccessGate;
     }
 
     public AnnouncementPreviewResponse preview(AnnouncementScopeType type, Long scopeId, Long feedId, Long viewer) {
+        // CMP-261124-0159: チームのお知らせ本文はチームの中身。非公開チームの正式メンバー以上でない者は、お知らせの存在を確かめる前に
+        // 不在のお知らせと同一の 404（ANNOUNCE_001）にする（存在を判別させない。元コンテンツ側の再検証より前に閉じる）。
+        // SYSTEM_ADMIN は従来どおり（F00 §20.2 規則 6。判定は共通の門の UnlessSystemAdmin に委ね、独自の判定は持たない）。
+        if (type == AnnouncementScopeType.TEAM
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(viewer, scopeId, "TEAM")) {
+            throw notFound();
+        }
         var feed = feedRepository.findById(feedId).orElseThrow(AnnouncementPreviewService::notFound);
         LocalDateTime now = LocalDateTime.now(clock);
         if (feed.getScopeType() != type || !Objects.equals(feed.getScopeId(), scopeId)

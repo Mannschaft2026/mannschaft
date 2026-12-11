@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
@@ -33,6 +34,8 @@ public class TimetableTermService {
     private final TimetableTermRepository termRepository;
     private final TimetableRepository timetableRepository;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     /** 論理削除日時を取る壁時計クロック（引数なし now() は時刻の番人違反のため注入する）。 */
     @Qualifier("wallClock")
@@ -46,7 +49,7 @@ public class TimetableTermService {
      * 組織の学期一覧を取得する。
      */
     public List<TimetableTermEntity> getOrganizationTerms(Long orgId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, orgId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, SCOPE_ORGANIZATION);
         return termRepository.findByOrganizationIdOrderByAcademicYearDescSortOrder(orgId);
     }
 
@@ -63,7 +66,7 @@ public class TimetableTermService {
      * 一致しない場合は無関係組織の学期を返さず 404 とする（scope 混同防止）。</p>
      */
     public List<TimetableTermEntity> getTeamTerms(Long teamId, Long organizationId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<TimetableTermEntity> teamTerms =
                 termRepository.findByTeamIdOrderByAcademicYearDescSortOrder(teamId);
