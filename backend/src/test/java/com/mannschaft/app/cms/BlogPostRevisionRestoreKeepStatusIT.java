@@ -62,7 +62,8 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
     private static final String OLD_BODY = "旧本文（版1）の中身";
 
     /** 復元を行う人。 */
-    enum Actor { AUTHOR, TEAM_ADMIN }
+    /** CMP-261207-0832: チーム記事を書けるのはスコープ管理者だけ（作者の MEMBER は不可）なので、ADMIN と MANAGE_CONTENT の DEPUTY_ADMIN で確かめる。 */
+    enum Actor { TEAM_DEPUTY, TEAM_ADMIN }
 
     /** 公開中以外の、復元前後で保たれるべき状態。 */
     enum Kept {
@@ -97,6 +98,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
     private String key;
     private Long teamId;
     private Long authorId;
+    private Long teamDeputyId;
     private Long teamAdminId;
 
     @BeforeEach
@@ -108,6 +110,10 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, teamAdminId, "ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        teamDeputyId = saveUser("team-deputy");
+        MembershipTestHelper.insertUserRole(em, teamDeputyId, "DEPUTY_ADMIN", teamId, null);
+        MembershipTestHelper.insertMembership(em, teamDeputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.grantTeamDeputyPermission(em, teamDeputyId, teamId, "MANAGE_CONTENT");
         em.flush();
     }
 
@@ -144,7 +150,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
         String publishedBody = post.getBody();
         BlogPostRevisionEntity revision = seedRevision(post.getId());
 
-        MvcResult res = perform(post(RESTORE, post.getId(), revision.getId()), authorId);
+        MvcResult res = perform(post(RESTORE, post.getId(), revision.getId()), teamAdminId);
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
 
         List<Object[]> revisions = revisionRows(post.getId());
@@ -154,7 +160,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
         assertThat(newest[1]).isEqualTo(publishedTitle);
         assertThat(newest[2]).isEqualTo(publishedBody);
 
-        MvcResult list = perform(get(POSTS + "/{id}/revisions", post.getId()), authorId);
+        MvcResult list = perform(get(POSTS + "/{id}/revisions", post.getId()), teamAdminId);
         assertThat(list.getResponse().getStatus()).as(body(list)).isEqualTo(200);
         List<String> titles = new ArrayList<>();
         for (JsonNode item : json(list).path("data")) {
@@ -169,7 +175,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
         BlogPostEntity post = newPost(PostStatus.PUBLISHED, ORIGINAL_PUBLISHED_AT, FIRST_PUBLISHED_AT);
         BlogPostRevisionEntity revision = seedRevision(post.getId());
 
-        MvcResult res = perform(post(RESTORE, post.getId(), revision.getId()), authorId);
+        MvcResult res = perform(post(RESTORE, post.getId(), revision.getId()), teamAdminId);
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
 
         MvcResult list = perform(get(PUBLIC_POSTS, teamId), null);
@@ -201,7 +207,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
         em.flush();
         int before = versionOf(post.getId());
 
-        MvcResult res = perform(post(RESTORE, post.getId(), same.getId()), authorId);
+        MvcResult res = perform(post(RESTORE, post.getId(), same.getId()), teamAdminId);
 
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
         assertThat(json(res).path("data").path("audit").path("version").asInt()).isEqualTo(before + 1);
@@ -237,7 +243,7 @@ class BlogPostRevisionRestoreKeepStatusIT extends AbstractMySqlIntegrationTest {
     // ── ヘルパー ──
 
     private Long actorId(Actor actor) {
-        return actor == Actor.AUTHOR ? authorId : teamAdminId;
+        return actor == Actor.TEAM_DEPUTY ? teamDeputyId : teamAdminId;
     }
 
     private BlogPostRevisionEntity seedRevision(Long postId) {

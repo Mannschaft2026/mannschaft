@@ -267,11 +267,11 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0} {1}")
         @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
-        @DisplayName("AC-9: 作者本人は E が成功")
-        void ac9_作者本人は成功(Scope scope, Op op) throws Exception {
+        @DisplayName("AC-9（CMP-261207-0832 で改訂）: 作者本人でも MEMBER は E が 403 COMMON_002（自分の下書きは閲覧できる）")
+        void ac9_作者本人でもMEMBERは403(Scope scope, Op op) throws Exception {
             BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-            assertThat(outcome(perform(op, draft.getId(), revisionOf(draft), authorId)).status())
-                    .as(scope + " " + op).isEqualTo(op.success);
+            assertThat(outcome(perform(op, draft.getId(), revisionOf(draft), authorId)))
+                    .as(scope + " " + op).isEqualTo(new Outcome(403, "COMMON_002"));
         }
 
         @ParameterizedTest(name = "{0}")
@@ -328,7 +328,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     class PublicVisible {
 
         @Test
-        @DisplayName("AC-14: 他人の下書き → 同一404、他人の公開記事 → 403 PUBLIC_011、作者 → 200")
+        @DisplayName("AC-14（CMP-261207-0832 で改訂）: 他人の下書き → 同一404、MEMBER の公開記事 → 403 PUBLIC_011（作者本人でも）、スコープ管理者 → 200")
         void ac14_公開表示切替() throws Exception {
             BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
             BlogPostEntity published = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
@@ -338,28 +338,25 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             assertSameAsMissing(missing, outcome(publicVisible(draft.getId(), memberId)), "public-visible draft");
             assertThat(snapshot(draft.getId())).isEqualTo(before);
 
+            String beforePublished = snapshot(published.getId());
             assertThat(outcome(publicVisible(published.getId(), memberId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
-            assertThat(outcome(publicVisible(published.getId(), authorId)).status()).isEqualTo(200);
+            assertThat(outcome(publicVisible(published.getId(), authorId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
+            assertThat(snapshot(published.getId())).isEqualTo(beforePublished);
+            assertThat(outcome(publicVisible(published.getId(), teamAdminId)).status()).isEqualTo(200);
         }
 
         @Test
-        @DisplayName("AC-14: public-visible は作者専用のため、スコープ管理者も一般則に従う（閲覧できない他人の下書きは同一404、閲覧できる公開記事は 403 PUBLIC_011）")
-        void ac14_スコープ管理者も一般則() throws Exception {
+        @DisplayName("AC-14（CMP-261207-0832 で改訂）: public-visible もチーム・組織の記事は書込の門と同じ（スコープ ADMIN は他人の下書き・公開記事とも 200）")
+        void ac14_スコープ管理者は切り替えられる() throws Exception {
             BlogPostEntity draft = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
             BlogPostEntity published = newPost(Scope.TEAM, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
             BlogPostEntity orgDraft = newPost(Scope.ORGANIZATION, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
             BlogPostEntity orgPublished = newPost(Scope.ORGANIZATION, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
-            String before = snapshot(draft.getId());
-            String beforeOrg = snapshot(orgDraft.getId());
 
-            assertSameAsMissing(outcome(publicVisible(MISSING_ID, teamAdminId)),
-                    outcome(publicVisible(draft.getId(), teamAdminId)), "public-visible team admin draft");
-            assertSameAsMissing(outcome(publicVisible(MISSING_ID, orgAdminId)),
-                    outcome(publicVisible(orgDraft.getId(), orgAdminId)), "public-visible org admin draft");
-            assertThat(outcome(publicVisible(published.getId(), teamAdminId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
-            assertThat(outcome(publicVisible(orgPublished.getId(), orgAdminId))).isEqualTo(new Outcome(403, "PUBLIC_011"));
-            assertThat(snapshot(draft.getId())).isEqualTo(before);
-            assertThat(snapshot(orgDraft.getId())).isEqualTo(beforeOrg);
+            assertThat(outcome(publicVisible(draft.getId(), teamAdminId)).status()).isEqualTo(200);
+            assertThat(outcome(publicVisible(orgDraft.getId(), orgAdminId)).status()).isEqualTo(200);
+            assertThat(outcome(publicVisible(published.getId(), teamAdminId)).status()).isEqualTo(200);
+            assertThat(outcome(publicVisible(orgPublished.getId(), orgAdminId)).status()).isEqualTo(200);
         }
     }
 
@@ -387,8 +384,9 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             assertSameAsMissing(missing, outcome(perform(Op.RESTORE, draft.getId(), otherRevision, memberId)),
                     "restore 他記事の revisionId");
 
+            // CMP-261207-0832: 作者でも MEMBER は書込不可。自分の下書きは閲覧できるので revisionId に関わらず 403
             assertThat(outcome(perform(Op.RESTORE, draft.getId(), otherRevision, authorId)))
-                    .isEqualTo(new Outcome(404, "CMS_004"));
+                    .isEqualTo(new Outcome(403, "COMMON_002"));
             assertThat(outcome(perform(Op.RESTORE, draft.getId(), otherRevision, teamAdminId)))
                     .isEqualTo(new Outcome(404, "CMS_004"));
         }
