@@ -1,0 +1,121 @@
+# 範囲内ページの閉鎖先直書きリンクの凍結台帳（戦役 CMP-261201-2347・陣 A4-2 / AC-6）。目標 0 行。
+#
+# 番人: docs/features/early_release/scripts/scope_in_closed_links.py --check（PR 軽量検査）。
+# 台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）はどちらも赤。
+# 直書きを GuardedLink / isRouteAvailable / filterAvailable に置き換えたら、該当行を消す（または件数を減らす）。
+# 再生成（既存行の理由は保つ）: python3 docs/features/early_release/scripts/scope_in_closed_links.py --write
+# 照合キーは (ファイル, リテラル)。行番号は揺れるので持たない。同じファイルに同じリテラルが複数あれば件数で数える。
+ファイル	リテラル	件数	理由
+components/OrganizationSidebar.vue	/admin/line-settings	1	閉鎖先 /admin/line-settings への直書き（共通部品未経由）
+components/OrganizationSidebar.vue	/admin/receipt-settings	1	閉鎖先 /admin/receipt-settings への直書き（共通部品未経由）
+components/OrganizationSidebar.vue	/admin/receipts	1	閉鎖先 /admin/receipts への直書き（共通部品未経由）
+components/OrganizationSidebar.vue	/admin/sns-settings	1	閉鎖先 /admin/sns-settings への直書き（共通部品未経由）
+components/OrganizationSidebar.vue	/admin/vendors?scope=organizations&scopeId=${props.orgId}	1	閉鎖先 /admin/vendors への直書き（共通部品未経由）
+components/ScopeDashboard.vue	${base}/match-analytics	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /teams/*/match-analytics
+components/ScopeDashboard.vue	${base}/tournaments	3	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /organizations/*/tournaments
+components/ScopeDashboard.vue	/me/recruitment-feed	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /me/recruitment-feed
+components/ScopeDashboard.vue	/me/recruitment-listings	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /me/recruitment-listings
+components/ScopeDashboard.vue	/my/corkboard	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /my/corkboard
+components/ScopeGuideContent.vue	/billing/plans?scope=${props.scopeType}&slug=${encodeURIComponent(props.slug)}	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
+components/TeamSidebar.vue	/admin/line-settings	1	閉鎖先 /admin/line-settings への直書き（共通部品未経由）
+components/TeamSidebar.vue	/admin/receipt-settings	1	閉鎖先 /admin/receipt-settings への直書き（共通部品未経由）
+components/TeamSidebar.vue	/admin/receipts	1	閉鎖先 /admin/receipts への直書き（共通部品未経由）
+components/TeamSidebar.vue	/admin/sns-settings	1	閉鎖先 /admin/sns-settings への直書き（共通部品未経由）
+components/TeamSidebar.vue	/admin/vendors?scope=teams&scopeId=${props.teamId}	1	閉鎖先 /admin/vendors への直書き（共通部品未経由）
+components/announcement/AnnouncementItem.vue	/settings/ad-preferences	1	閉鎖先 /settings/ad-preferences への直書き（共通部品未経由）
+components/billing/PaywallModal.vue	/billing/plans	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
+components/dashboard/DashboardAdminBusinessAlertWidget.vue	/teams/${props.slug}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
+components/dashboard/DashboardPersonalWidgetGrid.vue	/my/corkboard	1	閉鎖先 /my/corkboard への直書き（共通部品未経由）
+components/dashboard/DashboardPersonalWidgetGrid.vue	/villages	1	閉鎖先 /villages への直書き（共通部品未経由）
+components/dashboard/DashboardStorageSummary.vue	/billing/plans	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
+components/event/EventDetail.vue	/teams/${props.scopeId}/events/${event.id}/roll-call	1	閉鎖先 /teams/*/events/*/roll-call への直書き（共通部品未経由）
+components/landing/v2/LpFinalCta.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
+components/member-profile/MemberProfileCard.vue	/teams/${teamId}/members/${profile.userId}/match-analytics	1	閉鎖先 /teams/*/members/*/match-analytics への直書き（共通部品未経由）
+components/organization/OrgPageHeader.vue	/organizations/${orgId}/market	1	閉鎖先 /organizations/*/market への直書き（共通部品未経由）
+components/organization/OrgPageHeader.vue	/organizations/${orgId}/recruitment-listings/new	1	閉鎖先 /organizations/*/recruitment-listings/new への直書き（共通部品未経由）
+components/organization/OrgPageHeader.vue	/organizations/${props.orgId}/market	1	閉鎖先 /organizations/*/market への直書き（共通部品未経由）
+components/organization/OrgPageHeader.vue	/organizations/${props.orgId}/recruitment-listings/new	1	閉鎖先 /organizations/*/recruitment-listings/new への直書き（共通部品未経由）
+components/organization/OrgPageHeader.vue	/scopes/ORGANIZATION/${props.org.numericId}/no-show-waivers	1	waiverPath（+ 連結。ヘッダーの免除申請への導線）。閉鎖先 /scopes/*/*/no-show-waivers
+components/payment/PaywallLock.vue	/payments/subscribe/${paymentItemId}	1	閉鎖先 /payments/subscribe/* への直書き（共通部品未経由）
+components/pwa/SyncProgressIndicator.vue	/sync/conflicts	1	閉鎖先 /sync/conflicts への直書き（共通部品未経由）
+components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${created.id}/live	1	閉鎖先 /teams/*/matches/*/live への直書き（共通部品未経由）
+components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${existing.id}/live	1	閉鎖先 /teams/*/matches/*/live への直書き（共通部品未経由）
+components/settings/SettingsRanchSection.vue	/my/ranch	1	閉鎖先 /my/ranch への直書き（共通部品未経由）
+components/settings/SettingsRanchSection.vue	/my/ranch/results	1	閉鎖先 /my/ranch/results への直書き（共通部品未経由）
+components/social/SocialProfileCard.vue	/profile/followers	1	閉鎖先 /profile/followers への直書き（共通部品未経由）
+components/social/SocialProfileCard.vue	/profile/following	1	閉鎖先 /profile/following への直書き（共通部品未経由）
+components/spotlight/SpotlightSlot.vue	/me/payments/subscriptions	1	閉鎖先 /me/payments/subscriptions への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/ad-credit-limit-requests	1	閉鎖先 /admin/ad-credit-limit-requests への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/ad-rate-cards	1	閉鎖先 /admin/ad-rate-cards への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/advertiser-accounts	1	閉鎖先 /admin/advertiser-accounts への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/affiliate-settings	1	閉鎖先 /admin/affiliate-settings への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/appeals	1	閉鎖先 /admin/appeals への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/point-card-synonyms	1	閉鎖先 /admin/point-card-synonyms への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/reports	2	閉鎖先 /admin/reports への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/shift-budget/dashboard	1	閉鎖先 /admin/shift-budget/dashboard への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/admin/villages/creation-requests	1	閉鎖先 /admin/villages/creation-requests への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/advertising	1	閉鎖先 /system-admin/advertising への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/beta-perks	1	閉鎖先 /system-admin/beta-perks への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/billing	1	閉鎖先 /system-admin/billing への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/incident-banners	1	閉鎖先 /system-admin/incident-banners への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/price-revisions	1	閉鎖先 /system-admin/price-revisions への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/ranch	1	閉鎖先 /system-admin/ranch への直書き（共通部品未経由）
+components/system-admin/SystemAdminQuickLinks.vue	/system-admin/recruitment-waivers	1	閉鎖先 /system-admin/recruitment-waivers への直書き（共通部品未経由）
+components/team/TeamPageHeader.vue	/scopes/TEAM/${props.team.numericId}/no-show-waivers	1	waiverPath（+ 連結。ヘッダーの免除申請への導線）。閉鎖先 /scopes/*/*/no-show-waivers
+components/team/TeamPageHeader.vue	/teams/${props.team.slug}/market	1	閉鎖先 /teams/*/market への直書き（共通部品未経由）
+components/team/TeamPageHeader.vue	/teams/${props.team.slug}/recruitment-listings/new	1	閉鎖先 /teams/*/recruitment-listings/new への直書き（共通部品未経由）
+components/team/TeamPageHeader.vue	/teams/${team.slug}/market	1	閉鎖先 /teams/*/market への直書き（共通部品未経由）
+components/team/TeamPageHeader.vue	/teams/${team.slug}/recruitment-listings/new	1	閉鎖先 /teams/*/recruitment-listings/new への直書き（共通部品未経由）
+components/timeline/TimelinePostCard.vue	/villages/${scope.scopeVillageId}	1	閉鎖先 /villages/* への直書き（共通部品未経由）
+components/widgets/WidgetMyCalendar.vue	/reflections/entries/${referenceUuid}	1	閉鎖先 /reflections/entries/* への直書き（共通部品未経由）
+components/widgets/WidgetMyCalendar.vue	/reflections/recall?entry=${referenceUuid}	1	閉鎖先 /reflections/recall への直書き（共通部品未経由）
+components/widgets/WidgetMyCalendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）
+components/widgets/WidgetMyTeams.vue	/teams/${team.slug}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
+composables/chat/useChatWebSocket.ts	/villages/${lobbyMatch[1]}/lobby/presence	1	STOMP の購読宛先（画面遷移ではない。誤検出として残す）
+composables/useAppNavGroups.ts	/my/team-point-requests	1	閉鎖先 /my/team-point-requests への直書き（共通部品未経由）
+composables/useAppNavGroups.ts	/sync/conflicts	1	閉鎖先 /sync/conflicts への直書き（共通部品未経由）
+pages/admin/audit-logs.vue	/system-admin/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}	1	閉鎖先 /system-admin/waiver-audit/* への直書き（共通部品未経由）
+pages/admin/dashboard.vue	/admin/reports	1	閉鎖先 /admin/reports への直書き（共通部品未経由）
+pages/calendar.vue	/reflections/entries/${referenceUuid}	1	閉鎖先 /reflections/entries/* への直書き（共通部品未経由）
+pages/calendar.vue	/reflections/recall?entry=${referenceUuid}	1	閉鎖先 /reflections/recall への直書き（共通部品未経由）
+pages/calendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）
+pages/help/qa.vue	/my/onboarding	1	閉鎖先 /my/onboarding への直書き（共通部品未経由）
+pages/my/index.vue	/me/guardianship/bulk-payment	1	閉鎖先 /me/guardianship/bulk-payment への直書き（共通部品未経由）
+pages/my/index.vue	/me/match-analytics	1	閉鎖先 /me/match-analytics への直書き（共通部品未経由）
+pages/my/index.vue	/me/payments/receipts	1	閉鎖先 /me/payments/receipts への直書き（共通部品未経由）
+pages/my/index.vue	/me/recruitment-cancellation-fees	1	閉鎖先 /me/recruitment-cancellation-fees への直書き（共通部品未経由）
+pages/my/index.vue	/me/recruitment-payments	1	閉鎖先 /me/recruitment-payments への直書き（共通部品未経由）
+pages/my/index.vue	/me/tournament-fees	1	閉鎖先 /me/tournament-fees への直書き（共通部品未経由）
+pages/my/index.vue	/my/charts	1	閉鎖先 /my/charts への直書き（共通部品未経由）
+pages/my/index.vue	/my/no-shows	1	閉鎖先 /my/no-shows への直書き（共通部品未経由）
+pages/my/index.vue	/my/onboarding	1	閉鎖先 /my/onboarding への直書き（共通部品未経由）
+pages/my/index.vue	/my/performance	1	閉鎖先 /my/performance への直書き（共通部品未経由）
+pages/my/index.vue	/my/reservations	1	閉鎖先 /my/reservations への直書き（共通部品未経由）
+pages/my/index.vue	/my/resume	1	閉鎖先 /my/resume への直書き（共通部品未経由）
+pages/my/index.vue	/my/service-records	1	閉鎖先 /my/service-records への直書き（共通部品未経由）
+pages/my/index.vue	/my/shift	1	閉鎖先 /my/shift への直書き（共通部品未経由）
+pages/my/index.vue	/my/shift-availability	1	閉鎖先 /my/shift-availability への直書き（共通部品未経由）
+pages/my/index.vue	/my/shifts	1	閉鎖先 /my/shifts への直書き（共通部品未経由）
+pages/my/index.vue	/my/village-join-requests	1	閉鎖先 /my/village-join-requests への直書き（共通部品未経由）
+pages/my/member-qr.vue	/wallet	1	閉鎖先 /wallet への直書き（共通部品未経由）
+pages/organizations/[slug].vue	${base}/supporters	1	閉鎖先 /organizations/*/supporters への直書き（共通部品未経由）
+pages/organizations/[slug]/admin/index.vue	${base.value}/admin/point-cards	1	閉鎖先 /organizations/*/admin/point-cards への直書き（共通部品未経由）
+pages/organizations/[slug]/admin/index.vue	${base.value}/budget	1	閉鎖先 /organizations/*/budget への直書き（共通部品未経由）
+pages/organizations/[slug]/admin/index.vue	${base.value}/payment-requests	1	閉鎖先 /organizations/*/payment-requests への直書き（共通部品未経由）
+pages/organizations/[slug]/admin/index.vue	${base.value}/payments	1	閉鎖先 /organizations/*/payments への直書き（共通部品未経由）
+pages/organizations/[slug]/audit-logs.vue	/scopes/ORGANIZATION/${data.organizationId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}	1	閉鎖先 /scopes/*/*/waiver-audit/* への直書き（共通部品未経由）
+pages/product.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
+pages/settings/index.vue	/settings/ad-preferences	1	閉鎖先 /settings/ad-preferences への直書き（共通部品未経由）
+pages/settings/index.vue	/settings/billing	1	閉鎖先 /settings/billing への直書き（共通部品未経由）
+pages/settings/index.vue	/settings/seals	1	閉鎖先 /settings/seals への直書き（共通部品未経由）
+pages/social/[handle].vue	/users/${profile.id}/followers	1	閉鎖先 /users/*/followers への直書き（共通部品未経由）
+pages/social/[handle].vue	/users/${profile.id}/following	1	閉鎖先 /users/*/following への直書き（共通部品未経由）
+pages/system-admin/index.vue	/admin/moderation	2	閉鎖先 /admin/moderation への直書き（共通部品未経由）
+pages/teams/[slug].vue	${base}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
+pages/teams/[slug].vue	${base}/supporters	1	閉鎖先 /teams/*/supporters への直書き（共通部品未経由）
+pages/teams/[slug]/admin/index.vue	${base.value}/admin/reservations	1	閉鎖先 /teams/*/admin/reservations への直書き（共通部品未経由）
+pages/teams/[slug]/admin/index.vue	${base.value}/budget	1	閉鎖先 /teams/*/budget への直書き（共通部品未経由）
+pages/teams/[slug]/admin/index.vue	${base.value}/payment-requests	1	閉鎖先 /teams/*/payment-requests への直書き（共通部品未経由）
+pages/teams/[slug]/audit-logs.vue	/scopes/TEAM/${data.teamId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}	1	閉鎖先 /scopes/*/*/waiver-audit/* への直書き（共通部品未経由）
+pages/teams/[slug]/index.vue	/teams/${teamSlug}/school-attendance/daily-roll-call	1	閉鎖先 /teams/*/school-attendance/daily-roll-call への直書き（共通部品未経由）
+pages/teams/[slug]/index.vue	/teams/${teamSlug}/school-attendance/period-attendance	1	閉鎖先 /teams/*/school-attendance/period-attendance への直書き（共通部品未経由）
