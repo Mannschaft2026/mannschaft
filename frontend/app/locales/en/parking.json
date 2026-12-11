@@ -98,7 +98,18 @@
       "forbidden": "You do not have permission to do this.",
       "notFound": "The target was not found. The list has been refreshed.",
       "conflict": "The state changed, so the action could not be completed. The list has been refreshed.",
-      "unprocessable": "This space cannot be applied for right now. The list has been refreshed."
+      "unprocessable": "This space cannot be applied for right now. The list has been refreshed.",
+      "visitorReservationNotFound": "Visitor reservation not found. The list has been refreshed",
+      "visitorInvalidStatus": "This visitor reservation cannot be changed in its current status. The list has been refreshed",
+      "visitorSelfCheckInDisabled": "At this parking lot, only reception staff and managers can check in or complete visitor reservations"
+    },
+    "settings": {
+      "title": "Parking settings",
+      "visitorGroup": "Visitor reservations",
+      "visitorSelfCheckInAllowed": "Allow the person who made the reservation to check in and complete it",
+      "visitorSelfCheckInAllowedHint": "When turned off, only reception staff and managers can do this",
+      "save": "Save",
+      "saved": "Parking settings saved"
     }
   }
 }
