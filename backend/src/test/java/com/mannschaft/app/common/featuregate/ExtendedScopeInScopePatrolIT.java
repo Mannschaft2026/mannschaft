@@ -69,7 +69,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <h2>何を固めるか</h2>
  * <p>閉鎖キー {@value ExtendedScopeGate#CLOSURE_KEY} を OFF にした実コンテキストで、<b>範囲内の画面が叩く GET の API</b>
  * （{@code docs/features/early_release/scope-in-screen-apis.tsv}。FE の画面→コンポーネント→composable→API→BE の
- * Controller を機械抽出したもの。生成は {@code extract_screen_api_deps.py --tsv}。範囲内の画面は陣 A4-0 のページ棚卸しの正本
+ * Controller を機械抽出したもの。生成は {@code extract_screen_api_deps.py --tsv --out <path>}。範囲内の画面は陣 A4-0 のページ棚卸しの正本
  * {@code scope-in-routes.txt} に従う。{@code scope-out-routes.txt} の画面は A4-1 がルートごと閉じるので巡回しない）を、権限ありのユーザー
  * （対象チーム・組織の ADMIN。{@code /api/v1/system-admin/**}・{@code /api/v1/admin/**} は SYSTEM_ADMIN）で 1 本ずつ叩き、
  * <b>5xx と 403 {@code FEATURE_GATE_001} が 0 件</b>であることを確かめる。範囲内の画面が閉鎖中に壊れない・

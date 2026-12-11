@@ -1,4 +1,4 @@
-# 範囲内画面が叩く API（戦役 CMP-261201-2347、陣 A3-0）。機械生成: python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv > docs/features/early_release/scope-in-screen-apis.tsv
+# 範囲内画面が叩く API（戦役 CMP-261201-2347、陣 A3-0）。機械生成: python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv
 # 手で書き換えない。閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）が GET の行を読む。
 # method	path	scope	package	controller	camp	screens
 GET	/api/v1/action-memos	in	actionmemo	ActionMemoController		15
