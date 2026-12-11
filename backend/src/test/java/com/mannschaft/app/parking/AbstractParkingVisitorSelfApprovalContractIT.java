@@ -9,13 +9,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-261209-0947 試練: 来場者予約の自己承認の制限（2026-12-09 マスター裁定）の API 契約（TEAM / ORGANIZATION 共通部）。
@@ -435,5 +440,69 @@ abstract class AbstractParkingVisitorSelfApprovalContractIT extends AbstractPark
 
         assertThat(r.getResponse().getStatus()).as("応答: %s", body(r)).isEqualTo(200);
         assertThat(statusInDb(id)).isEqualTo("REJECTED");
+    }
+
+    // ═════════════════════════════════════════════════════════════════
+    // 作成時の自己承認（2026-12-11 御裁可）
+    // ═════════════════════════════════════════════════════════════════
+
+    /** スコープ C の parking_settings を作り、来場者予約の承認要否を設定する。 */
+    private void setRequiresApproval(boolean requiresApproval) {
+        em.createNativeQuery(
+                        "INSERT INTO parking_settings (scope_type, scope_id, max_spaces_per_user, "
+                                + "max_visitor_reservations_per_day, visitor_reservation_max_days_ahead, "
+                                + "visitor_reservation_requires_approval, visitor_self_check_in_allowed, "
+                                + "created_at, updated_at) VALUES (:st, :sid, 1, 2, 30, :req, 1, NOW(), NOW())")
+                .setParameter("st", scopeType())
+                .setParameter("sid", scopeCId)
+                .setParameter("req", requiresApproval)
+                .executeUpdate();
+        em.flush();
+        em.clear();
+    }
+
+    /** 自動承認の指定（設計書の auto_approve。キャメル・スネークの両表記）を付けて来場者予約を作る。 */
+    private MvcResult createWithAutoApprove(Long userId) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("spaceId", spaceCId);
+        body.put("visitorName", "作成時自己承認の来場者");
+        body.put("reservedDate", LocalDate.now().plusDays(3).toString());
+        body.put("timeFrom", "10:00");
+        body.put("timeTo", "10:30");
+        body.put("autoApprove", true);
+        body.put("auto_approve", true);
+        return mockMvc.perform(as(userId, post(base(scopeCId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body))))
+                .andReturn();
+    }
+
+    private void assertCreatedWithStatus(MvcResult r, Long reservedBy, String expectedStatus) throws Exception {
+        assertThat(r.getResponse().getStatus()).as("応答: %s", body(r)).isEqualTo(201);
+        var data = objectMapper.readTree(body(r)).path("data");
+        assertThat(data.path("status").asText()).as("応答: %s", body(r)).isEqualTo(expectedStatus);
+        assertThat(data.path("reservedBy").asLong()).isEqualTo(reservedBy);
+        assertThat(statusInDb(data.path("id").asLong())).isEqualTo(expectedStatus);
+    }
+
+    @ParameterizedTest(name = "本人={0}")
+    @EnumSource(Requester.class)
+    @DisplayName("作成時: 他に承認権限者がいる権限者本人が自動承認を指定しても、承認待ち（PENDING_APPROVAL）で作られる")
+    void 作成時の自動承認指定でも他に権限者がいれば承認待ち(Requester kind) throws Exception {
+        setRequiresApproval(true);
+        Long me = requester(kind);
+        countedHolder(CountedHolder.OTHER_ADMIN);
+
+        assertCreatedWithStatus(createWithAutoApprove(me), me, "PENDING_APPROVAL");
+    }
+
+    @Test
+    @DisplayName("作成時: 承認不要の設定（requires_approval=false）なら、他に権限者がいても従来どおり確定（CONFIRMED）で作られる")
+    void 承認不要の設定なら作成時に確定() throws Exception {
+        setRequiresApproval(false);
+        Long me = requester(Requester.ADMIN);
+        countedHolder(CountedHolder.OTHER_ADMIN);
+
+        assertCreatedWithStatus(createWithAutoApprove(me), me, "CONFIRMED");
     }
 }
