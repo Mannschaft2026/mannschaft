@@ -46,7 +46,7 @@ class ParkingSettingsServiceTest {
             // Given
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 1L)).willReturn(Optional.empty());
             given(parkingMapper.toSettingsResponse(any(ParkingSettingsEntity.class)))
-                    .willReturn(new ParkingSettingsResponse(null, "TEAM", 1L, 1, 3, 14, false));
+                    .willReturn(new ParkingSettingsResponse(null, "TEAM", 1L, 1, 3, 14, false, true));
 
             // When
             ParkingSettingsResponse result = service.getSettings("TEAM", 1L, USER_ID);
@@ -70,9 +70,9 @@ class ParkingSettingsServiceTest {
                     .willReturn(Optional.of(entity));
             given(settingsRepository.save(any(ParkingSettingsEntity.class))).willReturn(entity);
             given(parkingMapper.toSettingsResponse(any(ParkingSettingsEntity.class)))
-                    .willReturn(new ParkingSettingsResponse(1L, "TEAM", 1L, 2, 5, 30, true));
+                    .willReturn(new ParkingSettingsResponse(1L, "TEAM", 1L, 2, 5, 30, true, true));
 
-            UpdateSettingsRequest req = new UpdateSettingsRequest(2, 5, 30, true);
+            UpdateSettingsRequest req = new UpdateSettingsRequest(2, 5, 30, true, null);
 
             // When
             ParkingSettingsResponse result = service.updateSettings("TEAM", 1L, req, USER_ID);
@@ -80,6 +80,26 @@ class ParkingSettingsServiceTest {
             // Then
             assertThat(result).isNotNull();
             verify(settingsRepository).save(any(ParkingSettingsEntity.class));
+        }
+
+        @Test
+        @DisplayName("正常系: visitorSelfCheckInAllowed を指定すると切り替わり、省略（null）なら現在値を保つ（CMP-261209-0440）")
+        void 更新_本人チェックイン可否_指定は反映_省略は保持() {
+            ParkingSettingsEntity entity = ParkingSettingsEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).build();
+            assertThat(entity.getVisitorSelfCheckInAllowed()).as("既定は true").isTrue();
+            given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 1L)).willReturn(Optional.of(entity));
+            given(settingsRepository.save(any(ParkingSettingsEntity.class))).willReturn(entity);
+
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 2, 30, true, false), USER_ID);
+            assertThat(entity.getVisitorSelfCheckInAllowed()).isFalse();
+
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, null), USER_ID);
+            assertThat(entity.getVisitorSelfCheckInAllowed()).as("省略は現在値を保つ").isFalse();
+            assertThat(entity.getMaxVisitorReservationsPerDay()).isEqualTo(3);
+
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, true), USER_ID);
+            assertThat(entity.getVisitorSelfCheckInAllowed()).isTrue();
         }
     }
 }
