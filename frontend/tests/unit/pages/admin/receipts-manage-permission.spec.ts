@@ -139,7 +139,7 @@ describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] 
     useTeamStore().myTeams = []
     useOrganizationStore().myOrganizations = []
     const failure = { ok: false as const, error: new Error('503') }
-    const teamFetch = vi.spyOn(useTeamStore(), 'fetchMyTeamsWithResult').mockResolvedValue(failure)
+    const teamFetch = vi.spyOn(useTeamStore(), 'fetchMyTeamsShared').mockResolvedValue(failure)
     const orgFetch = vi.spyOn(useOrganizationStore(), 'fetchMyOrganizationsWithResult').mockResolvedValue(failure)
     const wrapper = await mountSuspended(Page)
     await flush()
@@ -161,7 +161,7 @@ describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] 
     teamStore.myTeams = []
     organizationStore.myOrganizations = []
     // 自分の取得は成功するが、その間に後発の取得が始まり（通し番号が進み）一覧へは後発の結果が後から入る。
-    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeamsWithResult').mockImplementation(async () => {
+    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeamsShared').mockImplementation(async () => {
       teamStore.fetchRequestId += 1
       await Promise.resolve()
       teamStore.fetchRequestId += 1
@@ -201,7 +201,7 @@ describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] 
     const organizationStore = useOrganizationStore()
     teamStore.myTeams = type === 'team' ? [{ ...stale, template: 'DEFAULT' }] : []
     organizationStore.myOrganizations = type === 'organization' ? [{ ...stale, orgType: 'COMMUNITY' }] : []
-    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeamsWithResult').mockImplementation(async () => {
+    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeamsShared').mockImplementation(async () => {
       teamStore.myTeams = [{ ...fresh, template: 'DEFAULT' }]
       return { ok: true }
     })
