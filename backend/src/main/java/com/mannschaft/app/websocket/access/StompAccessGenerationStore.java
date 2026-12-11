@@ -45,13 +45,15 @@ public interface StompAccessGenerationStore {
     void bump(Collection<String> keys);
 
     /**
-     * キーに、処理ごとの「失効処理中」の印を足す（コミット直前に呼ぶ）。同じキーへの処理が重なっても、印は処理ごとに数える。
+     * キーに、処理ごとの「失効処理中」の印を足し、<b>同時に世代も上げる</b>（コミット直前に呼ぶ）。同じキーへの処理が重なっても、
+     * 印は処理ごとに数える。世代も上げるので、印が何らかの理由で失われても、印を足す前の世代の許可メモには二度と一致しない。
+     * 印は呼び出し側が書き込みの前に作って保持する（書き込みの結果が分からない〔タイムアウト〕ときも、同じ印で後始末できるように）。
      *
-     * @param keys 失効キー
-     * @return 印（{@link #endPending} で自分の印だけを外すために使う）
-     * @throws RuntimeException 書き込めない（Valkey 不通など）
+     * @param keys  失効キー
+     * @param token 印（呼び出し側が作る一意な値。{@link #endPending} で自分の印だけを外すために使う）
+     * @throws RuntimeException 書き込めない・結果が分からない（Valkey 不通・タイムアウトなど）
      */
-    String beginPending(Collection<String> keys);
+    void beginPending(Collection<String> keys, String token);
 
     /**
      * 自分の印だけを外し、世代を上げる（コミット・ロールバックの確定後に呼ぶ）。世代の更新と印の取り外しは原子的に行う。

@@ -47,13 +47,13 @@ public class LocalStompAccessGenerationStore implements StompAccessGenerationSto
     }
 
     @Override
-    public synchronized String beginPending(Collection<String> keys) {
-        String token = UUID.randomUUID().toString();
+    public synchronized void beginPending(Collection<String> keys, String token) {
         long now = clockMillis.getAsLong();
         for (String key : keys) {
+            // 印が失われても旧世代のメモに一致しないよう、世代も上げる
+            generations.put(key, UUID.randomUUID().toString());
             pending.computeIfAbsent(key, k -> new HashMap<>()).put(token, now);
         }
-        return token;
     }
 
     @Override

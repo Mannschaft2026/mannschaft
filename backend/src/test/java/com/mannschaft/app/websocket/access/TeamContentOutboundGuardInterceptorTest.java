@@ -196,7 +196,8 @@ class TeamContentOutboundGuardInterceptorTest {
         subscribe("s1", "sub-1", DEST, 1L);
         assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
 
-        String token = store.beginPending(Set.of("TEAM:1"));
+        String token = "t-1";
+        store.beginPending(Set.of("TEAM:1"), token);
 
         assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).as("失効処理中は送らない").isNull();
         assertThat(ledger.binding("s1", "sub-1", DEST)).as("不許可は確定していないので外さない").isPresent();
@@ -372,12 +373,18 @@ class TeamContentOutboundGuardInterceptorTest {
             delegate.bump(keys);
         }
 
+        /** 書き込みは届いたのに結果が分からない（タイムアウト）ことを模す。 */
+        volatile boolean timeoutAfterWrite;
+
         @Override
-        public String beginPending(Collection<String> keys) {
+        public void beginPending(Collection<String> keys, String token) {
             if (unavailable) {
                 throw new IllegalStateException("Valkey 不通");
             }
-            return delegate.beginPending(keys);
+            delegate.beginPending(keys, token);
+            if (timeoutAfterWrite) {
+                throw new IllegalStateException("Valkey 応答タイムアウト（書き込みは届いている）");
+            }
         }
 
         @Override

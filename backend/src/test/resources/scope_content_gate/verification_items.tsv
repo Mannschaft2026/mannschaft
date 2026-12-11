@@ -72,3 +72,6 @@ V-0159-100-5	AC-0159-100	送出時の再判定でも現在の帰属から失効�
 V-0159-37-15	AC-0159-37	帰属が変わった購読を再判定で拒否したら元の購読を外す（失効キーを置き換えない）	PR-WS	TeamContentOutboundGuardInterceptorTest#帰属変更と拒否が重なっても外す	実装済み
 V-0159-95-9	AC-0159-95	同じキーへの資格変更が重なり先の処理だけが確定しても、未確定の処理の印が残る間は送らない	PR-WS	StompAccessInvalidationListenerTest#重なった処理の片方だけ確定しても送らない	実装済み
 V-0159-95-10	AC-0159-95	失効処理中の印は処理ごとに有効時間で数え、時間切れの印だけを数えない	PR-WS	StompAccessInvalidationListenerTest#印の有効時間は印ごと	実装済み
+V-0159-95-11	AC-0159-95	印を足すときに世代も上げ、印が失われても印を足す前の世代の許可メモには一致しない	PR-WS	StompAccessInvalidationListenerTest#印が失われても旧世代に戻らない	実装済み
+V-0159-95-12	AC-0159-95	Valkey の失効処理中の印は TTL を持たず、印を足すと世代も上がり、重なった処理は自分の印だけを外す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#Valkeyの印は退避されず世代も上がる	実装済み
+V-0159-95-13	AC-0159-95	印の書き込みの結果が分からないときも同じ印で後始末し、印を残さない	PR-WS	StompAccessInvalidationListenerTest#書き込み結果が不明でも同じ印で後始末する	実装済み

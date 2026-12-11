@@ -113,12 +113,16 @@ public class StompAccessInvalidationListener implements DisposableBean {
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            /** コミット直前に足した自分の印（足す前に巻き戻ったら null）。 */
+            /**
+             * 自分の印。書き込みの<b>前</b>に作って保持する。書き込みが失敗・結果不明（タイムアウト）でも、確定後に同じ印で
+             * 後始末（取り外し・再送）する（書けていたかもしれない印を残さない）。コミット直前に至らず巻き戻ったら null。
+             */
             private String token;
 
             @Override
             public void beforeCommit(boolean readOnly) {
-                token = StompAccessInvalidationListener.this.beforeCommit(keys);
+                token = java.util.UUID.randomUUID().toString();
+                StompAccessInvalidationListener.this.beforeCommit(keys, token);
             }
 
             @Override
@@ -134,9 +138,9 @@ public class StompAccessInvalidationListener implements DisposableBean {
      * コミット直前: キーを「失効処理中」にする。共有ストアへ書けなければ例外で発行元のトランザクションを巻き戻す
      * （失効を他ノードへ反映できないまま、受信資格を減らす変更だけをコミットしない。fail-closed）。
      */
-    String beforeCommit(Set<String> keys) {
+    void beforeCommit(Set<String> keys, String token) {
         try {
-            return generationStore.beginPending(keys);
+            generationStore.beginPending(keys, token);
         } catch (RuntimeException failure) {
             ledger.evictAllMemos();
             throw new IllegalStateException("WebSocket 受信資格の世代番号を共有ストアへ書けないため、変更をコミットしない", failure);

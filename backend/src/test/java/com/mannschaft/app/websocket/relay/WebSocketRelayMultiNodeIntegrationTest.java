@@ -331,6 +331,35 @@ class WebSocketRelayMultiNodeIntegrationTest {
         }
     }
 
+    @Autowired com.mannschaft.app.websocket.access.StompAccessGenerationStore accessGenerationStore;
+    @Autowired org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+
+    /**
+     * CMP-261124-0159 PR-WS（AC-0159-95）: Valkey の失効処理中の印は TTL を付けずに持ち（{@code volatile-*} で印だけが
+     * 退避されない）、印を足すと世代も上がる。2 つの処理が重なっても、先の確定で後の印は消えない。
+     */
+    @Test
+    @DisplayName("V-0159-95-12: Valkey の失効処理中の印は TTL を持たず、印を足すと世代も上がり、重なった処理は自分の印だけを外す")
+    void Valkeyの印は退避されず世代も上がる() {
+        String key = "TEAM:" + (990_000_000L + System.nanoTime() % 1_000_000L);
+        String before = accessGenerationStore.current(List.of(key)).get(0);
+
+        accessGenerationStore.beginPending(java.util.Set.of(key), "first");
+        accessGenerationStore.beginPending(java.util.Set.of(key), "second");
+
+        Long ttl = stringRedisTemplate.getExpire("mannschaft:ws:access-pending:" + key);
+        assertThat(ttl).as("印のキーに TTL を付けない（-1）").isEqualTo(-1L);
+        assertThat(stringRedisTemplate.getExpire("mannschaft:ws:access-gen:" + key)).isEqualTo(-1L);
+        assertThat(accessGenerationStore.current(List.of(key)).get(0)).isEqualTo("PENDING:2");
+
+        accessGenerationStore.endPending(java.util.Set.of(key), "first");
+        assertThat(accessGenerationStore.current(List.of(key)).get(0)).as("後の処理の印は残る").isEqualTo("PENDING:1");
+
+        accessGenerationStore.endPending(java.util.Set.of(key), "second");
+        String after = accessGenerationStore.current(List.of(key)).get(0);
+        assertThat(after).doesNotStartWith("PENDING:").isNotEqualTo(before);
+    }
+
     /** 購読し、指定ノードのブローカーの購読表に載るまで待つ。 */
     private void subscribeOn(SimpleBrokerMessageHandler nodeBroker, StompSession session, String destination,
                              BlockingQueue<Object> inbox) {
