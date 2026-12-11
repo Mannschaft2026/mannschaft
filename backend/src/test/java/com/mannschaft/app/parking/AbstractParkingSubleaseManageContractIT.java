@@ -33,18 +33,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * CMP-261209-0503 試練: サブリースの更新・削除・承認・終了の権限の API 契約（TEAM / ORGANIZATION 共通部）。
  *
- * <p>正本: {@code docs/features/F09.3_parking.md} §2 権限表（サブリース成立の承認は ADMIN / DEPUTY_ADMIN（{@code MANAGE_PARKING}））。
- * 4 操作とも、入口で {@code ParkingApplicationAccessPolicy#canManage}（ADMIN または MANAGE_PARKING を持つ DEPUTY_ADMIN）を判定する。</p>
+ * <p>正本: {@code docs/features/F09.3_parking.md} §2 権限表とサブリースの節。管理側（管理者）は ADMIN と
+ * {@code MANAGE_PARKING} を持つ DEPUTY_ADMIN（入口の {@code ParkingApplicationAccessPolicy#canManage}）。</p>
  *
  * <ul>
- *   <li>ADMIN・MANAGE_PARKING ありの DEPUTY_ADMIN は 4 操作とも成功する。</li>
- *   <li>MANAGE_PARKING なしの DEPUTY_ADMIN・MEMBER（提供者本人を含む）・他テナントの ADMIN は 403（{@code COMMON_002}）。
- *       サブリースは変わらない。</li>
- *   <li>権限のない DEPUTY_ADMIN には、対象 ID の有無を問わず同じ 403 を返す（存在オラクルを作らない）。</li>
- *   <li>自スコープ URL で他スコープのサブリースを引くと 404（{@code PARKING_025}）。</li>
+ *   <li>管理者は 4 操作とも成功する。</li>
+ *   <li>提供者本人は自分のサブリースの更新・削除・終了ができる（ユーザー決定 2026-12-11）。承認は管理者だけで、提供者本人も 403。</li>
+ *   <li>第三者（MANAGE_PARKING なしの DEPUTY_ADMIN・MEMBER・借り手・他人のサブリースの提供者）と他テナントの ADMIN は 403
+ *       （{@code COMMON_002}）。サブリースは変わらない。</li>
+ *   <li>管理者でない利用者には、対象 ID の有無を問わず同じ 403 を返す（存在オラクルを作らない）。</li>
+ *   <li>管理者が自スコープ URL で他スコープのサブリースを引くと 404（{@code PARKING_025}）。</li>
  * </ul>
- *
- * <p>提供者本人による終了（設計書の「提供者本人 or ADMIN」）は現行実装に無く、本契約では従来どおり 403 とする（要裁定）。</p>
  */
 @Transactional
 abstract class AbstractParkingSubleaseManageContractIT extends AbstractParkingVisitorReservationContractFixtureIT {
@@ -64,17 +63,19 @@ abstract class AbstractParkingSubleaseManageContractIT extends AbstractParkingVi
     @Autowired
     private ParkingSubleaseApplicationRepository parkingSubleaseApplicationRepository;
 
-    /** 操作・成功時の HTTP ステータス。 */
+    /** 操作・成功時の HTTP ステータス・提供者本人に許すか。 */
     enum Op {
-        UPDATE(200),
-        DELETE(204),
-        APPROVE(200),
-        TERMINATE(200);
+        UPDATE(200, true),
+        DELETE(204, true),
+        APPROVE(200, false),
+        TERMINATE(200, true);
 
         final int okStatus;
+        final boolean providerAllowed;
 
-        Op(int okStatus) {
+        Op(int okStatus, boolean providerAllowed) {
             this.okStatus = okStatus;
+            this.providerAllowed = providerAllowed;
         }
     }
 
@@ -196,15 +197,55 @@ abstract class AbstractParkingSubleaseManageContractIT extends AbstractParkingVi
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(Op.class)
-    @DisplayName("MEMBER（提供者本人）は 403（COMMON_002）・サブリースは変わらない")
-    void 提供者MEMBERは403(Op op) throws Exception {
+    @EnumSource(value = Op.class, names = {"UPDATE", "DELETE", "TERMINATE"})
+    @DisplayName("提供者本人（MEMBER）は自分のサブリースを更新・削除・終了できる")
+    void 提供者本人は更新削除終了できる(Op op) throws Exception {
+        assertAllowed(memberAId, op);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Op.class, names = {"APPROVE"})
+    @DisplayName("提供者本人（MEMBER）でも承認は 403（COMMON_002）・サブリースは変わらない")
+    void 提供者本人は承認できない(Op op) throws Exception {
         assertForbidden(memberAId, op);
     }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Op.class)
-    @DisplayName("MEMBER（第三者）は 403（COMMON_002）・サブリースは変わらない")
+    @DisplayName("他人のサブリースの提供者（MEMBER）は 403（COMMON_002）・サブリースは変わらない")
+    void 他人のサブリースは提供者でも403(Op op) throws Exception {
+        Fixture f = openSubleaseIn(scopeAId, memberA2Id, memberAId);
+        String before = snapshot(f.subleaseId());
+
+        MvcResult r = perform(memberAId, scopeAId, f.subleaseId(), f.applicationId(), op);
+
+        assertThat(r.getResponse().getStatus()).as("%s の応答: %s", op,
+                r.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(403);
+        assertThat(errorOf(r).path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(snapshot(f.subleaseId())).isEqualTo(before);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Op.class)
+    @DisplayName("借り手（成立した申込の申込者）は 403（COMMON_002）・サブリースは変わらない")
+    void 借り手は403(Op op) throws Exception {
+        Fixture f = openSubleaseIn(scopeAId, memberAId, memberA2Id);
+        ParkingSubleaseEntity sublease = parkingSubleaseRepository.findById(f.subleaseId()).orElseThrow();
+        sublease.match(f.applicationId());
+        parkingSubleaseRepository.saveAndFlush(sublease);
+        String before = snapshot(f.subleaseId());
+
+        MvcResult r = perform(memberA2Id, scopeAId, f.subleaseId(), f.applicationId(), op);
+
+        assertThat(r.getResponse().getStatus()).as("%s の応答: %s", op,
+                r.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(403);
+        assertThat(errorOf(r).path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(snapshot(f.subleaseId())).isEqualTo(before);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Op.class)
+    @DisplayName("MEMBER（第三者・申込者）は 403（COMMON_002）・サブリースは変わらない")
     void 第三者MEMBERは403(Op op) throws Exception {
         assertForbidden(memberA2Id, op);
     }
@@ -218,17 +259,34 @@ abstract class AbstractParkingSubleaseManageContractIT extends AbstractParkingVi
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Op.class)
-    @DisplayName("権限なし DEPUTY_ADMIN には、存在しない ID でも同じ 403 を返す（存在オラクルなし）")
-    void 権限なしDEPUTYは不在IDでも同じ403(Op op) throws Exception {
-        Fixture f = openSubleaseIn(scopeAId, memberAId, memberA2Id);
+    @DisplayName("管理者でない利用者（権限なし DEPUTY_ADMIN・第三者 MEMBER・提供者）には、存在しない ID でも他人のサブリースと同じ 403 を返す（存在オラクルなし）")
+    void 管理者でなければ不在IDでも同じ403(Op op) throws Exception {
+        Fixture f = openSubleaseIn(scopeAId, memberA2Id, memberAId);
         long missing = f.subleaseId() + 900_000L;
 
-        MvcResult existing = perform(deputyNoPermId, scopeAId, f.subleaseId(), f.applicationId(), op);
-        MvcResult absent = perform(deputyNoPermId, scopeAId, missing, f.applicationId(), op);
+        for (Long actor : java.util.List.of(deputyNoPermId, memberAId)) {
+            MvcResult existing = perform(actor, scopeAId, f.subleaseId(), f.applicationId(), op);
+            MvcResult absent = perform(actor, scopeAId, missing, f.applicationId(), op);
 
-        assertThat(absent.getResponse().getStatus()).as("%s の応答: %s", op,
-                absent.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(403);
-        assertThat(errorOf(absent)).isEqualTo(errorOf(existing));
+            assertThat(absent.getResponse().getStatus()).as("%s の応答: %s", op,
+                    absent.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(403);
+            assertThat(existing.getResponse().getStatus()).isEqualTo(403);
+            assertThat(errorOf(absent)).isEqualTo(errorOf(existing));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Op.class, names = {"UPDATE", "DELETE", "TERMINATE"})
+    @DisplayName("提供者でも、自スコープ URL で他スコープの自分のサブリースを引くと 403（存在を明かさない）")
+    void 提供者が他スコープの自分のサブリースを引くと403(Op op) throws Exception {
+        Fixture inB = openSubleaseIn(scopeBId, memberAId, adminBId);
+        String before = snapshot(inB.subleaseId());
+
+        MvcResult r = perform(memberAId, scopeAId, inB.subleaseId(), inB.applicationId(), op);
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(403);
+        assertThat(errorOf(r).path("code").asText()).isEqualTo("COMMON_002");
+        assertThat(snapshot(inB.subleaseId())).isEqualTo(before);
     }
 
     @ParameterizedTest(name = "{0}")

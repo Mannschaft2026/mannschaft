@@ -24,7 +24,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * ポリシー表の「ADMIN」は、承認・却下と同じく ADMIN または {@code MANAGE_PARKING} を持つ DEPUTY_ADMIN（以下「管理者」）。</p>
  *
  * <ul>
- *   <li>他人の予約の取消は管理者だけ。権限なし DEPUTY_ADMIN・MEMBER は 403（{@code COMMON_002}）、他テナントの ADMIN も 403。</li>
+ *   <li>他人の予約の取消は管理者だけ。権限なし DEPUTY_ADMIN・MEMBER には存在しない ID と同じ 404（{@code PARKING_006}。
+ *       チェックイン・完了と同じ存在秘匿。ユーザー決定 2026-12-11）、他テナントの ADMIN（非所属）は入口で 403（{@code COMMON_002}）。</li>
  *   <li>{@code PENDING_APPROVAL}: 予約者本人 or 管理者。</li>
  *   <li>{@code CONFIRMED}: 予約開始の 24 時間前より前は本人 or 管理者、24 時間以内は管理者のみ
  *       （本人は 403 {@code PARKING_038}）。</li>
@@ -108,16 +109,16 @@ abstract class AbstractParkingVisitorReservationCancelContractIT extends Abstrac
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"PENDING_APPROVAL", "CONFIRMED"})
-    @DisplayName("MANAGE_PARKING なしの DEPUTY_ADMIN は他人の予約を取り消せない（403 COMMON_002・状態は変わらない）")
+    @DisplayName("MANAGE_PARKING なしの DEPUTY_ADMIN は他人の予約を取り消せない（404 PARKING_006・状態は変わらない）")
     void 権限なしDEPUTYは他人の予約を取消できない(String status) throws Exception {
-        assertRejected(deputyNoPermId, reservation(memberA2Id, farStart(), status), 403, "COMMON_002", status);
+        assertRejected(deputyNoPermId, reservation(memberA2Id, farStart(), status), 404, "PARKING_006", status);
     }
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"PENDING_APPROVAL", "CONFIRMED"})
-    @DisplayName("MEMBER は他人の予約を取り消せない（403 COMMON_002・状態は変わらない）")
+    @DisplayName("MEMBER は他人の予約を取り消せない（404 PARKING_006・状態は変わらない）")
     void MEMBERは他人の予約を取消できない(String status) throws Exception {
-        assertRejected(memberAId, reservation(memberA2Id, farStart(), status), 403, "COMMON_002", status);
+        assertRejected(memberAId, reservation(memberA2Id, farStart(), status), 404, "PARKING_006", status);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -190,10 +191,27 @@ abstract class AbstractParkingVisitorReservationCancelContractIT extends Abstrac
     }
 
     @Test
-    @DisplayName("CHECKED_IN は MANAGE_PARKING なしの DEPUTY_ADMIN は他人の予約を取り消せない（403 COMMON_002）")
+    @DisplayName("CHECKED_IN は MANAGE_PARKING なしの DEPUTY_ADMIN は他人の予約を取り消せない（404 PARKING_006）")
     void チェックイン済みは権限なしDEPUTYが取消できない() throws Exception {
-        assertRejected(deputyNoPermId, reservation(memberAId, nearStart(), "CHECKED_IN"), 403, "COMMON_002",
+        assertRejected(deputyNoPermId, reservation(memberAId, nearStart(), "CHECKED_IN"), 404, "PARKING_006",
                 "CHECKED_IN");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"PENDING_APPROVAL", "CONFIRMED", "COMPLETED"})
+    @DisplayName("管理権限のない利用者には、他人の予約と存在しない ID で同じ 404 を返す（存在オラクルなし）")
+    void 管理権限なしは他人の予約と不在IDで同じ応答(String status) throws Exception {
+        Long id = reservation(memberA2Id, farStart(), status);
+        long missing = id + 900_000L;
+
+        for (Long actor : java.util.List.of(memberAId, deputyNoPermId)) {
+            MvcResult others = cancel(actor, scopeAId, id);
+            MvcResult absent = cancel(actor, scopeAId, missing);
+            assertThat(others.getResponse().getStatus()).isEqualTo(404);
+            assertThat(absent.getResponse().getStatus()).isEqualTo(404);
+            assertThat(errorOf(others)).isEqualTo(errorOf(absent));
+        }
+        assertThat(statusInDb(id)).isEqualTo(status);
     }
 
     // ═════════════════════════════════════════════════════════════════
