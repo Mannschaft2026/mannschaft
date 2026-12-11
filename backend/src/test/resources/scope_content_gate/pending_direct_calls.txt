@@ -34,12 +34,6 @@ com.mannschaft.app.common.security.AccessGuard#isScopeMember
 com.mannschaft.app.directmail.service.DirectMailService#checkReadAccess
 
 ## disclosure
-com.mannschaft.app.disclosure.service.DisclosureExportService#getExport
-com.mannschaft.app.disclosure.service.DisclosureExportService#listExports
-com.mannschaft.app.disclosure.service.DisclosureFormDraftService#get
-com.mannschaft.app.disclosure.service.DisclosureFormDraftService#list
-com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#get
-com.mannschaft.app.disclosure.service.DisclosureFormTemplateService#listAvailable
 
 ## effortrecord
 
@@ -59,8 +53,6 @@ com.mannschaft.app.equipment.service.EquipmentItemService#listByOrganization
 com.mannschaft.app.equipment.service.EquipmentItemService#listByTeam
 
 ## event
-com.mannschaft.app.event.service.EventScopeAccessGuard#assertMember
-com.mannschaft.app.event.service.EventScopeAccessGuard#isEventScopeMember
 
 ## facility
 com.mannschaft.app.facility.service.FacilityAccessGuard#requireBookingMember
@@ -68,36 +60,6 @@ com.mannschaft.app.facility.service.FacilityAccessGuard#requireFacilityMember
 com.mannschaft.app.facility.service.FacilityAccessGuard#requireScopeMember
 
 ## family
-com.mannschaft.app.family.service.AnniversaryService#createAnniversary
-com.mannschaft.app.family.service.AnniversaryService#deleteAnniversary
-com.mannschaft.app.family.service.AnniversaryService#getAnniversaries
-com.mannschaft.app.family.service.AnniversaryService#getUpcoming
-com.mannschaft.app.family.service.AnniversaryService#updateAnniversary
-com.mannschaft.app.family.service.CoinTossService#getHistory
-com.mannschaft.app.family.service.CoinTossService#share
-com.mannschaft.app.family.service.CoinTossService#toss
-com.mannschaft.app.family.service.DutyRotationService#getDuties
-com.mannschaft.app.family.service.DutyRotationService#getTodayDuties
-com.mannschaft.app.family.service.PresenceIconService#getIcons
-com.mannschaft.app.family.service.PresenceService#getHistory
-com.mannschaft.app.family.service.PresenceService#getStatus
-com.mannschaft.app.family.service.PresenceService#sendGoingOut
-com.mannschaft.app.family.service.PresenceService#sendHome
-com.mannschaft.app.family.service.RoleAliasService#getAliases
-com.mannschaft.app.family.service.ShoppingListService#addItem
-com.mannschaft.app.family.service.ShoppingListService#archiveList
-com.mannschaft.app.family.service.ShoppingListService#copyFromTemplate
-com.mannschaft.app.family.service.ShoppingListService#createList
-com.mannschaft.app.family.service.ShoppingListService#deleteCheckedItems
-com.mannschaft.app.family.service.ShoppingListService#deleteItem
-com.mannschaft.app.family.service.ShoppingListService#deleteList
-com.mannschaft.app.family.service.ShoppingListService#getItems
-com.mannschaft.app.family.service.ShoppingListService#getLists
-com.mannschaft.app.family.service.ShoppingListService#toggleCheck
-com.mannschaft.app.family.service.ShoppingListService#uncheckAll
-com.mannschaft.app.family.service.ShoppingListService#updateItem
-com.mannschaft.app.family.service.ShoppingListService#updateList
-com.mannschaft.app.family.service.WallpaperService#getAvailableWallpapers
 
 ## filesharing
 
@@ -124,8 +86,6 @@ com.mannschaft.app.incident.service.IncidentService#requireMemberOrConceal
 com.mannschaft.app.incident.service.MaintenanceScheduleService#requireMemberOrConceal
 
 ## jobmatching
-com.mannschaft.app.jobmatching.policy.JobPolicy#canApply
-com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 
 ## knowledgebase
 
@@ -135,24 +95,12 @@ com.mannschaft.app.jobmatching.policy.JobPolicy#isNonSupporterMember
 com.mannschaft.app.match.controller.MatchStatsController#assertCanViewOtherUserStats
 
 ## matching
-com.mannschaft.app.matching.service.MatchProposalService#checkProposalReadAccess
-com.mannschaft.app.matching.service.MatchProposalService#listProposals
 
 ## member
-com.mannschaft.app.member.service.MemberProfileFieldService#listFields
-com.mannschaft.app.member.service.MemberSubtabVisibilityService#updateSettings
-com.mannschaft.app.member.service.TeamPageService#checkPageMembershipOrNotFound
-com.mannschaft.app.member.service.TeamPageService#checkPageViewableOrNotFound
-com.mannschaft.app.member.service.TeamPageService#listPages
 
 ## memberinfo
-com.mannschaft.app.memberinfo.service.MemberInfoFieldService#getFields
-com.mannschaft.app.memberinfo.service.MemberInfoResponseService#getMyResponses
-com.mannschaft.app.memberinfo.service.MemberInfoResponseService#upsertMyResponses
 
 ## membership
-com.mannschaft.app.membership.service.CheckinLocationService#getLocations
-com.mannschaft.app.membership.service.MemberCardService#requireMemberOrConceal
 
 ## notification
 
@@ -181,18 +129,6 @@ com.mannschaft.app.promotion.service.PromotionService#list
 ## property
 
 ## proxyvote
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#cancelDelegation
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#delegate
-com.mannschaft.app.proxyvote.service.ProxyDelegationService#getAttendance
-com.mannschaft.app.proxyvote.service.ProxyVoteCastService#castVote
-com.mannschaft.app.proxyvote.service.ProxyVoteCastService#updateVote
-com.mannschaft.app.proxyvote.service.ProxyVoteCommentService#createComment
-com.mannschaft.app.proxyvote.service.ProxyVoteCommentService#listComments
-com.mannschaft.app.proxyvote.service.ProxyVoteExportService#exportMinutesPdf
-com.mannschaft.app.proxyvote.service.ProxyVoteExportService#exportResultsCsv
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#getResults
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#getSession
-com.mannschaft.app.proxyvote.service.ProxyVoteSessionService#listSessions
 
 ## queue
 com.mannschaft.app.queue.service.QueueAccessGuard#requireScopeMember
@@ -200,16 +136,6 @@ com.mannschaft.app.queue.service.QueueAccessGuard#requireScopeMember
 ## receipt
 
 ## recruitment
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#getTemplate
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#isScopeInsider
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireDraftViewer
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireListingAdmin
-com.mannschaft.app.recruitment.service.RecruitmentListingFacade#requireTemplateAdmin
-com.mannschaft.app.recruitment.service.RecruitmentListingService#listByScope
-com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade#requireScopeAdmin
-com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade#waiveDenial
-com.mannschaft.app.recruitment.service.RecruitmentSubcategoryService#listByScope
-com.mannschaft.app.recruitment.service.RecruitmentTemplateService#listByScope
 
 ## repairplan
 
@@ -234,9 +160,6 @@ com.mannschaft.app.safetycheck.service.SafetyTemplateService#updateScopedTemplat
 ## schedule
 
 ## school
-com.mannschaft.app.school.service.AttendanceRequirementService#listOrganizationRules
-com.mannschaft.app.school.service.AttendanceRequirementService#listTeamRules
-com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isActiveHomeroomTeacher
 
 ## service
 com.mannschaft.app.service.service.ServiceRecordExportService#exportOrNull
@@ -277,38 +200,11 @@ com.mannschaft.app.ticket.service.TicketAccessGuard#requireTeamMember
 ## timeline
 
 ## timetable
-com.mannschaft.app.timetable.service.TimetableChangeService#getChanges
-com.mannschaft.app.timetable.service.TimetablePeriodTemplateService#getByOrganization
-com.mannschaft.app.timetable.service.TimetableService#getById
-com.mannschaft.app.timetable.service.TimetableService#getByIdWithoutTeam
-com.mannschaft.app.timetable.service.TimetableService#getByTeamId
-com.mannschaft.app.timetable.service.TimetableService#getEffective
-com.mannschaft.app.timetable.service.TimetableSlotService#getSlots
-com.mannschaft.app.timetable.service.TimetableSlotService#getSlotsByDay
-com.mannschaft.app.timetable.service.TimetableSlotService#getSubjectSuggestions
-com.mannschaft.app.timetable.service.TimetableSlotService#getTodaySlots
-com.mannschaft.app.timetable.service.TimetableSlotService#getWeeklyView
-com.mannschaft.app.timetable.service.TimetableTermService#getOrganizationTerms
-com.mannschaft.app.timetable.service.TimetableTermService#getTeamTerms
 
 ## todo
 
 ## tournament
-com.mannschaft.app.tournament.entry.TournamentEntryMemberService#checkEntryViewable
-com.mannschaft.app.tournament.entry.TournamentEntryTemplateService#checkTemplateViewable
-com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#resolveMyParticipant
-com.mannschaft.app.tournament.roster.FixtureRosterService#requireTeamMember
-com.mannschaft.app.tournament.service.TournamentTemplateService#getTemplate
-com.mannschaft.app.tournament.service.TournamentTemplateService#listTemplates
 
 ## translation
 
 ## workflow
-com.mannschaft.app.workflow.service.WorkflowApprovalService#decide
-com.mannschaft.app.workflow.service.WorkflowCommentService#findVisibleRequestOrThrow
-com.mannschaft.app.workflow.service.WorkflowRequestAttachmentService#findVisibleRequestOrThrow
-com.mannschaft.app.workflow.service.WorkflowRequestService#checkRequestVisibility
-com.mannschaft.app.workflow.service.WorkflowRequestService#createRequestAsUser
-com.mannschaft.app.workflow.service.WorkflowRequestService#listRequests
-com.mannschaft.app.workflow.service.WorkflowTemplateService#getTemplate
-com.mannschaft.app.workflow.service.WorkflowTemplateService#listTemplates

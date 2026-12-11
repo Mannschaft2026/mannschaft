@@ -56,7 +56,8 @@ public class MemberWorkConstraintFacade {
         manageGate.requireManage(currentUserId, teamId, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         // 対象の在籍は共通の門で判定する（F00 §20.5.1）。拒否コードは権限不足と同一の WORK_CONSTRAINT_FORBIDDEN を保つため
         // 真偽版で判定して自前で投げる（非公開チームに在籍する MEMBER 未満の対象も在籍者でない側に倒す。AC-0159-94）。
-        if (!scopeContentAccessGate.canAccessScopeContent(userId, teamId, TEAM)) {
+        // 対象者（本人以外）の資格判定なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA）
+        if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, teamId, TEAM)) {
             throw new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         }
         return workConstraintService.upsertConstraint(teamId, userId, request, currentUserId);

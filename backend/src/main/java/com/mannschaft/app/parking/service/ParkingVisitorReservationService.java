@@ -39,9 +39,11 @@ import java.util.Set;
  * 他スコープから閲覧/操作可能なBOLA）。対象の {@link ParkingVisitorReservationEntity#getSpaceId()}
  * から区画を scope 込みで fetch し、entity 由来の scopeType/scopeId で認可する。
  * 閲覧（一覧・詳細）は Controller の requireScopeMember と閲覧範囲（CMP-261202-0039: ADMIN / MANAGE_PARKING 保有者は全件、
- * それ以外は本人分のみ）、承認/拒否/チェックイン/完了は ADMIN または MANAGE_PARKING 保有者のみ
+ * それ以外は本人分のみ）、承認/拒否は ADMIN または MANAGE_PARKING 保有者のみ
  * （CMP-261209-0439。判定は D-3T 回避のため入口の {@link ParkingApplicationAccessPolicy#canManage} が行い、
- * 結果を {@code canManage} で受ける）、cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
+ * 結果を {@code canManage} で受ける）、チェックイン/完了は加えて予約者本人にも許可する（スコープ設定
+ * {@code visitorSelfCheckInAllowed} で受付・管理者に絞れる。CMP-261209-0440）、
+ * cancel は予約者本人（{@code reservedBy}）によるセルフキャンセルを許容する。</p>
  */
 @Slf4j
 @Service
@@ -207,14 +209,16 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * チェックインする（ADMIN または MANAGE_PARKING 保有者のみ）。
+     * チェックインする（ADMIN・MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人。CMP-261209-0440）。
      *
+     * @param currentUserId 操作ユーザー（予約者本人かの判定に使う）
      * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse checkIn(String scopeType, Long scopeId, Long id, boolean canManage) {
-        requireManage(canManage);
-        ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
+    public VisitorReservationResponse checkIn(String scopeType, Long scopeId, Long id, Long currentUserId,
+                                              boolean canManage) {
+        ParkingVisitorReservationEntity entity = findOperableReservationOrThrow(scopeType, scopeId, id, currentUserId,
+                canManage);
         if (entity.getStatus() != VisitorReservationStatus.CONFIRMED) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -225,14 +229,16 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 完了にする（ADMIN または MANAGE_PARKING 保有者のみ）。
+     * 完了にする（ADMIN・MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人。CMP-261209-0440）。
      *
+     * @param currentUserId 操作ユーザー（予約者本人かの判定に使う）
      * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
      */
     @Transactional
-    public VisitorReservationResponse complete(String scopeType, Long scopeId, Long id, boolean canManage) {
-        requireManage(canManage);
-        ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
+    public VisitorReservationResponse complete(String scopeType, Long scopeId, Long id, Long currentUserId,
+                                               boolean canManage) {
+        ParkingVisitorReservationEntity entity = findOperableReservationOrThrow(scopeType, scopeId, id, currentUserId,
+                canManage);
         if (entity.getStatus() != VisitorReservationStatus.CHECKED_IN) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
@@ -257,7 +263,7 @@ public class ParkingVisitorReservationService {
     }
 
     /**
-     * 承認・却下・チェックイン・完了の権限を要求する（CMP-261209-0439）。非該当は 403（COMMON_002）。
+     * 承認・却下の権限を要求する（CMP-261209-0439）。非該当は 403（COMMON_002）。
      * 予約 ID の存在を問わず同じ 403 にするため、予約の取得より前に呼ぶ（存在オラクルを作らない）。
      */
     private static void requireManage(boolean canManage) {
@@ -299,6 +305,37 @@ public class ParkingVisitorReservationService {
                     space.getId(), space.getSpaceNumber(), !reservedSpaceIds.contains(space.getId())));
         }
         return new AvailabilityResponse(date, spaces);
+    }
+
+    /**
+     * チェックイン・完了の対象予約を、操作者の権限に応じて取得する（CMP-261209-0440）。
+     *
+     * <ol>
+     *   <li>{@code canManage=true}（ADMIN / MANAGE_PARKING 保有者）は他人の予約も操作できる。</li>
+     *   <li>それ以外は予約者本人の予約だけが対象。存在しない・他スコープ・他人の予約は区別せず
+     *       {@code VISITOR_RESERVATION_NOT_FOUND}（404）にする（詳細取得と同じ存在秘匿）。</li>
+     *   <li>本人の予約でも、スコープの設定 {@code visitorSelfCheckInAllowed=false} なら
+     *       {@code VISITOR_SELF_CHECK_IN_DISABLED}（403）。設定が未作成なら既定の true として扱う。</li>
+     * </ol>
+     * 状態の検証は呼び出し側が行う（権限・存在の判定の後）。
+     */
+    private ParkingVisitorReservationEntity findOperableReservationOrThrow(String scopeType, Long scopeId, Long id,
+                                                                          Long currentUserId, boolean canManage) {
+        ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
+        if (canManage) {
+            return entity;
+        }
+        if (!entity.getReservedBy().equals(currentUserId)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_RESERVATION_NOT_FOUND);
+        }
+        boolean selfAllowed = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
+                .map(ParkingSettingsEntity::getVisitorSelfCheckInAllowed)
+                .map(Boolean.TRUE::equals)
+                .orElse(true);
+        if (!selfAllowed) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_SELF_CHECK_IN_DISABLED);
+        }
+        return entity;
     }
 
     /**

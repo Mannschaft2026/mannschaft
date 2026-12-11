@@ -26,7 +26,7 @@ public class TeamFriendIncomingFollowFacade {
         accessControlService.checkPermission(userId, teamId, "TEAM", "MANAGE_FRIEND_TEAMS");
         // CMP-261124-0159: 権限（ロールだけで通る経路を含む）に親チーム上限を AND する。非公開チームの正式メンバー以上でない者は
         // 権限なしと同一の 403（COMMON_002）。公開側のチームでは従来と同一。
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         var rows = queryService.findIncomingFollows(teamId, pageable);

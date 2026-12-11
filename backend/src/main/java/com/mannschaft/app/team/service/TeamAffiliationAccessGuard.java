@@ -56,7 +56,7 @@ public class TeamAffiliationAccessGuard {
      */
     public void requireOperatorForRead(Long userId, Long teamId) {
         requireOperator(userId, teamId);
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, SCOPE_TYPE_TEAM)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, SCOPE_TYPE_TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

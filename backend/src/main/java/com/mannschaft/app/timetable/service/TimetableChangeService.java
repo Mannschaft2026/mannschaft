@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.TimetableChangeType;
 import com.mannschaft.app.timetable.TimetableErrorCode;
@@ -34,6 +35,8 @@ public class TimetableChangeService {
     private final TimetableRepository timetableRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 認可根治Wave2: F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -61,7 +64,7 @@ public class TimetableChangeService {
     public List<TimetableChangeEntity> getChanges(Long timetableId, LocalDate from, LocalDate to,
                                                    TimetableChangeType changeType, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        accessControlService.checkMembership(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
 
         List<TimetableChangeEntity> changes =
                 changeRepository.findByTimetableIdAndTargetDateBetweenOrderByTargetDateAscPeriodNumberAsc(

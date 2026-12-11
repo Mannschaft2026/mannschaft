@@ -92,7 +92,7 @@ class TeamFriendPendingFollowFacadeTest {
     @Test
     @org.junit.jupiter.api.DisplayName("CMP-261124-0159: 権限があっても親チーム上限を越える者は権限なしと同一の 403 COMMON_002 で、social を読まない")
     void 上限越えは権限なしと同一応答で一覧を読まない() {
-        when(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+        when(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
 
         assertThatThrownBy(() -> facade.getPendingFollows(TEAM_ID, USER_ID, PAGE))
                 .isInstanceOf(BusinessException.class)

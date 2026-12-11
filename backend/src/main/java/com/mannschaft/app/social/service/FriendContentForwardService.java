@@ -267,7 +267,7 @@ public class FriendContentForwardService {
         requireManageFriendTeams(userId, teamId);
         // CMP-261124-0159: 転送履歴は自チームの投稿（中身）を返す読み取り。権限（ロールだけで通る経路を含む）に親チーム上限を
         // AND し、非公開チームの正式メンバー以上でない者は権限なしと同一の 403（COMMON_002）にする。
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, SCOPE_TEAM)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, SCOPE_TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
 

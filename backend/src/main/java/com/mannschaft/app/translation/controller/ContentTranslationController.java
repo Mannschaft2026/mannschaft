@@ -3,6 +3,8 @@ package com.mannschaft.app.translation.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.translation.service.ContentTranslationService;
@@ -178,7 +180,9 @@ public class ContentTranslationController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // CMP-261124-0159: 応答に翻訳本文を含む書き込み。ADMIN / DEPUTY の判定に親チーム上限を AND する
-        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, teamId, "TEAM");
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return contentTranslationService.publishTranslation(id, "TEAM", teamId);
     }
@@ -211,7 +215,9 @@ public class ContentTranslationController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // CMP-261124-0159: 管理者向けの統計（中身）。ADMIN / DEPUTY の判定に親チーム上限を AND する
-        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, teamId, "TEAM");
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return contentTranslationService.getDashboard("TEAM", teamId);
     }

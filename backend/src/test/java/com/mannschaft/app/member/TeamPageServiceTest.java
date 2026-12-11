@@ -1,6 +1,7 @@
 package com.mannschaft.app.member;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -50,6 +51,7 @@ class TeamPageServiceTest {
     @Mock private MemberProfileRepository profileRepository;
     @Mock private MemberMapper memberMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
     @InjectMocks private TeamPageService service;
 
@@ -318,7 +320,7 @@ class TeamPageServiceTest {
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -494,7 +496,7 @@ class TeamPageServiceTest {
                     .build(); // DRAFT・MEMBERS_ONLY
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
 
             assertThat(service.getPage(ACTOR_ID, 1L)).isNotNull();
             org.mockito.Mockito.verifyNoInteractions(memberSubtabVisibilityService);
@@ -508,7 +510,7 @@ class TeamPageServiceTest {
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.MEMBERS_ONLY).build();
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, 1L, "TEAM", "MEMBER")).willReturn(false);
 
             assertThat(service.getPage(ACTOR_ID, 1L)).isNotNull();
@@ -523,7 +525,7 @@ class TeamPageServiceTest {
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.PUBLIC).build();
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
                     .isInstanceOf(BusinessException.class)
@@ -541,7 +543,7 @@ class TeamPageServiceTest {
             stubDetail(entity);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
                     .isInstanceOf(BusinessException.class)
@@ -601,6 +603,61 @@ class TeamPageServiceTest {
 
             // Then
             verify(pageRepository).save(any(TeamPageEntity.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("CMP-261124-0159 PR-W3: チームの親チーム上限（非公開チーム）")
+    class MembersOnlyTeamCap {
+
+        private TeamPageEntity teamPage() {
+            return TeamPageEntity.builder().teamId(1L).title("紹介").slug("intro").pageType(PageType.MAIN)
+                    .status(PageStatus.PUBLISHED).visibility(PageVisibility.PUBLIC).build();
+        }
+
+        @Test
+        @DisplayName("管理者の高速パスにも上限を AND する: 在籍なしのロール残存の元管理者は V1 404(MEMBER_001)")
+        void 在籍なしのロール残存管理者は404() {
+            given(pageRepository.findById(1L)).willReturn(Optional.of(teamPage()));
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
+            verify(sectionRepository, never()).findByTeamPageIdOrderBySortOrder(any());
+        }
+
+        @Test
+        @DisplayName("上限を越えない管理者（公開チーム・非公開チームの正式メンバー）は従来どおり読める")
+        void 上限内の管理者は読める() {
+            given(pageRepository.findById(1L)).willReturn(Optional.of(teamPage()));
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
+            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
+            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
+            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
+            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
+                    new TeamPageResponse(1L, 1L, null, "紹介", "intro",
+                            "MAIN", null, null, null, "PUBLIC", "PUBLISHED", false, 0, null, null, null, null, null));
+
+            assertThat(service.getPage(ACTOR_ID, 1L).getSlug()).isEqualTo("intro");
+        }
+
+        @Test
+        @DisplayName("チームのページ一覧は門を通り、上限を越える者は本文を引かずに COMMON_002 で拒否される")
+        void 一覧は門で拒否される() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(scopeContentAccessGate).checkScopeContentAccess(ACTOR_ID, 1L, "TEAM");
+
+            assertThatThrownBy(() -> service.listPages(ACTOR_ID, 1L, null, PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(pageRepository, never()).findByTeamIdOrderBySortOrder(any(), any());
         }
     }
 }

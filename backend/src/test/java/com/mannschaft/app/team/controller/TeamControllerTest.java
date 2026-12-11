@@ -430,19 +430,21 @@ class TeamControllerTest {
     void getPermissionGroups_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         given(permissionGroupService.getPermissionGroups(TEAM_ID, "TEAM")).willReturn(List.of());
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         assertThat(controller.getPermissionGroups(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.OK);
-        // CMP-261124-0159: ADMIN / DEPUTY の判定に親チーム上限を AND した門を通す
-        verify(scopeContentAccessGate).checkScopeAdminOrAboveContentAccess(USER_ID, TEAM_ID, "TEAM");
+        // CMP-261124-0159: ADMIN / DEPUTY の判定に親チーム上限を AND した PR-SA の門（isScopeAdminOrAbove）を通す
+        verify(scopeContentAccessGate).isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
     @DisplayName("getPermissionGroups: ADMIN/DEPUTY でなければ 403（権限設計の閲覧を遮断）")
     void getPermissionGroups_403_whenNotAdmin() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                .given(scopeContentAccessGate).checkScopeAdminOrAboveContentAccess(USER_ID, TEAM_ID, "TEAM");
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         assertThatThrownBy(() -> controller.getPermissionGroups(TEAM_SLUG))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         verify(permissionGroupService, Mockito.never()).getPermissionGroups(TEAM_ID, "TEAM");
     }
 

@@ -71,7 +71,7 @@ public class FriendNotificationController {
         // CMP-261124-0159: フレンド受信通知は自チームの中身を返す読み取り。権限（ロールだけで通る経路を含む）に親チーム上限を AND し、
         // 非公開チームの正式メンバー以上でない者は権限なしと同一の 403（COMMON_002）にする。
         // FriendNotificationService はコンストラクタ署名が凍結ストア（D-5）の照合キーのため、門はトランザクションの外のここで通す。
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, "TEAM")) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, id, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         Page<NotificationResponse> result =
