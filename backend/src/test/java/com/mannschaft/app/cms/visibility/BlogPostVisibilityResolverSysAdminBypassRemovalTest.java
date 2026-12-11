@@ -61,6 +61,7 @@ class BlogPostVisibilityResolverSysAdminBypassRemovalTest {
     @BeforeEach
     void setUp() {
         resolver = new BlogPostVisibilityResolver(blogPostRepository, paymentGateService,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class),
                 membershipBatchQueryService, templateEvaluator,
                 new VisibilityMetrics(new SimpleMeterRegistry()), followBatchService, auditLogService);
     }

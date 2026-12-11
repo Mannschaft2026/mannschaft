@@ -2,6 +2,7 @@ package com.mannschaft.app.member.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -50,6 +51,7 @@ class MemberSubtabVisibilityServiceTest {
     private MemberSubtabRoleVisibilityRepository repository;
     @Mock
     private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private DomainEventPublisher domainEventPublisher;
     @Mock
@@ -69,7 +71,7 @@ class MemberSubtabVisibilityServiceTest {
         MemberSubtabVisibilityWriter writer =
                 new MemberSubtabVisibilityWriter(repository, domainEventPublisher, objectMapper);
         service = new MemberSubtabVisibilityService(
-                repository, accessControlService, nameResolverService, writer);
+                repository, accessControlService, scopeContentAccessGate, nameResolverService, writer);
     }
 
     @Nested
@@ -198,13 +200,13 @@ class MemberSubtabVisibilityServiceTest {
         }
 
         @Test
-        @DisplayName("Z-C1: 所属のない SYSTEM_ADMIN は更新できない（checkMembership の 403 COMMON_002・保存しない）")
+        @DisplayName("Z-C1: 所属のない SYSTEM_ADMIN は更新できない（書込の門 checkMembershipForWrite の 403 COMMON_002・保存しない）")
         void 所属のないSYSTEM_ADMINは更新できない() {
             // 戦役 Z-C1: 旧テスト（検分修正 4巡目・P2）は isSystemAdmin=true で checkMembership をスキップして更新できるとしていた。
-            // 運営によるテナントの公開設定の書換は廃止（マスター決定 2026-11-26）。常に checkMembership が走り、所属が無ければ 403。
+            // 運営によるテナントの公開設定の書換は廃止（マスター決定 2026-11-26）。常に書込の門（checkMembershipForWrite。main で checkMembership から移行）が走り、所属が無ければ 403。
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+                    .given(scopeContentAccessGate).checkMembershipForWrite(USER_ID, ORG_ID, "ORGANIZATION");
 
             UpdateMemberSubtabVisibilityRequest request = buildRequest("member_profiles", MinRole.PUBLIC);
 
@@ -212,7 +214,7 @@ class MemberSubtabVisibilityServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
-            verify(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, ORG_ID, "ORGANIZATION");
             verify(repository, never()).save(org.mockito.ArgumentMatchers.any());
             verify(accessControlService, never()).isSystemAdmin(org.mockito.ArgumentMatchers.anyLong());
         }

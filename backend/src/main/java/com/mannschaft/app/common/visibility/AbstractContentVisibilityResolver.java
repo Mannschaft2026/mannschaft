@@ -474,9 +474,15 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         }
         java.util.Map<ScopeKey, String> roles = new java.util.HashMap<>(snapshot.roleByScope());
         roles.put(scope, delegatedRole);
+        // 委任役割は閲覧者本人のロールを置き換えるため、本人の「在籍の無いロール」（PR-SA）の印は当該スコープから外す
+        java.util.Set<Long> roleOnly = new java.util.HashSet<>(snapshot.roleOnlyTeamIds());
+        if ("TEAM".equals(scope.scopeType())) {
+            roleOnly.remove(scope.scopeId());
+        }
         return new UserScopeRoleSnapshot(snapshot.systemAdmin(), roles, snapshot.parentOrgByScope(),
                 snapshot.orgMemberOf(), snapshot.suspendedOrgIds(), snapshot.descendantMemberOfOrgIds(),
-                snapshot.orgRoleByScope(), snapshot.descendantRoleByOrgId(), snapshot.membersOnlyTeamIds());
+                snapshot.orgRoleByScope(), snapshot.descendantRoleByOrgId(), snapshot.membersOnlyTeamIds(),
+                java.util.Set.copyOf(roleOnly));
     }
 
     /**

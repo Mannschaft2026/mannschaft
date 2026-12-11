@@ -100,6 +100,7 @@ com/mannschaft/app/match/service/MatchAccessService.java	isSystemAdmin( @ findTe
 com/mannschaft/app/match/visibility/MatchVisibilityResolver.java	isSystemAdmin( @ authorizedMatchIds	1
 com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ checkProposalReadAccess	1
 com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ listProposals	1
+com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ checkPageMemberRoleOrNotFound	1
 com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ queryMemberIdentities	1
 com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ queryMembers	1

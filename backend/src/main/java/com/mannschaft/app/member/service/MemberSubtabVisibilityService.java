@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
@@ -66,6 +67,7 @@ public class MemberSubtabVisibilityService {
 
     private final MemberSubtabRoleVisibilityRepository repository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
     private final MemberSubtabVisibilityWriter writer;
 
@@ -113,11 +115,11 @@ public class MemberSubtabVisibilityService {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
 
-        // 認可: スコープ所属＋更新権限（Service 層入口二重防御）。
+        // 認可: スコープ所属＋更新権限（Service 層入口二重防御。所属は書込の門 checkMembershipForWrite で見る）。
         // Z-C1: 運営アカウント（SYSTEM_ADMIN）の素通しは除去した（運営によるテナントの公開設定の書換は
         // 廃止。マスター決定 2026-11-26。チーム・組織の管理者が行う）。所属のない運営アカウントは
-        // checkMembership で拒否される。
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+        // checkMembershipForWrite で拒否される。
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, scopeId, scopeType.name());
         checkUpdatePermission(currentUserId, scopeId, scopeType.name());
 
         // 表示名の先読み（TX 外・書き込み前）: 既存の更新者＋今回の更新者（書き込み後は自分が更新者になる）
