@@ -69,36 +69,6 @@ com.mannschaft.app.facility.service.FacilityAccessGuard#requireFacilityMember
 com.mannschaft.app.facility.service.FacilityAccessGuard#requireScopeMember
 
 ## family
-com.mannschaft.app.family.service.AnniversaryService#createAnniversary
-com.mannschaft.app.family.service.AnniversaryService#deleteAnniversary
-com.mannschaft.app.family.service.AnniversaryService#getAnniversaries
-com.mannschaft.app.family.service.AnniversaryService#getUpcoming
-com.mannschaft.app.family.service.AnniversaryService#updateAnniversary
-com.mannschaft.app.family.service.CoinTossService#getHistory
-com.mannschaft.app.family.service.CoinTossService#share
-com.mannschaft.app.family.service.CoinTossService#toss
-com.mannschaft.app.family.service.DutyRotationService#getDuties
-com.mannschaft.app.family.service.DutyRotationService#getTodayDuties
-com.mannschaft.app.family.service.PresenceIconService#getIcons
-com.mannschaft.app.family.service.PresenceService#getHistory
-com.mannschaft.app.family.service.PresenceService#getStatus
-com.mannschaft.app.family.service.PresenceService#sendGoingOut
-com.mannschaft.app.family.service.PresenceService#sendHome
-com.mannschaft.app.family.service.RoleAliasService#getAliases
-com.mannschaft.app.family.service.ShoppingListService#addItem
-com.mannschaft.app.family.service.ShoppingListService#archiveList
-com.mannschaft.app.family.service.ShoppingListService#copyFromTemplate
-com.mannschaft.app.family.service.ShoppingListService#createList
-com.mannschaft.app.family.service.ShoppingListService#deleteCheckedItems
-com.mannschaft.app.family.service.ShoppingListService#deleteItem
-com.mannschaft.app.family.service.ShoppingListService#deleteList
-com.mannschaft.app.family.service.ShoppingListService#getItems
-com.mannschaft.app.family.service.ShoppingListService#getLists
-com.mannschaft.app.family.service.ShoppingListService#toggleCheck
-com.mannschaft.app.family.service.ShoppingListService#uncheckAll
-com.mannschaft.app.family.service.ShoppingListService#updateItem
-com.mannschaft.app.family.service.ShoppingListService#updateList
-com.mannschaft.app.family.service.WallpaperService#getAvailableWallpapers
 
 ## filesharing
 
@@ -140,20 +110,10 @@ com.mannschaft.app.matching.service.MatchProposalService#checkProposalReadAccess
 com.mannschaft.app.matching.service.MatchProposalService#listProposals
 
 ## member
-com.mannschaft.app.member.service.MemberProfileFieldService#listFields
-com.mannschaft.app.member.service.MemberSubtabVisibilityService#updateSettings
-com.mannschaft.app.member.service.TeamPageService#checkPageMembershipOrNotFound
-com.mannschaft.app.member.service.TeamPageService#checkPageViewableOrNotFound
-com.mannschaft.app.member.service.TeamPageService#listPages
 
 ## memberinfo
-com.mannschaft.app.memberinfo.service.MemberInfoFieldService#getFields
-com.mannschaft.app.memberinfo.service.MemberInfoResponseService#getMyResponses
-com.mannschaft.app.memberinfo.service.MemberInfoResponseService#upsertMyResponses
 
 ## membership
-com.mannschaft.app.membership.service.CheckinLocationService#getLocations
-com.mannschaft.app.membership.service.MemberCardService#requireMemberOrConceal
 
 ## notification
 
@@ -235,9 +195,6 @@ com.mannschaft.app.safetycheck.service.SafetyTemplateService#updateScopedTemplat
 ## schedule
 
 ## school
-com.mannschaft.app.school.service.AttendanceRequirementService#listOrganizationRules
-com.mannschaft.app.school.service.AttendanceRequirementService#listTeamRules
-com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isActiveHomeroomTeacher
 
 ## service
 com.mannschaft.app.service.service.ServiceRecordExportService#exportOrNull

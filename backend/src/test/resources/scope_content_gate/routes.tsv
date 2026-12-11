@@ -107,20 +107,20 @@ R-facility-10	HTTP	GET /api/v1/teams/{teamId}/facilities/{facilityId}/equipment	
 R-facility-11	HTTP	GET /api/v1/teams/{teamId}/facilities	com.mannschaft.app.facility.controller.TeamFacilityController#listFacilities	門	PR-W2		未移行
 R-facility-12	HTTP	GET /api/v1/teams/{teamId}/facilities/settings	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getSettings	門	PR-W2		未移行
 R-facility-13	HTTP	GET /api/v1/teams/{teamId}/facilities/stats	com.mannschaft.app.facility.controller.TeamFacilitySettingsController#getStats	門	PR-W2		未移行
-R-family-1	HTTP	GET /api/v1/teams/{teamId}/anniversaries	com.mannschaft.app.family.controller.AnniversaryController#getAnniversaries	門	PR-W3		未移行
-R-family-2	HTTP	GET /api/v1/teams/{teamId}/anniversaries/upcoming	com.mannschaft.app.family.controller.AnniversaryController#getUpcoming	門	PR-W3		未移行
-R-family-3	HTTP	GET /api/v1/teams/{teamId}/coin-toss/history	com.mannschaft.app.family.controller.CoinTossController#getHistory	門	PR-W3		未移行
-R-family-4	HTTP	GET /api/v1/teams/{teamId}/duties	com.mannschaft.app.family.controller.DutyRotationController#getDuties	門	PR-W3		未移行
-R-family-5	HTTP	GET /api/v1/teams/{teamId}/duties/today	com.mannschaft.app.family.controller.DutyRotationController#getTodayDuties	門	PR-W3		未移行
-R-family-6	HTTP	GET /api/v1/teams/{teamId}/presence/history	com.mannschaft.app.family.controller.PresenceController#getHistory	門	PR-W3		未移行
-R-family-7	HTTP	GET /api/v1/teams/{teamId}/presence/stats	com.mannschaft.app.family.controller.PresenceController#getStats	門	PR-W3		未移行
-R-family-8	HTTP	GET /api/v1/teams/{teamId}/presence/status	com.mannschaft.app.family.controller.PresenceController#getStatus	門	PR-W3		未移行
-R-family-9	HTTP	GET /api/v1/teams/{teamId}/presence/icons	com.mannschaft.app.family.controller.PresenceIconController#getIcons	門	PR-W3		未移行
-R-family-10	HTTP	GET /api/v1/teams/{teamId}/role-aliases	com.mannschaft.app.family.controller.RoleAliasController#getAliases	門	PR-W3		未移行
-R-family-11	HTTP	GET /api/v1/teams/{teamId}/shopping-lists/{id}/items	com.mannschaft.app.family.controller.ShoppingListController#getItems	門	PR-W3		未移行
-R-family-12	HTTP	GET /api/v1/teams/{teamId}/shopping-lists	com.mannschaft.app.family.controller.ShoppingListController#getLists	門	PR-W3		未移行
-R-family-13	HTTP	GET /api/v1/teams/{teamId}/care-overrides/{careLinkId}	com.mannschaft.app.family.controller.TeamCareOverrideController#getTeamOverride	門	PR-W3		未移行
-R-family-14	HTTP	GET /api/v1/teams/{teamId}/wallpapers	com.mannschaft.app.family.controller.WallpaperController#getWallpapers	門	PR-W3		未移行
+R-family-1	HTTP	GET /api/v1/teams/{teamId}/anniversaries	com.mannschaft.app.family.controller.AnniversaryController#getAnniversaries	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-2	HTTP	GET /api/v1/teams/{teamId}/anniversaries/upcoming	com.mannschaft.app.family.controller.AnniversaryController#getUpcoming	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-3	HTTP	GET /api/v1/teams/{teamId}/coin-toss/history	com.mannschaft.app.family.controller.CoinTossController#getHistory	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-4	HTTP	GET /api/v1/teams/{teamId}/duties	com.mannschaft.app.family.controller.DutyRotationController#getDuties	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-5	HTTP	GET /api/v1/teams/{teamId}/duties/today	com.mannschaft.app.family.controller.DutyRotationController#getTodayDuties	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-6	HTTP	GET /api/v1/teams/{teamId}/presence/history	com.mannschaft.app.family.controller.PresenceController#getHistory	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-7	HTTP	GET /api/v1/teams/{teamId}/presence/stats	com.mannschaft.app.family.controller.PresenceController#getStats	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-8	HTTP	GET /api/v1/teams/{teamId}/presence/status	com.mannschaft.app.family.controller.PresenceController#getStatus	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-9	HTTP	GET /api/v1/teams/{teamId}/presence/icons	com.mannschaft.app.family.controller.PresenceIconController#getIcons	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-10	HTTP	GET /api/v1/teams/{teamId}/role-aliases	com.mannschaft.app.family.controller.RoleAliasController#getAliases	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-11	HTTP	GET /api/v1/teams/{teamId}/shopping-lists/{id}/items	com.mannschaft.app.family.controller.ShoppingListController#getItems	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-12	HTTP	GET /api/v1/teams/{teamId}/shopping-lists	com.mannschaft.app.family.controller.ShoppingListController#getLists	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-family-13	HTTP	GET /api/v1/teams/{teamId}/care-overrides/{careLinkId}	com.mannschaft.app.family.controller.TeamCareOverrideController#getTeamOverride	対象外	PR-W3	FamilyScopeContentAccessMatrixIT#ケア通知上書きは当事者本人の設定でチームの上限の対象外	移行済み
+R-family-14	HTTP	GET /api/v1/teams/{teamId}/wallpapers	com.mannschaft.app.family.controller.WallpaperController#getWallpapers	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-faq-1	HTTP	GET /api/v1/admin/teams/{teamId}/faqs	com.mannschaft.app.faq.controller.AdminFaqController#getTeamFaqs	未分類	PR-Z		未移行
 R-filesharing-1	HTTP	GET /api/v1/teams/{teamId}/folders/{folderId}	com.mannschaft.app.filesharing.controller.TeamFolderController#getFolder	門	PR-D1	FilesharingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-filesharing-2	HTTP	GET /api/v1/teams/{teamId}/folders/{folderId}/children	com.mannschaft.app.filesharing.controller.TeamFolderController#listChildFolders	門	PR-D1	FilesharingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -183,14 +183,14 @@ R-matching-4	HTTP	GET /api/v1/teams/{teamId}/matching/requests	com.mannschaft.ap
 R-matching-5	HTTP	GET /api/v1/teams/{teamId}/matching/reviews	com.mannschaft.app.matching.controller.MatchReviewController#getTeamReviews	門	PR-W9		未移行
 R-matching-6	HTTP	GET /api/v1/teams/{teamId}/matching/templates	com.mannschaft.app.matching.controller.MatchTemplateController#listTemplates	門	PR-W9		未移行
 R-matching-7	HTTP	GET /api/v1/teams/{teamId}/matching/ng-teams	com.mannschaft.app.matching.controller.NgTeamController#listNgTeams	門	PR-W9		未移行
-R-memberinfo-1	HTTP	GET /api/v1/teams/{teamId}/member-info/fields	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getFields	門	PR-W3		未移行
-R-memberinfo-2	HTTP	GET /api/v1/teams/{teamId}/member-info/responses/me	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getMyResponses	門	PR-W3		未移行
-R-memberinfo-3	HTTP	GET /api/v1/teams/{teamId}/member-info/responses/status	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getStatus	門	PR-W3		未移行
-R-membership-1	HTTP	GET /api/v1/teams/{teamId}/checkins/stats	com.mannschaft.app.membership.controller.TeamMemberCardController#getCheckinStats	門	PR-W3		未移行
-R-membership-2	HTTP	GET /api/v1/teams/{teamId}/checkin-locations/{locationId}/qr	com.mannschaft.app.membership.controller.TeamMemberCardController#getLocationQr	門	PR-W3		未移行
-R-membership-3	HTTP	GET /api/v1/teams/{teamId}/checkin-locations	com.mannschaft.app.membership.controller.TeamMemberCardController#getLocations	門	PR-W3		未移行
-R-membership-4	HTTP	GET /api/v1/teams/{teamId}/checkins	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamCheckins	門	PR-W3		未移行
-R-membership-5	HTTP	GET /api/v1/teams/{teamId}/member-cards	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamMemberCards	門	PR-W3		未移行
+R-memberinfo-1	HTTP	GET /api/v1/teams/{teamId}/member-info/fields	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getFields	門	PR-W3	MemberinfoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-memberinfo-2	HTTP	GET /api/v1/teams/{teamId}/member-info/responses/me	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getMyResponses	門	PR-W3	MemberinfoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-memberinfo-3	HTTP	GET /api/v1/teams/{teamId}/member-info/responses/status	com.mannschaft.app.memberinfo.controller.TeamMemberInfoController#getStatus	門	PR-W3	MemberinfoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-membership-1	HTTP	GET /api/v1/teams/{teamId}/checkins/stats	com.mannschaft.app.membership.controller.TeamMemberCardController#getCheckinStats	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-membership-2	HTTP	GET /api/v1/teams/{teamId}/checkin-locations/{locationId}/qr	com.mannschaft.app.membership.controller.TeamMemberCardController#getLocationQr	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-membership-3	HTTP	GET /api/v1/teams/{teamId}/checkin-locations	com.mannschaft.app.membership.controller.TeamMemberCardController#getLocations	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-membership-4	HTTP	GET /api/v1/teams/{teamId}/checkins	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamCheckins	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-membership-5	HTTP	GET /api/v1/teams/{teamId}/member-cards	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamMemberCards	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-1	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getDetail	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-2	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getRecipients	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-3	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients/page	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getRecipientsPage	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -246,6 +246,16 @@ R-promotion-3	HTTP	GET /api/v1/teams/{teamId}/promotions/{id}	com.mannschaft.app
 R-promotion-4	HTTP	GET /api/v1/teams/{teamId}/promotions/{id}/stats	com.mannschaft.app.promotion.controller.TeamPromotionController#getStats	門	PR-W7	PromotionScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-promotion-5	HTTP	GET /api/v1/teams/{teamId}/promotions	com.mannschaft.app.promotion.controller.TeamPromotionController#list	門	PR-W7	PromotionScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-promotion-6	HTTP	GET /api/v1/teams/{teamId}/segment-presets	com.mannschaft.app.promotion.controller.TeamSegmentPresetController#list	門	PR-W7	PromotionScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-1	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/categories/suggestions	com.mannschaft.app.property.controller.PropertyWorkPackageController#categorySuggestions	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-2	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/gantt	com.mannschaft.app.property.controller.PropertyWorkPackageController#gantt	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-3	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/{packageId}	com.mannschaft.app.property.controller.PropertyWorkPackageController#getPackage	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-4	HTTP	GET /api/v1/{scope}/{scopeId}/property-history	com.mannschaft.app.property.controller.PropertyWorkPackageController#listPackages	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-5	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/timeline	com.mannschaft.app.property.controller.PropertyWorkPackageController#timeline	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-6	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/{vendorId}	com.mannschaft.app.property.controller.VendorController#getVendor	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-7	HTTP	GET /api/v1/{scope}/{scopeId}/vendors	com.mannschaft.app.property.controller.VendorController#listVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-8	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/search	com.mannschaft.app.property.controller.VendorController#searchVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-9	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-property-10	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/{packageId}/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-public-1	HTTP	GET /api/v1/public/organizations/{slug}/activities/{id}	com.mannschaft.app.activity.controller.ActivityPublicController#getOrgPublicActivity	未分類	PR-P		未移行
 R-public-2	HTTP	GET /api/v1/public/activities/{id}	com.mannschaft.app.activity.controller.ActivityPublicController#getPublicActivityById	未分類	PR-P		未移行
 R-public-3	HTTP	GET /api/v1/public/teams/{teamId}/activities/{id}	com.mannschaft.app.activity.controller.ActivityPublicController#getTeamPublicActivity	未分類	PR-P		未移行
@@ -312,16 +322,6 @@ R-recruitment-7	HTTP	GET /api/v1/teams/{teamId}/recruitment-subcategories	com.ma
 R-recruitment-8	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-show-waiver-anchors	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverController#findAnchors	門	PR-W9		未移行
 R-recruitment-9	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-shows/{anchorRecordId}/waivers/candidates	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverController#findCandidates	門	PR-W9		未移行
 R-recruitment-10	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/audit-logs/recruitment-waivers/{operationId}	com.mannschaft.app.recruitment.controller.RecruitmentNoShowWaiverDetailController#getScopeDetail	門	PR-W9		未移行
-R-property-1	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/categories/suggestions	com.mannschaft.app.property.controller.PropertyWorkPackageController#categorySuggestions	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-2	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/gantt	com.mannschaft.app.property.controller.PropertyWorkPackageController#gantt	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-3	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/{packageId}	com.mannschaft.app.property.controller.PropertyWorkPackageController#getPackage	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-4	HTTP	GET /api/v1/{scope}/{scopeId}/property-history	com.mannschaft.app.property.controller.PropertyWorkPackageController#listPackages	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-5	HTTP	GET /api/v1/{scope}/{scopeId}/property-history/timeline	com.mannschaft.app.property.controller.PropertyWorkPackageController#timeline	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-6	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/{vendorId}	com.mannschaft.app.property.controller.VendorController#getVendor	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-7	HTTP	GET /api/v1/{scope}/{scopeId}/vendors	com.mannschaft.app.property.controller.VendorController#listVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-8	HTTP	GET /api/v1/{scope}/{scopeId}/vendors/search	com.mannschaft.app.property.controller.VendorController#searchVendors	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-9	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-property-10	HTTP	POST /api/v1/{scope}/{scopeId}/property-history/{packageId}/export	com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle	門	PR-W1	PropertyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-1	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs/{packId}/download	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#getDownloadUrl	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-2	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/handover-packs	com.mannschaft.app.repairplan.controller.BoardHandoverPackController#listPacks	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-repairplan-3	HTTP	GET /api/v1/{scopeType}/{scopeId}/repair-plan/dashboard	com.mannschaft.app.repairplan.controller.RepairPlanDashboardController#getDashboard	門	PR-W1	RepairplanScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -384,22 +384,22 @@ R-schedule-12	HTTP	GET /api/v1/teams/{teamPublicId}/schedules	com.mannschaft.app
 R-schedule-13	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#get	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-14	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps/by-schedule/{scheduleId}	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#getByConvertedSchedule	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-15	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#list	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
-R-school-1	HTTP	GET /api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/disclosure-history	com.mannschaft.app.school.controller.AttendanceDisclosureController#getDisclosureHistory	門	PR-W3		未移行
-R-school-2	HTTP	GET /api/v1/teams/{teamId}/attendance/locations	com.mannschaft.app.school.controller.AttendanceLocationController#getTeamLocations	門	PR-W3		未移行
-R-school-3	HTTP	GET /api/v1/teams/{teamId}/attendance/permissions	com.mannschaft.app.school.controller.AttendancePermissionController#getPermissions	門	PR-W3		未移行
-R-school-4	HTTP	GET /api/v1/teams/{teamId}/attendance-requirements	com.mannschaft.app.school.controller.AttendanceRequirementController#listTeamRules	門	PR-W3		未移行
-R-school-5	HTTP	GET /api/v1/teams/{teamId}/attendance/requirements/at-risk	com.mannschaft.app.school.controller.AttendanceRequirementEvaluationController#getAtRiskStudents	門	PR-W3		未移行
-R-school-6	HTTP	GET /api/v1/teams/{teamId}/attendance/export	com.mannschaft.app.school.controller.AttendanceStatisticsController#exportCsv	門	PR-W3		未移行
-R-school-7	HTTP	GET /api/v1/teams/{teamId}/attendance/statistics/monthly	com.mannschaft.app.school.controller.AttendanceStatisticsController#getMonthlyStatistics	門	PR-W3		未移行
-R-school-8	HTTP	GET /api/v1/teams/{teamId}/attendance/summaries	com.mannschaft.app.school.controller.AttendanceSummaryController#getClassSummaries	門	PR-W3		未移行
-R-school-9	HTTP	GET /api/v1/teams/{teamId}/homerooms	com.mannschaft.app.school.controller.ClassHomeroomController#listHomerooms	門	PR-W3		未移行
-R-school-10	HTTP	GET /api/v1/teams/{teamId}/attendance/daily	com.mannschaft.app.school.controller.DailyAttendanceController#getDailyAttendance	門	PR-W3		未移行
-R-school-11	HTTP	GET /api/v1/teams/{teamId}/attendance/notices	com.mannschaft.app.school.controller.FamilyAttendanceNoticeController#getTeamNotices	門	PR-W3		未移行
-R-school-12	HTTP	GET /api/v1/teams/{teamId}/attendance/periods	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodAttendance	門	PR-W3		未移行
-R-school-13	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodCandidates	門	PR-W3		未移行
-R-school-14	HTTP	GET /api/v1/teams/{teamId}/attendance/transition-alerts	com.mannschaft.app.school.controller.TransitionAlertController#getAlerts	門	PR-W3		未移行
-R-school-15	HTTP	GET /api/v1/teams/{teamId}/attendance/daily/start-candidates	com.mannschaft.app.school.controller.DailyAttendanceController#getDailyStartCandidates	門	PR-W3		未移行
-R-school-16	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodStartCandidates	門	PR-W3		未移行
+R-school-1	HTTP	GET /api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/disclosure-history	com.mannschaft.app.school.controller.AttendanceDisclosureController#getDisclosureHistory	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-2	HTTP	GET /api/v1/teams/{teamId}/attendance/locations	com.mannschaft.app.school.controller.AttendanceLocationController#getTeamLocations	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-3	HTTP	GET /api/v1/teams/{teamId}/attendance/permissions	com.mannschaft.app.school.controller.AttendancePermissionController#getPermissions	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-4	HTTP	GET /api/v1/teams/{teamId}/attendance-requirements	com.mannschaft.app.school.controller.AttendanceRequirementController#listTeamRules	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-5	HTTP	GET /api/v1/teams/{teamId}/attendance/requirements/at-risk	com.mannschaft.app.school.controller.AttendanceRequirementEvaluationController#getAtRiskStudents	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-6	HTTP	GET /api/v1/teams/{teamId}/attendance/export	com.mannschaft.app.school.controller.AttendanceStatisticsController#exportCsv	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-7	HTTP	GET /api/v1/teams/{teamId}/attendance/statistics/monthly	com.mannschaft.app.school.controller.AttendanceStatisticsController#getMonthlyStatistics	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-8	HTTP	GET /api/v1/teams/{teamId}/attendance/summaries	com.mannschaft.app.school.controller.AttendanceSummaryController#getClassSummaries	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-9	HTTP	GET /api/v1/teams/{teamId}/homerooms	com.mannschaft.app.school.controller.ClassHomeroomController#listHomerooms	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-10	HTTP	GET /api/v1/teams/{teamId}/attendance/daily	com.mannschaft.app.school.controller.DailyAttendanceController#getDailyAttendance	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-11	HTTP	GET /api/v1/teams/{teamId}/attendance/notices	com.mannschaft.app.school.controller.FamilyAttendanceNoticeController#getTeamNotices	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-12	HTTP	GET /api/v1/teams/{teamId}/attendance/periods	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodAttendance	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-13	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodCandidates	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-14	HTTP	GET /api/v1/teams/{teamId}/attendance/transition-alerts	com.mannschaft.app.school.controller.TransitionAlertController#getAlerts	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-15	HTTP	GET /api/v1/teams/{teamId}/attendance/daily/start-candidates	com.mannschaft.app.school.controller.DailyAttendanceController#getDailyStartCandidates	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
+R-school-16	HTTP	GET /api/v1/teams/{teamId}/attendance/periods/{periodNumber}/start-candidates	com.mannschaft.app.school.controller.PeriodAttendanceController#getPeriodStartCandidates	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-service-1	HTTP	GET /api/v1/teams/{teamId}/service-records/export	com.mannschaft.app.service.controller.ServiceRecordController#exportCsv	門	PR-W6		未移行
 R-service-2	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history	com.mannschaft.app.service.controller.ServiceRecordController#getMemberHistory	門	PR-W6		未移行
 R-service-3	HTTP	GET /api/v1/teams/{teamId}/members/{userId}/service-history/summary	com.mannschaft.app.service.controller.ServiceRecordController#getMemberSummary	門	PR-W6		未移行
