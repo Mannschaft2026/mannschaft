@@ -259,8 +259,18 @@ public class ChatChannelService {
         channelAccessGuard.requireChannelCreationScope(
                 channelType, request.getTeamId(), request.getOrganizationId(), isPrivate, createdBy);
 
+        // CMP-261124-0159: 在籍で作成を認める種別（公開・自己参加型のスコープ連動チャンネル）は、作成者も指定メンバーと同じ集合で
+        // 在籍行をロックして再確認する（作成者を集合に入れ、除外対象の作成者を null にして渡す）
+        boolean creatorByMembership = channelType.isScopeChannel() && !isPrivate && channelType.isSelfJoinableScopeChannel();
+        List<Long> membershipChecked = new java.util.ArrayList<>();
+        if (request.getMemberUserIds() != null) {
+            membershipChecked.addAll(request.getMemberUserIds());
+        }
+        if (creatorByMembership) {
+            membershipChecked.add(createdBy);
+        }
         requireScopeMembershipForRequestedMembers(channelType, request.getTeamId(), request.getOrganizationId(),
-                request.getMemberUserIds(), createdBy, isPrivate);
+                membershipChecked, creatorByMembership ? null : createdBy);
 
         validateChannelNameUniqueness(request, channelType);
 
@@ -315,10 +325,14 @@ public class ChatChannelService {
      * <p>CMP-261124-0159: 作成者も在籍行をロックして再確認する（在籍で作れる公開・自己参加型のチャンネルのみ。管理者に限る作成は
      * 権限ロールで判定するので対象外）。在籍の確認の後に非公開化・退会が先にコミットすると、終了した在籍に基づく OWNER 行を
      * 作れてしまう（非公開化は参加行を退出と同じトランザクションで消すため、後から作られた行は残る）。ロックは作成者と
-     * 指定メンバーを 1 つの集合にまとめ、重複を除いて利用者 ID の昇順で取る（互いを指定した同時作成でも循環待ちを作らない）。</p>
+     * 指定メンバーを 1 つの集合にまとめ（作成者を確認する場合は呼び出し側が集合に入れ、除外対象の {@code createdBy} を null にする）、
+     * 重複を除いて利用者 ID の昇順で取る（互いを指定した同時作成でも循環待ちを作らない）。</p>
      */
-    private void requireScopeMembershipForRequestedMembers(ChannelType channelType, Long teamId, Long organizationId,
-                                                            List<Long> userIds, Long createdBy, boolean isPrivate) {
+    private void requireScopeMembershipForRequestedMembers(ChannelType channelType, Long teamId,
+                                                            Long organizationId, List<Long> userIds, Long createdBy) {
+        if (userIds == null || userIds.isEmpty()) {
+            return;
+        }
         ScopeType scopeType;
         Long scopeId;
         if (channelType == ChannelType.TEAM_PUBLIC || channelType == ChannelType.TEAM_PRIVATE) {
@@ -331,13 +345,7 @@ public class ChatChannelService {
             return;
         }
         java.util.SortedSet<Long> toLock = new java.util.TreeSet<>();
-        if (userIds != null) {
-            userIds.stream().filter(id -> id != null && !id.equals(createdBy)).forEach(toLock::add);
-        }
-        boolean creatorByMembership = !isPrivate && channelType.isSelfJoinableScopeChannel() && scopeId != null;
-        if (creatorByMembership) {
-            toLock.add(createdBy);
-        }
+        userIds.stream().filter(id -> id != null && !id.equals(createdBy)).forEach(toLock::add);
         for (Long userId : toLock) {
             requireActiveMembershipForUpdate(userId, scopeType, scopeId);
         }
