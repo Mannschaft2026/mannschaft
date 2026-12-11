@@ -70,8 +70,8 @@ public class FacilityAccessGuard {
      */
     public void requireScopeAdminForRead(String scopeType, Long scopeId, Long userId) {
         // 管理権限の照会も門（越境読み取り専用の認可境界）を経由する。判定は checkAdminOrAbove と同一（D-3T の新規入口を作らない）。
-        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)
-                || scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // PR-SA: isScopeAdminOrAbove は非公開チームの親チーム上限を AND 済み（SYSTEM_ADMIN は従来どおり）
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
@@ -144,10 +144,12 @@ public class FacilityAccessGuard {
         FacilityBookingEntity booking = findBookingOrThrow(bookingId);
         SharedFacilityEntity facility = matchBookingScope(booking, scopeType, scopeId);
         // 本人 or 管理者の判定は checkOwnerOrAdmin と同一。管理権限の照会は門を経由する（D-3T の新規入口を作らない）。
-        boolean ownerOrAdmin = userId.equals(booking.getBookedBy())
+        // 管理者経路は PR-SA の isScopeAdminOrAbove（上限 AND 済み）、予約者本人の経路には上限（SYSTEM_ADMIN 除く）を重ねる
+        boolean ownerOrAdmin = (userId.equals(booking.getBookedBy())
+                && !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(
+                        userId, facility.getScopeId(), facility.getScopeType()))
                 || scopeContentAccessGate.isScopeAdminOrAbove(userId, facility.getScopeId(), facility.getScopeType());
-        if (!ownerOrAdmin
-                || scopeContentAccessGate.isBeyondTeamContentCap(userId, facility.getScopeId(), facility.getScopeType())) {
+        if (!ownerOrAdmin) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

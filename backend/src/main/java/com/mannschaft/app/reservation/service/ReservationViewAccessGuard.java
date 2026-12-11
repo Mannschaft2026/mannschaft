@@ -54,8 +54,7 @@ public class ReservationViewAccessGuard {
         // 公開予約 ON では従来「ログイン済みなら誰でも可」で、非在籍の SYSTEM_ADMIN も通っていた。この既存の扱いを
         // 上限より前に残す（F00 §20.2 規則 6）。公開予約 OFF では従来どおり在籍が必須で、SYSTEM_ADMIN にも新たな許可は足さない。
         boolean allowed = settingService.isAllowPublic(teamId)
-                ? (!scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)
-                        || scopeContentAccessGate.isSystemAdmin(userId))
+                ? !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, TEAM)
                 : scopeContentAccessGate.canAccessScopeContent(userId, teamId, TEAM);
         if (!allowed) {
             throw new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
@@ -63,19 +62,14 @@ public class ReservationViewAccessGuard {
     }
 
     /**
-     * 親チーム上限を越えるか（非公開チームで MEMBER 未満）。本人・管理者の高速パスの成功経路に AND するための照会
-     * （F00 §20.4・AC-0159-94）。在籍の有無は問わず、{@link ScopeContentAccessGate#isBeyondTeamContentCap} と同一。
+     * 管理者として閲覧できるか（共通の門 {@link ScopeContentAccessGate#isScopeAdminOrAbove} への委譲。PR-SA により
+     * 非公開チームの親チーム上限を AND 済みで、在籍を失ってロールだけ残った者は通さない。SYSTEM_ADMIN は従来どおり）。
      *
      * @param teamId チームID
      * @param userId 判定対象ユーザーID
-     * @return 上限を越えるなら true
+     * @return 管理者として閲覧できるなら true
      */
-    /** SYSTEM_ADMIN か（共通の門への委譲。管理者経路の上限で SYSTEM_ADMIN の従来の成否を保つ用）。 */
-    public boolean isPlatformAdmin(Long userId) {
-        return scopeContentAccessGate.isSystemAdmin(userId);
-    }
-
-    public boolean isBeyondContentCap(Long teamId, Long userId) {
-        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM);
+    public boolean isScopeAdminOrAbove(Long teamId, Long userId) {
+        return scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, TEAM);
     }
 }

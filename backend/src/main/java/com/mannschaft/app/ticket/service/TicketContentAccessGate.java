@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  *   <li>顧客面の自己スコープ read（マイチケット）: 本人のデータだけを返す経路。親チーム上限を越える閲覧者
  *       （非公開チームで正式メンバー以上でない者）には、<b>データを持たない部外者と同一の応答</b>
  *       （一覧・ウィジェットは空、単票は 404 {@code TICKET_002}）を返し、公開範囲で応答が変わって非公開チームと
- *       判別できないようにする（{@link #isBeyondContentCap} / {@link #requireOwnDataReadable}）。</li>
+ *       判別できないようにする。</li>
  * </ul>
  */
 @Component
@@ -42,7 +42,7 @@ public class TicketContentAccessGate {
     /** 管理者限定の読み取りを要求する。ADMIN/DEPUTY_ADMIN に親チーム上限を AND する。 */
     public void requireAdminReadable(Long teamId, Long userId) {
         ticketAccessGuard.requireTeamAdmin(teamId, userId);
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

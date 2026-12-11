@@ -148,7 +148,7 @@ public class MaintenanceScheduleService {
     public List<MaintenanceScheduleResponse> listSchedules(String scopeType, Long scopeId, Long userId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
         // ロールだけで通る経路（在籍を失って user_roles に ADMIN だけ残った人）にも親チーム上限を掛ける。拒否は同じ 403 COMMON_002。
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
 

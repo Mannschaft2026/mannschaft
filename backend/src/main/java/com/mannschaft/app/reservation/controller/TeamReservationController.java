@@ -60,7 +60,7 @@ public class TeamReservationController {
     @GetMapping
     @Operation(summary = "チーム予約一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<PagedResponse<ReservationResponse>> listReservations(
             @PathVariable Long teamId,
             @RequestParam(required = false) String status,
@@ -210,7 +210,7 @@ public class TeamReservationController {
     @GetMapping("/stats")
     @Operation(summary = "予約統計")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<ReservationStatsResponse>> getStats(
             @PathVariable Long teamId) {
         ReservationStatsResponse response = reservationService.getStats(teamId);
@@ -223,7 +223,7 @@ public class TeamReservationController {
     @GetMapping("/{reservationId}/reminders")
     @Operation(summary = "リマインダー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<ReminderResponse>>> listReminders(
             @PathVariable Long teamId,
             @PathVariable Long reservationId) {

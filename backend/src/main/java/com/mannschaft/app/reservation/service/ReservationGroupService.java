@@ -532,10 +532,8 @@ public class ReservationGroupService {
         boolean isOwner = currentUserId.equals(primaryRow(rows).getUserId());
         // 予約者本人は本人の資産なので上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。管理者として閲覧する経路だけ
         // 上限を AND する（SYSTEM_ADMIN の成否は従来どおり）。
-        boolean permitted = isOwner
-                || (accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM")
-                        && (viewAccessGuard.isPlatformAdmin(currentUserId)
-                                || !viewAccessGuard.isBeyondContentCap(teamId, currentUserId)));
+        // 管理者判定は PR-SA の門（上限 AND 済み・SYSTEM_ADMIN は従来どおり）
+        boolean permitted = isOwner || viewAccessGuard.isScopeAdminOrAbove(teamId, currentUserId);
         if (!permitted) {
             throw new BusinessException(ReservationErrorCode.GROUP_NOT_FOUND);
         }

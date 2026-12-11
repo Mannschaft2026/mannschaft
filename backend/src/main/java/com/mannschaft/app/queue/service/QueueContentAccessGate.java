@@ -36,7 +36,7 @@ public class QueueContentAccessGate {
     /** 管理者限定の読み取り（全チケット一覧・QR コード一覧）を要求する。ADMIN/DEPUTY_ADMIN に親チーム上限を AND する。 */
     public void requireAdminReadable(Long userId, Long teamId) {
         accessGuard.requireScopeAdmin(QueueScopeType.TEAM, teamId, userId);
-        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, QueueScopeType.TEAM.name())) {
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, QueueScopeType.TEAM.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

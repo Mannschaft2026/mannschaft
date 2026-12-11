@@ -43,8 +43,8 @@ class ReservationViewAccessGuardTest {
     @DisplayName("PR-W2: 公開予約 ON では、非在籍の SYSTEM_ADMIN は非公開チームでも従来どおり通る（既存の扱いを維持）")
     void 公開ONのSYSTEM_ADMINは従来どおり通る() {
         given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(true);
+        // PR-SA: SYSTEM_ADMIN は親チーム上限の対象外（従来の通過を維持）
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
     }
@@ -73,7 +73,7 @@ class ReservationViewAccessGuardTest {
     @DisplayName("C-7: 公開ON かつ上限の内側なら非会員でも通過（会員判定を短絡でスキップ）")
     void 公開ONは非会員でも通過() {
         given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
 
@@ -88,7 +88,7 @@ class ReservationViewAccessGuardTest {
     @DisplayName("PR-W2: 公開ON でも非公開チーム（親チーム上限を越える閲覧者）は拒否される（上限が公開予約に勝つ）")
     void 公開ONでも上限を越えれば拒否() {
         given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -109,11 +109,11 @@ class ReservationViewAccessGuardTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 親チーム上限の照会は門の isBeyondTeamContentCap と同一（本人・管理者の成功経路に AND する用）")
-    void 上限の照会は門に委譲() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+    @DisplayName("PR-W2: 管理者として閲覧できるかは門の isScopeAdminOrAbove（PR-SA で上限 AND 済み）への委譲")
+    void 管理者判定は門に委譲() {
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
-        assertThat(guard.isBeyondContentCap(TEAM_ID, USER_ID)).isTrue();
+        assertThat(guard.isScopeAdminOrAbove(TEAM_ID, USER_ID)).isTrue();
     }
 
     @Test

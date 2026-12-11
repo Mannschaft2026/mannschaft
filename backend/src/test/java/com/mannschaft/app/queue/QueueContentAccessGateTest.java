@@ -60,7 +60,7 @@ class QueueContentAccessGateTest {
     @Test
     @DisplayName("requireAdminReadable: ADMIN で親チーム上限を越えなければ通る")
     void requireAdminReadable_許可() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> gate.requireAdminReadable(USER_ID, TEAM_ID)).doesNotThrowAnyException();
         verify(accessGuard).requireScopeAdmin(QueueScopeType.TEAM, TEAM_ID, USER_ID);
@@ -69,7 +69,7 @@ class QueueContentAccessGateTest {
     @Test
     @DisplayName("requireAdminReadable: 在籍を失ってロールだけ残った ADMIN（上限を越える）は 403 COMMON_002")
     void requireAdminReadable_ロール残存は上限で拒否() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> gate.requireAdminReadable(USER_ID, TEAM_ID))
                 .isInstanceOf(BusinessException.class)
@@ -84,6 +84,6 @@ class QueueContentAccessGateTest {
 
         assertThatThrownBy(() -> gate.requireAdminReadable(USER_ID, TEAM_ID))
                 .isInstanceOf(BusinessException.class);
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
+        verify(scopeContentAccessGate, never()).isBeyondTeamContentCapUnlessSystemAdmin(any(), any(), any());
     }
 }

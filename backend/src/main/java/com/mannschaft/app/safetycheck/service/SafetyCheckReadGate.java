@@ -62,7 +62,7 @@ public class SafetyCheckReadGate {
      */
     public void requireWithinContentCap(Long userId, Long safetyCheckId) {
         safetyCheckRepository.findById(safetyCheckId).ifPresent(entity -> {
-            if (scopeContentAccessGate.isBeyondTeamContentCap(
+            if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(
                     userId, entity.getScopeId(), entity.getScopeType().name())) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }

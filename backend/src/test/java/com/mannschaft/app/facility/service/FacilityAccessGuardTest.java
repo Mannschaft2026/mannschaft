@@ -225,8 +225,8 @@ class FacilityAccessGuardTest {
         @Test
         @DisplayName("requireScopeAdminForRead: ADMIN でも上限を越えれば 403（在籍を失いロールだけ残った者）")
         void 統計_ロール残存は上限で拒否() {
-            given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, 1L, "TEAM")).willReturn(true);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, 1L, "TEAM")).willReturn(true);
+            // PR-SA: 門の isScopeAdminOrAbove は上限を AND 済み。在籍を失ったロール残存者は偽になる
+            given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, 1L, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> accessGuard.requireScopeAdminForRead("TEAM", 1L, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -237,7 +237,6 @@ class FacilityAccessGuardTest {
         @DisplayName("requireScopeAdminForRead: ADMIN で上限内なら通る")
         void 統計_上限内は通る() {
             given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, 1L, "TEAM")).willReturn(true);
-            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, 1L, "TEAM")).willReturn(false);
 
             accessGuard.requireScopeAdminForRead("TEAM", 1L, USER_ID);
         }
@@ -257,7 +256,7 @@ class FacilityAccessGuardTest {
         void 支払い_本人でも上限で拒否() {
             given(bookingRepository.findById(BOOKING_ID)).willReturn(Optional.of(booking(FACILITY_ID, USER_ID)));
             given(facilityRepository.findById(FACILITY_ID)).willReturn(Optional.of(facility("TEAM", 1L)));
-            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, 1L, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> accessGuard.requireBookingOwnerOrAdminForRead("TEAM", 1L, BOOKING_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -269,7 +268,7 @@ class FacilityAccessGuardTest {
         void 支払い_本人は上限内で通る() {
             given(bookingRepository.findById(BOOKING_ID)).willReturn(Optional.of(booking(FACILITY_ID, USER_ID)));
             given(facilityRepository.findById(FACILITY_ID)).willReturn(Optional.of(facility("TEAM", 1L)));
-            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, 1L, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, 1L, "TEAM")).willReturn(false);
 
             accessGuard.requireBookingOwnerOrAdminForRead("TEAM", 1L, BOOKING_ID, USER_ID);
         }

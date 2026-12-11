@@ -162,6 +162,9 @@ class ReservationGroupServiceTest {
                 .willReturn(ReservationPolicyEntity.builder().teamId(TEAM_ID).build());
         given(accessControlService.isAdminOrAbove(anyLong(), eq(TEAM_ID), eq("TEAM"))).willReturn(false);
         given(accessControlService.isAdminOrAbove(eq(ADMIN_USER_ID), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
+        // 閲覧（getGroup）の管理者判定は PR-SA の門（上限 AND 済み）。既定では ADMIN_USER_ID だけが管理者として閲覧できる
+        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(eq(TEAM_ID), anyLong())).thenReturn(false);
+        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).thenReturn(true);
     }
 
     /**
@@ -829,25 +832,15 @@ class ReservationGroupServiceTest {
             ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
 
             assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
-            verify(viewAccessGuard, never()).isBeyondContentCap(TEAM_ID, USER_ID);
-        }
-
-        @Test
-        @DisplayName("PR-W2: 管理者権限を持つ SYSTEM_ADMIN の成否は従来どおり（上限の対象外）")
-        void SYSTEM_ADMINの管理者経路は従来どおり取得可() {
-            stubGroupRows(ReservationStatus.CONFIRMED);
-            given(viewAccessGuard.isPlatformAdmin(ADMIN_USER_ID)).willReturn(true);
-
-            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID);
-
-            assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
+            verify(viewAccessGuard, never()).isScopeAdminOrAbove(TEAM_ID, USER_ID);
         }
 
         @Test
         @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者も上限を越えれば 404=040（ロール単独では通さない）")
         void 上限を越えるロール残存管理者は040() {
             stubGroupRows(ReservationStatus.CONFIRMED);
-            given(viewAccessGuard.isBeyondContentCap(TEAM_ID, ADMIN_USER_ID)).willReturn(true);
+            // PR-SA: 門の isScopeAdminOrAbove は上限を AND 済みなので、在籍を失ったロール残存者は偽になる
+            given(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).willReturn(false);
 
             BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID));
 

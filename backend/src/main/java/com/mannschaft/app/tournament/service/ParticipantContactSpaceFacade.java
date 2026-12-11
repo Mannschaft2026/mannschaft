@@ -1,6 +1,7 @@
 package com.mannschaft.app.tournament.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.tournament.ContactSpaceKind;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
@@ -46,6 +47,8 @@ public class ParticipantContactSpaceFacade {
     private final TournamentParticipantRepository participantRepository;
     private final TournamentContactSpaceRepository contactSpaceRepository;
     private final TournamentContactSpaceAccessGate accessGate;
+    /** チーム文脈の連絡スペースに親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 参加者向けに、自チームの文脈で見られる連絡スペースを解決する。
@@ -62,6 +65,13 @@ public class ParticipantContactSpaceFacade {
         List<ParticipantContactDivisionRow> rows = teamId
                 .map(id -> participantRepository.findParticipantContactDivisions(id, tournamentId, userId))
                 .orElse(List.of());
+        // 非公開チーム（MEMBERS_AND_ABOVE）で正式メンバー未満（在籍サポーター等）の者は、チーム不在・非参加と同一の TOUR_029 にする
+        // （CMP-261124-0159 PR-W9）。公開範囲は参加判定の native と同じ 1 本で取れるため、公開側のチームでは門の問い合わせを足さない
+        // （クエリ本数を D・参加チーム数に依存させず、P20 の上限内に保つ）。非公開（または不明）のときだけ門を 1 回引く。
+        if (!rows.isEmpty() && mayBeMembersOnly(rows.get(0))
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId.orElseThrow(), "TEAM")) {
+            rows = List.of();
+        }
         if (rows.isEmpty()) {
             throw new BusinessException(TournamentErrorCode.CONTACT_SPACE_NOT_FOUND);
         }
@@ -88,6 +98,12 @@ public class ParticipantContactSpaceFacade {
                 .map(e -> new DivisionItem(e.getKey(), e.getValue()))
                 .toList();
         return new ParticipantContactSpacesResponse(tournamentId, tournamentName, divisions, items);
+    }
+
+    /** 参加判定の行が非公開チーム（または公開範囲が不明）か。公開側のチームでは親チーム上限は常に越えない。 */
+    private static boolean mayBeMembersOnly(ParticipantContactDivisionRow row) {
+        String visibility = row.getTeamVisibility();
+        return visibility == null || "MEMBERS_AND_ABOVE".equals(visibility);
     }
 
     /** チーム文脈（大会全体 or 自チームの参加部門）に属するスペースか。 */

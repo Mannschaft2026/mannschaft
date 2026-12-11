@@ -69,7 +69,7 @@ class ReservationDetailFacadeTest {
     void 管理者は許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         ReservationResponse result = asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID));
@@ -84,7 +84,7 @@ class ReservationDetailFacadeTest {
     void 本人は許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         ReservationResponse result = asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID));
@@ -98,7 +98,7 @@ class ReservationDetailFacadeTest {
     @DisplayName("同チームの一般メンバー（他人の予約）・メンバーの SYSTEM_ADMIN は 403 RESERVATION_021、本体は呼ばない")
     void 同チームの閲覧不可は403() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
@@ -110,7 +110,7 @@ class ReservationDetailFacadeTest {
     @DisplayName("非メンバーの SYSTEM_ADMIN は 403 RESERVATION_021（是正前から拒否・新規に許可も 404 化もしない）")
     void 非メンバーのSYSTEM_ADMINは403() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(true);
 
@@ -122,7 +122,7 @@ class ReservationDetailFacadeTest {
     @DisplayName("部外者（越境）は 404 RESERVATION_003（不在と同一の code・message）")
     void 部外者は404() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(false);
 
@@ -147,11 +147,11 @@ class ReservationDetailFacadeTest {
     void 上限を越える本人も本人資産として許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         assertThat(asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(OWNER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate, never()).isScopeAdminOrAbove(OWNER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
@@ -159,8 +159,7 @@ class ReservationDetailFacadeTest {
     void SYSTEM_ADMINの管理者経路は従来どおり許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(true);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         assertThat(asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
@@ -170,8 +169,8 @@ class ReservationDetailFacadeTest {
     @DisplayName("PR-W2: 在籍を失い user_roles に ADMIN だけ残った者も、非公開チームでは許可せず 404 RESERVATION_003")
     void 上限を越えるロール残存管理者は404() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        // PR-SA: isScopeAdminOrAbove は上限（在籍の無いロールは非公開チームで通さない）を AND 済みなので偽になる
+        given(scopeContentAccessGate.isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(false);
 
@@ -181,23 +180,22 @@ class ReservationDetailFacadeTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 上限の内側の管理者は従来どおり許可（上限の照会は 1 回）")
+    @DisplayName("PR-W2: 上限の内側の管理者は従来どおり許可（管理者判定は門の isScopeAdminOrAbove 1 回）")
     void 上限の内側は従来どおり許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID)).willReturn(response);
 
         assertThat(asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID))).isSameAs(response);
-        verify(scopeContentAccessGate).isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
     }
 
     @Test
     @DisplayName("競合（K1）: 認可の後に予約が論理削除されたら、読み直しで不在と同じ 404 RESERVATION_003")
     void 認可の後に論理削除された場合は404() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
-        given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
         // 認可の後・本体 tx の前に論理削除された状況: 読み直しが不在になる
         given(reservationService.getReservation(TEAM_ID, RESERVATION_ID))
                 .willThrow(new BusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
@@ -205,9 +203,9 @@ class ReservationDetailFacadeTest {
         assertThatThrownBy(() -> asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
 
-        InOrder order = inOrder(reservationService, accessControlService);
+        InOrder order = inOrder(reservationService, scopeContentAccessGate);
         order.verify(reservationService).resolveOwnerUserId(TEAM_ID, RESERVATION_ID);
-        order.verify(accessControlService).isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
+        order.verify(scopeContentAccessGate).isScopeAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
         order.verify(reservationService).getReservation(TEAM_ID, RESERVATION_ID);
     }
 }

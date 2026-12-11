@@ -188,7 +188,7 @@ public class ReservationBusinessHourController {
     @GetMapping("/blocked-times/impact")
     @Operation(summary = "予約不可枠 登録前の影響プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<BlockedTimeImpactResponse>> getBlockedTimeImpact(
             @PathVariable Long teamId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,

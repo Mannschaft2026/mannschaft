@@ -54,7 +54,7 @@ class TicketContentAccessGateTest {
     @Test
     @DisplayName("requireAdminReadable: ADMIN で親チーム上限を越えなければ通る")
     void requireAdminReadable_許可() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> gate.requireAdminReadable(TEAM_ID, USER_ID)).doesNotThrowAnyException();
         verify(ticketAccessGuard).requireTeamAdmin(TEAM_ID, USER_ID);
@@ -63,7 +63,7 @@ class TicketContentAccessGateTest {
     @Test
     @DisplayName("requireAdminReadable: 在籍を失ってロールだけ残った ADMIN（上限を越える）は 403 COMMON_002")
     void requireAdminReadable_ロール残存は上限で拒否() {
-        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> gate.requireAdminReadable(TEAM_ID, USER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -77,6 +77,6 @@ class TicketContentAccessGateTest {
                 .given(ticketAccessGuard).requireTeamAdmin(any(), any());
 
         assertThatThrownBy(() -> gate.requireAdminReadable(TEAM_ID, USER_ID)).isInstanceOf(BusinessException.class);
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(any(), any(), any());
+        verify(scopeContentAccessGate, never()).isBeyondTeamContentCapUnlessSystemAdmin(any(), any(), any());
     }
 }

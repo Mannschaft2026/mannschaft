@@ -54,7 +54,7 @@ public class TeamEmergencyClosureController {
     @GetMapping("/preview")
     @Operation(summary = "臨時休業プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<EmergencyClosurePreviewResponse>> previewClosure(
             @PathVariable Long teamId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -108,7 +108,7 @@ public class TeamEmergencyClosureController {
     @GetMapping
     @Operation(summary = "臨時休業通知履歴一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<EmergencyClosureResponse>>> listClosures(
             @PathVariable Long teamId) {
         List<EmergencyClosureResponse> response = emergencyClosureService.listClosures(teamId);
@@ -143,7 +143,7 @@ public class TeamEmergencyClosureController {
      */
     @GetMapping("/{closureId}/confirmations")
     @Operation(summary = "確認状況一覧")
-    @PreAuthorize("@reservationAdminReadGuard.canReadAsAdmin(authentication, #teamId)")
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<EmergencyClosureConfirmationResponse>>> getConfirmations(
             @PathVariable Long teamId,
             @PathVariable Long closureId) {
