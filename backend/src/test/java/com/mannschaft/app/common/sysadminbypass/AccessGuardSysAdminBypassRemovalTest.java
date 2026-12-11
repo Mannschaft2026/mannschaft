@@ -72,7 +72,7 @@ class AccessGuardSysAdminBypassRemovalTest {
     }
 
     @Nested
-    @DisplayName("AC2: 所属の無い SYSTEM_ADMIN には 4 メソッドとも false")
+    @DisplayName("AC2: 所属の無い SYSTEM_ADMIN には各メソッドとも false")
     class SystemAdminWithoutAffiliation {
 
         @Test
@@ -101,6 +101,20 @@ class AccessGuardSysAdminBypassRemovalTest {
         }
 
         @Test
+        @DisplayName("canAccessScopeContent（main #5590 の canAccessScopeContentOrSystemAdmin を一本化した先）は門が拒否すれば false")
+        void canAccessScopeContent_false() {
+            given(scopeContentAccessGate.canAccessScopeContent(SYSADMIN, TEAM, TEAM_T)).willReturn(false);
+            assertThat(guard.canAccessScopeContent(auth(SYSADMIN, "ROLE_SYSTEM_ADMIN"), TEAM, TEAM_T)).isFalse();
+        }
+
+        @Test
+        @DisplayName("isScopeAdminWithinContentCap（main #5590）は false（SYSTEM_ADMIN の先行短絡を撤去）")
+        void isScopeAdminWithinContentCap_false() {
+            assertThat(guard.isScopeAdminWithinContentCap(auth(SYSADMIN, "ROLE_SYSTEM_ADMIN"), TEAM, TEAM_T))
+                    .isFalse();
+        }
+
+        @Test
         @DisplayName("Guard は SYSTEM_ADMIN かどうかを判定材料にしない（isSystemAdmin を一度も呼ばない）")
         void guardNeverConsultsIsSystemAdmin() {
             Authentication a = auth(SYSADMIN, "ROLE_SYSTEM_ADMIN");
@@ -108,6 +122,8 @@ class AccessGuardSysAdminBypassRemovalTest {
             guard.isScopeStrictAdmin(a, TEAM, TEAM_T);
             guard.isScopeMember(a, TEAM, TEAM_T);
             guard.hasScopePermission(a, TEAM, TEAM_T, PERMISSION);
+            guard.canAccessScopeContent(a, TEAM, TEAM_T);
+            guard.isScopeAdminWithinContentCap(a, TEAM, TEAM_T);
             verify(acs, never()).isSystemAdmin(anyLong());
         }
     }

@@ -119,6 +119,30 @@ public class AccessGuard {
     }
 
     /**
+     * {@link #isScopeAdmin} に親チーム上限を AND した判定（CMP-261124-0159 PR-W9。管理者専用の読み取り経路用）。
+     *
+     * <p>{@link #isScopeAdmin} はロール（user_roles）だけで判定するため、在籍を失って ADMIN / DEPUTY_ADMIN のロールだけが
+     * 残った者でも非公開チームの中身が読めてしまう。ここでは非公開チーム（{@code MEMBERS_AND_ABOVE}）で正式メンバー以上でない者を
+     * 拒否する。公開側のチーム・組織では {@link #isScopeAdmin} と同一。</p>
+     *
+     * <p>本クラスの取り決め 1 のとおり SYSTEM_ADMIN を特別扱いしない（main #5590 で入った SYSTEM_ADMIN の先行短絡は
+     * 戦役 Z-A PR3 で撤去。SYSTEM_ADMIN はチーム・組織に入らない運用管理専用のため、非所属の SYSTEM_ADMIN は部外者と同一の応答）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean isScopeAdminWithinContentCap(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * 当該スコープで指定 permission を保有するなら true
      *（DEPUTY_ADMIN の細粒度権限用）。
      *

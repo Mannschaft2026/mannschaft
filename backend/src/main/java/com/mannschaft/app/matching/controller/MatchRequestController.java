@@ -140,7 +140,7 @@ public class MatchRequestController {
     @GetMapping("/api/v1/teams/{teamId}/matching/requests")
     @Operation(summary = "自チームの募集一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId, 'TEAM')")
     public ResponseEntity<PagedResponse<MatchRequestResponse>> listTeamRequests(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "0") int page,
