@@ -8,6 +8,7 @@ import com.mannschaft.app.scopefolder.entity.enums.ScopeType;
 import com.mannschaft.app.scopefolder.repository.MyScopeFolderItemRepository;
 import com.mannschaft.app.scopefolder.repository.MyScopeFolderRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -58,6 +59,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+// 先行リリース 陣 A3-6（範囲内へ編入）: 範囲外の閉鎖キーを閉じた状態（本番・開発の既定）でも、
+// 権限あり／なし／他テナントの契約がそのまま成り立つ（閉鎖の 403 FEATURE_GATE_001 にならない）ことを固める。
+@ExtendedScopeClosed
 @DisplayName("マイスコープフォルダ 認可 API 契約テスト（認可根治 Wave4 ロットC）")
 class ScopeFolderAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 

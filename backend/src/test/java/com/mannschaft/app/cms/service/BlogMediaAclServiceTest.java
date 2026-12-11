@@ -35,6 +35,8 @@ class BlogMediaAclServiceTest {
     @Mock private BlogBodyMediaResolver body;
     @InjectMocks private BlogMediaAclService service;
 
+    private static final String MANAGE_CONTENT = "MANAGE_CONTENT";
+
     @Test
     void 別テナントのblogPostIdを自テナントscopeで申告しても拒否する() {
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(99L)));
@@ -44,19 +46,22 @@ class BlogMediaAclServiceTest {
     }
 
     @Test
-    void 未保存記事でも投稿先への所属を確認する() {
+    void 未保存記事でも投稿先のスコープ管理者かを確認する() {
+        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         service.resolveUploadScope(1L,
                 new BlogMediaUploadUrlRequest("VIDEO", "video/mp4", 100L, "TEAM", 12L, null));
-        verify(gate).checkMembershipForWrite(1L, 12L, "TEAM");
+        verify(gate).hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT);
     }
 
+    /** CMP-261207-0832: チーム・組織へ直接書けない者（MEMBER 等）はアップロード先を解決できない（403）。 */
     @Test
-    void 非公開チームの上限を越える在籍者は門の拒否でアップロード先を解決できない() {
-        org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                .when(gate).checkMembershipForWrite(1L, 12L, "TEAM");
+    void スコープ管理者でない在籍者はアップロード先を解決できない() {
+        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(false);
         assertThatThrownBy(() -> service.resolveUploadScope(1L,
                 new BlogMediaUploadUrlRequest("VIDEO", "video/mp4", 100L, "TEAM", 12L, null)))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo("COMMON_002");
     }
 
     @Test
@@ -71,6 +76,8 @@ class BlogMediaAclServiceTest {
         var media = media().toBuilder().blogPostId(100L).build();
         when(mediaRepository.findByS3Key(media.getS3Key())).thenReturn(Optional.of(media));
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(12L)));
+        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(access.hasAdminOrPermissionInScope(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         var target = service.resolveMultipartTarget(media.getS3Key(), 1L).orElseThrow();
         assertThat(target.scope()).isEqualTo(StorageAclScope.team(12L));
         assertThat(target.parent().key()).isEqualTo("7");
@@ -82,6 +89,7 @@ class BlogMediaAclServiceTest {
         var media = media().toBuilder().blogPostId(100L).build();
         when(mediaRepository.findByS3Key(media.getS3Key())).thenReturn(Optional.of(media));
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(99L)));
+        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         assertThatThrownBy(() -> service.resolveMultipartTarget(media.getS3Key(), 1L))
                 .isInstanceOf(BusinessException.class);
     }
