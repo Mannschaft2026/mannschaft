@@ -456,7 +456,7 @@ public class TeamPageService {
 
     /** 役割が残っていても在籍が終了した本人は編集不可。 */
     void checkActiveTeamMemberOrNotFound(Long actorUserId, TeamPageEntity page) {
-        if (page.getTeamId() == null || !accessControlService.isMember(actorUserId, page.getTeamId(), SCOPE_TEAM)) {
+        if (!scopeContentAccessGate.isActiveRegularTeamMember(actorUserId, page.getTeamId())) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
