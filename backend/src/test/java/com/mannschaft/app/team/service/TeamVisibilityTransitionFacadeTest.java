@@ -132,7 +132,8 @@ class TeamVisibilityTransitionFacadeTest {
         verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
         verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(21L, 22L, 23L));
         verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(31L));
-        verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, java.util.Set.of(21L, 22L, 23L, 31L));
+        // role 側にはサポーターだけを渡す（在籍付き GUEST は role 側が GUEST の区分として掃除する。AC-0159-106）
+        verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, List.of(21L, 22L, 23L));
         verify(teamRepository).setMemberCount(TEAM_ID, 5L);
         verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
