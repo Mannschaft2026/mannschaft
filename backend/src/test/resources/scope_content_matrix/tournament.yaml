@@ -1,0 +1,49 @@
+# CMP-261124-0159 PR-W9（AC-0159-25）大会。権限あり=既存の認可どおり。権限なし=部外者と同一応答。
+# R-tournament-1 は大会の参加チームの在籍者（役割を問わない）が対象。R-tournament-2・3 は従来「全認証ユーザーに公開」で、
+# 公開側のチームでは従来どおり、非公開チームでは正式メンバー未満を拒否する。R-tournament-4・5 は主催組織の管理者にも上限を AND する。
+package: tournament
+routes:
+  - id: R-tournament-1
+    method: GET
+    path: /api/v1/teams/{teamSlug}/tournaments/{tournamentId}/contact-spaces
+    params: { teamSlug: "@teamSlug", tournamentId: "@tournament" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-tournament-2
+    method: GET
+    path: /api/v1/teams/{slug}/tournament-history
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-tournament-3
+    method: GET
+    path: /api/v1/teams/{slug}/tournament-stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-tournament-4
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/entry-templates/{templateId}
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-tournament-5
+    method: GET
+    path: /api/v1/organizations/{orgId}/teams/{teamId}/entry-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-tournament-6
+    method: GET
+    path: /api/v1/teams/{teamId}/league-transfers
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
