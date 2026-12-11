@@ -48,7 +48,8 @@ const FALLBACK = {
   generic_description: 'しばらくしてからもう一度お試しください。',
   back_home: 'ホームへ戻る',
   feature_disabled_title: '現在この機能は提供していません',
-  feature_disabled_description: 'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
+  feature_disabled_description:
+    'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
 } as const
 
 type FallbackKey = keyof typeof FALLBACK
@@ -78,8 +79,11 @@ const text = (key: FallbackKey): string => {
 /** 範囲外ルートの閉鎖か。data は reason の一致を見るだけで、中身を描画には使わない。 */
 const isFeatureDisabled = computed(() => {
   const data = props.error?.data
-  return typeof data === 'object' && data !== null
-    && (data as { reason?: unknown }).reason === 'FEATURE_DISABLED'
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    (data as { reason?: unknown }).reason === 'FEATURE_DISABLED'
+  )
 })
 const isNotFound = computed(() => props.error?.statusCode === 404)
 const title = computed(() => {
@@ -96,7 +100,30 @@ useHead(() => ({
   htmlAttrs: { lang: localeRef?.value || 'ja' },
 }))
 
-const goHome = () => clearError({ redirect: '/' })
+const router = useRouter()
+
+/**
+ * 「ホームへ戻る」。一般のエラーは clearError({ redirect: '/' })（CMP-261007-2053 の契約）。
+ * 閉鎖表示だけは / へ force 付きで置き換えてからエラーを消す（A4-1 T5）: SPA 内遷移で閉鎖したとき、Nuxt は遷移を
+ * 中断したままなのでルーターの現在地は遷移元（/ や /dashboard）のまま、URL だけが閉鎖ページを指す
+ * （`~/utils/closedRouteUrl`）。clearError({ redirect: '/' }) の router.replace('/') は遷移元と同じ地点として
+ * 何もせず、画面だけがホームに戻って URL が閉鎖ページに残る。force なら同じ地点でも遷移して URL を置き換え、
+ * ログイン済みの / → /dashboard の誘導にも force が引き継がれる。順序は Nuxt の clearError（遷移してから消す）に合わせる。
+ */
+const goHome = async () => {
+  if (!isFeatureDisabled.value) return clearError({ redirect: '/' })
+  let failure: Awaited<ReturnType<typeof router.replace>>
+  try {
+    failure = await router.replace({ path: '/', force: true })
+  } catch (error) {
+    // 遷移の例外は握りつぶさない。閉鎖表示は残したまま Nuxt のエラー処理（app:error フック）へ渡す。
+    showError(error as Error)
+    return
+  }
+  // 遷移が中断・取り消し（NavigationFailure）になったら、ホームへ移っていないので閉鎖表示を消さない。
+  if (failure) return
+  await clearError()
+}
 </script>
 
 <template>
@@ -104,7 +131,10 @@ const goHome = () => clearError({ redirect: '/' })
     <div class="flex flex-col items-center gap-4 text-center" data-testid="error-page">
       <span v-if="isFeatureDisabled" class="hidden" data-testid="error-page-feature-disabled" />
       <h2 class="text-xl font-bold" data-testid="error-page-title">{{ title }}</h2>
-      <p class="text-sm text-surface-600 dark:text-surface-300" data-testid="error-page-description">
+      <p
+        class="text-sm text-surface-600 dark:text-surface-300"
+        data-testid="error-page-description"
+      >
         {{ description }}
       </p>
       <Button :label="backHome" data-testid="error-page-home" @click="goHome" />
