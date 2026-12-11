@@ -28,6 +28,7 @@ import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository
 import com.mannschaft.app.inbox.event.InboxAnonymizationEventListener;
 import com.mannschaft.app.knowledgebase.event.KbPageFavoritePurgeEventListener;
 import com.mannschaft.app.membership.event.ScopeMemberCalendarSettingAnonymizationEventListener;
+import com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener;
 import com.mannschaft.app.navsettings.event.NavSettingsPurgeEventListener;
 import com.mannschaft.app.notification.event.NotificationAnonymizationEventListener;
 import com.mannschaft.app.parking.event.ParkingWatchlistPurgeEventListener;
@@ -59,7 +60,7 @@ import java.time.LocalDateTime;
 import java.util.Set;
 
 /**
- * 本人設定33ドメインの GDPR パージ手動 retry サービス。
+ * 本人設定などの GDPR パージ手動 retry サービス。
  *
  * <p>システム管理者が管理画面から PENDING 状態のドメインパージを手動で再実行する機能を提供する。
  * 各ドメインリスナーの {@code retryPurge(userId)} を呼び出し、完了後に
@@ -110,6 +111,7 @@ public class GdprSettingsPurgeRetryService {
     private final KbPageFavoritePurgeEventListener kbPageFavoritePurgeEventListener;
     private final FavoriteAnonymizationEventListener favoriteAnonymizationEventListener;
     private final ScopeMemberCalendarSettingAnonymizationEventListener scopeMemberCalendarSettingAnonymizationEventListener;
+    private final TeamMemberProfilePurgeEventListener teamMemberProfilePurgeEventListener;
     private final WeatherLocationCleanupListener weatherLocationCleanupListener;
     private final InboxAnonymizationEventListener inboxAnonymizationEventListener;
     private final TimetableNoteFieldsPurgeEventListener timetableNoteFieldsPurgeEventListener;
@@ -133,8 +135,8 @@ public class GdprSettingsPurgeRetryService {
                     "favorite", "membership", "weather", "inbox", "timetable.notes",
                     "seal", "schedule", "visibility",
                     "shift", "parking", "advertising", "property", "village",
-                    // CMP-261126-1558: 確認通知の下書き / CMP-261124-0159: 活動統計の設定
-                    "confirmabledraft", "activity", "moduleevent");
+                    // 確認通知の下書き・活動統計の設定・再開理由・歴代チーム紹介
+                    "confirmabledraft", "activity", "moduleevent", "member");
 
     /** 設定専用の retry 対象か判定する。 */
     public boolean supports(String domainName) {
@@ -267,6 +269,7 @@ public class GdprSettingsPurgeRetryService {
                 case "knowledgebase" -> kbPageFavoritePurgeEventListener.retryPurge(userId);
                 case "favorite" -> favoriteAnonymizationEventListener.retryPurge(userId);
                 case "membership" -> scopeMemberCalendarSettingAnonymizationEventListener.retryPurge(userId);
+                case "member" -> teamMemberProfilePurgeEventListener.retryPurge(userId);
                 case "weather" -> weatherLocationCleanupListener.retryPurge(userId);
                 case "inbox" -> inboxAnonymizationEventListener.retryPurge(userId);
                 case "timetable.notes" -> timetableNoteFieldsPurgeEventListener.retryPurge(userId);
