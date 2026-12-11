@@ -1,0 +1,43 @@
+# CMP-261124-0159 PR-W8: 時間割（F03.9）の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+# 非公開チーム（MEMBERS_AND_ABOVE）のとき、在籍サポーターも中身を読めてはならない。
+package: timetable
+routes:
+  - id: R-timetable-1
+    method: GET
+    path: /api/v1/teams/{teamId}/timetable-terms
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-timetable-2
+    method: GET
+    path: /api/v1/teams/{teamId}/timetables/current
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-timetable-3
+    method: GET
+    path: /api/v1/teams/{teamId}/timetables/{timetableId}
+    params: { timetableId: "@timetable" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-timetable-4
+    method: GET
+    path: /api/v1/teams/{teamId}/timetables/{timetableId}/weekly
+    params: { timetableId: "@timetable" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-timetable-5
+    method: GET
+    path: /api/v1/teams/{teamId}/timetables
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
