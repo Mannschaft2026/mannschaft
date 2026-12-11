@@ -3173,6 +3173,23 @@
       "title": "Member profile",
       "retry": "Retry",
       "fieldsError": "Could not load custom fields"
+    },
+    "selfEdit": {
+      "setting": "Allow members to edit their own profile",
+      "open": "Edit my profile",
+      "bio": "Introduction",
+      "loadFailed": "Could not load editable fields",
+      "saveSuccess": "Profile saved",
+      "saveFailed": "Could not save profile",
+      "settingOn": "Self-edit: allowed",
+      "settingOff": "Self-edit: disabled",
+      "photo": "Photo",
+      "photoUpload": "Save photo",
+      "photoAlt": "Photo of {name}",
+      "photoLoadFailed": "Could not load photo",
+      "photoInvalid": "Choose a JPEG, PNG or WebP up to 5 MB",
+      "photoSuccess": "Photo saved",
+      "photoFailed": "Could not save photo"
     }
   },
   "memberPermissions": {

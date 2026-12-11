@@ -58,6 +58,7 @@ public class TeamPageService {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
+    private final TeamPageSelfEditWriter selfEditWriter;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String SCOPE_TEAM = "TEAM";
@@ -206,6 +207,12 @@ public class TeamPageService {
         TeamPageEntity entity = findPageOrThrow(pageId);
         checkPageAdminOrNotFound(actorUserId, entity);
 
+        // 旧 PUT からも、チーム管理者以外は許可の値を変えられない。
+        if (entity.getTeamId() != null && request.getAllowSelfEdit() != null
+                && !request.getAllowSelfEdit().equals(entity.getAllowSelfEdit())) {
+            checkTeamSelfEditSettingAdmin(actorUserId, entity);
+        }
+
         PageVisibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(PageVisibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
         Boolean allowSelfEdit = request.getAllowSelfEdit() != null
@@ -219,6 +226,19 @@ public class TeamPageService {
         TeamPageEntity saved = pageRepository.save(entity);
         log.info("ページ更新: id={}", pageId);
         return memberMapper.toTeamPageResponse(saved);
+    }
+
+    /** 指定チームの管理者だけがページの本人編集許可を変更できる。 */
+    public TeamPageResponse updateSelfEdit(Long actorUserId, Long pageId, boolean allowed) {
+        TeamPageEntity page = findPageOrThrow(pageId);
+        checkTeamSelfEditSettingAdmin(actorUserId, page);
+        return memberMapper.toTeamPageResponse(selfEditWriter.update(pageId, allowed));
+    }
+
+    private void checkTeamSelfEditSettingAdmin(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null || !accessControlService.isAdmin(actorUserId, page.getTeamId(), SCOPE_TEAM)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
     }
 
     /**
@@ -416,6 +436,23 @@ public class TeamPageService {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
         if (!accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
+    /** 役割が残っていても在籍が終了した本人は編集不可。 */
+    void checkActiveTeamMemberOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (!scopeContentAccessGate.isActiveRegularTeamMember(actorUserId, page.getTeamId())) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
+    /** TEAM の個別紹介削除のみ、対象スコープの管理者または委任済み副管理者に限る。 */
+    void checkProfileDeleteOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null) {
+            checkPageAdminOrNotFound(actorUserId, page);
+        } else if (!accessControlService.hasAdminOrPermissionInScope(
+                actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }

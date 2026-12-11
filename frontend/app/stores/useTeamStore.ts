@@ -18,7 +18,7 @@ export interface FetchMyTeamsOptions {
 export type FetchMyTeamsResult = { ok: true } | { ok: false; error: unknown }
 
 // SSRの別リクエストや別Piniaへ進行中の取得を共有しない。
-const inFlightByStore = new WeakMap<object, { requestId: number, promise: Promise<void> }>()
+const inFlightByStore = new WeakMap<object, { requestId: number, promise: Promise<FetchMyTeamsResult> }>()
 
 export const useTeamStore = defineStore('team', {
   state: () => ({
@@ -35,21 +35,26 @@ export const useTeamStore = defineStore('team', {
 
   actions: {
     async fetchMyTeams(options: FetchMyTeamsOptions = {}): Promise<void> {
-      if (!options.signal) {
-        const inFlight = inFlightByStore.get(this)
-        if (inFlight?.requestId === this.fetchRequestId) {
-          await inFlight.promise
-          return
-        }
+      if (options.signal) {
+        await this.fetchMyTeamsWithResult(options)
+        return
       }
-      const request = this.fetchMyTeamsWithResult(options).then(() => {})
-      if (!options.signal) {
-        inFlightByStore.set(this, { requestId: this.fetchRequestId, promise: request })
-        void request.finally(() => {
-          if (inFlightByStore.get(this)?.promise === request) inFlightByStore.delete(this)
-        })
-      }
-      await request
+      await this.fetchMyTeamsShared()
+    },
+
+    /**
+     * 進行中の取得（signal なし）を共有して所属チームを取得し、成否を返す。
+     * {@link fetchMyTeams} と同じ共有規則で、失敗を「所属なし」と区別したい呼び出し元が使う。
+     */
+    fetchMyTeamsShared(): Promise<FetchMyTeamsResult> {
+      const inFlight = inFlightByStore.get(this)
+      if (inFlight?.requestId === this.fetchRequestId) return inFlight.promise
+      const request = this.fetchMyTeamsWithResult()
+      inFlightByStore.set(this, { requestId: this.fetchRequestId, promise: request })
+      void request.finally(() => {
+        if (inFlightByStore.get(this)?.promise === request) inFlightByStore.delete(this)
+      })
+      return request
     },
 
     async fetchMyTeamsWithResult(

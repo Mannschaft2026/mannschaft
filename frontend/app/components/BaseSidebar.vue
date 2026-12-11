@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { featureForSidebar } from '~/constants/featureDisplay'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receiptAccess'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -76,6 +77,17 @@ function isItemVisible(item: SidebarItem): boolean {
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
   if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
+  // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。BE（ReceiptManageAccessGuard）は
+  // MEMBER に付いた RECEIPT_MANAGE も、スコープの管理者でない SYSTEM_ADMIN も 403 にするため出さない。モジュール判定は残す。
+  if (item.access === 'receipt-manage') {
+    if (props.memberLensActive) return false
+    if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
+    return resolveReceiptManage({
+      isScopeAdmin: isScopeAdmin.value,
+      roleName: roleName.value,
+      permissions: can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
+    })
+  }
   if (!isMember.value) return false
   if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
   if (props.memberLensActive) {

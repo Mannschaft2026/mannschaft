@@ -31,9 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <h3>粒度</h3>
  * <ul>
  *   <li>read（一覧/詳細/空き状況/決済参照）＝ {@link #requireScopeMember}（非メンバー 403）。</li>
- *   <li>write/manage（譲渡確定/サブリース更新・削除・承認・終了 等）＝
- *       {@link #requireScopeAdmin}（非 ADMIN 403）。申請の承認/却下/抽選と来場者予約の承認・却下・チェックイン・完了は
- *       {@code MANAGE_PARKING} で判定するため、{@link ParkingApplicationAccessPolicy} を使う（CMP-260930-0233 / CMP-261209-0439）。</li>
+ *   <li>write/manage（譲渡確定 等）＝
+ *       {@link #requireScopeAdmin}（非 ADMIN 403）。申請の承認/却下/抽選、来場者予約の承認・却下・チェックイン・完了・他人の予約の取消、
+ *       サブリースの更新・削除・承認・終了、駐車場設定の更新は {@code MANAGE_PARKING} で判定するため、
+ *       {@link ParkingApplicationAccessPolicy} を使う（CMP-260930-0233 / CMP-261209-0439 / CMP-261209-0503）。</li>
  *   <li>自己申請・自己保有系（区画申請・譲渡/サブリース申込・来場者予約作成・ウォッチリスト・定期テンプレート・
  *       自分の申請/予約の取消）＝ {@link #requireScopeMember}。本人性の最終判定は各 Service の
  *       {@code checkOwnerOrAdmin} / {@code listedBy} 一致 / {@code findByIdAndUserId...} が担う
