@@ -48,7 +48,7 @@ describe('feature-gate の閉鎖と auth middleware の実行順', () => {
 
     expect(router.currentRoute.value.path).not.toBe('/login')
     // Nuxt の router は fatal なエラーを showError に渡し、全画面のエラー表示（error.vue）にする。
-    const shown = useError().value as { statusCode?: number, data?: unknown } | undefined
+    const shown = useError().value as { statusCode?: number; data?: unknown } | undefined
     expect(shown?.statusCode).toBe(404)
     expect(shown?.data).toEqual({ reason: 'FEATURE_DISABLED' })
   })

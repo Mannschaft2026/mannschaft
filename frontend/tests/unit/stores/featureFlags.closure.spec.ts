@@ -47,8 +47,12 @@ describe('useFeatureFlagStore の閉鎖状態', () => {
   })
 
   it('(AC-13) 同時多重呼び出しは 1 本に束ね、取得後の呼び出しは API を叩かない', async () => {
-    let resolveFetch: ((v: { flagKey: string, enabled: boolean }[]) => void) | undefined
-    apiMock.getAnonymousFlags.mockReturnValue(new Promise((r) => { resolveFetch = r }))
+    let resolveFetch: ((v: { flagKey: string; enabled: boolean }[]) => void) | undefined
+    apiMock.getAnonymousFlags.mockReturnValue(
+      new Promise((r) => {
+        resolveFetch = r
+      }),
+    )
     const store = useFeatureFlagStore()
 
     const calls = [store.loadClosureState(), store.loadClosureState(), store.loadClosureState()]

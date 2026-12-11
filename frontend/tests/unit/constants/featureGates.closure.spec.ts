@@ -37,9 +37,7 @@ function readRoutePatterns(fileName: string): string[] {
  * `*` は閉鎖表の「具体値の閉鎖」（/features/shift など）に当たらない値に、`**` は 2 セグメントに置く。
  */
 function toConcretePath(pattern: string): string {
-  return pattern
-    .replace(/\*\*/g, 'any/rest')
-    .replace(/\*/g, 'sample-x9')
+  return pattern.replace(/\*\*/g, 'any/rest').replace(/\*/g, 'sample-x9')
 }
 
 const CLOSED_AND_GATED = '/teams/my-team/shifts'
@@ -67,11 +65,17 @@ describe('matchesExtendedScopeClosure', () => {
   })
 
   it('テストで使う代表パスの前提（閉鎖表と機能別キーの重なり）', () => {
-    expect([matchesExtendedScopeClosure(CLOSED_AND_GATED), matchGateKey(CLOSED_AND_GATED)])
-      .toEqual([true, 'FEATURE_SHIFT_ENABLED'])
-    expect([matchesExtendedScopeClosure(CLOSED_ONLY), matchGateKey(CLOSED_ONLY)]).toEqual([true, null])
-    expect([matchesExtendedScopeClosure(GATED_ONLY), matchGateKey(GATED_ONLY)])
-      .toEqual([false, 'FEATURE_FAMILY_CARE_ENABLED'])
+    expect([matchesExtendedScopeClosure(CLOSED_AND_GATED), matchGateKey(CLOSED_AND_GATED)]).toEqual(
+      [true, 'FEATURE_SHIFT_ENABLED'],
+    )
+    expect([matchesExtendedScopeClosure(CLOSED_ONLY), matchGateKey(CLOSED_ONLY)]).toEqual([
+      true,
+      null,
+    ])
+    expect([matchesExtendedScopeClosure(GATED_ONLY), matchGateKey(GATED_ONLY)]).toEqual([
+      false,
+      'FEATURE_FAMILY_CARE_ENABLED',
+    ])
     expect([matchesExtendedScopeClosure(NEITHER), matchGateKey(NEITHER)]).toEqual([false, null])
   })
 })
@@ -93,29 +97,54 @@ describe('(AC-7) decideGate の閉鎖入力', () => {
     [CLOSED_AND_GATED, 'open', false, { action: 'deny', gateKey: 'FEATURE_SHIFT_ENABLED' }],
     [CLOSED_AND_GATED, 'closed', true, { action: 'deny-closed' }],
     [CLOSED_AND_GATED, 'closed', false, { action: 'deny-closed' }],
-  ] as const)('両方に当たる %s: 閉鎖=%s・機能別=%s → AND 評価', (path, closure, featureOn, expected) => {
-    expect(decideGate({ ...base, path, closure, enabled: () => featureOn })).toEqual(expected)
-  })
+  ] as const)(
+    '両方に当たる %s: 閉鎖=%s・機能別=%s → AND 評価',
+    (path, closure, featureOn, expected) => {
+      expect(decideGate({ ...base, path, closure, enabled: () => featureOn })).toEqual(expected)
+    },
+  )
 
   it('閉鎖表だけに当たるパスは閉鎖キーだけで決まる', () => {
-    expect(decideGate({ ...base, path: CLOSED_ONLY, closure: 'open', enabled: mustNotEvaluate })).toEqual({ action: 'pass' })
-    expect(decideGate({ ...base, path: CLOSED_ONLY, closure: 'closed', enabled: mustNotEvaluate }))
-      .toEqual({ action: 'deny-closed' })
+    expect(
+      decideGate({ ...base, path: CLOSED_ONLY, closure: 'open', enabled: mustNotEvaluate }),
+    ).toEqual({ action: 'pass' })
+    expect(
+      decideGate({ ...base, path: CLOSED_ONLY, closure: 'closed', enabled: mustNotEvaluate }),
+    ).toEqual({ action: 'deny-closed' })
   })
 
   it('機能別キーだけに当たるパスは閉鎖状態を見ない（unknown でも ensure-closure にしない）', () => {
-    expect(decideGate({ ...base, path: GATED_ONLY, closure: 'unknown', enabled: () => true })).toEqual({ action: 'pass' })
-    expect(decideGate({ ...base, path: GATED_ONLY, closure: 'unknown', enabled: () => false }))
-      .toEqual({ action: 'deny', gateKey: 'FEATURE_FAMILY_CARE_ENABLED' })
+    expect(
+      decideGate({ ...base, path: GATED_ONLY, closure: 'unknown', enabled: () => true }),
+    ).toEqual({ action: 'pass' })
+    expect(
+      decideGate({ ...base, path: GATED_ONLY, closure: 'unknown', enabled: () => false }),
+    ).toEqual({ action: 'deny', gateKey: 'FEATURE_FAMILY_CARE_ENABLED' })
   })
 
   it('閉鎖表に当たり閉鎖状態が未取得なら ensure-closure（SSR・未ログインでも同じ）', () => {
     for (const isServer of [true, false]) {
       for (const isAuthenticated of [true, false]) {
-        expect(decideGate({ path: CLOSED_ONLY, closure: 'unknown', isServer, isAuthenticated, publicLoaded: false, enabled: mustNotEvaluate }))
-          .toEqual({ action: 'ensure-closure' })
-        expect(decideGate({ path: CLOSED_AND_GATED, closure: 'unknown', isServer, isAuthenticated, publicLoaded: false, enabled: mustNotEvaluate }))
-          .toEqual({ action: 'ensure-closure' })
+        expect(
+          decideGate({
+            path: CLOSED_ONLY,
+            closure: 'unknown',
+            isServer,
+            isAuthenticated,
+            publicLoaded: false,
+            enabled: mustNotEvaluate,
+          }),
+        ).toEqual({ action: 'ensure-closure' })
+        expect(
+          decideGate({
+            path: CLOSED_AND_GATED,
+            closure: 'unknown',
+            isServer,
+            isAuthenticated,
+            publicLoaded: false,
+            enabled: mustNotEvaluate,
+          }),
+        ).toEqual({ action: 'ensure-closure' })
       }
     }
   })
@@ -123,19 +152,51 @@ describe('(AC-7) decideGate の閉鎖入力', () => {
   it('閉では SSR・未ログインでも deny-closed（機能別キーは評価しない）', () => {
     for (const isServer of [true, false]) {
       for (const isAuthenticated of [true, false]) {
-        expect(decideGate({ path: CLOSED_AND_GATED, closure: 'closed', isServer, isAuthenticated, publicLoaded: false, enabled: mustNotEvaluate }))
-          .toEqual({ action: 'deny-closed' })
+        expect(
+          decideGate({
+            path: CLOSED_AND_GATED,
+            closure: 'closed',
+            isServer,
+            isAuthenticated,
+            publicLoaded: false,
+            enabled: mustNotEvaluate,
+          }),
+        ).toEqual({ action: 'deny-closed' })
       }
     }
   })
 
   it('開なら機能別キーの判定は従来どおり（SSR は ssr-defer、未ログインは pass、未取得は ensure）', () => {
-    expect(decideGate({ path: CLOSED_AND_GATED, closure: 'open', isServer: true, isAuthenticated: true, publicLoaded: false, enabled: mustNotEvaluate }))
-      .toEqual({ action: 'ssr-defer' })
-    expect(decideGate({ path: CLOSED_AND_GATED, closure: 'open', isServer: false, isAuthenticated: false, publicLoaded: false, enabled: mustNotEvaluate }))
-      .toEqual({ action: 'pass' })
-    expect(decideGate({ path: CLOSED_AND_GATED, closure: 'open', isServer: false, isAuthenticated: true, publicLoaded: false, enabled: mustNotEvaluate }))
-      .toEqual({ action: 'ensure' })
+    expect(
+      decideGate({
+        path: CLOSED_AND_GATED,
+        closure: 'open',
+        isServer: true,
+        isAuthenticated: true,
+        publicLoaded: false,
+        enabled: mustNotEvaluate,
+      }),
+    ).toEqual({ action: 'ssr-defer' })
+    expect(
+      decideGate({
+        path: CLOSED_AND_GATED,
+        closure: 'open',
+        isServer: false,
+        isAuthenticated: false,
+        publicLoaded: false,
+        enabled: mustNotEvaluate,
+      }),
+    ).toEqual({ action: 'pass' })
+    expect(
+      decideGate({
+        path: CLOSED_AND_GATED,
+        closure: 'open',
+        isServer: false,
+        isAuthenticated: true,
+        publicLoaded: false,
+        enabled: mustNotEvaluate,
+      }),
+    ).toEqual({ action: 'ensure' })
   })
 })
 
@@ -166,15 +227,55 @@ describe('(AC-8) 範囲内ルートは閉でも pass', () => {
   it('閉鎖表（生成定数）は正本 scope-out-routes.txt と一致し、全件が閉で deny-closed', () => {
     const scopeOut = readRoutePatterns('scope-out-routes.txt')
     expect([...EXTENDED_SCOPE_CLOSED_ROUTES]).toEqual(scopeOut)
-    const notClosed = scopeOut.filter((pattern) => decideGate({
-      path: toConcretePath(pattern),
-      closure: 'closed',
-      isServer: false,
-      isAuthenticated: false,
-      publicLoaded: false,
-      enabled: mustNotEvaluate,
-    }).action !== 'deny-closed')
+    const notClosed = scopeOut.filter(
+      (pattern) =>
+        decideGate({
+          path: toConcretePath(pattern),
+          closure: 'closed',
+          isServer: false,
+          isAuthenticated: false,
+          publicLoaded: false,
+          enabled: mustNotEvaluate,
+        }).action !== 'deny-closed',
+    )
     expect(notClosed).toEqual([])
+  })
+})
+
+describe('大文字小文字を変えた直打ち（vue-router は区別しない）', () => {
+  it.each([
+    '/PRICING',
+    '/Pricing',
+    '/Features/shift',
+    '/teams/x/Shifts',
+    '/Teams/My-Team/SHIFTS/12/board',
+  ])('%s も閉鎖表に当たり、閉で deny-closed', (path) => {
+    expect(matchesExtendedScopeClosure(path)).toBe(true)
+    expect(
+      decideGate({
+        path,
+        closure: 'closed',
+        isServer: false,
+        isAuthenticated: true,
+        publicLoaded: true,
+        enabled: () => true,
+      }),
+    ).toEqual({ action: 'deny-closed' })
+  })
+
+  it('機能別キーの照合も大文字小文字を区別しない', () => {
+    expect(matchGateKey('/SHIFT/1')).toBe('FEATURE_SHIFT_ENABLED')
+    expect(matchGateKey('/Families')).toBe('FEATURE_FAMILY_CARE_ENABLED')
+    expect(
+      decideGate({
+        path: '/Families',
+        closure: 'unknown',
+        isServer: false,
+        isAuthenticated: true,
+        publicLoaded: true,
+        enabled: () => false,
+      }),
+    ).toEqual({ action: 'deny', gateKey: 'FEATURE_FAMILY_CARE_ENABLED' })
   })
 })
 
@@ -185,7 +286,14 @@ describe('(AC-9) 閉鎖はパスだけで決まりロール・slug に左右さ�
     ['存在しない slug', '/teams/no-such-team-zzz/shifts'],
   ])('%s（%s）は未ログイン・ログイン済みで同一の deny-closed', (_label, path) => {
     const results = [true, false].map((isAuthenticated) =>
-      decideGate({ path, closure: 'closed', isServer: false, isAuthenticated, publicLoaded: true, enabled: () => true }),
+      decideGate({
+        path,
+        closure: 'closed',
+        isServer: false,
+        isAuthenticated,
+        publicLoaded: true,
+        enabled: () => true,
+      }),
     )
     expect(results).toEqual([{ action: 'deny-closed' }, { action: 'deny-closed' }])
   })

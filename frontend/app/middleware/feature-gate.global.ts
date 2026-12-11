@@ -85,14 +85,15 @@ export async function runFeatureGate(
   const store = useFeatureFlagStore()
   const authStore = useAuthStore()
 
-  const evaluate = () => decideGate({
-    path: to.path,
-    closure: store.closureState,
-    isServer: env.isServer,
-    isAuthenticated: authStore.isAuthenticated === true,
-    publicLoaded: store.publicLoaded === true,
-    enabled: (gateKey: string) => store.isEnabled(gateKey),
-  })
+  const evaluate = () =>
+    decideGate({
+      path: to.path,
+      closure: store.closureState,
+      isServer: env.isServer,
+      isAuthenticated: authStore.isAuthenticated === true,
+      publicLoaded: store.publicLoaded === true,
+      enabled: (gateKey: string) => store.isEnabled(gateKey),
+    })
 
   let decision = evaluate()
 
@@ -110,7 +111,10 @@ export async function runFeatureGate(
       if (env.isServer) {
         // SSR では判定をクライアントへ持ち越す（ハイドレーション時に本 middleware が再実行され、そこで取り直す）。
         // 握りつぶさずサーバーログに残す。
-        console.error('[feature-gate] 先行リリースの閉鎖状態を SSR で取得できなかったため、判定をクライアントへ持ち越します', error)
+        console.error(
+          '[feature-gate] 先行リリースの閉鎖状態を SSR で取得できなかったため、判定をクライアントへ持ち越します',
+          error,
+        )
         return
       }
       // クライアントでは取得失敗を閉鎖にも素通しにも倒さず、503 で正直に伝播する。
@@ -165,9 +169,7 @@ export async function runFeatureGate(
   }
 
   // 未公開: プロジェクト慣習に従い戻り先へ戻す（404 にしない）＋エラートースト。
-  const toast = nuxtApp.$toast as
-    | { add: (opts: Record<string, unknown>) => void }
-    | undefined
+  const toast = nuxtApp.$toast as { add: (opts: Record<string, unknown>) => void } | undefined
   if (toast) {
     toast.add({
       severity: 'error',
@@ -181,4 +183,6 @@ export async function runFeatureGate(
 
 // `import.meta.server` は Nuxt の型定義上 `boolean | undefined`（省略可）なので、
 // 純関数の boolean 契約へ渡す前にここで確定させる（undefined は「サーバーではない」）。
-export default defineNuxtRouteMiddleware(to => runFeatureGate(to, { isServer: import.meta.server === true }))
+export default defineNuxtRouteMiddleware((to) =>
+  runFeatureGate(to, { isServer: import.meta.server === true }),
+)

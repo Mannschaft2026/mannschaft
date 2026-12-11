@@ -111,7 +111,7 @@
 ### 現状と未整備の点
 
 - `nuxt.config.ts` は SSR を全体で有効にしたままで、`ssr: false` を指定しているのは `/activities/**` と未公開機能のパスだけである。ログイン後の画面は、サーバが枠だけを返し、中身をブラウザ側で描いている。設定でページ種別ごとの描画方式を明示することは未実施（設計は `docs/refactoring/proposals/` の提案 P6 で行う。台帳 CMP-261117-1026）
-- 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
+- 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
 
 ### チーム配下画面の 403 / 404 表示（CMP-261124-0159）

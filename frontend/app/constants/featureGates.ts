@@ -175,9 +175,17 @@ function normalizePath(path: string): string {
   return path
 }
 
-/** パスをセグメント配列にする（先頭の空要素を落とす）。 */
+/**
+ * パスをセグメント配列にする（先頭の空要素を落とし、小文字にそろえる）。
+ *
+ * vue-router は大文字小文字を区別しない（`sensitive: false`）ので `/Pricing` も `/pricing` のページを開く。
+ * 照合側が区別すると `/Pricing`・`/teams/x/Shifts` の直打ちで隔離・閉鎖をすり抜けるため、小文字で比べる。
+ * 束縛表（{@link GATE_ROUTE_MAP}・閉鎖表）は全て小文字で、動的セグメントは `*` なので slug を小文字にしても
+ * 一致の結果は変わらない（slug の値そのものは比べない）。
+ */
 function segments(path: string): string[] {
   return normalizePath(path)
+    .toLowerCase()
     .split('/')
     .filter((s) => s.length > 0)
 }

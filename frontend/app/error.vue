@@ -38,7 +38,9 @@ try {
   translate = undefined
 }
 
-// i18n 失敗時だけ使う固定の縮退文言（通常経路では error_page.* を引く）
+// i18n 失敗時だけ使う固定の縮退文言（通常経路では error_page.* と loadErrorState.states.featureDisabled.* を引く）。
+// UI 文字列の直書き禁止（i18n ルール）の例外: i18n の初期化に失敗してもエラーページは描けなければならないため、
+// 既定ロケール ja の文言を最後の砦として持つ（CMP-261007-2053 の既存作法。閉鎖の 2 行も同じ扱い）。
 const FALLBACK = {
   not_found_title: 'ページが見つかりません',
   not_found_description: 'お探しのページは存在しないか、移動または削除された可能性があります。',

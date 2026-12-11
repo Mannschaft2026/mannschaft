@@ -18,7 +18,12 @@ import { GATE_FALLBACK_PATH } from '~/constants/featureGates'
  */
 
 const mockNavigateTo = vi.fn()
-mockNuxtImport('navigateTo', () => (...args: unknown[]) => mockNavigateTo(...args))
+mockNuxtImport(
+  'navigateTo',
+  () =>
+    (...args: unknown[]) =>
+      mockNavigateTo(...args),
+)
 
 type ClosureState = 'open' | 'closed' | 'unknown'
 
@@ -73,11 +78,13 @@ function installToast(): ReturnType<typeof vi.fn> {
   return sharedToastAdd
 }
 
-async function captureThrown(run: () => Promise<unknown>): Promise<{ statusCode?: number, fatal?: boolean, data?: unknown } | undefined> {
+async function captureThrown(
+  run: () => Promise<unknown>,
+): Promise<{ statusCode?: number; fatal?: boolean; data?: unknown } | undefined> {
   try {
     await run()
   } catch (error) {
-    return error as { statusCode?: number, fatal?: boolean, data?: unknown }
+    return error as { statusCode?: number; fatal?: boolean; data?: unknown }
   }
   return undefined
 }
@@ -100,33 +107,46 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
   })
 
   it('default export は runFeatureGate と同じ判定をする（クライアント）', async () => {
-    const thrown = await captureThrown(() => Promise.resolve(featureGateMiddleware(route('/pricing'), route('/'))))
+    const thrown = await captureThrown(() =>
+      Promise.resolve(featureGateMiddleware(route('/pricing'), route('/'))),
+    )
     expect(thrown).toMatchObject(CLOSED_PAYLOAD)
   })
 
   it.each<[string, AuthStub, string]>([
     ['未ログイン', { isAuthenticated: false }, '/teams/my-team/shifts'],
     ['一般（権限あり）', { isAuthenticated: true }, '/teams/my-team/shifts'],
-    ['一般（権限なし・他テナントの slug）', { isAuthenticated: true }, '/teams/other-tenant-team/shifts'],
+    [
+      '一般（権限なし・他テナントの slug）',
+      { isAuthenticated: true },
+      '/teams/other-tenant-team/shifts',
+    ],
     ['存在しない slug', { isAuthenticated: true }, '/teams/no-such-team-zzz/shifts'],
-    ['保護者同意待ち', { isAuthenticated: true, isPendingParentalConsent: true }, '/teams/my-team/shifts'],
+    [
+      '保護者同意待ち',
+      { isAuthenticated: true, isPendingParentalConsent: true },
+      '/teams/my-team/shifts',
+    ],
     ['SYSTEM_ADMIN', { isAuthenticated: true, isSystemAdmin: true }, '/teams/my-team/shifts'],
     ['未ログインの公開 LP 系（/pricing）', { isAuthenticated: false }, '/pricing'],
     ['具体値の閉鎖（/features/shift）', { isAuthenticated: false }, '/features/shift'],
-  ])('(AC-9) 閉で %s が直打ち → 同一の 404 閉鎖（遷移・トーストなし）', async (_label, auth, path) => {
-    authStub = auth
-    for (const isServer of [true, false]) {
-      const thrown = await captureThrown(() => runFeatureGate(route(path), { isServer }))
-      expect(thrown).toMatchObject(CLOSED_PAYLOAD)
-      // reason 以外の情報を data に載せない（画面から区別できる材料を作らない）。
-      expect(thrown?.data).toEqual({ reason: 'FEATURE_DISABLED' })
-    }
-    expect(mockNavigateTo).not.toHaveBeenCalled()
-    expect(toastAdd).not.toHaveBeenCalled()
-    // 機能別キー（認証必須の API）は評価・取得しない。
-    expect(storeStub.isEnabled).not.toHaveBeenCalled()
-    expect(storeStub.loadPublicFlags).not.toHaveBeenCalled()
-  })
+  ])(
+    '(AC-9) 閉で %s が直打ち → 同一の 404 閉鎖（遷移・トーストなし）',
+    async (_label, auth, path) => {
+      authStub = auth
+      for (const isServer of [true, false]) {
+        const thrown = await captureThrown(() => runFeatureGate(route(path), { isServer }))
+        expect(thrown).toMatchObject(CLOSED_PAYLOAD)
+        // reason 以外の情報を data に載せない（画面から区別できる材料を作らない）。
+        expect(thrown?.data).toEqual({ reason: 'FEATURE_DISABLED' })
+      }
+      expect(mockNavigateTo).not.toHaveBeenCalled()
+      expect(toastAdd).not.toHaveBeenCalled()
+      // 機能別キー（認証必須の API）は評価・取得しない。
+      expect(storeStub.isEnabled).not.toHaveBeenCalled()
+      expect(storeStub.loadPublicFlags).not.toHaveBeenCalled()
+    },
+  )
 
   it('(AC-7) どちらにも当たらないパスはストアに触れない（閉鎖状態も取得しない）', async () => {
     storeStub = makeStore({ closureState: 'unknown' })
@@ -148,7 +168,9 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
 
   it('(AC-12) 開で機能別キー ON なら表示（AND の両方 ON）', async () => {
     storeStub = makeStore({ closureState: 'open', isEnabled: vi.fn(() => true) })
-    expect(await runFeatureGate(route('/teams/my-team/shifts'), { isServer: false })).toBeUndefined()
+    expect(
+      await runFeatureGate(route('/teams/my-team/shifts'), { isServer: false }),
+    ).toBeUndefined()
     expect(mockNavigateTo).not.toHaveBeenCalled()
     expect(toastAdd).not.toHaveBeenCalled()
   })
@@ -157,7 +179,9 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
     storeStub = makeStore({ closureState: 'open', isEnabled: vi.fn(() => false) })
     expect(await runFeatureGate(route('/teams/my-team/shifts'), { isServer: true })).toBeUndefined()
     authStub = { isAuthenticated: false }
-    expect(await runFeatureGate(route('/teams/my-team/shifts'), { isServer: false })).toBeUndefined()
+    expect(
+      await runFeatureGate(route('/teams/my-team/shifts'), { isServer: false }),
+    ).toBeUndefined()
     expect(storeStub.isEnabled).not.toHaveBeenCalled()
     expect(mockNavigateTo).not.toHaveBeenCalled()
   })
@@ -169,7 +193,9 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
     })
     storeStub = makeStore({ closureState: 'unknown', loadClosureState })
 
-    const thrown = await captureThrown(() => runFeatureGate(route('/teams/my-team/shifts'), { isServer: false }))
+    const thrown = await captureThrown(() =>
+      runFeatureGate(route('/teams/my-team/shifts'), { isServer: false }),
+    )
 
     expect(loadClosureState).toHaveBeenCalledTimes(1)
     expect(thrown).toMatchObject(CLOSED_PAYLOAD)
@@ -203,7 +229,11 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
     const loadClosureState = vi.fn(async () => {
       throw new Error('network error')
     })
-    storeStub = makeStore({ closureState: 'unknown', loadClosureState, isEnabled: vi.fn(() => false) })
+    storeStub = makeStore({
+      closureState: 'unknown',
+      loadClosureState,
+      isEnabled: vi.fn(() => false),
+    })
 
     const result = await runFeatureGate(route('/teams/my-team/shifts'), { isServer: true })
 
