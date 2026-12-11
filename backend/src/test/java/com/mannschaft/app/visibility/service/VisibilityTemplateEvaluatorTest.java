@@ -282,7 +282,7 @@ class VisibilityTemplateEvaluatorTest {
         VisibilityTemplateRuleEntity r2 = rule(VisibilityTemplateRuleType.TEAM_MEMBER_OF, TARGET_TEAM_ID, null);
         when(visibilityTemplateRuleRepository.findByTemplateIdOrderBySortOrderAsc(TEMPLATE_ID))
                 .thenReturn(List.of(r1, r2));
-        when(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TARGET_TEAM_ID))
+        when(userRoleRepository.findUserIdsByScope("TEAM", TARGET_TEAM_ID))
                 .thenReturn(List.of(22L, 33L));
 
         Set<Long> result = evaluator.resolveMemberUserIds(TEMPLATE_ID, OWNER_ID);

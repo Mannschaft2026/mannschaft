@@ -409,7 +409,7 @@ class SurveyServiceTest {
                     .willReturn(true);
             given(surveyRepository.save(entity)).willReturn(entity);
             given(surveyMapper.toSurveyResponse(entity)).willReturn(createSurveyResponse());
-            given(userRoleRepository.findTeamContentAudienceUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
+            given(userRoleRepository.findUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Collections.emptyList());
 
             // When

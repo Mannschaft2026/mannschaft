@@ -39,8 +39,8 @@ V-0159-35-2	AC-0159-35	正式メンバー以上・TEAM 以外のスコープに�
 V-0159-35-3	AC-0159-35	チャンク配信は上限を越える受信者だけを一括判定（チャンクにつき 1 回）で外す	PR-N	NotificationDispatchTeamContentCapTest#チャンク配信は上限を越える受信者だけを外す	実装済み
 V-0159-35-4	AC-0159-35	チャンクに先頭と異なるチームの行が混ざったら送らない（fail-closed）	PR-N	NotificationDispatchTeamContentCapTest#異なるチームの行は送らない	実装済み
 V-0159-36-1	AC-0159-36	非公開化の後に通知一覧を再取得すると旧通知は消え、外したことを知らせる通知は残る（(c)）	PR-N	NotificationTeamContentCapIT#非公開化の後の再取得で旧通知が消える	実装済み
-V-0159-38-1	AC-0159-38	非公開チームの宛先 SQL は生の母集団を門の宛先判定（区分 (b)）で絞った結果と一致（サポーター・ゲスト・在籍の無いロールを入れない）	PR-N	TeamContentAudienceEquivalenceIT#非公開チームの宛先は門の宛先判定と一致する	実装済み
-V-0159-38-2	AC-0159-38	公開チーム・組織では宛先 SQL は従来の母集団と同一	PR-N	TeamContentAudienceEquivalenceIT#公開チームでは従来の母集団と同一	実装済み
+V-0159-38-1	AC-0159-38	非公開チームの宛先 SQL（findUserIdsByScope・COUNT 版）は門の宛先判定（区分 (b)）と一致（サポーター・ゲスト・在籍の無いロールを入れない）	PR-N	TeamContentAudienceEquivalenceIT#非公開チームの宛先は門の宛先判定と一致する	実装済み
+V-0159-38-2	AC-0159-38	公開チーム・組織では宛先 SQL は従来どおり（サポーター・ゲストも入る）	PR-N	TeamContentAudienceEquivalenceIT#公開チームでは従来の母集団と同一	実装済み
 V-0159-38-3	AC-0159-38	複数の配信対象（メンバー・サポーター・フォロワー）の和を非公開チームでは正式メンバー以上に絞る（募集のサポーター宛ては空）	PR-N	TeamContentAudienceEquivalenceIT#配信対象の和を非公開チームで絞る	実装済み
 V-0159-38-4	AC-0159-38	組織の告知の宛先チームが非公開なら、応援者トグル ON でもサポーター・ゲストを返さない（総数も一致）	PR-N	OrgTeamsFanoutRecipientSourceIT#非公開の宛先チームはサポーターとゲストを返さない	実装済み
 V-0159-38-5	AC-0159-38	チームの fan-out は非公開チームでサポーターを宛先に入れない（公開チームは従来どおり）	PR-N	TeamContentAudienceEquivalenceIT#チームのfanoutは非公開チームでサポーターを入れない	実装済み

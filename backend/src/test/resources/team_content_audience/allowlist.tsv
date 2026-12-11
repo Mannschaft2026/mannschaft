@@ -1,10 +1,7 @@
 # CMP-261124-0159 PR-N: 一斉配信の宛先作成の番人（TeamContentAudienceCoverageTest）の許可リスト
 # 列: 呼び出し元（クラス#メソッド。ラムダは外側のメソッド） / 理由
 # 生の宛先の母集団を呼ぶが、非公開チームの絞り込みを同じメソッドで呼ばなくてよい理由を書く。宛先を足すときは絞り込みを先に検討する。
-com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds	生の母集団の定義（委譲）そのもの。呼び出し側（RecruitmentListingService#resolvePublishedRecipients）が同じメソッドで restrictToTeamContentAudience を通し、本番表は本番テストで固定（TeamContentAudienceEquivalenceIT）
 com.mannschaft.app.role.fanout.OrgTeamsFanoutRecipientSource#nextPage	宛先 SQL（UserRoleRepository#findDistributionUserIdsForOrgTeamsAudienceKeyset）の中で非公開の宛先チームを正式メンバー以上に絞る（OrgTeamsFanoutRecipientSourceIT の V-0159-38-4）
-com.mannschaft.app.recruitment.service.MarketFinalizeService#planFinalizeConfirmation	組織スコープの札主への確定確認（ORGANIZATION 枝だけが生の母集団を呼ぶ。チームは ADMIN ロール名で限定する別クエリ）
-com.mannschaft.app.visibility.service.VisibilityTemplateEvaluator#resolveRuleUserIds	ORGANIZATION_MEMBER_OF 枝（組織スコープ）だけが生の母集団を呼ぶ。チームの枝（EXPLICIT_TEAM・TEAM_MEMBER_OF・TEAM_FRIEND_OF）は findTeamContentAudienceUserIdsByScope
 com.mannschaft.app.auth.service.UserSearchContributor#candidates	全体検索（USER 種別）の母集団。閲覧者の在籍チームは SearchViewerResolver が非公開チームの正式メンバー未満を外した集合（PR-S #5470・GlobalSearchTeamContentMembersOnlyCapIT）
 com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isEnrolledStudent	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）
 com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#requireEnrolledStudents	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）

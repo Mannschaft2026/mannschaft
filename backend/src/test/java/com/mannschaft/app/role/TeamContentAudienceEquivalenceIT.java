@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * CMP-261124-0159 PR-N: 一斉配信の宛先作成の親チーム上限（F00 §20.5.4・AC-0159-38）。
  *
- * <p>{@link UserRoleRepository#findTeamContentAudienceUserIdsByScope}（宛先の SQL）が共通の門の宛先判定
+ * <p>{@link UserRoleRepository#findUserIdsByScope}（宛先の SQL。非公開チームでは正式メンバー以上に絞る）が共通の門の宛先判定
  * {@link ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（区分 (b)）と一致すること（二つ目の判定器にしない）、
  * {@link RoleService#restrictToTeamContentAudience}・{@link TeamFanoutRecipientSource} が非公開チームでサポーター・ゲスト・
  * 在籍の無いロールだけの元管理者を宛先に入れないこと、公開チームでは従来どおりであることを実 MySQL で確かめる。
@@ -85,29 +85,33 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-38-1: 非公開チームの宛先 SQL は、生の母集団を共通の門の宛先判定で絞った結果と一致する（サポーター・ゲスト・在籍の無いロールを入れない）")
+    @DisplayName("V-0159-38-1: 非公開チームの宛先 SQL は、門の宛先判定（区分 (b)）と一致する（サポーター・ゲスト・在籍の無いロールを入れない）")
     void 非公開チームの宛先は門の宛先判定と一致する() {
-        List<Long> raw = userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId);
-        Set<Long> audience = new HashSet<>(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", fixture.teamId));
+        List<Long> candidates = new ArrayList<>(fixture.users.values());
+        candidates.add(roleOnlyAdmin);
+        candidates.add(supporterWithAdminRole);
+        Set<Long> audience = new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId));
 
-        assertThat(audience).isEqualTo(new HashSet<>(gate.filterAccessibleUserIdsInTeam(fixture.teamId, raw)));
+        assertThat(audience).isEqualTo(new HashSet<>(gate.filterAccessibleUserIdsInTeam(fixture.teamId, candidates)));
         assertThat(audience).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN),
                         fixture.user(Actor.MEMBER), supporterWithAdminRole)
                 .doesNotContain(fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin,
                         fixture.user(Actor.OUTSIDER), fixture.user(Actor.PARENT_ORG_ADMIN));
-        assertThat(raw).as("前提: 生の母集団にはサポーター・ゲスト・ロールだけの元管理者が入っている")
-                .contains(fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin);
+        assertThat(userRoleRepository.countUserIdsByScope("TEAM", fixture.teamId)).as("COUNT 版も同じ条件")
+                .isEqualTo(audience.size());
     }
 
     @Test
-    @DisplayName("V-0159-38-2: 公開チームでは宛先 SQL は従来の母集団と同一（サポーター・ゲストも従来どおり）")
+    @DisplayName("V-0159-38-2: 公開チームでは宛先 SQL は従来どおり（サポーター・ゲスト・ロールだけの利用者も母集団に入る）")
     void 公開チームでは従来の母集団と同一() {
         tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
-        assertThat(new HashSet<>(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", fixture.teamId)))
-                .isEqualTo(new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId)));
-        assertThat(new HashSet<>(userRoleRepository.findTeamContentAudienceUserIdsByScope("ORGANIZATION",
-                fixture.parentOrgId)))
-                .isEqualTo(new HashSet<>(userRoleRepository.findUserIdsByScope("ORGANIZATION", fixture.parentOrgId)));
+        Set<Long> audience = new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId));
+        assertThat(audience).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN),
+                fixture.user(Actor.MEMBER), fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin,
+                supporterWithAdminRole);
+        assertThat(userRoleRepository.countUserIdsByScope("TEAM", fixture.teamId)).isEqualTo(audience.size());
+        assertThat(userRoleRepository.findUserIdsByScope("ORGANIZATION", fixture.parentOrgId))
+                .as("組織スコープは従来どおり").contains(fixture.user(Actor.PARENT_ORG_ADMIN));
     }
 
     @Test

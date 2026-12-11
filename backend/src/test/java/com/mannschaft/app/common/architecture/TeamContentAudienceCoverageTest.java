@@ -26,8 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <b>同じメソッドの中で</b>非公開チーム用の絞り込み（{@link #RESTRICTIONS}）も呼ぶこと。どちらも呼ばないメソッドは、
  * 理由付きの許可リスト（テキスト {@code team_content_audience/allowlist.tsv}。{@code クラス#メソッド<TAB>理由}）に
  * 載っているものだけを認める。宛先をチームの中身の通知・fan-out へ渡す新しい経路が、絞り込みを経ずに増えると赤になる。
- * 絞り込み済みの母集団（{@code UserRoleRepository#findTeamContentAudienceUserIdsByScope}・
- * {@code MembershipRepository#findMemberAndAboveTeamUserIdsByKeysetExcluding}）はそのまま使ってよい。</p>
+ * 絞り込み済みの母集団（非公開チームを正式メンバー以上に絞る {@code UserRoleRepository#findUserIdsByScope}・
+ * {@code RoleService#listScopeRoleHolderIds}・{@code MembershipRepository#findMemberAndAboveTeamUserIdsByKeysetExcluding}）は
+ * そのまま使ってよい。</p>
  *
  * <p>許可リストの行がコードに無くなったら（呼び出しが消えた・絞り込みを足した）、その行も赤（余剰の検出）。
  * 呼び出し元の単位は {@link ScopeContentAccessGateCoverageTest#keyOf}（ラムダは外側のメソッドに寄せる）。</p>
@@ -40,9 +41,8 @@ class TeamContentAudienceCoverageTest {
 
     /** 生の宛先の母集団（非公開チームの絞り込みを含まない）。所有クラス#メソッド名。 */
     static final Set<String> RAW_SOURCES = Set.of(
-            "com.mannschaft.app.role.repository.UserRoleRepository#findUserIdsByScope",
             "com.mannschaft.app.role.repository.UserRoleRepository#findDistributionUserIdsForOrgTeamsAudienceKeyset",
-            "com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds",
+            "com.mannschaft.app.social.service.FollowService#listUserFollowerIds",
             "com.mannschaft.app.membership.repository.MembershipRepository#findActiveUserIdsByScopeKeyset",
             "com.mannschaft.app.membership.service.MembershipService#getActiveUserIdsInScopes",
             "com.mannschaft.app.common.AccessControlService#listActiveMemberIds");

@@ -568,6 +568,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p>本メソッドはロール名による限定を持たない「在籍者全員」の照会である。
      * 管理者宛の通知は {@code findAdminUserIdsByOrganizationId} など
      * {@code roles.name} で限定する別系統のクエリを使うこと（一般メンバーを混ぜてはならない）。</p>
+     *
+     * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: {@code scopeType = 'TEAM'} かつ
+     * そのチームが非公開（{@code teams.visibility = 'MEMBERS_AND_ABOVE'}）のときだけ、親チーム上限の内側（正式メンバー以上）で
+     * ない利用者を除く。公開側のチーム・組織スコープは従来どおり（挙動不変）。本メソッドの呼び出し元はすべてチームの中身を知らせる
+     * 宛先・母集団（出欠依頼・アンケート・コマメモ・公開範囲テンプレートのチーム枝・募集の配信対象）であるため、生の母集団を返す
+     * 版は残さない（絞り込みの付け忘れを構造的に無くす。呼び出し元の凍結署名も変えない）。「正式メンバー以上」は共通の門の
+     * 宛先判定 {@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（区分 (b)。SYSTEM_ADMIN の免除なし）と同じ規則:
+     * そのチームに在籍（{@code memberships.left_at IS NULL}）し、在籍が {@code role_kind = 'MEMBER'}、または在籍したうえで
+     * 明示の ADMIN / DEPUTY_ADMIN ロールを持つこと。サポーター・ゲスト（在籍なし）・在籍の無いロールだけの元管理者は入らない
+     * （不変条件「非公開チームにサポーター・ゲストが在籍しない」に頼らない）。門と結果が一致することは
+     * {@code TeamContentAudienceEquivalenceIT} が固定する。公開範囲はキャッシュせず毎回読む。COUNT 版
+     * {@link #countUserIdsByScope} も同じ条件。</p>
      */
     @Query(value =
             "SELECT DISTINCT uid FROM ( " +
@@ -590,42 +602,8 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
-            nativeQuery = true)
-    List<Long> findUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
-
-    /**
-     * チームの中身を知らせる一斉配信の宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）。
-     *
-     * <p>{@link #findUserIdsByScope} と同じ母集団（{@code user_roles} ∪ {@code memberships}・生存・ACTIVE）から、
-     * {@code scopeType = 'TEAM'} かつそのチームが非公開（{@code teams.visibility = 'MEMBERS_AND_ABOVE'}）のときだけ、
-     * 親チーム上限の内側（正式メンバー以上）でない利用者を除く。公開側のチーム・組織スコープは {@link #findUserIdsByScope}
-     * と同一（挙動不変。{@code includeSupporters} 等のトグルは従来どおり呼び出し側で効く）。</p>
-     *
-     * <p>「正式メンバー以上」は共通の門の宛先判定 {@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}
-     * （区分 (b)。SYSTEM_ADMIN の免除なし）と同じ規則: そのチームに在籍（{@code memberships.left_at IS NULL}）し、
-     * 在籍が {@code role_kind = 'MEMBER'}、または在籍したうえで明示の ADMIN / DEPUTY_ADMIN ロール（チームの
-     * {@code user_roles}）を持つこと。サポーター・ゲスト（在籍なし）・在籍の無いロールだけの元管理者は入らない
-     * （不変条件「非公開チームにサポーター・ゲストが在籍しない」に頼らない）。門と結果が一致することは
-     * {@code TeamContentAudienceEquivalenceIT} が固定する。宛先作成の呼び出し側は、本メソッドか
-     * {@code RoleService#restrictToTeamContentAudience} を経ることを {@code TeamContentAudienceCoverageTest} が強制する。</p>
-     *
-     * <p>問い合わせは 1 本（宛先の人数に比例しない）。公開範囲はキャッシュせず毎回読む（非公開化は次の配信から効く）。</p>
-     */
-    @Query(value =
-            "SELECT DISTINCT uid FROM ( " +
-            "  SELECT ur.user_id AS uid FROM user_roles ur " +
-            "    JOIN users u ON u.id = ur.user_id " +
-            "    WHERE CASE WHEN :scopeType = 'TEAM' THEN ur.team_id = :scopeId " +
-            "               WHEN :scopeType = 'ORGANIZATION' THEN ur.organization_id = :scopeId END " +
-            "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            "  UNION " +
-            "  SELECT m.user_id AS uid FROM memberships m " +
-            "    JOIN users u ON u.id = m.user_id " +
-            "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
-            "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
-            "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
             ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
             "WHERE :scopeType <> 'TEAM' " +
             "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
             "   OR EXISTS ( SELECT 1 FROM memberships rm " +
@@ -636,7 +614,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
             "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
-    List<Long> findTeamContentAudienceUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
+    List<Long> findUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
     /**
      * {@link #findUserIdsByScope(String, Long)} の<b>COUNT 版</b>（件数だけが必要な経路用）。
@@ -670,7 +648,17 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
+            ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
+            "WHERE :scopeType <> 'TEAM' " +
+            "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
+            "   OR EXISTS ( SELECT 1 FROM memberships rm " +
+            "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
+            "         AND rm.left_at IS NULL " +
+            "         AND ( rm.role_kind = 'MEMBER' " +
+            "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
+            "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
+            "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
     long countUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 

@@ -84,7 +84,7 @@ public class SurveyUniverseResolver {
             return organizationMembershipService.resolveOrgDistributionUserIds(scopeId, includeSupporters);
         }
         // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームのアンケートの母集団に正式メンバー未満を入れない
-        return userRoleRepository.findTeamContentAudienceUserIdsByScope(scopeType, scopeId);
+        return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
     }
 
     /**
@@ -126,7 +126,7 @@ public class SurveyUniverseResolver {
                 return organizationMembershipService.isUserInOrgDistributionUniverse(
                         survey.getScopeId(), userId);
             }
-            return userRoleRepository.findTeamContentAudienceUserIdsByScope(survey.getScopeType(), survey.getScopeId())
+            return userRoleRepository.findUserIdsByScope(survey.getScopeType(), survey.getScopeId())
                     .contains(userId);
         }
         return targetRepository.existsBySurveyIdAndUserId(survey.getId(), userId);

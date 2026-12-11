@@ -104,8 +104,8 @@ public class RoleService {
     /**
      * 指定スコープのロール割当を持つ利用者の ID を取得する。
      *
-     * <p>非公開チームの絞り込みを含まない生の母集団。チームの中身を知らせる宛先に使うときは、同じメソッドの中で
-     * {@link #restrictToTeamContentAudience} を通すこと（{@code TeamContentAudienceCoverageTest} が強制する）。</p>
+     * <p>非公開チームでは正式メンバー以上だけ（{@link UserRoleRepository#findUserIdsByScope} の CMP-261124-0159 PR-N の
+     * 絞り込み）。フォロワーなど別の母集団と合わせて宛先にするときは、和に {@link #restrictToTeamContentAudience} を掛ける。</p>
      */
     public List<Long> listScopeRoleHolderIds(String scopeType, Long scopeId) {
         return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
@@ -116,7 +116,7 @@ public class RoleService {
      * （CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）。
      *
      * <p>{@code scopeType} が TEAM でない・公開側のチームなら候補をそのまま返す（重複除去・順序保持。挙動不変）。
-     * 非公開チームなら {@link UserRoleRepository#findTeamContentAudienceUserIdsByScope}（共通の門の宛先判定と同じ規則。
+     * 非公開チームなら {@link UserRoleRepository#findUserIdsByScope}（共通の門の宛先判定と同じ規則。
      * 区分 (b)）に含まれる候補だけを返す。メンバー・サポーター・フォロワーなど複数の母集団の和に一度に掛けられる。
      * 問い合わせは公開範囲の照会 1 本と、非公開チームのときだけ宛先 1 本（候補の人数に比例しない）。</p>
      *
@@ -134,7 +134,7 @@ public class RoleService {
                 || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
             return candidates;
         }
-        Set<Long> audience = new HashSet<>(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", scopeId));
+        Set<Long> audience = new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", scopeId));
         return candidates.stream().filter(audience::contains).toList();
     }
 

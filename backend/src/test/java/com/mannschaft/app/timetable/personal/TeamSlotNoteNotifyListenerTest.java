@@ -92,7 +92,7 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("notes が空文字なら通知しない（印も取らない）")
     void empty_notes_スキップ() {
         listener.onSlotNoteUpdated(event("", TEAM_ID));
-        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), any());
+        verify(userRoleRepository, never()).findUserIdsByScope(any(), any());
         verify(valueOps, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
     }
 
@@ -100,21 +100,21 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("notes が空白のみなら通知しない")
     void blank_notes_スキップ() {
         listener.onSlotNoteUpdated(event("   ", TEAM_ID));
-        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), any());
+        verify(userRoleRepository, never()).findUserIdsByScope(any(), any());
     }
 
     @Test
     @DisplayName("notes が null なら通知しない")
     void null_notes_スキップ() {
         listener.onSlotNoteUpdated(event(null, TEAM_ID));
-        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), any());
+        verify(userRoleRepository, never()).findUserIdsByScope(any(), any());
     }
 
     @Test
     @DisplayName("teamId が null なら通知しない（印も取らない）")
     void team_null_スキップ() {
         listener.onSlotNoteUpdated(event("持参物", null));
-        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), any());
+        verify(userRoleRepository, never()).findUserIdsByScope(any(), any());
         verify(valueOps, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
     }
 
@@ -130,7 +130,7 @@ class TeamSlotNoteNotifyListenerTest {
                 userRoleRepository, settingsRepository, userLocaleCache, realMessageSource, deliveryRunner);
         ReflectionTestUtils.setField(listener, "redisTemplate", redisTemplate);
         acquireSucceeds();
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(userLocaleCache.getLocales(List.of(101L))).willReturn(Map.of(101L, "en"));
         given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
@@ -152,7 +152,7 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("notify_team_slot_note_updates = false のメンバーには配送せず、ON のメンバーには配送する")
     void 設定OFFメンバーは通知しない() {
         acquireSucceeds();
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
         given(settingsRepository.findById(101L)).willReturn(Optional.of(
                 PersonalTimetableSettingsEntity.builder().userId(101L).notifyTeamSlotNoteUpdates(false).build()));
         given(settingsRepository.findById(102L)).willReturn(Optional.empty()); // デフォルト ON
@@ -172,7 +172,7 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("本文は100文字で切り詰められる")
     void 本文は100文字で切り詰める() {
         acquireSucceeds();
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
 
@@ -192,7 +192,7 @@ class TeamSlotNoteNotifyListenerTest {
 
         listener.onSlotNoteUpdated(event("持参物", TEAM_ID));
 
-        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), any());
+        verify(userRoleRepository, never()).findUserIdsByScope(any(), any());
         verify(deliveryRunner, never()).sendOne(any());
         verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any());
     }
@@ -203,7 +203,7 @@ class TeamSlotNoteNotifyListenerTest {
         ArgumentCaptor<String> value = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
         given(valueOps.setIfAbsent(eq(KEY), value.capture(), ttl.capture())).willReturn(true);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
 
@@ -218,7 +218,7 @@ class TeamSlotNoteNotifyListenerTest {
     void 全員失敗なら印を解放する() {
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
         given(valueOps.setIfAbsent(eq(KEY), token.capture(), any(Duration.class))).willReturn(true);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
         given(settingsRepository.findById(any())).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willThrow(new RuntimeException("DB 障害（検証用）"));
 
@@ -233,7 +233,7 @@ class TeamSlotNoteNotifyListenerTest {
     void 配送対象が0人なら印を解放する() {
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
         given(valueOps.setIfAbsent(eq(KEY), token.capture(), any(Duration.class))).willReturn(true);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.of(
                 PersonalTimetableSettingsEntity.builder().userId(101L).notifyTeamSlotNoteUpdates(false).build()));
 
@@ -248,7 +248,7 @@ class TeamSlotNoteNotifyListenerTest {
     void メンバー0人なら印を解放する() {
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
         given(valueOps.setIfAbsent(eq(KEY), token.capture(), any(Duration.class))).willReturn(true);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of());
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of());
 
         listener.onSlotNoteUpdated(event("持参物", TEAM_ID));
 
@@ -260,7 +260,7 @@ class TeamSlotNoteNotifyListenerTest {
     void 準備で例外なら印を解放する() {
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
         given(valueOps.setIfAbsent(eq(KEY), token.capture(), any(Duration.class))).willReturn(true);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willThrow(new RuntimeException("DB 障害（検証用）"));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willThrow(new RuntimeException("DB 障害（検証用）"));
 
         listener.onSlotNoteUpdated(event("持参物", TEAM_ID));
 
@@ -271,7 +271,7 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("M8: 一部成功なら印を保持する（成功済みにも失敗した受信者にも再送しない）")
     void 一部成功なら印を保持する() {
         acquireSucceeds();
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L, 102L));
         given(settingsRepository.findById(any())).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any()))
                 .willThrow(new RuntimeException("DB 障害（検証用）"))
@@ -287,7 +287,7 @@ class TeamSlotNoteNotifyListenerTest {
     @DisplayName("M8: visibility deny のみ（例外なし）でも印を保持する")
     void denyなら印を保持する() {
         acquireSucceeds();
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.VISIBILITY_DENIED);
 
@@ -301,7 +301,7 @@ class TeamSlotNoteNotifyListenerTest {
     void Valkey障害時は毎回通知する() {
         given(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class)))
                 .willThrow(new IllegalStateException("Valkey 障害（検証用）"));
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willThrow(new RuntimeException("DB 障害（検証用）"));
 
@@ -326,7 +326,7 @@ class TeamSlotNoteNotifyListenerTest {
             }
             return 0L;
         });
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         // 配送の最中に TTL が切れ、別の発火が新しい印を取り直した状況を再現する。
         given(deliveryRunner.sendOne(any())).willAnswer(inv -> {
@@ -345,7 +345,7 @@ class TeamSlotNoteNotifyListenerTest {
         Map<String, String> store = new ConcurrentHashMap<>();
         given(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class)))
                 .willAnswer(inv -> store.putIfAbsent(inv.getArgument(0), inv.getArgument(1)) == null);
-        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
+        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of(101L));
         given(settingsRepository.findById(101L)).willReturn(Optional.empty());
         given(deliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
 
