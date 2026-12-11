@@ -69,3 +69,6 @@ V-0159-37-13	AC-0159-37	再認可の判定が一時的に失敗したら購読�
 V-0159-37-14	AC-0159-37	再認可の予約は失効キーにまとめて重複を除き、処理中に届いた予約も失わずまとめる（有界）	PR-WS	StompAccessRevokerTest#予約をまとめる	実装済み
 V-0159-95-8	AC-0159-95	二ノードで、コミット直前〜確定の間は旧資格の許可メモで送らず、確定後は新しい資格で判定し、ロールバックなら元どおり届く	PR-WS	StompAccessInvalidationListenerTest#確定までは旧資格で送らない	実装済み
 V-0159-100-5	AC-0159-100	送出時の再判定でも現在の帰属から失効キーを引き直し、新しい帰属の失効で再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#送出時に失効キーを引き直す	実装済み
+V-0159-37-15	AC-0159-37	帰属が変わった購読を再判定で拒否したら元の購読を外す（失効キーを置き換えない）	PR-WS	TeamContentOutboundGuardInterceptorTest#帰属変更と拒否が重なっても外す	実装済み
+V-0159-95-9	AC-0159-95	同じキーへの資格変更が重なり先の処理だけが確定しても、未確定の処理の印が残る間は送らない	PR-WS	StompAccessInvalidationListenerTest#重なった処理の片方だけ確定しても送らない	実装済み
+V-0159-95-10	AC-0159-95	失効処理中の印は処理ごとに有効時間で数え、時間切れの印だけを数えない	PR-WS	StompAccessInvalidationListenerTest#印の有効時間は印ごと	実装済み

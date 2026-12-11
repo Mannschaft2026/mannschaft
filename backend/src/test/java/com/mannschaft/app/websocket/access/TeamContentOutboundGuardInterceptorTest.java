@@ -196,11 +196,11 @@ class TeamContentOutboundGuardInterceptorTest {
         subscribe("s1", "sub-1", DEST, 1L);
         assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNotNull();
 
-        store.markPending(Set.of("TEAM:1"));
+        String token = store.beginPending(Set.of("TEAM:1"));
 
         assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).as("失効処理中は送らない").isNull();
         assertThat(ledger.binding("s1", "sub-1", DEST)).as("不許可は確定していないので外さない").isPresent();
-        store.bump(Set.of("TEAM:1"));
+        store.endPending(Set.of("TEAM:1"), token);
         assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).as("確定後は再判定して送る").isNotNull();
         assertThat(authorizer.permitsCalls.get()).isEqualTo(2);
     }
@@ -236,6 +236,22 @@ class TeamContentOutboundGuardInterceptorTest {
         guard.preSend(frame("s1", "sub-1", DEST), null);
 
         assertThat(authorizer.permitsCalls.get()).as("新しい帰属のキーの失効で再判定する").isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("V-0159-37-15: 帰属が変わった購読を再判定で拒否したら、元の購読をブローカーと台帳から外す（失効キーを置き換えない）")
+    void 帰属変更と拒否が重なっても外す() {
+        authorizer.allowed.add(1L);
+        subscribe("s1", "sub-1", DEST, 1L);
+        guard.preSend(frame("s1", "sub-1", DEST), null);
+        authorizer.extraKey = "TEAM:9";
+        authorizer.allowed.remove(1L);
+        store.bump(Set.of("TEAM:1"));
+
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNull();
+
+        assertThat(ledger.binding("s1", "sub-1", DEST)).as("拒否した購読は外れる").isEmpty();
+        assertThat(guard.preSend(frame("s1", "sub-1", DEST), null)).isNull();
     }
 
     @Test
@@ -357,11 +373,19 @@ class TeamContentOutboundGuardInterceptorTest {
         }
 
         @Override
-        public void bumpTo(Collection<String> keys, String generation) {
+        public String beginPending(Collection<String> keys) {
             if (unavailable) {
                 throw new IllegalStateException("Valkey 不通");
             }
-            delegate.bumpTo(keys, generation);
+            return delegate.beginPending(keys);
+        }
+
+        @Override
+        public void endPending(Collection<String> keys, String token) {
+            if (unavailable) {
+                throw new IllegalStateException("Valkey 不通");
+            }
+            delegate.endPending(keys, token);
         }
     }
 }

@@ -189,7 +189,8 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
                     failure.getClass().getSimpleName());
             return Outcome.UNDECIDED;
         }
-        if (!keys.equals(binding.keys())) {
+        if (allowed && !keys.equals(binding.keys())) {
+            // 帰属の変更に合わせた失効キーの置き換えは許可したときだけ（拒否したときは元の購読を外すため置き換えない）
             ledger.replaceKeys(binding, keys);
         }
         ledger.putMemo(binding.sessionId(), binding.destination(),
@@ -198,9 +199,8 @@ public class TeamContentOutboundGuardInterceptor implements ChannelInterceptor {
     }
 
     private static boolean anyPending(List<String> generations) {
-        long now = System.currentTimeMillis();
         for (String generation : generations) {
-            if (StompAccessGenerationStore.isActivePending(generation, now)) {
+            if (StompAccessGenerationStore.isPending(generation)) {
                 return true;
             }
         }

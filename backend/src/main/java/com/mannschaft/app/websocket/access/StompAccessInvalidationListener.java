@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -30,7 +31,8 @@ import java.util.concurrent.TimeUnit;
  * (3) 関連 ACL の変更（{@link StompAccessInvalidatedEvent}。チャンネルメンバー行の削除など）。</p>
  *
  * <p>発行元のトランザクションの中でイベントを受けたら、<b>コミット直前</b>にキーを「失効処理中」にし（{@link
- * StompAccessGenerationStore#markPending}）、<b>コミットかロールバックが確定した後</b>に通常の新しい世代へ戻す。失効処理中の
+ * StompAccessGenerationStore#beginPending}。処理ごとの印）、<b>コミットかロールバックが確定した後</b>に自分の印だけを外して世代を上げる
+ * （同じキーへの処理が重なっても、未確定の処理の印が残る間は失効処理中のまま）。失効処理中の
  * キーに依存する購読へは、送出ガードが許可メモを使わず送らない（コミット前の DB を読んだ旧資格のメモで、コミット後の
  * 世代更新までの間に本文を届けない）。コミット後は自ノードの既存購読を再認可し（非同期）、relay 有効時は他ノードへ配る。
  * トランザクションの外で発行されたイベントはその場で失効させる。一括退出をコミット後に 1 人ずつ再発行する {@code MembershipChangedEvent}（{@code appliedInIssuingTransaction}）は、
@@ -52,8 +54,10 @@ public class StompAccessInvalidationListener implements DisposableBean {
     private final StompSubscriptionLedger ledger;
     private final StompAccessRevoker revoker;
     private final ObjectProvider<StompAccessRevocationRelay> relay;
-    /** 確定後の世代更新が共有ストア（Valkey）に届かなかった失効キー。届くまで再送する。 */
+    /** 世代更新が共有ストア（Valkey）に届かなかった失効キー（トランザクションの外の失効）。届くまで再送する。 */
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
+    /** 確定後に自分の印を外せなかった処理（印 → キー）。届くまで再送する（それまでキーは失効処理中のまま）。 */
+    private final Map<String, Set<String>> pendingTokens = new ConcurrentHashMap<>();
     private final ScheduledExecutorService retryExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "stomp-access-invalidation-retry");
         thread.setDaemon(true);
@@ -109,14 +113,19 @@ public class StompAccessInvalidationListener implements DisposableBean {
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** コミット直前に足した自分の印（足す前に巻き戻ったら null）。 */
+            private String token;
+
             @Override
             public void beforeCommit(boolean readOnly) {
-                StompAccessInvalidationListener.this.beforeCommit(keys);
+                token = StompAccessInvalidationListener.this.beforeCommit(keys);
             }
 
             @Override
             public void afterCompletion(int status) {
-                StompAccessInvalidationListener.this.afterCompletion(keys, status == STATUS_COMMITTED);
+                if (token != null) {
+                    StompAccessInvalidationListener.this.afterCompletion(keys, token, status == STATUS_COMMITTED);
+                }
             }
         });
     }
@@ -125,9 +134,9 @@ public class StompAccessInvalidationListener implements DisposableBean {
      * コミット直前: キーを「失効処理中」にする。共有ストアへ書けなければ例外で発行元のトランザクションを巻き戻す
      * （失効を他ノードへ反映できないまま、受信資格を減らす変更だけをコミットしない。fail-closed）。
      */
-    void beforeCommit(Set<String> keys) {
+    String beforeCommit(Set<String> keys) {
         try {
-            generationStore.markPending(keys);
+            return generationStore.beginPending(keys);
         } catch (RuntimeException failure) {
             ledger.evictAllMemos();
             throw new IllegalStateException("WebSocket 受信資格の世代番号を共有ストアへ書けないため、変更をコミットしない", failure);
@@ -135,20 +144,26 @@ public class StompAccessInvalidationListener implements DisposableBean {
     }
 
     /**
-     * コミット・ロールバックの確定後: 「失効処理中」を通常の新しい世代へ戻す。コミットなら既存購読を再認可し他ノードへ配る。
-     * 共有ストアへ書けなければ、キーは失効処理中のまま（送出ガードは送らない）で、届くまで再送する。
+     * コミット・ロールバックの確定後: 自分の印だけを外し、世代を上げる（他の処理の印が残っていれば失効処理中のまま）。
+     * コミットなら既存購読を再認可し他ノードへ配る。共有ストアへ書けなければ、自分の印は残ったまま（送出ガードは送らない）で、
+     * 届くまで再送する（印の有効時間を過ぎれば、印は数えられなくなる）。
      */
-    void afterCompletion(Set<String> keys, boolean committed) {
+    void afterCompletion(Set<String> keys, String token, boolean committed) {
         if (committed) {
-            invalidate(keys);
-            return;
+            // 自ノードの購読は共有ストアの成否によらず DB で再認可する
+            revoker.revokeAsync(keys);
         }
         try {
-            generationStore.bump(keys);
+            generationStore.endPending(keys, token);
         } catch (RuntimeException failure) {
             ledger.evictAllMemos();
-            pending.addAll(keys);
-            log.error("WebSocket 受信資格の失効処理中の印をロールバック後に戻せない（届くまで再送する）: keys={}", keys, failure);
+            pendingTokens.put(token, Set.copyOf(keys));
+            log.error("WebSocket 受信資格の失効処理中の印を外せない（このノードのメモを全て破棄し、届くまで再送する）: keys={}",
+                    keys, failure);
+            return;
+        }
+        if (committed) {
+            publish(keys);
         }
     }
 
@@ -158,7 +173,7 @@ public class StompAccessInvalidationListener implements DisposableBean {
         try {
             generationStore.bump(keys);
         } catch (RuntimeException failure) {
-            // 確定後の更新が届かなかった。キーは失効処理中のまま（送出ガードは送らない）。このノードのメモを捨て、届くまで再送する
+            // 更新が届かなかった。旧許可を再利用させないよう、このノードのメモを捨て、届くまで再送する
             ledger.evictAllMemos();
             pending.addAll(keys);
             log.error("WebSocket 受信資格の世代番号を上げられない（このノードのメモを全て破棄し、共有ストアへ届くまで再送する）: keys={}",
@@ -169,27 +184,40 @@ public class StompAccessInvalidationListener implements DisposableBean {
     }
 
     /**
-     * 共有ストアへ届かなかった失効を再送する（届いたら他ノードへ配り、自ノードを再認可する）。
+     * 共有ストアへ届かなかった失効を再送する（印の取り外し・世代更新。届いたら他ノードへ配り、自ノードを再認可する）。
      *
      * @return 再送できたキーの数（未送が無い・まだ届かないときは 0）
      */
     int retryPending() {
-        if (pending.isEmpty()) {
-            return 0;
+        int sent = 0;
+        for (Map.Entry<String, Set<String>> entry : Map.copyOf(pendingTokens).entrySet()) {
+            generationStore.endPending(entry.getValue(), entry.getKey());
+            pendingTokens.remove(entry.getKey());
+            afterResend(entry.getValue());
+            sent += entry.getValue().size();
         }
-        Set<String> keys = Set.copyOf(pending);
-        generationStore.bump(keys);
-        pending.removeAll(keys);
+        if (!pending.isEmpty()) {
+            Set<String> keys = Set.copyOf(pending);
+            generationStore.bump(keys);
+            pending.removeAll(keys);
+            afterResend(keys);
+            sent += keys.size();
+        }
+        return sent;
+    }
+
+    private void afterResend(Set<String> keys) {
         ledger.evictAllMemos();
         revoker.revokeAsync(keys);
         publish(keys);
         log.info("WebSocket 受信資格の世代番号を共有ストアへ再送した: keys={}", keys);
-        return keys.size();
     }
 
     /** 未送の失効キー（観測・試験用）。 */
     Set<String> pendingKeys() {
-        return Set.copyOf(pending);
+        Set<String> keys = new java.util.HashSet<>(pending);
+        pendingTokens.values().forEach(keys::addAll);
+        return Set.copyOf(keys);
     }
 
     private void retrySafely() {

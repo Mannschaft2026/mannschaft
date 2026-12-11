@@ -63,10 +63,10 @@ class StompAccessInvalidationListenerTest {
         assertThat(b.send("s2", "sub-2")).as("前提: 失効前は届く").isNotNull();
 
         // ノード A: コミット直前に失効処理中にし、DB をコミット（資格を失う）、確定後の更新は届かない
-        a.listener.beforeCommit(Set.of("TEAM:1"));
+        String token = a.listener.beforeCommit(Set.of("TEAM:1"));
         b.authorizer.allowed.remove(2L);
         shared.unavailable = true;
-        a.listener.afterCompletion(Set.of("TEAM:1"), true);
+        a.listener.afterCompletion(Set.of("TEAM:1"), token, true);
         assertThat(a.listener.pendingKeys()).containsExactly("TEAM:1");
         assertThat(b.send("s2", "sub-2")).as("不通の間は送らない").isNull();
 
@@ -91,18 +91,57 @@ class StompAccessInvalidationListenerTest {
         assertThat(b.send("s3", "sub-3")).isNotNull();
 
         // 除名のトランザクション: コミット直前に失効処理中。コミット前の DB では利用者 2 はまだ資格がある
-        a.listener.beforeCommit(Set.of("TEAM:1"));
+        String token = a.listener.beforeCommit(Set.of("TEAM:1"));
         assertThat(b.send("s2", "sub-2")).as("コミット前の DB を読んでも、確定までは送らない").isNull();
         b.authorizer.allowed.remove(2L);
-        a.listener.afterCompletion(Set.of("TEAM:1"), true);
+        a.listener.afterCompletion(Set.of("TEAM:1"), token, true);
         assertThat(b.send("s2", "sub-2")).as("コミット後は資格を失った購読者へ届かない").isNull();
         assertThat(b.send("s3", "sub-3")).as("資格のある購読者には確定後に届く").isNotNull();
 
         // 別の変更はロールバックした: 失効処理中の印を戻し、元どおり届く
-        a.listener.beforeCommit(Set.of("TEAM:1"));
+        String rolledBack = a.listener.beforeCommit(Set.of("TEAM:1"));
         assertThat(b.send("s3", "sub-3")).isNull();
-        a.listener.afterCompletion(Set.of("TEAM:1"), false);
+        a.listener.afterCompletion(Set.of("TEAM:1"), rolledBack, false);
         assertThat(b.send("s3", "sub-3")).as("ロールバック後は元どおり届く").isNotNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-95-9: 同じキーへの資格変更が重なり、先の処理だけが確定しても、未確定の処理の印が残る間は送らない")
+    void 重なった処理の片方だけ確定しても送らない() {
+        Node a = new Node();
+        Node b = new Node();
+        b.authorizer.allowed.add(2L);
+        b.subscribe("s2", "sub-2", 2L);
+        assertThat(b.send("s2", "sub-2")).isNotNull();
+
+        String first = a.listener.beforeCommit(Set.of("TEAM:1"));
+        String second = a.listener.beforeCommit(Set.of("TEAM:1"));
+        // 先の処理（利用者 2 に関係しない変更）だけが確定。後の処理（利用者 2 の除名）は未確定で、DB はまだ資格がある
+        a.listener.afterCompletion(Set.of("TEAM:1"), first, true);
+        assertThat(b.send("s2", "sub-2")).as("未確定の処理の印が残る間は、コミット前の DB を読んだ旧資格で送らない").isNull();
+
+        b.authorizer.allowed.remove(2L);
+        a.listener.afterCompletion(Set.of("TEAM:1"), second, true);
+        assertThat(b.send("s2", "sub-2")).as("両方の確定後は新しい資格で判定する").isNull();
+    }
+
+    @Test
+    @DisplayName("V-0159-95-10: 失効処理中の印は処理ごとに有効時間で数え、時間切れの印だけを数えない（残る印があれば失効処理中のまま）")
+    void 印の有効時間は印ごと() {
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+        LocalStompAccessGenerationStore store = new LocalStompAccessGenerationStore(clock::get);
+        String stale = store.beginPending(Set.of("TEAM:1"));
+        clock.addAndGet(StompAccessGenerationStore.PENDING_TTL_MILLIS - 1_000);
+        store.beginPending(Set.of("TEAM:1"));
+        clock.addAndGet(2_000);
+
+        assertThat(store.current(java.util.List.of("TEAM:1")).get(0))
+                .as("古い印は時間切れでも、新しい印が残る間は失効処理中").isEqualTo(StompAccessGenerationStore.PENDING_PREFIX + 1);
+
+        clock.addAndGet(StompAccessGenerationStore.PENDING_TTL_MILLIS);
+        assertThat(StompAccessGenerationStore.isPending(store.current(java.util.List.of("TEAM:1")).get(0)))
+                .as("全ての印が時間切れなら配信を止めない").isFalse();
+        store.endPending(Set.of("TEAM:1"), stale);
     }
 
     @Test

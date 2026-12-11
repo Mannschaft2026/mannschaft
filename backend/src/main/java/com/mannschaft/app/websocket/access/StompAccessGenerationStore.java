@@ -17,8 +17,18 @@ public interface StompAccessGenerationStore {
     /** 一度も上げていないキーの世代。 */
     String INITIAL = "0";
 
+    /** 失効処理中のキーについて {@link #current} が返す値の接頭辞（{@code PENDING:<処理中の数>}）。 */
+    String PENDING_PREFIX = "PENDING:";
+
     /**
-     * キーの現在の世代を、引数と同じ順で返す（relay 有効時は Valkey への問い合わせ 1 回）。
+     * 失効処理中の印の有効時間。発行元のトランザクションがこの時間内にコミットもロールバックも確定させずにノードが落ちた
+     * 場合でも、配信を永久に止めない（印ごとに数え、過ぎた印だけを数えない）。
+     */
+    long PENDING_TTL_MILLIS = 120_000L;
+
+    /**
+     * キーの現在の世代を、引数と同じ順で返す（relay 有効時は Valkey への問い合わせ 1 回）。失効処理中の印が 1 つでも
+     * 有効なキーは {@link #PENDING_PREFIX} で始まる値を返す。
      *
      * @param keys 失効キー
      * @return 世代（一度も上げていないキーは {@link #INITIAL}）
@@ -34,54 +44,32 @@ public interface StompAccessGenerationStore {
      */
     void bump(Collection<String> keys);
 
-    /** 失効処理中の世代の接頭辞（{@code PENDING:<作成時刻ミリ秒>:<乱数>}）。 */
-    String PENDING_PREFIX = "PENDING:";
-
     /**
-     * 失効処理中の世代の有効時間。発行元のトランザクションがこの時間内にコミットもロールバックも確定させずにノードが落ちた
-     * 場合でも、配信を永久に止めない（過ぎたら通常の世代と同じく DB で再判定する）。
-     */
-    long PENDING_TTL_MILLIS = 120_000L;
-
-    /**
-     * キーを「失効処理中」にする（コミット前に呼ぶ。コミットかロールバックが確定したら {@link #bump} で通常の世代へ戻す）。
-     * 失効処理中のキーに依存する購読へは、許可メモがあっても送らない（fail-closed。CMP-261124-0159 PR-WS）。
+     * キーに、処理ごとの「失効処理中」の印を足す（コミット直前に呼ぶ）。同じキーへの処理が重なっても、印は処理ごとに数える。
      *
      * @param keys 失効キー
+     * @return 印（{@link #endPending} で自分の印だけを外すために使う）
      * @throws RuntimeException 書き込めない（Valkey 不通など）
      */
-    default void markPending(Collection<String> keys) {
-        bumpTo(keys, PENDING_PREFIX + System.currentTimeMillis() + ":" + java.util.UUID.randomUUID());
-    }
+    String beginPending(Collection<String> keys);
 
     /**
-     * キーの世代を指定した値にする（{@link #markPending} の実装用）。
+     * 自分の印だけを外し、世代を上げる（コミット・ロールバックの確定後に呼ぶ）。世代の更新と印の取り外しは原子的に行う。
+     * 他の処理の印が残っていれば、そのキーは失効処理中のまま。
      *
-     * @param keys       失効キー
-     * @param generation 世代
+     * @param keys  失効キー
+     * @param token {@link #beginPending} が返した印
+     * @throws RuntimeException 書き込めない（Valkey 不通など）
      */
-    void bumpTo(Collection<String> keys, String generation);
+    void endPending(Collection<String> keys, String token);
 
     /**
-     * 世代が「失効処理中」で、まだ有効時間内か。
+     * 世代が「失効処理中」か。
      *
-     * @param generation 世代
-     * @param nowMillis  現在時刻（ミリ秒）
+     * @param generation {@link #current} が返した世代
      * @return 失効処理中なら true
      */
-    static boolean isActivePending(String generation, long nowMillis) {
-        if (generation == null || !generation.startsWith(PENDING_PREFIX)) {
-            return false;
-        }
-        int end = generation.indexOf(':', PENDING_PREFIX.length());
-        if (end < 0) {
-            return true;
-        }
-        try {
-            long createdAt = Long.parseLong(generation.substring(PENDING_PREFIX.length(), end));
-            return nowMillis - createdAt < PENDING_TTL_MILLIS;
-        } catch (NumberFormatException e) {
-            return true;
-        }
+    static boolean isPending(String generation) {
+        return generation != null && generation.startsWith(PENDING_PREFIX);
     }
 }
