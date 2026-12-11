@@ -7,22 +7,20 @@
 （frontend/app/constants/extendedScopeRoutes.generated.ts。featureGates.ts の prefixCovers と同じセグメント単位の
 前置き・大文字小文字を区別しない照合）に当たるものを違反として列挙する。
 
-拾う書き方:
-- テンプレート: `to="/x"` / `href="/x"`、`:to` / `:href` の式の中の文字列、イベント・その他の束縛式の中の
-  `navigateTo(` / `router.push(` / `router.replace(` の引数と `to:` / `path:` / `absolutePath:` / `href:` の値
-- スクリプト: `navigateTo(` / `router.push(` / `router.replace(` の引数、オブジェクトの `to:` / `path:` /
-  `absolutePath:` / `href:` の値、`location.href =`
-- `${base}/x` 形式のテンプレート文字列は、先頭の変数を同じファイルの束縛（`const base = '/teams/..'` /
-  `computed(() => `/teams/${..}`)`）で展開してから照合する。展開できない先頭変数のものは数えない（件数だけ出す）。
-- 三項演算子（`flag ? '/a' : '/b'`）はどちらの枝も拾う。動的セグメント（`${id}`）は閉鎖表の `*` にだけ当たる。
+拾う書き方（位置を問わない。保守側）:
+- スクリプトの全ての文字列と、テンプレートの属性値（静的な値と `:` / `@` / `v-` 束縛の式の中の文字列）。対応表
+  （`Record<string, string>`）の値のように遷移先の位置から離れたものも数え、遷移先でないものは台帳の理由欄で吸収する。
+- `${base}/x` は先頭の変数を同じファイルの束縛（値・computed の return・三項の枝・`const base = basePath.value!` の別名）で
+  展開する。`'/a/' + x + '/b'` の連結は 1 つの値にまとめる。自ドメインの絶対 URL はパス部分で照合する。
+- 動的セグメント（`${id}`）は閉鎖表の `*` にだけ当たる。
 
 違反にしないもの（共通部品を通している。陣 A4-2 T1 の部品。まだ main に無くても名前で認識する）:
-- `<GuardedLink>` の属性
-- `isRouteAvailable(` / `filterAvailable(` の引数の中（入れ子も含む）。同じ要素の `v-if` / `v-show` が
-  `isRouteAvailable(` を呼ぶ要素の属性
-- `filterAvailable(NAME` に渡される、または `NAME.filter(.. isRouteAvailable ..)` で絞られる配列 NAME の要素
-- サイドバー定義（`<BaseSidebar>` に項目を渡すファイル）の `path:` / `absolutePath:`。BaseSidebar.isItemVisible が
-  T1 で isRouteAvailable に一本化される「出口」なので、個々の項目は違反にしない。
+- `<GuardedLink>` の属性、`isRouteAvailable(` / `filterAvailable(` の引数の中、それで絞られる配列の要素
+- 次のガードの内側で、ガードの引数と同じ閉鎖パターンに当たるもの: 自身・祖先の要素の `v-if` / `v-show` / `v-else-if`
+  の `isRouteAvailable('/p')`、`const canX = computed(() => isRouteAvailable('/p'))` の参照、
+  `if (isRouteAvailable('/p')) ..`、`if (!isRouteAvailable('/p')) return` の後ろ
+- サイドバー定義（`<BaseSidebar>` に項目を渡すファイル）の `path:` / `absolutePath:`。ただし BaseSidebar.vue が
+  `isRouteAvailable(` を通している（T1 で出口を一本化した）ときだけ。
 - 陣 A3-3 のウィジェット部品表（utils/extendedScopeWidgets.ts）に載る部品（BE のウィジェット一覧で閉鎖中は描画しない）。
   範囲内ページから静的に参照されても辿らない。
 
@@ -32,6 +30,8 @@
     python3 docs/features/early_release/scripts/scope_in_closed_links.py           # 違反一覧（ファイル:行: リテラル）
     python3 docs/features/early_release/scripts/scope_in_closed_links.py --check   # 凍結台帳と完全一致しなければ非 0
     python3 docs/features/early_release/scripts/scope_in_closed_links.py --write   # 台帳を再生成（既存行の理由は保つ）
+    python3 docs/features/early_release/scripts/scope_in_closed_links.py --no-increase-from <基点の SHA>
+        # 基点の台帳より行・件数が増えていれば非 0（PR / merge_group。基点に台帳が無ければ比べない）
 
 標準ライブラリのみ。出力は UTF-8・LF。
 """
@@ -55,16 +55,14 @@ WIDGETS_REL = "frontend/app/utils/extendedScopeWidgets.ts"
 GUARDED_TAGS = {"GuardedLink", "guarded-link", "LazyGuardedLink"}
 GUARD_CALLS = {"isRouteAvailable", "filterAvailable"}
 SIDEBAR_EXIT_TAG = "BaseSidebar"
-LINK_KEYS = {"to", "path", "absolutePath", "href"}
+LINK_KEYS = {"to", "path", "absolutePath", "href", "link", "linkTo", "url"}
 SIDEBAR_KEYS = {"path", "absolutePath"}
 LINK_ATTRS = {"to", "href", "back-to", "backTo", "link-to", "linkTo"}
-NAV_CALL_RE = re.compile(r"(?:\bnavigateTo|(?:\$?router|useRouter\(\s*\))\s*\.\s*(?:push|replace))\s*$")
+NAV_CALL_RE = re.compile(r"(?:\bnavigateTo|\.\s*(?:push|replace)|\bwindow\s*\.\s*open|\blocation\s*\.\s*(?:assign|replace))\s*$")
 ASSIGN_RE = re.compile(r"\b(location(?:\.href)?|to|href)\s*=\s*$")
 KEY_RE = re.compile(r"""^\s*(?:\.\.\.\s*)?['"]?([A-Za-z_$][\w$]*)['"]?\s*:(?!:)""")
 IDENT_BEFORE_RE = re.compile(r"([A-Za-z_$][\w$.]*)\s*(?:<[^<>()]*>)?\s*$")
 DECL_RE = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,120})?=")
-BASE_DECL_RE = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=\s*"
-                          r"(?:computed\(\s*\(\)\s*=>\s*)?$")
 BLOCK_RE = re.compile(r"<(script|style)\b[^>]*>(.*?)</\1\s*>", re.S | re.I)
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 TAG_OPEN_RE = re.compile(r"<([A-Za-z][\w.:-]*)((?:\s+[^\s\"'=<>/]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*)\s*/?>",
@@ -101,12 +99,21 @@ def target_segments(path):
     return segs
 
 
+_SEGS = {}
+
+
+def _closed_segments(closed):
+    key = tuple(closed)
+    if key not in _SEGS:
+        _SEGS[key] = [(pat, [s for s in pat.lower().split("/") if s]) for pat in closed]
+    return _SEGS[key]
+
+
 def match_closed(path, closed):
     """path を覆う閉鎖表のパターン（無ければ None）。`*` は 1 セグメント（動的でも具体値でも当たる）。"""
     target = target_segments(path)
     best = None
-    for pat in closed:
-        pre = [s for s in pat.lower().split("/") if s]
+    for pat, pre in _closed_segments(closed):
         if len(target) < len(pre):
             continue
         if all(p == "*" or p == t for p, t in zip(pre, target)):
@@ -240,53 +247,91 @@ def reached_files(fe, files, entries, skip):
 # リテラルの抽出
 # ---------------------------------------------------------------------------------------------
 
-CLOSE_OF = {"(": ")", "[": "]", "{": "}"}
-OPEN_OF = {v: k for k, v in CLOSE_OF.items()}
+OPENERS = {"(": ")", "[": "]", "{": "}"}
+CLOSERS = {v: k for k, v in OPENERS.items()}
+NEXT_CHAR_RE = re.compile(r"\s*(\S)")
+IF_RE = re.compile(r"\bif\s*\(")
+GUARD_CALL_RE = re.compile(r"\bisRouteAvailable\s*\(")
+ARG_IDENT_RE = re.compile(r"([A-Za-z_$][\w$]*)(?:\s*\.\s*value)?\s*\)")
+CONCAT_PLUS_RE = re.compile(r"\s*\+")
+CONCAT_EXPR_RE = re.compile(r"[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*|\([^()]*\)|\[[^\[\]]*\])*")
+ALIAS_RE = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]{0,80})?=\s*([A-Za-z_$][\w$]*)"
+                      r"(?:\s*\.\s*value)?\s*!?\s*(?=[;\n]|$)")
+OWN_ORIGIN_RE = re.compile(r"^https?://(?:[\w-]+\.)*mannschaft\.(?:app|example)(?::\d+)?(?=/|$)")
+ORIGIN_VAR_RE = re.compile(r"^\x00[^\x01]*(?:origin|baseUrl|baseURL|siteUrl|siteURL|SITE_URL|BASE_URL)[^\x01]*\x01(?=/)")
+CLOSE_TAG_RE = re.compile(r"</([A-Za-z][\w.:-]*)\s*>")
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+COND_ATTRS = ("v-if", "v-show", "v-else-if")
+
+
+class Brackets:
+    """伏せた本文の括弧の対応を 1 回の走査で求めておく（文字列ごとに走査し直すと遅いため）。
+    inner[k]: k を囲む最も内側の開き括弧（無ければ -1）、parent[o]: 開き括弧 o を囲む開き括弧、close[o]: 対応する閉じ括弧、
+    last_sep[k]: k と同じ深さで k より前の最後の , ;（無ければ -1）。"""
+
+    def __init__(self, masked):
+        n = len(masked)
+        self.n = n
+        self.inner = [-1] * (n + 1)
+        self.last_sep = [-1] * (n + 1)
+        self.parent = {}
+        self.close = {}
+        stack, seps = [], [-1]
+        for k, ch in enumerate(masked):
+            self.inner[k] = stack[-1] if stack else -1
+            self.last_sep[k] = seps[-1]
+            if ch in OPENERS:
+                self.parent[k] = stack[-1] if stack else -1
+                stack.append(k)
+                seps.append(-1)
+            elif ch in CLOSERS:
+                if stack:
+                    self.close[stack.pop()] = k
+                    seps.pop()
+            elif ch in ",;":
+                seps[-1] = k
+        self.inner[n] = stack[-1] if stack else -1
+        self.last_sep[n] = seps[-1]
+        for o in stack:
+            self.close[o] = n - 1
+
+
+_BRACKETS = {}
+
+
+def brackets(masked):
+    b = _BRACKETS.get(masked)
+    if b is None:
+        if len(_BRACKETS) > 256:
+            _BRACKETS.clear()
+        b = _BRACKETS[masked] = Brackets(masked)
+    return b
 
 
 def match_close(masked, i):
     """masked[i] の開き括弧に対応する閉じ括弧の位置。"""
-    depth = 0
-    for k in range(i, len(masked)):
-        ch = masked[k]
-        if ch in CLOSE_OF:
-            depth += 1
-        elif ch in OPEN_OF:
-            depth -= 1
-            if depth == 0:
-                return k
-    return len(masked) - 1
+    return brackets(masked).close.get(i, len(masked) - 1)
 
 
 def enclosing(masked, pos):
     """pos を囲む開き括弧の位置（内側から外側へ）。"""
+    b = brackets(masked)
     out = []
-    depth = 0
-    for k in range(pos - 1, -1, -1):
-        ch = masked[k]
-        if ch in OPEN_OF:
-            depth += 1
-        elif ch in CLOSE_OF:
-            if depth == 0:
-                out.append(k)
-            else:
-                depth -= 1
+    k = b.inner[pos]
+    while k >= 0:
+        out.append(k)
+        k = b.parent.get(k, -1)
     return out
 
 
 def slot_start(masked, pos):
     """pos を含む式の「枠」の始まり（同じ深さの , ; か、外側の開き括弧の直後）と、その開き括弧の位置（無ければ -1）。"""
-    depth = 0
-    for k in range(pos - 1, -1, -1):
-        ch = masked[k]
-        if ch in OPEN_OF:
-            depth += 1
-        elif ch in CLOSE_OF:
-            if depth == 0:
-                return k + 1, k
-            depth -= 1
-        elif depth == 0 and ch in ",;":
-            return k + 1, -1
+    b = brackets(masked)
+    o, sep = b.inner[pos], b.last_sep[pos]
+    if sep > o:
+        return sep + 1, -1
+    if o >= 0:
+        return o + 1, o
     return 0, -1
 
 
@@ -296,7 +341,8 @@ def call_name(masked, paren):
 
 
 def link_kind(masked, pos):
-    """リテラル（masked 上の開始位置 pos）が遷移先の位置にあれば種別（navigate / to: 等）。無ければ None。"""
+    """リテラル（masked 上の開始位置 pos）の位置の種別（navigate / to: 等）。遷移先の位置でなければ "literal"。
+    違反かどうかは位置を問わない（保守側）。種別は台帳の確認用の目印。"""
     start, opener = slot_start(masked, pos)
     head = masked[start:pos]
     m = KEY_RE.match(head)
@@ -309,25 +355,7 @@ def link_kind(masked, pos):
     if opener >= 0 and masked[opener] == "(" and (not head.strip() or re.fullmatch(r"[^,;]*\?[^,;]*", head, re.S)):
         if NAV_CALL_RE.search(masked[max(0, opener - 120):opener]):
             return "navigate"
-    return None
-
-
-def guarded_by_call(masked, pos, decl_guarded):
-    """isRouteAvailable( / filterAvailable( の中か、それで絞られる配列・その要素か。"""
-    for k in enclosing(masked, pos):
-        if masked[k] == "(" and (call_name(masked, k) or "").split(".")[-1] in GUARD_CALLS:
-            return True
-        # [ ... ].filter((x) => isRouteAvailable(x.to))
-        end = match_close(masked, k)
-        if re.match(r"\s*(?:\)\s*)?\.\s*filter\s*\([^;]{0,240}?\bisRouteAvailable\s*\(", masked[end + 1:end + 300], re.S):
-            return True
-    for name, s, e in decl_guarded:
-        if s <= pos <= e:
-            return True
-    return False
-
-
-NEXT_CHAR_RE = re.compile(r"\s*(\S)")
+    return "literal"
 
 
 def decl_ranges(masked):
@@ -339,9 +367,9 @@ def decl_ranges(masked):
         depth = 0
         while k < len(masked):
             ch = masked[k]
-            if ch in CLOSE_OF:
+            if ch in OPENERS:
                 depth += 1
-            elif ch in OPEN_OF:
+            elif ch in CLOSERS:
                 depth -= 1
                 if depth < 0:
                     break
@@ -356,10 +384,12 @@ def decl_ranges(masked):
     return out
 
 
-def guarded_declarations(masked, ranges=None):
+def guarded_declarations(masked, ranges):
     """filterAvailable(NAME / NAME.filter(..isRouteAvailable..) で絞られる宣言 NAME の初期化子の範囲。"""
     out = []
-    for name, st, en in (decl_ranges(masked) if ranges is None else ranges):
+    if "filterAvailable" not in masked and "isRouteAvailable" not in masked:
+        return out
+    for name, st, en in ranges:
         n = re.escape(name)
         if (re.search(r"\bfilterAvailable\s*\(\s*(?:unref\s*\(\s*|toValue\s*\(\s*)?%s\b" % n, masked)
                 or re.search(r"\b%s(?:\.value)?\s*\.\s*filter\s*\([^;]{0,240}?\bisRouteAvailable\s*\(" % n, masked, re.S)):
@@ -367,13 +397,28 @@ def guarded_declarations(masked, ranges=None):
     return out
 
 
+def guarded_by_call(masked, pos, decl_guarded):
+    """isRouteAvailable( / filterAvailable( の中か、それで絞られる配列・その要素か。"""
+    for k in enclosing(masked, pos):
+        if masked[k] == "(" and (call_name(masked, k) or "").split(".")[-1] in GUARD_CALLS:
+            return True
+        # [ ... ].filter((x) => isRouteAvailable(x.to))
+        end = match_close(masked, k)
+        if re.match(r"\s*(?:\)\s*)?\.\s*filter\s*\([^;]{0,240}?\bisRouteAvailable\s*\(", masked[end + 1:end + 300], re.S):
+            return True
+    for _name, s, e in decl_guarded:
+        if s <= pos <= e:
+            return True
+    return False
+
+
 VALUE_TAIL_RE = re.compile(r"(?:=>|(?<![=!<>])=|\breturn|\?)\s*$")
 
 
 def value_bindings(masked, lits, ranges):
     """宣言 NAME の値になるパス文字列（const x = '/a'、computed(() => `/a`)、computed 本体の return、三項の枝）。
-    (NAME, 位置, 値) の一覧。NAME が導線に渡されていれば、このリテラルを違反として数える。"""
-    out = []
+    NAME → 値の集合。`${NAME}/x` の展開に使う。"""
+    out = {}
     for (s, _e, v) in lits:
         if not (v.startswith("/") or v.startswith("\x00")):
             continue
@@ -385,38 +430,29 @@ def value_bindings(masked, lits, ranges):
         start, _ = slot_start(masked, s)
         head = masked[start:s]
         if VALUE_TAIL_RE.search(tail) or (tail.rstrip().endswith(":") and "?" in head and not KEY_RE.match(head)):
-            out.append((name, s, v))
+            out.setdefault(name, set()).add(v)
     return out
 
 
-def link_usage(masked, name, decl_guarded=()):
-    """masked の中で NAME（NAME.value）が遷移先の位置に渡されていれば、その種別。"""
-    for m in re.finditer(r"(?<![\w$.])%s\b" % re.escape(name), masked):
-        if re.search(r"\b(?:const|let|var|function)\s+$", masked[max(0, m.start() - 12):m.start()]):
-            continue
-        kind = link_kind(masked, m.start())
-        if kind and not guarded_by_call(masked, m.start(), decl_guarded):
-            return kind
-    return None
-
-
-def script_bases(masked, lits):
-    """ファイル内で名前に束縛されたパス文字列（const base = '/teams/..' / computed(() => `/teams/${..}`)）。"""
-    bases = {}
-    for (s, _e, v) in lits:
-        if not v.startswith("/") and not v.startswith("\x00"):
-            continue
-        m = BASE_DECL_RE.search(masked[max(0, s - 160):s])
-        if m:
-            bases.setdefault(m.group(1), set()).add(v)
-    return bases
+def add_aliases(masked, bases):
+    """const base = basePath.value! のような別名を、元の名前の値で束縛する。"""
+    changed = True
+    rounds = 0
+    while changed and rounds < 4:
+        changed = False
+        rounds += 1
+        for m in ALIAS_RE.finditer(masked):
+            src = bases.get(m.group(2))
+            if src and not src <= bases.get(m.group(1), set()):
+                bases.setdefault(m.group(1), set()).update(src)
+                changed = True
 
 
 def expand(v, bases, depth=0):
     """先頭の ${X} / ${X.value} を束縛で展開する。展開できなければ None。"""
     if v.startswith("/"):
         return [v]
-    m = re.match(r"\x00\s*([A-Za-z_$][\w$]*)(?:\.value)?\s*\x01", v)
+    m = re.match(r"\x00\s*([A-Za-z_$][\w$]*)(?:\.value)?\s*!?\s*\x01", v)
     if not m or depth > 3 or m.group(1) not in bases:
         return None
     out = []
@@ -427,6 +463,31 @@ def expand(v, bases, depth=0):
     return out or None
 
 
+def strip_origin(v):
+    """自ドメインの絶対 URL（https://mannschaft.app/x、`${location.origin}/x`）ならパス部分。そうでなければ None。"""
+    m = OWN_ORIGIN_RE.match(v) or ORIGIN_VAR_RE.match(v)
+    if not m:
+        return None
+    return v[m.end():] or "/"
+
+
+def resolve_paths(v, bases):
+    """値 v が指しうるパスの一覧（パスでなければ []、先頭の変数が解けなければ None）。"""
+    w = strip_origin(v)
+    if w is not None:
+        v = w
+    if v.startswith("//"):
+        return []
+    if v.startswith("/"):
+        return [v]
+    if v.startswith("\x00"):
+        exp = expand(v, bases)
+        if exp is None:
+            return None
+        return [x for x in ((strip_origin(e) or e) for e in exp) if x.startswith("/") and not x.startswith("//")]
+    return []
+
+
 def display(v):
     return re.sub(r"\x00([^\x01]*)\x01", lambda m: "${" + m.group(1) + "}", v)
 
@@ -435,56 +496,194 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
-def candidates_in_code(code, offset):
-    """JS 式・スクリプトの本文 code から、遷移先の位置にあるリテラル [(位置, 値, 種別)] と、値の束縛
-    [(NAME, 位置, 値)] を返す（位置は offset を足したもの）。共通部品でガード済みのものは除く。"""
-    masked, lits = deps.lex(code)
-    ranges = decl_ranges(masked)
-    decl_guarded = guarded_declarations(masked, ranges)
+class Ctx:
+    """1 ファイルの照合文脈（閉鎖表・パスの束縛・isRouteAvailable を値に持つ宣言）。"""
+
+    def __init__(self, closed):
+        self.closed = closed
+        self.bases = {}
+        self.guard_names = {}  # NAME -> {閉鎖パターン}（const NAME = computed(() => isRouteAvailable('/p'))）
+
+    def patterns(self, v):
+        out = set()
+        for x in resolve_paths(v, self.bases) or []:
+            hit = match_closed(x, self.closed)
+            if hit:
+                out.add(hit)
+        return out
+
+
+def skip_ws(masked, k, lit_at):
+    """空白を飛ばす（伏せた文字列の始まりで止まる。伏せた文字列は空白に見えるため）。"""
+    while k < len(masked) and masked[k].isspace() and k not in lit_at:
+        k += 1
+    return k
+
+
+def negated(masked, pos):
+    return masked[:pos].rstrip().endswith("!")
+
+
+def cond_patterns(masked, lit_at, a, b, ctx):
+    """masked[a:b]（条件式）の isRouteAvailable(..) とガード宣言の参照から、(肯定の閉鎖パターン, 否定の閉鎖パターン)。"""
+    pos, neg = set(), set()
+    for m in GUARD_CALL_RE.finditer(masked, a, b):
+        arg = skip_ws(masked, m.end(), lit_at)
+        v = lit_at.get(arg)
+        if v is not None:
+            pats = ctx.patterns(v)
+        else:
+            im = ARG_IDENT_RE.match(masked, arg)
+            pats = set()
+            if im and im.group(1) in ctx.bases:
+                for bv in ctx.bases[im.group(1)]:
+                    pats |= ctx.patterns(bv)
+        (neg if negated(masked, m.start()) else pos).update(pats)
+    for name, pats in ctx.guard_names.items():
+        for m in re.compile(r"(?<![\w$.])%s\b" % re.escape(name)).finditer(masked, a, b):
+            (neg if negated(masked, m.start()) else pos).update(pats)
+    return pos, neg
+
+
+def statement_end(masked, s):
+    """s から始まる文（波括弧なしの if の本体）の終わり（同じ深さの ; か改行）。"""
+    nx = NEXT_CHAR_RE.match(masked, s)
+    k = nx.start(1) if nx else len(masked)
+    depth = 0
+    while k < len(masked):
+        ch = masked[k]
+        if ch in OPENERS:
+            depth += 1
+        elif ch in CLOSERS:
+            depth -= 1
+            if depth < 0:
+                return k
+        elif depth == 0 and ch in ";\n":
+            return k
+        k += 1
+    return k
+
+
+def if_guards(masked, lit_at, ctx):
+    """スクリプトのガード範囲 [(始まり, 終わり, {閉鎖パターン})]。
+    (c) `if (isRouteAvailable('/p')) navigateTo('/p')`（波括弧の本体も可。条件に || を含むものは数えない）
+    (d) `if (!isRouteAvailable('/p')) return` の後ろ、囲むブロックの終わりまで（条件に && を含むものは数えない）"""
     out = []
-    for (s, _e, v) in lits:
-        kind = link_kind(masked, s)
-        if kind is None:
+    for m in IF_RE.finditer(masked):
+        po = m.end() - 1
+        pc = match_close(masked, po)
+        pos, neg = cond_patterns(masked, lit_at, po + 1, pc, ctx)
+        cond = masked[po + 1:pc]
+        if pos and "||" not in cond:
+            nx = NEXT_CHAR_RE.match(masked, pc + 1)
+            if nx and nx.group(1) == "{":
+                out.append((nx.start(1), match_close(masked, nx.start(1)), pos))
+            else:
+                out.append((pc + 1, statement_end(masked, pc + 1), pos))
+        if neg and "&&" not in cond and re.match(r"\s*(?:\{\s*)?(?:return|throw)\b", masked[pc + 1:pc + 40]):
+            blocks = [k for k in enclosing(masked, m.start()) if masked[k] == "{"]
+            end = match_close(masked, blocks[0]) if blocks else len(masked)
+            out.append((pc + 1, end, neg))
+    return out
+
+
+_LEX = {}
+
+
+def lex_code(code):
+    r = _LEX.get(code)
+    if r is None:
+        if len(_LEX) > 256:
+            _LEX.clear()
+        masked, lits = deps.lex(code)
+        r = _LEX[code] = (masked, lits, {s: v for s, _e, v in lits})
+    return r
+
+
+def concat_value(masked, lits_by_start, lit):
+    """'/teams/' + slug + '/x' のような + 連結を 1 つの値にする。(値, 取り込んだ後続リテラルの開始位置)。"""
+    s, e, v = lit
+    consumed = []
+    pos = e
+    while True:
+        m = CONCAT_PLUS_RE.match(masked, skip_ws(masked, pos, lits_by_start))
+        if not m:
+            break
+        nxt = skip_ws(masked, m.end(), lits_by_start)
+        if nxt in lits_by_start:
+            _s2, e2, v2 = lits_by_start[nxt]
+            v += v2
+            consumed.append(nxt)
+            pos = e2
             continue
+        em = CONCAT_EXPR_RE.match(masked, nxt)
+        if not em:
+            break
+        v += "\x00" + re.sub(r"\s+", "", em.group(0)) + "\x01"
+        pos = em.end()
+    return v, consumed
+
+
+def code_candidates(code, offset, ctx, extra_guard=frozenset(), collect_bases=False):
+    """JS の本文（スクリプト・テンプレートの束縛式）の、閉鎖先に当たりうる文字列 [(位置, 値, 種別, ガード範囲の閉鎖パターン)]。
+    共通部品の呼び出しの中・絞られる配列の要素は除く。位置は offset を足したもの。"""
+    masked, lits, lit_at = lex_code(code)
+    ranges = decl_ranges(masked)
+    if collect_bases:
+        for name, vs in value_bindings(masked, lits, ranges).items():
+            ctx.bases.setdefault(name, set()).update(vs)
+        add_aliases(masked, ctx.bases)
+        for name, st, en in (ranges if "isRouteAvailable" in masked or ctx.guard_names else ()):
+            pos, _neg = cond_patterns(masked, lit_at, st, en, ctx)
+            if pos:
+                ctx.guard_names.setdefault(name, set()).update(pos)
+    decl_guarded = guarded_declarations(masked, ranges)
+    guards = if_guards(masked, lit_at, ctx)
+    by_start = {s: (s, e, v) for s, e, v in lits}
+    consumed = set()
+    out = []
+    for lit in lits:
+        s = lit[0]
+        if s in consumed:
+            continue
+        v, used = concat_value(masked, by_start, lit)
+        consumed.update(used)
         if guarded_by_call(masked, s, decl_guarded):
             continue
-        out.append((offset + s, v, kind))
-    binds = [(n, offset + s, v) for n, s, v in value_bindings(masked, lits, ranges)
-             if not guarded_by_call(masked, s, decl_guarded)]
-    return out, binds, masked, lits, decl_guarded
+        g = set(extra_guard)
+        for a, b, pats in guards:
+            if a <= s <= b:
+                g |= pats
+        out.append((offset + s, v, link_kind(masked, s), g))
+    return out
 
 
-def scan_file(vf, closed, unresolved):
-    """1 つのファイルの違反（行, リテラル表示, 照合したパターン, 種別）。"""
+def scan_file(vf, ctx, unresolved, sidebar_exit):
+    """1 つのファイルの違反 dict(line, literal, pattern, kind)。位置を問わず閉鎖先に当たる文字列を数え（保守側）、
+    共通部品を通すもの・同じ閉鎖パターンのガードの内側にあるものを除く。"""
     text = vf.text
-    found = []
-    is_sidebar_def = re.search(r"<%s\b" % SIDEBAR_EXIT_TAG, vf.template) is not None
-    # スクリプト（束縛はテンプレートの展開にも使う）
-    bases = {}
-    script_cands = []
-    binds = []
-    script_masks = []
+    is_sidebar_def = sidebar_exit and re.search(r"<%s\b" % SIDEBAR_EXIT_TAG, vf.template) is not None
+    cands = []
+    # スクリプト（束縛・ガード宣言はテンプレートにも効くので先に読む。2 回読んで宣言順に依らずそろえる）
+    for _ in range(2):
+        for (off, body) in vf.scripts:
+            code_candidates(body, off, ctx, collect_bases=True)
     for (off, body) in vf.scripts:
-        cands, bs, masked, lits, decl_guarded = candidates_in_code(body, off)
-        for name, vs in script_bases(masked, lits).items():
-            bases.setdefault(name, set()).update(vs)
-        script_cands += cands
-        binds += bs
-        script_masks.append((masked, decl_guarded))
-    bound_names = {n for n, _, _ in binds}
-    used = {}  # NAME -> 導線の種別（スクリプト・テンプレートのどこかで遷移先に渡されている）
-    for name in bound_names:
-        for masked, decl_guarded in script_masks:
-            k = link_usage(masked, name, decl_guarded)
-            if k:
-                used[name] = k
-                break
-    # テンプレート
-    tpl_cands = []
-    for tm in TAG_OPEN_RE.finditer(vf.template):
-        tag = tm.group(1)
-        if tag in GUARDED_TAGS:
+        cands += code_candidates(body, off, ctx)
+    # テンプレート（要素の入れ子を追い、祖先・自身の v-if / v-show のガードを引き継ぐ）
+    events = sorted([(m.start(), 1, m) for m in TAG_OPEN_RE.finditer(vf.template)]
+                    + [(m.start(), 0, m) for m in CLOSE_TAG_RE.finditer(vf.template)], key=lambda x: x[0])
+    stack = []  # (タグ名, ガードの閉鎖パターン)
+    for _pos, is_open, tm in events:
+        if not is_open:
+            name = tm.group(1)
+            if any(t == name for t, _ in stack):
+                while stack:
+                    t, _ = stack.pop()
+                    if t == name:
+                        break
             continue
+        tag = tm.group(1)
         attrs = []
         for am in ATTR_RE.finditer(tm.group(2)):
             val = am.group(2) if am.group(2) is not None else am.group(3)
@@ -492,57 +691,43 @@ def scan_file(vf, closed, unresolved):
                 continue
             vstart = tm.start(2) + (am.start(2) if am.group(2) is not None else am.start(3))
             attrs.append((am.group(1), val, vstart))
-        if any(n in ("v-if", "v-show", "v-else-if") and "isRouteAvailable(" in v for n, v, _ in attrs):
-            continue
-        for name, val, vstart in attrs:
-            if name in LINK_ATTRS:
-                if val.startswith("/"):
-                    tpl_cands.append((vstart, val, name + "="))
-                continue
-            bound = name.startswith(":") or name.startswith("@") or name.startswith("v-")
-            if not bound:
-                continue
-            target = name.split(":", 1)[-1] if ":" in name else name
-            masked, lits = deps.lex(val)
-            decl_guarded = []
-            for name2 in bound_names - set(used):
-                if target in LINK_ATTRS and name.startswith((":", "v-bind:")):
-                    if re.search(r"(?<![\w$.])%s\b" % re.escape(name2), masked) and not any(
-                            guarded_by_call(masked, m.start(), decl_guarded)
-                            for m in re.finditer(r"(?<![\w$.])%s\b" % re.escape(name2), masked)):
-                        used[name2] = ":" + target
-                else:
-                    k = link_usage(masked, name2, decl_guarded)
-                    if k:
-                        used[name2] = k
-            for (s, _e, v) in lits:
-                if guarded_by_call(masked, s, decl_guarded):
+        own = set()
+        for name, val, _vs in attrs:
+            if name in COND_ATTRS:
+                masked, _lits, lit_at = lex_code(val)
+                own |= cond_patterns(masked, lit_at, 0, len(masked), ctx)[0]
+        guard = set(own)
+        for _t, pats in stack:
+            guard |= pats
+        if tag not in GUARDED_TAGS:
+            for name, val, vstart in attrs:
+                bound = name.startswith((":", "@", "v-", "#"))
+                if not bound:
+                    kind = name + "=" if name in LINK_ATTRS else "attr " + name
+                    cands.append((vstart, val, kind, guard))
                     continue
-                if target in LINK_ATTRS and name.startswith((":", "v-bind:")):
-                    kind = ":" + target
-                else:
-                    kind = link_kind(masked, s)
-                    if kind is None:
-                        continue
-                tpl_cands.append((vstart + s, v, kind))
-    seen_pos = {pos for pos, _, _ in script_cands + tpl_cands}
-    var_cands = [(pos, v, "var " + n + "→" + used[n]) for n, pos, v in binds if n in used and pos not in seen_pos]
-    for pos, v, kind in script_cands + tpl_cands + var_cands:
+                target = name.split(":", 1)[-1] if ":" in name else name
+                for pos, v, kind, g in code_candidates(val, vstart, ctx, extra_guard=guard):
+                    if target in LINK_ATTRS and name.startswith((":", "v-bind:")) and kind == "literal":
+                        kind = ":" + target
+                    cands.append((pos, v, kind, g))
+        if not (tm.group(0).endswith("/>") or tag.lower() in VOID_TAGS):
+            stack.append((tag, own))
+    found = []
+    for pos, v, kind, guard in cands:
         if is_sidebar_def and kind in {k + ":" for k in SIDEBAR_KEYS}:
             continue
-        exp = expand(v, bases)
-        if exp is None:
-            if v.startswith("\x00"):
+        paths = resolve_paths(v, ctx.bases)
+        if paths is None:
+            if re.match(r"\x00[^\x01]*\x01/", v):
                 unresolved.append((vf.path, line_of(text, pos), display(v)))
             continue
         hit = None
-        for x in exp:
-            if x.startswith("//"):
-                continue
-            hit = match_closed(x, closed)
+        for x in paths:
+            hit = match_closed(x, ctx.closed)
             if hit:
                 break
-        if hit:
+        if hit and hit not in guard:
             found.append(dict(line=line_of(text, pos), literal=display(v), pattern=hit, kind=kind))
     found.sort(key=lambda d: (d["line"], d["literal"]))
     return found
@@ -553,6 +738,15 @@ def _read(root, rel):
         return f.read()
 
 
+def sidebar_exit_guarded(files):
+    """BaseSidebar.vue（サイドバーの出口）が isRouteAvailable( を通しているか。通している間だけサイドバー定義の
+    path: / absolutePath: を違反にしない（T1 のマージ前は違反として数える）。"""
+    for p, f in files.items():
+        if f.is_vue and os.path.basename(p) == SIDEBAR_EXIT_TAG + ".vue" and "isRouteAvailable(" in f.text:
+            return True
+    return False
+
+
 def scan(root=ROOT, unresolved=None):
     """範囲内ページから到達する .vue / .ts の閉鎖先リテラル。dict(file, line, literal, pattern, kind) の一覧。"""
     fe = os.path.normpath(os.path.join(root, FE_REL))
@@ -561,11 +755,12 @@ def scan(root=ROOT, unresolved=None):
     skip = widget_files(fe, _read(root, WIDGETS_REL)) if os.path.isfile(widgets_path) else set()
     files = load_files(fe)
     entries = entry_files(fe, _read(root, SCOPE_IN_REL))
+    sidebar_exit = sidebar_exit_guarded(files)
     unresolved = [] if unresolved is None else unresolved
     out = []
     for p in sorted(reached_files(fe, files, entries, skip)):
         rel = os.path.relpath(p, fe).replace(os.sep, "/")
-        for d in scan_file(files[p], closed, unresolved):
+        for d in scan_file(files[p], Ctx(closed), unresolved, sidebar_exit):
             out.append(dict(file=rel, **d))
     return out
 
@@ -589,29 +784,62 @@ def aggregate(violations):
     agg = {}
     for v in violations:
         k = (v["file"], v["literal"])
-        a = agg.setdefault(k, dict(count=0, patterns=set()))
+        a = agg.setdefault(k, dict(count=0, patterns=set(), kinds=set()))
         a["count"] += 1
         a["patterns"].add(v["pattern"])
+        a["kinds"].add(v.get("kind", "literal"))
     return agg
+
+
+def parse_ledger(text):
+    """台帳の本文 → {(ファイル, リテラル): (件数, 理由)}。"""
+    rows = {}
+    for raw in text.split("\n"):
+        if not raw or raw.startswith("#") or raw == COLUMNS:
+            continue
+        cols = raw.split("\t")
+        if len(cols) != 4:
+            raise SystemExit(f"凍結台帳の列数が 4 でない: {raw!r}")
+        key = (cols[0], cols[1])
+        if key in rows:
+            raise SystemExit(f"凍結台帳に同じ (ファイル, リテラル) が 2 行ある: {key}")
+        rows[key] = (int(cols[2]), cols[3])
+    return rows
 
 
 def read_ledger(path):
     """(ファイル, リテラル) → (件数, 理由)。"""
-    rows = {}
     if not os.path.isfile(path):
-        return rows
+        return {}
     with open(path, encoding="utf-8") as f:
-        for raw in f.read().split("\n"):
-            if not raw or raw.startswith("#") or raw == COLUMNS:
-                continue
-            cols = raw.split("\t")
-            if len(cols) != 4:
-                raise SystemExit(f"凍結台帳の列数が 4 でない: {raw!r}")
-            key = (cols[0], cols[1])
-            if key in rows:
-                raise SystemExit(f"凍結台帳に同じ (ファイル, リテラル) が 2 行ある: {key}")
-            rows[key] = (int(cols[2]), cols[3])
-    return rows
+        return parse_ledger(f.read())
+
+
+def increases(base, rows):
+    """基点（base）の台帳より増えた行・件数 [(ファイル, リテラル, 今の件数, 基点の件数)]。base が None（基点に台帳が無い）なら比べない。
+    台帳は目標 0 行で、--write で黙って増やせないようにする（逃げ道は設けない）。"""
+    if base is None:
+        return []
+    out = []
+    for k in sorted(rows):
+        have = rows[k][0]
+        was = base[k][0] if k in base else 0
+        if have > was:
+            out.append((k[0], k[1], have, was))
+    return out
+
+
+def base_ledger(rev):
+    """git の rev にある台帳（無ければ None）。"""
+    import subprocess
+    rel = os.path.relpath(LEDGER, ROOT).replace(os.sep, "/")
+    r = subprocess.run(["git", "-C", ROOT, "show", f"{rev}:{rel}"], capture_output=True)
+    if r.returncode != 0:
+        exists = subprocess.run(["git", "-C", ROOT, "cat-file", "-e", f"{rev}^{{commit}}"], capture_output=True)
+        if exists.returncode != 0:
+            raise SystemExit(f"基点 {rev} がこの clone に無い（fetch-depth を確認すること）")
+        return None
+    return parse_ledger(r.stdout.decode("utf-8"))
 
 
 def check(violations, ledger):
@@ -637,8 +865,11 @@ def describe(new, stale):
     return out
 
 
-def default_reason(patterns):
-    return "閉鎖先 " + " / ".join(sorted(patterns)) + " への直書き（共通部品未経由）"
+def default_reason(patterns, kinds=()):
+    pats = " / ".join(sorted(patterns))
+    if kinds and all(k == "literal" or k.startswith("attr ") for k in kinds):
+        return f"閉鎖先 {pats} に当たる文字列（遷移位置以外。対応表・宛先・比較など。導線なら共通部品へ、導線でなければ理由を書き換えて残す）"
+    return f"閉鎖先 {pats} への直書き（共通部品未経由）"
 
 
 def render_ledger(violations, ledger):
@@ -646,7 +877,7 @@ def render_ledger(violations, ledger):
     lines = [LEDGER_HEADER.rstrip("\n"), COLUMNS]
     for (f, lit) in sorted(agg):
         a = agg[(f, lit)]
-        reason = ledger[(f, lit)][1] if (f, lit) in ledger else default_reason(a["patterns"])
+        reason = ledger[(f, lit)][1] if (f, lit) in ledger else default_reason(a["patterns"], a["kinds"])
         if "\t" in lit or "\n" in lit:
             raise SystemExit(f"リテラルにタブ・改行がある（台帳に載せられない）: {f} {lit!r}")
         lines.append(f"{f}\t{lit}\t{a['count']}\t{reason}")
@@ -660,6 +891,23 @@ def write_ledger(path, violations, ledger):
 
 def main(argv):
     out = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
+    if "--no-increase-from" in argv:
+        rev = argv[argv.index("--no-increase-from") + 1]
+        base = base_ledger(rev)
+        if base is None:
+            out.write(f"基点 {rev} に台帳が無いので増加の比較は飛ばす（台帳の新設）\n")
+            out.flush()
+            return 0
+        inc = increases(base, read_ledger(LEDGER))
+        if inc:
+            out.write(f"scope-in-closed-links.tsv が基点 {rev} より増えている（目標 0 行。増やさず共通部品に置き換えること）:\n")
+            for f, lit, have, was in inc:
+                out.write(f"  {f}\t{lit}\t基点 {was} → {have}\n")
+            out.flush()
+            return 1
+        out.write(f"OK: 台帳は基点 {rev} から増えていない\n")
+        out.flush()
+        return 0
     unresolved = []
     violations = scan(ROOT, unresolved)
     if "--check" in argv:

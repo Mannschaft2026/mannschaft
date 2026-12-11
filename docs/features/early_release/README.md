@@ -225,15 +225,26 @@
 
 ### 静的番人（T2）: 閉鎖先への直書きリンクの凍結台帳
 
-- **番人**: [`scripts/scope_in_closed_links.py`](scripts/scope_in_closed_links.py)。範囲内ページ（`scope-in-routes.txt` のパターンに当たる `frontend/app/pages/**`）と `layouts/*.vue`・`app.vue`・`error.vue` を起点に、タグ名（Nuxt の自動 import。`pathPrefix: false` なのでタグ名＝ファイル名）・静的 import で届く `.vue`（到達判定は `extract_screen_api_deps.walk_components` を共用）と、そこから静的 import・自動 import（composables / utils / stores の export 名）で届く `.ts` を辿り、遷移先の位置にある文字列のうち閉鎖表（`extendedScopeRoutes.generated.ts`。`featureGates.ts` の `prefixCovers` と同じセグメント単位の前置き・大文字小文字を区別しない照合）に当たるものを列挙する。
-- **拾う書き方**: テンプレートの `to=` / `href=` / `back-to=` / `link-to=` と、その `:` 束縛の式の中の文字列。テンプレート・スクリプトの `navigateTo(` / `router.push(` / `router.replace(` の引数（三項演算子の両枝を含む）、オブジェクトの `to:` / `path:` / `absolutePath:` / `href:`、`to =` / `location.href =` の代入。`const x = '/pricing'`・``computed(() => `/billing/plans?..`)`` のように変数へ束縛してから導線に渡すもの（束縛した行で数える）。`${base}/x` は先頭の変数を同じファイルの束縛で展開してから照合する（解けないものは数えず件数だけ出す。props で受け取る基底パスなど）。動的セグメント `${id}` は閉鎖表の `*` にだけ当たる。
-- **違反にしないもの（共通部品を通している）**: `<GuardedLink>` の属性、`isRouteAvailable(` / `filterAvailable(` の引数の中、同じ要素の `v-if` / `v-show` が `isRouteAvailable(` を呼ぶ要素、`filterAvailable(NAME)` に渡される・`NAME.filter(.. isRouteAvailable ..)` で絞られる配列 NAME の要素。共通部品（T1）は main に無くても名前で認識する。
-- **サイドバー定義は出口で判定する**: `<BaseSidebar>` に項目を渡すファイル（`TeamSidebar.vue`・`OrganizationSidebar.vue`）の `path:` / `absolutePath:` は違反にしない。項目の多くは相対パス（`path: 'shifts'`）で `BaseSidebar` が基底パスと組み立てるため、文字列単位では判定できない。表示可否は `BaseSidebar.isItemVisible` が T1 で `isRouteAvailable` に一本化する「出口」で一律に判定する（スコープのタブ・`useAppNavGroups` など他の出口は、相対パスのものは番人の対象外で、絶対パスの直書きは違反として数える）。
+- **番人**: [`scripts/scope_in_closed_links.py`](scripts/scope_in_closed_links.py)。範囲内ページ（`scope-in-routes.txt` のパターンに当たる `frontend/app/pages/**`）と `layouts/*.vue`・`app.vue`・`error.vue` を起点に、タグ名（Nuxt の自動 import。`pathPrefix: false` なのでタグ名＝ファイル名）・静的 import で届く `.vue`（到達判定は `extract_screen_api_deps.walk_components` を共用）と、そこから静的 import・自動 import（composables / utils / stores の export 名）で届く `.ts` を辿り、閉鎖表（`extendedScopeRoutes.generated.ts`。`featureGates.ts` の `prefixCovers` と同じセグメント単位の前置き・大文字小文字を区別しない照合）に当たる文字列を列挙する。
+- **位置を問わず数える（保守側）**: スクリプトの全ての文字列と、テンプレートの属性値（静的な値と、`:` / `@` / `v-` 束縛の式の中の文字列）を候補にする。`linkTo()` の対応表（`Record<string, string>`）のように、遷移先の位置から離れた値も取りこぼさないため。遷移先でない文字列（STOMP の宛先・比較など）は台帳の理由欄に書いて残す。出力の種別（`navigate` / `to:` / `:to` / `literal` 等）は確認用の目印で、判定には使わない。
+  - `${base}/x` は先頭の変数を同じファイルの束縛（`const base = '/teams/..'`、`computed(() => ...)` の値・`return`・三項の枝、`const base = basePath.value!` のような別名）で展開してから照合する。解けないもの（props で受け取る基底パスなど）は数えず件数だけ出す（`--unresolved`）。
+  - `'/teams/' + slug + '/x'` の `+` 連結は 1 つの値にまとめる。自ドメインの絶対 URL（`https://mannschaft.app/x`、`${location.origin}/x` など origin・baseUrl・siteUrl を含む先頭変数）はパス部分で照合する。動的セグメント `${id}` は閉鎖表の `*` にだけ当たる。
+- **違反にしないもの（共通部品を通している）**。T3〜T7 はこの型で直す。ガードの型（下の 3〜6）は、**ガードの引数と導線が同じ閉鎖パターンに当たるときだけ**除外する（`<NuxtLink v-if="isRouteAvailable('/teams')" to="/pricing">` は除外しない）。否定（`!isRouteAvailable(..)`）は 6 の早期 return 以外ではガードと見なさない。
+  1. `<GuardedLink>` の属性。
+  2. `isRouteAvailable(` / `filterAvailable(` の引数の中（入れ子も含む）。`filterAvailable(NAME)` に渡される・`NAME.filter(.. isRouteAvailable ..)` で絞られる配列 NAME の要素、`[..].filter(.. isRouteAvailable ..)` の要素。
+  3. 自身または祖先の要素の `v-if` / `v-show` / `v-else-if` が `isRouteAvailable('/p')` を呼ぶ（`<section v-if="isRouteAvailable(`${base}/x`)"><div><NuxtLink :to="`${base}/x`">`）。
+  4. `const canX = computed(() => isRouteAvailable('/p'))` を `v-if="canX"` や `if (canX.value)` で使う。
+  5. `if (isRouteAvailable('/p')) navigateTo('/p')`（波括弧の本体も可。条件に `||` を含むものは除外しない）。
+  6. `if (!isRouteAvailable('/p')) return`（`throw` も可）の後ろ、囲むブロックの終わりまで（条件に `&&` を含むものは除外しない）。
+- **サイドバー定義**: `<BaseSidebar>` に項目を渡すファイル（`TeamSidebar.vue`・`OrganizationSidebar.vue`）の `path:` / `absolutePath:` は、`BaseSidebar.vue` が `isRouteAvailable(` を通している（T1 で `isItemVisible` を一本化した）ときだけ違反にしない。通していない間は違反として台帳に載り、T1 のマージ後に台帳から消す（陳腐化で赤になるので消し忘れない）。相対パス（`path: 'shifts'`）は閉鎖表に当たらないので数えない。
 - **除外**: 陣 A3-3 のウィジェット部品表（`utils/extendedScopeWidgets.ts`）に載る部品は辿らない（BE のウィジェット一覧で閉鎖中は描画しない）。
-- **凍結台帳**: [`scope-in-closed-links.tsv`](scope-in-closed-links.tsv)（列: ファイル・リテラル・件数・理由。照合キーは (ファイル, リテラル)。行番号は揺れるので持たない）。作成時点（2026-12-11）で 97 件・95 行・39 ファイル。T3〜T7 が直すたびに行を消し（件数を減らし）、目標 0 行。
-- **検査**: `python3 docs/features/early_release/scripts/scope_in_closed_links.py --check` は、台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）のどちらでも非 0 で終わる（AC-6）。PR 軽量検査（`.github/workflows/pr-light-checks.yml`）が `--check` と `scripts/test_scope_in_closed_links.py` を走らせる。
-- **再生成**: `python3 docs/features/early_release/scripts/scope_in_closed_links.py --write`（既存行の理由は保ち、新しい行には「閉鎖先 X への直書き（共通部品未経由）」を入れる）。新規の直書きを台帳に足して緑にするのではなく、共通部品に置き換えること。引数なしで違反一覧（`ファイル:行: リテラル`）、`--unresolved` で展開できなかった先頭変数の一覧も出す。
-- **近似の性質**: 誤検出（遷移先でない `to:` など）は台帳に理由つきで載せて吸収する。取りこぼし（別ファイルの export 定数を導線に渡す、props で受け取る基底パスに足す等）は動的番人（T8 の Playwright 巡回）が補う。
+- **凍結台帳**: [`scope-in-closed-links.tsv`](scope-in-closed-links.tsv)（列: ファイル・リテラル・件数・理由。照合キーは (ファイル, リテラル)。行番号は揺れるので持たない）。作成時点（2026-12-11）で 117 件・113 行・43 ファイル。T3〜T7 が直すたびに行を消し（件数を減らし）、目標 0 行。
+- **検査（PR 軽量検査 `.github/workflows/pr-light-checks.yml`）**:
+  - `--check`: 台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）のどちらでも非 0（AC-6）。
+  - `--no-increase-from <基点の SHA>`: 基点（pull_request は PR の base、merge_group は `merge_group.base_sha`）の台帳より行・件数が増えたら非 0。`--write` で黙って増やせないようにするためで、逃げ道は設けない。基点に台帳が無い（新設）ときは比較を飛ばす。閉鎖表が広がって正当に増える場合も赤になるので、その PR で導線を共通部品に置き換える。
+  - 単体テスト `scripts/test_scope_in_closed_links.py`。
+- **再生成**: `python3 docs/features/early_release/scripts/scope_in_closed_links.py --write`（既存行の理由は保ち、新しい行には既定の理由を入れる）。直したら行が消えるだけなので、増やす方向に使わない。引数なしで違反一覧（`ファイル:行: リテラル`）。
+- **既知の取りこぼし（T8 の Playwright 巡回で補う）**: 名前付きルート（`{ name: 'teams-slug-shifts' }`）、別ファイルの export 定数を導線に渡すもの、props で受け取る基底パスに足すもの、`{{ }}` のテキスト補間。
 
 ## 機械抽出について
 

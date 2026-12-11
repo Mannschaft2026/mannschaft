@@ -185,10 +185,19 @@ jobs:
       # 先行リリース戦役（陣 A4-2 / AC-6）: 範囲内ページから辿れる部品の、閉鎖先（範囲外ルート）への直書きリンクが
       # 凍結台帳 scope-in-closed-links.tsv と完全一致することを検査する（新規の直書きも、直したのに台帳から消さない陳腐化も赤）。
       # 番人の単体テスト（test_scope_in_closed_links.py）は上の「ページ棚卸しの整合」の discover でも走るが、失敗箇所を分けるため明示する。
+      # 台帳は目標 0 行。基点（pull_request は PR の base、merge_group は merge_group.base_sha）の台帳より行・件数が増えたら赤
+      # （--write で黙って増やさせない。基点に台帳が無い＝新設のときは比較を飛ばす）。
       - name: "[Harness] 先行リリースの閉鎖先直書きリンクの凍結台帳"
         if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 5
+        env:
+          LEDGER_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
         run: |
+          if ! [[ "$LEDGER_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::基点の SHA が40桁の SHA ではない: '$LEDGER_BASE_SHA'"
+            exit 1
+          fi
+          python3 docs/features/early_release/scripts/scope_in_closed_links.py --no-increase-from "$LEDGER_BASE_SHA"
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
           python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
 
