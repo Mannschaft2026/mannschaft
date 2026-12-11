@@ -279,6 +279,18 @@ public class BlogPostEntity extends BaseEntity {
     }
 
     /**
+     * 旧ワークフローの残り（{@code PENDING_REVIEW}・{@code REJECTED}・{@code PENDING_SELF_REVIEW}）の直接記事を
+     * 下書きへ戻す（CMP-261207-0832）。
+     *
+     * <p>{@link #unpublish} と違い、未来の公開日時も必ず NULL に消す。旧申請に付いていた予約を残すと、
+     * 下書きへ戻しただけで予約公開バッチに公開され、管理者の公開判断を迂回できてしまうため。</p>
+     */
+    public void returnToDraftClearingSchedule() {
+        this.status = PostStatus.DRAFT;
+        this.publishedAt = null;
+    }
+
+    /**
      * 公開日時を設定する（予約公開の判定を含む・issue #2616 / F06.1 §2210-2226）。
      *
      * <p><b>公開日時が未来なら「予約」であり、即時公開してはならない。</b>

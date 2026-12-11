@@ -179,4 +179,33 @@ class AuthServiceMfaCompletionTest {
         verify(roleClaimResolver, org.mockito.Mockito.never()).resolveRoles(any());
         verify(authTokenService).issueAccessToken(USER_ID, List.of("MEMBER"), false);
     }
+
+    @Test
+    @DisplayName("CMP-261021-1345: 2FA 回復確認のログイン完了も ip/UA/端末指紋を保存し（「不明なデバイス」にしない）、"
+            + "新端末検知・セッション上限を適用し、LOGIN_SUCCESS は method=MFA_RECOVERY・使用要素なしで 1 件")
+    void completeMfaRecoveryLogin_ipUAを保存し共通発行器の副作用を揃える() {
+        stubIssue();
+        UserEntity u = user();
+
+        TokenResponse tokens = authService.completeMfaRecoveryLogin(u, IP, UA, List.of("MEMBER"));
+
+        assertThat(tokens.getAccessToken()).isEqualTo("access-jwt");
+        assertThat(tokens.getRefreshToken()).isEqualTo("raw-refresh");
+        RefreshTokenEntity saved = savedRefreshToken();
+        assertThat(saved.getIpAddress()).isEqualTo(IP);
+        assertThat(saved.getUserAgent()).as("セッション一覧のデバイス名の元").isEqualTo(UA);
+        assertThat(saved.getDeviceFingerprint()).as("端末指紋（UA 由来）").isEqualTo("h-" + UA);
+        assertThat(saved.getExpiresAt()).as("有効期限はパスワード直経路と同じ設定値")
+                .isCloseTo(LocalDateTime.now().plusSeconds(REFRESH_SECONDS), within(60, ChronoUnit.SECONDS));
+        verify(newDeviceDetectionService).publishIfNewDeviceBeforeTokenSave(
+                eq(USER_ID), eq(IP), eq("h-" + UA), any(), eq("ja"));
+        verify(authSessionService).enforceMaxActiveSessions(USER_ID);
+        verify(authTokenService).issueAccessToken(USER_ID, List.of("MEMBER"), false);
+
+        List<LoginSuccessEvent> events = loginSuccessEvents();
+        assertThat(events).hasSize(1);
+        assertThat(events.get(0).getMethod()).isEqualTo("MFA_RECOVERY");
+        assertThat(events.get(0).getMfaFactor()).as("2FA を通過したログインではない").isNull();
+        assertThat(events.get(0).getUserAgent()).isEqualTo(UA);
+    }
 }

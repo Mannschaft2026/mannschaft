@@ -5,6 +5,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const shiftApi = useShiftApi()
 
 // 数値 teamId が必要な API 向けの解決経路。
@@ -17,7 +18,6 @@ const shiftApi = useShiftApi()
 const { team } = useTeamShellContext()
 const notification = useNotification()
 const { t } = useI18n()
-const teamApi = useTeamApi()
 const { markIfDenied, markDenied } = useScopeNotFound()
 const resolvedNumericId = ref<number | null>(null)
 const teamLoading = ref(true)
@@ -26,28 +26,21 @@ const teamNumericId = computed<number | null>(
   () => team.value?.numericId ?? resolvedNumericId.value,
 )
 
-async function resolveTeamNumericId() {
+// 数値 ID はゲート（useTeamAccessGate）が 200 で取得済みのチーム詳細から得る。ここで getTeam を再取得しない。
+// 403/404 はゲートが「見つかりません」にするため、本関数はゲートが ok になった後（onGateOk）でだけ呼ばれる。
+function resolveTeamNumericId() {
   teamLoading.value = true
   teamLoadFailed.value = false
-  try {
-    if (teamNumericId.value !== null) return
-    const res = await teamApi.getTeam(teamSlug)
-    const numericId = res.data.numericId
-    if (!Number.isInteger(numericId) || Number(numericId) <= 0) {
-      throw new Error('team_numeric_id_missing')
+  const numericId = Number(gateTeam.value?.numericId)
+  if (teamNumericId.value === null) {
+    if (Number.isInteger(numericId) && numericId > 0) {
+      resolvedNumericId.value = numericId
+    } else {
+      teamLoadFailed.value = true
+      notification.error(t('shift.page.teamLoadFailed'))
     }
-    resolvedNumericId.value = Number(numericId)
-  } catch (error) {
-    // 非所属・権限なし・不存在（403/404）は、他のチーム配下画面と同じ共通の「見つかりません」へ。
-    // Nuxt のエラーページへは飛ばさず、トーストも出さない（CMP-261010-1814 / CMP-261125-1108）。
-    // 置き換えはシェル（pages/teams/[slug].vue）が ScopeNotFound で行う。
-    if (markIfDenied(error)) return
-
-    teamLoadFailed.value = true
-    notification.error(t('shift.page.teamLoadFailed'))
-  } finally {
-    teamLoading.value = false
   }
+  teamLoading.value = false
 }
 // CMP-261125-2114: シフトの管理操作・閲覧の出し分けは useShiftPermission に集約する。
 // 管理操作（作成・公開・ポジション管理・ボード等）は、チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
@@ -146,154 +139,163 @@ async function checkShiftAccess() {
   accessChecked.value = true
 }
 
-onMounted(() => {
+onGateOk(() => {
   void checkShiftAccess()
-  void resolveTeamNumericId()
+  resolveTeamNumericId()
 })
 </script>
 
 <template>
   <div>
-    <!-- ネストされたページ（ボード・変更依頼）が存在する場合はそちらに委譲 -->
-    <NuxtPage v-if="$route.params.scheduleId && !accessDenied" />
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <!-- 非メンバー・権限なしはシェルが ScopeNotFound に置き換える。本文（シフト API を撃つ一覧）は描画しない -->
-      <template v-if="accessDenied" />
+      <div>
+        <!-- ネストされたページ（ボード・変更依頼）が存在する場合はそちらに委譲 -->
+        <NuxtPage v-if="$route.params.scheduleId && !accessDenied" />
+        <template v-else>
+          <!-- 非メンバー・権限なしはシェルが ScopeNotFound に置き換える。本文（シフト API を撃つ一覧）は描画しない -->
+          <template v-if="accessDenied" />
 
-      <div v-else-if="teamLoading || !accessChecked" class="flex justify-center py-12">
-        <LoadingBounce />
-      </div>
-
-      <div v-else-if="teamLoadFailed" class="mx-auto max-w-2xl p-6 text-center">
-        <i class="pi pi-exclamation-triangle text-4xl text-surface-400" aria-hidden="true" />
-        <p class="mt-4 text-lg font-medium text-surface-700 dark:text-surface-200">
-          {{ t('common.scopeShell.load_error_title') }}
-        </p>
-        <p class="mt-1 text-sm text-surface-500">
-          {{ t('common.scopeShell.load_error_body') }}
-        </p>
-        <Button
-          class="mt-4"
-          :label="t('common.scopeShell.retry')"
-          icon="pi pi-refresh"
-          @click="resolveTeamNumericId"
-        />
-      </div>
-
-      <template v-else-if="teamNumericId !== null">
-        <PageHeader :title="t('shift.index.title')" class="mb-4" />
-
-        <!-- 権限の変更を管理者へ告知し、MANAGE_SHIFTS 無しの副管理者には操作できない理由を示す -->
-        <ShiftManageNotice v-if="isScopeAdmin" variant="admin" :team-slug="teamSlug" />
-        <ShiftManageNotice v-else-if="isDeputyWithoutManage" variant="deputy" />
-
-        <Tabs v-model:value="activeTab">
-          <TabList>
-            <Tab :value="0">{{ t('shift.page.tabSchedules') }}</Tab>
-            <Tab :value="1">{{ t('shift.page.tabSwaps') }}</Tab>
-            <!-- ポジション管理は管理操作の権限（ADMIN / MANAGE_SHIFTS 付き DEPUTY）だけ。パネルと同じ条件でタブも出す -->
-            <Tab v-if="canManageShift" :value="2">{{ t('shift.page.tabPositions') }}</Tab>
-          </TabList>
-          <TabPanels>
-            <TabPanel :value="0">
-              <ShiftScheduleList
-                ref="scheduleList"
-                :team-id="teamNumericId"
-                :team-slug="teamSlug"
-                :can-manage="canManageShift"
-                :can-manage-board="canManageShift"
-                :can-request-change="isMember"
-                @select="onScheduleSelect"
-                @create="showCreateDialog = true"
-              />
-              <!-- 曜日ごとの既定希望ページへの導線（FE 全体でリンクが無く到達不能だった） -->
-              <div class="mt-4">
-                <Button
-                  :label="t('shift.entry.weeklyDefault')"
-                  icon="pi pi-calendar-clock"
-                  text
-                  size="small"
-                  @click="navigateTo('/my/shift-availability')"
-                />
-              </div>
-            </TabPanel>
-            <TabPanel :value="1">
-              <!-- 交代申請APIは数値 teamId を要求する。解決前は骨組みを出して誤リクエストを撃たない -->
-              <ShiftSwapList
-                v-if="teamNumericId !== null"
-                :team-id="teamNumericId"
-                :can-manage="canManageShift"
-              />
-              <div v-else>
-                <Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" />
-              </div>
-            </TabPanel>
-            <TabPanel v-if="canManageShift" :value="2">
-              <ShiftPositionManager :team-id="teamNumericId" />
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-
-        <!-- シフト表作成ダイアログ -->
-        <Dialog
-          v-model:visible="showCreateDialog"
-          :header="t('shift.page.createDialogTitle')"
-          :style="{ width: '420px' }"
-          modal
-        >
-          <div class="flex flex-col gap-4">
-            <div>
-              <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formTitle') }}</label>
-              <InputText
-                v-model="createForm.title"
-                class="w-full"
-                :placeholder="t('shift.page.titlePlaceholder')"
-              />
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formStart') }}</label>
-                <DatePicker
-                  v-model="createForm.periodStart"
-                  date-format="yy/mm/dd"
-                  class="w-full"
-                  show-icon
-                  :invalid="periodStartInvalid"
-                  v-on="periodStartListeners"
-                />
-                <small v-if="periodStartInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
-                  t('shift.index.formDateInvalid')
-                }}</small>
-              </div>
-              <div>
-                <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formEnd') }}</label>
-                <DatePicker
-                  v-model="createForm.periodEnd"
-                  date-format="yy/mm/dd"
-                  class="w-full"
-                  show-icon
-                  :invalid="periodEndInvalid"
-                  v-on="periodEndListeners"
-                />
-                <small v-if="periodEndInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
-                  t('shift.index.formDateInvalid')
-                }}</small>
-              </div>
-            </div>
+          <div v-else-if="teamLoading || !accessChecked" class="flex justify-center py-12">
+            <LoadingBounce />
           </div>
-          <template #footer>
-            <Button :label="t('common.cancel')" text @click="showCreateDialog = false" />
-            <Button :label="t('button.create')" icon="pi pi-check" :loading="creating" @click="createSchedule" />
-          </template>
-        </Dialog>
 
-        <!-- シフト希望提出ダイアログ -->
-        <ShiftRequestForm
-          v-if="selectedScheduleId"
-          v-model:visible="showRequestDialog"
-          :schedule-id="selectedScheduleId"
-        />
-      </template>
+          <div v-else-if="teamLoadFailed" class="mx-auto max-w-2xl p-6 text-center">
+            <i class="pi pi-exclamation-triangle text-4xl text-surface-400" aria-hidden="true" />
+            <p class="mt-4 text-lg font-medium text-surface-700 dark:text-surface-200">
+              {{ t('common.scopeShell.load_error_title') }}
+            </p>
+            <p class="mt-1 text-sm text-surface-500">
+              {{ t('common.scopeShell.load_error_body') }}
+            </p>
+            <Button
+              class="mt-4"
+              :label="t('common.scopeShell.retry')"
+              icon="pi pi-refresh"
+              @click="resolveTeamNumericId"
+            />
+          </div>
+
+          <template v-else-if="teamNumericId !== null">
+            <PageHeader :title="t('shift.index.title')" class="mb-4" />
+
+            <!-- 権限の変更を管理者へ告知し、MANAGE_SHIFTS 無しの副管理者には操作できない理由を示す -->
+            <ShiftManageNotice v-if="isScopeAdmin" variant="admin" :team-slug="teamSlug" />
+            <ShiftManageNotice v-else-if="isDeputyWithoutManage" variant="deputy" />
+
+            <Tabs v-model:value="activeTab">
+              <TabList>
+                <Tab :value="0">{{ t('shift.page.tabSchedules') }}</Tab>
+                <Tab :value="1">{{ t('shift.page.tabSwaps') }}</Tab>
+                <!-- ポジション管理は管理操作の権限（ADMIN / MANAGE_SHIFTS 付き DEPUTY）だけ。パネルと同じ条件でタブも出す -->
+                <Tab v-if="canManageShift" :value="2">{{ t('shift.page.tabPositions') }}</Tab>
+              </TabList>
+              <TabPanels>
+                <TabPanel :value="0">
+                  <ShiftScheduleList
+                    ref="scheduleList"
+                    :team-id="teamNumericId"
+                    :team-slug="teamSlug"
+                    :can-manage="canManageShift"
+                    :can-manage-board="canManageShift"
+                    :can-request-change="isMember"
+                    @select="onScheduleSelect"
+                    @create="showCreateDialog = true"
+                  />
+                  <!-- 曜日ごとの既定希望ページへの導線（FE 全体でリンクが無く到達不能だった） -->
+                  <div class="mt-4">
+                    <Button
+                      :label="t('shift.entry.weeklyDefault')"
+                      icon="pi pi-calendar-clock"
+                      text
+                      size="small"
+                      @click="navigateTo('/my/shift-availability')"
+                    />
+                  </div>
+                </TabPanel>
+                <TabPanel :value="1">
+                  <!-- 交代申請APIは数値 teamId を要求する。解決前は骨組みを出して誤リクエストを撃たない -->
+                  <ShiftSwapList
+                    v-if="teamNumericId !== null"
+                    :team-id="teamNumericId"
+                    :can-manage="canManageShift"
+                  />
+                  <div v-else>
+                    <Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" />
+                  </div>
+                </TabPanel>
+                <TabPanel v-if="canManageShift" :value="2">
+                  <ShiftPositionManager :team-id="teamNumericId" />
+                </TabPanel>
+              </TabPanels>
+            </Tabs>
+
+            <!-- シフト表作成ダイアログ -->
+            <Dialog
+              v-model:visible="showCreateDialog"
+              :header="t('shift.page.createDialogTitle')"
+              :style="{ width: '420px' }"
+              modal
+            >
+              <div class="flex flex-col gap-4">
+                <div>
+                  <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formTitle') }}</label>
+                  <InputText
+                    v-model="createForm.title"
+                    class="w-full"
+                    :placeholder="t('shift.page.titlePlaceholder')"
+                  />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formStart') }}</label>
+                    <DatePicker
+                      v-model="createForm.periodStart"
+                      date-format="yy/mm/dd"
+                      class="w-full"
+                      show-icon
+                      :invalid="periodStartInvalid"
+                      v-on="periodStartListeners"
+                    />
+                    <small v-if="periodStartInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                      t('shift.index.formDateInvalid')
+                    }}</small>
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-sm font-medium">{{ t('shift.index.formEnd') }}</label>
+                    <DatePicker
+                      v-model="createForm.periodEnd"
+                      date-format="yy/mm/dd"
+                      class="w-full"
+                      show-icon
+                      :invalid="periodEndInvalid"
+                      v-on="periodEndListeners"
+                    />
+                    <small v-if="periodEndInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
+                      t('shift.index.formDateInvalid')
+                    }}</small>
+                  </div>
+                </div>
+              </div>
+              <template #footer>
+                <Button :label="t('common.cancel')" text @click="showCreateDialog = false" />
+                <Button :label="t('button.create')" icon="pi pi-check" :loading="creating" @click="createSchedule" />
+              </template>
+            </Dialog>
+
+            <!-- シフト希望提出ダイアログ -->
+            <ShiftRequestForm
+              v-if="selectedScheduleId"
+              v-model:visible="showRequestDialog"
+              :schedule-id="selectedScheduleId"
+            />
+          </template>
+        </template>
+      </div>
     </template>
   </div>
 </template>
