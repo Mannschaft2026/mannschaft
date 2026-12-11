@@ -25,6 +25,7 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.chart.repository.ChartRecordTemplateRepository;
 import com.mannschaft.app.chart.repository.ChartSectionSettingRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -93,7 +94,7 @@ public class ChartSettingsService {
     public List<SectionSettingResponse> updateSectionSettings(Long teamId, Long actorUserId,
                                                                UpdateSectionSettingsRequest request) {
         // 作成先スコープ（path teamId）でcheckAdminOrAbove。セクション設定はteam単位の設定行のため entity は存在しない。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
         for (SectionSettingRequest sectionReq : request.getSections()) {
             // enumバリデーション
             SectionType.valueOf(sectionReq.getSectionType());
@@ -133,7 +134,7 @@ public class ChartSettingsService {
     @Transactional
     public CustomFieldResponse createCustomField(Long teamId, Long actorUserId, CreateCustomFieldRequest request) {
         // createは作成先スコープ（path teamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
         // enumバリデーション
         EnumInputParser.parse(CustomFieldType.class, request.getFieldType(), "fieldType");
 
@@ -164,7 +165,7 @@ public class ChartSettingsService {
         ChartCustomFieldEntity entity = customFieldRepository.findByIdAndTeamId(fieldId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CUSTOM_FIELD_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         EnumInputParser.parse(CustomFieldType.class, request.getFieldType(), "fieldType");
 
@@ -184,7 +185,7 @@ public class ChartSettingsService {
         ChartCustomFieldEntity entity = customFieldRepository.findByIdAndTeamId(fieldId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CUSTOM_FIELD_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.deactivate();
         customFieldRepository.save(entity);
@@ -271,7 +272,7 @@ public class ChartSettingsService {
     @Transactional
     public RecordTemplateResponse createRecordTemplate(Long teamId, Long actorUserId, CreateRecordTemplateRequest request) {
         // createは作成先スコープ（path teamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
         long currentCount = recordTemplateRepository.countByTeamId(teamId);
         if (currentCount >= MAX_RECORD_TEMPLATES_PER_TEAM) {
             throw new BusinessException(ChartErrorCode.RECORD_TEMPLATE_LIMIT_EXCEEDED);
@@ -301,7 +302,7 @@ public class ChartSettingsService {
         ChartRecordTemplateEntity entity = recordTemplateRepository.findByIdAndTeamId(templateId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.RECORD_TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         entity.update(
                 request.getTemplateName(),
@@ -325,9 +326,20 @@ public class ChartSettingsService {
         ChartRecordTemplateEntity entity = recordTemplateRepository.findByIdAndTeamId(templateId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.RECORD_TEMPLATE_NOT_FOUND));
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         recordTemplateRepository.delete(entity);
         log.info("カルテテンプレート削除: templateId={}", templateId);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない。管理者判定は共通の門（既存の認可境界）経由
+     * （@Transactional の入口から role の Repository へ直接届かせない。D-3T）。拒否は 403 COMMON_002。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

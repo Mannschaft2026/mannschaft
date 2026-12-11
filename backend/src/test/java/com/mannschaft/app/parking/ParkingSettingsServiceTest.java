@@ -1,6 +1,6 @@
 package com.mannschaft.app.parking;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.parking.dto.ParkingSettingsResponse;
 import com.mannschaft.app.parking.dto.UpdateSettingsRequest;
@@ -18,8 +18,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,7 +30,6 @@ class ParkingSettingsServiceTest {
 
     @Mock private ParkingSettingsRepository settingsRepository;
     @Mock private ParkingMapper parkingMapper;
-    @Mock private AccessControlService accessControlService;
 
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
@@ -75,7 +76,7 @@ class ParkingSettingsServiceTest {
             UpdateSettingsRequest req = new UpdateSettingsRequest(2, 5, 30, true, null);
 
             // When
-            ParkingSettingsResponse result = service.updateSettings("TEAM", 1L, req, USER_ID);
+            ParkingSettingsResponse result = service.updateSettings("TEAM", 1L, req, true);
 
             // Then
             assertThat(result).isNotNull();
@@ -91,15 +92,27 @@ class ParkingSettingsServiceTest {
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 1L)).willReturn(Optional.of(entity));
             given(settingsRepository.save(any(ParkingSettingsEntity.class))).willReturn(entity);
 
-            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 2, 30, true, false), USER_ID);
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 2, 30, true, false), true);
             assertThat(entity.getVisitorSelfCheckInAllowed()).isFalse();
 
-            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, null), USER_ID);
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, null), true);
             assertThat(entity.getVisitorSelfCheckInAllowed()).as("省略は現在値を保つ").isFalse();
             assertThat(entity.getMaxVisitorReservationsPerDay()).isEqualTo(3);
 
-            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, true), USER_ID);
+            service.updateSettings("TEAM", 1L, new UpdateSettingsRequest(1, 3, 30, true, true), true);
             assertThat(entity.getVisitorSelfCheckInAllowed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("異常系: canManage=false（ADMIN / MANAGE_PARKING 保有者以外）は COMMON_002 で拒否し、保存しない（CMP-261209-0503）")
+        void 更新_権限なし_COMMON002() {
+            assertThatThrownBy(() -> service.updateSettings("TEAM", 1L,
+                    new UpdateSettingsRequest(2, 5, 30, true, null), false))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(settingsRepository, never()).save(any());
+            verify(settingsRepository, never()).findByScopeTypeAndScopeId(any(), any());
         }
     }
 }
