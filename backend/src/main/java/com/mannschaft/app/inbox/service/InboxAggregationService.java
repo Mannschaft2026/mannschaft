@@ -1,5 +1,6 @@
 package com.mannschaft.app.inbox.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.inbox.InboxPriority;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.InboxState;
@@ -54,6 +55,8 @@ public class InboxAggregationService {
     private final InboxLabelLinkRepository labelLinkRepository;
     private final NotificationLabelRepository labelRepository;
     private final InboxLabelSuggestionRules suggestionRules;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中は範囲外スコープ（委員会）の項目を受信箱から外す。 */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     /**
      * インボックス一覧を集約取得する（フィルタ・ページング）。
@@ -206,6 +209,10 @@ public class InboxAggregationService {
         List<InboxItemDto> raw = new ArrayList<>();
         for (InboxSourceAdapter adapter : sourceAdapters) {
             raw.addAll(adapter.fetch(userId, window));
+        }
+        // 1-b. 閉鎖中は範囲外スコープ（委員会）の項目を除く（拒否ではなく除外。名寄せの前に外す。陣 A3-5b）
+        if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            raw.removeIf(r -> r.scope() != null && ExtendedScopeTypeGuard.isOutOfScopeType(r.scope().type()));
         }
 
         // 2-a. 出現した通知だけの状態を取得し、無関係な過去のtriage履歴を読まない。

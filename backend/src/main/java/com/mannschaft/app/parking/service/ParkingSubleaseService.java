@@ -216,20 +216,20 @@ public class ParkingSubleaseService {
      * サブリースの決済一覧を取得する。
      *
      * <p>CMP-261202-0040: 決済明細は当事者の金銭情報のため、閲覧できるのは F09.3 のとおり
-     * 「提供者（{@code offeredBy}）・借り手（成立した申込 {@code matchedApplicationId} の申込者）・スコープ ADMIN」だけ。
+     * 「提供者（{@code offeredBy}）・借り手（成立した申込 {@code matchedApplicationId} の申込者）・スコープ ADMIN・MANAGE_PARKING を持つ DEPUTY_ADMIN」だけ。
      * 判定順は「スコープ内のサブリースの存在（不在・他スコープは同一の 404 {@code PARKING_025}）→ 当事者性（403
      * {@code COMMON_002}）→ 明細取得」。明細と件数の取得は当事者性の判定より後に置き、拒否時は件数（meta）も返さない。
      * 403 はスコープ所属者にだけ届き、所属者はサブリース一覧で実在を既に知り得るため存在オラクルにならない。</p>
      *
      * @param viewerUserId       閲覧者
-     * @param viewerIsScopeAdmin 閲覧者が URL パスのスコープの ADMIN か（Controller が tx の外で判定）
+     * @param viewerIsScopeManager 閲覧者が URL パスのスコープの ADMIN または MANAGE_PARKING を持つ DEPUTY_ADMIN か（Controller が tx の外で判定）
      */
     public Page<SubleasePaymentResponse> getPayments(List<Long> spaceIds, Long subleaseId,
-                                                     Long viewerUserId, boolean viewerIsScopeAdmin,
+                                                     Long viewerUserId, boolean viewerIsScopeManager,
                                                      Pageable pageable) {
         ParkingSubleaseEntity sublease = subleaseRepository.findByIdAndSpaceIdIn(subleaseId, spaceIds)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.SUBLEASE_NOT_FOUND));
-        if (!viewerIsScopeAdmin && !isSubleaseParty(sublease, subleaseId, viewerUserId)) {
+        if (!viewerIsScopeManager && !isSubleaseParty(sublease, subleaseId, viewerUserId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         return subleasePaymentRepository.findBySubleaseId(subleaseId, pageable)

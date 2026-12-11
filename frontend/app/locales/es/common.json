@@ -2302,8 +2302,6 @@
     "purchaseCancelled": "Compra cancelada",
     "checkoutFailed": "Error al crear la sesión de pago",
     "noHistory": "Sin historial de compras",
-    "gracePeriodAlert": "Saldo insuficiente: período de gracia activo",
-    "gracePeriodDescription": "El período de gracia termina: {endsAt}. El exceso de {debt} mensajes se compensará el 1 del próximo mes.",
     "table": {
       "paidAt": "Fecha de pago",
       "packageName": "Nombre del paquete",
@@ -2317,6 +2315,24 @@
       "paid": "Pagado",
       "cancelled": "Cancelado",
       "refunded": "Reembolsado"
+    },
+    "quota": {
+      "panelTitle": "Créditos de notificación (cuota gratuita)",
+      "loadFailed": "No se pudo obtener el saldo de créditos de notificación. Inténtalo de nuevo más tarde.",
+      "remaining": "Cuota gratuita restante este mes: {remaining} mensajes (límite {quota})",
+      "nearLimitTitle": "Te acercas al límite de la cuota gratuita de este mes",
+      "nearLimitBody": "Al agotar la cuota gratuita ({quota} mensajes al mes), el envío que la supere (que consume créditos) se detendrá tras un período de gracia de 72 horas. La cuota gratuita se restablece el día 1 del mes siguiente.",
+      "nearLimitBodyPurchasable": "Al agotar la cuota gratuita ({quota} mensajes al mes), el envío que la supere (que consume créditos) se detendrá tras un período de gracia de 72 horas. Compra créditos para seguir enviando.",
+      "reachedTitle": "Se ha agotado la cuota gratuita de este mes",
+      "reachedBody": "Con el próximo envío comienza un período de gracia de 72 horas, tras el cual se detendrá el envío que supere la cuota gratuita (que consume créditos). La cuota gratuita se restablece el día 1 del mes siguiente.",
+      "reachedBodyPurchasable": "Con el próximo envío comienza un período de gracia de 72 horas, tras el cual se detendrá el envío que supere la cuota gratuita (que consume créditos). Compra créditos para seguir enviando.",
+      "creditsInUse": "La cuota gratuita se ha agotado y los envíos consumen tu saldo de créditos",
+      "graceTitle": "Período de gracia activo (el envío que supere la cuota se detiene tras 72 horas)",
+      "graceBody": "El período de gracia termina el {endsAt} y se detendrá el envío que supere la cuota gratuita (que consume créditos). La cuota gratuita se restablece y el envío se reanuda el día 1 del mes siguiente.",
+      "graceBodyPurchasable": "El período de gracia termina el {endsAt} y se detendrá el envío que supere la cuota gratuita (que consume créditos). Compra créditos para seguir enviando.",
+      "blockedTitle": "El envío que supera la cuota gratuita está detenido",
+      "blockedBody": "Se agotaron la cuota gratuita de este mes y el período de gracia de 72 horas, por lo que el envío que supera la cuota (que consume créditos) está detenido. La cuota gratuita se restablece y el envío se reanuda el día 1 del mes siguiente.",
+      "blockedBodyPurchasable": "Se agotaron la cuota gratuita de este mes y el período de gracia de 72 horas, por lo que el envío que supera la cuota (que consume créditos) está detenido. Compra créditos para reanudar el envío."
     }
   },
   "share": {
