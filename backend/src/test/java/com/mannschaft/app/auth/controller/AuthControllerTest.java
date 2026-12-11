@@ -196,16 +196,22 @@ class AuthControllerTest {
         void confirmMfaRecovery_正常_200() {
             // Given
             TokenResponse token = new TokenResponse("recovery-access-token", "refresh-token", 3600);
-            given(auth2faService.confirmMfaRecovery("recovery-token"))
+            given(auth2faService.confirmMfaRecovery("recovery-token", "203.0.113.9", "RecoveryBrowser/1.0"))
                     .willReturn(ApiResponse.of(token));
+            org.springframework.mock.web.MockHttpServletRequest request =
+                    new org.springframework.mock.web.MockHttpServletRequest();
+            request.setRemoteAddr("203.0.113.9");
+            request.addHeader("User-Agent", "RecoveryBrowser/1.0");
 
             // When
             ResponseEntity<ApiResponse<TokenResponse>> response =
-                    auth2faController.confirmMfaRecovery(null, "recovery-token");
+                    auth2faController.confirmMfaRecovery(null, "recovery-token", request);
 
             // Then
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData().getAccessToken()).isEqualTo("recovery-access-token");
+            // CMP-261021-1345: 回復確認の要求元 ip/UA を発行へ渡す（渡さないとセッション一覧が「不明なデバイス」になる）
+            verify(auth2faService).confirmMfaRecovery("recovery-token", "203.0.113.9", "RecoveryBrowser/1.0");
         }
     }
 

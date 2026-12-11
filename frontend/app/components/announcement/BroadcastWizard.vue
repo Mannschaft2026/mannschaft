@@ -19,6 +19,8 @@ const props = defineProps<{
   scopeType: AnnouncementScopeType
   scopeId: string
   isAdmin?: boolean
+  /** ブログ記事チャネルを出すか（スコープ管理者だけ。CMP-261207-0832）。 */
+  canPostBlog?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -265,6 +267,7 @@ watch(
       <BroadcastStep2Channel
         v-else-if="currentStep === 2"
         v-model="formState"
+        :can-post-blog="canPostBlog"
         @back="onBack"
         @next="onNext"
       />

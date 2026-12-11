@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   handleApiError: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'private-scope' } }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 // happy-dom 環境は Nuxt アプリが無いので、useScopeNotFound が使う useState をキー単位の ref で代替する
 const nuxtStates = vi.hoisted(() => new Map<string, unknown>())
 mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
