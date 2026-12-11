@@ -187,13 +187,14 @@ public interface MembershipSubscriptionRepository
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
 
     /**
-     * 複数の受益者の ACTIVE/PAST_DUE 契約の ID（CMP-261124-0159: 非公開化の一括退出の再判定。1 本で引き、件数で
-     * その場で処理するか日次バッチへ委ねるかを決める）。
+     * 複数の受益者の ACTIVE/PAST_DUE 契約と期末（CMP-261124-0159: 非公開化の一括退出の再判定。期末が近い契約から
+     * 処理するため期末を添えて返す）。
      */
-    @Query("SELECT s.id FROM MembershipSubscriptionEntity s "
+    @Query("SELECT new com.mannschaft.app.payment.repository.MembershipEligibilityCandidate(s.id, s.currentPeriodEnd) "
+            + "FROM MembershipSubscriptionEntity s "
             + "WHERE s.beneficiaryUserId IN :beneficiaryUserIds AND s.status IN :statuses AND s.deletedAt IS NULL "
-            + "ORDER BY s.id ASC")
-    List<UUID> findEligibilityCandidateIdsByBeneficiaries(
+            + "ORDER BY s.currentPeriodEnd ASC, s.id ASC")
+    List<MembershipEligibilityCandidate> findEligibilityCandidatesByBeneficiaries(
             @Param("beneficiaryUserIds") Collection<Long> beneficiaryUserIds,
             @Param("statuses") Collection<MembershipSubscriptionStatus> statuses);
 

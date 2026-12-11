@@ -70,7 +70,7 @@ public class MembershipEligibilityLossListener {
     /**
      * 非公開化の一括退出（CMP-261124-0159）: 外した人の受益者適格を 1 件の非同期タスクでまとめて見直す
      * （1 件ずつのイベントにすると最大 1,000 人ぶんのタスクが event-pool の待ち行列を溢れさせ、拒否された分が見直されない）。
-     * 対象の契約が上限を超えるときは event-pool を長時間占有しないよう日次整合バッチへ委ねる（reevaluateScope と同じ）。
+     * 対象の契約が上限を超えるときは event-pool を長時間占有しないよう、専用ワーカーへ引き継いで期末の近い契約から予約する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "止めると所属を失った会員への継続課金が期末解約されないまま続く。課金を止める方向の処理で、取りこぼしは日次整合バッチが拾うが、決済の閉栓中に止めても得るものがない")
     @Async("event-pool")

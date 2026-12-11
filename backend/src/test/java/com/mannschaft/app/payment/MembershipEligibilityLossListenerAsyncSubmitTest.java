@@ -13,7 +13,6 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -52,7 +51,8 @@ class MembershipEligibilityLossListenerAsyncSubmitTest {
         }
     }
 
-    @Configuration
+    // @Configuration は付けない（付けると他テストの SpringApplicationBuilder 直起動のスキャンに拾われ、event-pool が
+    // 二重登録になる）。@SpringJUnitConfig(Config.class) で明示登録する（@EnableAsync の @Import は付けなくても処理される）。
     @EnableAsync
     @EnableTransactionManagement
     static class Config {

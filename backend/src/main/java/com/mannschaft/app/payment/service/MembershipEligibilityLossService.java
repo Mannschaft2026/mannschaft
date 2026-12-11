@@ -60,6 +60,9 @@ public class MembershipEligibilityLossService {
     private final MembershipEligibilityReconcileCursorRepository cursorRepository;
     @Qualifier("wallClock")
     private final Clock wallClock;
+    /** CMP-261124-0159: 一括退出の再判定のうち、その場で処理する上限を超えた分を引き継ぐ専用ワーカー。 */
+    @Qualifier("membership-eligibility-pool")
+    private final java.util.concurrent.Executor bulkEligibilityExecutor;
 
     /**
      * スコープ単位の再判定（削除・アーカイブ・設定切替のイベント）をその場（event-pool）で処理する件数の上限。
@@ -113,28 +116,66 @@ public class MembershipEligibilityLossService {
     /**
      * 複数の受益者の契約をまとめて再判定する（CMP-261124-0159: 非公開化の一括退出のきっかけ）。
      *
-     * <p>{@link #reevaluateScope} と同じく、対象の契約がその場で処理する上限（{@code scope-inline-limit}）を超えるときは
-     * event-pool を長時間占有しない（受益者ごとの DB と Stripe の呼び出しを直列に積まない）よう、日次整合バッチへ委ねる。
-     * 候補は 1,000 人単位で 1 本ずつ引く。</p>
+     * <p>候補は 1,000 人単位で 1 本ずつ引き、<b>期末（{@code current_period_end}）が近い契約から</b>並べる（期末を過ぎると
+     * もう 1 期分が請求されるため。期末が分からない契約は先頭）。上限（{@code scope-inline-limit}）以下ならその場で処理する。
+     * 超えるときは event-pool を長時間占有しないよう、専用ワーカー（{@code membership-eligibility-pool}）へ引き継ぎ、
+     * 上限件数ずつの継続処理で期末の近い順に予約する（日次整合バッチまで待たせない）。日次バッチは取りこぼしの保険。</p>
+     *
+     * <p>専用ワーカーへの投入が拒否されたときは握りつぶさず ERROR を残して例外を返す。</p>
+     *
+     * @return その場で予約した契約の ID（専用ワーカーへ引き継いだときは空）
      */
     public List<UUID> reevaluateBeneficiaries(java.util.Collection<Long> beneficiaryUserIds) {
         if (beneficiaryUserIds == null || beneficiaryUserIds.isEmpty()) {
             return List.of();
         }
-        List<Long> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(beneficiaryUserIds));
+        List<Long> ids = new ArrayList<>(new java.util.LinkedHashSet<>(beneficiaryUserIds));
         ids.removeIf(java.util.Objects::isNull);
-        List<UUID> candidates = new java.util.ArrayList<>();
+        List<com.mannschaft.app.payment.repository.MembershipEligibilityCandidate> rows = new ArrayList<>();
         for (int from = 0; from < ids.size(); from += 1000) {
-            candidates.addAll(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(
+            rows.addAll(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(
                     ids.subList(from, Math.min(from + 1000, ids.size())), MembershipEligibilityLossTxService.TARGET_STATUSES));
         }
-        if (candidates.size() > scopeInlineLimit) {
-            // 日次整合バッチ（MembershipEligibilityReconcileBatchService）が拾う前提の意図的な委譲（reevaluateScope と同じ）。
-            log.warn("適格喪失の再判定: 一括退出の対象が閾値を超えるため日次バッチへ委ねます 受益者={}, 対象={}, 閾値={}",
-                    ids.size(), candidates.size(), scopeInlineLimit);
-            return List.of();
+        List<UUID> ordered = rows.stream()
+                .sorted(java.util.Comparator.comparing(
+                                com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::currentPeriodEnd,
+                                java.util.Comparator.nullsFirst(java.util.Comparator.<java.time.LocalDate>naturalOrder()))
+                        .thenComparing(com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::id))
+                .map(com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::id)
+                .distinct()
+                .toList();
+        if (ordered.size() <= scopeInlineLimit) {
+            return process(ordered);
         }
-        return process(candidates);
+        log.info("適格喪失の再判定: 一括退出の対象が上限を超えるため専用ワーカーへ引き継ぎます 受益者={}, 対象={}, 上限={}",
+                ids.size(), ordered.size(), scopeInlineLimit);
+        submitBulkChunk(ordered, 0);
+        return List.of();
+    }
+
+    /** 期末の近い順に並べた候補の {@code from} 番目から、上限件数ぶんを専用ワーカーへ投入する。拒否は ERROR を残して投げる。 */
+    private void submitBulkChunk(List<UUID> ordered, int from) {
+        try {
+            bulkEligibilityExecutor.execute(() -> runBulkChunk(ordered, from));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            log.error("適格喪失の再判定: 一括退出の専用ワーカーへの投入が拒否されました（未処理は日次整合バッチが拾い直します）"
+                    + " 開始位置={}, 未処理={}", from, ordered.size() - from, e);
+            throw e;
+        }
+    }
+
+    /** 上限件数ぶんを処理し、残りがあれば次のタスクとして積み直す（1 タスクで専用ワーカーを長時間占有しない）。 */
+    private void runBulkChunk(List<UUID> ordered, int from) {
+        int to = Math.min(from + Math.max(scopeInlineLimit, 1), ordered.size());
+        try {
+            process(ordered.subList(from, to));
+        } catch (RuntimeException e) {
+            // この範囲の失敗は次回の再判定・日次整合バッチが拾い直す。残りの範囲は続けて処理する。
+            log.error("適格喪失の再判定: 一括退出の再判定が範囲の途中で失敗しました 範囲={}..{}, 全体={}", from, to, ordered.size(), e);
+        }
+        if (to < ordered.size()) {
+            submitBulkChunk(ordered, to);
+        }
     }
 
     /** スコープ全体の ACTIVE/PAST_DUE 契約を再判定する（スコープの削除・アーカイブ・設定変更のきっかけ）。 */

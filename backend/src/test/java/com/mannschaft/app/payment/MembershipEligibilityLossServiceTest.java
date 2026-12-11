@@ -78,11 +78,36 @@ class MembershipEligibilityLossServiceTest {
 
     private MutableClock clock;
 
+    /** 専用ワーカーの代わり: 投入されたタスクを溜め、runAll で順に実行する（拒否も模擬できる）。 */
+    private static final class QueueingExecutor implements java.util.concurrent.Executor {
+        final java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+        int executed;
+        boolean reject;
+
+        @Override
+        public void execute(Runnable command) {
+            if (reject) {
+                throw new java.util.concurrent.RejectedExecutionException("満杯");
+            }
+            tasks.add(command);
+        }
+
+        void runAll() {
+            while (!tasks.isEmpty()) {
+                executed++;
+                tasks.poll().run();
+            }
+        }
+    }
+
+    private QueueingExecutor bulkExecutor;
+
     @BeforeEach
     void setUp() {
         clock = new MutableClock();
+        bulkExecutor = new QueueingExecutor();
         service = new MembershipEligibilityLossService(membershipSubscriptionRepository, runner,
-                userCancelRunner, withdrawalStateQueryService, cursorRepository, clock);
+                userCancelRunner, withdrawalStateQueryService, cursorRepository, clock, bulkExecutor);
         when(withdrawalStateQueryService.findUserIdsWithPendingWithdrawal()).thenReturn(List.of());
     }
 
@@ -116,36 +141,75 @@ class MembershipEligibilityLossServiceTest {
         verify(runner, times(3)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
-    @Test
-    @DisplayName("CMP-261124-0159: 一括退出の再判定は対象の契約が閾値を超えると event-pool で処理せず日次バッチへ委ねる")
-    void 一括退出の大量再判定はバッチへ委ねる() {
-        ReflectionTestUtils.setField(service, "scopeInlineLimit", 3);
-        when(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(anyCollection(), anyCollection()))
-                .thenReturn(ids(4));
-
-        assertThat(service.reevaluateBeneficiaries(List.of(21L, 22L))).isEmpty();
-
-        verifyNoInteractions(runner);
-        verify(membershipSubscriptionRepository, never()).findEligibilityCandidateIdsByBeneficiary(anyLong(), anyCollection());
+    private static com.mannschaft.app.payment.repository.MembershipEligibilityCandidate candidate(
+            UUID id, java.time.LocalDate periodEnd) {
+        return new com.mannschaft.app.payment.repository.MembershipEligibilityCandidate(id, periodEnd);
     }
 
     @Test
-    @DisplayName("CMP-261124-0159: 一括退出の再判定は受益者を重複除去して 1,000 人単位で 1 本ずつ引き、閾値以下ならその場で処理する")
+    @DisplayName("CMP-261124-0159: 一括退出で対象が上限を超えると専用ワーカーへ引き継ぎ、期末の近い契約から上限件数ずつ予約する")
+    void 一括退出の大量再判定は専用ワーカーで期末の近い順に処理する() {
+        ReflectionTestUtils.setField(service, "scopeInlineLimit", 2);
+        UUID far = UUID.randomUUID();
+        UUID near = UUID.randomUUID();
+        UUID unknown = UUID.randomUUID();
+        UUID mid = UUID.randomUUID();
+        UUID nearest = UUID.randomUUID();
+        when(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(List.of(
+                        candidate(far, java.time.LocalDate.of(2027, 3, 1)),
+                        candidate(near, java.time.LocalDate.of(2026, 12, 13)),
+                        candidate(unknown, null),
+                        candidate(mid, java.time.LocalDate.of(2027, 1, 10)),
+                        candidate(nearest, java.time.LocalDate.of(2026, 12, 12))));
+        when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Outcome.SCHEDULED);
+
+        // event-pool の呼び出し元ではその場で処理しない（専用ワーカーへ積むだけ）
+        assertThat(service.reevaluateBeneficiaries(List.of(21L, 22L))).isEmpty();
+        verifyNoInteractions(runner);
+        assertThat(bulkExecutor.tasks).hasSize(1);
+
+        // 専用ワーカーが 1 タスクずつ上限件数（2 件）ぶん処理し、残りを次のタスクとして積み直す
+        bulkExecutor.runAll();
+
+        assertThat(bulkExecutor.executed).as("上限 2 件ずつの継続処理（5 件 → 3 タスク）").isEqualTo(3);
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(runner);
+        for (UUID id : List.of(unknown, nearest, near, mid, far)) {
+            inOrder.verify(runner).process(eq(id), any(), eq(false));
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 専用ワーカーへの投入が拒否されたら握りつぶさず呼び出し元へ例外を返す")
+    void 専用ワーカーへの投入拒否は握りつぶさない() {
+        ReflectionTestUtils.setField(service, "scopeInlineLimit", 1);
+        when(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(List.of(candidate(UUID.randomUUID(), null), candidate(UUID.randomUUID(), null)));
+        bulkExecutor.reject = true;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.reevaluateBeneficiaries(List.of(21L)))
+                .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+        verifyNoInteractions(runner);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 一括退出の再判定は受益者を重複除去して 1,000 人単位で 1 本ずつ引き、上限以下ならその場で処理する")
     void 一括退出の再判定は1000人単位で引く() {
         ReflectionTestUtils.setField(service, "scopeInlineLimit", 3);
         List<Long> users = new java.util.ArrayList<>(java.util.stream.LongStream.rangeClosed(1, 1001).boxed().toList());
         users.add(1L);
         UUID only = UUID.randomUUID();
-        when(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiaries(anyCollection(), anyCollection()))
-                .thenReturn(List.of(only), List.of());
+        when(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(List.of(candidate(only, null)), List.of());
         when(runner.process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Outcome.SCHEDULED);
 
         assertThat(service.reevaluateBeneficiaries(users)).containsExactly(only);
 
         org.mockito.ArgumentCaptor<java.util.Collection<Long>> captor = org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
-        verify(membershipSubscriptionRepository, times(2)).findEligibilityCandidateIdsByBeneficiaries(captor.capture(), anyCollection());
+        verify(membershipSubscriptionRepository, times(2)).findEligibilityCandidatesByBeneficiaries(captor.capture(), anyCollection());
         assertThat(captor.getAllValues()).extracting(java.util.Collection::size).containsExactly(1000, 1);
         verify(runner, times(1)).process(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        assertThat(bulkExecutor.tasks).as("上限以下は専用ワーカーへ積まない").isEmpty();
     }
 
     private static final String UNRESERVED = com.mannschaft.app.payment.entity.MembershipEligibilityReconcileCursorEntity.KEY_UNRESERVED;
