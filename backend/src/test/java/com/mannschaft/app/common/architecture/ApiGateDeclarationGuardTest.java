@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3805);   // 3805 = 3803 (main) + CMP-261124-0159 PR-A1b 活動統計の設定 GET/PUT（ActivityStatsController）2本（@AlwaysReachable(CORE) 宣言済み）。
+                .isEqualTo(3809);   // 3809 = 3805 (main) + CMP-260918-0508: 本文 PATCH・写真 GET/POST・本人編集設定 PATCH の4本。既存の紹介APIと同じ feature gate 方針。
+                                    // 3805 = 3803 (main) + CMP-261124-0159 PR-A1b 活動統計の設定 GET/PUT（ActivityStatsController）2本（@AlwaysReachable(CORE) 宣言済み）。
                                     // 3803 = 3802 (main) + CMP-261205-2113 マイカルテ詳細 GET /api/v1/charts/me/{id} 1本
                                     //   （ChartMyController。クラスの @RequireFeature(閉鎖キー) で宣言済みのため未宣言増加0。0|1 → 0|2）。
                                     // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
