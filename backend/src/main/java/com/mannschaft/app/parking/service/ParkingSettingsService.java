@@ -55,6 +55,7 @@ public class ParkingSettingsService {
                         .build());
         entity.update(request.getMaxSpacesPerUser(), request.getMaxVisitorReservationsPerDay(),
                 request.getVisitorReservationMaxDaysAhead(), request.getVisitorReservationRequiresApproval());
+        entity.changeVisitorSelfCheckInAllowed(request.getVisitorSelfCheckInAllowed());
         ParkingSettingsEntity saved = settingsRepository.save(entity);
         log.info("駐車場設定更新: scopeType={}, scopeId={}", scopeType, scopeId);
         return parkingMapper.toSettingsResponse(saved);
