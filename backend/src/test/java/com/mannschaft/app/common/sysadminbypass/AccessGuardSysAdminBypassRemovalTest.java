@@ -46,6 +46,14 @@ class AccessGuardSysAdminBypassRemovalTest {
     @Mock
     private AccessControlService acs;
 
+    /**
+     * main の CMP-261124-0159 PR-SA で AccessGuard が依存に加えた門。読み取りの要求で非公開チームの親チーム上限を
+     * AND する（isBeyondTeamContentCapUnlessSystemAdmin）。モックの既定（false＝上限の内側）で上限は効かず、
+     * 本テストは撤去前後のロール判定だけを見る。
+     */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private AccessGuard guard;
 
