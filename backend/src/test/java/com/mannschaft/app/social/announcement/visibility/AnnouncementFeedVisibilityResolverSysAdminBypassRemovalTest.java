@@ -65,7 +65,9 @@ class AnnouncementFeedVisibilityResolverSysAdminBypassRemovalTest {
         AnnouncementFeedVisibilityProjection p = new AnnouncementFeedVisibilityProjection(
                 FEED_ID, "TEAM", TEAM_ID, null, null, visibility, null, null);
         return new AnnouncementFeedVisibilityResolver(announcementFeedRepository, paymentGateService,
-                sourcePublication, membershipBatchQueryService, templateEvaluator,
+                sourcePublication,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class),
+                membershipBatchQueryService, templateEvaluator,
                 new VisibilityMetrics(new SimpleMeterRegistry()), followBatchService, auditLogService) {
             @Override
             protected List<AnnouncementFeedVisibilityProjection> loadProjections(Collection<Long> ids) {

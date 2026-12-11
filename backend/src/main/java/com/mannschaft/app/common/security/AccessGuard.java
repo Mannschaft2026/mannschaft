@@ -21,6 +21,11 @@ import org.springframework.stereotype.Component;
  * <ol>
  *   <li><strong>SYSTEM_ADMIN を特別扱いしない</strong> — 当該スコープのロールだけで判定する
  *       （運営権限はスコープの権限に載せない。戦役 Z-A PR3 で短絡を撤去）。</li>
+ *   <li><strong>非公開チームの読み取りでは管理者判定に在籍を要する</strong>（CMP-261124-0159 PR-SA・F00 §20.2 規則 9）—
+ *       {@link #isScopeAdmin} / {@link #isScopeStrictAdmin} / {@link #hasScopePermission} は、読み取りの要求
+ *       （{@link com.mannschaft.app.common.ReadRequestContext#isReadRequest}）で TEAM の非公開チーム（{@code MEMBERS_AND_ABOVE}）なら
+ *       {@link ScopeContentAccessGate#isBeyondTeamContentCap} を AND し、在籍（memberships）を失って {@code user_roles} のロール
+ *       だけが残った元管理者を通さない。書き込み・公開側のチーム・組織では従来と同一。</li>
  *   <li><strong>null / 非認証 / パース失敗は false</strong> — DB を参照せず早期に false を返す。</li>
  *   <li><strong>scopeType は文字列リテラル</strong> — SpEL から {@code 'TEAM'} / {@code 'ORGANIZATION'} を渡す。</li>
  *   <li><strong>委譲先の再利用</strong> — 新規 SQL は追加しない。</li>
@@ -51,7 +56,8 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && withinContentCapForRead(userId, scopeId, scopeType);
     }
 
     /**
@@ -67,7 +73,8 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        return accessControlService.isAdmin(userId, scopeId, scopeType);
+        return accessControlService.isAdmin(userId, scopeId, scopeType)
+                && withinContentCapForRead(userId, scopeId, scopeType);
     }
 
     /**
@@ -127,7 +134,17 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        return accessControlService.hasPermission(userId, scopeId, scopeType, permission);
+        return accessControlService.hasPermission(userId, scopeId, scopeType, permission)
+                && withinContentCapForRead(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 読み取りの要求なら親チーム上限の内側か（CMP-261124-0159 PR-SA）。書き込みの要求では常に true（従来と同一）。
+     * 上限の照会はロール判定が真のときだけ撃つ（拒否経路・書き込みの照会本数を増やさない）。
+     */
+    private boolean withinContentCapForRead(Long userId, Long scopeId, String scopeType) {
+        return !com.mannschaft.app.common.ReadRequestContext.isReadRequest()
+                || !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
     }
 
     /**

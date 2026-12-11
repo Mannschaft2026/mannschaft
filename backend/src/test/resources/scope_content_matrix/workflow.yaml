@@ -1,0 +1,36 @@
+# CMP-261124-0159 PR-W8: ワークフロー（F05.6）の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+# 申請の申請者は在籍のない GUEST（seed）。申請者本人の高速パスにも上限が掛かるため、GUEST も部外者と同一応答。
+package: workflow
+routes:
+  - id: R-workflow-1
+    method: GET
+    path: /api/v1/teams/{teamId}/workflow-requests/{requestId}
+    params: { requestId: "@request" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-workflow-2
+    method: GET
+    path: /api/v1/teams/{teamId}/workflow-requests
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-workflow-3
+    method: GET
+    path: /api/v1/teams/{teamId}/workflow-templates/{templateId}
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-workflow-4
+    method: GET
+    path: /api/v1/teams/{teamId}/workflow-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

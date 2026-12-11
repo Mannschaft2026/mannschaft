@@ -112,6 +112,7 @@ com/mannschaft/app/member/service/MemberSubtabVisibilityService.java	"SYSTEM_ADM
 com/mannschaft/app/member/service/MemberSubtabVisibilityService.java	isSystemAdmin( @ assertViewable	1
 com/mannschaft/app/member/service/MemberSubtabVisibilityService.java	isSystemAdmin( @ checkUpdatePermission	1
 com/mannschaft/app/member/service/MemberSubtabVisibilityService.java	isSystemAdmin( @ updateSettings	1
+com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ checkPageMemberRoleOrNotFound	1
 com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ checkPageViewableOrNotFound	1
 com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ isPageAdmin	1
 com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ listPages	1
