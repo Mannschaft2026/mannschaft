@@ -1,5 +1,6 @@
 package com.mannschaft.app.dashboard.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 
@@ -25,8 +26,11 @@ import lombok.Builder;
 @Builder
 public record AdminBusinessAlertScopeResponse(
 
-        /** 新規予約件数（本日 JST 0:00 以降に入った CONFIRMED 予約）。組織スコープは常に 0。 */
-        @JsonProperty("new_reservations") long newReservations,
+        /**
+         * 新規予約件数（本日 JST 0:00 以降に入った CONFIRMED 予約）。組織スコープは常に 0。
+         * 予約は先行リリースの範囲外の機能のため、範囲外が閉じている間は null（JSON から項目ごと外す。陣 A3-3）。
+         */
+        @JsonProperty("new_reservations") @JsonInclude(JsonInclude.Include.NON_NULL) Long newReservations,
 
         /** 未読問い合わせ件数（当該スコープの問い合わせチャンネルの閲覧者未読合計）。 */
         @JsonProperty("unread_inquiries") long unreadInquiries
