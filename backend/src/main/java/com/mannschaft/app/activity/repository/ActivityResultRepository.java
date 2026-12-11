@@ -349,4 +349,59 @@ public interface ActivityResultRepository extends JpaRepository<ActivityResultEn
             """)
     List<ActivityResultVisibilityProjection> findVisibilityProjectionsByIdIn(
             @Param("ids") Collection<Long> ids);
+
+    // ───────── 活動統計（F06.4 §15.2・CMP-261124-0159）。共通の述語: PUBLISHED・未削除（@SQLRestriction）・期間・任意のテンプレート ─────────
+
+    /**
+     * (1) 総数＋テンプレート別（テンプレート名も同じ 1 本で引く）。行: [templateId, templateName, count]。
+     *
+     * <p>テンプレートは記録と同じスコープ（{@code scopeType}・{@code scopeId} が一致）のものだけを結合する。別スコープの
+     * テンプレートを参照する記録は「テンプレート無し」と同じ行（ID・名前とも null）に数え、別スコープのテンプレートの
+     * ID・名前を返さない（F06.4 §15.1 のスコープ境界）。</p>
+     */
+    @Query("""
+            SELECT t.id, t.name, COUNT(r.id) FROM ActivityResultEntity r
+            LEFT JOIN ActivityTemplateEntity t ON t.id = r.templateId
+                AND t.scopeType = r.scopeType AND t.scopeId = r.scopeId
+            WHERE r.scopeType = :scopeType AND r.scopeId = :scopeId
+            AND r.status = com.mannschaft.app.activity.ActivityStatus.PUBLISHED
+            AND r.activityDate BETWEEN :dateFrom AND :dateTo
+            AND (:templateId IS NULL OR r.templateId = :templateId)
+            GROUP BY t.id, t.name
+            """)
+    List<Object[]> countStatsByTemplate(@Param("scopeType") ActivityScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo, @Param("templateId") Long templateId);
+
+    /**
+     * (1') テンプレート指定時の総数＋テンプレート別。テンプレートのスコープ帰属確認を同じ 1 本に統合する。
+     *
+     * <p>テンプレート側を起点にし、このスコープのテンプレートだけを引く。テンプレートが不在・論理削除・他スコープなら 0 行
+     * （呼び出し側が 404 ACTIVITY_002 にする）。有効なテンプレートに対象の記録が 0 件なら count=0 の 1 行を返す
+     * （不在との区別）。記録の述語（PUBLISHED・期間・未削除）は結合条件に置き、行を落とさない。行: [templateId, templateName, count]。</p>
+     */
+    @Query("""
+            SELECT t.id, t.name, COUNT(r.id) FROM ActivityTemplateEntity t
+            LEFT JOIN ActivityResultEntity r ON r.templateId = t.id
+                AND r.scopeType = t.scopeType AND r.scopeId = t.scopeId
+                AND r.status = com.mannschaft.app.activity.ActivityStatus.PUBLISHED
+                AND r.activityDate BETWEEN :dateFrom AND :dateTo
+            WHERE t.id = :templateId AND t.scopeType = :scopeType AND t.scopeId = :scopeId
+            GROUP BY t.id, t.name
+            """)
+    List<Object[]> countStatsForScopedTemplate(@Param("scopeType") ActivityScopeType scopeType,
+            @Param("scopeId") Long scopeId, @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo,
+            @Param("templateId") Long templateId);
+
+    /** (2) 活動日別の件数と延べ参加数（バケットへの畳み込みと 0 埋めはアプリ側）。行: [activityDate, count, participations]。 */
+    @Query("""
+            SELECT r.activityDate, COUNT(DISTINCT r.id), COUNT(p.id) FROM ActivityResultEntity r
+            LEFT JOIN ActivityParticipantEntity p ON p.activityResultId = r.id
+            WHERE r.scopeType = :scopeType AND r.scopeId = :scopeId
+            AND r.status = com.mannschaft.app.activity.ActivityStatus.PUBLISHED
+            AND r.activityDate BETWEEN :dateFrom AND :dateTo
+            AND (:templateId IS NULL OR r.templateId = :templateId)
+            GROUP BY r.activityDate
+            """)
+    List<Object[]> countStatsByActivityDate(@Param("scopeType") ActivityScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo, @Param("templateId") Long templateId);
 }
