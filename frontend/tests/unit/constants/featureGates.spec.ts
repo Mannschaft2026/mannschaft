@@ -265,7 +265,22 @@ describe('featureGates 定数と純関数', () => {
 
   it('子ども別学校出欠だけが家族ケアと対象範囲の両方のゲートを要求する', () => {
     const path = '/my/school-attendance/101'
-    const input = { path, closure: 'open' as const, isServer: false, isAuthenticated: true, publicLoaded: true }
+    const input = {
+      path,
+      closure: 'open' as const,
+      isServer: false,
+      isAuthenticated: true,
+      publicLoaded: true,
+    }
+    const mustNotEvaluate = () => {
+      throw new Error('閉鎖キーを機能別キーより先に判定する')
+    }
+    expect(decideGate({ ...input, closure: 'unknown', enabled: mustNotEvaluate })).toEqual({
+      action: 'ensure-closure',
+    })
+    expect(decideGate({ ...input, closure: 'closed', enabled: mustNotEvaluate })).toEqual({
+      action: 'deny-closed',
+    })
     for (const gateKey of ['FEATURE_FAMILY_CARE_ENABLED', 'FEATURE_EXTENDED_SCOPE_ENABLED']) {
       expect(decideGate({ ...input, enabled: (key) => key !== gateKey })).toEqual({ action: 'deny', gateKey })
     }
