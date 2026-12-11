@@ -214,37 +214,61 @@ public class DashboardController {
         Long userId = SecurityUtils.getCurrentUserId();
         int resolvedLimit = Math.min(limit, 50);
 
-        Page<NotificationEntity> page;
-        if (Boolean.FALSE.equals(isRead)) {
-            page = notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(
-                    userId, PageRequest.of(0, resolvedLimit));
+        // CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 送り元が非公開チームで本人が正式メンバー未満の通知は出さない
+        // （通知一覧と同じ述語。判定は門の一括版 1 回）。注入を変えられない（凍結ストアの照合キー）ため注入済みのファサード経由。
+        // 外すチームが無ければ従来の取得のまま。
+        Set<Long> hiddenTeamIds = scopeActionRequiredFacade.findHiddenNotificationTeamIds(userId);
+        long totalCount;
+        boolean hasNext;
+        List<Map<String, Object>> items;
+        long nextCursor;
+        if (hiddenTeamIds.isEmpty()) {
+            Page<NotificationEntity> page;
+            if (Boolean.FALSE.equals(isRead)) {
+                page = notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(
+                        userId, PageRequest.of(0, resolvedLimit));
+            } else {
+                page = notificationRepository.findByUserIdOrderByCreatedAtDesc(
+                        userId, PageRequest.of(0, resolvedLimit));
+            }
+            totalCount = page.getTotalElements();
+            hasNext = page.hasNext();
+            items = page.getContent().stream()
+                    .map(n -> noticeItem(n.getId(), n.getNotificationType(), n.getTitle(), n.getBody(), n.getIsRead(),
+                            n.getActionUrl(), n.getCreatedAt()))
+                    .toList();
+            nextCursor = items.isEmpty() ? 0 : page.getContent().getLast().getId();
         } else {
-            page = notificationRepository.findByUserIdOrderByCreatedAtDesc(
-                    userId, PageRequest.of(0, resolvedLimit));
+            Page<com.mannschaft.app.notification.dto.NotificationResponse> page =
+                    scopeActionRequiredFacade.listPersonalNoticesExcludingTeams(
+                            userId, Boolean.FALSE.equals(isRead) ? Boolean.FALSE : null, hiddenTeamIds, resolvedLimit);
+            totalCount = page.getTotalElements();
+            hasNext = page.hasNext();
+            items = page.getContent().stream()
+                    .map(n -> noticeItem(n.getId(), n.getNotificationType(), n.getTitle(), n.getBody(), n.getIsRead(),
+                            n.getActionUrl(), n.getCreatedAt()))
+                    .toList();
+            nextCursor = items.isEmpty() ? 0 : page.getContent().getLast().getId();
         }
-        long totalCount = page.getTotalElements();
-        boolean hasNext = page.hasNext();
-
-        List<Map<String, Object>> items = page.getContent().stream()
-                .map(n -> {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("id", n.getId());
-                    map.put("type", n.getNotificationType());
-                    map.put("title", n.getTitle());
-                    map.put("body", n.getBody());
-                    map.put("is_read", n.getIsRead());
-                    map.put("action_url", n.getActionUrl());
-                    map.put("created_at", n.getCreatedAt());
-                    return map;
-                })
-                .toList();
-
-        long nextCursor = items.isEmpty() ? 0 : page.getContent().getLast().getId();
 
         return ResponseEntity.ok(ApiResponse.of(Map.of(
                 "items", items,
                 "meta", Map.of("next_cursor", nextCursor, "limit", resolvedLimit, "total_count", totalCount, "has_next", hasNext)
         )));
+    }
+
+    /** お知らせ欄の 1 件（従来と同じ形。CMP-261124-0159 PR-N で取得経路が 2 つになったため共通化）。 */
+    private static Map<String, Object> noticeItem(Long id, String type, String title, String body, Boolean isRead,
+                                                  String actionUrl, java.time.LocalDateTime createdAt) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", id);
+        map.put("type", type);
+        map.put("title", title);
+        map.put("body", body);
+        map.put("is_read", isRead);
+        map.put("action_url", actionUrl);
+        map.put("created_at", createdAt);
+        return map;
     }
 
     /**

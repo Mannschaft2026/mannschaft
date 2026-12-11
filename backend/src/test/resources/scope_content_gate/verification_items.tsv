@@ -34,3 +34,22 @@ V-0159-17-1	AC-0159-17	回覧（一覧・詳細・集計）の閲覧上限: 受�
 V-0159-19-1	AC-0159-19	ナレッジベース（ページ一覧・詳細・版・検索・お気に入り・テンプレート）の閲覧上限	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-20-1	AC-0159-20	TODO・プロジェクト（一覧・詳細・コメント・メモ・引き継ぎ履歴・ゲート）の閲覧上限	PR-D3	TodoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-22-1	AC-0159-22	フォーム（テンプレート一覧・提出一覧・提出詳細・CSV・PDF）の閲覧上限	PR-D3	FormsScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-35-1	AC-0159-35	送り元が非公開チームで受信者が正式メンバー未満なら WebSocket（/user/queue/notifications）・Push とも送出しない（確認通知の強制配信でも）	PR-N	NotificationDispatchTeamContentCapTest#上限を越える受信者には送出しない	実装済み
+V-0159-35-2	AC-0159-35	正式メンバー以上・TEAM 以外のスコープには従来どおり送出する	PR-N	NotificationDispatchTeamContentCapTest#権限ありとTEAM以外は従来どおり送る	実装済み
+V-0159-35-3	AC-0159-35	チャンク配信は上限を越える受信者だけを一括判定（チャンクにつき 1 回）で外す	PR-N	NotificationDispatchTeamContentCapTest#チャンク配信は上限を越える受信者だけを外す	実装済み
+V-0159-35-4	AC-0159-35	チャンクに先頭と異なるチームの行が混ざったら送らない（fail-closed）	PR-N	NotificationDispatchTeamContentCapTest#異なるチームの行は送らない	実装済み
+V-0159-36-1	AC-0159-36	非公開化の後に通知一覧を再取得すると旧通知は消え、外したことを知らせる通知は残る（(c)）	PR-N	NotificationTeamContentCapIT#非公開化の後の再取得で旧通知が消える	実装済み
+V-0159-38-1	AC-0159-38	非公開チームの宛先 SQL は生の母集団を門の宛先判定（区分 (b)）で絞った結果と一致（サポーター・ゲスト・在籍の無いロールを入れない）	PR-N	TeamContentAudienceEquivalenceIT#非公開チームの宛先は門の宛先判定と一致する	実装済み
+V-0159-38-2	AC-0159-38	公開チーム・組織では宛先 SQL は従来の母集団と同一	PR-N	TeamContentAudienceEquivalenceIT#公開チームでは従来の母集団と同一	実装済み
+V-0159-38-3	AC-0159-38	複数の配信対象（メンバー・サポーター・フォロワー）の和を非公開チームでは正式メンバー以上に絞る（募集のサポーター宛ては空）	PR-N	TeamContentAudienceEquivalenceIT#配信対象の和を非公開チームで絞る	実装済み
+V-0159-38-4	AC-0159-38	組織の告知の宛先チームが非公開なら、応援者トグル ON でもサポーター・ゲストを返さない（総数も一致）	PR-N	OrgTeamsFanoutRecipientSourceIT#非公開の宛先チームはサポーターとゲストを返さない	実装済み
+V-0159-38-5	AC-0159-38	チームの fan-out は非公開チームでサポーターを宛先に入れない（公開チームは従来どおり）	PR-N	TeamContentAudienceEquivalenceIT#チームのfanoutは非公開チームでサポーターを入れない	実装済み
+V-0159-38-6	AC-0159-38	生の宛先の母集団を呼ぶメソッドは同じメソッドで絞り込むか理由付き許可リストに載る（ArchUnit）	PR-N	TeamContentAudienceCoverageTest#生の母集団は絞り込みか許可リストを経る	実装済み
+V-0159-38-7	AC-0159-38	宛先の許可リストに余剰が無い	PR-N	TeamContentAudienceCoverageTest#許可リストに余剰が無い	実装済み
+V-0159-38-8	AC-0159-38	宛先の番人の自己検査（未絞り込みで赤・許可で緑・余剰と空の理由で赤）	PR-N	TeamContentAudienceCoverageTest#番人の自己検査	実装済み
+V-0159-39-1	AC-0159-39	通知一覧・未読件数で非公開チームの通知を権限なしに出さず数えない（権限ありは従来どおり）	PR-N	NotificationTeamContentCapIT#一覧と未読件数は権限なしに非公開チームの通知を出さない	実装済み
+V-0159-39-2	AC-0159-39	通知の個別操作（詳細相当）は権限なしに不在と同一応答（status・code・message）	PR-N	NotificationTeamContentCapIT#個別操作は権限なしに不在と同一応答	実装済み
+V-0159-39-3	AC-0159-39	HTTP の一覧・未読件数でも権限なしに出さず、SYSTEM_ADMIN は既存挙動	PR-N	NotificationTeamContentCapIT#HTTPの一覧と未読件数	実装済み
+V-0159-39-4	AC-0159-39	外したことを知らせる通知（PERSONAL）は外された本人に見え、行き先はチームのトップ	PR-N	NotificationTeamContentCapIT#外したことを知らせる通知は本人に見える	実装済み
+V-0159-39-5	AC-0159-39	通知 100 件の一覧取得でも問い合わせ本数は 1 件のときと同じ（門の一括判定 1 回）	PR-N	NotificationTeamContentCapIT#問い合わせ本数は通知件数に比例しない	実装済み
+V-0159-39-6	AC-0159-39	個人ダッシュボードのお知らせ欄・統合インボックスも同じ述語	PR-N	NotificationTeamContentCapIT#ダッシュボードとインボックスも同じ述語	実装済み

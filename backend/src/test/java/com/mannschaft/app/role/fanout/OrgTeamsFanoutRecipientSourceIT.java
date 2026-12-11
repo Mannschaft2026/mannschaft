@@ -340,6 +340,30 @@ class OrgTeamsFanoutRecipientSourceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("V-0159-38-4: 非公開の宛先チームからは正式メンバー以上だけ（応援者トグル ON でもサポーター・ゲストを返さない）。総数も一致。公開に戻せば従来どおり")
+    void 非公開の宛先チームはサポーターとゲストを返さない() {
+        Fx f = fixture();
+        long guest = new TransactionTemplate(transactionManager).execute(status -> {
+            long id = SEQ.incrementAndGet();
+            MembershipTestHelper.insertActiveUser(em, id);
+            MembershipTestHelper.insertUserRole(em, id, "GUEST", f.teamB, null);
+            return id;
+        });
+        String ref = f.audienceId.toString();
+        assertThat(scanAll(ref, true, 0, 1, 7)).as("前提: 公開の宛先チームでは従来どおり")
+                .contains(f.teamSupporter, guest);
+
+        jdbc.update("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = ?", f.teamB);
+        List<Long> capped = scanAll(ref, true, 0, 1, 7);
+
+        assertThat(capped).as("非公開の宛先チームのサポーター・ゲストは入らない（不変条件に頼らない）")
+                .doesNotContain(f.teamSupporter, guest)
+                .as("正式メンバー以上・直属メンバー・組織の応援者（トグル ON）は従来どおり")
+                .containsAll(f.expectedAll()).contains(f.orgSupporter);
+        assertThat(source.countRecipients(ref, true)).as("総数も配信と同じ判定で数える").isEqualTo(capped.size());
+    }
+
+    @Test
     @DisplayName("宛先チームが0件の見出しは、直属メンバーだけを返す（0件でも例外にしない）")
     void 宛先チームが0件の見出しなら直属メンバーだけを返す() {
         Fx f = fixture();

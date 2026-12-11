@@ -103,7 +103,7 @@ class TeamSlotNoteDebounceValkeyIT {
         redis.delete(KEY);
         when(userLocaleCache.getLocales(any())).thenReturn(Map.of());
         when(settingsRepository.findById(any())).thenReturn(Optional.empty());
-        when(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).thenReturn(List.of(101L, 102L));
+        when(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).thenReturn(List.of(101L, 102L));
         listener = new TeamSlotNoteNotifyListener(
                 userRoleRepository, settingsRepository, userLocaleCache, new StaticMessageSource(), deliveryRunner);
         ReflectionTestUtils.setField(listener, "redisTemplate", redis);

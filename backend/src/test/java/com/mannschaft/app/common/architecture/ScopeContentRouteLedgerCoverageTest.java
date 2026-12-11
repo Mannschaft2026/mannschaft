@@ -80,7 +80,9 @@ class ScopeContentRouteLedgerCoverageTest {
     static final Pattern PUBLIC_PATH = Pattern.compile("/public/|^/signage/");
     /** F00 §20.5.7 の宛先作成 grep と同じメソッド名。 */
     static final Pattern AUDIENCE_METHOD = Pattern.compile(
-            "listActiveMemberIds|findUserIdsByScope|findActive[A-Za-z]*UserIdsByScope|getActiveUserIdsInScopes");
+            "listActiveMemberIds|findUserIdsByScope|findActive[A-Za-z]*UserIdsByScope|getActiveUserIdsInScopes"
+                    // CMP-261124-0159 PR-N: 非公開チームを絞り込んだ宛先（移行後の呼び出し先。台帳の行を失わずに追う）
+                    + "|findTeamContentAudienceUserIdsByScope");
     /**
      * データを返す読み取り用の POST（保存しない）。GET 限定の抽出では漏れるため、ハンドラを明示して台帳へ載せる。
      * 他パッケージで増える場合は、担当 PR を割り当てた「未移行」行として追加する。

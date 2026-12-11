@@ -224,6 +224,31 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 1 チームの宛先候補のうち、親チーム上限を越える（非公開チームで正式メンバー以上でない）ユーザー ID を返す
+     * （CMP-261124-0159 PR-N・F00 §20.3.1 / §20.5.5 の送出抑止）。
+     *
+     * <p>本人以外（宛先）の資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。公開側のチーム・{@code teamId} が null・
+     * 候補が空なら空集合（従来どおり送る）。非公開チームでは {@link #filterAccessibleUserIdsInTeam} に通らない候補
+     * （サポーター・ゲスト・在籍の無いロールだけの元管理者・非在籍）を返す。問い合わせは非公開チームの判定 1 本と、
+     * 非公開チームのときだけ {@link #filterAccessibleUserIdsInTeam} の最大 3 本（人数に比例しない）。</p>
+     *
+     * <p>除外する側を返すのは、通知の配送（{@code NotificationDispatchService#dispatchBatch}）が「上限を越える受信者だけを
+     * 配送から外す」用途のため（公開側の結果を本戦役前と変えない）。</p>
+     */
+    public Set<Long> findUserIdsBeyondTeamContentCap(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty() || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(teamId)).contains(teamId)) {
+            return Set.of();
+        }
+        Set<Long> accessible = filterAccessibleUserIdsInTeam(teamId, ids);
+        return ids.stream().filter(id -> !accessible.contains(id))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
      * 親チーム上限を越えるか。ただし SYSTEM_ADMIN は上限の対象外（F00 §20.2 規則 6・既存挙動維持）として false。
      * 作成者・結果閲覧者・管理者ロールの成功経路に上限を AND する入口（アンケート結果など）用。
      *

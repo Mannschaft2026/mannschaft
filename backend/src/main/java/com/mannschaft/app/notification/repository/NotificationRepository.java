@@ -64,6 +64,116 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      */
     long countByUserIdAndIsReadFalseAndScopeTypeNotIn(Long userId, Collection<NotificationScopeType> excludedScopeTypes);
 
+    // ─── CMP-261124-0159 PR-N: 送り元が非公開チームの通知の読み出し時の除外（F00 §20.3.1・AC-0159-39） ───
+    //
+    // 除外するチーム ID（excludedTeamIds）は呼び出し側が共通の門（ScopeContentAccessGate#findTeamIdsBeyondContentCap）で
+    // 1 回の一括判定から求めて渡す（通知の件数・チーム数に比例して問い合わせを増やさない）。空のときは従来のクエリを使うこと
+    // （空の IN を渡さない）。行は削除しない（K-4。読み出し時の除外だけ）。
+
+    /**
+     * 本人宛ての通知の送り元チーム ID（{@code scope_type = 'TEAM'}）を重複なしで返す（読み出し時の除外判定の候補）。
+     */
+    @Query("SELECT DISTINCT n.scopeId FROM NotificationEntity n WHERE n.userId = :userId"
+            + " AND n.scopeType = com.mannschaft.app.notification.NotificationScopeType.TEAM AND n.scopeId IS NOT NULL")
+    List<Long> findDistinctTeamScopeIdsByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定チーム（親チーム上限を越えるチーム）から送られた通知を除いて、本人の通知をページング取得する。
+     * {@code isRead} が null なら既読・未読の両方。並びは作成日時降順・id 降順（ページ境界を確定させる）。
+     */
+    @Query(value = "SELECT n FROM NotificationEntity n WHERE n.userId = :userId"
+            + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+            + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)"
+            + " ORDER BY n.createdAt DESC, n.id DESC",
+            countQuery = "SELECT COUNT(n) FROM NotificationEntity n WHERE n.userId = :userId"
+                    + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+                    + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)")
+    Page<NotificationEntity> findVisibleByUserIdExcludingTeams(
+            @Param("userId") Long userId, @Param("isRead") Boolean isRead,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds, Pageable pageable);
+
+    /**
+     * {@link #findVisibleByUserIdExcludingTeams} に、閉鎖中の範囲外スコープ種別（陣 A3-5b）の除外を重ねた版。
+     */
+    @Query(value = "SELECT n FROM NotificationEntity n WHERE n.userId = :userId"
+            + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+            + " AND n.scopeType NOT IN :excludedScopeTypes"
+            + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)"
+            + " ORDER BY n.createdAt DESC, n.id DESC",
+            countQuery = "SELECT COUNT(n) FROM NotificationEntity n WHERE n.userId = :userId"
+                    + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+                    + " AND n.scopeType NOT IN :excludedScopeTypes"
+                    + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)")
+    Page<NotificationEntity> findVisibleByUserIdExcludingTeamsAndScopeTypes(
+            @Param("userId") Long userId, @Param("isRead") Boolean isRead,
+            @Param("excludedScopeTypes") Collection<NotificationScopeType> excludedScopeTypes,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds, Pageable pageable);
+
+    /**
+     * 指定チームから送られた通知を除いた件数。{@code isRead} が null なら総件数、false なら未読件数。
+     */
+    @Query("SELECT COUNT(n) FROM NotificationEntity n WHERE n.userId = :userId"
+            + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+            + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)")
+    long countVisibleByUserIdExcludingTeams(
+            @Param("userId") Long userId, @Param("isRead") Boolean isRead,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds);
+
+    /**
+     * {@link #countVisibleByUserIdExcludingTeams} に閉鎖中の範囲外スコープ種別の除外を重ねた版。
+     */
+    @Query("SELECT COUNT(n) FROM NotificationEntity n WHERE n.userId = :userId"
+            + " AND (:isRead IS NULL OR n.isRead = :isRead)"
+            + " AND n.scopeType NOT IN :excludedScopeTypes"
+            + " AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)")
+    long countVisibleByUserIdExcludingTeamsAndScopeTypes(
+            @Param("userId") Long userId, @Param("isRead") Boolean isRead,
+            @Param("excludedScopeTypes") Collection<NotificationScopeType> excludedScopeTypes,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds);
+
+    /**
+     * 指定チームから送られた通知を除いて、本人の未読通知を全て既読にする（一覧から外したものを書き換えない）。
+     * {@code read_at} は {@code UTC_TIMESTAMP()} で書く（{@link #markAllAsReadByUserIdExcludingScopeTypeNames} と同じ理由）。
+     */
+    @Modifying
+    @Query(value = "UPDATE notifications SET is_read = 1, read_at = UTC_TIMESTAMP() "
+            + "WHERE user_id = :userId AND is_read = 0 "
+            + "AND (scope_type <> 'TEAM' OR scope_id IS NULL OR scope_id NOT IN (:excludedTeamIds))", nativeQuery = true)
+    int markAllAsReadByUserIdExcludingTeams(@Param("userId") Long userId,
+                                            @Param("excludedTeamIds") Collection<Long> excludedTeamIds);
+
+    /**
+     * {@link #markAllAsReadByUserIdExcludingTeams} に閉鎖中の範囲外スコープ種別（格納値）の除外を重ねた版。
+     */
+    @Modifying
+    @Query(value = "UPDATE notifications SET is_read = 1, read_at = UTC_TIMESTAMP() "
+            + "WHERE user_id = :userId AND is_read = 0 AND scope_type NOT IN (:excluded) "
+            + "AND (scope_type <> 'TEAM' OR scope_id IS NULL OR scope_id NOT IN (:excludedTeamIds))", nativeQuery = true)
+    int markAllAsReadByUserIdExcludingTeamsAndScopeTypeNames(
+            @Param("userId") Long userId, @Param("excluded") Collection<String> excludedScopeTypes,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds);
+
+    /**
+     * {@link #findInboxByUserIdOrderByPriorityThenCreatedAtDesc} から、指定チーム（親チーム上限を越えるチーム）から
+     * 送られた通知を除いた版（統合インボックスの NOTIFICATION ソース。並びは同一）。
+     */
+    @Query("""
+            SELECT n FROM NotificationEntity n
+            WHERE n.userId = :userId AND n.notificationType <> :excludedType
+              AND (n.scopeType <> com.mannschaft.app.notification.NotificationScopeType.TEAM OR n.scopeId IS NULL OR n.scopeId NOT IN :excludedTeamIds)
+            ORDER BY
+              CASE n.priority
+                WHEN com.mannschaft.app.notification.NotificationPriority.URGENT THEN 0
+                WHEN com.mannschaft.app.notification.NotificationPriority.HIGH THEN 1
+                WHEN com.mannschaft.app.notification.NotificationPriority.LOW THEN 3
+                ELSE 2
+              END ASC,
+              n.createdAt DESC
+            """)
+    List<NotificationEntity> findInboxByUserIdExcludingTeamsOrderByPriorityThenCreatedAtDesc(
+            @Param("userId") Long userId, @Param("excludedType") String excludedType,
+            @Param("excludedTeamIds") Collection<Long> excludedTeamIds, Pageable pageable);
+
     /**
      * ユーザーの全通知件数を取得する。
      */

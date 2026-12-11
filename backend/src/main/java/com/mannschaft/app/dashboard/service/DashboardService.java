@@ -144,13 +144,32 @@ public class DashboardService {
         // 第1段階ウィジェット（常に取得）
 
         // notifications 連携: 未読数 + 最新5件
-        long unreadCount = notificationRepository.countByUserIdAndIsReadFalse(userId);
-        long totalCount = notificationRepository.countByUserId(userId);
-        Page<NotificationEntity> notificationPage = notificationRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
-        List<Map<String, Object>> notificationItems = notificationPage.getContent().stream()
-                .map(this::toNotificationMap)
-                .toList();
+        // CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 送り元が非公開チームで本人が正式メンバー未満の通知は出さない・数えない
+        // （通知一覧と同じ述語。判定は門の一括版 1 回）。注入を変えられない（凍結ストアの照合キー）ため注入済みのファサード経由で
+        // 通知ドメインに問う。外すチームが無ければ従来の取得のまま。
+        Set<Long> hiddenNotificationTeamIds = scopeActionRequiredFacade.findHiddenNotificationTeamIds(userId);
+        long unreadCount;
+        long totalCount;
+        List<Map<String, Object>> notificationItems;
+        if (hiddenNotificationTeamIds.isEmpty()) {
+            unreadCount = notificationRepository.countByUserIdAndIsReadFalse(userId);
+            totalCount = notificationRepository.countByUserId(userId);
+            Page<NotificationEntity> notificationPage = notificationRepository
+                    .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
+            notificationItems = notificationPage.getContent().stream()
+                    .map(this::toNotificationMap)
+                    .toList();
+        } else {
+            unreadCount = scopeActionRequiredFacade.countPersonalNoticesExcludingTeams(
+                    userId, Boolean.FALSE, hiddenNotificationTeamIds);
+            totalCount = scopeActionRequiredFacade.countPersonalNoticesExcludingTeams(
+                    userId, null, hiddenNotificationTeamIds);
+            notificationItems = scopeActionRequiredFacade.listPersonalNoticesExcludingTeams(
+                            userId, null, hiddenNotificationTeamIds, DASHBOARD_ITEM_LIMIT)
+                    .getContent().stream()
+                    .map(DashboardService::toNotificationResponseMap)
+                    .toList();
+        }
         builder.notices(Map.of("items", notificationItems, "unread_count", unreadCount, "total_count", totalCount));
 
         // schedules 連携: 今日〜7日後のスケジュール
@@ -817,7 +836,12 @@ public class DashboardService {
         String message = greetingPrefix + "、" + displayName + "さん";
 
         // 未読通知数に基づくサマリー構築
-        long unreadNotifications = notificationRepository.countByUserIdAndIsReadFalse(userId);
+        // CMP-261124-0159 PR-N: お知らせ欄・通知一覧と同じ述語で数える（F00 §20.3.1）
+        Set<Long> hiddenNotificationTeamIds = scopeActionRequiredFacade.findHiddenNotificationTeamIds(userId);
+        long unreadNotifications = hiddenNotificationTeamIds.isEmpty()
+                ? notificationRepository.countByUserIdAndIsReadFalse(userId)
+                : scopeActionRequiredFacade.countPersonalNoticesExcludingTeams(
+                        userId, Boolean.FALSE, hiddenNotificationTeamIds);
         String summary;
         if (unreadNotifications > 0) {
             summary = "未読のお知らせが" + unreadNotifications + "件あります";
@@ -852,6 +876,22 @@ public class DashboardService {
             case "MONTH" -> now.minusMonths(1);
             default -> now.minusWeeks(1);
         };
+    }
+
+    /**
+     * 通知（応答 DTO）をMap表現に変換する（{@link #toNotificationMap(NotificationEntity)} と同じ形。CMP-261124-0159 PR-N）。
+     */
+    private static Map<String, Object> toNotificationResponseMap(
+            com.mannschaft.app.notification.dto.NotificationResponse notification) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", notification.getId());
+        map.put("type", notification.getNotificationType());
+        map.put("title", notification.getTitle());
+        map.put("body", notification.getBody());
+        map.put("is_read", notification.getIsRead());
+        map.put("action_url", notification.getActionUrl());
+        map.put("created_at", notification.getCreatedAt());
+        return map;
     }
 
     /**

@@ -331,7 +331,7 @@ class SurveyResultServiceTest {
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
             given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, 1L, "TEAM", "MANAGE_SURVEYS"))
                     .willReturn(true);
-            given(userRoleRepository.findUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, 20L));
+            given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, 20L));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(List.of(response1));
             given(userRepository.findAllById(anyList())).willReturn(List.of(user1, user2));
         }
@@ -590,7 +590,7 @@ class SurveyResultServiceTest {
             given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, 1L, "TEAM", "MANAGE_SURVEYS"))
                     .willReturn(false);
             given(resultViewerRepository.existsBySurveyIdAndUserId(SURVEY_ID, MEMBER_USER_ID)).willReturn(false);
-            given(userRoleRepository.findUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, MEMBER_USER_ID));
+            given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, MEMBER_USER_ID));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(List.of(response1));
             given(userRepository.findAllById(anyList())).willReturn(List.of(respondedUser, unrespondedUser));
 
@@ -622,7 +622,7 @@ class SurveyResultServiceTest {
                     .willReturn(false);
             given(resultViewerRepository.existsBySurveyIdAndUserId(SURVEY_ID, MEMBER_USER_ID)).willReturn(false);
             // ALL モード: user_roles に MEMBER_USER_ID が含まれないので isUserInUniverse は false
-            given(userRoleRepository.findUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, 20L));
+            given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, 20L));
 
             // When & Then
             assertThatThrownBy(() -> surveyResultService.getRespondents(SURVEY_ID, MEMBER_USER_ID))
@@ -659,7 +659,7 @@ class SurveyResultServiceTest {
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
             given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, 1L, "TEAM", "MANAGE_SURVEYS"))
                     .willReturn(true);
-            given(userRoleRepository.findUserIdsByScope("TEAM", 1L))
+            given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", 1L))
                     .willReturn(List.of(10L, 20L, 30L, 40L, 50L));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                     .willReturn(List.of(r1, r2));

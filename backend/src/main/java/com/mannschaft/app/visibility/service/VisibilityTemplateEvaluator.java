@@ -285,7 +285,8 @@ public class VisibilityTemplateEvaluator {
             }
             case EXPLICIT_TEAM, TEAM_MEMBER_OF -> {
                 if (rule.ruleTargetId() != null) {
-                    List<Long> userIds = userRoleRepository.findUserIdsByScope("TEAM", rule.ruleTargetId());
+                    // CMP-261124-0159 PR-N（F00 §20.5.4）: 非公開チームの「メンバー」に正式メンバー未満を入れない
+                    List<Long> userIds = userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", rule.ruleTargetId());
                     result.addAll(userIds);
                 }
             }
@@ -300,7 +301,7 @@ public class VisibilityTemplateEvaluator {
                 Long targetTeamId = resolveTargetTeamId(rule, ownerUserId);
                 if (targetTeamId != null) {
                     // targetTeam のフレンドチームメンバーを取得（N+1 回避のため直接クエリ）
-                    List<Long> memberIds = userRoleRepository.findUserIdsByScope("TEAM", targetTeamId);
+                    List<Long> memberIds = userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", targetTeamId);
                     result.addAll(memberIds);
                 }
             }

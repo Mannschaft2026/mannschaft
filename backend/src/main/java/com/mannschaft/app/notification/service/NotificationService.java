@@ -45,6 +45,9 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class NotificationService {
 
+    /** 除外するチームが無いときの番人値（チーム ID は常に正。空の IN を渡さない）。 */
+    private static final List<Long> NO_TEAM = List.of(0L);
+
     private final NotificationRepository notificationRepository;
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final NotificationMapper notificationMapper;
@@ -69,6 +72,11 @@ public class NotificationService {
      * ID 指定の操作は本人（見える人）に 403 {@code FEATURE_GATE_001} を返す。
      */
     private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
+    /**
+     * CMP-261124-0159 PR-N（F00 §20.3.1）: 送り元が非公開チームで、閲覧者がそのチームの正式メンバー以上でない通知を
+     * 一覧・未読件数・全件既読・個別操作から外す（共通の門の一括判定 1 回）。
+     */
+    private final NotificationTeamContentCap notificationTeamContentCap;
 
     /**
      * ユーザーの通知一覧をページング取得する。
@@ -93,8 +101,15 @@ public class NotificationService {
     @Timed(value = "mannschaft.repository.query", extraTags = {"operation", "NotificationService.listNotifications"})
     public Page<NotificationResponse> listNotifications(Long userId, Boolean isRead, Pageable pageable) {
         Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
+        // 送り元が非公開チームで本人が正式メンバー以上でない通知は出さない（F00 §20.3.1。判定は門の一括版 1 回）
+        Set<Long> hiddenTeamIds = notificationTeamContentCap.findHiddenTeamIds(userId);
         Page<NotificationEntity> page;
-        if (closed.isEmpty()) {
+        if (!hiddenTeamIds.isEmpty()) {
+            page = closed.isEmpty()
+                    ? notificationRepository.findVisibleByUserIdExcludingTeams(userId, isRead, hiddenTeamIds, pageable)
+                    : notificationRepository.findVisibleByUserIdExcludingTeamsAndScopeTypes(
+                            userId, isRead, closed, hiddenTeamIds, pageable);
+        } else if (closed.isEmpty()) {
             page = isRead == null
                     ? notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
                     : notificationRepository.findByUserIdAndIsReadOrderByCreatedAtDesc(userId, isRead, pageable);
@@ -146,12 +161,23 @@ public class NotificationService {
         if (scopeIds.isEmpty()) {
             return Page.empty(pageable);
         }
+        List<Long> visibleScopeIds = scopeIds;
+        if (scopeType == NotificationScopeType.TEAM) {
+            // フォルダ内のチームのうち、親チーム上限を越えるチームの通知は出さない（F00 §20.3.1。門の一括版 1 回）
+            Set<Long> hidden = notificationTeamContentCap.findHiddenTeamIds(userId, scopeIds);
+            if (!hidden.isEmpty()) {
+                visibleScopeIds = scopeIds.stream().filter(id -> !hidden.contains(id)).toList();
+                if (visibleScopeIds.isEmpty()) {
+                    return Page.empty(pageable);
+                }
+            }
+        }
 
         Page<NotificationEntity> page = isRead == null
                 ? notificationRepository.findByUserIdAndScopeTypeAndScopeIdInOrderByCreatedAtDesc(
-                        userId, scopeType, scopeIds, pageable)
+                        userId, scopeType, visibleScopeIds, pageable)
                 : notificationRepository.findByUserIdAndScopeTypeAndScopeIdInAndIsReadOrderByCreatedAtDesc(
-                        userId, scopeType, scopeIds, isRead, pageable);
+                        userId, scopeType, visibleScopeIds, isRead, pageable);
         return enrichConfirmationStates(userId, page.map(notificationMapper::toNotificationResponse), pageable);
     }
 
@@ -209,11 +235,63 @@ public class NotificationService {
      * @return 未読件数レスポンス
      */
     public UnreadCountResponse getUnreadCount(Long userId) {
+        return new UnreadCountResponse(countVisibleNotifications(userId, Boolean.FALSE));
+    }
+
+    /**
+     * 本人の通知のうち、指定チーム（親チーム上限を越えるチーム）から送られたものを除いた件数（個人ダッシュボード用。
+     * CMP-261124-0159 PR-N）。閉鎖中スコープの扱いは呼び出し側の従来の取得と同じ（除かない）。
+     *
+     * @param isRead 既読状態（null なら総件数、false なら未読件数）
+     */
+    public long countExcludingTeams(Long userId, Boolean isRead, Set<Long> hiddenTeamIds) {
+        return notificationRepository.countVisibleByUserIdExcludingTeams(
+                userId, isRead, hiddenTeamIds.isEmpty() ? NO_TEAM : hiddenTeamIds);
+    }
+
+    /**
+     * 本人の通知（新しい順）のうち、指定チームから送られたものを除いたもの（個人ダッシュボード用。CMP-261124-0159 PR-N）。
+     *
+     * @param isRead 既読状態（null なら両方）
+     */
+    public Page<NotificationResponse> listExcludingTeams(
+            Long userId, Boolean isRead, Set<Long> hiddenTeamIds, Pageable pageable) {
+        return notificationRepository.findVisibleByUserIdExcludingTeams(
+                        userId, isRead, hiddenTeamIds.isEmpty() ? NO_TEAM : hiddenTeamIds, pageable)
+                .map(notificationMapper::toNotificationResponse);
+    }
+
+    /**
+     * 本人に見える通知の件数（一覧と同じ述語。閉鎖中の範囲外スコープと、親チーム上限を越えるチームの通知を数えない）。
+     *
+     * @param userId ユーザーID
+     * @param isRead 既読状態（null なら総件数、false なら未読件数）
+     * @return 件数
+     */
+    public long countVisibleNotifications(Long userId, Boolean isRead) {
         Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
-        long count = closed.isEmpty()
-                ? notificationRepository.countByUserIdAndIsReadFalse(userId)
-                : notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(userId, closed);
-        return new UnreadCountResponse(count);
+        Set<Long> hiddenTeamIds = notificationTeamContentCap.findHiddenTeamIds(userId);
+        if (!hiddenTeamIds.isEmpty()) {
+            return closed.isEmpty()
+                    ? notificationRepository.countVisibleByUserIdExcludingTeams(userId, isRead, hiddenTeamIds)
+                    : notificationRepository.countVisibleByUserIdExcludingTeamsAndScopeTypes(
+                            userId, isRead, closed, hiddenTeamIds);
+        }
+        if (isRead == null) {
+            return closed.isEmpty()
+                    ? notificationRepository.countByUserId(userId)
+                    : notificationRepository.countVisibleByUserIdExcludingTeamsAndScopeTypes(
+                            userId, null, closed, NO_TEAM);
+        }
+        if (Boolean.FALSE.equals(isRead)) {
+            return closed.isEmpty()
+                    ? notificationRepository.countByUserIdAndIsReadFalse(userId)
+                    : notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(userId, closed);
+        }
+        return closed.isEmpty()
+                ? notificationRepository.countVisibleByUserIdExcludingTeams(userId, Boolean.TRUE, NO_TEAM)
+                : notificationRepository.countVisibleByUserIdExcludingTeamsAndScopeTypes(
+                        userId, Boolean.TRUE, closed, NO_TEAM);
     }
 
     /**
@@ -297,9 +375,19 @@ public class NotificationService {
     public int markAllAsRead(Long userId) {
         Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
         // 閉鎖中は範囲外スコープ（委員会）の通知を既読にしない（一覧から外したものを書き換えない。陣 A3-5b）
-        int count = closed.isEmpty()
-                ? notificationRepository.markAllAsReadByUserId(userId)
-                : notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(userId, closed);
+        // 一覧から外した非公開チームの通知も既読にしない（F00 §20.3.1。件数で上限越えの通知の有無を漏らさない）
+        Set<Long> hiddenTeamIds = notificationTeamContentCap.findHiddenTeamIds(userId);
+        int count;
+        if (!hiddenTeamIds.isEmpty()) {
+            count = closed.isEmpty()
+                    ? notificationRepository.markAllAsReadByUserIdExcludingTeams(userId, hiddenTeamIds)
+                    : notificationRepository.markAllAsReadByUserIdExcludingTeamsAndScopeTypeNames(
+                            userId, closed.stream().map(NotificationScopeType::name).toList(), hiddenTeamIds);
+        } else {
+            count = closed.isEmpty()
+                    ? notificationRepository.markAllAsReadByUserId(userId)
+                    : notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(userId, closed);
+        }
         log.info("通知全件既読: userId={}, count={}", userId, count);
         return count;
     }
@@ -537,6 +625,10 @@ public class NotificationService {
      */
     private NotificationEntity findVisibleNotificationOrThrow(Long userId, Long notificationId) {
         NotificationEntity entity = findNotificationOrThrow(userId, notificationId);
+        // 送り元が非公開チームで本人が正式メンバー以上でない通知は、不在の通知と同一の 404（F00 §20.3.1・AC-0159-39）
+        if (notificationTeamContentCap.isHidden(userId, entity.getScopeType(), entity.getScopeId())) {
+            throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
+        }
         extendedScopeTypeGuard.requireInScope(entity.getScopeType());
         return entity;
     }

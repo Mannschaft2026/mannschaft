@@ -410,7 +410,7 @@ class SurveyRemindServiceTest {
         // Given: ALL モード。スコープ内全メンバー 5 名のうち 2 名が回答済み → 未回答 3 名
         SurveyEntity survey = createAllModeRemindableSurvey();
         given(surveyRepository.findById(SURVEY_ID)).willReturn(Optional.of(survey));
-        given(userRoleRepository.findUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
                 .willReturn(List.of(101L, 102L, 103L, 104L, 105L));
         given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                 .willReturn(List.of(buildResponse(102L), buildResponse(104L)));
@@ -436,7 +436,7 @@ class SurveyRemindServiceTest {
         // Given: ALL モード。targets が登録されていても user_roles 側の母集団のみが対象
         SurveyEntity survey = createAllModeRemindableSurvey();
         given(surveyRepository.findById(SURVEY_ID)).willReturn(Optional.of(survey));
-        given(userRoleRepository.findUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope(SCOPE_TYPE, SCOPE_ID))
                 .willReturn(List.of(200L));
         given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                 .willReturn(List.of());
@@ -509,7 +509,7 @@ class SurveyRemindServiceTest {
         // Then: 組織配下展開の窓口経由・findUserIdsByScope は使わない・targets も使わない
         assertThat(result.remindedCount()).isEqualTo(2);
         verify(organizationMembershipService).resolveOrgDistributionUserIds(SCOPE_ID, false);
-        verify(userRoleRepository, never()).findUserIdsByScope(anyString(), any());
+        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(anyString(), any());
         verify(targetRepository, never()).findBySurveyId(any());
     }
 }

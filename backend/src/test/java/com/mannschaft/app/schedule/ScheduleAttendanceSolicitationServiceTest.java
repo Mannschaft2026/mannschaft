@@ -120,7 +120,7 @@ class ScheduleAttendanceSolicitationServiceTest {
         // given
         given(scheduleService.getSchedule(SCHEDULE_ID)).willReturn(teamSchedule());
         given(attendanceRepository.countByScheduleId(SCHEDULE_ID)).willReturn(0L);
-        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID))
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID))
                 .willReturn(List.of(201L, 202L));
 
         // when
@@ -169,7 +169,7 @@ class ScheduleAttendanceSolicitationServiceTest {
         // 募集通知は業務TX内では送らず、AFTER_COMMIT 配送用のイベントを1件だけ発行する。
         verify(eventPublisher).publishEvent(new AttendanceSolicitationOpenedEvent(SCHEDULE_ID));
         // TEAM 系の解決は一切使われないこと
-        verify(userRoleRepository, never()).findUserIdsByScope(any(), anyLong());
+        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), anyLong());
     }
 
     @Test
@@ -220,7 +220,7 @@ class ScheduleAttendanceSolicitationServiceTest {
 
         // then: 生成も通知もされない
         verify(attendanceRepository, never()).save(any());
-        verify(userRoleRepository, never()).findUserIdsByScope(any(), anyLong());
+        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(any(), anyLong());
         verify(eventPublisher, never()).publishEvent(any(AttendanceSolicitationOpenedEvent.class));
     }
 
@@ -256,7 +256,7 @@ class ScheduleAttendanceSolicitationServiceTest {
         // given
         given(scheduleService.getSchedule(SCHEDULE_ID)).willReturn(teamSchedule());
         given(attendanceRepository.countByScheduleId(SCHEDULE_ID)).willReturn(0L);
-        given(userRoleRepository.findUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of());
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", TEAM_ID)).willReturn(List.of());
 
         // when
         service.openAttendanceSolicitation(SCHEDULE_ID);

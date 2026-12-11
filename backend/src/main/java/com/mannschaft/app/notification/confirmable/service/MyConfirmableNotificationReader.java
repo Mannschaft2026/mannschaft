@@ -46,6 +46,11 @@ public class MyConfirmableNotificationReader {
     private final ConfirmableRecipientReachService reachService;
     /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 範囲外スコープ（委員会）の確認通知を閉鎖中に読ませない・確認させない。 */
     private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+    /**
+     * CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 送り元が非公開チームで本人が正式メンバー以上でない確認通知は、
+     * 受信者でない場合と同じ 404（読む・確認するとも）。
+     */
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 受信者本人向けの確認通知 1 件を返す。受信者でない人・除外・不在 ID は同じ 404。
@@ -78,6 +83,12 @@ public class MyConfirmableNotificationReader {
                 .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND));
         // 受信者本人（見える人）にだけ、閉鎖中の範囲外スコープ（委員会）は 403 FEATURE_GATE_001（陣 A3-5b）。
         // 受信者でない・除外・不在は上の 404 のまま（実在を漏らさない）。
+        // 送り元が非公開チームで本人が正式メンバー以上でないなら、受信者でない場合と同じ 404（CMP-261124-0159 PR-N）。
+        // 読む（GET）は閲覧者本人の読み取り＝区分 (a)、確認する（POST）は書き込みの要求なので SYSTEM_ADMIN も免除しない（門が判定）。
+        if (delivery.scopeType() == ScopeType.TEAM && delivery.scopeId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, delivery.scopeId(), "TEAM")) {
+            throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
+        }
         extendedScopeTypeGuard.requireInScope(delivery.scopeType());
         com.mannschaft.app.membership.domain.ScopeType membershipScope = toMembershipScope(delivery.scopeType());
         if (membershipScope == null || delivery.scopeId() == null) {

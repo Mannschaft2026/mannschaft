@@ -130,7 +130,7 @@ class SurveyPublishNotificationListenerTest {
                 eq(ACTOR_ID),
                 eq(false));
         // 同期展開の窓口は一切呼ばない
-        verify(userRoleRepository, never()).findUserIdsByScope(anyString(), any());
+        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(anyString(), any());
         verify(notificationHelper, never()).notifyAllPreAuthorizedLocalized(
                     any(),
                     anyString(),
@@ -176,14 +176,14 @@ class SurveyPublishNotificationListenerTest {
         SurveyPublishedEvent event = new SurveyPublishedEvent(
                 SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
                 DistributionMode.ALL, false, ACTOR_ID);
-        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID))
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", SCOPE_ID))
                 .willReturn(List.of(7L, 8L));
 
         // When
         listener.onSurveyPublished(event);
 
         // Then: チームは findUserIdsByScope のみ・耐久ジョブは使わない
-        verify(userRoleRepository).findUserIdsByScope("TEAM", SCOPE_ID);
+        verify(userRoleRepository).findTeamContentAudienceUserIdsByScope("TEAM", SCOPE_ID);
         verify(fanoutJobService, never()).enqueue(
                 anyString(), anyString(), anyString(), any(UUID.class), any(),any(FanoutMessageKind.class), any(String[].class), any(), anyString(), any(), anyString(), any(), anyBoolean());
         verify(notificationHelper).notifyAllPreAuthorizedLocalized(
@@ -221,7 +221,7 @@ class SurveyPublishNotificationListenerTest {
     @DisplayName("公開_チームALL_同期通知の遷移先にチームの指定が入る")
     void 公開_チームALL_遷移先にチームスコープ() {
         given(nameResolverService.resolveScopeSlug("TEAM", SCOPE_ID)).willReturn("team-slug");
-        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
         SurveyPublishedEvent event = new SurveyPublishedEvent(
                 SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
                 DistributionMode.ALL, false, ACTOR_ID);
@@ -237,7 +237,7 @@ class SurveyPublishNotificationListenerTest {
     @Test
     @DisplayName("公開_slugが引けないスコープ_内部IDを入れずスコープ無しの遷移先にする（FEはslugしか受け付けない）")
     void 公開_slug不明_内部IDを入れない() {
-        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", SCOPE_ID)).willReturn(List.of(7L));
         SurveyPublishedEvent event = new SurveyPublishedEvent(
                 SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
                 DistributionMode.ALL, false, ACTOR_ID);
@@ -267,7 +267,7 @@ class SurveyPublishNotificationListenerTest {
 
         // Then: targets が母集団・スコープ系／耐久ジョブの窓口は呼ばない
         verify(surveyTargetRepository).findBySurveyId(SURVEY_ID);
-        verify(userRoleRepository, never()).findUserIdsByScope(anyString(), any());
+        verify(userRoleRepository, never()).findTeamContentAudienceUserIdsByScope(anyString(), any());
         verify(fanoutJobService, never()).enqueue(
                 anyString(), anyString(), anyString(), any(UUID.class), any(),any(FanoutMessageKind.class), any(String[].class), any(), anyString(), any(), anyString(), any(), anyBoolean());
         verify(notificationHelper).notifyAllPreAuthorizedLocalized(
@@ -289,7 +289,7 @@ class SurveyPublishNotificationListenerTest {
         SurveyPublishedEvent event = new SurveyPublishedEvent(
                 SURVEY_ID, "TEAM", SCOPE_ID, "チームアンケート",
                 DistributionMode.ALL, false, ACTOR_ID);
-        given(userRoleRepository.findUserIdsByScope("TEAM", SCOPE_ID))
+        given(userRoleRepository.findTeamContentAudienceUserIdsByScope("TEAM", SCOPE_ID))
                 .willReturn(List.of());
 
         // When
