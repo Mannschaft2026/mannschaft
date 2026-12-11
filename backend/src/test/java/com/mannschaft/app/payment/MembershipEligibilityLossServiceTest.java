@@ -147,7 +147,7 @@ class MembershipEligibilityLossServiceTest {
     }
 
     @Test
-    @DisplayName("CMP-261124-0159: 一括退出で対象が上限を超えると専用ワーカーへ引き継ぎ、期末の近い契約から上限件数ずつ予約する")
+    @DisplayName("CMP-261124-0159: 一括退出で対象が上限を超えると専用ワーカーへ 1 件のジョブで引き継ぎ、満杯になっても受付済みの残りを失わず期末の近い契約から予約する")
     void 一括退出の大量再判定は専用ワーカーで期末の近い順に処理する() {
         ReflectionTestUtils.setField(service, "scopeInlineLimit", 2);
         UUID far = UUID.randomUUID();
@@ -169,14 +169,35 @@ class MembershipEligibilityLossServiceTest {
         verifyNoInteractions(runner);
         assertThat(bulkExecutor.tasks).hasSize(1);
 
-        // 専用ワーカーが 1 タスクずつ上限件数（2 件）ぶん処理し、残りを次のタスクとして積み直す
+        // 受付後に専用ワーカーが満杯になっても、受付済みのジョブは続きを再投入せず同じタスクの中で最後まで処理する
+        bulkExecutor.reject = true;
         bulkExecutor.runAll();
 
-        assertThat(bulkExecutor.executed).as("上限 2 件ずつの継続処理（5 件 → 3 タスク）").isEqualTo(3);
+        assertThat(bulkExecutor.executed).as("1 回の一括退出は 1 タスク（続きを再投入しない）").isEqualTo(1);
+        verify(runner, times(5)).process(any(UUID.class), any(), eq(false));
         org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(runner);
         for (UUID id : List.of(unknown, nearest, near, mid, far)) {
             inOrder.verify(runner).process(eq(id), any(), eq(false));
         }
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: 受付済みのジョブはある範囲が失敗しても残りの範囲を続けて処理する")
+    void 範囲の失敗でも残りを続ける() {
+        ReflectionTestUtils.setField(service, "scopeInlineLimit", 1);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        when(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(anyCollection(), anyCollection()))
+                .thenReturn(List.of(candidate(first, java.time.LocalDate.of(2026, 12, 12)),
+                        candidate(second, java.time.LocalDate.of(2026, 12, 20))));
+        when(runner.process(eq(first), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenThrow(new IllegalStateException("障害"));
+        when(runner.process(eq(second), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Outcome.SCHEDULED);
+
+        service.reevaluateBeneficiaries(List.of(21L));
+        bulkExecutor.runAll();
+
+        verify(runner).process(eq(second), any(), eq(false));
     }
 
     @Test

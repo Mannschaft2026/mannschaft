@@ -6,15 +6,15 @@ import com.mannschaft.app.membership.event.MembershipsBulkEndedEvent;
 import com.mannschaft.app.payment.event.MembershipEligibilityLossListener;
 import com.mannschaft.app.payment.service.MembershipEligibilityLossService;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -36,7 +36,6 @@ import static org.mockito.Mockito.verify;
  * <p>{@code @Async} はメソッド本体より前にタスクを投入するため、本体の早期 return では 1,000 人で最大 2,000 件の
  * 空タスクが積まれる。{@code @TransactionalEventListener} の condition で投入前に除くことを確かめる。</p>
  */
-@SpringJUnitConfig(MembershipEligibilityLossListenerAsyncSubmitTest.Config.class)
 @DisplayName("MembershipEligibilityLossListener: 一括退出の再発行を event-pool へ投入しない（CMP-261124-0159）")
 class MembershipEligibilityLossListenerAsyncSubmitTest {
 
@@ -51,8 +50,8 @@ class MembershipEligibilityLossListenerAsyncSubmitTest {
         }
     }
 
-    // @Configuration は付けない（付けると他テストの SpringApplicationBuilder 直起動のスキャンに拾われ、event-pool が
-    // 二重登録になる）。@SpringJUnitConfig(Config.class) で明示登録する（@EnableAsync の @Import は付けなくても処理される）。
+    // @Configuration は付けない（付けると他テストの SpringApplicationBuilder 直起動のスキャンに拾われ、event-pool が二重登録になる）。
+    // テストごとに AnnotationConfigApplicationContext へ明示登録する（SpringExtension の構成キーを増やさない）。
     @EnableAsync
     @EnableTransactionManagement
     static class Config {
@@ -72,16 +71,24 @@ class MembershipEligibilityLossListenerAsyncSubmitTest {
         }
     }
 
-    @Autowired private ApplicationEventPublisher publisher;
-    @Autowired private CountingExecutor eventPool;
+    private AnnotationConfigApplicationContext context;
+    private ApplicationEventPublisher publisher;
+    private CountingExecutor eventPool;
     private static final MembershipEligibilityLossService SERVICE = Mockito.mock(MembershipEligibilityLossService.class);
 
     private final MembershipEligibilityLossService service = SERVICE;
 
     @BeforeEach
-    void reset() {
-        eventPool.submitted.set(0);
+    void startContext() {
         Mockito.reset(service);
+        context = new AnnotationConfigApplicationContext(Config.class);
+        publisher = context;
+        eventPool = context.getBean(CountingExecutor.class);
+    }
+
+    @AfterEach
+    void closeContext() {
+        context.close();
     }
 
     /** トランザクション内で発行し、コミット後（AFTER_COMMIT）の配送まで進める。 */

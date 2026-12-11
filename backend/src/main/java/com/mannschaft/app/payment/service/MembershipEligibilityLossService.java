@@ -119,7 +119,7 @@ public class MembershipEligibilityLossService {
      * <p>候補は 1,000 人単位で 1 本ずつ引き、<b>期末（{@code current_period_end}）が近い契約から</b>並べる（期末を過ぎると
      * もう 1 期分が請求されるため。期末が分からない契約は先頭）。上限（{@code scope-inline-limit}）以下ならその場で処理する。
      * 超えるときは event-pool を長時間占有しないよう、専用ワーカー（{@code membership-eligibility-pool}）へ引き継ぎ、
-     * 上限件数ずつの継続処理で期末の近い順に予約する（日次整合バッチまで待たせない）。日次バッチは取りこぼしの保険。</p>
+     * 1 件のジョブの中で上限件数ずつ区切りながら期末の近い順に予約する（日次整合バッチまで待たせない）。日次バッチは取りこぼしの保険。</p>
      *
      * <p>専用ワーカーへの投入が拒否されたときは握りつぶさず ERROR を残して例外を返す。</p>
      *
@@ -149,32 +149,39 @@ public class MembershipEligibilityLossService {
         }
         log.info("適格喪失の再判定: 一括退出の対象が上限を超えるため専用ワーカーへ引き継ぎます 受益者={}, 対象={}, 上限={}",
                 ids.size(), ordered.size(), scopeInlineLimit);
-        submitBulkChunk(ordered, 0);
+        submitBulkJob(ordered);
         return List.of();
     }
 
-    /** 期末の近い順に並べた候補の {@code from} 番目から、上限件数ぶんを専用ワーカーへ投入する。拒否は ERROR を残して投げる。 */
-    private void submitBulkChunk(List<UUID> ordered, int from) {
+    /**
+     * 期末の近い順に並べた候補を 1 件のジョブとして専用ワーカーへ投入する。拒否されるのはこの新規ジョブの投入だけで、
+     * 拒否は ERROR を残して呼び出し元へ投げる（受付済みのジョブの続きは再投入しないので拒否されない）。
+     */
+    private void submitBulkJob(List<UUID> ordered) {
         try {
-            bulkEligibilityExecutor.execute(() -> runBulkChunk(ordered, from));
+            bulkEligibilityExecutor.execute(() -> runBulkJob(ordered));
         } catch (java.util.concurrent.RejectedExecutionException e) {
             log.error("適格喪失の再判定: 一括退出の専用ワーカーへの投入が拒否されました（未処理は日次整合バッチが拾い直します）"
-                    + " 開始位置={}, 未処理={}", from, ordered.size() - from, e);
+                    + " 未処理={}", ordered.size(), e);
             throw e;
         }
     }
 
-    /** 上限件数ぶんを処理し、残りがあれば次のタスクとして積み直す（1 タスクで専用ワーカーを長時間占有しない）。 */
-    private void runBulkChunk(List<UUID> ordered, int from) {
-        int to = Math.min(from + Math.max(scopeInlineLimit, 1), ordered.size());
-        try {
-            process(ordered.subList(from, to));
-        } catch (RuntimeException e) {
-            // この範囲の失敗は次回の再判定・日次整合バッチが拾い直す。残りの範囲は続けて処理する。
-            log.error("適格喪失の再判定: 一括退出の再判定が範囲の途中で失敗しました 範囲={}..{}, 全体={}", from, to, ordered.size(), e);
-        }
-        if (to < ordered.size()) {
-            submitBulkChunk(ordered, to);
+    /**
+     * 受付済みのジョブを同じワーカーの中で最後まで処理する。上限件数ずつ区切って処理し（契約ごとの予約は Runner が
+     * 個別にコミットする）、ある範囲が失敗しても ERROR を残して残りの範囲を続ける（受付済みの残りを失わない）。
+     */
+    private void runBulkJob(List<UUID> ordered) {
+        int step = Math.max(scopeInlineLimit, 1);
+        for (int from = 0; from < ordered.size(); from += step) {
+            int to = Math.min(from + step, ordered.size());
+            try {
+                process(ordered.subList(from, to));
+            } catch (RuntimeException e) {
+                // この範囲の失敗は次回の再判定・日次整合バッチが拾い直す。残りの範囲は続けて処理する。
+                log.error("適格喪失の再判定: 一括退出の再判定が範囲の途中で失敗しました 範囲={}..{}, 全体={}",
+                        from, to, ordered.size(), e);
+            }
         }
     }
 
