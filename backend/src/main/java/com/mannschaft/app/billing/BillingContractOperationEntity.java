@@ -43,8 +43,10 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "billing_contract_operations",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_bco_idempotency", columnNames = {"contract_id", "idempotency_key"}))
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_bco_idempotency", columnNames = {"contract_id", "idempotency_key"}),
+                @UniqueConstraint(name = "uq_billing_contract_operations_target_change_id", columnNames = "target_change_id")
+        })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

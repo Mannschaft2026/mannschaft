@@ -174,6 +174,17 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
 
     private UUID startChange(String invoiceStatus, boolean pending) throws Exception {
         stubStripeApply("in_cancel_" + userId, invoiceStatus, pending);
+        var inspected = new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+                "in_cancel_" + userId, subscriptionRef, "cus_pr6b1_" + teamId,
+                "cus_pr6b1_" + teamId, "in_cancel_" + userId, invoiceStatus, false);
+        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, "in_cancel_" + userId))
+                .willReturn(inspected);
+        org.mockito.BDDMockito.given(planChangeGateway.voidPendingChange(
+                org.mockito.ArgumentMatchers.eq(subscriptionRef), org.mockito.ArgumentMatchers.eq("in_cancel_" + userId),
+                org.mockito.ArgumentMatchers.eq("cus_pr6b1_" + teamId), org.mockito.ArgumentMatchers.anyString()))
+                .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+                        inspected.invoiceRef(), inspected.subscriptionRef(), inspected.customerRef(),
+                        inspected.subscriptionCustomerRef(), inspected.latestInvoiceRef(), "void", true));
         var result = preview(userId, contractId, TO_PLAN_KEY, contractVersion(), newKey())
                 .andExpect(status().isCreated()).andReturn();
         UUID previewId = UUID.fromString(body(result).path("data").path("previewId").asText());

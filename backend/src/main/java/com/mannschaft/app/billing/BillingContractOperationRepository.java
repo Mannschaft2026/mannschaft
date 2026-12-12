@@ -35,12 +35,22 @@ public interface BillingContractOperationRepository
     Optional<BillingContractOperationEntity> findByIdAndDeletedAtIsNull(UUID id);
 
     /** 全表示契約の取消履歴を一括取得する。契約ごとの先頭が直近の取消。 */
+    @Query("SELECT o FROM BillingContractOperationEntity o WHERE o.contractId IN :contractIds "
+            + "AND o.kind = :kind AND o.deletedAt IS NULL AND NOT EXISTS "
+            + "(SELECT newer.id FROM BillingContractOperationEntity newer WHERE newer.contractId = o.contractId "
+            + "AND newer.kind = o.kind AND newer.deletedAt IS NULL AND "
+            + "(newer.createdAt > o.createdAt OR (newer.createdAt = o.createdAt AND newer.id > o.id))) "
+            + "ORDER BY o.createdAt DESC")
     List<BillingContractOperationEntity> findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
-            List<UUID> contractIds, BillingOperationKind kind);
+            @Param("contractIds") List<UUID> contractIds, @Param("kind") BillingOperationKind kind);
 
     /** 対象変更の取消は一度だけ作成する（DB の一意制約も併用）。 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<BillingContractOperationEntity> findByTargetChangeIdAndKindAndDeletedAtIsNull(
             UUID changeId, BillingOperationKind kind);
+
+    /** ロックを取る前の回収走査用。決着時は元 operation をロックして再確認する。 */
+    boolean existsByTargetChangeIdAndKindAndDeletedAtIsNull(UUID changeId, BillingOperationKind kind);
 
     /** 複数の主キーで<b>1本のクエリ</b>として取得する（PR6a AC-72b の一括終端化）。 */
     List<BillingContractOperationEntity> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);

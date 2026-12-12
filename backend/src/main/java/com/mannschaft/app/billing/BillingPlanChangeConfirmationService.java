@@ -66,6 +66,10 @@ public class BillingPlanChangeConfirmationService {
     /** PR6b-1 第13隊 AC-137/AC-138: change の確定・失敗を監査する。 */
     private final AuditLogService auditLogService;
 
+    /** 既存の単体試練は従来の constructor を使用する。Spring 管理時は取消の排他決着を結線する。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPlanChangeCancellationService cancellationService;
+
     /**
      * invoice に対応する upgrade の change を解決する（AC-42）。
      *
@@ -156,7 +160,7 @@ public class BillingPlanChangeConfirmationService {
             return;
         }
         UUID operationId = change.getOperationId();
-        sagaService.applyAndFinalize(operationId, () -> {
+        Boolean applied = sagaService.applyAndFinalize(operationId, () -> {
             BillingContractChangeEntity locked = changeRepository
                     .findByOperationIdAndDeletedAtIsNull(operationId)
                     .orElseThrow(() -> new IllegalStateException("change が見つからない: " + operationId));
@@ -174,11 +178,16 @@ public class BillingPlanChangeConfirmationService {
             contract.setPriceBandVersionId(locked.getToPriceBandVersionId());
             contract.setPriceJpySnapshot(locked.getToAmountIncludingTax().intValue());
             contractRepository.save(contract);
-            return null;
-        });
+            if (cancellationService != null) {
+                cancellationService.paid(locked);
+            }
+            return Boolean.TRUE;
+        }, () -> Boolean.FALSE);
         // AC-137: 確定（invoice.paid）が commit された後に監査する（IN_FLIGHT だったときだけ
         // ここへ到達するため、二度目以降の冪等 no-op 再送は監査しない）。
-        audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null);
+        if (Boolean.TRUE.equals(applied)) {
+            audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null);
+        }
     }
 
     /**
@@ -224,6 +233,9 @@ public class BillingPlanChangeConfirmationService {
     void acknowledgePendingPayment(BillingContractChangeEntity change, String invoiceRef) {
         if (!IN_FLIGHT.contains(change.getStatus())) {
             return;
+        }
+        if (cancellationService != null) {
+            cancellationService.acknowledgePaid(change);
         }
         if (invoiceRef == null || invoiceRef.equals(change.getStripeInvoiceRef())) {
             return;
@@ -316,6 +328,14 @@ public class BillingPlanChangeConfirmationService {
      * @param errorCode operation に刻む error_code
      */
     void confirmFailed(BillingContractChangeEntity change, String errorCode) {
+        confirmFailed(change, errorCode, null);
+    }
+
+    /** invoice.voided の署名検証済み request key を取消の帰属判定に渡す。 */
+    void confirmFailed(BillingContractChangeEntity change, String errorCode, String requestKey) {
+        if (cancellationService != null && cancellationService.failed(change, errorCode, requestKey)) {
+            return;
+        }
         if (!IN_FLIGHT.contains(change.getStatus())) {
             log.info("PR6b-1: 既に確定済みの change への失敗再送を無視する: changeId={}, status={}",
                     change.getId(), change.getStatus());

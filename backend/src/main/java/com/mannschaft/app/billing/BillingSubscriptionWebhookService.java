@@ -294,7 +294,7 @@ public class BillingSubscriptionWebhookService {
                 BillingContractEntity contract = bySubscription.get();
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
-                        () -> applyContractTransition(event, invoiceRef));
+                        () -> applyContractTransition(event, invoiceRef, null, false));
             }
             // subscription は billing のものだが customer が scope 所有 Customer と一致しない。
             // 所有と断定できないので投影せず、確定もさせない（再送で customer 行が整えば成功しうる）。
@@ -312,7 +312,8 @@ public class BillingSubscriptionWebhookService {
                 () -> {
                     invoiceProjectionService.project(
                             invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
-                    return applyContractTransition(event, invoiceRef);
+                    return applyContractTransition(event, invoiceRef,
+                            payloadParser.eventRequestIdempotencyKey(payload), true);
                 });
     }
 
@@ -326,7 +327,7 @@ public class BillingSubscriptionWebhookService {
      * {@link BillingPlanChangeConfirmationService} が change 側だけで完結させる。</p>
      */
     private WebhookProcessStatus applyContractTransition(
-            BillingSubscriptionWebhookEventInfo event, String invoiceRef) {
+            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified) {
         String subscriptionId = event.subscriptionId();
 
         Optional<BillingContractChangeEntity> planChange =
@@ -362,7 +363,10 @@ public class BillingSubscriptionWebhookService {
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_VOIDED -> {
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED");
+                    if (!ownerVerified) {
+                        yield WebhookProcessStatus.IGNORED;
+                    }
+                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED", requestKey);
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_FINALIZED -> WebhookProcessStatus.PROCESSED;
