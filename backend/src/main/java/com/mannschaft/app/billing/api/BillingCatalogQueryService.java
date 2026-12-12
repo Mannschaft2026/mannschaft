@@ -17,8 +17,6 @@ import com.mannschaft.app.billing.api.dto.PlanItem;
 import com.mannschaft.app.billing.api.dto.PriceBand;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +32,6 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class BillingCatalogQueryService {
 
     private final PlanRepository planRepository;
@@ -46,13 +43,12 @@ public class BillingCatalogQueryService {
     /**
      * プランカタログを組み立てて返す（sort_order 昇順・enabled のみ）。
      *
-     * <p>{@code NOT_SUPPORTED}（クラス既定の readOnly TX から外す理由）: 価格選択
-     * （{@link BillingPriceSelector#selectLegacyPlans}）は PRIMARY を別 TX（REQUIRES_NEW）で読むため、
-     * ここで外側 TX を持つと 1 リクエストが接続を 2 本同時に握りプール枯渇で詰まる。
-     * 外側 readOnly TX は replica へ振られるため、PRIMARY を読む設計意図とも矛盾する。
-     * プラン・機能の読み取りは各 repository の短い TX で行う（返すのはスカラ値のみ）。</p>
+     * <p>TX 注釈を付けない理由: 価格選択（{@link BillingPriceSelector#selectLegacyPlans}）は PRIMARY を別 TX
+     * （REQUIRES_NEW）で読むため、ここで外側 TX を持つと 1 リクエストが接続を 2 本同時に握りプール枯渇で詰まる。
+     * {@code NOT_SUPPORTED} にしても TX 同期が有効になり、TX 外の repository 読み取りが使う EntityManager（接続）が
+     * メソッド終了まで解放されないため（接続1本のプールで実測済み）、注釈そのものを外している。
+     * プラン・機能の読み取りは repository 呼び出しごとに接続を借りて返す（返すのはスカラ値のみ）。</p>
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PlanCatalogResponse getCatalog() {
         List<PlanEntity> plans = planRepository.findByEnabledTrueOrderBySortOrderAsc();
         Set<BillingPriceSelector.PlanScopeKey> keys = plans.stream().flatMap(plan ->

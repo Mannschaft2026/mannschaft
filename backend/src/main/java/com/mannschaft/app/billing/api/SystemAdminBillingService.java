@@ -45,7 +45,6 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class SystemAdminBillingService {
 
     private final PlanRepository planRepository;
@@ -72,6 +71,7 @@ public class SystemAdminBillingService {
         return toPlanResponse(loadPlan(planKey));
     }
 
+    @Transactional
     public PlanAdminResponse createPlan(String planKey, PlanUpsertRequest req) {
         if (planRepository.existsById(planKey)) {
             // 既存キーの再作成は不可（更新は PUT）。マスタ整合違反として拒否する。
@@ -88,6 +88,7 @@ public class SystemAdminBillingService {
         return toPlanResponse(planRepository.save(plan));
     }
 
+    @Transactional
     public PlanAdminResponse updatePlan(String planKey, PlanUpsertRequest req) {
         PlanEntity plan = loadPlan(planKey);
         plan.setDisplayNameKey(req.displayNameKey());
@@ -98,6 +99,7 @@ public class SystemAdminBillingService {
         return toPlanResponse(planRepository.save(plan));
     }
 
+    @Transactional
     public void deletePlan(String planKey) {
         PlanEntity plan = loadPlan(planKey);
         boolean referenced = billingContractRepository
@@ -126,6 +128,7 @@ public class SystemAdminBillingService {
         return toFeatureResponse(loadFeature(featureKey));
     }
 
+    @Transactional
     public FeatureAdminResponse createFeature(String featureKey, FeatureUpsertRequest req) {
         if (featureCatalogRepository.existsById(featureKey)) {
             throw new BusinessException(EntitlementErrorCode.PLAN_MASTER_VALIDATION_FAILED);
@@ -146,6 +149,7 @@ public class SystemAdminBillingService {
         return toFeatureResponse(featureCatalogRepository.save(feature));
     }
 
+    @Transactional
     public FeatureAdminResponse updateFeature(String featureKey, FeatureUpsertRequest req) {
         FeatureCatalogEntity feature = loadFeature(featureKey);
         FeatureCategory category = parseCategory(req.category());
@@ -161,6 +165,7 @@ public class SystemAdminBillingService {
         return toFeatureResponse(featureCatalogRepository.save(feature));
     }
 
+    @Transactional
     public void deleteFeature(String featureKey) {
         FeatureCatalogEntity feature = loadFeature(featureKey);
         boolean referenced = billingContractRepository
@@ -176,6 +181,7 @@ public class SystemAdminBillingService {
     // plan_features 一括置換
     // ============================================================
 
+    @Transactional
     public void replacePlanFeatures(String planKey, PlanFeaturesReplaceRequest req) {
         loadPlan(planKey); // 存在検証（404）。
         List<String> keys = req.featureKeys() == null ? List.of() : req.featureKeys();
@@ -209,10 +215,11 @@ public class SystemAdminBillingService {
     /**
      * 手動付与（契約行を作って発行・§3.1 と同一処理・created_by=シスアド・REVENUE イベント非発火）。
      *
-     * <p>{@code NOT_SUPPORTED}（クラス既定の TX から外す理由）: 人数帯の解決が PRIMARY を別 TX で読むため、
-     * 外側 TX を持つと接続を 2 本同時に握る。書き込みは {@code createContractBySystemAdmin} が自前の TX で行う。</p>
+     * <p>TX 注釈を付けない理由: 人数帯の解決が PRIMARY を別 TX で読むため、外側 TX を持つと接続を 2 本同時に握る。
+     * {@code NOT_SUPPORTED} にしても同期が有効になり、TX 外の repository 読み取りが使う EntityManager（接続）が
+     * メソッド終了まで解放されない（実測: 接続1本のプールで詰まる）ため、注釈そのものを外している。
+     * 書き込みは {@code createContractBySystemAdmin} が自前の TX で行う。クラス既定の TX も外し、書き込み系メソッドへ個別に付けた。</p>
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ContractResponse grant(ManualGrantRequest req, Long sysAdminUserId) {
         EntitlementScopeKind scopeKind = BillingApiSupport.parseScopeKind(req.scopeKind());
         ContractKind contractKind = BillingApiSupport.parseContractKind(req.contractKind());

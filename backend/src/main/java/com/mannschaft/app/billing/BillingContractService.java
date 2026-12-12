@@ -148,6 +148,9 @@ public class BillingContractService {
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
 
+        // 認可を価格解決より先に評価する（未認可の呼び出しに価格 SQL・存在情報を出さない）。接続は短い TX の終了で返す。
+        writeTransaction().executeWithoutResult(status ->
+                billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId));
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
@@ -324,18 +327,21 @@ public class BillingContractService {
     public ContractResult changePlan(
             EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
             String newPlanKey, Long operatorUserId) {
+        // 認可・契約の所属 scope 検査・状態検査を価格解決より先に評価する（未認可・他人の契約 ID に価格 SQL・存在情報を出さない）。
+        // 接続は短い TX の終了で返す。書き込み TX で同じ検査をやり直すため、競合時の安全性は従来どおり。
+        writeTransaction().executeWithoutResult(status ->
+                checkChangePlanPreconditions(scopeKind, scopeId, contractId, newPlanKey, operatorUserId));
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = preparePlanPricing(newPlanKey, scopeKind, scopeId, PricingMode.PRICE);
         return writeTransaction().execute(status ->
                 changePlanInTransaction(scopeKind, scopeId, contractId, newPlanKey, operatorUserId, pricing));
     }
 
-    private ContractResult changePlanInTransaction(
+    /** プラン変更の価格解決より前に評価する検査（認可 → 契約の所属 scope → 進行中操作・状態）。副作用なし。 */
+    private BillingContractEntity checkChangePlanPreconditions(
             EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
-            String newPlanKey, Long operatorUserId, PlanPricing pricing) {
-
+            String newPlanKey, Long operatorUserId) {
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
-        LocalDateTime now = LocalDateTime.now(clock);
         BillingContractEntity oldContract = loadContractInScope(scopeKind, scopeId, contractId);
         // ★PR6a AC-20: 旧 PUT 経路も operation pointer を尊重する（進行中の Saga と競合させない）。
         billingContractOperationSagaService.requireNoActiveOperation(contractId);
@@ -354,6 +360,16 @@ public class BillingContractService {
         if (newPlanKey != null && newPlanKey.equals(oldContract.getPlanKey())) {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_ALREADY_ACTIVE);
         }
+        return oldContract;
+    }
+
+    private ContractResult changePlanInTransaction(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
+            String newPlanKey, Long operatorUserId, PlanPricing pricing) {
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        BillingContractEntity oldContract = checkChangePlanPreconditions(
+                scopeKind, scopeId, contractId, newPlanKey, operatorUserId);
 
         // ★AC-44（検分差し戻し・御裁可済み簡潔案A）: changePlan は決済レールを持たないため、有償が絡む変更は
         // 二重ガードで 409 拒否し「解約→新規契約」へ誘導する。
@@ -433,6 +449,9 @@ public class BillingContractService {
     public ContractResult createPendingPaidContract(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, int priceJpy, Long operatorUserId) {
+        // 認可を価格解決より先に評価する（未認可の呼び出しに価格 SQL を出さない）。接続は短い TX の終了で返す。
+        writeTransaction().executeWithoutResult(status ->
+                billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId));
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;

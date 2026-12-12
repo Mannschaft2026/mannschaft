@@ -10,6 +10,7 @@ import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
 import com.mannschaft.app.role.entity.RoleEntity;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
@@ -93,7 +94,6 @@ class BillingLegacyContractAuthorizationIT extends AbstractMySqlIntegrationTest 
     private final List<Long> userIds = new ArrayList<>();
     private final List<Long> teamIds = new ArrayList<>();
     private final List<Long> organizationIds = new ArrayList<>();
-    private final List<Long> createdRoleIds = new ArrayList<>();
     private final List<Long> createdPermissionIds = new ArrayList<>();
     private final List<Long> groupIds = new ArrayList<>();
     private final List<UUID> versionIds = new ArrayList<>();
@@ -162,7 +162,6 @@ class BillingLegacyContractAuthorizationIT extends AbstractMySqlIntegrationTest 
             organizations.flush();
             users.deleteAllById(userIds);
             permissions.deleteAllById(createdPermissionIds);
-            roles.deleteAllById(createdRoleIds);
         });
     }
 
@@ -372,12 +371,9 @@ class BillingLegacyContractAuthorizationIT extends AbstractMySqlIntegrationTest 
     }
 
     private void assignRole(Long actor, EntitlementScopeKind scope, Long scopeId, String roleName) {
-        RoleEntity role = roles.findByName(roleName).orElseGet(() -> {
-            RoleEntity created = roles.saveAndFlush(RoleEntity.builder().name(roleName).displayName(roleName)
-                    .priority(1).isSystem(false).build());
-            createdRoleIds.add(created.getId());
-            return created;
-        });
+        // roles は他 IT と共有される正準行（priority を seed と同じにする）。RoleSeedSupport 以外から書かない（CMP-261126-0906）。
+        RoleSeedSupport.ensureCanonical(entityManager, roleName);
+        RoleEntity role = roles.findByName(roleName).orElseThrow();
         userRoles.saveAndFlush(UserRoleEntity.builder().userId(actor).roleId(role.getId())
                 .teamId(scope == EntitlementScopeKind.TEAM ? scopeId : null)
                 .organizationId(scope == EntitlementScopeKind.ORG ? scopeId : null).grantedBy(owner).build());
