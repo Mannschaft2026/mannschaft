@@ -142,6 +142,13 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         return errors;
     }
 
+    /**
+     * 機能ゲート・範囲外の閉鎖の分岐（先行リリース A4-2・CMP-261201-2347）。項目に手書きしていた gate_key（item.gateKey）を廃止し、
+     * リンク項目はスコープの絶対パス（itemLinkTo）を組み立てて共通部品 isRouteAvailable で判定する。
+     * 否定形で return false する分岐であること（ゲートが閉なら以降の分岐に進まず隠す）まで含めて固定する。
+     */
+    private static final String ROUTE_GATE_BRANCH = "if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false";
+
     /** 本番の分岐順序と access 種別がモデルの前提と一致すること。 */
     private void verifyVisibilityContract() throws Exception {
         Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
@@ -151,9 +158,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String[] end = start[1].split(Pattern.quote("// カテゴリ表示判定"), -1);
         assertThat(end).hasSize(2);
         String body = end[0];
-        // 機能ゲート（gateKey）は access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
+        // 機能ゲート・範囲外の閉鎖（リンク先のパスから共通部品 isRouteAvailable で判定。先行リリース A4-2・CMP-261201-2347）は
+        // access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
         List<String> orderedBranches = List.of("featureVisibility.isVisible(feature)",
-                "item.gateKey !== undefined",
+                ROUTE_GATE_BRANCH,
                 "item.access === 'scope-admin'", "item.access === 'shift-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
                 "roleName.value === 'SYSTEM_ADMIN'",
@@ -174,7 +182,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
         if (branches.contains("shift-budget-view")) {
             assertThat(body).contains("props.scopeType !== 'organization'", "can('BUDGET_VIEW')");
-            assertThat(body.indexOf("item.access === 'shift-budget-view'")).isGreaterThan(body.indexOf("item.gateKey !== undefined"));
+            assertThat(body.indexOf("item.access === 'shift-budget-view'")).isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
         }
         verifyModuleLoading(source);
         verifyModuleVisibility(source);
@@ -188,7 +196,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private void verifyReceiptManageContract(String body) throws Exception {
         String marker = "item.access === '" + RECEIPT_MANAGE_ACCESS + "'";
         int branch = body.indexOf(marker);
-        assertThat(branch).as("領収書の access 分岐は機能ゲートの後").isGreaterThan(body.indexOf("item.gateKey !== undefined"));
+        assertThat(branch).as("領収書の access 分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
         assertThat(branch).as("領収書の access 分岐は SYSTEM_ADMIN の素通しより前")
                 .isLessThan(body.indexOf("roleName.value === 'SYSTEM_ADMIN'"));
         String block = body.substring(branch, body.indexOf("\n  }", branch)).replaceAll("\\s+", " ");
