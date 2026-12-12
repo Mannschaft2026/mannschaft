@@ -101,6 +101,16 @@ public interface BillingContractOperationRepository
                             @Param("errorCode") String errorCode,
                             @Param("updatedAt") Instant updatedAt);
 
+    /** PLAN_CHANGE の古いStripe観測は、取消予約により更新された世代へ反映させない。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE BillingContractOperationEntity o SET o.status = :to, o.step = :step, "
+            + "o.errorCode = COALESCE(:errorCode, o.errorCode), o.version = o.version + 1, o.updatedAt = :updatedAt "
+            + "WHERE o.id = :operationId AND o.status = :from AND o.version = :version AND o.deletedAt IS NULL")
+    int compareAndSetStatusAndVersion(@Param("operationId") UUID operationId,
+                                     @Param("from") BillingOperationStatus from, @Param("version") long version,
+                                     @Param("to") BillingOperationStatus to, @Param("step") BillingOperationStep step,
+                                     @Param("errorCode") String errorCode, @Param("updatedAt") Instant updatedAt);
+
     /**
      * 同じ {@code from → to} の遷移を<b>1本の一括 UPDATE で</b>進める（PR6a AC-72b）。
      *

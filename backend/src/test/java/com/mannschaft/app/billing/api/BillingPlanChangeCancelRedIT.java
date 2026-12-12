@@ -2,6 +2,13 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingContractChangeStatus;
 import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.billing.BillingContractOperationRecoveryService;
+import com.mannschaft.app.billing.BillingContractOperationSagaService;
+import com.mannschaft.app.billing.BillingOperationKind;
+import com.mannschaft.app.billing.BillingOperationStatus;
+import com.mannschaft.app.billing.BillingPlanChangeCancellationStatus;
+import com.mannschaft.app.billing.BillingPaymentGateway;
+import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
@@ -17,12 +24,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -34,6 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
     private static final String CANCEL_PATH = "/api/v1/me/billing/contracts/%s/changes/%s/cancel";
     @Autowired private BillingAccessGuard accessGuard;
+    @Autowired private BillingContractOperationRecoveryService recoveryService;
+    @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
     private Long teamId;
     private Long managerId;
 
@@ -88,6 +106,11 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
     void tearDown() {
         if (teamId != null) {
             transactionTemplate.executeWithoutResult(tx -> {
+                entityManager.createNativeQuery("DELETE FROM billing_invoice_lines WHERE invoice_id IN "
+                        + "(SELECT id FROM billing_invoices WHERE contract_id = :contractId)")
+                        .setParameter("contractId", contractId).executeUpdate();
+                entityManager.createNativeQuery("DELETE FROM billing_invoices WHERE contract_id = :contractId")
+                        .setParameter("contractId", contractId).executeUpdate();
                 for (String table : new String[] {"entitlements", "billing_change_previews",
                         "billing_contract_changes", "active_billing_contract_operation_pointers",
                         "billing_contract_operations"}) {
@@ -170,6 +193,129 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
         assertThat(pointerCount()).isEqualTo(1L);
         assertThat(activeEntitlementCount()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("同じ変更を二人が同時に取り消しても、一つの取消operationと同じStripeキーへ収束する")
+    void twoManagersConvergeOnOneCancellation() throws Exception {
+        UUID changeId = startChange("open", true);
+        long version = contractVersion();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+                return cancel(userId, changeId, version, newKey()).andExpect(status().isAccepted()).andReturn();
+            });
+            var second = executor.submit(() -> {
+                assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+                return cancel(managerId, changeId, version, newKey()).andExpect(status().isAccepted()).andReturn();
+            });
+            start.countDown();
+            assertThat(body(first.get(20, TimeUnit.SECONDS)).path("data").path("operationId").asText())
+                    .isEqualTo(body(second.get(20, TimeUnit.SECONDS)).path("data").path("operationId").asText());
+        }
+        assertThat(cancellationOperations()).hasSize(1);
+        assertThat(pointerCount()).isZero();
+        assertThat(org.mockito.Mockito.mockingDetails(planChangeGateway).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("voidPendingChange"))
+                .map(i -> i.getArgument(3, String.class)).distinct().toList()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("void応答喪失とexpiry先着でも、実voidの帰属により取消と自然失効を区別する")
+    void expiryBeforeVoidedKeepsReasonAndPointer(boolean userVoid) throws Exception {
+        UUID changeId = startChange("open", true);
+        org.mockito.BDDMockito.given(planChangeGateway.voidPendingChange(
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .willThrow(new IllegalStateException("外部Stripeの応答喪失"));
+        cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+        var operation = cancellationOperations().getFirst();
+        assertThat(operation.getCancellationStatus()).isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
+        UUID originalId = requireSingleChange().getOperationId();
+        postWebhook("customer.subscription.pending_update_expired", """
+                {"id":"%s","object":"subscription","customer":"cus_pr6b1_%s","status":"active",
+                 "metadata":{"billingOperationId":"%s"},"items":{"data":[]}}
+                """.formatted(subscriptionRef, teamId, originalId), null);
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
+        assertThat(pointerCount()).isEqualTo(1L);
+        String invoice = StripeWebhookPayloadFixture.invoiceObject("in_cancel_" + userId,
+                "cus_pr6b1_" + teamId, subscriptionRef, "void", "jpy", 777L, 0L, 0L, 777L, "");
+        String requestKey = userVoid ? BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId()) : null;
+        postWebhook("invoice.voided", invoice, requestKey);
+        assertThat(cancellationOperations().getFirst().getCancellationStatus()).isEqualTo(userVoid
+                ? BillingPlanChangeCancellationStatus.CANCELLED : BillingPlanChangeCancellationStatus.EXPIRED);
+        assertThat(pointerCount()).isZero();
+        assertThat(reloadContract().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
+        assertThat(activeEntitlementCount()).isEqualTo(1L);
+        // 同じ決着が再配送されても理由と監査が変わらない。
+        postWebhook("invoice.voided", invoice, requestKey);
+        assertThat(cancellationOperations().getFirst().getErrorCode())
+                .isEqualTo(userVoid ? "USER_PLAN_CHANGE_VOID" : "PROVIDER_INVOICE_VOIDED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("旧recoveryがStripe観測後に戻っても、取消予約後の元ポインタを解放しない")
+    void staleRecoveryCannotReleaseCancellationLease(boolean outerTransaction) throws Exception {
+        UUID changeId = startChange("open", true);
+        UUID originalId = requireSingleChange().getOperationId();
+        transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(
+                "UPDATE billing_contract_changes SET pending_update_expires_at = :expired WHERE id = :id")
+                .setParameter("expired", Instant.now(clock).minusSeconds(60)).setParameter("id", changeId).executeUpdate());
+        CountDownLatch inspected = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        org.mockito.BDDMockito.given(billingPaymentGateway.findOperationIdOnSubscription(subscriptionRef))
+                .willReturn(Optional.of(originalId));
+        org.mockito.BDDMockito.given(billingPaymentGateway.retrieveSubscription(subscriptionRef)).willAnswer(invocation -> {
+            inspected.countDown();
+            assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+            return new BillingPaymentGateway.SubscriptionSnapshot(subscriptionRef, "active", false,
+                    Instant.now(clock).minusSeconds(60), Instant.now(clock).plusSeconds(600), null,
+                    List.of(new BillingPaymentGateway.SubscriptionItemSnapshot("si_old", FROM_STRIPE_PRICE_REF, 2L)), null);
+        });
+        org.mockito.BDDMockito.given(planChangeGateway.voidPendingChange(
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .willThrow(new IllegalStateException("外部Stripeの応答喪失"));
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var recovery = executor.submit(() -> outerTransaction
+                    ? transactionTemplate.execute(tx -> recoveryService.recoverOperation(originalId))
+                    : recoveryService.recoverOperation(originalId));
+            try {
+                assertThat(inspected.await(10, TimeUnit.SECONDS)).isTrue();
+                cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+            } finally {
+                release.countDown();
+            }
+            assertThat(recovery.get(20, TimeUnit.SECONDS)).isFalse();
+        }
+        assertThat(operationRepository.findById(originalId).orElseThrow().getStatus())
+                .isEqualTo(BillingOperationStatus.CALLING_STRIPE);
+        assertThat(cancellationOperations().getFirst().getStatus()).isEqualTo(BillingOperationStatus.CALLING_STRIPE);
+        assertThat(pointerCount()).isEqualTo(1L);
+        assertThat(activeEntitlementCount()).isEqualTo(1L);
+    }
+
+    private List<com.mannschaft.app.billing.BillingContractOperationEntity> cancellationOperations() {
+        return operationRepository.findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+                List.of(contractId), BillingOperationKind.PLAN_CHANGE_VOID);
+    }
+
+    private void postWebhook(String type, String object, String requestKey) throws Exception {
+        String payload = StripeWebhookPayloadFixture.event("evt_cancel_" + UUID.randomUUID(), type, object);
+        var root = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(payload);
+        var request = root.putObject("request");
+        if (requestKey == null) {
+            request.putNull("idempotency_key");
+        } else {
+            request.put("idempotency_key", requestKey);
+        }
+        payload = objectMapper.writeValueAsString(root);
+        mockMvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)
+                .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
+                .content(payload)).andExpect(status().isOk());
     }
 
     private UUID startChange(String invoiceStatus, boolean pending) throws Exception {

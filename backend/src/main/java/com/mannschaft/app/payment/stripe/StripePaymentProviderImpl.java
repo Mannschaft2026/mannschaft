@@ -1859,6 +1859,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     || !invoiceId.equals(snapshot.latestInvoiceRef())
                     || !customerId.equals(snapshot.customerRef())
                     || !customerId.equals(snapshot.subscriptionCustomerRef())
+                    || subscription.getPendingUpdate() == null
+                    || !"subscription_update".equals(invoice.getBillingReason())
                     || !"open".equals(snapshot.status())) {
                 // GET と POST の間に paid/自然失効が先行しても、別請求書や確定済みを操作しない。
                 return snapshot;

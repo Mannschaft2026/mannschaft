@@ -366,7 +366,7 @@ public class BillingSubscriptionWebhookService {
                     if (!ownerVerified) {
                         yield WebhookProcessStatus.IGNORED;
                     }
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED", requestKey);
+                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED", requestKey, invoiceRef);
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_FINALIZED -> WebhookProcessStatus.PROCESSED;

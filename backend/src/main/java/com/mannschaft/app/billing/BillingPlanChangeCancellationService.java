@@ -202,16 +202,19 @@ public class BillingPlanChangeCancellationService {
     }
 
     /** pending invoice.paid では権利を切り替えず、取消だけを支払先行として閉じる。 */
-    void acknowledgePaid(BillingContractChangeEntity change) {
+    void acknowledgePaid(BillingContractChangeEntity change, String invoiceRef) {
         lockOperation(change.getOperationId());
-        paid(lockChange(change.getId()));
+        BillingContractChangeEntity locked = lockChange(change.getId());
+        if (invoiceRef != null && invoiceRef.equals(locked.getStripeInvoiceRef())) {
+            paid(locked);
+        }
     }
 
     /**
      * void と pending_update_expired の到着順には依存しない。
      * expiry/payment_failed は取消の決着根拠にせず、対象 invoice の void 帰属が確定するまで待つ。
      */
-    boolean failed(BillingContractChangeEntity change, String reason, String requestKey) {
+    boolean failed(BillingContractChangeEntity change, String reason, String requestKey, String invoiceRef) {
         BillingContractOperationEntity original = lockOperation(change.getOperationId());
         entityManager.find(BillingContractEntity.class, change.getContractId(), LockModeType.PESSIMISTIC_WRITE);
         BillingContractChangeEntity locked = lockChange(change.getId());
@@ -220,6 +223,7 @@ public class BillingPlanChangeCancellationService {
             return false;
         }
         if ("INVOICE_VOIDED".equals(reason) && !"UNKNOWN_REQUEST".equals(requestKey)
+                && invoiceRef != null && invoiceRef.equals(locked.getStripeInvoiceRef())
                 && !BillingOperationTransitions.isTerminal(operation.getStatus())) {
             boolean ownRequest = BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId())
                     .equals(requestKey);

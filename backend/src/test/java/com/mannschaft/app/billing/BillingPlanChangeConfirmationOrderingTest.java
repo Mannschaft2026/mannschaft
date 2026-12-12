@@ -110,7 +110,7 @@ class BillingPlanChangeConfirmationOrderingTest {
                 confirmationService, FIXED_CLOCK);
 
         // Saga は PR6a 資産。ここでは「reflection を1回実行して結果を返す」ことだけを模す。
-        given(sagaService.applyAndFinalize(any(UUID.class), any())).willAnswer(invocation -> {
+        given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {
             java.util.function.Supplier<?> reflection = invocation.getArgument(1);
             return reflection.get();
         });

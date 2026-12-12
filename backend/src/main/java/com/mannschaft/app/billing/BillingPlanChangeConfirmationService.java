@@ -99,11 +99,13 @@ public class BillingPlanChangeConfirmationService {
         }
         if (subscriptionRef != null && !subscriptionRef.isBlank()) {
             Optional<BillingContractChangeEntity> viaSubscription = resolveViaSubscription(subscriptionRef);
-            if (viaSubscription.isPresent()) {
+            if (viaSubscription.filter(change -> change.getStripeInvoiceRef() == null
+                    || invoiceRef.equals(change.getStripeInvoiceRef())).isPresent()) {
                 return viaSubscription;
             }
         }
-        return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef);
+        return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
+                .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
     }
 
     /**
@@ -234,11 +236,17 @@ public class BillingPlanChangeConfirmationService {
         if (!IN_FLIGHT.contains(change.getStatus())) {
             return;
         }
-        if (cancellationService != null) {
-            cancellationService.acknowledgePaid(change);
-        }
-        if (invoiceRef == null || invoiceRef.equals(change.getStripeInvoiceRef())) {
+        if (invoiceRef == null) {
             return;
+        }
+        if (invoiceRef.equals(change.getStripeInvoiceRef())) {
+            if (cancellationService != null) {
+                cancellationService.acknowledgePaid(change, invoiceRef);
+            }
+            return;
+        }
+        if (change.getStripeInvoiceRef() != null) {
+            return; // 保存済みの対象差額請求書を、同じsubscriptionの別請求書で置換しない。
         }
         BillingContractChangeEntity locked = changeRepository
                 .findByOperationIdAndDeletedAtIsNull(change.getOperationId())
@@ -246,6 +254,9 @@ public class BillingPlanChangeConfirmationService {
                         "change が見つからない: " + change.getOperationId()));
         locked.setStripeInvoiceRef(invoiceRef);
         changeRepository.saveAndFlush(locked);
+        if (cancellationService != null) {
+            cancellationService.acknowledgePaid(locked, invoiceRef);
+        }
     }
 
     /**
@@ -328,12 +339,12 @@ public class BillingPlanChangeConfirmationService {
      * @param errorCode operation に刻む error_code
      */
     void confirmFailed(BillingContractChangeEntity change, String errorCode) {
-        confirmFailed(change, errorCode, null);
+        confirmFailed(change, errorCode, null, null);
     }
 
     /** invoice.voided の署名検証済み request key を取消の帰属判定に渡す。 */
-    void confirmFailed(BillingContractChangeEntity change, String errorCode, String requestKey) {
-        if (cancellationService != null && cancellationService.failed(change, errorCode, requestKey)) {
+    void confirmFailed(BillingContractChangeEntity change, String errorCode, String requestKey, String invoiceRef) {
+        if (cancellationService != null && cancellationService.failed(change, errorCode, requestKey, invoiceRef)) {
             return;
         }
         if (!IN_FLIGHT.contains(change.getStatus())) {

@@ -64,7 +64,7 @@ class BillingPlanChangeConfirmationServiceTest {
 
         // applyAndFinalize/failAndRelease は PR6a 資産（Saga）そのもの。ここでは
         // 「reflection を1回実行して結果を返す」ことだけを模す（tx 境界自体は別番人の担当）。
-        given(sagaService.applyAndFinalize(any(UUID.class), any())).willAnswer(invocation -> {
+        given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {
             java.util.function.Supplier<?> reflection = invocation.getArgument(1);
             return reflection.get();
         });

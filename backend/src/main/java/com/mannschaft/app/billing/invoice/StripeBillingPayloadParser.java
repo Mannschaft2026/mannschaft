@@ -91,13 +91,15 @@ public class StripeBillingPayloadParser {
 
     /** 署名検証済みイベントの API リクエスト帰属。欠落時は自然イベントとして扱う。 */
     public String eventRequestIdempotencyKey(String payload) {
-        return root(payload).map(node -> {
-            JsonNode request = node.path("request");
-            if (request.isMissingNode() || !request.isNull() && !request.isObject()) {
-                return "UNKNOWN_REQUEST";
-            }
-            return text(request, "idempotency_key");
-        }).orElse("UNKNOWN_REQUEST");
+        JsonNode node = root(payload).orElse(null);
+        if (node == null) {
+            return "UNKNOWN_REQUEST";
+        }
+        JsonNode request = node.path("request");
+        if (request.isMissingNode() || !request.isNull() && !request.isObject()) {
+            return "UNKNOWN_REQUEST";
+        }
+        return text(request, "idempotency_key");
     }
 
     /** {@code data.object} が charge のときだけ {@link ChargeView} を返す。 */
