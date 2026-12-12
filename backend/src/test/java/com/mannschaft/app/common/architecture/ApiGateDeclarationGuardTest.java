@@ -44,9 +44,12 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3815);   // 3815 = 3811 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本
+                .isEqualTo(3816);   // 3816 = 3812 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本
                                     //   （BlogScopeSettingsController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 4|4。
                                     //   認可は BlogScopeSettingsAccessGuard#requireScopeManager）。
+                                    // 3812 = 3811 (main) + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token} 1本
+                                    //   （BlogPreviewController。ログイン不要で @IntentionallyPublic。contact-invite の公開プレビューと同じく
+                                    //   feature gate 未宣言の流儀で 新規 1|1。発行 POST・取消 DELETE は main 既存。旧 getBySlugWithPreviewToken は BlogPostController 内の分岐で別 mapping ではない）。
                                     // 3811 = 3810 (main) + CMP-261124-0159 PR-T 公開範囲変更の事前問い合わせ GET /api/v1/teams/{slug}/visibility-change-preview 1本
                                     //   （TeamController。メソッドの @AlwaysReachable(CORE) で宣言済みのため未宣言増加0。29|39 → 29|40）。
                                     // 3810 = 3806 (main) + CMP-260918-0508: 本文 PATCH・写真 GET/POST・本人編集設定 PATCH の4本。既存の紹介APIと同じ feature gate 方針。

@@ -6,6 +6,7 @@ import com.mannschaft.app.ticket.dto.CreateTicketProductRequest;
 import com.mannschaft.app.ticket.dto.TicketProductResponse;
 import com.mannschaft.app.ticket.dto.UpdateTicketProductRequest;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.mannschaft.app.ticket.service.TicketProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,6 +43,8 @@ public class TicketProductController {
 
     private final TicketProductService productService;
     private final TicketAccessGuard ticketAccessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final TicketContentAccessGate contentGate;
 
 
     /**
@@ -57,9 +60,9 @@ public class TicketProductController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (includeInactive) {
             // 販売停止中の商品は運用情報のため ADMIN のみ
-            ticketAccessGuard.requireTeamAdmin(teamId, currentUserId);
+            contentGate.requireAdminReadable(teamId, currentUserId);
         } else {
-            ticketAccessGuard.requireTeamMember(teamId, currentUserId);
+            contentGate.requireReadable(teamId, currentUserId);
         }
         List<TicketProductResponse> products = productService.listProducts(teamId, includeInactive);
         return ResponseEntity.ok(ApiResponse.of(products));

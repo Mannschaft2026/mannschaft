@@ -5,6 +5,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.TicketSummaryResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.mannschaft.app.ticket.service.TicketBookService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +33,8 @@ public class TicketSummaryController {
 
     private final TicketBookService bookService;
     private final TicketAccessGuard ticketAccessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final TicketContentAccessGate contentGate;
 
     /**
      * 顧客の全チケット残数を横断表示する（ADMIN）。
@@ -42,7 +45,7 @@ public class TicketSummaryController {
     public ResponseEntity<ApiResponse<TicketSummaryResponse>> getTicketSummary(
             @PathVariable Long teamId,
             @PathVariable Long userId) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
         TicketSummaryResponse response = bookService.getTicketSummary(teamId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

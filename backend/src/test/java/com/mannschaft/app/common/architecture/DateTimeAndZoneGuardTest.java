@@ -382,14 +382,17 @@ class DateTimeAndZoneGuardTest {
     // CMP-261021-0718: recordedAtを注入Clockへ移し、無引数nowを1件返済（3→2、1640→1639）。
     // CMP-261122-2356: 承認者の年齢判定を Clock 注入＋承認者の users.timezone へ移し、ParentalConsentService の
     // 無引数nowを返済（3→2、1639→1638）。
+    // CMP-261202-1736: ブログ下書きプレビューで BlogPostShareService の無引数nowを返済（1→0、1637→1636）。
     // 陣 A2b（再開時の下限）: 呼び出し元ゼロの OnboardingProgressEntity#updateLastRemindedAt() を削除し無引数nowを返済（4→3、1638→1637）。
     // CMP-260907-0001: カルテ写真の旧署名プロバイダ2実装を廃止し、無引数nowを2件返済。
+    // CMP-261202-1736: main 取り込みで 1635→1634（BlogPostShareService の返済1件と合算）。
     // CMP-261021-1341: EmailOutboxEntity の next_attempt_at 算出（applyBackoff / markPendingForRetry / prepareForEnqueue）を
     // 呼び出し側の注入 Clock から渡す基準時刻へ移し、無引数nowを返済（6→3、1635→1632）。
     // CMP-261002-1600: 通知クレジットの猶予期間の開始・判定を注入 Clock へ移し、NotificationCreditService（3→2）と
     // OrganizationNotificationBalanceEntity（1→0）の無引数nowを返済（1632→1630）。
     // CMP-261021-1345: 未知端末通知の是正で Auth2faService#issueTokenPair を削除し、無引数nowを返済（3→2、1630→1629）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1629;
+    // CMP-261202-1736 再取り込み: main の 1629 に本ブランチの BlogPostShareService 返済 -1 を合算（1629→1628）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1628;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を

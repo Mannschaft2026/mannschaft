@@ -41,6 +41,7 @@
 /blog                                                            # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
 /blog/posts/*                                                    # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
 /blog/posts/*/edit                                               # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
+/blog/preview/*                                                  # rule: 保留確定: ブログ（cms）は範囲内（有料記事の決済ゲートは A3-2 で無料扱い）
 /calendar                                                        # rule: 個人カレンダー（schedule）。シフト・成績の重ね表示は範囲外側で閉じる
 /care-links/invitations/*                                        # rule: 裁可5: CareLink 招待の受諾（子アカウント切替・代理操作の前提）
 /chat                                                            # api: 機械判定
