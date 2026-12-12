@@ -74,6 +74,8 @@ function isItemVisible(item: SidebarItem): boolean {
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
+  // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。SYSTEM_ADMIN は特別扱いしない。
+  if (item.access === 'content-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_CONTENT')))
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
   if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
