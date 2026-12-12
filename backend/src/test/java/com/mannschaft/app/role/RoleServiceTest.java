@@ -450,7 +450,7 @@ class RoleServiceTest {
         }
 
         @Test
-        @DisplayName("MEMBER→SUPPORTER: 旧在籍を TRANSFER で終え、SUPPORTER の在籍を作る。user_roles 行は作らない")
+        @DisplayName("MEMBER→SUPPORTER: 旧在籍を区分の付け替えとして終え、SUPPORTER の在籍を作る。user_roles 行は作らない")
         void MEMBERからSUPPORTERへの降格は在籍を付け替える() {
             stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
 
@@ -458,23 +458,24 @@ class RoleServiceTest {
 
             InOrder order = inOrder(userRoleRepository, membershipService);
             order.verify(userRoleRepository).delete(any(UserRoleEntity.class));
-            order.verify(membershipService).leaveByUserAndScope(
-                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            order.verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.SUPPORTER, USER_ID);
             order.verify(membershipService).join(any(MembershipCreateRequest.class));
             assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.SUPPORTER);
             verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
             verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(SCOPE_ID);
+            // D-3T: 役職の Repository へ届く退出の窓口（leave）は使わない
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
         }
 
         @Test
-        @DisplayName("MEMBER→GUEST: 旧在籍を TRANSFER で終え、在籍は作らない（GUEST は user_roles 行だけ）")
+        @DisplayName("MEMBER→GUEST: 旧在籍を区分の付け替えとして終え、在籍は作らない（GUEST は user_roles 行だけ）")
         void MEMBERからGUESTへの降格は在籍を終える() {
             stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
 
             roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(GUEST_ROLE_ID), USER_ID);
 
-            verify(membershipService).leaveByUserAndScope(
-                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            verify(membershipService).endForRoleKindChange(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, null, USER_ID);
             verify(membershipService, never()).join(any(MembershipCreateRequest.class));
             ArgumentCaptor<UserRoleEntity> saved = ArgumentCaptor.forClass(UserRoleEntity.class);
             verify(userRoleRepository).save(saved.capture());
@@ -493,8 +494,8 @@ class RoleServiceTest {
             verify(userRoleRepository).save(saved.capture());
             assertThat(saved.getValue().getRoleId()).isEqualTo(MEMBER_ROLE_ID);
             assertThat(saved.getValue().getTeamId()).isEqualTo(SCOPE_ID);
-            verify(membershipService).leaveByUserAndScope(
-                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.MEMBER, USER_ID);
             assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.MEMBER);
         }
 
@@ -505,6 +506,7 @@ class RoleServiceTest {
 
             roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(ADMIN_ROLE_ID), USER_ID);
 
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
             verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
             verify(membershipService, never()).join(any(MembershipCreateRequest.class));
             verify(userRoleRepository).save(any(UserRoleEntity.class));
@@ -521,6 +523,7 @@ class RoleServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("ROLE_001"));
             verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
             verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
             verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
         }
     }

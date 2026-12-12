@@ -87,4 +87,23 @@ class PersonalTimetableSlotMembershipRevokeListenerTest {
         verify(personalSlotRepository, never()).findByLinkedTeamIdAndOwnerUserId(any(), any());
     }
 
+    @Test
+    @DisplayName("PR-RC: 解除の失敗は握りつぶさず発行元へ伝える（同じトランザクションで巻き戻す）")
+    void 解除の失敗は伝播する() {
+        given(personalSlotRepository.findByLinkedTeamIdAndOwnerUserId(USER_ID, TEAM_ID))
+                .willThrow(new IllegalStateException("db down"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.onMembershipChanged(new MembershipChangedEvent(
+                USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("PR-RC: 発行元と同じトランザクションで動く（MANDATORY）")
+    void 発行元と同じトランザクション() throws Exception {
+        org.springframework.transaction.annotation.Transactional tx = PersonalTimetableSlotMembershipRevokeListener.class
+                .getMethod("onMembershipChanged", MembershipChangedEvent.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(tx.propagation()).isEqualTo(org.springframework.transaction.annotation.Propagation.MANDATORY);
+    }
 }

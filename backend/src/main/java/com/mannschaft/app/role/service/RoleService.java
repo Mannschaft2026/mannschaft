@@ -411,11 +411,31 @@ public class RoleService {
 
         // F00.5 §8.3 / EC-10（PR-RC）: 在籍の区分をロールにそろえる。実効ロールの解決は所属側の MEMBER を優先するため、
         // user_roles だけを書き換えると降格した人がメンバー限定の閲覧権限を持ち続ける。区分が変わるときは旧在籍を
-        // leave_reason=TRANSFER で終え、新しい在籍行を作る（GUEST は在籍を持たない）。終了・開始は既存の加入・退出の窓口
-        // （MembershipService#leaveByUserAndScope / #join）に委ね、REMOVED / ASSIGNED の発行・認可キャッシュの世代・
-        // member_count の再集計・役職の離任・権限グループの除去はそれぞれの既存処理が担う。
-        syncMembershipKind(targetUserId, scopeId, scopeType, currentKind,
-                membershipKindForRole(requestedRole.getName()), changedBy);
+        // leave_reason=TRANSFER で終え、新しい在籍行を作る（GUEST は在籍を持たない）。在籍の終了・開始のイベント
+        // （降格は REMOVED・MembershipEndedEvent、開始は ASSIGNED）が認可キャッシュの世代・member_count・後始末を担う。
+        // D-3T: 付け替えは changeRole の中に書く（新しい private の入口を増やさない）。終了は役職・ロールの Repository に
+        // 触れない membership の窓口 endForRoleKindChange（役職の離任は membership ドメインの同一 TX リスナー）、開始は
+        // 既存の関所 join（joinMembershipForRoleGrant と同じ経路）だけを使う。
+        RoleKind targetKind = membershipKindForRole(requestedRole.getName());
+        if (currentKind != targetKind) {
+            if (currentKind != null) {
+                membershipService.endForRoleKindChange(targetUserId, membershipScope, scopeId, targetKind, changedBy);
+            }
+            if (targetKind != null) {
+                // 移行バックフィル以前の欠落データ（MEMBER の在籍なし）の補填もこの経路（従来の冪等 join と同じ）。
+                MembershipCreateRequest joinReq = new MembershipCreateRequest();
+                joinReq.setUserId(targetUserId);
+                joinReq.setScopeType(membershipScope);
+                joinReq.setScopeId(scopeId);
+                joinReq.setRoleKind(targetKind);
+                joinReq.setInvitedBy(changedBy);
+                joinReq.setSource("ROLE_CHANGE");
+                // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
+                PlatformAccountAffiliationPolicy.runJudged(
+                        platformAccountAffiliationPolicy.judge(List.of(targetUserId)),
+                        () -> membershipService.join(joinReq));
+            }
+        }
         rolePermissionCleanupService.removeMismatched(targetUserId, scopeId, scopeType, requestedRole.getName());
 
         log.info("ロール変更完了: scopeType={}, scopeId={}, userId={}, newRoleId={}, changedBy={}",
@@ -1061,43 +1081,7 @@ public class RoleService {
         return permissionGroupRepository.findByOrganizationId(scopeId);
     }
 
-    /**
-     * F00.5 認可基盤根治: 権限ロール付与に伴い memberships へ MEMBER として入会させる。
-     *
-     * <p>権限ロール（ADMIN/DEPUTY_ADMIN/MEMBER）の付与・変更・譲渡では、認可の真実の源である
-     * memberships に在籍行が必要となる。本ヘルパーは {@link MembershipService#join} を冪等に呼び出し、
-     * 在籍行が無ければ作成、既にあれば何もしない。membership の role_kind は在籍有無のみを表すため
-     * 常に {@link RoleKind#MEMBER} とし、権限の細分は user_roles 側が担う。</p>
-     */
-    private void joinMembershipForRoleGrant(Long userId, Long scopeId, String scopeType,
-                                            Long invitedBy, String source) {
-        joinMembership(userId, scopeId, scopeType, invitedBy, source, RoleKind.MEMBER);
-    }
-
-    /**
-     * CMP-261124-0159 PR-RC: ロール変更で在籍の区分をロールにそろえる（F00.5 §8.3 / EC-10）。
-     *
-     * <p>区分が同じなら何もしない（MEMBER の在籍が欠けていれば冪等 join で補填する。移行バックフィル以前の欠落データ対策）。
-     * 区分が変わるなら、旧在籍を {@link LeaveReason#TRANSFER} で終えてから新しい区分の在籍行を作る（既存行の role_kind は
-     * UPDATE しない。履歴の保全）。GUEST（{@code targetKind == null}）は在籍を持たないので終えるだけ。
-     * 終了・開始は {@link MembershipService} の既存の窓口に委ねる（Repository を越境参照しない）。TEAM の SUPPORTER の
-     * 在籍の作成は関所 {@link MembershipService#join} が非公開チームを拒否する（呼び出し側の判定と二重の防御）。</p>
-     */
-    private void syncMembershipKind(Long userId, Long scopeId, String scopeType,
-                                    RoleKind currentKind, RoleKind targetKind, Long changedBy) {
-        if (currentKind == targetKind) {
-            return;
-        }
-        if (currentKind != null) {
-            ScopeType scope = "TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION;
-            membershipService.leaveByUserAndScope(userId, scope, scopeId, LeaveReason.TRANSFER, changedBy);
-        }
-        if (targetKind != null) {
-            joinMembership(userId, scopeId, scopeType, changedBy, "ROLE_CHANGE", targetKind);
-        }
-    }
-
-    /** ロール名に対応する在籍の区分（SUPPORTER → SUPPORTER、GUEST → 在籍なし、それ以外の権限ロール → MEMBER）。 */
+    /** ロール名に対応する在籍の区分（SUPPORTER → SUPPORTER、GUEST → 在籍なし、それ以外の権限ロール → MEMBER）。PR-RC。 */
     private static RoleKind membershipKindForRole(String roleName) {
         if ("SUPPORTER".equals(roleName)) {
             return RoleKind.SUPPORTER;
@@ -1108,13 +1092,21 @@ public class RoleService {
         return RoleKind.MEMBER;
     }
 
-    private void joinMembership(Long userId, Long scopeId, String scopeType,
-                                Long invitedBy, String source, RoleKind roleKind) {
+    /**
+     * F00.5 認可基盤根治: 権限ロール付与に伴い memberships へ MEMBER として入会させる。
+     *
+     * <p>権限ロール（ADMIN/DEPUTY_ADMIN/MEMBER）の付与・変更・譲渡では、認可の真実の源である
+     * memberships に在籍行が必要となる。本ヘルパーは {@link MembershipService#join} を冪等に呼び出し、
+     * 在籍行が無ければ作成、既にあれば何もしない。membership の role_kind は在籍有無のみを表すため
+     * 常に {@link RoleKind#MEMBER} とし、権限の細分は user_roles 側が担う。</p>
+     */
+    private void joinMembershipForRoleGrant(Long userId, Long scopeId, String scopeType,
+                                            Long invitedBy, String source) {
         MembershipCreateRequest req = new MembershipCreateRequest();
         req.setUserId(userId);
         req.setScopeType("TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION);
         req.setScopeId(scopeId);
-        req.setRoleKind(roleKind);
+        req.setRoleKind(RoleKind.MEMBER);
         req.setInvitedBy(invitedBy);
         req.setSource(source);
         // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。

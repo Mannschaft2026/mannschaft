@@ -9,6 +9,7 @@ import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.service.RolePermissionCacheGenerationService;
+import com.mannschaft.app.role.service.RolePermissionCleanupService;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -22,16 +23,28 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -62,6 +75,8 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
 
     private TransactionTemplate tx;
     private ScopeContentFixture fixture;
+    private final List<Long> extraUsers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Long> timetableIds = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -71,7 +86,23 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        tx.executeWithoutResult(t -> fixture.delete(em));
+        tx.executeWithoutResult(t -> {
+            if (!timetableIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM personal_timetable_slots WHERE personal_timetable_id IN (:ids)")
+                        .setParameter("ids", timetableIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM personal_timetables WHERE id IN (:ids)")
+                        .setParameter("ids", timetableIds).executeUpdate();
+            }
+            fixture.delete(em);
+            if (!extraUsers.isEmpty()) {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", extraUsers)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", extraUsers)
+                        .executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", extraUsers)
+                        .executeUpdate();
+            }
+        });
     }
 
     // ───────── (a)(b) 公開チームでの降格: 在籍の区分も変わり、非公開にしたチームの中身を読めない ─────────
@@ -197,8 +228,9 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
         assertThat(endedRows(supporter)).containsExactly("SUPPORTER:TRANSFER");
         assertThat(accessControlService.resolveEffectiveRoleName(supporter, fixture.teamId, "TEAM")).isEqualTo("MEMBER");
         assertThat(generation()).isGreaterThan(generationBefore);
-        assertThat(changeTypes(supporter))
-                .contains(MembershipChangedEvent.ChangeType.REMOVED, MembershipChangedEvent.ChangeType.ASSIGNED);
+        assertThat(changeTypes(supporter)).as("昇格はスコープを離れないので REMOVED を出さない（後始末で昇格した人の状態を消さない）")
+                .contains(MembershipChangedEvent.ChangeType.ASSIGNED)
+                .doesNotContain(MembershipChangedEvent.ChangeType.REMOVED);
         assertThat(memberCount()).isEqualTo(liveMemberCount());
 
         setVisibility("MEMBERS_AND_ABOVE");
@@ -270,6 +302,83 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo("SUPPORTER");
     }
 
+    // ───────── 途中で失敗したときの原子性（個人時間割のリンク） ─────────
+
+    @Test
+    @DisplayName("降格の途中（在籍の付け替えの後）で失敗すると、ロール・在籍・個人時間割のリンクがすべて元のまま残る。成功すればリンクは外れる")
+    void 途中で失敗したらリンクも残る() {
+        setVisibility("SUPPORTERS_AND_ABOVE");
+        Long member = user(Actor.MEMBER);
+        insertMemberRoleRow(member);
+        Long slotId = insertLinkedSlot(member);
+        Map<String, List<String>> before = snapshot(member);
+
+        RoleService target = AopTestUtils.getUltimateTargetObject(roleService);
+        Object real = ReflectionTestUtils.getField(target, "rolePermissionCleanupService");
+        RolePermissionCleanupService failing = Mockito.mock(RolePermissionCleanupService.class);
+        Mockito.doThrow(new IllegalStateException("PR-RC 試練: 在籍の付け替えの後の失敗"))
+                .when(failing).removeMismatched(any(), any(), any(), any());
+        ReflectionTestUtils.setField(target, "rolePermissionCleanupService", failing);
+        try {
+            assertThatThrownBy(() -> roleService.changeRole(fixture.teamId, "TEAM", member,
+                    new RoleChangeRequest(roleId("GUEST")), user(Actor.ADMIN)))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            ReflectionTestUtils.setField(target, "rolePermissionCleanupService", real);
+        }
+
+        assertThat(snapshot(member)).as("ロール・在籍は元のまま").isEqualTo(before);
+        assertThat(linkedTeamId(slotId)).as("個人時間割のリンクも元のまま（解除だけが先にコミットされない）")
+                .isEqualTo(fixture.teamId);
+
+        roleService.changeRole(fixture.teamId, "TEAM", member, new RoleChangeRequest(roleId("GUEST")), user(Actor.ADMIN));
+        assertThat(linkedTeamId(slotId)).as("降格が成功すればリンクは外れる").isNull();
+    }
+
+    // ───────── 並行: 在籍の無い GUEST の同時昇格 ─────────
+
+    @Test
+    @DisplayName("在籍の無い GUEST 2 人を同じチームで同時に昇格しても（20 回）、デッドロックせず両方とも MEMBER の在籍になる")
+    void 在籍の無いGUESTの同時昇格はデッドロックしない() throws Exception {
+        setVisibility("SUPPORTERS_AND_ABOVE");
+        Long admin = user(Actor.ADMIN);
+        Long memberRole = roleId("MEMBER");
+        // 認可キャッシュ世代の行を先に作っておく（世代の初回作成どうしの競合ではなく、在籍の読み取りの競合だけを見る）
+        roleService.changeRole(fixture.teamId, "TEAM", newGuest(), new RoleChangeRequest(memberRole), admin);
+        int deadlocks = 0;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 20; round++) {
+                List<Long> guests = List.of(newGuest(), newGuest());
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                List<Future<Throwable>> futures = new ArrayList<>();
+                for (Long guest : guests) {
+                    futures.add(pool.submit(() -> {
+                        barrier.await(10, TimeUnit.SECONDS);
+                        try {
+                            roleService.changeRole(fixture.teamId, "TEAM", guest, new RoleChangeRequest(memberRole), admin);
+                            return null;
+                        } catch (Throwable t) {
+                            return t;
+                        }
+                    }));
+                }
+                for (int i = 0; i < guests.size(); i++) {
+                    Throwable failure = futures.get(i).get(60, TimeUnit.SECONDS);
+                    if (isDeadlock(failure)) {
+                        deadlocks++;
+                    }
+                    assertThat(failure).as("round=%s guest=%s", round, i).isNull();
+                    assertThat(snapshot(guests.get(i))).as("round=%s guest=%s", round, i)
+                            .isEqualTo(Map.of("memberships", List.of("MEMBER"), "userRoles", List.of("MEMBER")));
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
+
     // ───────── helpers ─────────
 
     /**
@@ -281,6 +390,52 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                         + "organization_id, created_at, updated_at) VALUES (:u, :r, :t, NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP())")
                 .setParameter("u", userId).setParameter("r", roleId("MEMBER")).setParameter("t", fixture.teamId)
                 .executeUpdate());
+    }
+
+    /** 在籍の無い GUEST（ロール変更で作った GUEST と同じ形）を作る。後始末用に記録する。 */
+    private Long newGuest() {
+        Long id = 9_700_000_000L + ThreadLocalRandom.current().nextLong(0, 90_000_000L) * 10;
+        extraUsers.add(id);
+        tx.executeWithoutResult(t -> {
+            MembershipTestHelper.insertActiveUser(em, id);
+            MembershipTestHelper.insertUserRole(em, id, "GUEST", fixture.teamId, null);
+        });
+        return id;
+    }
+
+    private static boolean isDeadlock(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.dao.CannotAcquireLockException
+                    || String.valueOf(t.getMessage()).contains("Deadlock")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 当該チームへリンクした個人時間割のコマを 1 件作る（作った行は tearDown で消す）。 */
+    private Long insertLinkedSlot(Long ownerUserId) {
+        return tx.execute(t -> {
+            em.createNativeQuery("INSERT INTO personal_timetables (user_id, name, effective_from, status, visibility, "
+                            + "week_pattern_enabled, created_at, updated_at) VALUES (:u, 'PR-RC 試練', UTC_DATE(), 'ACTIVE', "
+                            + "'PRIVATE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())")
+                    .setParameter("u", ownerUserId).executeUpdate();
+            Long timetableId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+            timetableIds.add(timetableId);
+            em.createNativeQuery("INSERT INTO personal_timetable_slots (personal_timetable_id, day_of_week, period_number, "
+                            + "week_pattern, subject_name, linked_team_id, auto_sync_changes, created_at, updated_at) "
+                            + "VALUES (:p, 'MON', 1, 'EVERY', 'PR-RC 試練', :t, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())")
+                    .setParameter("p", timetableId).setParameter("t", fixture.teamId).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+        });
+    }
+
+    private Long linkedTeamId(Long slotId) {
+        return tx.execute(t -> {
+            Object v = em.createNativeQuery("SELECT linked_team_id FROM personal_timetable_slots WHERE id = :id")
+                    .setParameter("id", slotId).getSingleResult();
+            return v == null ? null : ((Number) v).longValue();
+        });
     }
 
     private void setVisibility(String visibility) {

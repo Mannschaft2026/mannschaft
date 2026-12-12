@@ -41,6 +41,11 @@ import java.util.List;
  * トランザクション proxy 起動）<b>より前</b>に評価するため、no-op の {@code ASSIGNED}/{@code CHANGED} では
  * REQUIRES_NEW トランザクションも 2 本目コネクション取得も一切発生しない。本番のロール変更ホットパスから
  * 不要なコネクション増幅を除去する実挙動修正であり、REMOVED 時の自動リンク解除は従来通り維持される。</p>
+ *
+ * <p><b>CMP-261124-0159 PR-RC</b>: REQUIRES_NEW をやめ、発行元と同じトランザクション（MANDATORY）で解除する。
+ * 解除だけが先にコミットされ、発行元のロールバックでリンクだけが失われる欠陥を除く（2 本目のコネクションも取らない）。
+ * REMOVED の発行元（{@code MembershipService#leave}・{@code #endForRoleKindChange}・{@code RoleService} の補填・
+ * 一括退出の再発行 {@code MembershipsBulkEndedEventAdapter}）はいずれもトランザクションの中で発行する。</p>
  */
 @Slf4j
 @Component
@@ -52,15 +57,17 @@ public class PersonalTimetableSlotMembershipRevokeListener {
     /**
      * チーム脱退（{@code REMOVED} かつ {@code TEAM}）イベントのみを受信してリンクを自動解除する。
      *
-     * <p>condition で TEAM＋REMOVED に限定しているため、メソッド本体（および包む REQUIRES_NEW
-     * トランザクション）は実際にリンク解除の可能性がある場合にのみ起動される。{@code scopeType}/
+     * <p>condition で TEAM＋REMOVED に限定しているため、メソッド本体は実際にリンク解除の可能性がある場合にのみ起動される。
+     * CMP-261124-0159 PR-RC: 発行元（退出・除名・ロール変更による在籍の付け替え）と同じトランザクションで解除する
+     * （{@link Propagation#MANDATORY}）。従来の REQUIRES_NEW では解除だけが先にコミットされ、発行元が後で失敗して
+     * ロールバックしてもリンクだけが失われていた。例外は捕捉せず発行元へ伝える（解除の失敗で在籍の終了ごと巻き戻す）。{@code scopeType}/
      * {@code changeType} は {@link MembershipChangedEvent} のコンパクトコンストラクタで非 null が
      * 保証されるため、SpEL で NPE の懸念はない。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。チーム脱退に伴う個人時間割コマの連携解除。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
     @EventListener(condition = "#event.changeType().name() == 'REMOVED' && #event.scopeType().equalsIgnoreCase('TEAM')")
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.MANDATORY)
     public void onMembershipChanged(MembershipChangedEvent event) {
         // condition で TEAM＋REMOVED に限定済みだが、直接呼び出し等に備えた防御としてガードを残す（no-op で無害）。
         if (event.changeType() != MembershipChangedEvent.ChangeType.REMOVED) {
@@ -70,20 +77,15 @@ public class PersonalTimetableSlotMembershipRevokeListener {
             return;
         }
 
-        try {
-            List<PersonalTimetableSlotEntity> slots = personalSlotRepository
-                    .findByLinkedTeamIdAndOwnerUserId(event.userId(), event.scopeId());
-            for (PersonalTimetableSlotEntity s : slots) {
-                s.unlink();
-            }
-            if (!slots.isEmpty()) {
-                personalSlotRepository.saveAll(slots);
-                log.info("チーム脱退に伴うリンク自動解除: userId={}, teamId={}, slotCount={}",
-                        event.userId(), event.scopeId(), slots.size());
-            }
-        } catch (Exception ex) {
-            log.error("PersonalTimetableSlotMembershipRevokeListener 失敗: userId={}, teamId={}, error={}",
-                    event.userId(), event.scopeId(), ex.getMessage(), ex);
+        List<PersonalTimetableSlotEntity> slots = personalSlotRepository
+                .findByLinkedTeamIdAndOwnerUserId(event.userId(), event.scopeId());
+        for (PersonalTimetableSlotEntity s : slots) {
+            s.unlink();
+        }
+        if (!slots.isEmpty()) {
+            personalSlotRepository.saveAll(slots);
+            log.info("チーム脱退に伴うリンク自動解除: userId={}, teamId={}, slotCount={}",
+                    event.userId(), event.scopeId(), slots.size());
         }
     }
 }

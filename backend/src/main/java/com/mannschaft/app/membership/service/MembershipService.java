@@ -23,6 +23,7 @@ import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.entity.PositionEntity;
 import com.mannschaft.app.membership.event.MembershipEndedEvent;
+import com.mannschaft.app.membership.event.MembershipRoleKindTransferredEvent;
 import com.mannschaft.app.membership.event.TeamEffortMembershipRevokedEvent;
 import com.mannschaft.app.membership.repository.MemberPositionRepository;
 import com.mannschaft.app.membership.repository.MembershipRepository;
@@ -673,16 +674,97 @@ public class MembershipService {
     }
 
     /**
-     * user 行ロック後の変更処理向けに、現在の在籍の区分（{@code role_kind}）を悲観ロック読取で返す（CMP-261124-0159 PR-RC）。
+     * user 行ロック後の変更処理向けに、現在の在籍の区分（{@code role_kind}）を最新の行で返す（CMP-261124-0159 PR-RC）。
      *
-     * <p>ロール変更（{@code RoleService#changeRole}）が在籍の区分をロールにそろえるために使う。REPEATABLE READ の
-     * スナップショットではなく最新の行を読む（非公開化が先にサポーターの在籍を終えていれば空）。TEAM では呼び出し側が
-     * 先にチーム行を {@code FOR SHARE} で取る（ロック順 users → teams → memberships）。</p>
+     * <p>ロール変更（{@code RoleService#changeRole}）が在籍の区分をロールにそろえるために使う。呼び出し側は対象の users 行を
+     * 既にロックしている（在籍行を作る経路はすべて users 行をロックするので、在籍が無いことはスナップショットで確定できる）。
+     * 在籍が無いときに {@code FOR UPDATE} で検索すると挿入先のギャップをロックし、同じチームで在籍の無い GUEST を並行して
+     * 昇格したときに挿入どうしが循環待ちになる。そのため、在籍があるときだけ主キーで行をロックして最新の状態を読み直す
+     * （非公開化が users 行をロックせずに在籍を終えた場合は空）。TEAM では呼び出し側が先にチーム行を {@code FOR SHARE} で取る。</p>
      */
     @Transactional
     public Optional<RoleKind> findActiveRoleKindForUpdate(Long userId, ScopeType scopeType, Long scopeId) {
-        return membershipRepository.findActiveByUserAndScopeForUpdate(userId, scopeType, scopeId)
-                .map(MembershipEntity::getRoleKind);
+        return lockActiveWithoutGapLock(userId, scopeType, scopeId).map(MembershipEntity::getRoleKind);
+    }
+
+    /**
+     * ロール変更に伴う在籍の区分の付け替えで、現在の在籍を {@link LeaveReason#TRANSFER} で終える（CMP-261124-0159 PR-RC・
+     * F00.5 EC-10「旧行を TRANSFER で終え、新しい行を INSERT」）。新しい区分の行は呼び出し側が {@link #join} で作る。
+     *
+     * <p>前提: 呼び出し側（{@code RoleService#changeRole}）が対象の users 行・（TEAM なら）チーム行のロック、最後の ADMIN 保護、
+     * 権限グループの除去を同じトランザクションで済ませている。本メソッドは在籍の行と、在籍の終了に伴うイベントだけを扱う
+     * （ロール・利用者の Repository に触れない）。</p>
+     *
+     * <ul>
+     *   <li>TEAM の加入期間は明示終了として共有の扱いを REVOKED にし、{@link TeamEffortMembershipRevokedEvent} を発行する</li>
+     *   <li>現役の役職は {@link MembershipRoleKindTransferredEvent} を受ける membership ドメインのリスナーが同じトランザクションで離任させる</li>
+     *   <li>メンバー・サポーターの資格を失う変更（{@code nextKind} が MEMBER 以外。降格・GUEST への変更）は、退出と同じく
+     *       {@link MembershipChangedEvent}（REMOVED）・{@link MembershipEndedEvent}・監査（MEMBER 区分の REMOVED）を発行する
+     *       （チャット参加行・個人時間割のリンク・キャッシュ等の後始末を退出と同じにする）</li>
+     *   <li>昇格（SUPPORTER → MEMBER）は利用者がスコープを離れないので REMOVED・{@link MembershipEndedEvent} を発行しない
+     *       （後始末で昇格した人の状態を消さない）。開始側のイベントは {@link #join} が発行する</li>
+     * </ul>
+     *
+     * @param nextKind 付け替え後の区分（GUEST への変更なら null）
+     * @return 在籍を終えたら true、在籍が無く何もしなかったら false
+     */
+    @Transactional
+    public boolean endForRoleKindChange(Long userId, ScopeType scopeType, Long scopeId, RoleKind nextKind,
+                                        Long changedBy) {
+        Optional<MembershipEntity> active = lockActiveWithoutGapLock(userId, scopeType, scopeId);
+        if (active.isEmpty() || active.get().getRoleKind() == nextKind) {
+            return false;
+        }
+        MembershipEntity entity = active.get();
+        LocalDateTime now = LocalDateTime.now();
+        entity.setLeftAt(now);
+        entity.setLeaveReason(LeaveReason.TRANSFER);
+        EffortShareDisposition disposition = dispositionFor(entity, MembershipEndCause.EXPLICIT_MEMBERSHIP_END);
+        entity.setEffortShareDisposition(disposition);
+        membershipRepository.save(entity);
+        if (disposition == EffortShareDisposition.REVOKED) {
+            publishTeamEffortRevoked(entity);
+        }
+        eventPublisher.publishEvent(new MembershipRoleKindTransferredEvent(entity.getId(), now));
+
+        if (nextKind != RoleKind.MEMBER) {
+            eventPublisher.publishEvent(new MembershipChangedEvent(
+                    userId, scopeType.name(), scopeId, MembershipChangedEvent.ChangeType.REMOVED));
+            eventPublisher.publishEvent(new MembershipEndedEvent(
+                    userId, scopeType, scopeId, now.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
+            if (entity.getRoleKind() != RoleKind.SUPPORTER) {
+                Long actorId = changedBy != null ? changedBy : userId;
+                if (scopeType == ScopeType.TEAM) {
+                    eventPublisher.publishEvent(new TeamMemberAuditEvent(
+                            actorId, userId, scopeId, TeamMemberAuditEvent.SubType.REMOVED));
+                } else if (scopeType == ScopeType.ORGANIZATION) {
+                    eventPublisher.publishEvent(new OrganizationMemberAuditEvent(
+                            actorId, userId, scopeId, OrganizationMemberAuditEvent.SubType.REMOVED));
+                }
+            }
+        }
+        log.info("区分の付け替えで在籍を終了: membershipId={}, userId={}, scopeType={}, scopeId={}, roleKind={}, nextKind={}",
+                entity.getId(), userId, scopeType, scopeId, entity.getRoleKind(), nextKind);
+        return true;
+    }
+
+    /**
+     * 在籍中の行を、挿入先のギャップをロックせずに最新の状態で読む（PR-RC）。スナップショットで行が見えたときだけ主キーで
+     * {@code FOR UPDATE} し、永続化コンテキストの古い値を DB の最新行で上書きしてから在籍中かを判定する。
+     */
+    private Optional<MembershipEntity> lockActiveWithoutGapLock(Long userId, ScopeType scopeType, Long scopeId) {
+        Optional<Long> id = membershipRepository.findActiveByUserAndScope(userId, scopeType, scopeId)
+                .map(MembershipEntity::getId);
+        if (id.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<MembershipEntity> locked = membershipRepository.findByIdForUpdate(id.get());
+        if (locked.isEmpty()) {
+            return Optional.empty();
+        }
+        MembershipEntity entity = locked.get();
+        entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
+        return entity.isActive() ? Optional.of(entity) : Optional.empty();
     }
 
     /** authz統合用にactive direct membershipのrole_kindだけを返す。 */
