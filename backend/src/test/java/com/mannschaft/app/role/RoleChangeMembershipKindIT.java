@@ -359,18 +359,26 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
         MembershipService gated = Mockito.mock(MembershipService.class, AdditionalAnswers.delegatesTo(real));
         Mockito.doAnswer(inv -> {
             Object found = real.findActiveRoleKindForUpdate(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
-            afterSearch.get().await(20, TimeUnit.SECONDS);
+            try {
+                afterSearch.get().await(20, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException e) {
+                throw new IllegalStateException("待ち合わせに失敗（片方のトランザクションが在籍の検索より前で止まった）", e);
+            }
             return found;
         }).when(gated).findActiveRoleKindForUpdate(any(), any(), any());
 
         int deadlocks = 0;
         ExecutorService pool = Executors.newFixedThreadPool(2);
         ReflectionTestUtils.setField(target, "membershipService", gated);
+        List<String> createdIndexes = createProductionLookupIndexes();
         try {
             for (int round = 0; round < 20; round++) {
-                // 隣り合う ID にして、在籍の索引上で同じギャップに入るようにする
+                // 2 人を在籍の索引上の同じギャップに置く（間に在籍の行を置かない）。ロールの索引では、片方のロール行の
+                // ロック読み取り（範囲の次の行まで取る）がもう片方の行に届いて直列化しないよう、間に在籍の無い利用者の
+                // ロール行を 1 件はさむ（その利用者は変更しない）
                 long base = 9_700_000_000L + randomOffset();
-                List<Long> guests = List.of(newGuest(base), newGuest(base + 1));
+                newGuest(base + 1);
+                List<Long> guests = List.of(newGuest(base), newGuest(base + 2));
                 afterSearch.set(new CyclicBarrier(2));
                 CyclicBarrier start = new CyclicBarrier(2);
                 List<Future<Throwable>> futures = new ArrayList<>();
@@ -401,6 +409,7 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
         } finally {
             ReflectionTestUtils.setField(target, "membershipService", real);
             pool.shutdownNow();
+            dropIndexes(createdIndexes);
         }
         assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
     }
@@ -452,6 +461,37 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                         + "organization_id, created_at, updated_at) VALUES (:u, :r, :t, NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP())")
                 .setParameter("u", userId).setParameter("r", roleId("MEMBER")).setParameter("t", fixture.teamId)
                 .executeUpdate());
+    }
+
+    /**
+     * 本番の検索用の索引（migration V60.004 の idx_memberships_user(user_id, left_at)・V2.006 の
+     * uq_user_roles_user_scope(user_id, scope_key) に相当する (user_id, team_id)）を、無ければ一時的に作る。
+     * 試験のスキーマは Entity から作る（ddl-auto=create）ため索引が無く、ロック読み取りが表全体を走査して直列化し、
+     * 本番のロックの形（利用者の範囲とその次のギャップ）を再現できない。作った索引の名前を返す（後で消す）。
+     */
+    private List<String> createProductionLookupIndexes() {
+        List<String> created = new ArrayList<>();
+        String[][] specs = {
+                {"memberships", "idx_prrc_memberships_user", "(user_id, left_at)"},
+                {"user_roles", "idx_prrc_user_roles_user_team", "(user_id, team_id)"}};
+        for (String[] spec : specs) {
+            boolean exists = tx.execute(t -> ((Number) em.createNativeQuery("SELECT COUNT(*) FROM information_schema.statistics "
+                            + "WHERE table_schema = DATABASE() AND table_name = :t AND index_name = :i")
+                    .setParameter("t", spec[0]).setParameter("i", spec[1]).getSingleResult()).longValue() > 0);
+            if (!exists) {
+                tx.executeWithoutResult(t -> em.createNativeQuery("CREATE INDEX " + spec[1] + " ON " + spec[0] + " " + spec[2])
+                        .executeUpdate());
+                created.add(spec[0] + "." + spec[1]);
+            }
+        }
+        return created;
+    }
+
+    private void dropIndexes(List<String> tableDotIndex) {
+        for (String entry : tableDotIndex) {
+            String[] parts = entry.split("\\.");
+            tx.executeWithoutResult(t -> em.createNativeQuery("DROP INDEX " + parts[1] + " ON " + parts[0]).executeUpdate());
+        }
     }
 
     private static long randomOffset() {

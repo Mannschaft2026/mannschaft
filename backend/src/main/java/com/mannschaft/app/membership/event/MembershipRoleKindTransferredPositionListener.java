@@ -2,6 +2,7 @@ package com.mannschaft.app.membership.event;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.repository.MemberPositionRepository;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -33,8 +35,10 @@ public class MembershipRoleKindTransferredPositionListener {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onTransferred(MembershipRoleKindTransferredEvent event) {
         List<MemberPositionEntity> positions = memberPositionRepository.findCurrentByMembership(event.membershipId());
+        // 役職の ended_at はサーバの壁時計（退出 MembershipService#leave の自動離任と同じ値の意味）
+        LocalDateTime endedAt = LocalDateTime.ofInstant(event.endedAt(), UserZoneLocalDateTimeParser.SERVER_ZONE);
         for (MemberPositionEntity position : positions) {
-            position.setEndedAt(event.endedAt());
+            position.setEndedAt(endedAt);
         }
         if (!positions.isEmpty()) {
             memberPositionRepository.saveAll(positions);

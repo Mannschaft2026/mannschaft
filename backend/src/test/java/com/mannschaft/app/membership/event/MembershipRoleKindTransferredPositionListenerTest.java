@@ -1,5 +1,6 @@
 package com.mannschaft.app.membership.event;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.repository.MemberPositionRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -34,9 +35,10 @@ class MembershipRoleKindTransferredPositionListenerTest {
         given(memberPositionRepository.findCurrentByMembership(700L)).willReturn(List.of(position));
         LocalDateTime endedAt = LocalDateTime.of(2026, 12, 12, 10, 0);
 
-        listener.onTransferred(new MembershipRoleKindTransferredEvent(700L, endedAt));
+        listener.onTransferred(new MembershipRoleKindTransferredEvent(700L,
+                endedAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
 
-        assertThat(position.getEndedAt()).isEqualTo(endedAt);
+        assertThat(position.getEndedAt()).as("サーバの壁時計で離任").isEqualTo(endedAt);
         verify(memberPositionRepository).saveAll(List.of(position));
     }
 
