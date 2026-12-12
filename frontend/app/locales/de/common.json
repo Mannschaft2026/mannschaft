@@ -987,6 +987,23 @@
       "failed": "Automatisches Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie auf „Speichern“.",
       "failedInvalid": "Automatisches Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite."
     },
+    "preview": {
+      "pageTitle": "Vorschau",
+      "invalid": "Der Link ist ungültig oder abgelaufen.",
+      "notice": "Dies ist die Vorschau eines unveröffentlichten Entwurfs.",
+      "expiresAt": "Link gültig bis: {time}",
+      "title": "Vorschau-Link",
+      "description": "Erstellt einen Link, mit dem auch Personen ohne Konto diesen Entwurf ansehen können. Der Link läuft nach 24 Stunden ab, und ein neuer Link macht den vorherigen ungültig.",
+      "issue": "Vorschau-Link erstellen",
+      "copy": "Link kopieren",
+      "revoke": "Deaktivieren",
+      "copied": "Link kopiert",
+      "copyFailed": "Der Link konnte nicht kopiert werden",
+      "issueFailed": "Der Vorschau-Link konnte nicht erstellt werden",
+      "revokeFailed": "Der Vorschau-Link konnte nicht deaktiviert werden",
+      "revoked": "Vorschau-Link deaktiviert",
+      "onceNotice": "Dieser Link wird nur jetzt angezeigt. Nach dem Verlassen dieser Ansicht kann er nicht erneut angezeigt werden; erstellen Sie bei Bedarf einen neuen."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Tag hinzufügen",

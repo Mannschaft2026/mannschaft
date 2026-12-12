@@ -1828,6 +1828,8 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_027", HttpStatus.CONFLICT),
             // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
             Map.entry("CMS_028", HttpStatus.SERVICE_UNAVAILABLE),
+            // CMS_029（閲覧できない状態の記事へのプレビュー発行）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_029", HttpStatus.CONFLICT),
             // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
             Map.entry("CMS_030", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
