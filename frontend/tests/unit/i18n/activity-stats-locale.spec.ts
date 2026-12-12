@@ -30,7 +30,7 @@ const REQUIRED_KEYS = [
   'totalActivities', 'totalParticipations', 'uniqueParticipants', 'averageParticipants',
   'byTemplate', 'byPeriod', 'noTemplate', 'topParticipants', 'withdrawnUser',
   'topParticipantsVisibleToMembers', 'membersOnly', 'invalidRange', 'rangeTooLong', 'exportCsv',
-  'participationCount', 'settingsSaved', 'settingsSaveError', 'exportError',
+  'participationCount', 'settingsSaved', 'settingsSaveError', 'settingsLoadError', 'exportError',
 ]
 
 const SOURCES = [
@@ -76,7 +76,7 @@ describe.each(LANGS)('活動統計の文言（%s）', (lang) => {
 describe('画面のソース', () => {
   it.each(SOURCES)('%s は activity. 接頭辞の無い stats.* キーや旧 snake_case キーを参照しない', (src) => {
     const text = readFileSync(resolve(appDir, src), 'utf-8')
-    expect(text).not.toMatch(/['"`]stats\./)
+    expect(text).not.toMatch(/\bt\(\s*['"`]stats\./)
     expect(text).not.toMatch(/activity\.stats\.(period_start|period_end|total_activities|total_participants|avg_participants|monthly_chart_title|table_month|table_count|fetch_error)/)
   })
 

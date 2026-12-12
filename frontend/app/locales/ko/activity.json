@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "활동 통계",
-      "period_start": "기간 시작",
-      "period_end": "기간 종료",
-      "aggregate": "집계",
-      "total_activities": "총 활동 수",
-      "total_participants": "총 참가자 수",
-      "avg_participants": "평균 참가자 수",
-      "monthly_chart_title": "월별 활동 건수",
-      "table_month": "월",
-      "table_count": "활동 건수",
-      "fetch_error": "통계를 가져오는 데 실패했습니다"
-    },
     "template": {
       "page_title": "활동 템플릿 관리",
       "create_button": "템플릿 생성",
