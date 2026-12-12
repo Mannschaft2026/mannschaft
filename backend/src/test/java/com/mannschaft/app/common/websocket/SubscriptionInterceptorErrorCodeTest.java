@@ -79,12 +79,21 @@ class SubscriptionInterceptorErrorCodeTest {
         @Mock
         private AccessControlService accessControlService;
 
+        @Mock
+        private com.mannschaft.app.common.ScopeContentAccessGate emergencyScopeContentAccessGate;
+
         private static final String DEST = "/topic/teams/7/emergency-closures/1/confirmations";
+
+        private EmergencyClosureSubscriptionInterceptor newInterceptor() {
+            return new EmergencyClosureSubscriptionInterceptor(
+                    new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(
+                            accessControlService, emergencyScopeContentAccessGate));
+        }
 
         @Test
         @DisplayName("未認証 → UNAUTHENTICATED（文言は従来どおり）")
         void 未認証() {
-            var interceptor = new EmergencyClosureSubscriptionInterceptor(accessControlService);
+            var interceptor = newInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, null), channel),
                     StompErrorCode.UNAUTHENTICATED, "臨時休業確認状況の購読権限がありません");
         }
@@ -93,7 +102,7 @@ class SubscriptionInterceptorErrorCodeTest {
         @DisplayName("認証済み・ADMIN でない → FORBIDDEN")
         void 権限なし() {
             when(accessControlService.isAdminOrAbove(77L, 7L, "TEAM")).thenReturn(false);
-            var interceptor = new EmergencyClosureSubscriptionInterceptor(accessControlService);
+            var interceptor = newInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, 77L), channel),
                     StompErrorCode.FORBIDDEN, "臨時休業確認状況の購読権限がありません");
         }
@@ -101,7 +110,7 @@ class SubscriptionInterceptorErrorCodeTest {
         @Test
         @DisplayName("teamId が数値範囲外 → INVALID_DESTINATION")
         void 宛先不正() {
-            var interceptor = new EmergencyClosureSubscriptionInterceptor(accessControlService);
+            var interceptor = newInterceptor();
             String dest = "/topic/teams/99999999999999999999999/emergency-closures/1/confirmations";
             assertRejected(() -> interceptor.preSend(subscribe(dest, 77L), channel),
                     StompErrorCode.INVALID_DESTINATION, "不正");

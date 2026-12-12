@@ -1,6 +1,7 @@
 package com.mannschaft.app.incident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.incident.IncidentErrorCode;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
@@ -31,6 +32,9 @@ public class IncidentCategoryService {
 
     /** 認可根治戦役 Wave3-B3: incident カテゴリ管理への認可敷設で使用する。 */
     private final AccessControlService accessControlService;
+
+    /** 在籍確認の入口。非公開チームの上限（F00 §20）を含む共通の門。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // DTOクラス定義
@@ -141,7 +145,7 @@ public class IncidentCategoryService {
      * @return カテゴリレスポンス一覧
      */
     public List<IncidentCategoryResponse> listCategories(String scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         return categoryRepository
                 .findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId)
@@ -227,7 +231,7 @@ public class IncidentCategoryService {
      * 通常の {@code checkMembership}（403）ではなく entity の NOT_FOUND コード（404）を投げる。
      */
     private void requireMemberOrConceal(IncidentCategoryEntity category, Long userId) {
-        if (!accessControlService.isMember(userId, category.getScopeId(), category.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, category.getScopeId(), category.getScopeType())) {
             throw new BusinessException(IncidentErrorCode.INCIDENT_001);
         }
     }
