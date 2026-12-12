@@ -161,7 +161,7 @@ describe('LP の範囲外導線（先行リリース A4-2 T7）', () => {
 
   describe('SEO（OGP は SSR で出る）', () => {
     async function ogDescription(): Promise<string> {
-      const head = useNuxtApp().runWithContext(() => injectHead())
+      const head = await useNuxtApp().runWithContext(() => injectHead())
       const tags = await head.resolveTags()
       return String(tags.find((tag) => tag.tag === 'meta' && tag.props.property === 'og:description')?.props.content ?? '')
     }
