@@ -1018,6 +1018,17 @@
       "deleteFailed": "Löschen fehlgeschlagen"
     },
     "pageTitle": "Blog & Ankündigungen",
+    "scopeSettings": {
+      "title": "Blog-Einstellungen",
+      "description": "Legen Sie fest, wie Veröffentlichungsanträge behandelt werden, wenn Mitglieder Beiträge aus ihrem persönlichen Blog für diesen Blog einreichen.",
+      "autoApprove": "Anträge ohne Freigabe veröffentlichen",
+      "autoApproveHint": "Wenn aktiviert, werden beantragte Beiträge sofort ohne Freigabe veröffentlicht und die Administratoren benachrichtigt. Administratoren können sie später zurückziehen. Wenn deaktiviert (Standard), ist eine Freigabe durch Administratoren erforderlich.",
+      "saved": "Blog-Einstellungen gespeichert",
+      "loadError": "Blog-Einstellungen konnten nicht geladen werden",
+      "saveError": "Blog-Einstellungen konnten nicht gespeichert werden",
+      "conflict": "Ein anderer Administrator hat die Blog-Einstellungen geändert. Die aktuellen Einstellungen wurden neu geladen; bitte nehmen Sie Ihre Änderung erneut vor.",
+      "retry": "Neu laden"
+    },
     "duplicate": {
       "button": "Duplizieren",
       "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
@@ -2368,6 +2379,7 @@
     "addRecord": "Eintrag hinzufügen",
     "participantCount": "{count} Teilnehmer",
     "noRecords": "Keine Aktivitätsprotokolle",
+    "membersOnly": "Nur Mitglieder dieses Teams oder dieser Organisation können die Aktivitätenliste sehen.",
     "loadError": "Fehler beim Laden der Aktivitätsprotokolle",
     "create": {
       "dialogTitle": "Aktivitätsprotokoll hinzufügen",
@@ -2492,7 +2504,40 @@
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
     },
-    "templateLink": "Aktivitätsvorlagen"
+    "templateLink": "Aktivitätsvorlagen",
+    "stats": {
+      "title": "Aktivitätsstatistik",
+      "aggregate": "Auswerten",
+      "fetchError": "Statistik konnte nicht geladen werden",
+      "dateFrom": "Startdatum",
+      "dateTo": "Enddatum",
+      "granularityLabel": "Intervall",
+      "granularity": {
+        "WEEK": "Wöchentlich",
+        "MONTH": "Monatlich",
+        "QUARTER": "Vierteljährlich",
+        "YEAR": "Jährlich"
+      },
+      "totalActivities": "Aktivitäten",
+      "totalParticipations": "Teilnahmen insgesamt",
+      "uniqueParticipants": "Teilnehmende",
+      "averageParticipants": "Durchschnittliche Teilnehmende pro Aktivität",
+      "byTemplate": "Nach Vorlage",
+      "byPeriod": "Verlauf",
+      "noTemplate": "Ohne Vorlage",
+      "topParticipants": "Häufigste Teilnehmende",
+      "withdrawnUser": "Gelöschter Benutzer",
+      "participationCount": "{count}-mal",
+      "topParticipantsVisibleToMembers": "Häufigste Teilnehmende auch Mitgliedern anzeigen",
+      "settingsSaved": "Sichtbarkeitseinstellung gespeichert",
+      "settingsSaveError": "Sichtbarkeitseinstellung konnte nicht gespeichert werden",
+      "settingsLoadError": "Sichtbarkeitseinstellung konnte nicht geladen werden",
+      "membersOnly": "Die Aktivitätsstatistik ist nur für Teammitglieder und Administratoren sichtbar",
+      "invalidRange": "Das Enddatum muss am oder nach dem Startdatum liegen",
+      "rangeTooLong": "Bitte wähle einen Zeitraum von höchstens 3 Jahren",
+      "exportCsv": "Als CSV exportieren",
+      "exportError": "CSV-Export fehlgeschlagen"
+    }
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"

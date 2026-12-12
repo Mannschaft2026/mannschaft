@@ -1018,6 +1018,17 @@
       "deleteFailed": "삭제하지 못했습니다"
     },
     "pageTitle": "블로그·공지",
+    "scopeSettings": {
+      "title": "블로그 설정",
+      "description": "멤버가 개인 블로그의 글을 이 블로그에 게재 신청했을 때의 처리 방식을 설정합니다.",
+      "autoApprove": "게재 신청을 승인 없이 게재",
+      "autoApproveHint": "켜면 신청된 글은 승인을 기다리지 않고 즉시 게재되며 관리자에게 알림이 전송됩니다. 게재 후에도 관리자가 내릴 수 있습니다. 끄면(기본값) 관리자의 승인이 필요합니다.",
+      "saved": "블로그 설정을 저장했습니다",
+      "loadError": "블로그 설정을 불러오지 못했습니다",
+      "saveError": "블로그 설정을 저장하지 못했습니다",
+      "conflict": "다른 관리자가 블로그 설정을 변경했습니다. 최신 내용을 다시 불러왔으니 다시 설정해 주세요.",
+      "retry": "다시 불러오기"
+    },
     "duplicate": {
       "button": "복제",
       "confirm": "이 글을 복제하여 새 초안을 만드시겠습니까? (저장된 내용이 복제됩니다.)",
@@ -2368,6 +2379,7 @@
     "addRecord": "기록 추가",
     "participantCount": "참가자 {count}명",
     "noRecords": "활동 기록이 없습니다",
+    "membersOnly": "이 팀 또는 조직의 활동 목록은 소속 멤버만 볼 수 있습니다.",
     "loadError": "활동 기록을 불러오지 못했습니다",
     "create": {
       "dialogTitle": "활동 기록 추가",
@@ -2492,7 +2504,40 @@
       "confirm": "활동 기록을 삭제합니다. 원래 일정은 삭제되지 않습니다.",
       "success": "활동 기록을 삭제했습니다"
     },
-    "templateLink": "활동 템플릿"
+    "templateLink": "활동 템플릿",
+    "stats": {
+      "title": "활동 통계",
+      "aggregate": "집계하기",
+      "fetchError": "통계를 불러오지 못했습니다",
+      "dateFrom": "시작일",
+      "dateTo": "종료일",
+      "granularityLabel": "집계 단위",
+      "granularity": {
+        "WEEK": "주별",
+        "MONTH": "월별",
+        "QUARTER": "분기별",
+        "YEAR": "연별"
+      },
+      "totalActivities": "활동 수",
+      "totalParticipations": "총 참가 횟수",
+      "uniqueParticipants": "참가 인원",
+      "averageParticipants": "1회당 평균 참가 인원",
+      "byTemplate": "템플릿별",
+      "byPeriod": "추이",
+      "noTemplate": "템플릿 없음",
+      "topParticipants": "참가 횟수가 많은 사람",
+      "withdrawnUser": "탈퇴한 사용자",
+      "participationCount": "{count}회",
+      "topParticipantsVisibleToMembers": "참가 횟수가 많은 사람을 멤버에게도 공개",
+      "settingsSaved": "공개 설정을 저장했습니다",
+      "settingsSaveError": "공개 설정을 저장하지 못했습니다",
+      "settingsLoadError": "공개 설정을 불러오지 못했습니다",
+      "membersOnly": "활동 통계는 팀 멤버와 관리자만 볼 수 있습니다",
+      "invalidRange": "종료일은 시작일 이후 날짜로 지정해 주세요",
+      "rangeTooLong": "기간은 3년 이내로 지정해 주세요",
+      "exportCsv": "CSV로 내보내기",
+      "exportError": "CSV를 내보내지 못했습니다"
+    }
   },
   "dashboard": {
     "team_reservation_link": "예약 관리"

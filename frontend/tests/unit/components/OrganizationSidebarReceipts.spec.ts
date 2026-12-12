@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * CMP-260907-0851 組織サイドバーの領収書導線のユニットテスト。
@@ -58,6 +59,8 @@ function receiptLinks(html: string): string[] {
 
 describe('OrganizationSidebar 領収書導線', () => {
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'payment', isEnabled: true }]

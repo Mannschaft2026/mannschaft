@@ -10,6 +10,7 @@ const BaseSidebar = (await import('./BaseSidebar.vue')).default
 const TeamSidebar = (await import('./TeamSidebar.vue')).default
 const OrganizationSidebar = (await import('./OrganizationSidebar.vue')).default
 const ScopePageShell = (await import('./scope/ScopePageShell.vue')).default
+const { useFeatureFlagStore } = await import('~/stores/featureFlags')
 
 const categories = [{ key: 'home', labelKey: 'common.menu', icon: 'pi pi-home', items: [
   { labelKey: 'common.menu', icon: 'pi pi-home', path: 'admin', moduleSlug: null, requiredRole: 'ADMIN' as const },
@@ -35,6 +36,42 @@ describe('BaseSidebar の取得状態', () => {
     apiMock.mockImplementation((url: string) => Promise.resolve(
       url.endsWith('/me/permissions') ? permissions() : { data: [] },
     ))
+    // 既存の各ケースは先行リリースの閉鎖（A4-2）を開・シフトの機能別キーを ON にした状態で検証する。
+    // 閉鎖中・未取得の挙動は専用ケースで切り替える。
+    const featureFlags = useFeatureFlagStore()
+    featureFlags.closureState = 'open'
+    featureFlags.flags = { FEATURE_SHIFT_ENABLED: true }
+  })
+
+  // 先行リリース A4-2（CMP-261201-2347）: 相対パスの項目もスコープの絶対パスで閉鎖表と照合し、閉鎖中・未取得なら出さない。
+  it.each(['closed', 'unknown'] as const)('閉鎖状態 %s では閉鎖先の項目を出さず、範囲内の項目は出す', async (state) => {
+    useFeatureFlagStore().closureState = state
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-closure', categories: [{ key: 'home', labelKey: 'common.menu', icon: '', items: [
+      { labelKey: 'common.menu', icon: '', path: 'events', moduleSlug: null, requiredRole: 'ADMIN' as const },
+      { labelKey: 'common.cancel', icon: '', path: 'admin', moduleSlug: null, requiredRole: 'ADMIN' as const },
+    ] }] } })
+    await flushPromises()
+    expect(wrapper.find('a[href="/teams/team-closure/events"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/teams/team-closure/admin"]').exists()).toBe(true)
+  })
+
+  it('(AC-2) 閉鎖が開なら閉鎖先の項目も従来どおり出す', async () => {
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-open', categories: [{ key: 'home', labelKey: 'common.menu', icon: '', items: [
+      { labelKey: 'common.menu', icon: '', path: 'events', moduleSlug: null, requiredRole: 'ADMIN' as const },
+    ] }] } })
+    await flushPromises()
+    expect(wrapper.find('a[href="/teams/team-open/events"]').exists()).toBe(true)
+  })
+
+  it('機能別キーは項目に手書きせずパスから解決する（シフト OFF ならシフト設定を出さない）', async () => {
+    useFeatureFlagStore().flags = { FEATURE_SHIFT_ENABLED: false }
+    const wrapper = await mountSuspended(BaseSidebar, { props: { scopeType: 'team', scopeId: 'team-gate', categories: [{ key: 'settings', labelKey: 'common.menu', icon: '', items: [
+      { labelKey: 'common.menu', icon: '', path: 'shifts', moduleSlug: null, requiredRole: 'ADMIN' as const },
+      { labelKey: 'common.cancel', icon: '', path: 'admin', moduleSlug: null, requiredRole: 'ADMIN' as const },
+    ] }] } })
+    await flushPromises()
+    expect(wrapper.find('a[href="/teams/team-gate/shifts"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/teams/team-gate/admin"]').exists()).toBe(true)
   })
 
   it.each(['MEMBER', 'SUPPORTER', 'ADMIN'])('%sの一般項目は既存権限と表示policyのANDを維持する', async role => {
@@ -66,6 +103,32 @@ describe('BaseSidebar の取得状態', () => {
     })
     await flushPromises()
     expect(wrapper.find('a[href="/teams/team-shift/settings/shift"]').exists()).toBe(visible)
+  })
+
+  // CMP-261207-0833: ブログ設定の導線は ADMIN と MANAGE_CONTENT 付き DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。
+  it.each([
+    { label: 'ADMIN', scopeType: 'team' as const, response: { roleName: 'ADMIN', scopeAdmin: true, permissions: [] }, visible: true },
+    { label: 'MANAGE_CONTENT 付き DEPUTY_ADMIN', scopeType: 'team' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: true },
+    { label: 'MANAGE_CONTENT 無しの DEPUTY_ADMIN', scopeType: 'team' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: 'MEMBER', scopeType: 'team' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: 'MANAGE_CONTENT が権限グループで付いた MEMBER（BE は 403）', scopeType: 'team' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: false },
+    { label: 'ロール無しの SYSTEM_ADMIN', scopeType: 'team' as const, response: { roleName: 'SYSTEM_ADMIN', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: '組織の MANAGE_CONTENT 付き DEPUTY_ADMIN', scopeType: 'organization' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: true },
+    { label: '組織の MEMBER', scopeType: 'organization' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] }, visible: false },
+  ])('ブログ設定の導線: $label は $visible', async ({ scopeType, response, visible }) => {
+    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions') ? { data: response } : { data: [] }))
+    const wrapper = await mountSuspended(BaseSidebar, {
+      props: {
+        scopeType,
+        scopeId: 'scope-blog',
+        categories: [{ key: 'settings', labelKey: 'common.menu', icon: '', items: [
+          { labelKey: 'common.menu', icon: '', path: 'settings/blog', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' as const, access: 'content-manage' as const },
+        ] }],
+      },
+    })
+    await flushPromises()
+    const base = scopeType === 'team' ? '/teams' : '/organizations'
+    expect(wrapper.find(`a[href="${base}/scope-blog/settings/blog"]`).exists()).toBe(visible)
   })
 
   // CMP-261125-2114: 時給設定の導線は ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替 ON の副管理者だけ（OFF の副管理者は行き止まりになるので出さない）。
