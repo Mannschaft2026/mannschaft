@@ -38,3 +38,5 @@ com.mannschaft.app.common.featuregate.ExtendedScopeTypeBodyAdvice	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeTypeWebConfig	業務返却
 # CMP-261124-0159 PR-SA: 現在の処理が読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外）かを判定する静的部品。依存は Spring の RequestContextHolder だけで業務パッケージを参照しない。
 com.mannschaft.app.common.ReadRequestContext	kernel
+# CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。
+com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
