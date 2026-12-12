@@ -41,8 +41,7 @@ public enum CmsErrorCode implements ErrorCode {
     /** 記事が既に公開済み（プレビュー不要） */
     ALREADY_PUBLISHED("CMS_010", "記事は既に公開されています", Severity.WARN),
 
-    /** プレビュートークン無効 */
-    PREVIEW_TOKEN_EXPIRED("CMS_011", "プレビュートークンが無効または期限切れです", Severity.WARN),
+    // CMS_011（プレビュートークン無効）は欠番。無効なトークンは存在秘匿のため POST_NOT_FOUND(CMS_001) に統一した（CMP-261202-1736）。
 
     /** ソーシャルプロフィール記事の共有不可 */
     SOCIAL_PROFILE_SHARE_NOT_ALLOWED("CMS_012", "ソーシャルプロフィール名義の記事は共有できません", Severity.WARN),
@@ -113,12 +112,20 @@ public enum CmsErrorCode implements ErrorCode {
     POST_WRITE_DEADLOCK("CMS_028", "記事の保存が混み合っています。しばらくしてからもう一度お試しください", Severity.WARN),
 
     /**
+     * 閲覧できない状態（DRAFT / PENDING_REVIEW 以外）の記事にプレビュー用リンクを発行しようとした（CMP-261202-1736）。
+     *
+     * <p>PUBLISHED は {@link #ALREADY_PUBLISHED}（CMS_010）。ARCHIVED・REJECTED・PENDING_SELF_REVIEW はプレビューの
+     * 閲覧側が必ず 404 にするため、発行しても使えないリンクになる。HTTP 409 CONFLICT。</p>
+     */
+    PREVIEW_STATUS_NOT_ALLOWED("CMS_029", "この状態の記事にはプレビュー用リンクを発行できません", Severity.WARN),
+
+    /**
      * 公開側に出る状態（PUBLISHED・ARCHIVED）の記事への自動保存（CMP-261206-0729）。
      *
      * <p>自動保存は下書きの保存であり、公開中の内容をその場で書き換えない。公開中の記事の更新は明示の保存（PUT）だけで行い、
      * PUT は編集前の公開版をリビジョンに残す。書込の門と version 照合（CMS_009）を通った後に判定する。
      * 記事の状態と操作の競合なので HTTP 409 CONFLICT（CMS_009 と違い、編集画面は競合として扱わず自動保存だけを止める）。
-     * CMS_029 は open の PR #5253 が予約済みのため 030 を使う。</p>
+     * CMS_029 はプレビュー発行（CMP-261202-1736・PR #5253）が使うため 030 を使う。</p>
      */
     AUTO_SAVE_NOT_ALLOWED("CMS_030", "公開中・アーカイブ済みの記事は自動保存できません。保存ボタンで更新してください", Severity.WARN);
 

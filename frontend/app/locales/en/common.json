@@ -987,6 +987,23 @@
       "failed": "Auto-save failed. What you typed is still on this screen. Please wait a moment and click \"Save\".",
       "failedInvalid": "Auto-save failed because some of the content cannot be accepted (title up to 200 characters, body up to 50,000 characters). What you typed is still on this screen."
     },
+    "preview": {
+      "pageTitle": "Preview",
+      "invalid": "This link is invalid or has expired.",
+      "notice": "This is a preview of an unpublished draft.",
+      "expiresAt": "Link expires: {time}",
+      "title": "Preview link",
+      "description": "Create a link that lets people without an account view this draft. The link expires after 24 hours, and creating a new one disables the previous link.",
+      "issue": "Create preview link",
+      "copy": "Copy link",
+      "revoke": "Disable",
+      "copied": "Link copied",
+      "copyFailed": "Could not copy the link",
+      "issueFailed": "Failed to create the preview link",
+      "revokeFailed": "Failed to disable the preview link",
+      "revoked": "Preview link disabled",
+      "onceNotice": "This link is shown only now. It cannot be shown again after you leave this screen, so create a new one when needed."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Add tag",
@@ -2351,6 +2368,7 @@
     "addRecord": "Add Record",
     "participantCount": "{count} participants",
     "noRecords": "No activity records",
+    "membersOnly": "Only members of this team or organization can view its activity list.",
     "loadError": "Failed to load activity records",
     "create": {
       "dialogTitle": "Add Activity Record",
@@ -2693,7 +2711,23 @@
     "PUBLIC": "Public",
     "GUESTS_AND_ABOVE": "Guests and above",
     "SUPPORTERS_AND_ABOVE": "Supporters and above",
-    "MEMBERS_AND_ABOVE": "Members and above"
+    "MEMBERS_AND_ABOVE": "Members only",
+    "label": "Visibility",
+    "save": "Save visibility",
+    "confirmRequired": "Changing visibility to \"Members only\" requires confirmation. Please save again.",
+    "conflictReload": "Someone else has updated the team. Please review the latest state and try again.",
+    "transitionDone": "Visibility changed ({supporters} supporter(s) and {guests} guest(s) removed)",
+    "saved": "Visibility changed",
+    "supporterSettingInactive": "Members-only teams do not accept supporters (the setting applies again when visibility is changed back)",
+    "supporterInviteDisabled": "Supporter invitations cannot be issued for members-only teams",
+    "confirmMembersOnly": {
+      "title": "Change visibility to \"Members only\"",
+      "body": "{supporters} supporter(s) and {guests} guest(s) will be removed from the team and notified. {applications} pending supporter application(s) will be rejected and {tokens} supporter invitation(s) will stop working. Changing visibility back will not restore them automatically.",
+      "bodyNone": "No one will be removed, and there are no pending supporter applications or supporter invitations. Change visibility to \"Members only\"?",
+      "confirm": "Remove and change",
+      "cancel": "Cancel",
+      "tokensNotice": "File-sharing links and signage access tokens of this team will also be invalidated, regardless of the counts above."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Public",
@@ -3277,7 +3311,7 @@
       "PUBLIC": "Public",
       "GUESTS_AND_ABOVE": "Guests and above",
       "SUPPORTERS_AND_ABOVE": "Supporters and above",
-      "MEMBERS_AND_ABOVE": "Members and above"
+      "MEMBERS_AND_ABOVE": "Members only"
     }
   },
   "relativeTime": {
