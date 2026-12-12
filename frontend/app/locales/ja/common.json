@@ -1018,6 +1018,17 @@
       "onceNotice": "このリンクはいまだけ表示されます。画面を離れると再表示できないため、必要なときは再発行してください。"
     },
     "pageTitle": "ブログ・お知らせ",
+    "scopeSettings": {
+      "title": "ブログ設定",
+      "description": "メンバーが個人ブログの記事をこのブログへ掲載申請したときの扱いを設定します。",
+      "autoApprove": "掲載申請を承認なしで掲載する",
+      "autoApproveHint": "オンにすると、申請された記事は承認を待たずにすぐ掲載され、管理者に通知が届きます。掲載後も管理者が取り下げられます。オフ（既定）の場合は管理者の承認が必要です。",
+      "saved": "ブログ設定を保存しました",
+      "loadError": "ブログ設定を読み込めませんでした",
+      "saveError": "ブログ設定を保存できませんでした",
+      "conflict": "他の管理者がブログ設定を変更しました。最新の内容を読み込み直したので、もう一度設定してください",
+      "retry": "再読み込み"
+    },
     "duplicate": {
       "button": "複製",
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
@@ -2493,7 +2504,40 @@
       "confirm": "活動記録を削除します。元の予定は削除されません。",
       "success": "活動記録を削除しました"
     },
-    "templateLink": "活動テンプレート"
+    "templateLink": "活動テンプレート",
+    "stats": {
+      "title": "活動統計",
+      "aggregate": "集計する",
+      "fetchError": "統計の取得に失敗しました",
+      "dateFrom": "開始日",
+      "dateTo": "終了日",
+      "granularityLabel": "集計単位",
+      "granularity": {
+        "WEEK": "週ごと",
+        "MONTH": "月ごと",
+        "QUARTER": "四半期ごと",
+        "YEAR": "年ごと"
+      },
+      "totalActivities": "活動数",
+      "totalParticipations": "延べ参加数",
+      "uniqueParticipants": "参加した人数",
+      "averageParticipants": "1 回あたりの平均参加数",
+      "byTemplate": "テンプレート別",
+      "byPeriod": "推移",
+      "noTemplate": "テンプレートなし",
+      "topParticipants": "参加回数の多い人",
+      "withdrawnUser": "退会したユーザー",
+      "participationCount": "{count} 回",
+      "topParticipantsVisibleToMembers": "参加回数の多い人をメンバーにも見せる",
+      "settingsSaved": "公開設定を保存しました",
+      "settingsSaveError": "公開設定の保存に失敗しました",
+      "settingsLoadError": "公開設定の取得に失敗しました",
+      "membersOnly": "活動統計はチームのメンバーと管理者だけが見られます",
+      "invalidRange": "終了日は開始日以降の日付にしてください",
+      "rangeTooLong": "期間は 3 年以内で指定してください",
+      "exportCsv": "CSV に書き出す",
+      "exportError": "CSV の書き出しに失敗しました"
+    }
   },
   "dashboard": {
     "team_reservation_link": "予約管理"
