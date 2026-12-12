@@ -54,6 +54,14 @@ class LockDataObservationGuardTest {
     private static final Pattern TYPE_HEADER =
             Pattern.compile("\\b(class|interface|enum)\\s+[A-Za-z_$][\\w$]*|\\brecord\\s+[A-Za-z_$][\\w$]*\\s*[(<]");
 
+    /** メソッド・コンストラクタの見出しの終わり（引数の閉じ括弧、続く throws 節）。 */
+    private static final Pattern METHOD_HEADER_END =
+            Pattern.compile("\\)\\s*(throws\\s+[\\w$.]+(\\s*,\\s*[\\w$.]+)*)?\\s*$");
+
+    /** レコードの簡潔コンストラクタの見出し（{@code public Foo}）。 */
+    private static final Pattern COMPACT_CONSTRUCTOR =
+            Pattern.compile("(?s)(@[\\w$.]+(\\([^)]*\\))?\\s+)*((public|protected|private)\\s+)?[A-Z][\\w$]*");
+
     /**
      * 適法な例外（ファイル名 → 理由）。合否の判定に LOCK_DATA を使わないものだけを置く。
      */
@@ -186,6 +194,134 @@ class LockDataObservationGuardTest {
         assertThat(violationLines(commentOnly)).isEmpty();
     }
 
+    @Test
+    @DisplayName("文字列・テキストブロックの中の「touch(」は呼び出しとして数えない")
+    void touchInsideLiteralDoesNotCount() {
+        String inString = """
+                class Sample {
+                    long only(java.sql.Connection c) throws Exception {
+                        String note = "LockDataPageResidency.touch(c, \\"users\\", 1L);";
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(inString)).containsExactly(4);
+
+        String inTextBlock = """
+                class Sample {
+                    long only(java.sql.Connection c) throws Exception {
+                        String note = \"""
+                                LockDataPageResidency.touch(c, "users", 1L);
+                                \""";
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(inTextBlock)).containsExactly(6);
+    }
+
+    @Test
+    @DisplayName("ローカルクラスの別メソッドの touch は外側のメソッドの観測に流用しない（逆も同じ）")
+    void localClassTouchIsNotShared() {
+        String outerObservation = """
+                class Sample {
+                    long outer(java.sql.Connection c) throws Exception {
+                        class Helper {
+                            void warm() throws Exception {
+                                LockDataPageResidency.touch(c, "users", 1L);
+                            }
+                        }
+                        new Helper().warm();
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(outerObservation)).containsExactly(9);
+
+        String innerObservation = """
+                class Sample {
+                    long outer(java.sql.Connection c) throws Exception {
+                        LockDataPageResidency.touch(c, "users", 1L);
+                        class Helper {
+                            long count() throws Exception {
+                                return query(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                            }
+                        }
+                        return new Helper().count();
+                    }
+                }
+                """;
+        assertThat(violationLines(innerObservation)).containsExactly(6);
+    }
+
+    @Test
+    @DisplayName("フィールドの初期化式（ブロックラムダ・匿名クラス）はメソッド本体として扱わず、中の条件は違反")
+    void fieldInitializerIsNotAMethod() {
+        String lambdaField = """
+                class Sample {
+                    private final java.util.concurrent.Callable<Long> probe = () -> {
+                        LockDataPageResidency.touch(connection, "users", 1L);
+                        return count("SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    };
+                }
+                """;
+        assertThat(violationLines(lambdaField)).containsExactly(4);
+
+        String anonymousField = """
+                class Sample {
+                    private final java.util.concurrent.Callable<Long> probe = new java.util.concurrent.Callable<>() {
+                        LockDataPageResidency.touch(connection, "users", 1L);
+                        long n = count("SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    };
+                }
+                """;
+        assertThat(violationLines(anonymousField)).containsExactly(4);
+
+        String method = """
+                class Sample {
+                    @Deprecated(since = "1")
+                    long probe(java.sql.Connection c) throws java.sql.SQLException, InterruptedException {
+                        LockDataPageResidency.touch(c, "users", 1L);
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+
+                    static {
+                        LockDataPageResidency.touch(connection, "users", 1L);
+                        count("SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(method)).as("注釈の = や throws 節があってもメソッド・初期化子は本体").isEmpty();
+    }
+
+    @Test
+    @DisplayName("テキストブロックの終端は、直前のバックスラッシュが奇数個のときだけエスケープ済みとみなす")
+    void textBlockEndHonoursBackslashParity() {
+        String evenBackslashes = String.join("\n",
+                "class Sample {",
+                "    long only(java.sql.Connection c) throws Exception {",
+                "        String path = \"\"\"",
+                "                C:\\\\\"\"\";",
+                "        LockDataPageResidency.touch(c, \"users\", 1L);",
+                "        return count(c, \"SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?\");",
+                "    }",
+                "}",
+                "");
+        assertThat(violationLines(evenBackslashes)).as("\\\\ の後の \"\"\" は終端。続く touch は呼び出し").isEmpty();
+
+        String oddBackslash = String.join("\n",
+                "class Sample {",
+                "    long only(java.sql.Connection c) throws Exception {",
+                "        String text = \"\"\"",
+                "                a \\\"\"\" LockDataPageResidency.touch(c, \"users\", 1L);",
+                "                \"\"\";",
+                "        return count(c, \"SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?\");",
+                "    }",
+                "}",
+                "");
+        assertThat(violationLines(oddBackslash)).as("\\\"\"\" はエスケープで、touch はテキストブロックの中").containsExactly(6);
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 判定
     // ═════════════════════════════════════════════════════════════════════
@@ -195,15 +331,18 @@ class LockDataObservationGuardTest {
         Masked masked = mask(source);
         List<int[]> units = memberBodies(masked.codeOnly());
         List<Integer> touches = new ArrayList<>();
-        Matcher touch = TOUCH_CALL.matcher(masked.noComments());
+        // 呼び出しだけを数える（文字列・テキストブロック・コメントの中の「touch(」は数えない）。
+        Matcher touch = TOUCH_CALL.matcher(masked.codeOnly());
         while (touch.find()) {
             touches.add(touch.start());
         }
         List<Integer> lines = new ArrayList<>();
         for (int offset : predicateOffsets(masked.noComments())) {
             int[] unit = innermost(units, offset);
+            // touch も最内側のメンバーへ割り当て、同じメンバーのときだけ照合する（ローカルクラスの別メソッドの touch を
+            // 外側のメソッドの観測に流用しない）。
             boolean touched = unit != null
-                    && touches.stream().anyMatch(t -> t > unit[0] && t < unit[1]);
+                    && touches.stream().anyMatch(t -> innermost(units, t) == unit);
             if (!touched) {
                 lines.add(lineOf(source, offset));
             }
@@ -261,7 +400,7 @@ class LockDataObservationGuardTest {
                 Kind kind;
                 if (TYPE_HEADER.matcher(header).find()) {
                     kind = Kind.TYPE;
-                } else if (!stack.isEmpty() && stack.peek().kind() == Kind.TYPE) {
+                } else if (!stack.isEmpty() && stack.peek().kind() == Kind.TYPE && isMethodOrInitializer(header)) {
                     kind = Kind.MEMBER;
                 } else {
                     kind = Kind.OTHER;
@@ -281,6 +420,29 @@ class LockDataObservationGuardTest {
             }
         }
         return units;
+    }
+
+    /**
+     * 型の直下の波括弧の見出しが、メソッド・コンストラクタ・初期化子（{@code static} を含む）・レコードの簡潔コンストラクタの
+     * ものか。フィールドの初期化式（括弧の外に {@code =} や {@code ->} がある、ブロックラムダ・匿名クラスの代入）は
+     * メソッド本体として扱わない。
+     */
+    private static boolean isMethodOrInitializer(String header) {
+        String trimmed = header.strip();
+        int depth = 0;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && (c == '=' || (c == '-' && i + 1 < trimmed.length() && trimmed.charAt(i + 1) == '>'))) {
+                return false;
+            }
+        }
+        return trimmed.isEmpty() || trimmed.equals("static")
+                || METHOD_HEADER_END.matcher(trimmed).find()
+                || COMPACT_CONSTRUCTOR.matcher(trimmed).matches();
     }
 
     /** noComments: コメントを空白にした本文。codeOnly: さらに文字列・文字・テキストブロックの中身も空白にした本文。 */
@@ -308,7 +470,8 @@ class LockDataObservationGuardTest {
                 i = end;
             } else if (source.startsWith("\"\"\"", i)) {
                 int end = source.indexOf("\"\"\"", i + 3);
-                while (end > 0 && source.charAt(end - 1) == '\\') {
+                // 直前に続くバックスラッシュが奇数個のときだけ、引用符はエスケープ済み（終端ではない）。
+                while (end > 0 && precedingBackslashes(source, end) % 2 == 1) {
                     end = source.indexOf("\"\"\"", end + 1);
                 }
                 end = end < 0 ? n : end + 3;
@@ -327,6 +490,14 @@ class LockDataObservationGuardTest {
             }
         }
         return new Masked(noComments.toString(), codeOnly.toString());
+    }
+
+    private static int precedingBackslashes(String source, int index) {
+        int count = 0;
+        for (int k = index - 1; k >= 0 && source.charAt(k) == '\\'; k--) {
+            count++;
+        }
+        return count;
     }
 
     private static void blank(StringBuilder text, int from, int to) {
