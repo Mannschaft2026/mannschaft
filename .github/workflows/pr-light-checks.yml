@@ -175,12 +175,8 @@ jobs:
         if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         run: node --test scripts/worktree-assets.test.mjs
 
-      # 先行リリース戦役（陣 A3-0）: 閉鎖中の範囲内 API 巡回 IT の入力 scope-in-screen-apis.tsv が、抽出スクリプト
-      # （FE の画面→API→BE の Controller）の現在の出力と一致することを検査する（画面・Controller の変更での再生成漏れを赤にする）。
-      - name: "[Harness] 先行リリースの範囲内画面→API 正本の整合"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
-        timeout-minutes: 5
-        run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
+      # 範囲内画面 API 一覧 scope-in-screen-apis.tsv の照合（test_screen_api_deps.py）は、必須チェック「Compile & Test」
+      # （backend-ci.yml の detect ジョブへ同居。CMP-261212-1245）へ移した。ここでは二重に走らせない。
 
       # 先行リリース戦役（陣 A4-2 / AC-6）: 範囲内ページから辿れる部品の、閉鎖先（範囲外ルート）への直書きリンクが
       # 凍結台帳 scope-in-closed-links.tsv と完全一致することを検査する（新規の直書きも、直したのに台帳から消さない陳腐化も赤）。

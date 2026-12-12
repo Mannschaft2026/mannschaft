@@ -121,7 +121,8 @@ def gated_widgets():
     path = os.path.join(FE, GATED_WIDGET_REGISTRY)
     if not os.path.isfile(path):
         return []
-    return [(m.group(1), os.path.join(FE, m.group(2))) for m in GATED_WIDGET_RE.finditer(rd(path))]
+    # Windows では FE（\\ 区切り）に / 区切りを足すと混在し、load_fe の正規化済みキーと一致せず部品から何も辿れなくなる
+    return [(m.group(1), os.path.normpath(os.path.join(FE, m.group(2)))) for m in GATED_WIDGET_RE.finditer(rd(path))]
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
@@ -1039,7 +1040,7 @@ def emit_section(d):
              "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（陣 A3-6 で `scope-in.txt` へ反映済みのため、本節には出ない）、"
              "それ以外 → A4（画面側の導線・要素の非表示）。")
     o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
-             "再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。")
+             "再生成漏れは必須チェック Compile & Test の同居検査（`test_screen_api_deps.py`）が赤にする。")
     o.append("- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。"
              "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
              "届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストの"
