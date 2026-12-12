@@ -50,16 +50,7 @@ public class PermissionGroupService {
     private final RolePermissionCacheGenerationService cacheGenerationService;
     private final UserRowLockService userRowLockService;
     private final BillingPermissionGroupGuard billingPermissionGroupGuard;
-
-    /**
-     * ADMIN のみが権限グループへ含めて操作できる権限。含まれる場合、DEPUTY_ADMIN 以下は
-     * 作成・更新・複製・削除・割当のいずれも 403（変更前後の権限の和集合で判定。自己昇格も封じる）。
-     * 有料配信、組織への加盟操作、募集の欠席処分免除、領収書の管理（CMP-261208-1107。委譲されていない
-     * DEPUTY_ADMIN が RECEIPT_MANAGE 入りグループを作って自分へ割り当て、管理権限を自分で得るのを封じる）が対象。
-     */
-    public static final List<String> ADMIN_ONLY_GRANTABLE_PERMISSIONS =
-            List.of("SEND_PAID_TIMELINE", "VIEW_TIMELINE_COST", "MANAGE_ORG_AFFILIATION",
-                    "MANAGE_RECRUITMENT_PENALTIES", "RECEIPT_MANAGE");
+    private final DelegatedPermissionPolicy delegatedPermissionPolicy;
 
     /**
      * 権限グループを作成する。
@@ -71,8 +62,8 @@ public class PermissionGroupService {
         boolean billingProtected = billingPermissionGroupGuard.authorizeMutation(
                 BillingPermissionGroupGuard.Operation.CREATE,
                 createdBy, scopeId, scopeType, null, List.of(), req.getPermissionIds());
-        // 束1 権限昇格根治: 当該スコープの ADMIN/DEPUTY_ADMIN のみ権限グループを作成できる。
-        requireMutationAuthority(createdBy, scopeId, scopeType, req.getPermissionIds());
+        // CMP-261211-1354: 当該スコープの ADMIN だけが権限グループを作成できる（権限名を問わない）。
+        requireMutationAuthority(createdBy, scopeId, scopeType);
 
         // パーミッション存在確認
         validatePermissionIds(req.getPermissionIds(), req.getTargetRole());
@@ -112,8 +103,9 @@ public class PermissionGroupService {
         PermissionGroupEntity group = permissionGroupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
-        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ更新できる（別スコープ ADMIN の越境改変を遮断）。
-        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN でなければ、他テナントの実在 ID も不在と同一の
+        // ROLE_006（404）へ畳む（存在オラクルの封鎖）。DEPUTY_ADMIN は一覧を読めるため存在を隠さず、下で 403 にする。
+        // 課金権限ガード等より先に行う。
         concealUnlessScopeAdmin(actorUserId, group);
         List<Long> oldPermissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(group);
@@ -122,7 +114,8 @@ public class PermissionGroupService {
                 BillingPermissionGroupGuard.Operation.UPDATE,
                 actorUserId, scopeId, scopeType, groupId,
                 oldPermissionIds, req.getPermissionIds());
-        requireMutationAuthority(actorUserId, group, union(oldPermissionIds, req.getPermissionIds()));
+        // CMP-261211-1354: 更新（権限の追加・剥奪・targetRole 変更・改名）はグループの所属スコープの ADMIN だけ。
+        requireMutationAuthority(actorUserId, group);
 
         // パーミッション存在確認
         validatePermissionIds(req.getPermissionIds(), req.getTargetRole());
@@ -169,8 +162,8 @@ public class PermissionGroupService {
                 BillingPermissionGroupGuard.Operation.DUPLICATE,
                 createdBy, scopeId, scopeType, groupId, permissionIds, List.of());
 
-        // 束1 BOLA 根治: 複製元が属するスコープの ADMIN/DEPUTY_ADMIN のみ複製できる。
-        requireMutationAuthority(createdBy, original, permissionIds);
+        // CMP-261211-1354: 複製は複製元が属するスコープの ADMIN だけ。
+        requireMutationAuthority(createdBy, original);
 
         // 複製エンティティ作成
         var dupBuilder = PermissionGroupEntity.builder()
@@ -204,8 +197,8 @@ public class PermissionGroupService {
         PermissionGroupEntity group = permissionGroupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
-        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ削除できる。
-        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN でなければ不在と同一の ROLE_006（404）へ畳む
+        // （存在オラクルの封鎖）。課金権限ガード等より先に行う。削除そのものは下で ADMIN だけに許す（CMP-261211-1354）。
         concealUnlessScopeAdmin(actorUserId, group);
         List<Long> permissionIds = permissionGroupPermissionRepository.findByGroupId(groupId).stream()
                 .map(PermissionGroupPermissionEntity::getPermissionId).toList();
@@ -214,7 +207,7 @@ public class PermissionGroupService {
         boolean billingProtected = billingPermissionGroupGuard.authorizeMutation(
                 BillingPermissionGroupGuard.Operation.DELETE,
                 actorUserId, scopeId, scopeType, groupId, permissionIds, List.of());
-        requireMutationAuthority(actorUserId, group, permissionIds);
+        requireMutationAuthority(actorUserId, group);
         userPermissionGroupRepository.deleteByGroupId(groupId);
         permissionGroupPermissionRepository.deleteByGroupId(groupId);
         permissionGroupRepository.delete(group);
@@ -361,9 +354,9 @@ public class PermissionGroupService {
         List<Long> groupIds = req.getGroupIds().stream().distinct().toList();
         // 対象userの存在・所属を参照する前にactorのscope管理権限を確認し、情報漏えいを防ぐ。
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(assignedBy, userId);
-        accessControlService.checkAdminOrAbove(assignedBy, scopeId, scopeType);
-        // 束1 権限昇格根治: 当該スコープの ADMIN/DEPUTY_ADMIN のみ権限グループを割り当てられる。
-        // 権限集合の検証は、現行割当と新割当の和集合に対して一度だけ行う。
+        // CMP-261211-1354: 割当（追加・外し・差し替え）は当該スコープの ADMIN だけ（権限名を問わない。
+        // DEPUTY_ADMIN の自己割当・他人への割当・委譲済み DEPUTY_ADMIN の再委譲を封じる）。
+        requireMutationAuthority(assignedBy, scopeId, scopeType);
 
         // 既存の割当を削除
         UserRowLockService.UserState userState = lockedUsers
@@ -410,7 +403,6 @@ public class PermissionGroupService {
         }
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 assignedBy, userId, scopeId, scopeType, oldGroupIds, groupIds);
-        requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         if (!scopeGroupIds.isEmpty()) {
             userPermissionGroupRepository.deleteByUserIdAndGroupIdIn(userId, scopeGroupIds);
         }
@@ -446,25 +438,17 @@ public class PermissionGroupService {
     // ========================================
 
     /**
-     * 束1 BOLA 根治: 権限グループが属するスコープ（teamId or organizationId）を entity から導出し、
-     * そのスコープの ADMIN/DEPUTY_ADMIN であることを要求する。別スコープの ADMIN が groupId 指定で
-     * 越境改変（BOLA）するのを遮断する。
+     * CMP-261211-1354（マスター裁定 2026-12-12）: 権限グループの作成・更新・複製・削除・割当は、TEAM・ORGANIZATION とも
+     * 当該スコープの ADMIN だけに許す。DEPUTY_ADMIN は委譲の有無を問わず 403（{@code COMMON_002}）。
+     *
+     * <p>権限名による二分（ADMIN 専用権限の一覧に入れば ADMIN、それ以外は DEPUTY_ADMIN も可）は採らない。一覧に無い
+     * MANAGE_SHIFTS・MANAGE_CHARTS 等を含むグループを DEPUTY_ADMIN が作って自分へ割り当て、権限を自己付与できたため。
+     * 判定は {@code checkScopeAdminOnly}（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN を理由に通す
+     * 分岐は持たない（docs/security/03 §3.6）。{@code /me/permissions} の {@code canGrantAdminOnlyPermissions} が同じ判定
+     * （{@code canActAsScopeAdminOnly}）を FE へ返す。</p>
      */
-    private void checkScopeAdmin(PermissionGroupEntity group, Long actorUserId) {
-        if (group.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, group.getTeamId(), "TEAM");
-        } else {
-            accessControlService.checkAdminOrAbove(actorUserId, group.getOrganizationId(), "ORGANIZATION");
-        }
-    }
-
-    private void requireMutationAuthority(Long actorUserId, Long scopeId, String scopeType,
-                                          List<Long> permissionIds) {
-        if (containsAdminOnlyPermission(permissionIds)) {
-            accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
-        } else {
-            accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
-        }
+    private void requireMutationAuthority(Long actorUserId, Long scopeId, String scopeType) {
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
     }
 
     /**
@@ -483,18 +467,8 @@ public class PermissionGroupService {
         }
     }
 
-    private void requireMutationAuthority(Long actorUserId, PermissionGroupEntity group,
-                                          List<Long> permissionIds) {
-        Long scopeId = group.getTeamId() != null ? group.getTeamId() : group.getOrganizationId();
-        String scopeType = group.getTeamId() != null ? "TEAM" : "ORGANIZATION";
-        requireMutationAuthority(actorUserId, scopeId, scopeType, permissionIds);
-    }
-
-    private boolean containsAdminOnlyPermission(List<Long> permissionIds) {
-        if (permissionIds == null || permissionIds.isEmpty()) return false;
-        return permissionRepository.findByIdIn(permissionIds).stream()
-                .map(PermissionEntity::getName)
-                .anyMatch(ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains);
+    private void requireMutationAuthority(Long actorUserId, PermissionGroupEntity group) {
+        requireMutationAuthority(actorUserId, scopeId(group), scopeType(group));
     }
 
     private List<Long> permissionIdsForGroup(Long groupId) {
@@ -574,17 +548,18 @@ public class PermissionGroupService {
     }
 
     private PermissionGroupResponse toResponse(PermissionGroupEntity group) {
-        List<String> permissions = permissionGroupPermissionRepository
+        List<PermissionEntity> entities = permissionGroupPermissionRepository
                 .findByGroupId(group.getId())
                 .stream()
                 .map(pgp -> permissionRepository.findById(pgp.getPermissionId()).orElse(null))
                 .filter(p -> p != null)
-                .map(PermissionEntity::getName)
                 .toList();
+        List<String> permissions = entities.stream().map(PermissionEntity::getName).toList();
 
+        // 委譲権限（DEPUTY_ADMIN の既定付与に無い権限）を含むか。割当を外すロール変更・除名は ADMIN だけになる。
         return new PermissionGroupResponse(
                 group.getId(), group.getName(), group.getTargetRole().name(),
                 permissions, group.getCreatedAt(),
-                permissions.stream().anyMatch(ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains));
+                delegatedPermissionPolicy.containsDelegated(entities.stream().map(PermissionEntity::getId).toList()));
     }
 }

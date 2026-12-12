@@ -17,8 +17,8 @@ public class PermissionGroupResponse {
     private final List<String> permissions;
     private final LocalDateTime createdAt;
     /**
-     * ADMIN 専用権限（MANAGE_ORG_AFFILIATION 等）を含むか。含むグループの更新・削除・割当は、
-     * スコープ ADMIN 本人（SYSTEM_ADMIN 不可）だけができる。FE が操作の可否と理由の表示に使う。
+     * 委譲権限（DEPUTY_ADMIN の既定付与に無い権限）を含むか。含むグループを持つメンバーのロール変更（割当が外れる場合）・
+     * 除名はスコープ ADMIN 本人だけができる（CMP-261211-1354）。グループの操作自体は権限名を問わず ADMIN 本人だけ。
      */
     private final boolean containsAdminOnlyPermission;
 

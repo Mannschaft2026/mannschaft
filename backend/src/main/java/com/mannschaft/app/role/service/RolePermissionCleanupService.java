@@ -1,11 +1,9 @@
 package com.mannschaft.app.role.service;
 
-import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
-import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
 import com.mannschaft.app.role.repository.UserPermissionGroupRepository;
 import lombok.RequiredArgsConstructor;
@@ -22,11 +20,12 @@ public class RolePermissionCleanupService {
     private final PermissionGroupRepository permissionGroupRepository;
     private final UserPermissionGroupRepository userPermissionGroupRepository;
     private final PermissionGroupPermissionRepository permissionGroupPermissionRepository;
-    private final PermissionRepository permissionRepository;
+    private final DelegatedPermissionPolicy delegatedPermissionPolicy;
 
     /**
-     * ロール変更で外れる割当（{@link #removeMismatched} が削除するもの）の中に、ADMIN 専用権限
-     * （{@link PermissionGroupService#ADMIN_ONLY_GRANTABLE_PERMISSIONS}）を含むグループがあるかを返す。
+     * ロール変更・除名で外れる割当（{@link #removeMismatched} が削除するもの。除名は {@code effectiveRoleName=null}
+     * でスコープ内の全割当）の中に、委譲権限（DEPUTY_ADMIN の既定付与に無い権限。{@link DelegatedPermissionPolicy}）を
+     * 含むグループがあるかを返す。名前の一覧は持たないため、新しい権限も既定で委譲権限として扱う（CMP-261211-1354）。
      * 判定結果の扱い（ADMIN 以外の拒否）は呼び出し側（RoleService）が担う。削除より前に呼ぶこと。
      * 本クラスは AccessControlService（→ RoleService に依存）を持たない。依存の向きを保つため。
      */
@@ -48,12 +47,7 @@ public class RolePermissionCleanupService {
                 .map(PermissionGroupPermissionEntity::getPermissionId)
                 .distinct()
                 .toList();
-        if (permissionIds.isEmpty()) {
-            return false;
-        }
-        return permissionRepository.findByIdIn(permissionIds).stream()
-                .map(PermissionEntity::getName)
-                .anyMatch(PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains);
+        return delegatedPermissionPolicy.containsDelegated(permissionIds);
     }
 
     private List<Long> mismatchedGroupIds(Long scopeId, String scopeType, String effectiveRoleName) {

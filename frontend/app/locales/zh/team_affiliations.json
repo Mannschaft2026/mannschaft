@@ -86,7 +86,7 @@
       "load_error": "无法加载权限组列表，请稍后再试",
       "create": "创建权限组",
       "go_members": "在成员列表中分配",
-      "admin_only_notice": "创建、更改或分配包含仅管理员权限（如“组织加入操作”）的权限组，只能由团队管理员本人进行；兼任 SYSTEM_ADMIN 时不可"
+      "admin_only_notice": "权限组的创建、更改、删除及分配给成员只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）"
     },
     "permission_group_list": {
       "empty": "尚未创建权限组",
@@ -108,8 +108,7 @@
       "diff_add": "添加：{groups}",
       "diff_remove": "移除：{groups}",
       "current_unknown": "无法获取当前分配，为避免删除现有分配，无法保存。请重新加载成员列表后再试。",
-      "admin_only_reason": "包含“组织加入操作”等仅管理员权限的权限组，只能由团队管理员本人授予（兼任 SYSTEM_ADMIN 时不可）。无法选择这些权限组",
-      "admin_only_locked": "该成员已被分配包含仅管理员权限的权限组。涉及仅管理员权限的更改（包括移除）只能由团队管理员本人进行（兼任 SYSTEM_ADMIN 时不可）",
+      "admin_only_locked": "权限组的分配与解除只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）",
       "role_mismatch": "对象角色不匹配（该成员为 {role}）",
       "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）"
     },
@@ -122,15 +121,14 @@
       "target_role_deputy": "副管理员",
       "target_role_member": "成员",
       "permissions": "权限",
-      "admin_only": "仅团队管理员",
+      "admin_only": "委派权限",
       "load_error": "无法加载权限列表，请稍后再试",
       "save": "保存",
       "save_error": "无法保存，请稍后再试",
       "saved": "已保存权限组",
       "saved_hint": "可通过成员列表中各成员的“权限组”按钮分配此权限组。",
       "go_members": "在成员列表中分配",
-      "admin_only_reason": "“组织加入操作”等仅管理员权限只能由团队管理员本人授予（兼任 SYSTEM_ADMIN 时不可）。无法选择这些权限",
-      "admin_only_locked": "该权限组包含仅管理员权限。更改（包括移除权限）只能由团队管理员本人进行（兼任 SYSTEM_ADMIN 时不可）",
+      "admin_only_locked": "权限组的创建与更改只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）",
       "role_reason": "无法授予该对象角色（计费权限仅限副管理员）",
       "role_conflict": "该权限组包含无法授予所选对象角色的权限，因此无法分配给任何人。请检查对象角色或权限",
       "shift_role_notice": "“管理排班”是面向副管理员的权限。即使加入目标角色为成员的权限组，也无法管理排班，仅在副管理员的权限组中有效。",

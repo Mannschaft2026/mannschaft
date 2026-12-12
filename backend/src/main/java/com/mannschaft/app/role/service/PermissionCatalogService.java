@@ -38,6 +38,7 @@ public class PermissionCatalogService {
     }
 
     private final PermissionRepository permissionRepository;
+    private final DelegatedPermissionPolicy delegatedPermissionPolicy;
 
     /**
      * 権限グループのスコープ種別（TEAM / ORGANIZATION）を検証して返す。PLATFORM や未定義値は 400。
@@ -58,11 +59,14 @@ public class PermissionCatalogService {
      */
     public List<PermissionCatalogItemResponse> list(String scopeType) {
         requireGroupScope(scopeType);
+        // adminOnlyGrantable ＝ 委譲権限（DEPUTY_ADMIN の既定付与に無い権限。CMP-261211-1354）。権限グループの操作自体は
+        // 権限名を問わずスコープの ADMIN だけなので、この値は「副管理者がもともと持たない権限か」の表示用。
+        java.util.Set<Long> deputyDefaults = delegatedPermissionPolicy.deputyDefaultPermissionIds();
         return permissionRepository.findByScopeIn(GROUP_ASSIGNABLE_SCOPES).stream()
                 .sorted(Comparator.comparing(PermissionEntity::getName))
                 .map(p -> new PermissionCatalogItemResponse(
                         p.getId(), p.getName(), p.getDisplayName(), p.getScope().name(),
-                        PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS.contains(p.getName()),
+                        !deputyDefaults.contains(p.getId()),
                         com.mannschaft.app.role.security.BillingPermissionGroupGuard.assignableTargetRoles(p.getName())))
                 .toList();
     }

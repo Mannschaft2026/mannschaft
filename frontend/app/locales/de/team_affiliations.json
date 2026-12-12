@@ -86,7 +86,7 @@
       "load_error": "Die Berechtigungsgruppen konnten nicht geladen werden. Bitte später erneut versuchen.",
       "create": "Berechtigungsgruppe erstellen",
       "go_members": "In der Mitgliederliste zuweisen",
-      "admin_only_notice": "Gruppen mit Admin-Berechtigungen (etwa „Organisationsbeitritt verwalten“) erstellen, ändern oder zuweisen kann nur der Team-Admin selbst, nicht wer zugleich SYSTEM_ADMIN ist"
+      "admin_only_notice": "Berechtigungsgruppen erstellen, ändern, löschen oder zuweisen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen; auch nicht, wer zugleich SYSTEM_ADMIN ist)"
     },
     "permission_group_list": {
       "empty": "Es wurden noch keine Berechtigungsgruppen erstellt",
@@ -108,8 +108,7 @@
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
       "current_unknown": "Die aktuelle Zuweisung konnte nicht geladen werden; Speichern ist deaktiviert, damit keine bestehenden Zuweisungen gelöscht werden. Laden Sie die Mitgliederliste neu und versuchen Sie es erneut.",
-      "admin_only_reason": "Gruppen mit nur für Admins vorgesehenen Berechtigungen wie „Organisationsbeitritt verwalten“ kann nur der Team-Admin selbst vergeben (nicht, wenn er zugleich SYSTEM_ADMIN ist). Diese Gruppen sind nicht auswählbar",
-      "admin_only_locked": "Diesem Mitglied ist bereits eine Gruppe mit Admin-Berechtigungen zugewiesen. Änderungen, die solche Berechtigungen betreffen (auch das Entfernen), kann nur der Team-Admin selbst vornehmen (nicht, wenn er zugleich SYSTEM_ADMIN ist)",
+      "admin_only_locked": "Berechtigungsgruppen zuweisen oder entfernen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen; auch nicht, wer zugleich SYSTEM_ADMIN ist)",
       "role_mismatch": "Zielrolle stimmt nicht überein (dieses Mitglied ist {role})",
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)"
     },
@@ -122,15 +121,14 @@
       "target_role_deputy": "Stellvertretende Leitung",
       "target_role_member": "Mitglied",
       "permissions": "Berechtigungen",
-      "admin_only": "Nur für Team-Admins",
+      "admin_only": "Delegierte Berechtigung",
       "load_error": "Die Berechtigungen konnten nicht geladen werden. Bitte später erneut versuchen.",
       "save": "Speichern",
       "save_error": "Speichern nicht möglich. Bitte später erneut versuchen.",
       "saved": "Berechtigungsgruppe gespeichert",
       "saved_hint": "Mit der Schaltfläche „Berechtigungsgruppen“ je Mitglied in der Mitgliederliste können Sie diese Gruppe zuweisen.",
       "go_members": "In der Mitgliederliste zuweisen",
-      "admin_only_reason": "Nur für Admins vorgesehene Berechtigungen wie „Organisationsbeitritt verwalten“ kann nur der Team-Admin selbst vergeben (nicht, wenn er zugleich SYSTEM_ADMIN ist). Sie sind nicht auswählbar",
-      "admin_only_locked": "Diese Gruppe enthält Admin-Berechtigungen. Änderungen (auch das Entfernen von Berechtigungen) kann nur der Team-Admin selbst vornehmen (nicht, wenn er zugleich SYSTEM_ADMIN ist)",
+      "admin_only_locked": "Berechtigungsgruppen erstellen oder ändern kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen; auch nicht, wer zugleich SYSTEM_ADMIN ist)",
       "role_reason": "Für diese Zielrolle nicht vergebbar (Abrechnungsberechtigungen nur für stellvertretende Leitung)",
       "role_conflict": "Diese Gruppe enthält Berechtigungen, die der gewählten Zielrolle nicht zugewiesen werden können, und wäre daher niemandem zuweisbar. Prüfen Sie Zielrolle oder Berechtigungen",
       "shift_role_notice": "„Schichten verwalten“ ist eine Berechtigung für stellvertretende Administratoren. In einer Gruppe mit der Zielrolle Mitglied ermöglicht sie keine Schichtverwaltung; sie wirkt nur in Gruppen für Stellvertreter.",

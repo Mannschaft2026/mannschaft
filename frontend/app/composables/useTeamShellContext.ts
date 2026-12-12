@@ -67,11 +67,13 @@ export interface TeamShellContext {
    * 「所属組織」タブの表示・子ページの描画・管理 API の呼び出し可否に使う。
    */
   canManageOrgAffiliation: ComputedRef<boolean>
-  /** 権限グループの画面・メンバー一覧の割当を出してよいか（F01.2.1 8-D。チーム ADMIN・管理者レンズ ON のとき）。 */
+  /** 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。ADMIN・DEPUTY_ADMIN・管理者レンズ ON のとき。副管理者は閲覧のみ）。 */
+  canViewPermissionGroups: ComputedRef<boolean>
+  /** 権限グループの操作・メンバー一覧の割当を出してよいか（F01.2.1 8-D。チーム ADMIN・管理者レンズ ON のとき）。 */
   canManagePermissionGroups: ComputedRef<boolean>
   /**
-   * ADMIN 専用権限（MANAGE_ORG_AFFILIATION 等）を含む権限グループを作成・更新・割当できるか（BE の checkScopeAdminOnly と同じ結果）。
-   * SYSTEM_ADMIN とチーム ADMIN の兼任者は false（画面は出るが、ADMIN 専用権限が絡む操作は理由つきで不可にする）。
+   * 権限グループを作成・更新・削除・割当できるか（BE の checkScopeAdminOnly と同じ結果。CMP-261211-1354 以降は権限名を問わない）。
+   * 副管理者・SYSTEM_ADMIN とチーム ADMIN の兼任者は false（画面は読み取り専用で出し、理由を注記する）。
    */
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /**

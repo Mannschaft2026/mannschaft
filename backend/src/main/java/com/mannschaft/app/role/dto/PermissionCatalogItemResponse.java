@@ -26,7 +26,10 @@ public class PermissionCatalogItemResponse {
     /** 権限の対象スコープ（{@code TEAM} / {@code ORGANIZATION}）。 */
     private final String scope;
 
-    /** スコープの ADMIN だけが権限グループへ含められる権限か（DEPUTY_ADMIN 以下は 403）。 */
+    /**
+     * 委譲権限か（DEPUTY_ADMIN の既定付与に無い権限。DelegatedPermissionPolicy）。CMP-261211-1354 以降、権限グループの操作は
+     * 権限名を問わずスコープの ADMIN だけなので、これは「副管理者がもともと持たない権限か」の表示用（名前は互換のため維持）。
+     */
     private final boolean adminOnlyGrantable;
 
     /**

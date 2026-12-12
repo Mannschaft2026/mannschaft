@@ -86,7 +86,7 @@
       "load_error": "No se pudo cargar la lista de grupos de permisos. Inténtalo de nuevo más tarde.",
       "create": "Crear grupo de permisos",
       "go_members": "Asignar desde la lista de miembros",
-      "admin_only_notice": "Crear, cambiar o asignar grupos con permisos solo de administrador (como «Gestionar afiliación a organizaciones») solo lo puede hacer el propio administrador del equipo, no quien además sea SYSTEM_ADMIN"
+      "admin_only_notice": "Solo el propio administrador del equipo puede crear, cambiar, eliminar o asignar grupos de permisos (los administradores adjuntos solo pueden verlos; tampoco si además es SYSTEM_ADMIN)"
     },
     "permission_group_list": {
       "empty": "Aún no se ha creado ningún grupo de permisos",
@@ -108,8 +108,7 @@
       "diff_add": "Añadir: {groups}",
       "diff_remove": "Quitar: {groups}",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
-      "admin_only_reason": "Los grupos con permisos solo de administrador, como «Gestionar afiliación a organizaciones», solo puede concederlos el propio administrador del equipo (no si también es SYSTEM_ADMIN). No se pueden seleccionar",
-      "admin_only_locked": "Este miembro ya tiene un grupo con permisos solo de administrador. Los cambios que afecten a estos permisos (incluido quitarlos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",
+      "admin_only_locked": "Solo el propio administrador del equipo puede asignar o quitar grupos de permisos (los administradores adjuntos solo pueden verlos; tampoco si además es SYSTEM_ADMIN)",
       "role_mismatch": "El rol de destino no coincide (este miembro es {role})",
       "role_mismatch_remove": "Siguen asignados grupos cuyo rol de destino ya no coincide ({groups}). Desmárcalos antes de guardar (no se podrán volver a marcar)"
     },
@@ -122,15 +121,14 @@
       "target_role_deputy": "Administrador adjunto",
       "target_role_member": "Miembro",
       "permissions": "Permisos",
-      "admin_only": "Solo administradores del equipo",
+      "admin_only": "Permiso delegado",
       "load_error": "No se pudo cargar la lista de permisos. Inténtalo de nuevo más tarde.",
       "save": "Guardar",
       "save_error": "No se pudo guardar. Inténtalo de nuevo más tarde.",
       "saved": "Grupo de permisos guardado",
       "saved_hint": "Puedes asignar este grupo con el botón «Grupos de permisos» de cada miembro en la lista de miembros.",
       "go_members": "Asignar desde la lista de miembros",
-      "admin_only_reason": "Los permisos solo de administrador, como «Gestionar afiliación a organizaciones», solo puede concederlos el propio administrador del equipo (no si también es SYSTEM_ADMIN). No se pueden seleccionar",
-      "admin_only_locked": "Este grupo incluye permisos solo de administrador. Los cambios (incluido quitar permisos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",
+      "admin_only_locked": "Solo el propio administrador del equipo puede crear o cambiar grupos de permisos (los administradores adjuntos solo pueden verlos; tampoco si además es SYSTEM_ADMIN)",
       "role_reason": "No se puede conceder a este rol de destino (los permisos de facturación son solo para administradores adjuntos)",
       "role_conflict": "Este grupo incluye permisos que no se pueden conceder al rol de destino elegido, así que no se podría asignar a nadie. Revisa el rol de destino o los permisos",
       "shift_role_notice": "\"Gestionar turnos\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar turnos; solo surte efecto en grupos de adjuntos.",
