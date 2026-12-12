@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   scopeAdmin: undefined as boolean | undefined,
   shift: false,
   loaded: true,
+  closure: 'open' as 'open' | 'closed' | 'unknown',
   permissions: vi.fn(),
   loadFlags: vi.fn(),
   probe: vi.fn(),
@@ -24,6 +25,9 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: state.permissions,
 }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  get closureState() {
+    return state.closure
+  },
   get publicLoaded() {
     return state.loaded
   },
@@ -59,6 +63,7 @@ describe('既存設定の集約ハブ', () => {
     state.scopeAdmin = undefined
     state.shift = false
     state.loaded = true
+    state.closure = 'open'
     state.permissions.mockReset().mockResolvedValue({ ok: true })
     state.loadFlags.mockReset().mockImplementation(async () => {
       state.loaded = true
@@ -214,5 +219,16 @@ describe('既存設定の集約ハブ', () => {
     await wrapper.get('[data-testid="load-error-state-retry"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('a[href$="/shift"]').exists()).toBe(true)
+  })
+
+  // 先行リリース A4-2（CMP-261201-2347）: 閉鎖先（FAQ 設定・シフト設定）は閉鎖中・閉鎖状態が未取得なら案内しない。
+  it.each(['closed', 'unknown'] as const)('閉鎖状態 %s では閉鎖先の設定を案内せず、範囲内の設定は残す', async (closure) => {
+    state.closure = closure
+    state.shift = true
+    const wrapper = await mountHub()
+    expect(wrapper.find('a[href$="/faq-settings"]').exists()).toBe(false)
+    expect(wrapper.find('a[href$="/shift"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/teams/sample/settings/public-settings"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="/teams/sample/settings/todo-status-labels"]').exists()).toBe(true)
   })
 })
