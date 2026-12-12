@@ -161,7 +161,22 @@ async function loadReturnStayPlans() {
   finally { if (sequence === returnStayRequestSequence) returnStayLoading.value = false }
 }
 
-async function loadMembers() {
+// 最新の一覧取得。後の loadMembers() が先の取得を中断しても、ロールの変更中ロックは最後の取得が終わるまで解かない。
+let latestMembersLoad: Promise<void> = Promise.resolve()
+async function awaitLatestMembersLoad() {
+  let observed: Promise<void>
+  do {
+    observed = latestMembersLoad
+    await observed
+  } while (observed !== latestMembersLoad)
+}
+
+function loadMembers(): Promise<void> {
+  latestMembersLoad = fetchMembers()
+  return latestMembersLoad
+}
+
+async function fetchMembers() {
   const sequence = ++memberRequestSequence
   memberController?.abort()
   memberController = new AbortController()
@@ -194,14 +209,19 @@ const ROLE_CHOICES = [
   { name: 'MEMBER', id: 4 },
 ] as const
 const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
-/** ロール変更の Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN）にだけ出す。所属だけのサポーター等には出さない。 */
+/**
+ * 「現在のロール」（操作対象になるか）は「変更先の候補」とは別に判定する。
+ * Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN / GUEST）にだけ出す。GUEST は昇格の導線のために操作対象に含める。
+ * 所属だけのサポーターや ADMIN の行には出さない。
+ */
+const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUEST: 6 }
 function currentRoleId(roleName: string): number | null {
-  return ROLE_CHOICES.find(choice => choice.name === roleName)?.id ?? null
+  return OPERABLE_ROLES[roleName] ?? null
 }
 /** 変更中（PATCH〜一覧の再同期）の行。その行の Select は無効にする。 */
 const changingRoleUserIds = ref<number[]>([])
 /** 失敗時に Select を確定済みのロールへ戻すための再描画キー（PrimeVue の Select は内部値を持つため）。 */
-const roleSelectRevision = ref(0)
+const roleSelectRevisions = ref<Record<number, number>>({})
 
 async function onChangeRole(userId: number, roleId: number) {
   if (changingRoleUserIds.value.includes(userId)) return
@@ -214,11 +234,12 @@ async function onChangeRole(userId: number, roleId: number) {
     })
     notification.success('ロールを変更しました')
     await loadMembers()
+    await awaitLatestMembersLoad()
     emit('roleChanged')
   }
   catch (error) {
-    // 失敗したら Select を確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
-    roleSelectRevision.value++
+    // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
+    roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
   }
@@ -329,10 +350,11 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
           <RoleBadge :role="data.roleName" />
           <Select
             v-if="canChangeRole && currentRoleId(data.roleName) !== null"
-            :key="`${data.userId}-${roleSelectRevision}`"
+            :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
             :disabled="changingRoleUserIds.includes(data.userId)"
             :model-value="currentRoleId(data.roleName)"
             :options="roleChoices"
+            :placeholder="t(`role.${data.roleName}`)"
             option-label="label"
             option-value="value"
             size="small"
