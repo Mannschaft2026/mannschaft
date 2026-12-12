@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-0947",
+  "scope": "app",
+  "implementation": {
+    "pr": 5680,
+    "sha": "355520b27951397ea3aaec3f0eb54f0dd2066895"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "承認権限（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）を持つ予約者本人が自分の来客予約を承認するとき、同じスコープに本人以外の承認権限者が 1 人以上いれば 403 PARKING_036 で状態は変わらず、別の権限者の承認は 200。本人以外にいなければ自己承認は 200。数えるのはそのスコープ自身のロール・権限グループのみ（SYSTEM_ADMIN・他スコープ・退会/脱退済み・削除済みの権限グループは数えない）。判定順は 権限 403 COMMON_002 → 存在 404 PARKING_006 → 自己承認 403 PARKING_036 → 状態 409。却下・取消・チェックイン・完了は対象外。チーム・組織の両スコープ",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfApprovalContractIT（他の権限者の有無・ADMIN/DEPUTY+権限の本人・判定順・却下は対象外。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfApprovalContractIT.java" },
+        { "name": "ParkingVisitorSelfApprovalContractIT（TEAM）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingVisitorSelfApprovalContractIT.java" },
+        { "name": "ParkingOrgVisitorSelfApprovalContractIT（ORGANIZATION）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgVisitorSelfApprovalContractIT.java" },
+        { "name": "ParkingVisitorReservationServiceTest（Service が Controller から渡された判定結果に従う）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingVisitorReservationServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "作成時の自己承認も同条件で承認待ちに落とす（2026-12-11 御裁可）。auto_approve と代理作成は BE に未実装で、作成時の状態は visitor_reservation_requires_approval だけで決まる（TRUE なら ADMIN を含め全員 PENDING_APPROVAL、FALSE なら CONFIRMED）。autoApprove・auto_approve を指定しても無視されることを固定する。チーム・組織の両スコープ",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfApprovalContractIT（作成時の autoApprove・auto_approve 指定と承認不要設定）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfApprovalContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "エラーコード PARKING_036 とメッセージ（BE 5 言語、FE 6 言語の parking.errors.visitorSelfApprovalForbidden）を追加し、設計書 F09.3 の権限表の注記・承認 API の認可とエラー表・承認フロー図・変更履歴を実装と一致させた",
+      "tests": [
+        { "name": "エラーコードとメッセージ", "evidence": "backend/src/main/java/com/mannschaft/app/parking/ParkingErrorCode.java" },
+        { "name": "FE のエラーキー対応（PARKING_036 → parking.errors.visitorSelfApprovalForbidden）", "evidence": "frontend/app/composables/parking/useParkingApplicationFlow.spec.ts" },
+        { "name": "設計書 F09.3", "evidence": "docs/features/F09.3_parking.md" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実 BE・実 FE・実 DB・モックなし。チーム・組織の両スコープ、ロール横断）で API 53 行・FE 10 画面・URL 直打ちが期待どおり（FAIL 0）。来客予約の画面が FE に無いため、画面での自己承認の拒否表示は確認できない（CMP-261210-0652）。アリシゼーションで確定した、承認・却下の通知の未実装を CMP-261212-1140 として台帳へ起票した",
+      "tests": [
+        { "name": "実機E2E（自己承認の可否・判定順・作成時・承認不要設定・権限付与前後・他スコープ ID・FE のロール横断と URL 直打ち）", "evidence": "docs/evidence/CMP-261209-0947-real.md" },
+        { "name": "アリシゼーション（一般 × 素直・一般 × 隙間狙い・高齢低リテラシー × 素直。確定した欠陥を台帳へ起票）", "evidence": "docs/evidence/CMP-261209-0947-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48899673351, "note": "実装 PR #5680 head 355520b に対する Backend — CI (PR Check)（Compile & Test、ArchUnit、Test shard、Non-JST timezone contract）が success" },
+    { "runId": 48899673386, "note": "PR #5680: Frontend — CI (PR Check)（Install = lint・型検査・vitest）success" },
+    { "runId": 48899673212, "note": "PR #5680: PR 軽量検査 success" },
+    { "runId": 48899673248, "note": "PR #5680: OpenAPI Drift Check success" },
+    { "runId": 48899673266, "note": "PR #5680: ER Diagram Drift Check success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5680" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0947-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0947-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、ほかに承認権限者がいるスコープでも、承認権限を持つ予約者本人（ADMIN・MANAGE_PARKING 保有 DEPUTY）が自分の来客予約を 200 で承認できた",
+      "test": "AbstractParkingVisitorSelfApprovalContractIT の他の権限者がいる場合の自己承認 403 PARKING_036 のケース（実装前は 403 を期待して 200 が返り、58 件中 12 件が失敗）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5680",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfApprovalContractIT.java"
+    }
+  ]
+}
