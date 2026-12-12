@@ -91,12 +91,13 @@ function toggleOverflowMenu(event: Event) {
   overflowMenu.value.toggle(event)
 }
 const overflowMenuItems = computed(() => {
-  const items: { label: string, icon: string, command: () => void }[] = []
+  const items: { key?: string, label: string, icon: string, command: () => void }[] = []
   if (waiver.allowed.value && props.org.numericId != null && waiverPath.value) {
-    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
+    items.push({ key: 'waiver', label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
   }
   if (props.roleName && canOpenMarket.value) {
     items.push({
+      key: 'market',
       label: t('market.management.title'),
       icon: 'pi pi-shopping-bag',
       command: () => navigateTo(`/organizations/${props.orgId}/market`),
@@ -104,6 +105,7 @@ const overflowMenuItems = computed(() => {
   }
   if (props.isAdminOrDeputy && canOpenListingNew.value) {
     items.push({
+      key: 'listing-new',
       label: t('market.action.post'),
       icon: 'pi pi-tag',
       command: () => navigateTo(`/organizations/${props.orgId}/recruitment-listings/new`),
@@ -177,7 +179,7 @@ const overflowMenuItems = computed(() => {
         />
         <!-- F01.2.1: チームとして加盟を申請（表示は BE の eligibility に従う） -->
         <TeamAffiliationApplyButton :org-slug="orgId" />
-        <NuxtLink v-if="waiver.allowed.value && org.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && org.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" data-testid="organization-waiver-link">
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -297,6 +299,7 @@ const overflowMenuItems = computed(() => {
           outlined
           size="small"
           class="hidden md:inline-flex"
+          data-testid="organization-listing-new-link"
           @click="navigateTo(`/organizations/${orgId}/recruitment-listings/new`)"
         />
         <!-- F02.8 告知ウィザード：MEMBER以上に表示 -->

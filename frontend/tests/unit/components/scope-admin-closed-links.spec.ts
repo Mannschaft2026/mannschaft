@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { ref } from 'vue'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import SystemAdminQuickLinks from '~/components/system-admin/SystemAdminQuickLinks.vue'
 import MemberProfileCard from '~/components/member-profile/MemberProfileCard.vue'
 import TeamPageHeader from '~/components/team/TeamPageHeader.vue'
@@ -7,6 +8,12 @@ import OrgPageHeader from '~/components/organization/OrgPageHeader.vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
 import type { TeamResponse } from '~/types/team'
+
+mockNuxtImport('useNoShowWaiverHeader', () => () => ({
+  allowed: ref(true),
+  moduleState: ref('on'),
+  retry: () => {},
+}))
 
 /**
  * 先行リリース A4-2 T4（CMP-261201-2347）: チーム・組織・管理系の画面にある範囲外（閉鎖先）への導線は、
@@ -71,7 +78,7 @@ describe('MemberProfileCard（メンバー別 試合分析への導線）', () =
   })
 })
 
-describe('TeamPageHeader / OrgPageHeader（市・募集の導線）', () => {
+describe('TeamPageHeader / OrgPageHeader（市・募集・免除申請の導線）', () => {
   const teamProps = {
     team: { id: 1, slug: 'fc', name: 'FC', numericId: 11 } as unknown as TeamResponse,
     displayName: 'FC',
@@ -100,28 +107,29 @@ describe('TeamPageHeader / OrgPageHeader（市・募集の導線）', () => {
     ancestors: [],
   } as unknown as InstanceType<typeof OrgPageHeader>['$props']
 
-  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s ではチームの市ボタン・札を立てるボタンを描かない', async (state) => {
-    setClosure(state)
-    const wrapper = await mountSuspended(TeamPageHeader, { props: teamProps })
-    expect(wrapper.find('[data-testid="team-market-link"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('market.action.post')
-  })
+  const cases = [
+    { name: 'チーム', component: TeamPageHeader, props: teamProps, pre: 'team' },
+    { name: '組織', component: OrgPageHeader, props: orgProps, pre: 'organization' },
+  ] as const
+  const TESTIDS = (pre: string) => [`${pre}-market-link`, `${pre}-listing-new-link`, `${pre}-waiver-link`]
 
-  it('閉鎖が開ならチームの市ボタンを出す', async () => {
-    setClosure('open')
-    const wrapper = await mountSuspended(TeamPageHeader, { props: teamProps })
-    expect(wrapper.find('[data-testid="team-market-link"]').exists()).toBe(true)
-  })
+  describe.each(cases)('$name', ({ component, props, pre }) => {
+    it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では市・札・免除申請のボタン／リンクとメニュー項目を描かない', async (state) => {
+      setClosure(state)
+      const wrapper = await mountSuspended(component, { props })
+      for (const id of TESTIDS(pre)) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false)
+      const keys = (wrapper.findComponent({ name: 'Menu' }).props('model') as Array<{ key?: string }>).map((i) => i.key)
+      expect(keys).not.toContain('market')
+      expect(keys).not.toContain('listing-new')
+      expect(keys).not.toContain('waiver')
+    })
 
-  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では組織の市ボタンを描かない', async (state) => {
-    setClosure(state)
-    const wrapper = await mountSuspended(OrgPageHeader, { props: orgProps })
-    expect(wrapper.find('[data-testid="organization-market-link"]').exists()).toBe(false)
-  })
-
-  it('閉鎖が開なら組織の市ボタンを出す', async () => {
-    setClosure('open')
-    const wrapper = await mountSuspended(OrgPageHeader, { props: orgProps })
-    expect(wrapper.find('[data-testid="organization-market-link"]').exists()).toBe(true)
+    it('閉鎖が開なら市・札・免除申請のボタン／リンクとメニュー項目を出す', async () => {
+      setClosure('open')
+      const wrapper = await mountSuspended(component, { props })
+      for (const id of TESTIDS(pre)) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(true)
+      const keys = (wrapper.findComponent({ name: 'Menu' }).props('model') as Array<{ key?: string }>).map((i) => i.key)
+      expect(keys).toEqual(expect.arrayContaining(['market', 'listing-new', 'waiver']))
+    })
   })
 })

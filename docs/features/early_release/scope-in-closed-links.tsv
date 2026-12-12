@@ -14,8 +14,8 @@ components/dashboard/DashboardStorageSummary.vue	/billing/plans	1	閉鎖先 /bil
 components/landing/v2/LpFinalCta.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
 components/payment/PaywallLock.vue	/payments/subscribe/${paymentItemId}	1	閉鎖先 /payments/subscribe/* への直書き（共通部品未経由）
 components/pwa/SyncProgressIndicator.vue	/sync/conflicts	1	閉鎖先 /sync/conflicts への直書き（共通部品未経由）
-components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${created.id}/live	1	閉鎖先 /teams/*/matches/*/live への直書き（共通部品未経由）
-components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${existing.id}/live	1	閉鎖先 /teams/*/matches/*/live への直書き（共通部品未経由）
+components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${created.id}/live	1	A4-5 で扱う非リンク部品（試合）。閉鎖先 /teams/*/matches/*/live
+components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${existing.id}/live	1	A4-5 で扱う非リンク部品（試合）。閉鎖先 /teams/*/matches/*/live
 components/settings/SettingsRanchSection.vue	/my/ranch	1	閉鎖先 /my/ranch への直書き（共通部品未経由）
 components/settings/SettingsRanchSection.vue	/my/ranch/results	1	閉鎖先 /my/ranch/results への直書き（共通部品未経由）
 components/social/SocialProfileCard.vue	/profile/followers	1	閉鎖先 /profile/followers への直書き（共通部品未経由）
@@ -26,8 +26,6 @@ components/widgets/WidgetMyCalendar.vue	/reflections/recall?entry=${referenceUui
 components/widgets/WidgetMyCalendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）
 components/widgets/WidgetMyTeams.vue	/teams/${team.slug}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
 composables/chat/useChatWebSocket.ts	/villages/${lobbyMatch[1]}/lobby/presence	1	STOMP の購読宛先（画面遷移ではない。誤検出として残す）
-composables/useAppNavGroups.ts	/my/team-point-requests	1	閉鎖先 /my/team-point-requests への直書き（共通部品未経由）
-composables/useAppNavGroups.ts	/sync/conflicts	1	閉鎖先 /sync/conflicts への直書き（共通部品未経由）
 pages/calendar.vue	/reflections/entries/${referenceUuid}	1	閉鎖先 /reflections/entries/* への直書き（共通部品未経由）
 pages/calendar.vue	/reflections/recall?entry=${referenceUuid}	1	閉鎖先 /reflections/recall への直書き（共通部品未経由）
 pages/calendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）

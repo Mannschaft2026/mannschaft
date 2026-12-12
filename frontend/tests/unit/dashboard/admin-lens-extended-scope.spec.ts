@@ -71,7 +71,7 @@ class ImmediateIntersectionObserver {
 }
 
 beforeEach(() => {
-  // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は scope-admin-closed-links.spec.ts 側）。
+  // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中・未取得は下の「閉鎖状態が開でないとき」で検証する）。
   const store = useFeatureFlagStore()
   store.closureState = 'open'
   store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
@@ -185,6 +185,15 @@ describe('業務アラート: BE が閉鎖中に新規予約を省略したら�
     expect(wrapper.get('[data-testid="admin-alert-reservations-TEAM"]').text()).toBe('3')
     expect(wrapper.get('[data-testid="admin-alert-total-TEAM"]').text()).toBe('5')
     expect(wrapper.get('[data-testid="admin-alert-link-TEAM"]').attributes('href')).toBe('/teams/scope-a/reservations')
+    wrapper.unmount()
+  })
+
+  it.each(['closed', 'unknown'] as const)('閉鎖状態 %s では、BE が新規予約を返しても予約ページ（範囲外）へ誘導せず管理コンソールへ向ける', async (state) => {
+    useFeatureFlagStore().closureState = state
+    m.getAdminBusinessAlert.mockResolvedValue({ newReservations: 3, unreadInquiries: 2 })
+    const wrapper = await mountSuspended(DashboardAdminBusinessAlertWidget, { props: { scopeType: 'TEAM', slug: 'scope-a' } })
+    await settle()
+    expect(wrapper.get('[data-testid="admin-alert-link-TEAM"]').attributes('href')).toBe('/teams/scope-a/admin')
     wrapper.unmount()
   })
 })

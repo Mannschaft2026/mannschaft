@@ -96,12 +96,13 @@ function toggleOverflowMenu(event: Event) {
   overflowMenu.value.toggle(event)
 }
 const overflowMenuItems = computed(() => {
-  const items: { label: string, icon: string, command: () => void, disabled?: boolean }[] = []
+  const items: { key?: string, label: string, icon: string, command: () => void, disabled?: boolean }[] = []
   if (waiver.allowed.value && props.team.numericId != null && waiverPath.value) {
-    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
+    items.push({ key: 'waiver', label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
   }
   if (props.roleName && canOpenMarket.value) {
     items.push({
+      key: 'market',
       label: t('market.management.title'),
       icon: 'pi pi-shopping-bag',
       command: () => navigateTo(`/teams/${props.team.slug}/market`),
@@ -109,6 +110,7 @@ const overflowMenuItems = computed(() => {
   }
   if (props.isAdminOrDeputy && canOpenListingNew.value) {
     items.push({
+      key: 'listing-new',
       label: t('market.action.post'),
       icon: 'pi pi-tag',
       command: () => navigateTo(`/teams/${props.team.slug}/recruitment-listings/new`),
@@ -183,7 +185,7 @@ const overflowMenuItems = computed(() => {
           :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
-        <NuxtLink v-if="waiver.allowed.value && team.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" data-testid="team-waiver-link">
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -302,6 +304,7 @@ const overflowMenuItems = computed(() => {
           outlined
           size="small"
           class="hidden md:inline-flex"
+          data-testid="team-listing-new-link"
           @click="navigateTo(`/teams/${team.slug}/recruitment-listings/new`)"
         />
         <Button
