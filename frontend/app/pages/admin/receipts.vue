@@ -57,7 +57,12 @@ const totalRecords = ref(0)
 const page = ref(0)
 const rows = ref(20)
 const loadedScopeKey = ref<string | null>(null)
+// 一覧取得の失敗。空一覧（該当なし）と区別して DashboardErrorState（再試行付き）を出す（FRONTEND_CODING_CONVENTION
+// 「取得失敗を空状態へフォールバックさせてはならない」）。旧ページの行は出さないので、その行の操作もできない。
+const loadFailure = ref<{ error: unknown } | null>(null)
 let loadRequestSequence = 0
+// 承認の送信中の行 ID。応答前の連打で同じ下書きへ承認を二重送信しない（BE も行ロックで採番を 1 回に限る）。
+const approvingIds = ref<ReadonlySet<number>>(new Set())
 
 // 同じスコープの一覧取得が成功して表示中のときだけ true（取得中・失敗・別スコープの一覧では操作を出さない）。
 // SYS の兼任も UI では対象外（BE は兼任 ADMIN の無効化を許可するが、新 UI では出さない。F08.4 §2）。
@@ -107,6 +112,7 @@ async function load() {
   const requestSequence = ++loadRequestSequence
   const requestScopeKey = scopeKey.value
   loadedScopeKey.value = null
+  loadFailure.value = null
   receipts.value = []
   totalRecords.value = 0
   if (!requestScopeKey || !canManage.value) {
@@ -129,6 +135,7 @@ async function load() {
     // 握りつぶさない: 原因はコンソールへ、利用者にはサーバーが返した理由・エラーコードを見せる。
     console.error('[receipts] 領収書一覧の取得に失敗しました', err)
     handleApiError(err, 'receipts.load')
+    loadFailure.value = { error: err }
   } finally {
     if (requestSequence === loadRequestSequence) loading.value = false
   }
@@ -150,6 +157,7 @@ watch(
     // 権限確認の間に前スコープの一覧を残さない（前スコープの行で無効化ボタンを出さない）。
     loadRequestSequence += 1
     loadedScopeKey.value = null
+    loadFailure.value = null
     receipts.value = []
     totalRecords.value = 0
     loading.value = false
@@ -158,7 +166,7 @@ watch(
   { immediate: true },
 )
 
-/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。 */
+/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。初回表示と一覧取得失敗の再試行の両方がこれを通す。 */
 async function refresh() {
   let access
   try {
@@ -179,6 +187,8 @@ function onPage(event: { page: number; rows: number }) {
 }
 
 async function handleApprove(id: number) {
+  if (!canApprove.value || approvingIds.value.has(id) || !receipts.value.some(receipt => receipt.id === id)) return
+  approvingIds.value = new Set([...approvingIds.value, id])
   try {
     await approveReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.approved'))
@@ -186,6 +196,10 @@ async function handleApprove(id: number) {
   } catch (err) {
     console.error('[receipts] 承認に失敗しました', err)
     handleApiError(err, 'receipts.approve')
+  } finally {
+    const next = new Set(approvingIds.value)
+    next.delete(id)
+    approvingIds.value = next
   }
 }
 
@@ -413,6 +427,13 @@ function statusLabel(row: ReceiptSummary): string {
       {{ t('receipt.list.notice.checkingPermission') }}
     </div>
 
+    <DashboardErrorState
+      v-else-if="loadFailure"
+      :error="loadFailure.error"
+      testid="receipt-list-error"
+      @retry="refresh"
+    />
+
     <DataTable
       v-else
       :value="receipts"
@@ -470,6 +491,8 @@ function statusLabel(row: ReceiptSummary): string {
               :label="t('receipt.list.action.approve')"
               size="small"
               severity="success"
+              :loading="approvingIds.has(data.id)"
+              :disabled="approvingIds.has(data.id)"
               @click="handleApprove(data.id)"
             />
             <Button

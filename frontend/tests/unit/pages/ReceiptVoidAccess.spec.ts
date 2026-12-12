@@ -27,20 +27,31 @@ let pendingList: Promise<void> | null = null
 let failList = false
 // 実 API（ReceiptSummaryResponse）形状の行。指定時は status を持たない一覧を返す。
 let summaryRows: Array<Record<string, unknown>> | null = null
+// 実 API の総件数（ページャー用）。指定がなければ summaryRows の件数。
+let summaryTotal: number | null = null
 // 権限 API の応答を所属一覧のロールと切り離して差し替える（別セッションでの降格を表す）。
 let permissionOverride: { roleName: string | null; permissions: string[]; scopeAdmin: boolean } | null = null
 let pendingPermission: Promise<void> | null = null
+// 承認 API の応答を保留する（連打の間に応答が返らない状況を作る）。
+let pendingApprove: Promise<void> | null = null
 const api = vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
   if (path.startsWith('/api/v1/admin/receipts?') && !options?.method) {
     const wait = pendingList
     const failure = failList
     if (wait) await wait
     if (failure) throw { statusCode: 503 }
-    if (summaryRows) return { data: summaryRows, meta: { total: summaryRows.length, page: 0, size: 20, totalPages: 1 } }
+    if (summaryRows) {
+      const total = summaryTotal ?? summaryRows.length
+      return { data: summaryRows, meta: { total, page: 0, size: 20, totalPages: Math.ceil(total / 20) } }
+    }
     const id = new URL(path, 'https://example.invalid').searchParams.get('scopeId') === '12' ? 101 : 202
     return { data: [{ ...receipt, id, receiptNumber: `R-${id}` }], meta: { total: 1, page: 0, size: 20, totalPages: 1 } }
   }
   if (path.includes('/void?')) return { data: { ...receipt, isVoided: true } }
+  if (path.includes('/approve?') && options?.method === 'PATCH') {
+    if (pendingApprove) await pendingApprove
+    return { data: { ...receipt, id: Number(path.match(/receipts\/(\d+)\/approve/)?.[1]) } }
+  }
   // CMP-261208-1107 の管理権限確認（/me/permissions）。所属ロールをそのまま返し、DEPUTY_ADMIN には
   // RECEIPT_MANAGE を委譲済みとする（委譲なしの扱いは receipts-manage-permission.spec.ts が持つ）。
   const permissions = path.match(/^\/api\/v1\/(teams|organizations)\/([^/]+)\/me\/permissions$/)
@@ -93,6 +104,8 @@ beforeEach(() => {
   summaryRows = null
   permissionOverride = null
   pendingPermission = null
+  pendingApprove = null
+  summaryTotal = null
   useScopeStore().clear()
   useTeamStore().clear()
   useOrganizationStore().clear()
@@ -300,6 +313,63 @@ describe('CMP1017: 実 API 形状（status 無し）の行の状態表示と承�
     expect([issued.approve, issued.void]).toEqual([false, false])
     expect(voided.text).toContain('receipt.list.status.VOIDED')
     expect([voided.approve, voided.void]).toEqual([false, false])
+    wrapper.unmount()
+  })
+})
+
+describe('PR #3605 再検分: 承認の二重送信防止と一覧取得失敗からの再試行', () => {
+  const draftRow = { recipientName: '宛名下書き', description: '会費', amount: 1100, isQualifiedInvoice: false, paymentDate: '2026-10-03', issuedAt: null, sealStamped: false, id: 1, receiptNumber: null, isVoided: false }
+  const approveCalls = () => api.mock.calls.filter(([path, options]) => path.includes('/approve?') && options?.method === 'PATCH')
+  const listCalls = () => api.mock.calls.filter(([path, options]) => path.startsWith('/api/v1/admin/receipts?') && !options?.method)
+
+  it('応答前に同じ行の承認ボタンを連打しても承認 API は 1 回しか送らず、送信中はボタンを無効にする', async () => {
+    summaryRows = [draftRow]
+    selectScope('team', 'ADMIN')
+    const wrapper = await mountPage()
+    const approve = wrapper.findAllComponents(Button).find(button => button.props('label') === 'receipt.list.action.approve')
+    if (!approve) throw new Error('承認ボタンが見つからない')
+    let finish: () => void = () => {}
+    pendingApprove = new Promise<void>((resolve) => { finish = resolve })
+    approve.vm.$emit('click')
+    await flushPromises()
+    expect(approve.attributes()).toHaveProperty('disabled')
+    expect(approve.props('loading')).toBe(true)
+    // 無効化表示をすり抜けて届いたクリック（連打）もハンドラ側で弾く
+    approve.vm.$emit('click')
+    approve.vm.$emit('click')
+    await flushPromises()
+    expect(approveCalls()).toEqual([
+      ['/api/v1/admin/receipts/1/approve?scopeType=TEAM&scopeId=12', { method: 'PATCH' }],
+    ])
+    finish()
+    await flushPromises()
+    expect(approveCalls()).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('2 ページ目の取得に失敗したら空一覧ではなく DashboardErrorState を出し、再試行で同じページを取り直す', async () => {
+    summaryRows = [draftRow]
+    summaryTotal = 25
+    selectScope('team', 'ADMIN')
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    failList = true
+    wrapper.getComponent(DataTable).vm.$emit('page', { page: 1, rows: 20 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(true)
+    // 空一覧（該当なし）として描かない
+    expect(wrapper.text()).not.toContain('receipt.list.empty')
+    expect(wrapper.findAllComponents(DataTable)).toHaveLength(0)
+
+    failList = false
+    const before = listCalls().length
+    await wrapper.get('[data-testid="receipt-list-error-retry"]').trigger('click')
+    await flushPromises()
+    const retried = listCalls().slice(before)
+    expect(retried).toHaveLength(1)
+    expect(new URL(retried[0]![0], 'https://example.invalid').searchParams.get('page')).toBe('1')
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('宛名下書き')
     wrapper.unmount()
   })
 })

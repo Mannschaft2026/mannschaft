@@ -130,7 +130,7 @@ class ReceiptServiceTest {
             ReceiptEntity receipt = ReceiptEntity.builder()
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).status(ReceiptStatus.ISSUED)
                     .amount(new BigDecimal("10000")).build();
-            given(receiptRepository.findByIdAndScopeTypeAndScopeId(RECEIPT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(RECEIPT_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(receipt));
 
             assertThatThrownBy(() -> service.approveReceipt(SCOPE_TYPE, SCOPE_ID, RECEIPT_ID, USER_ID))

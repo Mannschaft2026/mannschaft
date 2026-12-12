@@ -354,7 +354,12 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse approveReceipt(ReceiptScopeType scopeType, Long scopeId,
                                            Long receiptId, Long userId) {
-        ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
+        // 状態確認（DRAFT か）と承認・採番を原子的にするため、領収書行を排他ロックで読む。
+        // ロックなしで読むと、同じ下書きへの並行承認が両方とも DRAFT と判定し、発行者設定のロック待ちの後に
+        // 2 回採番して、先に返した領収書番号を後続が上書きする（PR #3605 再検分 P1）。
+        // ロック順は 領収書行 → 発行者設定行（findByScopeTypeAndScopeIdForUpdate）で固定する。
+        ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(receiptId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ReceiptErrorCode.RECEIPT_NOT_FOUND));
         ReceiptManageAccessGuard.requireManage(accessControlService, userId, receipt.getScopeType(), receipt.getScopeId());
 
         if (receipt.getStatus() != ReceiptStatus.DRAFT) {
