@@ -508,7 +508,8 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
    - 開始側（join）: ASSIGNED・監査（MEMBER 区分の JOINED）。認可キャッシュの世代は REMOVED / ASSIGNED / CHANGED の各イベントで進み、
      member_count は REMOVED / ASSIGNED で在籍実勢から再集計される
    - 原子性: すべて changeRole の 1 トランザクション。同期の購読者は同じトランザクションで動く（個人時間割のリンク解除も PR-RC で
-     REQUIRES_NEW から MANDATORY に変更。途中で失敗すればロール・在籍・リンクごと巻き戻る）
+     REQUIRES_NEW から MANDATORY に変更。途中で失敗すればロール・在籍・リンクごと巻き戻る。解除は所有者とリンク先チームが今も一致する行への
+     条件付きの UPDATE で行い、発行元の古いスナップショットに依らず並行して確定したリンクも解除する）
    - D-3T: changeRole から届く他ドメインの Repository は従来どおり（auth の UserRepository・membership の MembershipRepository）。
      役職の Repository へ届く退出の窓口（MembershipService#leave）は使わない
    - ロック順: users → teams（TEAM はロール行・在籍行に触れる前に常に FOR SHARE）→ user_roles・memberships。在籍の読み取りは、

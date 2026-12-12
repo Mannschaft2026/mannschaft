@@ -94,6 +94,9 @@ class MembershipServiceRoleKindTransferTest {
         assertThat(entity.getLeaveReason()).isEqualTo(LeaveReason.TRANSFER);
         assertThat(entity.getEffortShareDisposition()).isEqualTo(EffortShareDisposition.REVOKED);
         verify(entityManager).refresh(entity, LockModeType.PESSIMISTIC_WRITE);
+        // 番人 G4: 所属行の生成シンク（save）を増やさない。新しい行の INSERT より前に UPDATE を確定させる
+        verify(membershipRepository, never()).save(any());
+        verify(membershipRepository).flush();
         List<Object> events = publishedEvents();
         assertThat(events).anyMatch(e -> e instanceof MembershipRoleKindTransferredEvent t
                 && t.membershipId().equals(MEMBERSHIP_ID));

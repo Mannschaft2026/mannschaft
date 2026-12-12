@@ -3,7 +3,6 @@ package com.mannschaft.app.timetable.personal.listener;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
-import com.mannschaft.app.timetable.personal.entity.PersonalTimetableSlotEntity;
 import com.mannschaft.app.timetable.personal.repository.PersonalTimetableSlotRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,8 +10,6 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 /**
  * F03.15 Phase 4: ユーザーがチームから脱退（または除名）された際に、
@@ -77,15 +74,12 @@ public class PersonalTimetableSlotMembershipRevokeListener {
             return;
         }
 
-        List<PersonalTimetableSlotEntity> slots = personalSlotRepository
-                .findByLinkedTeamIdAndOwnerUserId(event.userId(), event.scopeId());
-        for (PersonalTimetableSlotEntity s : slots) {
-            s.unlink();
-        }
-        if (!slots.isEmpty()) {
-            personalSlotRepository.saveAll(slots);
+        // 条件付きの UPDATE で、所有者とリンク先チームが今も一致する行だけを解除する（PR-RC）。発行元のトランザクションの
+        // 古いスナップショットで検索して保存すると、並行して確定したリンクを取りこぼす。
+        int unlinked = personalSlotRepository.unlinkTeamForOwner(event.userId(), event.scopeId());
+        if (unlinked > 0) {
             log.info("チーム脱退に伴うリンク自動解除: userId={}, teamId={}, slotCount={}",
-                    event.userId(), event.scopeId(), slots.size());
+                    event.userId(), event.scopeId(), unlinked);
         }
     }
 }

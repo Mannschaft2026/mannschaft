@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.role.repository.RoleRepository;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -35,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,6 +74,7 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
     @Autowired private RolePermissionCacheGenerationService generationService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private ApplicationEvents events;
+    @Autowired private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @PersistenceContext private EntityManager em;
 
     private TransactionTemplate tx;
@@ -338,25 +342,46 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
     // ───────── 並行: 在籍の無い GUEST の同時昇格 ─────────
 
     @Test
-    @DisplayName("在籍の無い GUEST 2 人を同じチームで同時に昇格しても（20 回）、デッドロックせず両方とも MEMBER の在籍になる")
+    @DisplayName("在籍の無い GUEST 2 人を、別々の操作者（ADMIN・DEPUTY_ADMIN）が同じチームで同時に昇格しても（20 回）、両方が在籍の検索を終えてから進めてもデッドロックせず、両方とも MEMBER の在籍になる")
     void 在籍の無いGUESTの同時昇格はデッドロックしない() throws Exception {
         setVisibility("SUPPORTERS_AND_ABOVE");
-        Long admin = user(Actor.ADMIN);
+        List<Long> operators = List.of(user(Actor.ADMIN), user(Actor.DEPUTY_ADMIN));
         Long memberRole = roleId("MEMBER");
         // 認可キャッシュ世代の行を先に作っておく（世代の初回作成どうしの競合ではなく、在籍の読み取りの競合だけを見る）
-        roleService.changeRole(fixture.teamId, "TEAM", newGuest(), new RoleChangeRequest(memberRole), admin);
+        roleService.changeRole(fixture.teamId, "TEAM", newGuest(9_690_000_000L + randomOffset()),
+                new RoleChangeRequest(memberRole), operators.get(0));
+
+        // 両方のトランザクションが「在籍の検索」（findActiveRoleKindForUpdate）を終えるまで待ち合わせてから先へ進める。
+        // 検索が挿入先のギャップをロックする実装なら、ここで両方がギャップを持ったまま INSERT に進み循環待ちになる。
+        RoleService target = AopTestUtils.getUltimateTargetObject(roleService);
+        MembershipService real = (MembershipService) ReflectionTestUtils.getField(target, "membershipService");
+        java.util.concurrent.atomic.AtomicReference<CyclicBarrier> afterSearch = new java.util.concurrent.atomic.AtomicReference<>();
+        MembershipService gated = Mockito.mock(MembershipService.class, AdditionalAnswers.delegatesTo(real));
+        Mockito.doAnswer(inv -> {
+            Object found = real.findActiveRoleKindForUpdate(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            afterSearch.get().await(20, TimeUnit.SECONDS);
+            return found;
+        }).when(gated).findActiveRoleKindForUpdate(any(), any(), any());
+
         int deadlocks = 0;
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        ReflectionTestUtils.setField(target, "membershipService", gated);
         try {
             for (int round = 0; round < 20; round++) {
-                List<Long> guests = List.of(newGuest(), newGuest());
-                CyclicBarrier barrier = new CyclicBarrier(2);
+                // 隣り合う ID にして、在籍の索引上で同じギャップに入るようにする
+                long base = 9_700_000_000L + randomOffset();
+                List<Long> guests = List.of(newGuest(base), newGuest(base + 1));
+                afterSearch.set(new CyclicBarrier(2));
+                CyclicBarrier start = new CyclicBarrier(2);
                 List<Future<Throwable>> futures = new ArrayList<>();
-                for (Long guest : guests) {
+                for (int i = 0; i < guests.size(); i++) {
+                    Long guest = guests.get(i);
+                    Long operator = operators.get(i);
                     futures.add(pool.submit(() -> {
-                        barrier.await(10, TimeUnit.SECONDS);
+                        start.await(10, TimeUnit.SECONDS);
                         try {
-                            roleService.changeRole(fixture.teamId, "TEAM", guest, new RoleChangeRequest(memberRole), admin);
+                            roleService.changeRole(fixture.teamId, "TEAM", guest, new RoleChangeRequest(memberRole),
+                                    operator);
                             return null;
                         } catch (Throwable t) {
                             return t;
@@ -364,7 +389,7 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                     }));
                 }
                 for (int i = 0; i < guests.size(); i++) {
-                    Throwable failure = futures.get(i).get(60, TimeUnit.SECONDS);
+                    Throwable failure = futures.get(i).get(90, TimeUnit.SECONDS);
                     if (isDeadlock(failure)) {
                         deadlocks++;
                     }
@@ -374,9 +399,46 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                 }
             }
         } finally {
+            ReflectionTestUtils.setField(target, "membershipService", real);
             pool.shutdownNow();
         }
         assertThat(deadlocks).as("デッドロック（MySQL 1213）の回数").isZero();
+    }
+
+    // ───────── 並行: 個人時間割のリンク解除は最新の確定行に効く ─────────
+
+    @Test
+    @DisplayName("退出の取引がスナップショットを作った後に別の取引がリンクを確定しても、同じ取引の REMOVED でそのリンクも解除される")
+    void 並行して確定したリンクも解除される() throws Exception {
+        Long member = user(Actor.MEMBER);
+        CountDownLatch snapshotTaken = new CountDownLatch(1);
+        CountDownLatch linkCommitted = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Long> linker = pool.submit(() -> {
+                snapshotTaken.await(20, TimeUnit.SECONDS);
+                Long slotId = insertLinkedSlot(member); // 別の取引で確定する
+                linkCommitted.countDown();
+                return slotId;
+            });
+            tx.executeWithoutResult(t -> {
+                // REPEATABLE READ のスナップショットを作る（以後の通常の読み取りは、この後に確定した行を見ない）
+                em.createNativeQuery("SELECT COUNT(*) FROM personal_timetable_slots").getSingleResult();
+                snapshotTaken.countDown();
+                try {
+                    assertThat(linkCommitted.await(20, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                eventPublisher.publishEvent(new MembershipChangedEvent(
+                        member, "TEAM", fixture.teamId, MembershipChangedEvent.ChangeType.REMOVED));
+            });
+            Long slotId = linker.get(30, TimeUnit.SECONDS);
+            assertThat(linkedTeamId(slotId)).as("スナップショットの後に確定したリンクも解除される").isNull();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     // ───────── helpers ─────────
@@ -392,9 +454,12 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                 .executeUpdate());
     }
 
-    /** 在籍の無い GUEST（ロール変更で作った GUEST と同じ形）を作る。後始末用に記録する。 */
-    private Long newGuest() {
-        Long id = 9_700_000_000L + ThreadLocalRandom.current().nextLong(0, 90_000_000L) * 10;
+    private static long randomOffset() {
+        return ThreadLocalRandom.current().nextLong(0, 90_000_000L) * 10;
+    }
+
+    /** 在籍の無い GUEST（ロール変更で作った GUEST と同じ形）を指定 ID で作る。後始末用に記録する。 */
+    private Long newGuest(long id) {
         extraUsers.add(id);
         tx.executeWithoutResult(t -> {
             MembershipTestHelper.insertActiveUser(em, id);

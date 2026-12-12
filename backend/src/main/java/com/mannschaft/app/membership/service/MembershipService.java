@@ -721,7 +721,10 @@ public class MembershipService {
         entity.setLeaveReason(LeaveReason.TRANSFER);
         EffortShareDisposition disposition = dispositionFor(entity, MembershipEndCause.EXPLICIT_MEMBERSHIP_END);
         entity.setEffortShareDisposition(disposition);
-        membershipRepository.save(entity);
+        // 管理状態の行を終えるだけなので保存の呼び出し（所属行の生成シンク・番人 G4）は使わない。続いて呼び出し側が
+        // join で新しい在籍行を INSERT するため、ここで UPDATE を先に確定させる（Hibernate は INSERT を UPDATE より先に
+        // 発行するので、flush しないと在籍中の行の一意制約 uq_memberships_active に旧行が当たる）。
+        membershipRepository.flush();
         if (disposition == EffortShareDisposition.REVOKED) {
             publishTeamEffortRevoked(entity);
         }
