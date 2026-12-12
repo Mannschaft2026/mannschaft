@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import type { Component } from 'vue'
-import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
@@ -237,15 +236,9 @@ describe('A4-1 error.vue の閉鎖表示', () => {
     'AC-15: 閉鎖表示の「ホームへ戻る」で遷移が失敗（NavigationFailure）したらエラーを消さない',
     async () => {
       const wrapper = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
-      const fixtureRouter = createRouter({
-        history: createMemoryHistory(),
-        routes: [{ path: '/', component: { render: () => null } }],
-      })
-      fixtureRouter.beforeEach(() => false)
-      const failure = await fixtureRouter.replace('/')
-      if (!isNavigationFailure(failure, NavigationFailureType.aborted)) {
-        throw new Error('中断された遷移のテストデータを作成できませんでした')
-      }
+      const failure = Object.assign(new Error('aborted'), { type: 4 }) as unknown as Awaited<
+        ReturnType<ReturnType<typeof useNuxtApp>['$router']['replace']>
+      >
       const replace = vi.spyOn(useNuxtApp().$router, 'replace').mockResolvedValue(failure)
       clearErrorMock.mockClear()
       showErrorMock.mockClear()
