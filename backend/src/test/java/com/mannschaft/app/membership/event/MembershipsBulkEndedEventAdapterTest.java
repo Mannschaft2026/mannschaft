@@ -45,12 +45,13 @@ class MembershipsBulkEndedEventAdapterTest {
         verify(tm, times(3)).getTransaction(any(TransactionDefinition.class));
         verify(tm, times(3)).commit(any());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(2500 * 3)).publishEvent(events.capture());
-        List<Object> first = new ArrayList<>(events.getAllValues().subList(0, 3));
+        verify(publisher, times(2500 * 2)).publishEvent(events.capture());
+        List<Object> first = new ArrayList<>(events.getAllValues().subList(0, 2));
         assertThat(first.get(0)).isEqualTo(new MembershipChangedEvent(1001L, "TEAM", 10L,
                 MembershipChangedEvent.ChangeType.REMOVED, true));
-        assertThat(first.get(1)).isEqualTo(new MembershipEndedEvent(1001L, ScopeType.TEAM, 10L));
-        assertThat(first.get(2)).isEqualTo(new TeamEffortMembershipRevokedEvent(10L, 1001L, 5001L));
+        assertThat(first.get(1)).isEqualTo(new MembershipEndedEvent(1001L, ScopeType.TEAM, 10L, null, true));
+        assertThat(events.getAllValues()).as("加入期間の共有の失効は 1 件ずつ再発行しない（一括イベントの購読側が 1 タスクで行う）")
+                .noneMatch(e -> e instanceof TeamEffortMembershipRevokedEvent);
     }
 
     @Test
@@ -72,7 +73,7 @@ class MembershipsBulkEndedEventAdapterTest {
     }
 
     @Test
-    @DisplayName("退出から後始末までに同じスコープへ再加入した利用者には REMOVED を渡さず、終了時刻つきの在籍終了と終えた加入期間の失効は渡す")
+    @DisplayName("退出から後始末までに同じスコープへ再加入した利用者には REMOVED を渡さず、終了時刻つきの在籍終了は渡す（加入期間の失効は一括イベントの購読側）")
     void 再加入した利用者の後始末は渡さない() {
         ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
         PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
@@ -89,13 +90,11 @@ class MembershipsBulkEndedEventAdapterTest {
                 MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION, endedAt));
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(5)).publishEvent(events.capture());
+        verify(publisher, times(3)).publishEvent(events.capture());
         assertThat(events.getAllValues()).containsExactly(
-                new MembershipEndedEvent(1001L, ScopeType.TEAM, 10L, endedAt),
-                new TeamEffortMembershipRevokedEvent(10L, 1001L, 5001L),
+                new MembershipEndedEvent(1001L, ScopeType.TEAM, 10L, endedAt, true),
                 new MembershipChangedEvent(1002L, "TEAM", 10L, MembershipChangedEvent.ChangeType.REMOVED, true),
-                new MembershipEndedEvent(1002L, ScopeType.TEAM, 10L, endedAt),
-                new TeamEffortMembershipRevokedEvent(10L, 1002L, 5002L));
+                new MembershipEndedEvent(1002L, ScopeType.TEAM, 10L, endedAt, true));
         assertThat(events.getAllValues()).as("再加入者（1001）には REMOVED を渡さない")
                 .noneMatch(e -> e instanceof MembershipChangedEvent c && c.userId().equals(1001L));
     }

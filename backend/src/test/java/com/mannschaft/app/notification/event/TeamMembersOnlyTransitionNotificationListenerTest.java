@@ -73,4 +73,14 @@ class TeamMembersOnlyTransitionNotificationListenerTest {
         assertThat(meterRegistry.counter(TeamMembersOnlyTransitionNotificationListener.FAILURE_METRIC).count())
                 .isEqualTo(1000.0);
     }
+
+    @Test
+    @DisplayName("CMP-261124-0159: event-pool（満杯で AbortPolicy）ではなく、満杯でも CallerRuns で取りこぼさない notification-fanout-pool に載せる")
+    void 満杯でも失われないプールに載せる() throws Exception {
+        org.springframework.scheduling.annotation.Async async = TeamMembersOnlyTransitionNotificationListener.class
+                .getMethod("onTeamMembersOnlyTransitioned", TeamMembersOnlyTransitionedEvent.class)
+                .getAnnotation(org.springframework.scheduling.annotation.Async.class);
+        assertThat(async).isNotNull();
+        assertThat(async.value()).isEqualTo("notification-fanout-pool");
+    }
 }

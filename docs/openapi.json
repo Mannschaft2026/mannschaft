@@ -331,6 +331,10 @@
       "description": "F03.15 ユーザー定義カスタムメモ項目"
     },
     {
+      "name": "フィーチャーフラグ（匿名公開）",
+      "description": "未ログインでも読める公開フラグ（許可リストのキーのみ）"
+    },
+    {
       "name": "シフト枠管理",
       "description": "F03.5 シフト枠のCRUD・一括操作"
     },
@@ -973,6 +977,10 @@
     {
       "name": "予約設定管理",
       "description": "F03.4 営業時間・ブロック時間・設定管理"
+    },
+    {
+      "name": "メンバー紹介写真",
+      "description": "チーム紹介プロフィール写真の安全なアップロード・表示"
     },
     {
       "name": "領収書プリセット",
@@ -57266,6 +57274,86 @@
         }
       }
     },
+    "/api/v1/team/members/{id}/photo": {
+      "get": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "紹介写真の署名URLを取得",
+        "operationId": "getMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "本人の紹介写真をアップロード",
+        "operationId": "uploadMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/team/members/bulk": {
       "post": {
         "tags": [
@@ -103878,6 +103966,48 @@
         }
       }
     },
+    "/api/v1/team/pages/{id}/self-edit": {
+      "patch": {
+        "tags": [
+          "メンバー紹介ページ"
+        ],
+        "summary": "チーム紹介ページの本人編集許可を変更",
+        "operationId": "updateSelfEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePageSelfEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "変更成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/team/pages/{id}/publish": {
       "patch": {
         "tags": [
@@ -103913,6 +104043,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team/members/{id}/self": {
+      "patch": {
+        "tags": [
+          "メンバープロフィール"
+        ],
+        "summary": "本人のメンバー紹介を更新",
+        "operationId": "selfEditMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfEditMemberProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfileResponse"
                 }
               }
             }
@@ -138444,6 +138616,27 @@
         }
       }
     },
+    "/api/v1/public/feature-flags": {
+      "get": {
+        "tags": [
+          "フィーチャーフラグ（匿名公開）"
+        ],
+        "summary": "匿名公開フィーチャーフラグ取得",
+        "operationId": "getAnonymousFlags",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/billing/plans": {
       "get": {
         "tags": [
@@ -167455,6 +167648,9 @@
             "format": "int32"
           },
           "visitorReservationRequiresApproval": {
+            "type": "boolean"
+          },
+          "visitorSelfCheckInAllowed": {
             "type": "boolean"
           }
         }
@@ -201375,6 +201571,22 @@
           "teamPageId"
         ]
       },
+      "ApiResponseMemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MemberProfilePhotoResponse"
+          }
+        }
+      },
+      "MemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "signedUrl": {
+            "type": "string"
+          }
+        }
+      },
       "BulkCreateMemberRequest": {
         "type": "object",
         "properties": {
@@ -225583,6 +225795,30 @@
           "isPublic"
         ]
       },
+      "UpdatePageSelfEditRequest": {
+        "type": "object",
+        "properties": {
+          "allowSelfEdit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowSelfEdit"
+        ]
+      },
+      "SelfEditMemberProfileRequest": {
+        "type": "object",
+        "properties": {
+          "bio": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "customFieldValues": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseReorderResponse": {
         "type": "object",
         "properties": {
@@ -249378,6 +249614,33 @@
           }
         }
       },
+      "ApiResponseListPublicFeatureFlagResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
+            }
+          }
+        }
+      },
+      "PublicFeatureFlagResponse": {
+        "type": "object",
+        "description": "公開フィーチャーフラグ",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "有効フラグ",
+            "example": true
+          },
+          "flagKey": {
+            "type": "string",
+            "description": "フラグキー",
+            "example": "FEATURE_NEW_UI"
+          }
+        }
+      },
       "PagePublicPostCommentResponse": {
         "type": "object",
         "properties": {
@@ -257642,33 +257905,6 @@
             "items": {
               "$ref": "#/components/schemas/PermissionResponse"
             }
-          }
-        }
-      },
-      "ApiResponseListPublicFeatureFlagResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
-            }
-          }
-        }
-      },
-      "PublicFeatureFlagResponse": {
-        "type": "object",
-        "description": "公開フィーチャーフラグ",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "有効フラグ",
-            "example": true
-          },
-          "flagKey": {
-            "type": "string",
-            "description": "フラグキー",
-            "example": "FEATURE_NEW_UI"
           }
         }
       },

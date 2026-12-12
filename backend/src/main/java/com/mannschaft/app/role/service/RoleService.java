@@ -462,6 +462,7 @@ public class RoleService {
     @Transactional
     public void removeMember(Long scopeId, String scopeType, Long targetUserId, Long operatorUserId) {
         lockUsers(operatorUserId, targetUserId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, operatorUserId);
 
@@ -545,6 +546,7 @@ public class RoleService {
     @Transactional
     public void leaveScope(Long userId, Long scopeId, String scopeType) {
         lockUsers(userId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         Optional<UserRoleEntity> currentRole = findUserRole(userId, scopeId, scopeType);
         if (currentRole.isEmpty()) {
             ScopeType membershipScope = "TEAM".equals(scopeType)
@@ -1051,6 +1053,18 @@ public class RoleService {
             case "GUEST" -> 10;
             default -> 0;
         };
+    }
+
+    /**
+     * CMP-261124-0159: チームの除名・自主退会は、ロール行・在籍行を変える前にチーム行を {@code FOR SHARE} で取り、非公開化
+     * （チーム行 FOR UPDATE → 在籍行 → user_roles の GUEST 削除）と直列化する（F01.2 03 のロック順: users → teams →
+     * user_roles・memberships）。user_roles を先に消してから在籍行をロックすると、非公開化と逆順になり循環待ちになる。
+     * 利用者行のロックの直後、スナップショットを作る読み取りより前に呼ぶ（以後の読み取りは非公開化の確定後の状態を見る）。
+     */
+    private void lockTeamRowBeforeRoleRevoke(Long scopeId, String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+        }
     }
 
     /** F01.2: role変更・離脱後に不適格なpermission group割当を同一Txで除去する。 */

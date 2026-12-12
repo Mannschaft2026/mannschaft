@@ -4,6 +4,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
 import OrganizationPage from './member-profiles.vue'
 import TeamPage from '~/pages/teams/[slug]/member-profiles.vue'
 import ja from '~/locales/ja/common.json'
@@ -56,7 +57,7 @@ const scopes = [
 async function render(scope: typeof scopes[number]) {
   const i18n = createI18n({ legacy: false, locale: 'ja', fallbackLocale: false, messages })
   const wrapper = mount(scope.component, { global: {
-    plugins: [i18n],
+    plugins: [i18n, createPinia()],
     stubs: {
       Button, InputText, Dialog, PageHeader: true, PageLoading: true,
       InputNumber: true, Select: true, Tag: true, MemberProfileList: true,

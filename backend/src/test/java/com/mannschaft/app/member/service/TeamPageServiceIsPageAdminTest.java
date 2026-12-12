@@ -403,6 +403,17 @@ class TeamPageServiceIsPageAdminTest {
         }
     }
 
+    @Test
+    @DisplayName("本文・写真の本人編集には有効な正式チーム在籍が必要")
+    void 本人編集は正式在籍判定を使う() {
+        TeamPageEntity page = TeamPageEntity.builder().teamId(TEAM_ID).build();
+        given(scopeContentAccessGate.isActiveRegularTeamMember(ACTOR_ID, TEAM_ID)).willReturn(true, false);
+
+        service.checkActiveTeamMemberOrNotFound(ACTOR_ID, page);
+        assertThatThrownBy(() -> service.checkActiveTeamMemberOrNotFound(ACTOR_ID, page))
+                .satisfies(TeamPageServiceIsPageAdminTest::assertMember001);
+    }
+
     @org.junit.jupiter.api.Test
     @DisplayName("CMP-261124-0159 PR-W3: 会員検索の判定は、従来許可されていた SYSTEM_ADMIN に親チーム上限を足さず、上限を越える一般者には 404")
     void 会員検索の判定でSYSTEM_ADMINは従来どおり() {

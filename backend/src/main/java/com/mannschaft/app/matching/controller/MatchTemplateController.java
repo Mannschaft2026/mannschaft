@@ -42,7 +42,7 @@ public class MatchTemplateController {
     @GetMapping
     @Operation(summary = "テンプレート一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<TemplateResponse>>> listTemplates(@PathVariable Long teamId) {
         List<TemplateResponse> response = templateService.listTemplates(teamId);
         return ResponseEntity.ok(ApiResponse.of(response));

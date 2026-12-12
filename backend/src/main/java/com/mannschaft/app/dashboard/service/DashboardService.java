@@ -267,9 +267,18 @@ public class DashboardService {
      * 第2段階: 自分の最新投稿（直近 {@value #DASHBOARD_ITEM_LIMIT} 件）を Map リストで取得する。
      */
     private List<Map<String, Object>> loadMyPosts(Long userId) {
-        List<TimelinePostEntity> myPosts = timelinePostRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
-        return myPosts.stream().map(this::toTimelinePostMap).toList();
+        // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチーム（非公開チームから外された・正式メンバー以上でない）への
+        // 自分の投稿は、件数の制限より前に除く（timeline ドメインの照会 Service。除外分で表示枠を欠けさせない）。
+        return scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, DASHBOARD_ITEM_LIMIT).stream()
+                .map(post -> {
+                    // 一括取得の自分の投稿は従来どおり id / content / created_at だけを返す
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", post.get("id"));
+                    map.put("content", post.get("content"));
+                    map.put("created_at", post.get("created_at"));
+                    return map;
+                })
+                .toList();
     }
 
     /**
@@ -422,26 +431,39 @@ public class DashboardService {
      * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
      *
      * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
-     * 表示・件数に含めない。除くべき TODO の ID と期限超過件数は todo ドメインの照会 Service が ID・期限だけの投影で
-     * 1 回だけ判定する（本文を再取得しない）。表示用の変換は除外と件数制限の後に、表示する分だけ行う（遅延評価）。</p>
+     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行の所属チームで
+     * 1 回だけ判定する（チーム数・件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
+     * 一覧・期限超過・未完了件数は、除外後の同じ集合から計算する。</p>
+     *
+     * @param overdueCount 表示候補全体の期限超過件数（除くものが無いときはそのまま使う）
      */
     private Map<String, Object> personalTodoSummary(Long userId, List<?> incompleteTodos, long overdueCount) {
         @SuppressWarnings("unchecked")
         List<TodoEntity> todos = (List<TodoEntity>) incompleteTodos;
-        com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion excluded =
-                incompleteTodos.isEmpty()
-                        ? com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE
-                        : java.util.Objects.requireNonNullElse(scopeActionRequiredFacade.findPersonalTodoExclusion(
-                                userId, LocalDate.now(TimezoneContextHolder.get())),
-                                com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion.NONE);
-        List<Map<String, Object>> todoItems = todos.stream()
-                .map(this::toTodoMap)
-                .filter(todo -> excluded.todoIds().isEmpty() || !excluded.todoIds().contains((Long) todo.get("id")))
-                .limit(DASHBOARD_ITEM_LIMIT)
+        List<Map<String, Object>> candidates = todos.stream().map(this::toTodoMap).toList();
+        List<Long> candidateIds = candidates.stream()
+                .map(todo -> (Long) todo.get("id"))
+                .filter(java.util.Objects::nonNull)
                 .toList();
-        return Map.of("items", todoItems,
-                "overdue_count", Math.max(0L, overdueCount - excluded.overdueCount()),
-                "total_incomplete", Math.max(0L, (long) incompleteTodos.size() - excluded.todoIds().size()));
+        Set<Long> excluded = candidateIds.isEmpty()
+                ? Set.of()
+                : java.util.Objects.requireNonNullElse(
+                        scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(userId, candidateIds), Set.of());
+        if (excluded.isEmpty()) {
+            return Map.of("items", candidates.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
+                    "overdue_count", overdueCount,
+                    "total_incomplete", (long) candidates.size());
+        }
+        List<Map<String, Object>> visible = candidates.stream()
+                .filter(todo -> !excluded.contains((Long) todo.get("id")))
+                .toList();
+        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        long visibleOverdue = visible.stream()
+                .filter(todo -> todo.get("due_date") instanceof LocalDate dueDate && dueDate.isBefore(today))
+                .count();
+        return Map.of("items", visible.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
+                "overdue_count", visibleOverdue,
+                "total_incomplete", (long) visible.size());
     }
 
     /**

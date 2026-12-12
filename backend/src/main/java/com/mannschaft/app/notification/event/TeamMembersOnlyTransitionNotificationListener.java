@@ -27,7 +27,8 @@ import java.util.Set;
  * チームの非公開化で外したサポーター・ゲストへ 1 人 1 通の通知を作るリスナー
  * （CMP-261124-0159・F01.2 03「非公開化フロー」手順 6・F01.2 02「通知文」）。
  *
- * <p>{@link TeamMembersOnlyTransitionedEvent} を発行元のコミット後（{@code AFTER_COMMIT}）に非同期（{@code event-pool}）で受ける。
+ * <p>{@link TeamMembersOnlyTransitionedEvent} を発行元のコミット後（{@code AFTER_COMMIT}）に非同期（{@code notification-fanout-pool}。
+ * 満杯でも CallerRuns で取りこぼさない）で受ける。
  * ロールバックしたトランザクションからは届かないので、後始末が取り消されたときは 1 通も作らない（AC-0159-55）。</p>
  *
  * <ul>
@@ -61,7 +62,10 @@ public class TeamMembersOnlyTransitionNotificationListener {
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "チームの公開範囲をメンバー限定にして外したサポーター・ゲストへ外したことを知らせる通知であり、"
                     + "止めると本人が理由を知る手段が無くなるため常時実行する（後始末そのものは発行元トランザクションで確定済み）")
-    @Async("event-pool")
+    // event-pool（AbortPolicy）に載せると、満杯のときコミット後の通知タスクが丸ごと失われる（呼び出し元の AFTER_COMMIT で
+    // 例外になるだけで誰も再試行しない）。通知の一括配信用の notification-fanout-pool（満杯時は CallerRuns で取りこぼさず実行し、
+    // 飽和回数をメトリクスに残す）に載せる
+    @Async("notification-fanout-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTeamMembersOnlyTransitioned(TeamMembersOnlyTransitionedEvent event) {
         Set<Long> unique = new LinkedHashSet<>(event.removedSupporterUserIds());

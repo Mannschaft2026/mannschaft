@@ -291,6 +291,8 @@ class ChatChannelServiceTest {
                     .isInstanceOf(BusinessException.class);
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membershipService);
+            // 在籍行より先にチーム行を FOR SHARE で取る（非公開化と同じ teams → memberships の順）
+            order.verify(membershipService).lockTeamRowBeforeMembershipCheck(TEAM_ID);
             order.verify(membershipService).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);
             order.verify(membershipService).isActiveMemberForUpdate(creator, ScopeType.TEAM, TEAM_ID);
             verify(membershipService, times(1)).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);

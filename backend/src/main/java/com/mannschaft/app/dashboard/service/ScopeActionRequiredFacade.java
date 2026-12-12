@@ -71,6 +71,8 @@ public class ScopeActionRequiredFacade {
     private final ScopeContentAccessGate scopeContentAccessGate;
     /** CMP-261124-0159: 個人ダッシュボードの TODO から親チーム上限で除くものの判定（todo ドメインの照会 Service）。 */
     private final com.mannschaft.app.todo.service.TodoTeamContentCapQueryService todoTeamContentCapQueryService;
+    /** CMP-261124-0159: 個人ダッシュボードの「自分の投稿」から閲覧できなくなったチームの投稿を除く照会（timeline ドメイン）。 */
+    private final com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService timelineOwnPostContentCapQueryService;
     /**
      * CMP-261124-0159 PR-N: 個人ダッシュボードのお知らせ欄（最新 5 件・未読件数・総件数・詳細一覧・挨拶の未読件数）から、
      * 送り元が非公開チームで正式メンバー未満の通知を外す（通知一覧と同じ述語。F00 §20.3.1）。{@link DashboardService} と
@@ -95,12 +97,35 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
-     * 個人ダッシュボードの「自分の TODO」のうち、所属チームで親チーム上限を越える未完了 TODO の ID と期限超過件数
-     * （CMP-261124-0159・AC-0159-23）。{@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
+     * 個人ダッシュボードの「自分の TODO」の表示候補（TODO ID）のうち、所属チームで親チーム上限を越えるもの
+     * （CMP-261124-0159・AC-0159-23。todo ドメインの照会 Service への委譲）。
+     *
+     * <p>表示候補として取得した行の ID をそのまま渡し、同じ行のチーム ID で 1 回だけ判定する（状態で引き直さないため、途中で
+     * 完了した TODO も除外から漏れない）。呼び出し側は除外後の同じ集合から一覧と件数を出す。
+     * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。</p>
      */
-    public com.mannschaft.app.todo.service.TodoTeamContentCapQueryService.PersonalTodoExclusion
-            findPersonalTodoExclusion(Long userId, java.time.LocalDate today) {
-        return todoTeamContentCapQueryService.findPersonalTodoExclusion(userId, today);
+    public Set<Long> findTodoIdsBeyondTeamContentCap(Long userId, java.util.Collection<Long> candidateTodoIds) {
+        return todoTeamContentCapQueryService.findTodoIdsBeyondTeamContentCap(userId, candidateTodoIds);
+    }
+
+    /**
+     * 複数チームのうち、閲覧者が親チーム上限を越えるチーム ID（{@link ScopeContentAccessGate#findTeamIdsBeyondContentCap}
+     * への委譲。判定は門そのもの。CMP-261124-0159・AC-0159-23）。個人ダッシュボードの直近予定のシフト（チームが本人に
+     * 割り当てた勤務）を、集計前にまとめて除くために使う。
+     */
+    public Set<Long> findShiftTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
+        // シフトはプラットフォーム権限の短絡を認めない機能で、割り当ては現在の在籍を保証しないため、
+        // SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+        return scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
+    }
+
+    /**
+     * 自分の最新投稿（新しい順に最大 {@code limit} 件）。閲覧できなくなったチーム（親チーム上限を越えるチーム）への投稿は
+     * 件数の制限より前に除く（CMP-261124-0159・AC-0159-23。timeline ドメインの照会 Service への委譲）。
+     * 個人ダッシュボードの一括取得と {@code GET /dashboard/my-posts} が共有する。
+     */
+    public List<java.util.Map<String, Object>> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
+        return timelineOwnPostContentCapQueryService.findOwnRecentPostsWithinTeamContentCap(userId, limit);
     }
 
     /**
