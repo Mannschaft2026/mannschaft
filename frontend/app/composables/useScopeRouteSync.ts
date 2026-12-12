@@ -56,19 +56,28 @@ export function useScopeRouteSync() {
 
   // 所属一覧のフェッチはセッション中 1 度だけ試みる。
   // 非所属スコープのページを踏むたびに /api/v1/me/teams を叩き直さないための番人。
-  let teamsFetchAttempted = false
-  let orgsFetchAttempted = false
+  // 取得中の Promise を共有し、取得中に別団体へ移った後続の同期も同じ応答を待つ
+  // （フラグだけだと後続の同期が空一覧を見て終わり、移動先が書き込まれない。CMP-261210-0259）。
+  // 例外で失敗した取得は共有を解き、次の遷移で再試行できるようにする（例外はそのまま伝播させる）。
+  let teamsFetch: Promise<void> | null = null
+  let orgsFetch: Promise<void> | null = null
 
   async function ensureMyTeams(): Promise<void> {
-    if (teamStore.myTeams.length > 0 || teamsFetchAttempted) return
-    teamsFetchAttempted = true
-    await teamStore.fetchMyTeams()
+    if (teamStore.myTeams.length > 0) return
+    teamsFetch ??= teamStore.fetchMyTeams().catch((error: unknown) => {
+      teamsFetch = null
+      throw error
+    })
+    await teamsFetch
   }
 
   async function ensureMyOrganizations(): Promise<void> {
-    if (orgStore.myOrganizations.length > 0 || orgsFetchAttempted) return
-    orgsFetchAttempted = true
-    await orgStore.fetchMyOrganizations()
+    if (orgStore.myOrganizations.length > 0) return
+    orgsFetch ??= orgStore.fetchMyOrganizations().catch((error: unknown) => {
+      orgsFetch = null
+      throw error
+    })
+    await orgsFetch
   }
 
   /**
