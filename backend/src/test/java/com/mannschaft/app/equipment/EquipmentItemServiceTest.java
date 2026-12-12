@@ -100,7 +100,7 @@ class EquipmentItemServiceTest {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").qrCode("QR-001").quantity(1)
                     .status(com.mannschaft.app.equipment.EquipmentStatus.AVAILABLE).build();
-            given(accessControlService.isMember(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(equipmentMapper.toItemResponse(entity)).willAnswer(inv -> realMapper.toItemResponse(entity));
             given(equipmentMapper.toItemResponseWithoutQrCode(entity))
