@@ -274,6 +274,19 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 書き込み先として指定された第三者（担当スタッフ等）の在籍確認の真偽版（例外を投げない）。
+     * 判定は {@link AccessControlService#isMember} と同一で、親チーム上限は掛けない（閲覧者の認可ではなく
+     * 入力値の検証のため。{@link #checkMembershipForWrite} と同じ位置づけで、拒否を呼び出し側が自前のエラーに
+     * 変換できるよう例外を投げない。F00 §20.5.1）。
+     */
+    public boolean isMemberForWrite(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isMember(userId, scopeId, scopeType);
+    }
+
+    /**
      * 当該スコープの ADMIN / DEPUTY_ADMIN か（{@link AccessControlService#isAdminOrAbove} への委譲。判定は同一）。
      * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
      */

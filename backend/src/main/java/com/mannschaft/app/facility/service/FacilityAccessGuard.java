@@ -2,6 +2,8 @@ package com.mannschaft.app.facility.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.facility.FacilityErrorCode;
 import com.mannschaft.app.facility.entity.FacilityBookingEntity;
 import com.mannschaft.app.facility.entity.SharedFacilityEntity;
@@ -31,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <h3>粒度</h3>
  * <ul>
  *   <li>read（一覧/詳細/カレンダー/空き状況/ルール・料金・備品の参照/支払い参照）=
- *       {@link AccessControlService#checkMembership}（非メンバー 403 / 越境 ID 404）。</li>
+ *       {@link ScopeContentAccessGate#checkScopeContentAccess}（非メンバー 403 / 越境 ID 404。非公開チームは正式メンバー以上のみ）。</li>
  *   <li>write（作成/更新/削除/承認/却下/チェックイン/完了/設定更新/支払い確認）=
  *       {@link AccessControlService#checkAdminOrAbove}（非 ADMIN 403 / 越境 ID 404）。</li>
  *   <li>本人操作を許容する予約の更新・キャンセルのみ
@@ -46,15 +48,32 @@ public class FacilityAccessGuard {
     private final SharedFacilityRepository facilityRepository;
     private final FacilityBookingRepository bookingRepository;
     private final AccessControlService accessControlService;
+    /** 中身を返す読み取りの在籍確認の門（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ════════════════════════════════════════════════════════════════════
     // スコープ宣言型の入口（一覧/作成/設定/統計/カレンダー）
     //   URL パスが scope を明示している。scope 自体は秘匿不要（非メンバーは 403）。
     // ════════════════════════════════════════════════════════════════════
 
-    /** 指定スコープのメンバーであることを要求する（read）。非メンバーは 403。 */
+    /**
+     * 指定スコープの中身を読める者であることを要求する（read）。非メンバーは 403。
+     * 非公開チーム（MEMBERS_AND_ABOVE）ではサポーター・ゲストなど正式メンバー未満も 403（部外者と同一応答）。
+     */
     public void requireScopeMember(String scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 指定スコープの ADMIN/DEPUTY_ADMIN であり、かつチームの閲覧上限を越えないことを要求する（管理者限定の read。統計）。
+     * 在籍を失って user_roles に ADMIN だけ残った者は、非公開チームでは 403（部外者と同一応答）。
+     */
+    public void requireScopeAdminForRead(String scopeType, Long scopeId, Long userId) {
+        // 管理権限の照会も門（越境読み取り専用の認可境界）を経由する。判定は checkAdminOrAbove と同一（D-3T の新規入口を作らない）。
+        // PR-SA: isScopeAdminOrAbove は非公開チームの親チーム上限を AND 済み（SYSTEM_ADMIN は従来どおり）
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     /** 指定スコープの ADMIN/DEPUTY_ADMIN であることを要求する（write）。違反は 403。 */
@@ -70,7 +89,16 @@ public class FacilityAccessGuard {
     /** 施設が実在するスコープ（entity 由来）のメンバーであることを要求する（read）。越境は 404。 */
     public void requireFacilityMember(String scopeType, Long scopeId, Long facilityId, Long userId) {
         SharedFacilityEntity facility = resolveFacilityInScope(scopeType, scopeId, facilityId);
-        accessControlService.checkMembership(userId, facility.getScopeId(), facility.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(userId, facility.getScopeId(), facility.getScopeType());
+    }
+
+    /**
+     * 施設が実在するスコープ（entity 由来）のメンバーであることを要求する（中身を返さない write。予約の作成）。越境は 404。
+     * 読み取りの門（上限）ではなく {@link ScopeContentAccessGate#checkMembershipForWrite} で、書き込みの判定は本戦役前と同一。
+     */
+    public void requireFacilityMemberForWrite(String scopeType, Long scopeId, Long facilityId, Long userId) {
+        SharedFacilityEntity facility = resolveFacilityInScope(scopeType, scopeId, facilityId);
+        scopeContentAccessGate.checkMembershipForWrite(userId, facility.getScopeId(), facility.getScopeType());
     }
 
     /** 施設が実在するスコープ（entity 由来）の ADMIN/DEPUTY_ADMIN を要求する（write）。越境は 404、非 ADMIN は 403。 */
@@ -87,7 +115,7 @@ public class FacilityAccessGuard {
     /** 予約の属する施設スコープ（entity 由来）のメンバーを要求する（read）。越境は 404。 */
     public void requireBookingMember(String scopeType, Long scopeId, Long bookingId, Long userId) {
         SharedFacilityEntity facility = resolveBookingFacilityInScope(scopeType, scopeId, bookingId);
-        accessControlService.checkMembership(userId, facility.getScopeId(), facility.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(userId, facility.getScopeId(), facility.getScopeType());
     }
 
     /** 予約の属する施設スコープ（entity 由来）の ADMIN/DEPUTY_ADMIN を要求する（write）。越境は 404、非 ADMIN は 403。 */
@@ -105,6 +133,25 @@ public class FacilityAccessGuard {
         SharedFacilityEntity facility = matchBookingScope(booking, scopeType, scopeId);
         accessControlService.checkOwnerOrAdmin(
                 userId, booking.getBookedBy(), facility.getScopeId(), facility.getScopeType());
+    }
+
+    /**
+     * 予約者本人または施設スコープの ADMIN/DEPUTY_ADMIN で、かつチームの閲覧上限を越えないことを要求する
+     * （支払い情報など予約者本人にも返す read）。予約者本人・ロールだけで通る経路にも上限を重ねるため、
+     * 在籍を失った（または非公開チームでサポーター・ゲストの）元予約者・ロール残存者は 403（部外者と同一応答）。
+     */
+    public void requireBookingOwnerOrAdminForRead(String scopeType, Long scopeId, Long bookingId, Long userId) {
+        FacilityBookingEntity booking = findBookingOrThrow(bookingId);
+        SharedFacilityEntity facility = matchBookingScope(booking, scopeType, scopeId);
+        // 本人 or 管理者の判定は checkOwnerOrAdmin と同一。管理権限の照会は門を経由する（D-3T の新規入口を作らない）。
+        // 管理者経路は PR-SA の isScopeAdminOrAbove（上限 AND 済み）、予約者本人の経路には上限（SYSTEM_ADMIN 除く）を重ねる
+        boolean ownerOrAdmin = (userId.equals(booking.getBookedBy())
+                && !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(
+                        userId, facility.getScopeId(), facility.getScopeType()))
+                || scopeContentAccessGate.isScopeAdminOrAbove(userId, facility.getScopeId(), facility.getScopeType());
+        if (!ownerOrAdmin) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     // ════════════════════════════════════════════════════════════════════

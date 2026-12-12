@@ -3,6 +3,7 @@ package com.mannschaft.app.equipment;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.equipment.dto.CreateEquipmentItemRequest;
 import com.mannschaft.app.equipment.dto.EquipmentItemResponse;
@@ -39,6 +40,7 @@ class EquipmentItemServiceTest {
     @Mock private StorageService storageService;
     @Mock private DomainEventPublisher eventPublisher;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private EquipmentItemService service;
@@ -73,7 +75,7 @@ class EquipmentItemServiceTest {
         @Test
         @DisplayName("異常系: 備品不在でEQUIPMENT_001例外")
         void 取得_不在_例外() {
-            given(accessControlService.isMember(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.empty());
             assertThatThrownBy(() -> service.getByTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -83,7 +85,7 @@ class EquipmentItemServiceTest {
         @Test
         @DisplayName("非所属は子lookupとmapperを呼ばずEQUIPMENT_001")
         void 取得_非所属_子未参照() {
-            given(accessControlService.isMember(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             assertThatThrownBy(() -> service.getByTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
@@ -156,6 +158,45 @@ class EquipmentItemServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("EQUIPMENT_011"));
+        }
+    }
+
+    @Nested
+    @DisplayName("非公開チームの閲覧上限（CMP-261124-0159 PR-W2）: 門が拒否したら備品の中身を読まない")
+    class ScopeContentGateDenied {
+        private void gateDenies() {
+            org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(ACTOR_USER_ID, TEAM_ID, "TEAM");
+        }
+
+        @Test
+        @DisplayName("listByTeam: 門が拒否したら一覧を引かない")
+        void 一覧_門拒否_リポジトリ未参照() {
+            gateDenies();
+            assertThatThrownBy(() -> service.listByTeam(TEAM_ID, ACTOR_USER_ID, null, null, null,
+                    org.springframework.data.domain.PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            org.mockito.Mockito.verifyNoInteractions(itemRepository, equipmentMapper);
+        }
+
+        @Test
+        @DisplayName("getCategoriesByTeam: 門が拒否したらカテゴリを引かない")
+        void カテゴリ_門拒否_リポジトリ未参照() {
+            gateDenies();
+            assertThatThrownBy(() -> service.getCategoriesByTeam(TEAM_ID, ACTOR_USER_ID))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(itemRepository);
+        }
+
+        @Test
+        @DisplayName("getQrCodesByTeam: 門が拒否したら QR 一覧を引かない")
+        void QR_門拒否_リポジトリ未参照() {
+            gateDenies();
+            assertThatThrownBy(() -> service.getQrCodesByTeam(TEAM_ID, ACTOR_USER_ID, null, null, null, null))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(itemRepository);
         }
     }
 }
