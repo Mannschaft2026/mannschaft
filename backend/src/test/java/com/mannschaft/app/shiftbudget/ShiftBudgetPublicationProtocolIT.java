@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.mannschaft.app.auth.api.ShiftBudgetPublicationAuditApi;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
@@ -27,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -45,6 +47,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private static final long GENERATION = 3;
     private static final long ACTOR = 94733L;
     private static final BigDecimal AMOUNT = new BigDecimal("800.00");
+    private static final String CANCELLATION_AUDIT = "SHIFT_BUDGET_CONSUMPTION_CANCELLED";
 
     @Autowired private TransactionTemplate tx;
     @Autowired private JdbcTemplate jdbc;
@@ -57,6 +60,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetConsumptionService budget;
     @Autowired private ShiftBudgetPublicationCoordinator coordinator;
     @Autowired private ShiftBudgetReservedPublicationCleanup reservedCleanup;
+    @Autowired private ShiftBudgetPublicationAuditApi publicationAudit;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -205,6 +209,55 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         var stale = reservedCleanup.execute(UUID.randomUUID(), scheduleId, GENERATION - 1, Set.of(organizationId));
         assertThat(stale.accepted()).isFalse();
         assertThat(stale.cancellation().cancelled()).isZero();
+    }
+
+    @Test
+    void cleanupAndOrganizationAuditDeduplicateWhenTheExecutionIsReplayed() {
+        if (!tableExists("shift_budget_publication_audit_receipts")) {
+            apply("db/migration/V291.20261208040000__create_shift_budget_publication_audit_receipts.sql");
+        }
+        var executionId = UUID.randomUUID();
+        try {
+            // 清掃コミット直後に応答が失われ、購読側は清掃から再実行する。
+            reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+            assertThat(amount()).isZero();
+
+            var replay = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of());
+            assertThat(replay.accepted()).isTrue();
+            assertThat(replay.cancellation().cancelledByOrganization()).containsExactlyEntriesOf(
+                    Map.of(organizationId, 1L));
+            assertThat(writeCancellationAudit(executionId, replay.cancellation())).isTrue();
+
+            // 監査コミット直後にも応答が失われ、同じ永続結果から監査を再送する。
+            var secondReplay = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+            assertThat(secondReplay).isEqualTo(replay);
+            assertThat(writeCancellationAudit(executionId, secondReplay.cancellation())).isFalse();
+
+            assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
+                    String.class, consumptionId)).isEqualTo("CANCELLED");
+            assertThat(amount()).isZero();
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?
+                    """, Long.class, scheduleId)).isOne();
+            assertThat(jdbc.query("""
+                    SELECT organization_id, JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.cancelled_count')) AS cancelled_count
+                    FROM audit_logs WHERE team_id = ? AND event_type = ?
+                    """, (rs, row) -> Map.entry(rs.getLong("organization_id"), rs.getLong("cancelled_count")),
+                    teamId, CANCELLATION_AUDIT)).containsExactly(Map.entry(organizationId, 1L));
+        } finally {
+            jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type = ?", teamId, CANCELLATION_AUDIT);
+            jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", scheduleId);
+        }
+    }
+
+    private boolean writeCancellationAudit(UUID executionId, ShiftBudgetConsumptionService.CancelOutcome cancellation) {
+        var organization = cancellation.cancelledByOrganization().entrySet().iterator().next();
+        var metadata = JsonNodeFactory.instance.objectNode()
+                .put("shift_schedule_id", scheduleId)
+                .put("cancelled_count", organization.getValue())
+                .put("source", "RE_PUBLISHED");
+        return publicationAudit.recordOnce(scheduleId, GENERATION, executionId, CANCELLATION_AUDIT, ACTOR,
+                teamId, organization.getKey(), metadata.toString());
     }
 
     private void assertUnchanged() {
