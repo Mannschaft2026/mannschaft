@@ -30,7 +30,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * 来場者予約の API 契約 IT の共通基盤（TEAM / ORGANIZATION 共通の fixture・HTTP / DB ヘルパー）。
  *
- * <p>CMP-261202-0039（閲覧範囲）と CMP-261209-0439（承認・却下・チェックイン・完了の権限）の契約 IT が共有する。
+ * <p>CMP-261202-0039（閲覧範囲）と CMP-261209-0439（承認・却下・チェックイン・完了の権限）、CMP-261209-0503
+ * （取消・サブリースの管理操作・駐車場設定の更新の権限）の契約 IT が共有する。
  * 本クラス自体はテストを持たない。スコープ A に ADMIN・MANAGE_PARKING あり／なしの DEPUTY_ADMIN・MEMBER 2 名・
  * SUPPORTER を、スコープ B（他テナント）に ADMIN を置き、各スコープに来場者用区画を作る。</p>
  *
@@ -175,21 +176,21 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
         return UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private ScopeType membershipScopeType() {
+    protected ScopeType membershipScopeType() {
         return ScopeType.valueOf(scopeType());
     }
 
-    private void makeAdmin(Long userId, Long scopeId) {
+    protected void makeAdmin(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
         insertScopedUserRole(userId, "ADMIN", scopeId);
     }
 
-    private void makeDeputy(Long userId, Long scopeId) {
+    protected void makeDeputy(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
         insertScopedUserRole(userId, "DEPUTY_ADMIN", scopeId);
     }
 
-    private void makeMember(Long userId, Long scopeId) {
+    protected void makeMember(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
     }
 
@@ -220,7 +221,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
     }
 
     /** 権限グループ（target_role=DEPUTY_ADMIN）経由で MANAGE_PARKING を個別付与する（F03.11 §13「手動付与」）。 */
-    private void grantManageParkingToDeputy(Long userId, Long scopeId) {
+    protected void grantManageParkingToDeputy(Long userId, Long scopeId) {
         boolean team = "TEAM".equals(scopeType());
         String groupName = "駐車場管理VR-" + shortUuid();
         em.createNativeQuery(
@@ -247,7 +248,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
                 .executeUpdate();
     }
 
-    private Long insertUser(String localPart) {
+    protected Long insertUser(String localPart) {
         String email = localPart + "-" + shortUuid() + "@example.com";
         em.createNativeQuery(
                         "INSERT INTO users ("
@@ -270,7 +271,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
                 .getSingleResult()).longValue();
     }
 
-    private Long insertVisitorSpace(Long scopeId, String spaceNumber, Long createdBy) {
+    protected Long insertVisitorSpace(Long scopeId, String spaceNumber, Long createdBy) {
         em.createNativeQuery(
                         "INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, "
                                 + "status, application_status, created_by, created_at, updated_at) "

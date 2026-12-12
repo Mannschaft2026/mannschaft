@@ -58,10 +58,14 @@ export default defineConfig({
         '**/real/cmp-261116-0726-*.real.spec.ts',
         // 専用設定 playwright-cmp0900.config.ts でのみ実行（BE 8081 / FE 3001・自前で作った前提データの後始末あり）
         '**/real/cmp-261118-0900-*.real.spec.ts',
+        // 専用設定 playwright-cmp261124-0159.config.ts でのみ実行（非公開チーム・閲覧者 4 種の seed と環境変数が前提。前提不足は赤で未実施を知らせる設計）
+        '**/real/team-access-gate/**',
         // CMP-260930-2346 は専用DBを明示する専用設定でのみ実行する（共有DBへの混在を防ぐ）。
         '**/real/cmp-260930-2346-attendance-start.real.spec.ts',
         // CMP-260910-1608 は専用DB・専用コンテナを検証する設定でのみ実行する（共有DBへの混在を防ぐ）。
         '**/real/g3457-admin-batch-real.spec.ts',
+        // 専用設定 playwright-cmp261201-2347-closure.config.ts でのみ実行（閉鎖キー・機能別キーを管理 API で切り替えるため、BE を共有する他 spec と並べない）
+        '**/real/cmp-261201-2347-route-closure.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),

@@ -16,6 +16,9 @@
  * （= 未公開機能の漏洩）になる。global middleware ＋ 対応表なら、漏れは「余計に弾く」側へ倒れる。
  */
 
+// nuxt.config.ts が本ファイルを直接 import する（buildGateRouteRules）ため、別名 `~` ではなく相対パスで読む。
+import { EXTENDED_SCOPE_CLOSED_ROUTES } from './extendedScopeRoutes.generated'
+
 /** 拒否時の戻り先。ガード対象外である必要がある（無限リダイレクト防止）。 */
 export const GATE_FALLBACK_PATH = '/dashboard'
 
@@ -172,9 +175,17 @@ function normalizePath(path: string): string {
   return path
 }
 
-/** パスをセグメント配列にする（先頭の空要素を落とす）。 */
+/**
+ * パスをセグメント配列にする（先頭の空要素を落とし、小文字にそろえる）。
+ *
+ * vue-router は大文字小文字を区別しない（`sensitive: false`）ので `/Pricing` も `/pricing` のページを開く。
+ * 照合側が区別すると `/Pricing`・`/teams/x/Shifts` の直打ちで隔離・閉鎖をすり抜けるため、小文字で比べる。
+ * 束縛表（{@link GATE_ROUTE_MAP}・閉鎖表）は全て小文字で、動的セグメントは `*` なので slug を小文字にしても
+ * 一致の結果は変わらない（slug の値そのものは比べない）。
+ */
 function segments(path: string): string[] {
   return normalizePath(path)
+    .toLowerCase()
     .split('/')
     .filter((s) => s.length > 0)
 }
@@ -273,42 +284,107 @@ export function buildGateRouteRules(): Record<string, { ssr: false }> {
   return rules
 }
 
+/**
+ * パスが先行リリースの範囲外ルート（閉鎖表 {@link EXTENDED_SCOPE_CLOSED_ROUTES}）に当たるか判定する
+ * （先行リリース A4-1。CMP-261201-2347）。
+ *
+ * 閉鎖表は `docs/features/early_release/scope-out-routes.txt` から生成した定数で、
+ * 閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` ひとつで開閉する。{@link GATE_ROUTE_MAP}（機能別キー）には混ぜない。
+ * 判定は {@link prefixCovers}（セグメント単位の前置き。`*` は 1 セグメント）。範囲内パターンの真の前置きになる
+ * 範囲外パターンは無いことを生成側の番人（test_page_inventory.py）が検査している。
+ */
+export function matchesExtendedScopeClosure(path: string): boolean {
+  return EXTENDED_SCOPE_CLOSED_ROUTES.some((prefix) => prefixCovers(prefix, path))
+}
+
+/**
+ * Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が、ページ要求ごとの閉鎖状態を置く
+ * `event.context` のキー（先行リリース A4-2）。Vue 側の起動時プラグイン（`plugins/extended-scope-closure.ts`）が SSR でこれを読む。
+ */
+export const EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY = 'extendedScopeClosure'
+
+/**
+ * 閉鎖キーの状態（三値）。`unknown` は未取得で、素通しにも閉鎖にも倒さず取得を促す。
+ */
+export type ClosureState = 'open' | 'closed' | 'unknown'
+
 /** ガード判定の結果。 */
 export type GateDecision =
   | { action: 'pass' }
   | { action: 'ssr-defer' }
   | { action: 'ensure' }
   | { action: 'deny'; gateKey: string }
+  | { action: 'ensure-closure' }
+  | { action: 'deny-closed' }
 
 /**
- * ガード判定の純関数（三値判定: enabled / disabled / unknown）。
+ * ガード判定の純関数。
  *
- * - 対象外パス → `pass`（フラグストアに一切触れない = happy-path 非干渉）
- * - SSR → `ssr-defer`。SSR では判定材料が無いので「通す」も「弾く」もしない。
- *   SSR 出力の抑止は {@link buildGateRouteRules} の `ssr: false` が担うが、
- *   <b>それが掛かるのは静的プレフィクスのみ</b>で、動的セグメントを含む経路は抑止対象外である
- *   （詳細と帰結は {@link buildGateRouteRules} の doc を参照）。
- * - **未認証 → `pass`**。公開フラグ API は認証必須なので、ここで取得を試みると 401 になり
- *   「取得失敗 = 503 フルページ」に化ける。未ログインでメール内リンク（例 `/contracts/123`）を
- *   開いた利用者が /login へ誘導されず 503 に叩き落とされる事故になるため、判定せず
- *   後段の named `auth` ミドルウェアへ委ねる（ログイン後に同じパスへ戻り、そこで正しく判定される）。
- *   なお、この委譲が穴にならないことは「ガード対象プレフィクス配下に auth:false のページを
- *   置かせない」番人（FeatureGatePageCoverageGuardTest）が担保する。
- * - 公開フラグ未取得（unknown） → `ensure`。**素通りさせない**（fail-open 禁止）。
- * - 取得済み → `enabled` の真偽で `pass` / `deny`。
+ * ルートが開くのは「閉鎖表に当たるなら閉鎖キーが開」かつ「{@link GATE_ROUTE_MAP} に当たるならその機能別キーが ON」の
+ * ときだけ（AND 評価）。閉鎖キーを先に評価する。
+ *
+ * - どちらにも当たらないパス → `pass`（閉鎖状態・フラグストアに一切触れない = happy-path 非干渉）
+ * - **閉鎖表に当たるパスは SSR・未ログインでも判定する**（先行リリース A4-1。閉鎖キーは匿名で読める公開 API から取る）。
+ *   - 閉鎖状態が未取得（`unknown`） → `ensure-closure`
+ *   - 閉 → `deny-closed`（機能別キーは評価しない。ロールの抜け道なし）
+ *   - 開 → 下の機能別キーの判定へ進む（機能別キーに当たらなければ `pass`）
+ * - 機能別キーの判定（三値判定: enabled / disabled / unknown）:
+ *   - SSR → `ssr-defer`。SSR では判定材料が無いので「通す」も「弾く」もしない。
+ *     SSR 出力の抑止は {@link buildGateRouteRules} の `ssr: false` が担うが、
+ *     <b>それが掛かるのは静的プレフィクスのみ</b>で、動的セグメントを含む経路は抑止対象外である
+ *     （詳細と帰結は {@link buildGateRouteRules} の doc を参照）。
+ *   - **未認証 → `pass`**。機能別キーの公開フラグ API は認証必須なので、ここで取得を試みると 401 になり
+ *     「取得失敗 = 503 フルページ」に化ける。未ログインでメール内リンク（例 `/contracts/123`）を
+ *     開いた利用者が /login へ誘導されず 503 に叩き落とされる事故になるため、判定せず
+ *     後段の named `auth` ミドルウェアへ委ねる（ログイン後に同じパスへ戻り、そこで正しく判定される）。
+ *     なお、この委譲が穴にならないことは「ガード対象プレフィクス配下に auth:false のページを
+ *     置かせない」番人（FeatureGatePageCoverageGuardTest）が担保する。
+ *   - 公開フラグ未取得（unknown） → `ensure`。**素通りさせない**（fail-open 禁止）。
+ *   - 取得済み → `enabled` の真偽で `pass` / `deny`。
  */
 export function decideGate(input: {
   path: string
+  closure: ClosureState
   isServer: boolean
   isAuthenticated: boolean
   publicLoaded: boolean
   enabled: (gateKey: string) => boolean
 }): GateDecision {
+  const closed = matchesExtendedScopeClosure(input.path)
   const gateKey = matchGateKey(input.path)
+  if (!closed && gateKey === null) return { action: 'pass' }
+  if (closed) {
+    if (input.closure === 'unknown') return { action: 'ensure-closure' }
+    if (input.closure === 'closed') return { action: 'deny-closed' }
+  }
   if (gateKey === null) return { action: 'pass' }
   if (input.isServer) return { action: 'ssr-defer' }
   // 未認証は判定せず後段の auth ミドルウェアに委ねる（詳細は上の doc コメント参照）。
   if (!input.isAuthenticated) return { action: 'pass' }
   if (!input.publicLoaded) return { action: 'ensure' }
   return input.enabled(gateKey) ? { action: 'pass' } : { action: 'deny', gateKey }
+}
+
+/**
+ * 導線（リンク・タブ・カード・ナビ項目）を出してよいかの純関数（先行リリース A4-2。CMP-261201-2347）。
+ *
+ * ルートを開いたときに {@link decideGate} が通す（または通しうる）先にだけ導線を出す。見えるものは必ず踏める状態を保ち、
+ * 「押すと閉鎖表示・ダッシュボードへ戻される」導線を作らない。
+ *
+ * - 閉鎖表に当たるパスは、閉鎖キーが開（`open`）のときだけ出す。未取得（`unknown`・取得失敗を含む）と閉は隠す
+ *   （マスター御裁可 2026-12-11: 未取得・取得失敗のときは範囲外への導線を隠す = fail-closed）。
+ * - {@link GATE_ROUTE_MAP} に当たるパスは、その機能別キーが ON のときだけ出す（未取得は出さない = fail-closed）。
+ * - どちらにも当たらないパスは常に出す（閉鎖状態・フラグに依存しない）。
+ *
+ * 画面からは直接呼ばず、`useRouteAvailability().isRouteAvailable` を通す（判定の入口を 1 つに保つため。
+ * 番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。
+ */
+export function isLinkTargetOpen(input: {
+  path: string
+  closure: ClosureState
+  enabled: (gateKey: string) => boolean
+}): boolean {
+  if (matchesExtendedScopeClosure(input.path) && input.closure !== 'open') return false
+  const gateKey = matchGateKey(input.path)
+  return gateKey === null || input.enabled(gateKey)
 }

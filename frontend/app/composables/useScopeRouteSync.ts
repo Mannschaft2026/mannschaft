@@ -23,6 +23,12 @@ import { isReservedSlug } from '~/utils/reservedSlug'
  * <p>所属していないスコープ（自分の一覧に無い slug ＝ 公開ページの閲覧など）では
  * 何もしない。権限の無いスコープを現在スコープに据えると、以後の管理画面が
  * 403 を返し続けるだけで利用者の役に立たないため。</p>
+ *
+ * <p>未ログインでは何もしない（所属一覧を取りに行かない）。所属スコープはログイン済みの利用者にだけあり、
+ * 認証必須の {@code /api/v1/me/teams} を未ログインで叩くと 401 になって {@code useApi} の 401 処理が
+ * {@code /login} へ誘導してしまう。未ログインで開ける {@code /teams/{slug}/**} の画面（公開ページ、
+ * 先行リリースで閉鎖した範囲外ページの閉鎖表示。CMP-261201-2347 A4-1）がログイン画面に上書きされるため。
+ * 取得済みの番人（1 度だけ試みる）も立てないので、ログイン後に踏めば取りに行く。</p>
  */
 
 /** ルートから解決したスコープ種別と slug。 */
@@ -50,6 +56,7 @@ export function parseScopeRoute(path: string): ParsedScopeRoute | null {
 }
 
 export function useScopeRouteSync() {
+  const authStore = useAuthStore()
   const scopeStore = useScopeStore()
   const teamStore = useTeamStore()
   const orgStore = useOrganizationStore()
@@ -87,6 +94,7 @@ export function useScopeRouteSync() {
   async function syncFromPath(path: string, isCurrent?: () => boolean): Promise<boolean> {
     const parsed = parseScopeRoute(path)
     if (!parsed) return false
+    if (!authStore.isAuthenticated) return false
 
     if (parsed.scopeType === 'team') {
       await ensureMyTeams()

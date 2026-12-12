@@ -17,13 +17,24 @@ package com.mannschaft.app.role.event;
  * @param scopeId    スコープID（必須）
  * @param changeType 変更種別（{@link ChangeType#ASSIGNED} / {@link ChangeType#CHANGED} /
  *                   {@link ChangeType#REMOVED}）
+ * @param appliedInIssuingTransaction 同期で行う後始末を発行元のトランザクションで済ませた再発行か（CMP-261124-0159）。
+ *                   一括退出（{@code MembershipsBulkEndedEvent}）をコミット後に 1 件ずつ再発行するときだけ true。発行元が
+ *                   認可キャッシュ世代（1 回）・チーム系チャンネルの参加行・{@code teams.member_count} を集合演算で確定済みなので、
+ *                   {@code RolePermissionCacheMembershipListener}・{@code ChatMembershipRevokeListener}・{@code TeamMemberCountListener}
+ *                   は重ねて処理しない（遅れて届いても、退出後の再加入・再招待で付いた参加行や人数を取り違えない）
  */
 public record MembershipChangedEvent(
         Long userId,
         String scopeType,
         Long scopeId,
-        ChangeType changeType
+        ChangeType changeType,
+        boolean appliedInIssuingTransaction
 ) {
+
+    /** 通常の所属変更（認可キャッシュ世代は購読側が同じトランザクションで進める）。 */
+    public MembershipChangedEvent(Long userId, String scopeType, Long scopeId, ChangeType changeType) {
+        this(userId, scopeType, scopeId, changeType, false);
+    }
 
     /**
      * メンバーシップ変更種別。

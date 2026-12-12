@@ -1,6 +1,7 @@
 package com.mannschaft.app.jobmatching.policy;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.jobmatching.entity.JobContractEntity;
 import com.mannschaft.app.jobmatching.entity.JobPostingEntity;
 import com.mannschaft.app.jobmatching.enums.JobCheckInType;
@@ -39,6 +40,8 @@ public class JobPolicy {
 
     private final AccessControlService accessControlService;
     private final RoleService roleService;
+    /** 応募資格の在籍判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 求人作成権限。
@@ -105,7 +108,7 @@ public class JobPolicy {
         }
         return switch (scope) {
             case TEAM_MEMBERS -> isNonSupporterMember(userId, teamId);
-            case TEAM_MEMBERS_SUPPORTERS -> accessControlService.isMember(userId, teamId, SCOPE_TEAM);
+            case TEAM_MEMBERS_SUPPORTERS -> scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM);
             default -> false;
         };
     }
@@ -250,7 +253,8 @@ public class JobPolicy {
      * {@link AccessControlService#isSupporter(Long, Long, String)} 経由で memberships.role_kind を参照する。</p>
      */
     private boolean isNonSupporterMember(Long userId, Long teamId) {
-        if (!accessControlService.isMember(userId, teamId, SCOPE_TEAM)) {
+        // 非公開チーム（MEMBERS_AND_ABOVE）では正式メンバー以上だけが在籍として通る（共通の門）。
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM)) {
             return false;
         }
         return !accessControlService.isSupporter(userId, teamId, SCOPE_TEAM);

@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -75,6 +76,8 @@ public class WorkflowRequestAttachmentService {
     private final WorkflowMapper workflowMapper;
     private final R2StorageService r2StorageService;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
     private final DomainEventPublisher eventPublisher;
@@ -253,12 +256,15 @@ public class WorkflowRequestAttachmentService {
     private WorkflowRequestEntity findVisibleRequestOrThrow(Long requestId, Long actorUserId) {
         WorkflowRequestEntity requestEntity = requestRepository.findById(requestId)
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
-        if (actorUserId != null && actorUserId.equals(requestEntity.getRequestedBy())) {
+String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
+        if (scopeContentAccessGate.canAccessScopeContent(actorUserId, requestEntity.getScopeId(), canonicalScope)) {
             return requestEntity;
         }
-        String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
-        if (accessControlService.isMember(actorUserId, requestEntity.getScopeId(), canonicalScope)
-                || accessControlService.isAdminOrAbove(actorUserId, requestEntity.getScopeId(), canonicalScope)) {
+        // 申請者本人・ADMIN の「高速パス」にも親チーム上限を AND する（在籍を失い user_roles に ADMIN だけ残った人や、
+        // 退会後の申請者に、非公開チームの申請を読ませない。CMP-261124-0159 PR-W8）。
+        boolean requester = actorUserId != null && actorUserId.equals(requestEntity.getRequestedBy());
+        if ((requester || scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, requestEntity.getScopeId(), canonicalScope))
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, requestEntity.getScopeId(), canonicalScope)) {
             return requestEntity;
         }
         throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.dto.DisclosureFormTemplateResponse;
@@ -41,6 +42,8 @@ public class DisclosureFormTemplateService {
     private final DisclosureFormTemplateRepository templateRepository;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 利用可能様式の一覧を取得する。
@@ -57,7 +60,7 @@ public class DisclosureFormTemplateService {
                                                               String prefectureCode) {
         validateScope(scopeType);
         if (SCOPE_ORGANIZATION.equals(scopeType) && scopeId != null) {
-            accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         }
 
         // 1. システム提供 / 都道府県共通アクティブ様式
@@ -100,7 +103,7 @@ public class DisclosureFormTemplateService {
     public DisclosureFormTemplateResponse get(String scopeType, Long scopeId, Long userId, Long templateId) {
         validateScope(scopeType);
         if (SCOPE_ORGANIZATION.equals(scopeType) && scopeId != null) {
-            accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         }
         DisclosureFormTemplateEntity entity = templateRepository
                 .findByIdAndDeletedAtIsNull(templateId)

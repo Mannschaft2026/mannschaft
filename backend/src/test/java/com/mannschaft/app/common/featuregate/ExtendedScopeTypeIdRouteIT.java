@@ -277,6 +277,14 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
         THREAD_DELETE(HttpMethod.DELETE, "/api/v1/bulletin/threads/{tid}", null),
         THREAD_READERS(HttpMethod.GET, "/api/v1/bulletin/threads/{tid}/readers", null),
         THREAD_REACTION_SUMMARY(HttpMethod.GET, "/api/v1/bulletin/reactions/summary?targetType=THREAD&targetId={tid}", null),
+        // 陣 A3-5b（リアクションの対象）: 対象 ID 指定の追加・一覧・削除と、チャットのメッセージ ID 指定のリアクション
+        THREAD_REACTION_POST(HttpMethod.POST, "/api/v1/bulletin/reactions",
+                "{\"targetType\":\"THREAD\",\"targetId\":{tid},\"emoji\":\"👍\"}"),
+        THREAD_REACTION_LIST(HttpMethod.GET, "/api/v1/bulletin/reactions?targetType=THREAD&targetId={tid}", null),
+        THREAD_REACTION_DELETE(HttpMethod.DELETE,
+                "/api/v1/bulletin/reactions?targetType=THREAD&targetId={tid}&emoji=%F0%9F%91%8D", null),
+        CHAT_MSG_REACTION_POST(HttpMethod.POST, "/api/v1/chat/messages/{lmid}/reactions", "{\"emoji\":\"👍\"}"),
+        CHAT_MSG_REACTION_DELETE(HttpMethod.DELETE, "/api/v1/chat/messages/{lmid}/reactions?emoji=%F0%9F%91%8D", null),
         CHAT_VILLAGE_LOBBY_MESSAGES(HttpMethod.GET, "/api/v1/chat/channels/{cid}/messages", null),
         CHAT_VILLAGE_LOBBY_DETAIL(HttpMethod.GET, "/api/v1/chat/channels/{cid}", null),
         POST_DETAIL(HttpMethod.GET, "/api/v1/timeline/posts/{pid}", null),
@@ -453,11 +461,13 @@ class ExtendedScopeTypeIdRouteIT extends AbstractMySqlIntegrationTest {
                 .replace("{cid}", String.valueOf(fixture.channelId()))
                 .replace("{opid}", String.valueOf(fixture.ownerPostId()))
                 .replace("{otid}", String.valueOf(fixture.ownerThreadId()))
-                .replace("{omid}", String.valueOf(fixture.ownerMessageId()));
+                .replace("{omid}", String.valueOf(fixture.ownerMessageId()))
+                .replace("{lmid}", String.valueOf(fixture.lobbyMessageId()));
         MockHttpServletRequestBuilder b = request(route.method, path);
         if (route.body != null) {
             b = b.contentType(MediaType.APPLICATION_JSON)
-                    .content(route.body.replace("{pid}", String.valueOf(fixture.villagePostId())));
+                    .content(route.body.replace("{pid}", String.valueOf(fixture.villagePostId()))
+                            .replace("{tid}", String.valueOf(fixture.threadId())));
         }
         return b;
     }

@@ -987,6 +987,23 @@
       "failed": "Automatisches Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie auf „Speichern“.",
       "failedInvalid": "Automatisches Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite."
     },
+    "preview": {
+      "pageTitle": "Vorschau",
+      "invalid": "Der Link ist ungültig oder abgelaufen.",
+      "notice": "Dies ist die Vorschau eines unveröffentlichten Entwurfs.",
+      "expiresAt": "Link gültig bis: {time}",
+      "title": "Vorschau-Link",
+      "description": "Erstellt einen Link, mit dem auch Personen ohne Konto diesen Entwurf ansehen können. Der Link läuft nach 24 Stunden ab, und ein neuer Link macht den vorherigen ungültig.",
+      "issue": "Vorschau-Link erstellen",
+      "copy": "Link kopieren",
+      "revoke": "Deaktivieren",
+      "copied": "Link kopiert",
+      "copyFailed": "Der Link konnte nicht kopiert werden",
+      "issueFailed": "Der Vorschau-Link konnte nicht erstellt werden",
+      "revokeFailed": "Der Vorschau-Link konnte nicht deaktiviert werden",
+      "revoked": "Vorschau-Link deaktiviert",
+      "onceNotice": "Dieser Link wird nur jetzt angezeigt. Nach dem Verlassen dieser Ansicht kann er nicht erneut angezeigt werden; erstellen Sie bei Bedarf einen neuen."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Tag hinzufügen",
@@ -2302,8 +2319,6 @@
     "purchaseCancelled": "Kauf abgebrochen",
     "checkoutFailed": "Fehler beim Erstellen der Checkout-Sitzung",
     "noHistory": "Keine Kaufhistorie",
-    "gracePeriodAlert": "Unzureichendes Guthaben: Kulanzzeit aktiv",
-    "gracePeriodDescription": "Kulanzzeit endet: {endsAt}. Überschuss von {debt} Nachrichten wird am 1. des nächsten Monats verrechnet.",
     "table": {
       "paidAt": "Zahlungsdatum",
       "packageName": "Paketname",
@@ -2317,6 +2332,24 @@
       "paid": "Bezahlt",
       "cancelled": "Abgebrochen",
       "refunded": "Erstattet"
+    },
+    "quota": {
+      "panelTitle": "Benachrichtigungsguthaben (Freikontingent)",
+      "loadFailed": "Das Benachrichtigungsguthaben konnte nicht geladen werden. Bitte später erneut versuchen.",
+      "remaining": "Verbleibendes Freikontingent diesen Monat: {remaining} Nachrichten (Limit {quota})",
+      "nearLimitTitle": "Das Freikontingent dieses Monats ist fast aufgebraucht",
+      "nearLimitBody": "Ist das Freikontingent ({quota} Nachrichten pro Monat) aufgebraucht, wird der darüber hinausgehende Versand (der Guthaben verbraucht) nach einer Kulanzzeit von 72 Stunden gestoppt. Das Freikontingent wird am 1. des nächsten Monats zurückgesetzt.",
+      "nearLimitBodyPurchasable": "Ist das Freikontingent ({quota} Nachrichten pro Monat) aufgebraucht, wird der darüber hinausgehende Versand (der Guthaben verbraucht) nach einer Kulanzzeit von 72 Stunden gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "reachedTitle": "Das Freikontingent dieses Monats ist aufgebraucht",
+      "reachedBody": "Mit der nächsten Nachricht beginnt eine Kulanzzeit von 72 Stunden, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Das Freikontingent wird am 1. des nächsten Monats zurückgesetzt.",
+      "reachedBodyPurchasable": "Mit der nächsten Nachricht beginnt eine Kulanzzeit von 72 Stunden, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "creditsInUse": "Das Freikontingent ist aufgebraucht; Nachrichten werden nun vom Guthaben abgebucht",
+      "graceTitle": "Kulanzzeit aktiv (Versand über das Freikontingent hinaus stoppt nach 72 Stunden)",
+      "graceBody": "Die Kulanzzeit endet am {endsAt}, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Am 1. des nächsten Monats wird das Freikontingent zurückgesetzt und der Versand fortgesetzt.",
+      "graceBodyPurchasable": "Die Kulanzzeit endet am {endsAt}, danach wird der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um weiter zu senden.",
+      "blockedTitle": "Der Versand über das Freikontingent hinaus ist gestoppt",
+      "blockedBody": "Das Freikontingent dieses Monats und die Kulanzzeit von 72 Stunden sind aufgebraucht, daher ist der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Am 1. des nächsten Monats wird das Freikontingent zurückgesetzt und der Versand fortgesetzt.",
+      "blockedBodyPurchasable": "Das Freikontingent dieses Monats und die Kulanzzeit von 72 Stunden sind aufgebraucht, daher ist der Versand über das Freikontingent hinaus (der Guthaben verbraucht) gestoppt. Kaufen Sie Guthaben, um den Versand fortzusetzen."
     }
   },
   "share": {
@@ -2335,6 +2368,7 @@
     "addRecord": "Eintrag hinzufügen",
     "participantCount": "{count} Teilnehmer",
     "noRecords": "Keine Aktivitätsprotokolle",
+    "membersOnly": "Nur Mitglieder dieses Teams oder dieser Organisation können die Aktivitätenliste sehen.",
     "loadError": "Fehler beim Laden der Aktivitätsprotokolle",
     "create": {
       "dialogTitle": "Aktivitätsprotokoll hinzufügen",
@@ -2677,7 +2711,23 @@
     "PUBLIC": "Öffentlich",
     "GUESTS_AND_ABOVE": "Gäste und höher",
     "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-    "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+    "MEMBERS_AND_ABOVE": "Nur Mitglieder",
+    "label": "Sichtbarkeit",
+    "save": "Sichtbarkeit speichern",
+    "confirmRequired": "Für die Änderung auf „Nur Mitglieder\" ist eine Bestätigung nötig. Bitte erneut speichern.",
+    "conflictReload": "Jemand anderes hat das Team aktualisiert. Bitte den aktuellen Stand prüfen und erneut versuchen.",
+    "transitionDone": "Sichtbarkeit geändert ({supporters} Unterstützer und {guests} Gäste entfernt)",
+    "saved": "Sichtbarkeit geändert",
+    "supporterSettingInactive": "Teams nur für Mitglieder nehmen keine Unterstützer auf (die Einstellung gilt wieder, wenn die Sichtbarkeit zurückgesetzt wird)",
+    "supporterInviteDisabled": "Für Teams nur für Mitglieder können keine Unterstützereinladungen erstellt werden",
+    "confirmMembersOnly": {
+      "title": "Sichtbarkeit auf „Nur Mitglieder\" ändern",
+      "body": "{supporters} Unterstützer und {guests} Gäste werden aus dem Team entfernt und benachrichtigt. {applications} ausstehende Unterstützeranträge werden abgelehnt und {tokens} Unterstützereinladungen werden ungültig. Eine spätere Rückänderung stellt sie nicht automatisch wieder her.",
+      "bodyNone": "Niemand wird entfernt, und es gibt keine ausstehenden Unterstützeranträge oder Unterstützereinladungen. Sichtbarkeit auf „Nur Mitglieder\" ändern?",
+      "confirm": "Entfernen und ändern",
+      "cancel": "Abbrechen",
+      "tokensNotice": "Dateifreigabe-Links und Signage-Zugriffstoken des Teams werden unabhängig von den obigen Zahlen ebenfalls ungültig."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Öffentlich",
@@ -3157,6 +3207,23 @@
       "title": "Mitgliederprofil",
       "retry": "Erneut versuchen",
       "fieldsError": "Benutzerdefinierte Felder konnten nicht geladen werden"
+    },
+    "selfEdit": {
+      "setting": "Eigene Bearbeitung erlauben",
+      "open": "Mein Profil bearbeiten",
+      "bio": "Vorstellung",
+      "loadFailed": "Felder konnten nicht geladen werden",
+      "saveSuccess": "Profil gespeichert",
+      "saveFailed": "Profil konnte nicht gespeichert werden",
+      "settingOn": "Eigene Bearbeitung: erlaubt",
+      "settingOff": "Eigene Bearbeitung: deaktiviert",
+      "photo": "Foto",
+      "photoUpload": "Foto speichern",
+      "photoAlt": "Foto von {name}",
+      "photoLoadFailed": "Foto konnte nicht geladen werden",
+      "photoInvalid": "JPEG, PNG oder WebP bis 5 MB auswählen",
+      "photoSuccess": "Foto gespeichert",
+      "photoFailed": "Foto konnte nicht gespeichert werden"
     }
   },
   "memberPermissions": {
@@ -3244,7 +3311,7 @@
       "PUBLIC": "Öffentlich",
       "GUESTS_AND_ABOVE": "Gäste und höher",
       "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-      "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+      "MEMBERS_AND_ABOVE": "Nur Mitglieder"
     }
   },
   "relativeTime": {

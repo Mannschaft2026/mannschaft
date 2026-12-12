@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.controller;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -21,6 +22,7 @@ import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
 import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -74,6 +76,12 @@ class TeamControllerTest {
     @Mock private SupporterService supporterService;
     @Mock private FollowService followService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    @Mock private TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    // 閉鎖の適用部品。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
+    @org.mockito.Spy private com.mannschaft.app.team.service.TeamClosurePolicy teamClosurePolicy =
+            new com.mannschaft.app.team.service.TeamClosurePolicy(
+                    org.mockito.Mockito.mock(ExtendedScopeGate.class));
 
     @InjectMocks
     private TeamController controller;
@@ -325,7 +333,7 @@ class TeamControllerTest {
     void updateTeam_200() {
         UpdateTeamRequest req = new UpdateTeamRequest();
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(teamService.updateTeam(TEAM_ID, req)).willReturn(ApiResponse.of(teamResponse()));
+        given(teamVisibilityTransitionFacade.updateTeam(TEAM_ID, req, USER_ID)).willReturn(ApiResponse.of(teamResponse()));
         assertThat(controller.updateTeam(TEAM_SLUG, req).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
@@ -338,7 +346,17 @@ class TeamControllerTest {
         denyAdminOrAbove();
         assertThatThrownBy(() -> controller.updateTeam(TEAM_SLUG, req))
                 .isInstanceOf(BusinessException.class);
-        verify(teamService, Mockito.never()).updateTeam(TEAM_ID, req);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).updateTeam(TEAM_ID, req, USER_ID);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 AC-0159-51: 事前問い合わせは PATCH と同じ checkAdminOrAbove を通し、拒否なら本体を呼ばない")
+    void getVisibilityChangePreview_403_whenNotAdmin() {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        denyAdminOrAbove();
+        assertThatThrownBy(() -> controller.getVisibilityChangePreview(TEAM_SLUG, "MEMBERS_AND_ABOVE"))
+                .isInstanceOf(BusinessException.class);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).preview(TEAM_ID, "MEMBERS_AND_ABOVE");
     }
 
     @Test
@@ -424,17 +442,21 @@ class TeamControllerTest {
     void getPermissionGroups_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         given(permissionGroupService.getPermissionGroups(TEAM_ID, "TEAM")).willReturn(List.of());
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         assertThat(controller.getPermissionGroups(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        // CMP-261124-0159: ADMIN / DEPUTY の判定に親チーム上限を AND した PR-SA の門（isScopeAdminOrAbove）を通す
+        verify(scopeContentAccessGate).isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
     @DisplayName("getPermissionGroups: ADMIN/DEPUTY でなければ 403（権限設計の閲覧を遮断）")
     void getPermissionGroups_403_whenNotAdmin() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        denyAdminOrAbove();
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         assertThatThrownBy(() -> controller.getPermissionGroups(TEAM_SLUG))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         verify(permissionGroupService, Mockito.never()).getPermissionGroups(TEAM_ID, "TEAM");
     }
 
@@ -463,7 +485,7 @@ class TeamControllerTest {
     @DisplayName("getTeamFollowers: 200 OK（メンバー一覧と同じ可視性ラダーで判定する）")
     void getTeamFollowers_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(followService.getTeamFollowers(TEAM_ID, 20)).willReturn(List.of());
+        given(followService.getTeamFollowers(TEAM_ID, 20, false)).willReturn(List.of());
         assertThat(controller.getTeamFollowers(TEAM_SLUG, 20).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(contentVisibilityChecker).assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
     }
@@ -477,7 +499,7 @@ class TeamControllerTest {
                 .assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
         assertThatThrownBy(() -> controller.getTeamFollowers(TEAM_SLUG, 20))
                 .isInstanceOf(BusinessException.class);
-        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20);
+        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20, false);
     }
 
     // ========================================

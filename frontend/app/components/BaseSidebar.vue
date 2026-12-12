@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { featureForSidebar } from '~/constants/featureDisplay'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receiptAccess'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -61,22 +62,33 @@ const loadError = shallowRef<unknown>()
 const { getOrganizationModules } = useOrganizationModuleApi()
 const { getTeamModules } = useModuleApi()
 
-const featureFlagStore = useFeatureFlagStore()
+const { isRouteAvailable } = useRouteAvailability()
 
 // 項目表示判定
 function isItemVisible(item: SidebarItem): boolean {
   const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
   if (!featureVisibility.isVisible(feature)) return false
-  // 機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
-  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
-  // access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
-  if (item.gateKey !== undefined && !featureFlagStore.isEnabled(item.gateKey)) return false
+  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
+  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。判定はスコープの絶対パスを組み立てて共通部品に委ねる
+  // （先行リリース A4-2。CMP-261201-2347）。access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
+  if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
   if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
+  // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。BE（ReceiptManageAccessGuard）は
+  // MEMBER に付いた RECEIPT_MANAGE も、スコープの管理者でない SYSTEM_ADMIN も 403 にするため出さない。モジュール判定は残す。
+  if (item.access === 'receipt-manage') {
+    if (props.memberLensActive) return false
+    if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
+    return resolveReceiptManage({
+      isScopeAdmin: isScopeAdmin.value,
+      roleName: roleName.value,
+      permissions: can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
+    })
+  }
   // レンズが「メンバー」プレビュー中は SYSTEM_ADMIN バイパスも効かせない（実ロールを問わず
   // メンバー項目のみに絞る＝プレビューとして機能させる）。
   if (roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive) return true
