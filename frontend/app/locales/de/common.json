@@ -2368,6 +2368,7 @@
     "addRecord": "Eintrag hinzufügen",
     "participantCount": "{count} Teilnehmer",
     "noRecords": "Keine Aktivitätsprotokolle",
+    "membersOnly": "Nur Mitglieder dieses Teams oder dieser Organisation können die Aktivitätenliste sehen.",
     "loadError": "Fehler beim Laden der Aktivitätsprotokolle",
     "create": {
       "dialogTitle": "Aktivitätsprotokoll hinzufügen",

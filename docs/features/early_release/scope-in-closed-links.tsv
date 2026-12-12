@@ -6,22 +6,12 @@
 # 再生成（既存行の理由は保つ）: python3 docs/features/early_release/scripts/scope_in_closed_links.py --write
 # 照合キーは (ファイル, リテラル)。行番号は揺れるので持たない。同じファイルに同じリテラルが複数あれば件数で数える。
 ファイル	リテラル	件数	理由
-components/OrganizationSidebar.vue	/admin/line-settings	1	閉鎖先 /admin/line-settings への直書き（共通部品未経由）
-components/OrganizationSidebar.vue	/admin/receipt-settings	1	閉鎖先 /admin/receipt-settings への直書き（共通部品未経由）
-components/OrganizationSidebar.vue	/admin/receipts	1	閉鎖先 /admin/receipts への直書き（共通部品未経由）
-components/OrganizationSidebar.vue	/admin/sns-settings	1	閉鎖先 /admin/sns-settings への直書き（共通部品未経由）
-components/OrganizationSidebar.vue	/admin/vendors?scope=organizations&scopeId=${props.orgId}	1	閉鎖先 /admin/vendors への直書き（共通部品未経由）
 components/ScopeDashboard.vue	${base}/match-analytics	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /teams/*/match-analytics
 components/ScopeDashboard.vue	${base}/tournaments	3	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /organizations/*/tournaments
 components/ScopeDashboard.vue	/me/recruitment-feed	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /me/recruitment-feed
 components/ScopeDashboard.vue	/me/recruitment-listings	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /me/recruitment-listings
 components/ScopeDashboard.vue	/my/corkboard	1	linkTo() の対応表（:to / navigateTo に渡るウィジェットの遷移先）。閉鎖先 /my/corkboard
 components/ScopeGuideContent.vue	/billing/plans?scope=${props.scopeType}&slug=${encodeURIComponent(props.slug)}	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
-components/TeamSidebar.vue	/admin/line-settings	1	閉鎖先 /admin/line-settings への直書き（共通部品未経由）
-components/TeamSidebar.vue	/admin/receipt-settings	1	閉鎖先 /admin/receipt-settings への直書き（共通部品未経由）
-components/TeamSidebar.vue	/admin/receipts	1	閉鎖先 /admin/receipts への直書き（共通部品未経由）
-components/TeamSidebar.vue	/admin/sns-settings	1	閉鎖先 /admin/sns-settings への直書き（共通部品未経由）
-components/TeamSidebar.vue	/admin/vendors?scope=teams&scopeId=${props.teamId}	1	閉鎖先 /admin/vendors への直書き（共通部品未経由）
 components/announcement/AnnouncementItem.vue	/settings/ad-preferences	1	閉鎖先 /settings/ad-preferences への直書き（共通部品未経由）
 components/billing/PaywallModal.vue	/billing/plans	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
 components/dashboard/DashboardAdminBusinessAlertWidget.vue	/teams/${props.slug}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
@@ -80,23 +70,6 @@ pages/calendar.vue	/reflections/entries/${referenceUuid}	1	閉鎖先 /reflection
 pages/calendar.vue	/reflections/recall?entry=${referenceUuid}	1	閉鎖先 /reflections/recall への直書き（共通部品未経由）
 pages/calendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）
 pages/help/qa.vue	/my/onboarding	1	閉鎖先 /my/onboarding への直書き（共通部品未経由）
-pages/my/index.vue	/me/guardianship/bulk-payment	1	閉鎖先 /me/guardianship/bulk-payment への直書き（共通部品未経由）
-pages/my/index.vue	/me/match-analytics	1	閉鎖先 /me/match-analytics への直書き（共通部品未経由）
-pages/my/index.vue	/me/payments/receipts	1	閉鎖先 /me/payments/receipts への直書き（共通部品未経由）
-pages/my/index.vue	/me/recruitment-cancellation-fees	1	閉鎖先 /me/recruitment-cancellation-fees への直書き（共通部品未経由）
-pages/my/index.vue	/me/recruitment-payments	1	閉鎖先 /me/recruitment-payments への直書き（共通部品未経由）
-pages/my/index.vue	/me/tournament-fees	1	閉鎖先 /me/tournament-fees への直書き（共通部品未経由）
-pages/my/index.vue	/my/charts	1	閉鎖先 /my/charts への直書き（共通部品未経由）
-pages/my/index.vue	/my/no-shows	1	閉鎖先 /my/no-shows への直書き（共通部品未経由）
-pages/my/index.vue	/my/onboarding	1	閉鎖先 /my/onboarding への直書き（共通部品未経由）
-pages/my/index.vue	/my/performance	1	閉鎖先 /my/performance への直書き（共通部品未経由）
-pages/my/index.vue	/my/reservations	1	閉鎖先 /my/reservations への直書き（共通部品未経由）
-pages/my/index.vue	/my/resume	1	閉鎖先 /my/resume への直書き（共通部品未経由）
-pages/my/index.vue	/my/service-records	1	閉鎖先 /my/service-records への直書き（共通部品未経由）
-pages/my/index.vue	/my/shift	1	閉鎖先 /my/shift への直書き（共通部品未経由）
-pages/my/index.vue	/my/shift-availability	1	閉鎖先 /my/shift-availability への直書き（共通部品未経由）
-pages/my/index.vue	/my/shifts	1	閉鎖先 /my/shifts への直書き（共通部品未経由）
-pages/my/index.vue	/my/village-join-requests	1	閉鎖先 /my/village-join-requests への直書き（共通部品未経由）
 pages/my/member-qr.vue	/wallet	1	閉鎖先 /wallet への直書き（共通部品未経由）
 pages/organizations/[slug].vue	${base}/supporters	1	閉鎖先 /organizations/*/supporters への直書き（共通部品未経由）
 pages/organizations/[slug]/admin/index.vue	${base.value}/admin/point-cards	1	閉鎖先 /organizations/*/admin/point-cards への直書き（共通部品未経由）
