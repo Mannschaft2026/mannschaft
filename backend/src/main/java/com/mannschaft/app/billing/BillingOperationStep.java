@@ -59,6 +59,8 @@ public enum BillingOperationStep {
 
     /** PLAN_CHANGE(UPGRADE系): Stripe Subscription item 即時更新 API 呼出中。 */
     STRIPE_APPLY_PLAN_CHANGE,
+    /** PLAN_CHANGE_VOID: 対象差額請求書の照合・void 中。 */
+    STRIPE_VOID_PLAN_CHANGE,
 
     /** MIGRATION 前段: Stripe SetupIntent 発行・Subscription Schedule 作成 API 呼出中。 */
     STRIPE_MIGRATION_SETUP,
