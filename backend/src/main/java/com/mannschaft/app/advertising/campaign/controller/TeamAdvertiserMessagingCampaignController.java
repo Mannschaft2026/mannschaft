@@ -21,6 +21,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -46,6 +47,13 @@ import java.util.UUID;
  *
  * <p>テナント越境制御は {@link AccessControlService#checkAdminOrAbove(Long, Long, String)} で
  * 指定チームの ADMIN 以上を要求し、Service 層の scope_type/scope_id フィルタで 2 段防御する。</p>
+ *
+ * <p>CMP-261124-0159 PR-Z2: 読み取り（GET）には {@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")} で親チーム上限を重ねる。
+ * {@code checkAdminOrAbove} は {@code user_roles} のロールだけで判定するため、非公開チーム（{@code MEMBERS_AND_ABOVE}）の
+ * 在籍を失ってロールだけ残った元管理者も通していた。{@code AccessGuard#isScopeAdmin} は読み取りの要求で上限
+ * （{@code ScopeContentAccessGate#isBeyondTeamContentCapUnlessSystemAdmin}。閲覧者本人の読み取りなので SYSTEM_ADMIN は区分 (a) で免除）を
+ * AND し、拒否は部外者と同一の 403（COMMON_002）。従来の {@code checkAdminOrAbove} はそのまま残す（SYSTEM_ADMIN・公開チームの結果は不変）。
+ * 書き込みは対象外（従来どおり）。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -69,6 +77,7 @@ public class TeamAdvertiserMessagingCampaignController {
     // 一覧 / 詳細
     // ─────────────────────────────────────────────
 
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping
     public PagedResponse<CampaignListItemResponse> list(
             @PathVariable Long teamId,
@@ -91,6 +100,7 @@ public class TeamAdvertiserMessagingCampaignController {
         );
     }
 
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/{id}")
     public ApiResponse<CampaignDetailResponse> get(
             @PathVariable Long teamId,

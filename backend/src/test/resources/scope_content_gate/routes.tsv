@@ -5,24 +5,24 @@
 補助ID	種別	対象	クラス#メソッド	分類	担当PR	テスト名	状態
 R-actionmemo-1	HTTP	GET /api/v1/teams/{teamId}/members/{memberId}/action-memos	com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController#listMemberMemos	未分類	PR-Z		未移行
 R-admin-1	HTTP	GET /api/v1/teams/{teamId}/admin/modules	com.mannschaft.app.admin.controller.AdminModuleController#listTeamModules	対象外	PR-Z		未移行
-R-advertising-1	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging/{id}	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#get	未分類	PR-Z		未移行
-R-advertising-2	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#list	未分類	PR-Z		未移行
-R-advertising-3	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}/creatives	com.mannschaft.app.advertising.controller.TeamAdvertiserAdCreativeController#list	未分類	PR-Z		未移行
-R-advertising-4	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}/pdf	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#downloadInvoicePdf	未分類	PR-Z		未移行
-R-advertising-5	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/export	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#exportCampaignPerformance	未分類	PR-Z		未移行
-R-advertising-6	HTTP	GET /api/v1/teams/{teamId}/advertiser/account	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getAccount	未分類	PR-Z		未移行
-R-advertising-7	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/breakdown	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getBreakdown	未分類	PR-Z		未移行
-R-advertising-8	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/performance	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getCampaignPerformance	未分類	PR-Z		未移行
-R-advertising-9	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/creatives	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getCreativeComparison	未分類	PR-Z		未移行
-R-advertising-10	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getInvoice	未分類	PR-Z		未移行
-R-advertising-11	HTTP	GET /api/v1/teams/{teamId}/advertiser/credit-limit-requests	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listCreditLimitRequests	未分類	PR-Z		未移行
-R-advertising-12	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listInvoices	未分類	PR-Z		未移行
-R-advertising-13	HTTP	GET /api/v1/teams/{teamId}/advertiser/report-schedules	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listReportSchedules	未分類	PR-Z		未移行
-R-advertising-14	HTTP	GET /api/v1/teams/{teamId}/advertiser/overview	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#overview	未分類	PR-Z		未移行
-R-advertising-15	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}	com.mannschaft.app.advertising.controller.TeamAdvertiserOperationalAdCampaignController#get	未分類	PR-Z		未移行
-R-advertising-16	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns	com.mannschaft.app.advertising.controller.TeamAdvertiserOperationalAdCampaignController#list	未分類	PR-Z		未移行
-R-advertising-17	HTTP	GET /api/v1/teams/{teamId}/equipment/trending	com.mannschaft.app.advertising.ranking.controller.EquipmentRankingController#getTrending	未分類	PR-Z		未移行
-R-advertising-18	HTTP	GET /api/v1/teams/{teamId}/equipment/{equipmentItemId}/replenish-link	com.mannschaft.app.advertising.ranking.controller.EquipmentReplenishLinkController#getReplenishLinkForTeam	未分類	PR-Z		未移行
+R-advertising-1	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging/{id}	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#get	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-2	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#list	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-3	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}/creatives	com.mannschaft.app.advertising.controller.TeamAdvertiserAdCreativeController#list	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-4	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}/pdf	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#downloadInvoicePdf	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-5	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/export	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#exportCampaignPerformance	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-6	HTTP	GET /api/v1/teams/{teamId}/advertiser/account	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getAccount	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-7	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/breakdown	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getBreakdown	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-8	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/performance	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getCampaignPerformance	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-9	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/creatives	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getCreativeComparison	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-10	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#getInvoice	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-11	HTTP	GET /api/v1/teams/{teamId}/advertiser/credit-limit-requests	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listCreditLimitRequests	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-12	HTTP	GET /api/v1/teams/{teamId}/advertiser/invoices	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listInvoices	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-13	HTTP	GET /api/v1/teams/{teamId}/advertiser/report-schedules	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#listReportSchedules	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-14	HTTP	GET /api/v1/teams/{teamId}/advertiser/overview	com.mannschaft.app.advertising.controller.TeamAdvertiserDashboardController#overview	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-15	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}	com.mannschaft.app.advertising.controller.TeamAdvertiserOperationalAdCampaignController#get	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-16	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns	com.mannschaft.app.advertising.controller.TeamAdvertiserOperationalAdCampaignController#list	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-17	HTTP	GET /api/v1/teams/{teamId}/equipment/trending	com.mannschaft.app.advertising.ranking.controller.EquipmentRankingController#getTrending	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
+R-advertising-18	HTTP	GET /api/v1/teams/{teamId}/equipment/{equipmentItemId}/replenish-link	com.mannschaft.app.advertising.ranking.controller.EquipmentReplenishLinkController#getReplenishLinkForTeam	門	PR-Z2	AdvertisingScopeContentAccessMatrixIT	移行済み
 R-analytics-1	HTTP	GET /api/v1/teams/{slug}/analytics	com.mannschaft.app.analytics.controller.TeamAnalyticsController#getAnalytics	門	PR-W10	TemplateAnalyticsScopeContentAccessMatrixIT	移行済み
 R-aud-1	AUD	getActiveUserIdsInScopes	com.mannschaft.app.auth.service.UserSearchContributor#candidates	宛先	PR-N		未移行
 R-aud-2	AUD	findActiveDistinctUserIdsByScope	com.mannschaft.app.membership.service.MembershipStatsQueryService#statsForScope	宛先	PR-N		未移行
@@ -202,8 +202,8 @@ R-notification-6	HTTP	GET /api/v1/teams/{teamId}/confirmable-notification-templa
 R-notification-7	HTTP	GET /api/v1/teams/{teamId}/confirmable-recipient-groups	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController#list	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-8	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#get	対象外	PR-W7	NotificationScopeContentAccessMatrixIT#下書きは本人分だけで門の対象外	移行済み
 R-notification-9	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#list	対象外	PR-W7	NotificationScopeContentAccessMatrixIT#下書きは本人分だけで門の対象外	移行済み
-R-onboarding-1	HTTP	GET /api/v1/teams/{teamId}/onboarding/progresses	com.mannschaft.app.onboarding.controller.TeamOnboardingProgressController#list	未分類	PR-Z		未移行
-R-onboarding-2	HTTP	GET /api/v1/teams/{teamId}/onboarding/templates	com.mannschaft.app.onboarding.controller.TeamOnboardingTemplateController#list	未分類	PR-Z		未移行
+R-onboarding-1	HTTP	GET /api/v1/teams/{teamId}/onboarding/progresses	com.mannschaft.app.onboarding.controller.TeamOnboardingProgressController#list	門	PR-Z2	OnboardingScopeContentAccessMatrixIT	移行済み
+R-onboarding-2	HTTP	GET /api/v1/teams/{teamId}/onboarding/templates	com.mannschaft.app.onboarding.controller.TeamOnboardingTemplateController#list	門	PR-Z2	OnboardingScopeContentAccessMatrixIT	移行済み
 R-parking-1	HTTP	GET /api/v1/teams/{teamId}/parking/applications	com.mannschaft.app.parking.controller.TeamParkingApplicationController#list	門	PR-W1	ParkingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-parking-2	HTTP	GET /api/v1/teams/{teamId}/parking/listings/{id}	com.mannschaft.app.parking.controller.TeamParkingListingController#getDetail	門	PR-W1	ParkingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-parking-3	HTTP	GET /api/v1/teams/{teamId}/parking/listings	com.mannschaft.app.parking.controller.TeamParkingListingController#list	門	PR-W1	ParkingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み

@@ -17,6 +17,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,6 +37,13 @@ import org.springframework.web.bind.annotation.RestController;
  * 広告主アカウント（ACTIVE・未削除）の存在検証。他チームの ADMIN は越境として 403（COMMON_002）。
  * ad_campaigns は F09.19.5 で advertiser_account_id 直結に scope 化済みのため、チームでも構造的に
  * キャンペーンを保持できる。</p>
+ *
+ * <p>CMP-261124-0159 PR-Z2: 読み取り（GET）には {@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")} で親チーム上限を重ねる。
+ * {@code checkAdminOrAbove} は {@code user_roles} のロールだけで判定するため、非公開チーム（{@code MEMBERS_AND_ABOVE}）の
+ * 在籍を失ってロールだけ残った元管理者も通していた。{@code AccessGuard#isScopeAdmin} は読み取りの要求で上限
+ * （{@code ScopeContentAccessGate#isBeyondTeamContentCapUnlessSystemAdmin}。閲覧者本人の読み取りなので SYSTEM_ADMIN は区分 (a) で免除）を
+ * AND し、拒否は部外者と同一の 403（COMMON_002）。従来の {@code checkAdminOrAbove} はそのまま残す（SYSTEM_ADMIN・公開チームの結果は不変）。
+ * 書き込みは対象外（従来どおり）。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -75,6 +83,7 @@ public class TeamAdvertiserOperationalAdCampaignController {
     }
 
     /** 一覧（status フィルタ・ページング・created_at DESC）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping
     public PagedResponse<OperationalCampaignResponse> list(
             @PathVariable Long teamId,
@@ -86,6 +95,7 @@ public class TeamAdvertiserOperationalAdCampaignController {
     }
 
     /** 詳細。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/{campaignId}")
     public ApiResponse<OperationalCampaignResponse> get(
             @PathVariable Long teamId,
