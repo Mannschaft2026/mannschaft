@@ -28,6 +28,8 @@ import type { NavFeatureItem } from '~/types/nav'
 /** 既存の各 AC は機能ゲートと無関係なので、全ゲートを ON にした状態で検証する。 */
 function enableAllGates() {
   useFeatureFlagStore().flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map(key => [key, true]))
+  // 先行リリースの閉鎖（A4-2）も開にする。閉鎖中・未取得の挙動は専用の describe で検証する。
+  useFeatureFlagStore().closureState = 'open'
 }
 
 function makeFeature(overrides: Partial<NavFeatureItem> = {}): NavFeatureItem {
@@ -108,6 +110,33 @@ describe('useAppNavGroups', () => {
 
       enableAllGates()
       expect(keys(groups.value)).toContain('my-shift')
+    })
+  })
+
+  // 先行リリース A4-2（CMP-261201-2347）: 閉鎖表に当たる項目は閉鎖中・閉鎖状態が未取得なら出さない。
+  describe('先行リリース A4-2: 範囲外（閉鎖表）への導線は閉鎖中・未取得なら出さない', () => {
+    const features = () => [
+      makeFeature({ key: 'charts', labelKey: 'nav.charts', path: '/my/charts' }),
+      makeFeature({ key: 'todo', path: '/todos' }),
+    ]
+    const keys = (groups: { items: { key: string }[] }[]) => groups.flatMap(g => g.items.map(i => i.key))
+
+    it.each(['closed', 'unknown'] as const)('閉鎖状態 %s では閉鎖先の項目を出さず、範囲内の項目は出す', (state) => {
+      useFeatureFlagStore().closureState = state
+      useNavSettingsStore().features = features()
+      const result = keys(useAppNavGroups().groups.value)
+      expect(result).not.toContain('charts')
+      expect(result).toContain('todo')
+      expect(result).toContain('dashboard')
+    })
+
+    it('閉鎖が開なら閉鎖先の項目も出し、状態の確定に追従する', () => {
+      useFeatureFlagStore().closureState = 'unknown'
+      useNavSettingsStore().features = features()
+      const { groups } = useAppNavGroups()
+      expect(keys(groups.value)).not.toContain('charts')
+      useFeatureFlagStore().closureState = 'open'
+      expect(keys(groups.value)).toContain('charts')
     })
   })
 
