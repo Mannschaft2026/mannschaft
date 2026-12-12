@@ -3,6 +3,7 @@ package com.mannschaft.app.safetycheck.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.FollowupStatus;
 import com.mannschaft.app.safetycheck.SafetyCheckErrorCode;
 import com.mannschaft.app.safetycheck.SafetyCheckMapper;
@@ -37,6 +38,8 @@ public class SafetyFollowupService {
     private final SafetyCheckRepository safetyCheckRepository;
     private final SafetyCheckMapper mapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認の入口（非公開チームの上限を含む共通の門。F00 §20）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * フォローアップを更新する。
@@ -68,8 +71,7 @@ public class SafetyFollowupService {
 
         SafetyCheckEntity check = resolveSafetyCheckOrHide(entity);
         if (check.getScopeType() == SafetyCheckScopeType.GROUP
-                || actorUserId == null
-                || !accessControlService.isMember(
+                || !scopeContentAccessGate.canAccessScopeContent(
                         actorUserId, check.getScopeId(), check.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.FOLLOWUP_NOT_FOUND);
         }

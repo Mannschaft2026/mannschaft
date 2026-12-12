@@ -1,6 +1,7 @@
 package com.mannschaft.app.incident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -48,6 +49,8 @@ public class IncidentService {
      */
     private final AccessControlService accessControlService;
     private final IncidentAccessGuard incidentAccessGuard;
+    /** 在籍確認の入口。非公開チームの上限（F00 §20）を含む共通の門。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // DTOクラス定義
@@ -153,8 +156,9 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse reportIncident(Long reportedBy, ReportIncidentRequest req) {
-        // 認可: MEMBER以上（scopeId/scopeTypeはリクエスト由来。BOLA対象IDが無いため通常のcheckMembership）
-        accessControlService.checkMembership(reportedBy, req.scopeId(), req.scopeType());
+        // 認可: MEMBER以上（scopeId/scopeTypeはリクエスト由来。BOLA対象IDが無いため通常の在籍確認）。
+        // 他人の中身を返さず、報告者自身の入力だけを保存して返す書き込みなので checkMembershipForWrite（403 COMMON_002 のまま）。
+        scopeContentAccessGate.checkMembershipForWrite(reportedBy, req.scopeId(), req.scopeType());
 
         // カテゴリ存在確認とSLA期限算出
         LocalDateTime slaDeadline = null;
@@ -416,7 +420,8 @@ public class IncidentService {
      * 通常の {@code checkMembership}（403）ではなく entity の NOT_FOUND コード（404）を投げる。
      */
     private void requireMemberOrConceal(IncidentEntity incident, Long userId) {
-        if (!accessControlService.isMember(userId, incident.getScopeId(), incident.getScopeType())) {
+        // 変更系もインシデント本文（IncidentResponse）を返すため、親チーム上限を含む読み取りの門で判定する。
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, incident.getScopeId(), incident.getScopeType())) {
             throw new BusinessException(IncidentErrorCode.INCIDENT_002);
         }
     }
