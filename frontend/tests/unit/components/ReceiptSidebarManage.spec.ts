@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * CMP-261208-1107: 領収書の導線は「ADMIN と、RECEIPT_MANAGE を委譲された DEPUTY_ADMIN」だけに出す。
@@ -74,6 +75,8 @@ async function render(mount: () => ReturnType<typeof mountSuspended>) {
 
 describe.each(sidebars)('$name サイドバーの領収書導線（CMP-261208-1107 RECEIPT_MANAGE）', ({ mount }) => {
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
     roleName.value = 'ADMIN'
     permissions.value = []
