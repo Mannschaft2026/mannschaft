@@ -328,17 +328,17 @@ public class RoleService {
         // （CMP-261124-0159）。対象のロール行の有無（ROLE_001）より前に判定する。
         // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の降格権限（ADMIN のみ）を先に確認してから関所を通す。
         Optional<UserRoleEntity> currentOpt = findUserRole(targetUserId, scopeId, scopeType);
-        if ("TEAM".equals(scopeType) && currentOpt.isPresent()
-                && !MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName())
-                && roleRepository.findById(currentOpt.get().getRoleId()).map(RoleEntity::getName)
-                        .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
-            // CMP-261124-0159: GUEST / SUPPORTER からの変更（昇格）も、ロール行を変える前にチーム行を FOR SHARE で取り、
-            // 非公開化（チーム行 FOR UPDATE → GUEST の利用者を引いて在籍ごと外す）と直列化する（F01.2 03 のロック順:
-            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、最新の行を取り直して ROLE_001。
+        if ("TEAM".equals(scopeType)) {
+            // CMP-261124-0159 PR-RC: ロール変更は在籍の区分（memberships.role_kind）も書き換えうるので、TEAM では常に、
+            // ロール行・在籍行に触れる前にチーム行を FOR SHARE で取り、非公開化（チーム行 FOR UPDATE → サポーターの在籍・
+            // GUEST の割当を外す）と直列化する（F01.2 03 のロック順: users → teams → user_roles・memberships）。
             membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
-            // REPEATABLE READ の外側スナップショットではなく、チーム行の取得後の最新のロール行を読む（ロックつき）。
-            // 非公開化が先に GUEST の割当を消してコミットしていれば空になり、下で ROLE_001 になる
-            currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
+            if (currentOpt.isPresent() && roleRepository.findById(currentOpt.get().getRoleId()).map(RoleEntity::getName)
+                    .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
+                // REPEATABLE READ の外側スナップショットではなく、チーム行の取得後の最新のロール行を読む（ロックつき）。
+                // 非公開化が先に GUEST の割当を消してコミットしていれば空になり、下で ROLE_001 になる
+                currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
+            }
         }
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
@@ -353,9 +353,17 @@ public class RoleService {
         }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
-        UserRoleEntity current = currentOpt.orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
+        // PR-RC: 対象の在籍の区分を最新の行で読む（ロックつき。TEAM はチーム行の取得後）。所属だけのメンバー・サポーター
+        // （user_roles 行が無い）も変更の対象にする。ロール行も在籍も無い（当該スコープの範囲外の）利用者は従来どおり ROLE_001。
+        ScopeType membershipScope = "TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+        RoleKind currentKind = membershipService.findActiveRoleKindForUpdate(targetUserId, membershipScope, scopeId)
+                .orElse(null);
+        if (currentOpt.isEmpty() && currentKind == null) {
+            throw new BusinessException(RoleErrorCode.ROLE_001);
+        }
+        UserRoleEntity current = currentOpt.orElse(null);
 
-        boolean currentAdmin = isAdminRole(current);
+        boolean currentAdmin = current != null && isAdminRole(current);
         if (currentAdmin || requestedAdmin) {
             // ADMIN の降格は当該スコープの ADMIN のみ（DEPUTY_ADMIN は 403）。
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
@@ -383,27 +391,35 @@ public class RoleService {
         //   （scope_key は organization_id / team_id から導出される生成列）。
         //   flush しないと Hibernate の write-behind が INSERT を先に発行し、
         //   同一 (user_id, scope_key) で旧行と衝突して DuplicateKeyException → 500 になる。
-        userRoleRepository.delete(current);
-        userRoleRepository.flush();
-        var builder = UserRoleEntity.builder()
-                .userId(targetUserId)
-                .roleId(req.getRoleId());
-        if ("TEAM".equals(scopeType)) {
-            builder.teamId(scopeId);
-        } else {
-            builder.organizationId(scopeId);
+        if (current != null) {
+            userRoleRepository.delete(current);
+            userRoleRepository.flush();
         }
-        userRoleRepository.save(builder.build());
+        // PR-RC: SUPPORTER は所属ロール（memberships だけ）で、user_roles に行を持たない（V60.010 で廃止済み）。
+        // それ以外（ADMIN / DEPUTY_ADMIN / GUEST、暫定の MEMBER 行。F01.2 03「暫定で MEMBER 行を作る」）は従来どおり作る。
+        if (!"SUPPORTER".equals(requestedRole.getName())) {
+            var builder = UserRoleEntity.builder()
+                    .userId(targetUserId)
+                    .roleId(req.getRoleId());
+            if ("TEAM".equals(scopeType)) {
+                builder.teamId(scopeId);
+            } else {
+                builder.organizationId(scopeId);
+            }
+            userRoleRepository.save(builder.build());
+        }
+
+        // F00.5 §8.3 / EC-10（PR-RC）: 在籍の区分をロールにそろえる。実効ロールの解決は所属側の MEMBER を優先するため、
+        // user_roles だけを書き換えると降格した人がメンバー限定の閲覧権限を持ち続ける。区分が変わるときは旧在籍を
+        // leave_reason=TRANSFER で終え、新しい在籍行を作る（GUEST は在籍を持たない）。終了・開始は既存の加入・退出の窓口
+        // （MembershipService#leaveByUserAndScope / #join）に委ね、REMOVED / ASSIGNED の発行・認可キャッシュの世代・
+        // member_count の再集計・役職の離任・権限グループの除去はそれぞれの既存処理が担う。
+        syncMembershipKind(targetUserId, scopeId, scopeType, currentKind,
+                membershipKindForRole(requestedRole.getName()), changedBy);
         rolePermissionCleanupService.removeMismatched(targetUserId, scopeId, scopeType, requestedRole.getName());
 
         log.info("ロール変更完了: scopeType={}, scopeId={}, userId={}, newRoleId={}, changedBy={}",
                 scopeType, scopeId, targetUserId, req.getRoleId(), changedBy);
-
-        // F00.5 認可基盤根治（防御補填）: ロール変更対象は本来既に memberships に在籍済みのはずだが、
-        // 移行バックフィル以前の欠落データ対策として冪等 join を補填する。
-        // join は既存アクティブ membership があれば何もしない（冪等）ため無害。
-        // 既存在籍時 join はイベントを発火しないため、ロール変更の通知は従来通り下記 CHANGED で担う。
-        joinMembershipForRoleGrant(targetUserId, scopeId, scopeType, changedBy, "ROLE_CHANGE");
 
         // F02.2.1: メンバーシップ変更イベントを発火（ダッシュボードキャッシュ無効化用）
         eventPublisher.publishEvent(new MembershipChangedEvent(
@@ -1055,11 +1071,50 @@ public class RoleService {
      */
     private void joinMembershipForRoleGrant(Long userId, Long scopeId, String scopeType,
                                             Long invitedBy, String source) {
+        joinMembership(userId, scopeId, scopeType, invitedBy, source, RoleKind.MEMBER);
+    }
+
+    /**
+     * CMP-261124-0159 PR-RC: ロール変更で在籍の区分をロールにそろえる（F00.5 §8.3 / EC-10）。
+     *
+     * <p>区分が同じなら何もしない（MEMBER の在籍が欠けていれば冪等 join で補填する。移行バックフィル以前の欠落データ対策）。
+     * 区分が変わるなら、旧在籍を {@link LeaveReason#TRANSFER} で終えてから新しい区分の在籍行を作る（既存行の role_kind は
+     * UPDATE しない。履歴の保全）。GUEST（{@code targetKind == null}）は在籍を持たないので終えるだけ。
+     * 終了・開始は {@link MembershipService} の既存の窓口に委ねる（Repository を越境参照しない）。TEAM の SUPPORTER の
+     * 在籍の作成は関所 {@link MembershipService#join} が非公開チームを拒否する（呼び出し側の判定と二重の防御）。</p>
+     */
+    private void syncMembershipKind(Long userId, Long scopeId, String scopeType,
+                                    RoleKind currentKind, RoleKind targetKind, Long changedBy) {
+        if (currentKind == targetKind) {
+            return;
+        }
+        if (currentKind != null) {
+            ScopeType scope = "TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+            membershipService.leaveByUserAndScope(userId, scope, scopeId, LeaveReason.TRANSFER, changedBy);
+        }
+        if (targetKind != null) {
+            joinMembership(userId, scopeId, scopeType, changedBy, "ROLE_CHANGE", targetKind);
+        }
+    }
+
+    /** ロール名に対応する在籍の区分（SUPPORTER → SUPPORTER、GUEST → 在籍なし、それ以外の権限ロール → MEMBER）。 */
+    private static RoleKind membershipKindForRole(String roleName) {
+        if ("SUPPORTER".equals(roleName)) {
+            return RoleKind.SUPPORTER;
+        }
+        if ("GUEST".equals(roleName)) {
+            return null;
+        }
+        return RoleKind.MEMBER;
+    }
+
+    private void joinMembership(Long userId, Long scopeId, String scopeType,
+                                Long invitedBy, String source, RoleKind roleKind) {
         MembershipCreateRequest req = new MembershipCreateRequest();
         req.setUserId(userId);
         req.setScopeType("TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION);
         req.setScopeId(scopeId);
-        req.setRoleKind(RoleKind.MEMBER);
+        req.setRoleKind(roleKind);
         req.setInvitedBy(invitedBy);
         req.setSource(source);
         // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
