@@ -43,20 +43,34 @@ export function useScopeFollowWiring(options: {
    * 開放中は従来どおり状態を出す）。スコープが変わったら捨てる（ページが新しいスコープで改めて頼む）。
    */
   let deferredFetchSlug: string | null = null
+  /** 開放中に状態取得を頼まれたスコープ（開放→閉鎖のとき、再開放で取り直す対象を覚えておく）。 */
+  let fetchedSlug: string | null = null
 
   // スコープ（slug）が変わった瞬間に同期的に世代を進める。ページの slug watch（詳細取得を
   // await してから状態を取り直す）より前に旧スコープの遅延応答を無効化するため flush: 'sync'。
   watch(scopeSlug, (next) => {
     showCancelSupporterConfirm.value = false
     deferredFetchSlug = null
+    fetchedSlug = null
     core.resetForScope(next)
   }, { flush: 'sync' })
 
   watch(extendedScopeOpen, (open) => {
-    if (!open || deferredFetchSlug === null) return
+    if (!open) {
+      // 開放→閉鎖: 取得済みの状態・確認ダイアログを捨て、進行中の応答も世代で無効にする（再開放時に古い状態を出さない）。
+      // 状態を頼まれていたスコープなら、再開放時に取り直す（UNKNOWN のまま導線が消えたままにしない）。
+      showCancelSupporterConfirm.value = false
+      if (fetchedSlug === scopeSlug.value) deferredFetchSlug = fetchedSlug
+      fetchedSlug = null
+      core.resetForScope(scopeSlug.value)
+      return
+    }
+    if (deferredFetchSlug === null) return
     const slug = deferredFetchSlug
     deferredFetchSlug = null
-    if (slug === scopeSlug.value) void core.fetchFollowStatus(slug)
+    if (slug !== scopeSlug.value) return
+    fetchedSlug = slug
+    void core.fetchFollowStatus(slug)
   })
 
   /**
@@ -68,6 +82,7 @@ export function useScopeFollowWiring(options: {
       deferredFetchSlug = scopeSlug.value
       return
     }
+    fetchedSlug = scopeSlug.value
     await core.fetchFollowStatus(scopeSlug.value)
   }
 

@@ -115,6 +115,34 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         pos = next(st for (st, _, v) in lits if "/api/v1" in v)
         self.assertEqual(deps.Src.owner_of(src, pos), "getSupporters")
 
+    def test_式本体の矢印関数は式の終わりで切り出し_後ろの関数を巻き込まない(self):
+        # `const f = (e) => expr` の本体は depth 0 の改行で終わる。後ろの `{` まで走査すると、無関係な範囲
+        # （下の関数の API 呼び出し）まで f の本体に含めてしまう（陣 A4-2 T5 検分）。
+        text = ("const dateOf = (dt: string) => dt.split('T')[0] ?? ''\n"
+                "const isMultiDay = (e: Item) => dateOf(e.startAt) !== dateOf(e.endAt)\n"
+                "const load = (id: string) => api(\n"
+                "  `/api/v1/x/${id}`,\n"
+                ")\n"
+                "const o = {\n"
+                "  mine: (c?: string) =>\n"
+                "    api(`/api/v1/z/me${c}`),\n"
+                "}\n"
+                "if (ready) {\n"
+                "  api(`/api/v1/y`)\n"
+                "}\n")
+        masked, lits = deps.lex(text)
+        fns = {n: (s, e) for n, s, e in deps.functions(masked)}
+        self.assertEqual(text[fns["isMultiDay"][0]:fns["isMultiDay"][1]].count("\n"), 0)
+        self.assertNotIn("api(", text[fns["isMultiDay"][0]:fns["isMultiDay"][1]])
+
+        class Fake:
+            pass
+        src = Fake()
+        src.fns = list(deps.functions(masked))
+        owners = {v.split("/")[3]: deps.Src.owner_of(src, st) for (st, _, v) in lits if "/api/v1" in v}
+        # 複数行にわたる式本体（括弧の中の改行）・次の行から始まる式本体は最後まで含める。式の外の呼び出しはどの関数にも属さない。
+        self.assertEqual(owners, {"x": "load", "z": "mine", "y": None})
+
     def test_部品表の書式を読める(self):
         sample = ("  'recruitment-feed': defineAsyncComponent(() => import('~/components/widgets/WidgetRecruitmentFeed.vue')),\n"
                   "  favorites: defineAsyncComponent(() => import('~/components/widgets/WidgetFavorites.vue')),\n")

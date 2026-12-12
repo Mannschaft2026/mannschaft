@@ -262,6 +262,22 @@ def lex(text):
     return "".join(out), lits
 
 
+def expression_end(masked, start):
+    """矢印関数の式本体（start から）の終わりの位置。括弧の外（depth 0）の改行・`;`、または式を囲む括弧の閉じで終わる。"""
+    depth = 0
+    for k in range(start, len(masked)):
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif depth == 0 and ch in "\n;":
+            return k
+    return len(masked)
+
+
 def match_brace(masked, open_idx):
     depth = 0
     for k in range(open_idx, len(masked)):
@@ -288,6 +304,21 @@ def functions(masked):
             k = m.end()
             if masked[m.end() - 1] == "{":
                 body_open = m.end() - 1
+            elif masked.startswith("=>", m.end() - 2):
+                # シグネチャが `=>` で終わる（矢印関数）。`{` が続けばブロック本体、続かなければ式本体で、
+                # 式本体は depth 0 の改行で終わる（後ろの `{` まで走査すると無関係な範囲を巻き込む。陣 A4-2 T5 検分）。
+                # 式が次の行から始まる書き方（`name: (x) =>` の改行の後に式）もあるので、先頭の空白・改行は飛ばす。
+                k3 = k
+                while k3 < len(masked) and masked[k3] in " \t\r\n":
+                    k3 += 1
+                if k3 < len(masked) and masked[k3] == "{":
+                    body_open = k3
+                else:
+                    key = (name, m.start())
+                    if key not in seen:
+                        seen.add(key)
+                        fns.append((name, m.start(), expression_end(masked, k3)))
+                    continue
             else:
                 # 引数リストを飛ばして { / => を探す
                 depth, k2 = 0, (k - 1 if masked[k - 1] == "(" else k)

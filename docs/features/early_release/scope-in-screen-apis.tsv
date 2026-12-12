@@ -192,7 +192,7 @@ POST	/api/v1/blog/posts	in	cms	BlogPostController		5
 DELETE	/api/v1/blog/posts/{id}	in	cms	BlogPostController		4
 PUT	/api/v1/blog/posts/{id}	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/auto-save	in	cms	BlogPostController		1
-POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		4
+POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		1
 GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
 DELETE	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
 POST	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
@@ -366,10 +366,10 @@ GET	/api/v1/organizations/{orgId}/notification-credits/balance	in	notification	N
 GET	/api/v1/organizations/{orgId}/notification-credits/purchases	in	notification	NotificationCreditController		1
 GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibilityController		2
 POST	/api/v1/organizations	in	organization	OrganizationController		5
-GET	/api/v1/organizations/search	in	organization	OrganizationController		37
-GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		43
+GET	/api/v1/organizations/search	in	organization	OrganizationController		35
+GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		41
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		36
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		34
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		2
@@ -399,7 +399,7 @@ GET	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamA
 PUT	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamAffiliationSettingsController		1
 GET	/api/v1/organizations/{slug}/team-application-form	in	organization	TeamAffiliationSettingsController		2
 GET	/api/v1/organizations/{slug}/team-groups	in	organization	OrgTeamGroupController		2
-GET	/api/v1/organizations/{slug}/teams	in	organization	OrganizationController		5
+GET	/api/v1/organizations/{slug}/teams	in	organization	OrganizationController		4
 GET	/api/v1/content-gates/check	in	payment	ContentGateCheckController		4
 GET	/api/v1/organizations/{orgId}/proxy-input-consents	in	proxy	ProxyInputConsentController		2
 GET	/api/v1/proxy-input-consents/active	in	proxy	ProxyInputConsentController		1
@@ -493,7 +493,7 @@ GET	/api/v1/teams/{teamId}/attendance-stats/export	in	schedule	ScheduleCommonCon
 GET	/api/v1/teams/{teamId}/event-categories	in	schedule	TeamEventCategoryController		1
 POST	/api/v1/teams/{teamId}/event-categories	in	schedule	TeamEventCategoryController		1
 POST	/api/v1/teams/{teamId}/schedule-invitations/{invitationId}/confirm	in	schedule	ScheduleInvitationController		11
-GET	/api/v1/teams/{teamPublicId}/schedules	in	schedule	TeamScheduleController		1
+GET	/api/v1/teams/{teamPublicId}/schedules	in	schedule	TeamScheduleController		11
 PATCH	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/attendances/bulk	in	schedule	TeamScheduleController		11
 POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite	in	schedule	TeamScheduleController		11
 DELETE	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite/{invitationId}	in	schedule	TeamScheduleController		11
@@ -672,6 +672,7 @@ GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 GET	/api/v1/public/organizations/{slug}/events	out	publicview	PublicEventController	A4	1
 GET	/api/v1/public/teams/{teamId}/events	out	publicview	PublicEventController	A4	1
+POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4	2
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2

@@ -95,6 +95,39 @@ describe('useScopeFollowWiring 閉鎖中の API 呼び出し（A4-2 T5）', () =
     expect(api.getStatus).toHaveBeenCalledWith('team-a')
   })
 
+  it('AC-4: 開放→閉鎖になったら取得済みの状態と確認ダイアログを捨て、再開放時は古い値を出さず取り直す', async () => {
+    const { extendedScopeOpen, api, wiring } = setup(true)
+    await wiring.fetchFollowStatus()
+    expect(wiring.followStatus.value).toBe('NONE')
+    wiring.showCancelSupporterConfirm.value = true
+
+    extendedScopeOpen.value = false
+    await nextTick()
+    expect(wiring.followStatus.value).toBe('UNKNOWN')
+    expect(wiring.showCancelSupporterConfirm.value).toBe(false)
+
+    // 再開放では古い NONE を出さず、取り直した値（APPROVED）を出す。
+    vi.mocked(api.getStatus).mockResolvedValueOnce({ data: { status: 'APPROVED' } })
+    extendedScopeOpen.value = true
+    await nextTick()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(api.getStatus).toHaveBeenCalledTimes(2)
+    expect(wiring.followStatus.value).toBe('APPROVED')
+  })
+
+  it('AC-4: 取得中に閉鎖になったら、遅れて返った応答で状態を出さない', async () => {
+    const { extendedScopeOpen, api, wiring } = setup(true)
+    let resolve: (v: unknown) => void = () => {}
+    vi.mocked(api.getStatus).mockReturnValueOnce(new Promise((r) => { resolve = r }) as never)
+    const pending = wiring.fetchFollowStatus()
+    extendedScopeOpen.value = false
+    await nextTick()
+    resolve({ data: { status: 'APPROVED' } })
+    await pending
+    expect(wiring.followStatus.value).toBe('UNKNOWN')
+  })
+
   it('AC-4: 頼まれていない・別スコープへ移った後は、開放が確定しても取得しない', async () => {
     const { slug, extendedScopeOpen, api, wiring } = setup(false)
 
