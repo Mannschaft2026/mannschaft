@@ -28,15 +28,13 @@ public class TeamShiftSettingsService {
 
     /**
      * チームシフト設定を取得する。
-     * 設定が存在しない場合はデフォルト値で自動作成する。
+     * 設定が存在しない場合は既定値を返し、行は作らない（取得では書き込まない。CMP-261124-0159 PR-W10 で是正:
+     * 読み取りで既定行を INSERT すると同時取得で一意制約違反になり得る。行は更新時に {@link #updateSettings} が作る）。
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public TeamShiftSettingsResponse getSettings(Long teamId) {
         TeamShiftSettingsEntity settings = settingsRepository.findByTeamId(teamId)
-                .orElseGet(() -> {
-                    log.info("チームシフト設定が存在しないためデフォルト作成: teamId={}", teamId);
-                    return settingsRepository.save(TeamShiftSettingsEntity.createDefault(teamId));
-                });
+                .orElseGet(() -> TeamShiftSettingsEntity.createDefault(teamId));
         return TeamShiftSettingsResponse.from(settings);
     }
 

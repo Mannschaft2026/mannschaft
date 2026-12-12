@@ -44,6 +44,8 @@ public class MyConfirmableNotificationReader {
     private final MembershipService membershipService;
     /** CMP-261002-1602: 「今も宛先になれるか」の判定（脱退時の後始末と同じもの）。 */
     private final ConfirmableRecipientReachService reachService;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 範囲外スコープ（委員会）の確認通知を閉鎖中に読ませない・確認させない。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     /**
      * 受信者本人向けの確認通知 1 件を返す。受信者でない人・除外・不在 ID は同じ 404。
@@ -74,6 +76,9 @@ public class MyConfirmableNotificationReader {
         ConfirmableNotificationQueryService.RecipientDelivery delivery = queryService
                 .findRecipientDelivery(notificationId, userId)
                 .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND));
+        // 受信者本人（見える人）にだけ、閉鎖中の範囲外スコープ（委員会）は 403 FEATURE_GATE_001（陣 A3-5b）。
+        // 受信者でない・除外・不在は上の 404 のまま（実在を漏らさない）。
+        extendedScopeTypeGuard.requireInScope(delivery.scopeType());
         com.mannschaft.app.membership.domain.ScopeType membershipScope = toMembershipScope(delivery.scopeType());
         if (membershipScope == null || delivery.scopeId() == null) {
             return;

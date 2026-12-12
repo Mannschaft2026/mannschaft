@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.school.dto.AttendancePermissionsResponse;
 import com.mannschaft.app.school.entity.ClassHomeroomEntity;
 import com.mannschaft.app.school.error.SchoolErrorCode;
@@ -71,16 +72,19 @@ public class SchoolAttendanceAccessPolicy {
     private static final String SCOPE_ORGANIZATION = "ORGANIZATION";
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ClassHomeroomRepository classHomeroomRepository;
     private final ObjectMapper objectMapper;
     private final Clock wallClock;
 
     public SchoolAttendanceAccessPolicy(
             AccessControlService accessControlService,
+            ScopeContentAccessGate scopeContentAccessGate,
             ClassHomeroomRepository classHomeroomRepository,
             ObjectMapper objectMapper,
             @Qualifier("wallClock") Clock wallClock) {
         this.accessControlService = accessControlService;
+        this.scopeContentAccessGate = scopeContentAccessGate;
         this.classHomeroomRepository = classHomeroomRepository;
         this.objectMapper = objectMapper;
         this.wallClock = wallClock;
@@ -92,16 +96,21 @@ public class SchoolAttendanceAccessPolicy {
 
     /** V: 閲覧できるか。 */
     public boolean canView(Long userId, Long teamId) {
-        if (userId == null || teamId == null) {
+        if (userId == null || teamId == null || isBeyondTeamCap(userId, teamId)) {
             return false;
         }
+        return canViewIgnoringCap(userId, teamId);
+    }
+
+    /** 親チーム上限を見ない V の判定（上限は呼び出し側が先に判定する）。 */
+    private boolean canViewIgnoringCap(Long userId, Long teamId) {
         return accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
                 || canViewAsStaff(userId, teamId);
     }
 
     /** R: 日次出欠の登録（および書込系のアラート解決・保護者連絡の確認/反映）ができるか。 */
     public boolean canRecordDaily(Long userId, Long teamId) {
-        if (userId == null || teamId == null) {
+        if (userId == null || teamId == null || isBeyondTeamCap(userId, teamId)) {
             return false;
         }
         return accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
@@ -116,6 +125,14 @@ public class SchoolAttendanceAccessPolicy {
      */
     public boolean canRecordPeriod(Long userId, Long teamId) {
         return canRecordDaily(userId, teamId);
+    }
+
+    /**
+     * 非公開チーム（MEMBERS_AND_ABOVE）の親チーム上限を越えるか（CMP-261124-0159）。ロール・権限・担任名簿だけで通る
+     * 経路（在籍を失ってロールだけ残った元管理者・委任者）にも上限を AND するための判定。公開側のチームでは常に false。
+     */
+    private boolean isBeyondTeamCap(Long userId, Long teamId) {
+        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, SCOPE_TEAM);
     }
 
     /** 管理者以外の閲覧資格: 現役の担任・副担任、または {@code VIEW_ATTENDANCE} 委任者。 */
@@ -136,7 +153,8 @@ public class SchoolAttendanceAccessPolicy {
                     || parseAssistantIds(row.getAssistantTeacherUserIds(), row.getId()).contains(userId)) {
                 // 名簿に載っているだけでは資格を与えない。退職などでチームを離れた担任の行が残っていても、
                 // 現在そのチームの有効なメンバーでなければ担任・副担任としては扱わない。
-                return accessControlService.isMember(userId, teamId, SCOPE_TEAM);
+                // 非公開チームでは親チーム上限も満たすこと（門の canAccessScopeContent は在籍＋上限）。
+                return scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM);
             }
         }
         return false;
@@ -182,7 +200,7 @@ public class SchoolAttendanceAccessPolicy {
 
     /** V を要求する。権限なしは 403 COMMON_002。 */
     public void checkCanView(Long userId, Long teamId) {
-        if (userId != null && teamId != null
+        if (userId != null && teamId != null && !isBeyondTeamCap(userId, teamId)
                 && (accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
                 || canViewAsStaff(userId, teamId))) {
             return;
@@ -192,7 +210,7 @@ public class SchoolAttendanceAccessPolicy {
 
     /** R を要求する。権限なしは 403 COMMON_002。 */
     public void checkCanRecordDaily(Long userId, Long teamId) {
-        if (userId != null && teamId != null
+        if (userId != null && teamId != null && !isBeyondTeamCap(userId, teamId)
                 && (accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
                 || isActiveHomeroomTeacher(userId, teamId))) {
             return;
@@ -202,7 +220,7 @@ public class SchoolAttendanceAccessPolicy {
 
     /** P を要求する。権限なしは 403 COMMON_002。第1段は R と同じ判定（第2段で教科担当を差し込む）。 */
     public void checkCanRecordPeriod(Long userId, Long teamId) {
-        if (userId != null && teamId != null
+        if (userId != null && teamId != null && !isBeyondTeamCap(userId, teamId)
                 && (accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
                 || isActiveHomeroomTeacher(userId, teamId))) {
             return;
@@ -242,9 +260,13 @@ public class SchoolAttendanceAccessPolicy {
         }
         Set<Long> viewable = new HashSet<>();
         if (studentUserId != null) {
-            for (Long teamId : accessControlService
-                    .findActiveMembershipJoinedAtByScope(studentUserId, SCOPE_TEAM).keySet()) {
-                if (canView(viewerUserId, teamId)) {
+            Set<Long> studentTeamIds = accessControlService
+                    .findActiveMembershipJoinedAtByScope(studentUserId, SCOPE_TEAM).keySet();
+            // 親チーム上限はループの前に一括で判定し（チーム数に比例させない）、残りにだけ従来の閲覧権を適用する
+            Set<Long> beyondCap = viewerUserId == null ? Set.of()
+                    : scopeContentAccessGate.findTeamIdsBeyondContentCap(viewerUserId, studentTeamIds);
+            for (Long teamId : studentTeamIds) {
+                if (viewerUserId != null && !beyondCap.contains(teamId) && canViewIgnoringCap(viewerUserId, teamId)) {
                     viewable.add(teamId);
                 }
             }

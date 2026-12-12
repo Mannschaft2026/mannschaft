@@ -10,4 +10,7 @@ public interface ParticipantContactDivisionRow {
     String getDivisionName();
 
     String getTournamentName();
+
+    /** 参加チームの公開範囲（{@code teams.visibility}。親チーム上限の要否の判定用。CMP-261124-0159 PR-W9）。 */
+    String getTeamVisibility();
 }

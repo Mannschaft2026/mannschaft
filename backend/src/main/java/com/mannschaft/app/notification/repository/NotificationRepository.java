@@ -46,6 +46,25 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     long countByUserIdAndIsReadFalse(Long userId);
 
     /**
+     * ユーザーの通知一覧から、指定のスコープ種別（閉鎖中の範囲外）を除いてページング取得する（陣 A3-5b）。
+     * 同時刻の行でページ境界が揺れないよう、一意な二次キー id で並びを確定させる（CMP-261021-0661）。
+     */
+    Page<NotificationEntity> findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(
+            Long userId, Collection<NotificationScopeType> excludedScopeTypes, Pageable pageable);
+
+    /**
+     * 既読状態で絞り込み、指定のスコープ種別（閉鎖中の範囲外）を除いてページング取得する（陣 A3-5b）。
+     * 同時刻の行でページ境界が揺れないよう、一意な二次キー id で並びを確定させる（CMP-261021-0661）。
+     */
+    Page<NotificationEntity> findByUserIdAndIsReadAndScopeTypeNotInOrderByCreatedAtDescIdDesc(
+            Long userId, Boolean isRead, Collection<NotificationScopeType> excludedScopeTypes, Pageable pageable);
+
+    /**
+     * 指定のスコープ種別（閉鎖中の範囲外）を除いた未読件数（陣 A3-5b）。
+     */
+    long countByUserIdAndIsReadFalseAndScopeTypeNotIn(Long userId, Collection<NotificationScopeType> excludedScopeTypes);
+
+    /**
      * ユーザーの全通知件数を取得する。
      */
     long countByUserId(Long userId);
@@ -56,6 +75,40 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying
     @Query("UPDATE NotificationEntity n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.userId = :userId AND n.isRead = false")
     int markAllAsReadByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定のスコープ種別（閉鎖中の範囲外）を除いて、ユーザーの未読通知を全て既読にする（陣 A3-5b）。
+     *
+     * <p>{@code read_at} は {@code UTC_TIMESTAMP()} で書く（{@link #markAllAsReadByUserIdExcludingScopeTypeNames}）。
+     * スコープ種別は {@code @Enumerated(EnumType.STRING)} の格納値（定数名）へ変換して渡す。</p>
+     *
+     * @param userId   ユーザー ID
+     * @param excluded 除外するスコープ種別（呼び出し元が空でないことを保証する）
+     * @return 既読にした件数
+     */
+    default int markAllAsReadByUserIdExcludingScopeTypes(Long userId, Collection<NotificationScopeType> excluded) {
+        return markAllAsReadByUserIdExcludingScopeTypeNames(
+                userId, excluded.stream().map(NotificationScopeType::name).toList());
+    }
+
+    /**
+     * {@link #markAllAsReadByUserIdExcludingScopeTypes} の実体（ネイティブ UPDATE）。
+     *
+     * <p><b>{@code UTC_TIMESTAMP()} を使う理由</b>（CMP-260909-1446）: 本アプリは
+     * {@code hibernate.jdbc.time_zone: UTC} により Entity の {@code read_at}
+     * （{@link NotificationEntity#markAsRead()} の {@code LocalDateTime.now()}）を UTC 壁時計で格納する。
+     * {@code CURRENT_TIMESTAMP} は接続セッションのタイムゾーン依存で基準が食い違うため、
+     * タイムゾーン設定に依らず UTC 壁時計を返す {@code UTC_TIMESTAMP()} で書く。</p>
+     *
+     * @param userId              ユーザー ID
+     * @param excludedScopeTypes  除外するスコープ種別の格納値（空であってはならない）
+     * @return 既読にした件数
+     */
+    @Modifying
+    @Query(value = "UPDATE notifications SET is_read = 1, read_at = UTC_TIMESTAMP() "
+            + "WHERE user_id = :userId AND is_read = 0 AND scope_type NOT IN (:excluded)", nativeQuery = true)
+    int markAllAsReadByUserIdExcludingScopeTypeNames(@Param("userId") Long userId,
+                                                     @Param("excluded") Collection<String> excludedScopeTypes);
 
     /**
      * 本人宛ての、指定ソース（種別・ID）かつ指定の通知種別の未読通知を既読にする（CMP-261002-1602 AC1-3）。

@@ -55,6 +55,8 @@
 | GET | `/api/v1/me/organizations` | 必要 | 自分が所属する組織一覧（ロール・参加日時付き）|
 | POST | `/api/v1/teams/{slug}/follow` | 必要 | チームをフォロー（SUPPORTER 自己登録・招待コード不要）|
 | DELETE | `/api/v1/teams/{slug}/follow` | 必要 | フォロー解除（自分の SUPPORTER ロールを削除）|
+> **先行リリース（CMP-261201-2347 陣 A3-4）**: チーム・組織の `follow`（登録・解除・状態）、`supporters`、`supporter-applications`（承認・却下・一括承認を含む）、`supporter-settings` は範囲外機能。範囲外が閉じている間は 403 `FEATURE_GATE_001`。詳細: [`early_release/README.md`](../early_release/README.md) の A3-4。
+
 | GET | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN）| ブロック一覧 |
 | POST | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN）| ユーザーをブロック（自己登録禁止・現在のロールも同時除名）|
 | DELETE | `/api/v1/teams/{slug}/blocks/{userId}` | 必要（ADMIN/DEPUTY_ADMIN）| ブロック解除 |

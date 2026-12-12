@@ -54,3 +54,37 @@ describe('ALIC-1 CHART_015 は利用中の言語の文言を BE の message よ�
     }
   })
 })
+
+/**
+ * CMP-261206-1753 — カルテの担当者がチームの管理者として在籍しない（422 CHART_022）ときも、
+ * BE の日本語 message ではなく利用中の言語の文言を出す。存在の有無を漏らさないよう理由はぼかす。
+ */
+describe('CHART_022 は利用中の言語の文言を BE の message より優先する', () => {
+  const STAFF_KEY = 'chartRecord.error.CHART_022'
+  const STAFF_BE_MESSAGE = 'この利用者はこのチームのカルテの担当者に指定できません'
+
+  it('en では BE の日本語 message ではなく英語の訳を返す', () => {
+    const message = resolveApiErrorMessage(translatorOf('en'), 'CHART_022', STAFF_BE_MESSAGE)
+    expect(message).toBe(messagesOf('en')[STAFF_KEY])
+    expect(message).not.toMatch(CJK)
+  })
+
+  it('ja では chartRecord の文言を返す', () => {
+    expect(messagesOf('ja')[STAFF_KEY]?.trim()).toBeTruthy()
+    expect(resolveApiErrorMessage(translatorOf('ja'), 'CHART_022', STAFF_BE_MESSAGE)).toBe(
+      messagesOf('ja')[STAFF_KEY],
+    )
+  })
+
+  it.each(LOCALES)(
+    '%s の chart_record.json に空でない訳がある（ja 以外は日本語のままにしない）',
+    (locale) => {
+      const value = messagesOf(locale)[STAFF_KEY]
+      expect(value?.trim(), `${locale} の ${STAFF_KEY}`).toBeTruthy()
+      if (locale !== 'ja') {
+        expect(value).not.toBe(messagesOf('ja')[STAFF_KEY])
+        expect(value).not.toMatch(KANA)
+      }
+    },
+  )
+})

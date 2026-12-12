@@ -380,7 +380,18 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
         VILLAGE_CATEGORY(HttpMethod.GET, "/api/v1/village-categories", null, List.of(), false),
         BUDGET(HttpMethod.GET, "/api/v1/budget/fiscal-years/999999999", null, List.of(), false),
         /** payment: {@code hasRole('SYSTEM_ADMIN')}。権限あり＝SYSTEM_ADMIN（URL 単位で SYSTEM_ADMIN 専用のため AC2 の対象外）。 */
-        FEE_POLICY(HttpMethod.GET, "/api/v1/system-admin/fee-policies", null, List.of(), true);
+        FEE_POLICY(HttpMethod.GET, "/api/v1/system-admin/fee-policies", null, List.of(), true),
+        /**
+         * 範囲内 Controller のメソッド単位閉鎖（陣 A3-2・決済無効）: 通知クレジットのパッケージ一覧（購入画面の商品）。
+         * 閉鎖中は無料枠で止める運用（マスター裁可 3）のため、購入導線ごと閉じる。
+         */
+        NOTIFICATION_CREDIT_PACKAGES(HttpMethod.GET, "/api/v1/notification-credits/packages", null, List.of(), false),
+        /**
+         * 同上: 通知クレジットの購入 Checkout（Stripe）。閉鎖中は購入レコードが作られないため、購入完了 Webhook
+         * （受信口も A1 で閉鎖）→ {@code PlatformReceiptIssueListener} の領収書発行にも到達しない。
+         */
+        NOTIFICATION_CREDIT_CHECKOUT(HttpMethod.POST, "/api/v1/organizations/{org}/notification-credits/checkout",
+                "{\"packageId\":1}", List.of("notification_credit_purchases", "receipts"), false);
 
         final HttpMethod method;
         final String path;
@@ -467,7 +478,16 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
         CHAT_CHANNELS(HttpMethod.GET, "/api/v1/chat/channels", null, Persona.SCOPE_MEMBER, 200),
         PUBLIC_ORGANIZATION(HttpMethod.GET, "/api/v1/public/organizations/{orgSlug}", null, null, 200),
         POSTAL_POLICIES(HttpMethod.GET, "/api/v1/postal-code/policies", null, null, 200),
-        MASTER_PREFECTURES(HttpMethod.GET, "/api/v1/master/prefectures", null, Persona.OUTSIDER, 200);
+        MASTER_PREFECTURES(HttpMethod.GET, "/api/v1/master/prefectures", null, Persona.OUTSIDER, 200),
+        /** 通知クレジットの残高（陣 A3-2）: 購入は閉じても、無料枠の残量表示は閉鎖中も組織 ADMIN が見られる。 */
+        NOTIFICATION_CREDIT_BALANCE(HttpMethod.GET, "/api/v1/organizations/{org}/notification-credits/balance",
+                null, Persona.SCOPE_ADMIN, 200),
+        /**
+         * ペイウォール判定（陣 A3-2・決済無効＝無料扱い）: 閉鎖中も到達でき、閉鎖の 403 ではなく従来の判定
+         * （存在しないコンテンツは 404 {@code PAYMENT_*}）を返す。有料設定を無料扱いにする中身は単体・契約試験で固める。
+         */
+        CONTENT_GATE_CHECK(HttpMethod.GET, "/api/v1/content-gates/check?contentType=POST&contentId=999999999",
+                null, Persona.SCOPE_MEMBER, 404);
 
         final HttpMethod method;
         final String path;

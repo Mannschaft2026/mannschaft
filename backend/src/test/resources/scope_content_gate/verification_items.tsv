@@ -34,3 +34,47 @@ V-0159-17-1	AC-0159-17	回覧（一覧・詳細・集計）の閲覧上限: 受�
 V-0159-19-1	AC-0159-19	ナレッジベース（ページ一覧・詳細・版・検索・お気に入り・テンプレート）の閲覧上限	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-20-1	AC-0159-20	TODO・プロジェクト（一覧・詳細・コメント・メモ・引き継ぎ履歴・ゲート）の閲覧上限	PR-D3	TodoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-22-1	AC-0159-22	フォーム（テンプレート一覧・提出一覧・提出詳細・CSV・PDF）の閲覧上限	PR-D3	FormsScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-97-1	AC-0159-97	告知範囲テンプレートの TEAM 一覧（R-social-3）が Matrix 表に載り、非公開チームの権限なし・他テナントは部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-97-2	AC-0159-97	TEAM・ORGANIZATION とも共通の門で判定し、ORGANIZATION のテンプレート一覧は本戦役前と同一（門は組織で checkMembership と同一判定）	PR-W10	AnnouncementRangeTemplateServiceScopeGateTest#チームも組織も共通の門で判定する	実装済み
+V-0159-97-3	AC-0159-97	ロールだけ残った元管理者・非在籍の親組織 ADMIN も告知範囲テンプレート一覧で部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み
+V-0159-109-1	AC-0159-109	組織予定の出欠チーム別内訳（集計の応答スキーマ・CSV の実際の出力の列）は件数とチーム名だけを返す	PR-W10	OrgChildTeamAggregateSchemaTest#出欠チーム別内訳CSVは件数のみ	実装済み
+V-0159-109-2	AC-0159-109	組織のチームグループ一覧は所属チーム数・未分類数だけを返す（応答スキーマで固定）	PR-W10	OrgChildTeamAggregateSchemaTest#チームグループ一覧は件数のみ	実装済み
+V-0159-109-3	AC-0159-109	組織の所属チーム一覧はチームの構成情報だけを返す（応答スキーマで固定）	PR-W10	OrgChildTeamAggregateSchemaTest#所属チーム一覧は構成情報のみ	実装済み
+V-0159-109-4	AC-0159-109	非在籍の親組織 ADMIN はチームの中身の経路で部外者と同一応答（ロールだけ残った元管理者も同じ）	PR-W10	TeamScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み
+V-0159-37-1	AC-0159-37	非公開化のコミット直後から、外したサポーターの既存購読（チャット・コルクボード）へ MESSAGE が 0 件。MEMBER は全件受信	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	実装済み
+V-0159-37-2	AC-0159-37	既存購読の再認可を 10 秒遅らせても非公開化以後の MESSAGE は 0 件（送出ガード）	PR-WS	TeamContentWebSocketRevocationIT#再認可が遅れても届かない	実装済み
+V-0159-37-3	AC-0159-37	非公開チームのまま、除名・自主退会・チャンネルメンバー行の削除の直後から当人へ 0 件	PR-WS	TeamContentWebSocketRevocationIT#除名退会メンバー行削除の直後から届かない	実装済み
+V-0159-37-4	AC-0159-37	非公開化の後、外したサポーターの新たな SUBSCRIBE は拒否	PR-WS	TeamContentWebSocketRevocationIT#非公開化の後の新規購読は拒否	実装済み
+V-0159-37-5	AC-0159-37	受信資格を失った購読者には世代が上がった直後のフレームから送らず、その購読を外す	PR-WS	TeamContentOutboundGuardInterceptorTest#資格を失った購読者には送らない	実装済み
+V-0159-37-6	AC-0159-37	台帳に無い購読（記録前・解除済み）への配送は落とす	PR-WS	TeamContentOutboundGuardInterceptorTest#台帳に無い購読には送らない	実装済み
+V-0159-37-7	AC-0159-37	メモの有効期限（60 秒）を過ぎたら再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#有効期限で再判定する	実装済み
+V-0159-37-8	AC-0159-37	失効キーに依存する全購読（匿名を含む）を宛先ごとに一括で再認可し、資格の無い購読だけを外す	PR-WS	StompAccessRevokerTest#資格の無い購読だけを外す	実装済み
+V-0159-95-1	AC-0159-95	二ノード（Valkey relay 有効）で、ノード A の除名コミット以後、ノード B の除名された MEMBER へ 0 件（失効通知の欠落でも）。残る MEMBER は全件受信	PR-WS	WebSocketRelayMultiNodeIntegrationTest#他ノードでの除名の直後から届かない	実装済み
+V-0159-95-3	AC-0159-95	世代番号を読めない（Valkey 不通）ときは送らない（fail-closed）	PR-WS	TeamContentOutboundGuardInterceptorTest#世代を読めなければ送らない	実装済み
+V-0159-95-4	AC-0159-95	失効通知が欠落しても台帳を変えず、送出ガードの世代照合に任せる	PR-WS	StompAccessRevokerTest#欠落時は何もしない	実装済み
+V-0159-96-1	AC-0159-96	メモ命中時はフレーム 1,000 回で判定（DB）0 回・世代の照合は 1 フレーム 1 回	PR-WS	TeamContentOutboundGuardInterceptorTest#メモ命中時は判定を引かない	実装済み
+V-0159-96-2	AC-0159-96	世代不一致時の再判定は 1 セッション × 宛先あたり 1 回	PR-WS	TeamContentOutboundGuardInterceptorTest#世代不一致の再判定は購読ごとに1回	実装済み
+V-0159-100-1	AC-0159-100	在籍を残したまま組織ボード B の共有先から外すと B は 0 件・再購読拒否、チームのボード C は受信継続	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	実装済み
+V-0159-100-2	AC-0159-100	公開チームでロールを下げた直後から、ロール限定の宛先の受信が 0 件	PR-WS	TeamContentWebSocketRevocationIT#ロール変更の直後から届かない	実装済み
+V-0159-100-3	AC-0159-100	解除は購読単位で、失効キーに依存しない同じ利用者の別の宛先は外さない	PR-WS	StompAccessRevokerTest#別の宛先は受信を続ける	実装済み
+V-0159-37-9	AC-0159-37	受信資格を失った・外した直後の購読へは本人宛ての終了通知だけを届け、本文と他人宛ては落とす	PR-WS	TeamContentOutboundGuardInterceptorTest#終了通知だけは本人へ届く	実装済み
+V-0159-37-10	AC-0159-37	一括退出の再発行では世代を上げない（一括イベントで失効済み）	PR-WS	StompAccessInvalidationListenerTest#一括退出の再発行は重ねない	実装済み
+V-0159-95-5	AC-0159-95	世代を読めなかったノードはメモを全て捨て、復旧直後は DB で再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#不通の後は再判定する	実装済み
+V-0159-95-6	AC-0159-95	コミット前の世代更新が共有ストアへ届かなければ発行元を巻き戻す	PR-WS	StompAccessInvalidationListenerTest#コミット前に書けなければ巻き戻す	実装済み
+V-0159-95-7	AC-0159-95	二ノードで、コミット後の世代更新が届かなくても復旧直後に旧許可を再利用せず、未送の失効は再送される	PR-WS	StompAccessInvalidationListenerTest#復旧直後に旧許可を再利用しない	実装済み
+V-0159-100-4	AC-0159-100	受信資格が残る購読は宛先の帰属の変更に合わせて失効キーを引き直す	PR-WS	StompAccessRevokerTest#失効キーを引き直す	実装済み
+V-0159-37-11	AC-0159-37	失効処理中のキーに依存する購読へは許可メモがあっても送らず購読も外さない。確定後は再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#失効処理中は送らない	実装済み
+V-0159-37-12	AC-0159-37	判定が一時的に失敗したフレームは送らないが購読は外さず次のフレームで再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#判定失敗では購読を外さない	実装済み
+V-0159-37-13	AC-0159-37	再認可の判定が一時的に失敗したら購読は外さない（不許可が確定した購読だけを外す）	PR-WS	StompAccessRevokerTest#判定失敗では外さない	実装済み
+V-0159-37-14	AC-0159-37	再認可の予約は失効キーにまとめて重複を除き、処理中に届いた予約も失わずまとめる（有界）	PR-WS	StompAccessRevokerTest#予約をまとめる	実装済み
+V-0159-95-8	AC-0159-95	二ノードで、コミット直前〜確定の間は旧資格の許可メモで送らず、確定後は新しい資格で判定し、ロールバックなら元どおり届く	PR-WS	StompAccessInvalidationListenerTest#確定までは旧資格で送らない	実装済み
+V-0159-100-5	AC-0159-100	送出時の再判定でも現在の帰属から失効キーを引き直し、新しい帰属の失効で再判定する	PR-WS	TeamContentOutboundGuardInterceptorTest#送出時に失効キーを引き直す	実装済み
+V-0159-37-15	AC-0159-37	帰属が変わった購読を再判定で拒否したら元の購読を外す（失効キーを置き換えない）	PR-WS	TeamContentOutboundGuardInterceptorTest#帰属変更と拒否が重なっても外す	実装済み
+V-0159-95-9	AC-0159-95	同じキーへの資格変更が重なり先の処理だけが確定しても、未確定の処理の印が残る間は送らない	PR-WS	StompAccessInvalidationListenerTest#重なった処理の片方だけ確定しても送らない	実装済み
+V-0159-95-10	AC-0159-95	失効処理中の印は処理ごとに有効時間で数え、時間切れの印だけを数えない	PR-WS	StompAccessInvalidationListenerTest#印の有効時間は印ごと	実装済み
+V-0159-95-11	AC-0159-95	印を足すときに世代も上げ、印が失われても印を足す前の世代の許可メモには一致しない	PR-WS	StompAccessInvalidationListenerTest#印が失われても旧世代に戻らない	実装済み
+V-0159-95-12	AC-0159-95	Valkey の失効処理中の印は TTL を持たず、印を足すと世代も上がり、重なった処理は自分の印だけを外す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#Valkeyの印は退避されず世代も上がる	実装済み
+V-0159-95-13	AC-0159-95	印の書き込みの結果が分からないときも同じ印で後始末し、印を残さない	PR-WS	StompAccessInvalidationListenerTest#書き込み結果が不明でも同じ印で後始末する	実装済み
+V-0159-95-14	AC-0159-95	印の書き込みが実行されずに失敗したら巻き戻し、後始末・再送の対象にしない	PR-WS	StompAccessInvalidationListenerTest#書き込みが実行されなければ再送しない	実装済み
+V-0159-95-15	AC-0159-95	ロールバック分の印の再送は有効期限で打ち切り、復旧時の再認可・配信はコミット済みに限る。再送待ちは上限付き	PR-WS	StompAccessInvalidationListenerTest#ロールバック分の再送は期限で打ち切る	実装済み
+V-0159-95-16	AC-0159-95	後続の失効処理が来ないキーの期限切れの印を定期の回収が取り除き、有効な印は残す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#期限切れの印を回収する	実装済み

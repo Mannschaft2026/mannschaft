@@ -78,10 +78,15 @@
       },
       "notice": {
         "personalScopeUnsupported": "收据管理不适用于个人范围。请切换到团队或组织范围。",
-        "scopeNotReady": "选择范围后将显示收据列表。"
+        "scopeNotReady": "选择范围后将显示收据列表。",
+        "checkingPermission": "正在确认权限…",
+        "permissionLoadFailed": "无法确认权限。请稍后再试。"
       },
       "validation": {
         "voidReasonRequired": "请输入作废原因"
+      },
+      "forbidden": {
+        "title": "没有权限"
       }
     },
     "settings": {

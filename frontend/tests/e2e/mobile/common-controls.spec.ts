@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FEATURE_DISPLAY_CATALOG } from '../../../app/constants/featureDisplay'
 import { waitForHydration as waitForNuxtHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import desktopBaselines from './fixtures/common-controls-desktop.json' with { type: 'json' }
 
 // 実Nuxt/PrimeVue/CSSを使い、外部API境界だけをstubする。実ログインは行わない。
@@ -117,6 +118,8 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       await route.fulfill({ status: 500, json: { error: { code: 'TEST_UNHANDLED_BOUNDARY', message: 'Unstubbed external boundary' } } })
     }
   })
+  // 範囲外ルート（閉鎖表）の閉鎖状態は「開」で返す（先行リリース A4-1。catch-all より後に登録して優先させる）。
+  await mockExtendedScopeOpen(page)
   return { requests, unhandled }
 }
 

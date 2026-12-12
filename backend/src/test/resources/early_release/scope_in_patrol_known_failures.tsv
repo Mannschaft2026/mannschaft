@@ -2,39 +2,12 @@
 # 実測の失敗集合とこの台帳の完全一致を求める（台帳に無い失敗＝退行で赤、台帳にあるのに通った・入力から消えた行も赤）。
 # 直した陣はその行を消す（消すと以後は green が必須になる）。@Disabled にはしない。
 # 列: method / path（BE の Mapping の連結） / outcome（5xx か FEATURE_GATE_001） / camp（直す陣 A3-1〜A3-6・A4。閉鎖と無関係な試験環境の制約は ENV＝5xx に限る） / reason
-GET	/api/v1/committees/{committeeId}/members	FEATURE_GATE_001	A3-1	告知の committee 依存（範囲内画面が committee の API を叩く）（committee）
-GET	/api/v1/content-gates/check	FEATURE_GATE_001	A3-2	決済無効＝無料扱い（範囲内画面が決済の API を叩く）（payment）
-GET	/api/v1/users/me/corkboards/pinned-cards	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（corkboard）
-GET	/api/v1/me/market/listings/{id}/matches	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/me/recruitment-feed	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/me/recruitment-listings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-cancellation-records	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-categories	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/search	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/{id}/cancellation-fee-estimate	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment-listings/{listingId}/participants	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment/no-shows/me	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/recruitment/penalties/me	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/scopes/{scopeType}/{scopeId}/no-shows	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/scopes/{scopeType}/{scopeId}/penalties	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/teams/{teamId}/recruitment-listings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（recruitment）
-GET	/api/v1/organizations/{orgId}/tournaments/summary	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/standings	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/teams/{teamId}/tournament-history	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/teams/{teamId}/tournament-stats	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（tournament）
-GET	/api/v1/me/village-feed	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（village）
-GET	/api/v1/villages/{villageId}/lobby/presence	FEATURE_GATE_001	A3-3	ダッシュボードの範囲外ウィジェット（ウィジェット経由でだけ叩く）（village）
-GET	/api/v1/me/care-links/invitations	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（family）
-GET	/api/v1/me/care-links/recipients	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（family）
-GET	/api/v1/me/care-links/watchers	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（family）
-GET	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（family）
-GET	/api/v1/organizations/{orgId}/proxy-input-consents	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（proxy）
-GET	/api/v1/proxy-input-consents/active	FEATURE_GATE_001	A3-6	マスター裁可で範囲内へ編入予定（閉鎖キーを外す）（proxy）
+GET	/api/v1/public/organizations/{slug}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。公開イベント一覧（event は範囲外）は陣 A3-4 で BE をメソッド単位で閉鎖済み。範囲内の公開ページ pages/public/organizations/[slug]/index.vue が叩く（publicview）
+GET	/api/v1/public/teams/{teamId}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。公開イベント一覧（event は範囲外）は陣 A3-4 で BE をメソッド単位で閉鎖済み。範囲内の公開ページ pages/public/teams/[slug]/index.vue が叩く（publicview）
 GET	/api/v1/spotlight/content	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/events/{eventId}/channel	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/checkins	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/delegations	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
-GET	/api/v1/events/{eventId}/invite-tokens	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/tickets	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/public/organizations/{slug}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）
 GET	/api/v1/public/teams/{teamId}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）
@@ -60,3 +33,9 @@ GET	/api/v1/{scopeType}/{scopeId}/workflow-templates/{templateId}	FEATURE_GATE_0
 # 再確認条件（system-logs）: AWS SDK の接続失敗（SdkClientException）が 500 のまま返るのは、外部依存の障害を 503 へ写像していない本体側の課題でもある（SdkClientException→503 の写像は別課題で起票予定）。
 # 写像が入ったら 503 も 5xx なのでこの行は残る。試験で接続先を差し替えられるようになるか、写像先が 5xx 以外になったら、この行を消して巡回で green を確認する。
 GET	/api/v1/system-admin/system-logs	5xx	ENV	試験環境の制約: AWS SDK（ログ取得）の接続先が無く SdkClientException。閉鎖と無関係
+GET	/api/v1/organizations/{slug}/follow/status	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（organization）
+GET	/api/v1/organizations/{slug}/supporter-applications	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（organization）
+GET	/api/v1/organizations/{slug}/supporters	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（organization）
+GET	/api/v1/teams/{slug}/follow/status	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（team）
+GET	/api/v1/teams/{slug}/supporter-applications	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（team）
+GET	/api/v1/teams/{slug}/supporters	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。サポーター（個人→チーム/組織のフォロー）は陣 A3-4 で BE を閉鎖済み（team）

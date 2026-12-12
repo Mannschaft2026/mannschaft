@@ -67,6 +67,35 @@ public class EffortShareEventListener {
         }
     }
 
+    /**
+     * 非公開化の一括退出（CMP-261124-0159）: 終えた加入期間ごとの共有の失効を、1 件の非同期タスクの中で順に行う
+     * （1 件ずつの {@link TeamEffortMembershipRevokedEvent} にすると、最大 1,000 人ぶんのタスクが event-pool の待ち行列を
+     * 溢れさせ、拒否された分の失効が行われない）。1 件の失敗は ERROR に残して続ける（取りこぼしは保守コマンドで補う既存の扱い）。
+     */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "止めると非公開化で外したサポーター・ゲストの加入期間の共有がチーム側・本人側で REVOKED にならない（読み取りは加入期間の照会で deny 済み。保守コマンドで補う）")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onMembershipsBulkEnded(com.mannschaft.app.membership.event.MembershipsBulkEndedEvent event) {
+        if (!"TEAM".equals(event.scopeType())) {
+            return;
+        }
+        int failed = 0;
+        for (com.mannschaft.app.membership.event.MembershipsBulkEndedEvent.EndedMembership m : event.ended()) {
+            try {
+                coordinator.revokeForMembership(event.scopeId(), m.userId(), m.membershipId());
+            } catch (RuntimeException e) {
+                failed++;
+                log.error("一括退出による共有の失効に失敗: teamId={}, membershipId={}, cause={}", event.scopeId(),
+                        m.membershipId(), e.getClass().getSimpleName());
+            }
+        }
+        if (failed > 0) {
+            log.error("一括退出による共有の失効で失敗した加入期間がある: teamId={}, failed={}, total={}", event.scopeId(),
+                    failed, event.ended().size());
+        }
+    }
+
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "止めると削除したチームの共有行が論理削除されず残る（読み取りはチームの有効性の照会で deny 済み）")
     @Async("event-pool")

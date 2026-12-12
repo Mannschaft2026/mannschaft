@@ -2302,8 +2302,6 @@
     "purchaseCancelled": "购买已取消",
     "checkoutFailed": "创建结账会话失败",
     "noHistory": "暂无购买记录",
-    "gracePeriodAlert": "余额不足：宽限期中",
-    "gracePeriodDescription": "宽限期结束：{endsAt}。超额 {debt} 条将在下月1日抵扣。",
     "table": {
       "paidAt": "付款日期",
       "packageName": "套餐名称",
@@ -2317,6 +2315,24 @@
       "paid": "已付款",
       "cancelled": "已取消",
       "refunded": "已退款"
+    },
+    "quota": {
+      "panelTitle": "通知额度（免费额度）",
+      "loadFailed": "无法获取通知额度余量，请稍后重试。",
+      "remaining": "本月免费额度剩余：{remaining} 条（上限 {quota} 条）",
+      "nearLimitTitle": "本月免费额度即将用完",
+      "nearLimitBody": "免费额度（每月 {quota} 条）用完后，72 小时宽限期结束后将停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复。",
+      "nearLimitBodyPurchasable": "免费额度（每月 {quota} 条）用完后，72 小时宽限期结束后将停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "reachedTitle": "本月免费额度已用完",
+      "reachedBody": "下次发送时开始 72 小时宽限期，之后将停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复。",
+      "reachedBodyPurchasable": "下次发送时开始 72 小时宽限期，之后将停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "creditsInUse": "本月免费额度已用完，正在消耗额度余额",
+      "graceTitle": "宽限期中（72 小时后停止超出部分的发送）",
+      "graceBody": "宽限期将于 {endsAt} 结束，届时停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "graceBodyPurchasable": "宽限期将于 {endsAt} 结束，届时停止超出部分（消耗额度）的发送。购买额度即可继续发送。",
+      "blockedTitle": "已停止超出部分的发送",
+      "blockedBody": "本月免费额度和 72 小时宽限期已用完，已停止超出部分（消耗额度）的发送。免费额度将于下月 1 号恢复，发送也会恢复。",
+      "blockedBodyPurchasable": "本月免费额度和 72 小时宽限期已用完，已停止超出部分（消耗额度）的发送。购买额度即可恢复发送。"
     }
   },
   "share": {
@@ -3157,6 +3173,23 @@
       "title": "成员介绍",
       "retry": "重试",
       "fieldsError": "无法读取自定义字段"
+    },
+    "selfEdit": {
+      "setting": "允许本人编辑",
+      "open": "编辑我的介绍",
+      "bio": "个人介绍",
+      "loadFailed": "无法加载可编辑项目",
+      "saveSuccess": "介绍已保存",
+      "saveFailed": "无法保存介绍",
+      "settingOn": "本人编辑：允许",
+      "settingOff": "本人编辑：禁止",
+      "photo": "照片",
+      "photoUpload": "保存照片",
+      "photoAlt": "{name}的照片",
+      "photoLoadFailed": "无法加载照片",
+      "photoInvalid": "请选择不超过 5 MB 的 JPEG、PNG 或 WebP",
+      "photoSuccess": "照片已保存",
+      "photoFailed": "无法保存照片"
     }
   },
   "memberPermissions": {

@@ -231,7 +231,9 @@ public class TeamParkingSpaceController {
     public ResponseEntity<ApiResponse<ParkingSettingsResponse>> updateSettings(
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateSettingsRequest request) {
-        ParkingSettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, teamId, request, SecurityUtils.getCurrentUserId());
+        // 更新は ADMIN / MANAGE_PARKING 保有者のみ（F09.3。CMP-261209-0503。判定は D-3T 回避のため入口）
+        ParkingSettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, teamId, request,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 }

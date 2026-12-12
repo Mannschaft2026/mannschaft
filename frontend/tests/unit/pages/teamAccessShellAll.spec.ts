@@ -33,6 +33,9 @@ mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
   return mocks.states.get(key)
 })
 mockNuxtImport('navigateTo', () => mocks.navigate)
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（#5521）。
+// この画面の検証対象ではないので、フラグ読取APIだけを差し替える（プラグイン側は変えない）。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getDetail }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error }))
@@ -48,6 +51,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isScopeAdmin: ref(false),
   canGrantAdminOnlyPermissions: ref(false),
   isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
   loadPermissions: async () => ({ ok: true }),
 }))
 mockNuxtImport('useDashboardWidgetVisibility', () => () => ({ settings: ref([]), fetch: async () => {} }))

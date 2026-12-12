@@ -1,6 +1,9 @@
 package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -60,6 +63,8 @@ public class StandingsController {
     private final TournamentViewAccessGate tournamentViewAccessGate;
     private final TeamService teamService;
     private final TeamTournamentHistoryFacade teamTournamentHistoryFacade;
+    /** チーム単位の成績・履歴に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 大会 visibility ガード。URL の組織配下の大会であることを確認した上で、認証ユーザー
@@ -133,6 +138,7 @@ public class StandingsController {
         // slug（URL識別子）を内部 BIGINT に解決してからサービスへ渡す（survey resolveScopeId 流儀）。
         // FE ダッシュボードは slug を渡すため Long のままだと型変換で 400 になりウィジェットが空表示になる。
         Long resolvedTeamId = teamService.resolveTeamId(teamId);
+        requireWithinTeamContentCap(resolvedTeamId);
         return ResponseEntity.ok(ApiResponse.of(teamTournamentHistoryFacade.attachOrganizationSlugs(
                 standingsQueryService.getTeamHistory(resolvedTeamId))));
     }
@@ -143,6 +149,20 @@ public class StandingsController {
             @PathVariable String teamId) {
         // slug（URL識別子）を内部 BIGINT に解決してからサービスへ渡す（survey resolveScopeId 流儀）。
         Long resolvedTeamId = teamService.resolveTeamId(teamId);
+        requireWithinTeamContentCap(resolvedTeamId);
         return ResponseEntity.ok(ApiResponse.of(standingsQueryService.getTeamStats(resolvedTeamId)));
+    }
+
+    /**
+     * チームの大会履歴・通算成績は、公開側のチームでは従来どおり全認証ユーザーに見せ、非公開チーム
+     * （{@code MEMBERS_AND_ABOVE}）では正式メンバー未満（在籍サポーター・部外者・他チーム・他組織）に見せない
+     * （CMP-261124-0159 PR-W9）。拒否は部外者と同一の 403 COMMON_002。SYSTEM_ADMIN は従来どおり（結果を変えない）。
+     */
+    private void requireWithinTeamContentCap(Long teamId) {
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        if (!scopeContentAccessGate.isSystemAdmin(viewerId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

@@ -98,7 +98,18 @@
       "forbidden": "この操作を行う権限がありません",
       "notFound": "対象が見つかりません。一覧を更新しました",
       "conflict": "状態が変わったため操作できませんでした。一覧を更新しました",
-      "unprocessable": "この区画は現在申請できません。一覧を更新しました"
+      "unprocessable": "この区画は現在申請できません。一覧を更新しました",
+      "visitorReservationNotFound": "来客予約が見つかりません。一覧を更新しました",
+      "visitorInvalidStatus": "この来客予約は現在の状態では操作できません。一覧を更新しました",
+      "visitorSelfCheckInDisabled": "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます"
+    },
+    "settings": {
+      "title": "駐車場設定",
+      "visitorGroup": "来客予約",
+      "visitorSelfCheckInAllowed": "予約者本人もチェックイン・完了できる",
+      "visitorSelfCheckInAllowedHint": "オフにすると受付・管理者だけが操作できます",
+      "save": "保存",
+      "saved": "駐車場設定を保存しました"
     }
   }
 }

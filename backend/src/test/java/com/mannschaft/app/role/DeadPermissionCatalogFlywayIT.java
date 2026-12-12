@@ -85,6 +85,8 @@ class DeadPermissionCatalogFlywayIT {
     private static final String PERMISSION_MANAGE_PARKING = "MANAGE_PARKING";
     /** CMP-261205-2113: カルテ管理（V183 と同型: ADMIN 自動付与・DEPUTY_ADMIN は権限グループ経由の手動付与）。 */
     private static final String PERMISSION_MANAGE_CHARTS = "MANAGE_CHARTS";
+    /** CMP-261208-1107: 領収書の管理（ADMIN 自動付与・DEPUTY_ADMIN は権限グループ経由の手動付与。TEAM・ORGANIZATION の両方で効く）。 */
+    private static final String PERMISSION_RECEIPT_MANAGE = "RECEIPT_MANAGE";
 
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private static final String SCOPE_TYPE_ORGANIZATION = "ORGANIZATION";
@@ -312,6 +314,22 @@ class DeadPermissionCatalogFlywayIT {
                 .contains(PERMISSION_MANAGE_CHARTS);
         assertThat(roleService.resolveEffectivePermissions(DEPUTY_USER_ID, TEAM_ID, SCOPE_TYPE_TEAM))
                 .doesNotContain(PERMISSION_MANAGE_CHARTS);
+    }
+
+    @Test
+    @DisplayName("CMP-261208-1107: permissions カタログに RECEIPT_MANAGE が存在し ADMIN のみ is_default=1 で保持する（DEPUTY_ADMIN には行を作らない）")
+    void receiptManageIsRegisteredInCatalogAndGrantedToAdminOnly() {
+        assertRegisteredAndGrantedToAdminOnly(PERMISSION_RECEIPT_MANAGE);
+    }
+
+    @Test
+    @DisplayName("CMP-261208-1107: RECEIPT_MANAGE はチーム/組織 ADMIN に効き、個別付与なし DEPUTY_ADMIN/一般メンバー/非メンバーには自動で付かない")
+    void receiptManageIsEffectiveForAdminOnly() {
+        prepareRoles();
+        assertPermissionEffectiveForAdminOnly(TEAM_ID, SCOPE_TYPE_TEAM, PERMISSION_RECEIPT_MANAGE);
+        assertPermissionEffectiveForAdminOnly(ORGANIZATION_ID, SCOPE_TYPE_ORGANIZATION, PERMISSION_RECEIPT_MANAGE);
+        assertThat(accessControlService.hasAdminOrPermissionInScope(
+                DEPUTY_USER_ID, ORGANIZATION_ID, SCOPE_TYPE_ORGANIZATION, PERMISSION_RECEIPT_MANAGE)).isFalse();
     }
 
     /**

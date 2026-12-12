@@ -30,7 +30,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * 来場者予約の API 契約 IT の共通基盤（TEAM / ORGANIZATION 共通の fixture・HTTP / DB ヘルパー）。
  *
- * <p>CMP-261202-0039（閲覧範囲）と CMP-261209-0439（承認・却下・チェックイン・完了の権限）の契約 IT が共有する。
+ * <p>CMP-261202-0039（閲覧範囲）と CMP-261209-0439（承認・却下・チェックイン・完了の権限）、CMP-261209-0503
+ * （取消・サブリースの管理操作・駐車場設定の更新の権限）の契約 IT が共有する。
  * 本クラス自体はテストを持たない。スコープ A に ADMIN・MANAGE_PARKING あり／なしの DEPUTY_ADMIN・MEMBER 2 名・
  * SUPPORTER を、スコープ B（他テナント）に ADMIN を置き、各スコープに来場者用区画を作る。</p>
  *

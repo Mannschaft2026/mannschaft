@@ -7,6 +7,8 @@
  * - team/org 両スコープ対応。`getAdminBusinessAlert(scopeType, slug)` を消費する。
  * - 表示: 新規予約 N 件 / 未読問い合わせ N 件。
  *   - 組織スコープは new_reservations=0 固定（§2.3⑤：組織に予約ウィジェット無し）。
+ *   - 先行リリース（陣 A3-3）: 範囲外（予約）が閉じている間、BE は new_reservations を省略する。そのときは新規予約の行を
+ *     出さず合計にも足さない（0 で埋めない）。導線も予約ページ（範囲外）ではなく管理コンソールへ向ける。
  * - 承認待ち（③）と二重計上しない（§3 方針）。
  * - API 取得失敗は握りつぶさず注記で表示（症状を隠さない）。
  */
@@ -29,17 +31,24 @@ const loaded = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 
+/** BE が新規予約を返したか（閉鎖中は省略される）。 */
+const hasReservations = computed(() => summary.value?.newReservations !== undefined)
+
 /**
  * 導線先: スコープ別に実在するページへ振り分け。
- * - TEAM: /teams/{slug}/reservations（予約管理ページが実在）
+ * - TEAM: /teams/{slug}/reservations（予約管理ページが実在）。新規予約が省略された（範囲外の閉鎖中）ときは
+ *   予約ページ（範囲外）へ誘導せず /teams/{slug}/admin（管理コンソール）へ
  * - ORGANIZATION: /organizations/{slug}/admin（組織に予約ページは無いため管理コンソールへ）
  */
 const reservationsRoute = computed(() => {
   if (props.scopeType === 'TEAM') {
-    return `/teams/${props.slug}/reservations`
+    return hasReservations.value ? `/teams/${props.slug}/reservations` : `/teams/${props.slug}/admin`
   }
   return `/organizations/${props.slug}/admin`
 })
+
+/** 合計。新規予約が省略されたときは未読問い合わせだけ。 */
+const total = computed(() => (summary.value?.newReservations ?? 0) + (summary.value?.unreadInquiries ?? 0))
 
 async function fetchSummary() {
   if (loaded.value || loading.value) return
@@ -112,21 +121,21 @@ onBeforeUnmount(() => {
               class="text-2xl font-bold"
               :data-testid="`admin-alert-total-${scopeType}`"
             >
-              {{ (summary?.newReservations ?? 0) + (summary?.unreadInquiries ?? 0) }}
+              {{ total }}
             </span>
           </span>
           <i class="pi pi-chevron-right text-xs" aria-hidden="true" />
         </NuxtLink>
 
         <ul class="flex flex-col gap-1 text-xs text-surface-600 dark:text-surface-400">
-          <!-- 組織スコープは new_reservations=0 固定のため TEAM のみ表示 -->
+          <!-- 組織スコープは new_reservations=0 固定のため TEAM のみ。BE が省略したとき（範囲外の閉鎖中）は出さない -->
           <li
-            v-if="scopeType === 'TEAM'"
+            v-if="scopeType === 'TEAM' && hasReservations"
             class="flex items-center justify-between"
           >
             <span>{{ $t('adminConsole.lens.alert.newReservations') }}</span>
             <span class="font-medium" :data-testid="`admin-alert-reservations-${scopeType}`">
-              {{ summary?.newReservations ?? 0 }}
+              {{ summary?.newReservations }}
             </span>
           </li>
           <li class="flex items-center justify-between">

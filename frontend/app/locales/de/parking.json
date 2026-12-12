@@ -98,7 +98,18 @@
       "forbidden": "Dafür fehlt die Berechtigung.",
       "notFound": "Das Objekt wurde nicht gefunden. Die Liste wurde aktualisiert.",
       "conflict": "Der Status hat sich geändert; die Aktion war nicht möglich. Die Liste wurde aktualisiert.",
-      "unprocessable": "Dieser Stellplatz kann derzeit nicht beantragt werden. Die Liste wurde aktualisiert."
+      "unprocessable": "Dieser Stellplatz kann derzeit nicht beantragt werden. Die Liste wurde aktualisiert.",
+      "visitorReservationNotFound": "Besucherreservierung nicht gefunden. Die Liste wurde aktualisiert",
+      "visitorInvalidStatus": "Diese Besucherreservierung kann im aktuellen Status nicht bearbeitet werden. Die Liste wurde aktualisiert",
+      "visitorSelfCheckInDisabled": "Auf diesem Parkplatz können nur Empfang und Verwaltung Besucher einchecken oder Reservierungen abschließen"
+    },
+    "settings": {
+      "title": "Parkplatzeinstellungen",
+      "visitorGroup": "Besucherreservierungen",
+      "visitorSelfCheckInAllowed": "Reservierende Person darf selbst einchecken und abschließen",
+      "visitorSelfCheckInAllowedHint": "Wenn deaktiviert, können nur Empfang und Verwaltung dies tun",
+      "save": "Speichern",
+      "saved": "Parkplatzeinstellungen gespeichert"
     }
   }
 }

@@ -1,5 +1,8 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 
 import java.util.Optional;
@@ -29,6 +32,8 @@ import java.util.Set;
  */
 final class InviteRolePolicy {
 
+    private static final String SUPPORTER_ROLE_NAME = "SUPPORTER";
+
     /** 招待で付与できるロール名。 */
     static final Set<String> INVITABLE_ROLE_NAMES = Set.of("MEMBER", "SUPPORTER");
 
@@ -36,6 +41,18 @@ final class InviteRolePolicy {
     private static final Set<String> PERMISSION_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
     private InviteRolePolicy() {
+    }
+
+    /**
+     * 閉鎖中（先行リリース）は SUPPORTER ロールの発行・再発行・承諾・承認を拒否する（陣 A3-4 追補。検分 H2）。
+     * 応援者は範囲外機能（サポーター）で、閉鎖中に新しい応援者を作らない。MEMBER など他のロールは対象外。
+     *
+     * @throws BusinessException FEATURE_GATE_001（403）— 閉鎖中に SUPPORTER ロールを扱おうとした
+     */
+    static void requireOpenFor(String roleName, ExtendedScopeGate gate) {
+        if (SUPPORTER_ROLE_NAME.equals(roleName) && gate.isClosed()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
     }
 
     /** 招待で付与できるロールか。 */

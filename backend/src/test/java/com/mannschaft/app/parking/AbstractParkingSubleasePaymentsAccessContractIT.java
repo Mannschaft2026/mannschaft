@@ -47,14 +47,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * CMP-261202-0040 試練: サブリース決済履歴 {@code GET /parking/subleases/{id}/payments} の認可契約
  * （TEAM / ORGANIZATION 共通部）。
  *
- * <p>正本: {@code docs/features/F09.3_parking.md} の payments EP（認可は「サブリースの提供者 or 借り手 or ADMIN」）。
+ * <p>正本: {@code docs/features/F09.3_parking.md} の payments EP（認可は「サブリースの提供者 or 借り手 or ADMIN or MANAGE_PARKING を持つ DEPUTY_ADMIN」）。
  * 決済明細（金額・手数料・受取額・支払者／受取者）は当事者の金銭情報であり、所属と区画だけで返してはならない。
  * 実 Security フィルタ鎖・実 Controller・実 AccessControlService・実 MySQL を通す。</p>
  *
  * <ul>
- *   <li>AC1: 提供者・借り手・ADMIN は 200。明細と件数は対象サブリースの分だけ。</li>
- *   <li>AC2: 第三者 MEMBER・SUPPORTER・選ばれなかった申込者・DEPUTY_ADMIN（MANAGE_PARKING の有無を問わない。
- *       設計書は ADMIN だけを挙げ、DEPUTY_ADMIN（MANAGE_PARKING）を併記する他 EP と書き分けている）は
+ *   <li>AC1: 提供者・借り手・ADMIN・MANAGE_PARKING を持つ DEPUTY_ADMIN は 200。明細と件数は対象サブリースの分だけ。</li>
+ *   <li>AC2: 第三者 MEMBER・SUPPORTER・選ばれなかった申込者・MANAGE_PARKING の無い DEPUTY_ADMIN は
  *       403 {@code COMMON_002}。本文に明細も件数（meta）も含めない。</li>
  *   <li>AC3: 他テナント（非所属者・他スコープの ADMIN・非所属 SYSTEM_ADMIN）は入口で 403 {@code COMMON_002}。</li>
  *   <li>AC4: 不在 ID と他スコープのサブリース ID は、ADMIN にも提供者にも同一の 404 {@code PARKING_025}。</li>
@@ -211,6 +210,12 @@ abstract class AbstractParkingSubleasePaymentsAccessContractIT extends AbstractM
         assertOwnPayments(adminAId);
     }
 
+    @Test
+    @DisplayName("AC1: MANAGE_PARKING を持つ DEPUTY_ADMIN は 200（2026-12-09 仕様決定。当事者でなくても閲覧できる）")
+    void AC1_権限ありDEPUTYは200() throws Exception {
+        assertOwnPayments(deputyWithPermId);
+    }
+
     // ═════════════ AC2: 所属する第三者は 403（明細も件数も返さない） ═════════════
 
     @Test
@@ -235,12 +240,6 @@ abstract class AbstractParkingSubleasePaymentsAccessContractIT extends AbstractM
     @DisplayName("AC2: MANAGE_PARKING の無い DEPUTY_ADMIN は 403")
     void AC2_権限なしDEPUTYは403() throws Exception {
         assertForbiddenWithoutLeak(deputyNoPermId, scopeAId, subleaseAId);
-    }
-
-    @Test
-    @DisplayName("AC2: MANAGE_PARKING を持つ DEPUTY_ADMIN も 403（設計書の許可主体は提供者・借り手・ADMIN のみ）")
-    void AC2_権限ありDEPUTYも403() throws Exception {
-        assertForbiddenWithoutLeak(deputyWithPermId, scopeAId, subleaseAId);
     }
 
     @Test

@@ -328,6 +328,18 @@ public class RoleService {
         // （CMP-261124-0159）。対象のロール行の有無（ROLE_001）より前に判定する。
         // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の降格権限（ADMIN のみ）を先に確認してから関所を通す。
         Optional<UserRoleEntity> currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+        if ("TEAM".equals(scopeType) && currentOpt.isPresent()
+                && !MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName())
+                && roleRepository.findById(currentOpt.get().getRoleId()).map(RoleEntity::getName)
+                        .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
+            // CMP-261124-0159: GUEST / SUPPORTER からの変更（昇格）も、ロール行を変える前にチーム行を FOR SHARE で取り、
+            // 非公開化（チーム行 FOR UPDATE → GUEST の利用者を引いて在籍ごと外す）と直列化する（F01.2 03 のロック順:
+            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、最新の行を取り直して ROLE_001。
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+            // REPEATABLE READ の外側スナップショットではなく、チーム行の取得後の最新のロール行を読む（ロックつき）。
+            // 非公開化が先に GUEST の割当を消してコミットしていれば空になり、下で ROLE_001 になる
+            currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
+        }
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
@@ -413,6 +425,7 @@ public class RoleService {
     @Transactional
     public void removeMember(Long scopeId, String scopeType, Long targetUserId, Long operatorUserId) {
         lockUsers(operatorUserId, targetUserId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, operatorUserId);
 
@@ -496,6 +509,7 @@ public class RoleService {
     @Transactional
     public void leaveScope(Long userId, Long scopeId, String scopeType) {
         lockUsers(userId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         Optional<UserRoleEntity> currentRole = findUserRole(userId, scopeId, scopeType);
         if (currentRole.isEmpty()) {
             ScopeType membershipScope = "TEAM".equals(scopeType)
@@ -1002,6 +1016,18 @@ public class RoleService {
             case "GUEST" -> 10;
             default -> 0;
         };
+    }
+
+    /**
+     * CMP-261124-0159: チームの除名・自主退会は、ロール行・在籍行を変える前にチーム行を {@code FOR SHARE} で取り、非公開化
+     * （チーム行 FOR UPDATE → 在籍行 → user_roles の GUEST 削除）と直列化する（F01.2 03 のロック順: users → teams →
+     * user_roles・memberships）。user_roles を先に消してから在籍行をロックすると、非公開化と逆順になり循環待ちになる。
+     * 利用者行のロックの直後、スナップショットを作る読み取りより前に呼ぶ（以後の読み取りは非公開化の確定後の状態を見る）。
+     */
+    private void lockTeamRowBeforeRoleRevoke(Long scopeId, String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+        }
     }
 
     /** F01.2: role変更・離脱後に不適格なpermission group割当を同一Txで除去する。 */

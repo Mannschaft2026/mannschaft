@@ -518,4 +518,245 @@ class ChartRecordServiceTest {
             verify(chartAccessAuthorizer, never()).requireCustomerInTeam(any(), any());
         }
     }
+
+    /**
+     * CMP-261206-1753: カルテの担当者はチームの管理者として在籍する有効な利用者に限る（作成・更新・コピー）。
+     * 判定の順序は、作成が「管理権限 → 顧客 → 担当者 → テンプレートの 404」、更新が「管理権限 → カルテの 404 →
+     * 担当者（変えたときだけ）」、コピーが「管理権限 → 元カルテの 404 → 顧客 → 担当者」。
+     * 担当者の検証に落ちたら 422 CHART_022 で、何も保存しない。null（担当者なし）は検証を素通りする（門側で判定）。
+     */
+    @Nested
+    @DisplayName("担当者の在籍検証（CMP-261206-1753）")
+    class StaffMembership {
+
+        private static final Long CUSTOMER_ID = 200L;
+        private static final Long STAFF_ID = 300L;
+        private static final Long OTHER_STAFF_ID = 301L;
+
+        private void rejectStaff(Long staffUserId) {
+            willThrow(new BusinessException(ChartErrorCode.STAFF_NOT_IN_TEAM))
+                    .given(chartAccessAuthorizer).requireStaffInTeam(staffUserId, TEAM_ID);
+        }
+
+        private void saveReturnsArgument() {
+            given(recordRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        }
+
+        private void assertStaffNotInTeam(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.STAFF_NOT_IN_TEAM));
+            verify(recordRepository, never()).save(any());
+            verifyNoInteractions(customValueRepository, formulaRepository);
+        }
+
+        private ChartRecordEntity existing(Long staffUserId) {
+            ChartRecordEntity entity = ChartRecordEntity.builder()
+                    .teamId(TEAM_ID).customerUserId(CUSTOMER_ID).staffUserId(staffUserId)
+                    .visitDate(LocalDate.now()).build();
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.of(entity));
+            return entity;
+        }
+
+        private UpdateChartRecordRequest updateWithStaff(Long staffUserId) {
+            return new UpdateChartRecordRequest(staffUserId, LocalDate.now(), "更新後", null, null, null, null, 0L, null);
+        }
+
+        // ─── 作成 ───
+
+        @Test
+        @DisplayName("作成: 管理権限 → 顧客 → 担当者の順に判定し、担当者が不正なら 422 で保存しない（テンプレートも引かない）")
+        void 作成_担当者が不正_422_保存しない() {
+            rejectStaff(STAFF_ID);
+
+            assertStaffNotInTeam(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, STAFF_ID, LocalDate.now(), null, null, null, null, null, null, 5L, null)));
+
+            InOrder order = inOrder(chartAccessAuthorizer);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+            verifyNoInteractions(recordTemplateRepository);
+        }
+
+        @Test
+        @DisplayName("作成: 担当者が正しければ、その担当者で保存する")
+        void 作成_担当者が正しい_保存() {
+            saveReturnsArgument();
+
+            service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, STAFF_ID, LocalDate.now(), null, null, null, null, null, null, null, null));
+
+            verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+            verify(recordRepository).save(org.mockito.ArgumentMatchers.argThat(
+                    (ChartRecordEntity e) -> STAFF_ID.equals(e.getStaffUserId())));
+        }
+
+        @Test
+        @DisplayName("作成: 顧客と担当者が両方とも不正なら顧客の 422 CHART_015 が先で、担当者の検証まで進まない")
+        void 作成_顧客と担当者が不正_顧客が先() {
+            willThrow(new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM))
+                    .given(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+
+            assertThatThrownBy(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, STAFF_ID, LocalDate.now(), null, null, null, null, null, null, null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.CUSTOMER_NOT_IN_TEAM));
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+            verify(recordRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("作成: 担当者の検証を通ってからテンプレートを引く（存在しないテンプレートは担当者の検証の後に 404）")
+        void 作成_担当者検証の後にテンプレート() {
+            given(recordTemplateRepository.findByIdAndTeamId(5L, TEAM_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, STAFF_ID, LocalDate.now(), null, null, null, null, null, null, 5L, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.RECORD_TEMPLATE_NOT_FOUND));
+
+            InOrder order = inOrder(chartAccessAuthorizer, recordTemplateRepository);
+            order.verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+            order.verify(recordTemplateRepository).findByIdAndTeamId(5L, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("作成: 管理権限が無ければ 403 が先で、担当者の検証まで進まない")
+        void 作成_管理権限なし_担当者検証なし() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+
+            assertThatThrownBy(() -> service.createChart(TEAM_ID, USER_ID, new CreateChartRecordRequest(
+                    CUSTOMER_ID, STAFF_ID, LocalDate.now(), null, null, null, null, null, null, null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+        }
+
+        // ─── 更新 ───
+
+        @Test
+        @DisplayName("更新: 担当者を変えたときは 管理権限 → カルテの取得 → 担当者 の順に判定し、不正なら 422 で担当者を変えない")
+        void 更新_担当者を不正な人に変える_422() {
+            ChartRecordEntity entity = existing(STAFF_ID);
+            rejectStaff(OTHER_STAFF_ID);
+
+            assertStaffNotInTeam(() -> service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(OTHER_STAFF_ID)));
+
+            InOrder order = inOrder(chartAccessAuthorizer, recordRepository);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(recordRepository).findByIdAndTeamId(CHART_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireStaffInTeam(OTHER_STAFF_ID, TEAM_ID);
+            assertThat(entity.getStaffUserId()).isEqualTo(STAFF_ID);
+            assertThat(entity.getChiefComplaint()).isNull();
+        }
+
+        @Test
+        @DisplayName("更新: 担当者を正しい人に変えれば、検証して保存する")
+        void 更新_担当者を正しい人に変える_保存() {
+            ChartRecordEntity entity = existing(STAFF_ID);
+            saveReturnsArgument();
+
+            service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(OTHER_STAFF_ID));
+
+            verify(chartAccessAuthorizer).requireStaffInTeam(OTHER_STAFF_ID, TEAM_ID);
+            assertThat(entity.getStaffUserId()).isEqualTo(OTHER_STAFF_ID);
+        }
+
+        @Test
+        @DisplayName("更新: 担当者なしから担当者を付けるときも検証する")
+        void 更新_nullから担当者を付ける_検証() {
+            existing(null);
+            rejectStaff(STAFF_ID);
+
+            assertStaffNotInTeam(() -> service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(STAFF_ID)));
+            verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("更新: 担当者を変えなければ検証しない（今は在籍していない担当者でも保存できる。裁可 (b)）")
+        void 更新_担当者を変えない_検証しない() {
+            ChartRecordEntity entity = existing(STAFF_ID);
+            saveReturnsArgument();
+
+            service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(STAFF_ID));
+
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+            assertThat(entity.getStaffUserId()).isEqualTo(STAFF_ID);
+            assertThat(entity.getChiefComplaint()).isEqualTo("更新後");
+        }
+
+        @Test
+        @DisplayName("更新: 担当者を null（担当者なし）に変えるときは検証しない（裁可 (b)）")
+        void 更新_担当者をnullにする_検証しない() {
+            ChartRecordEntity entity = existing(STAFF_ID);
+            saveReturnsArgument();
+
+            service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(null));
+
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+            assertThat(entity.getStaffUserId()).isNull();
+        }
+
+        @Test
+        @DisplayName("更新: カルテが無ければ 404 が先で、担当者の検証まで進まない")
+        void 更新_カルテなし_404が先() {
+            given(recordRepository.findByIdAndTeamId(CHART_ID, TEAM_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(OTHER_STAFF_ID)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.CHART_NOT_FOUND));
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+        }
+
+        // ─── コピー ───
+
+        @Test
+        @DisplayName("コピー: 管理権限 → 元カルテ → 顧客 → 担当者の順。担当者が不正なら 422 で保存しない")
+        void コピー_担当者が不正_422_保存しない() {
+            existing(null);
+            rejectStaff(STAFF_ID);
+
+            assertStaffNotInTeam(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, STAFF_ID)));
+
+            InOrder order = inOrder(chartAccessAuthorizer, recordRepository);
+            order.verify(chartAccessAuthorizer).requireManage(USER_ID, TEAM_ID);
+            order.verify(recordRepository).findByIdAndTeamId(CHART_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+            order.verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+        }
+
+        @Test
+        @DisplayName("コピー: 元カルテの顧客が不正なら 422 CHART_015 が先で、担当者の検証まで進まない")
+        void コピー_顧客が不正_担当者検証なし() {
+            existing(null);
+            willThrow(new BusinessException(ChartErrorCode.CUSTOMER_NOT_IN_TEAM))
+                    .given(chartAccessAuthorizer).requireCustomerInTeam(CUSTOMER_ID, TEAM_ID);
+
+            assertThatThrownBy(() -> service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, STAFF_ID)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ChartErrorCode.CUSTOMER_NOT_IN_TEAM));
+            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+        }
+
+        @Test
+        @DisplayName("コピー: 担当者が正しければ、その担当者でコピーを保存する（元カルテの担当者は継承しない）")
+        void コピー_担当者が正しい_保存() {
+            existing(OTHER_STAFF_ID);
+            saveReturnsArgument();
+
+            service.copyChart(TEAM_ID, CHART_ID, USER_ID, new CopyChartRequest(null, STAFF_ID));
+
+            verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+            verify(recordRepository).save(org.mockito.ArgumentMatchers.argThat(
+                    (ChartRecordEntity e) -> STAFF_ID.equals(e.getStaffUserId())));
+        }
+    }
 }

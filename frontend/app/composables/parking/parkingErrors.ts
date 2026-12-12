@@ -16,12 +16,15 @@ const CODE_KEYS: Record<string, string> = {
   PARKING_001: 'parking.errors.spaceNotFound',
   PARKING_002: 'parking.errors.vehicleNotFound',
   PARKING_004: 'parking.errors.applicationNotFound',
+  PARKING_006: 'parking.errors.visitorReservationNotFound',
   PARKING_011: 'parking.errors.spaceNotVacant',
   PARKING_012: 'parking.errors.maxSpacesExceeded',
   PARKING_013: 'parking.errors.notAccepting',
   PARKING_014: 'parking.errors.alreadyApplied',
   PARKING_015: 'parking.errors.invalidStatus',
   PARKING_021: 'parking.errors.plateDuplicate',
+  PARKING_023: 'parking.errors.visitorInvalidStatus',
+  PARKING_037: 'parking.errors.visitorSelfCheckInDisabled',
   COMMON_002: 'parking.errors.forbidden',
 }
 

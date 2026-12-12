@@ -1513,6 +1513,8 @@ public class GlobalExceptionHandler {
             Map.entry("CHART_019", HttpStatus.NOT_FOUND),                 // INTAKE_FORM_NOT_FOUND
             // CMP-261205-2114: カルテの顧客がチームに在籍する有効な正式メンバーでない（存在しない利用者も同一）→ 422
             Map.entry("CHART_015", HttpStatus.UNPROCESSABLE_ENTITY),      // CUSTOMER_NOT_IN_TEAM
+            // CMP-261206-1753: カルテの担当者がチームの管理者として在籍する有効な利用者でない（存在しない利用者も同一）→ 422
+            Map.entry("CHART_022", HttpStatus.UNPROCESSABLE_ENTITY),      // STAFF_NOT_IN_TEAM
             // 認可根治戦役 Wave 2 トランシェ2B: F07.2 performance の *_NOT_FOUND は、対象エンティティが
             // 自チーム外（BOLA）の場合にも同一コードで返す存在秘匿の要。Severity.WARN 既定の 400 のままだと
             // IDOR 秘匿の慣例（他ドメイン同様）に反するため 404 へ上書きする。
@@ -2162,6 +2164,8 @@ public class GlobalExceptionHandler {
             Map.entry("PARKING_027", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_STATUS
             Map.entry("PARKING_028", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_APPLICATION_STATUS
             Map.entry("PARKING_031", HttpStatus.FORBIDDEN),              // NOT_OWN_ASSIGNMENT（存在は隠さず権限拒否）
+            Map.entry("PARKING_037", HttpStatus.FORBIDDEN),              // VISITOR_SELF_CHECK_IN_DISABLED（本人の予約にのみ返す。存在秘匿は PARKING_006 が先に担う）
+            Map.entry("PARKING_038", HttpStatus.FORBIDDEN),              // VISITOR_CANCEL_MANAGER_ONLY（本人の予約にのみ返す。他人の予約の取消は COMMON_002 が先に担う）
 
             // F02.5 ポイっとメモ: メモ/添付/音声同意の不在は既存 QM_010 の流儀（BOLA 秘匿）に揃え 404、
             // 変換済み・タグ使用中・同名重複は状態競合のため 409

@@ -111,4 +111,36 @@ class ChartAccessAuthorizerTest {
         assertThatCode(() -> authorizer.requireCustomerInTeam(CUSTOMER_ID, TEAM_ID)).doesNotThrowAnyException();
         verify(scopeContentAccessGate).isActiveRegularTeamMember(CUSTOMER_ID, TEAM_ID);
     }
+
+    // ─── CMP-261206-1753: カルテの担当者はチームの管理者として在籍する有効な利用者に限る ───
+
+    private static final Long STAFF_ID = 300L;
+
+    @Test
+    @DisplayName("担当者がチームの管理者として在籍していなければ 422 CHART_022（CMP-261206-1753）")
+    void 担当者が在籍していない_CHART022() {
+        given(scopeContentAccessGate.isActiveTeamStaff(STAFF_ID, TEAM_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> authorizer.requireStaffInTeam(STAFF_ID, TEAM_ID))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                        .isEqualTo(ChartErrorCode.STAFF_NOT_IN_TEAM));
+        verify(scopeContentAccessGate).isActiveTeamStaff(STAFF_ID, TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("担当者がチームの管理者として在籍していれば通す（判定は門の委譲だけ）（CMP-261206-1753）")
+    void 担当者が在籍している_通過() {
+        given(scopeContentAccessGate.isActiveTeamStaff(STAFF_ID, TEAM_ID)).willReturn(true);
+
+        assertThatCode(() -> authorizer.requireStaffInTeam(STAFF_ID, TEAM_ID)).doesNotThrowAnyException();
+        verify(scopeContentAccessGate).isActiveTeamStaff(STAFF_ID, TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("担当者 ID が null（担当者なし）なら照会せずに通す（CMP-261206-1753）")
+    void 担当者null_素通り() {
+        assertThatCode(() -> authorizer.requireStaffInTeam(null, TEAM_ID)).doesNotThrowAnyException();
+        verify(scopeContentAccessGate, never()).isActiveTeamStaff(any(), any());
+    }
 }

@@ -123,10 +123,17 @@ public class RecruitmentListingService {
     // 取得系
     // ===========================================
 
+    /**
+     * スコープの募集枠一覧を返す。
+     *
+     * <p><b>認可は呼び出し側（Controller）の責務</b>（CMP-261124-0159 PR-W9）。閲覧には共通の門
+     * {@code ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）を
+     * 通すが、本クラスはコンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存を増やせず、
+     * 門は {@code TeamRecruitmentListingController} / {@code OrganizationRecruitmentListingController} が呼ぶ。
+     * 認可の入力だった {@code userId} 引数は死んだ引数になるため削除した。</p>
+     */
     public Page<RecruitmentListingSummaryResponse> listByScope(
-            RecruitmentScopeType scopeType, Long scopeId, String status, Long userId, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
-
+            RecruitmentScopeType scopeType, Long scopeId, String status, Pageable pageable) {
         Page<RecruitmentListingEntity> page;
         if (status != null) {
             RecruitmentListingStatus parsed = RecruitmentListingStatus.valueOf(status);

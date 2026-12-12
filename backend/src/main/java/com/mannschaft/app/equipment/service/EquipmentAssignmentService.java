@@ -2,6 +2,7 @@ package com.mannschaft.app.equipment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.equipment.EquipmentErrorCode;
 import com.mannschaft.app.equipment.EquipmentMapper;
 import com.mannschaft.app.equipment.EquipmentStatus;
@@ -45,6 +46,8 @@ public class EquipmentAssignmentService {
     private final EquipmentItemService itemService;
     private final EquipmentMapper equipmentMapper;
     private final AccessControlService accessControlService;
+    /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ===================== 貸出 =====================
 
@@ -101,7 +104,7 @@ public class EquipmentAssignmentService {
      */
     public Page<AssignmentResponse> getHistoryForTeam(Long teamId, Long itemId, Long actorUserId, Pageable pageable) {
         EquipmentItemEntity item = itemService.findTeamItemOrThrow(teamId, itemId);
-        accessControlService.checkMembership(actorUserId, item.getTeamId(), "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, item.getTeamId(), "TEAM");
         return getHistory(itemId, pageable);
     }
 
@@ -110,7 +113,7 @@ public class EquipmentAssignmentService {
      */
     public Page<AssignmentResponse> getHistoryForOrganization(Long orgId, Long itemId, Long actorUserId, Pageable pageable) {
         EquipmentItemEntity item = itemService.findOrgItemOrThrow(orgId, itemId);
-        accessControlService.checkMembership(actorUserId, item.getOrganizationId(), "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, item.getOrganizationId(), "ORGANIZATION");
         return getHistory(itemId, pageable);
     }
 
@@ -120,7 +123,7 @@ public class EquipmentAssignmentService {
      * チーム備品の返却遅延一覧を取得する。
      */
     public Page<AssignmentResponse> getOverdueForTeam(Long teamId, Long actorUserId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         Page<EquipmentAssignmentEntity> page =
                 assignmentRepository.findOverdueByTeamId(teamId, LocalDate.now(), pageable);
         return page.map(equipmentMapper::toAssignmentResponse);
@@ -130,7 +133,7 @@ public class EquipmentAssignmentService {
      * 組織備品の返却遅延一覧を取得する。
      */
     public Page<AssignmentResponse> getOverdueForOrganization(Long orgId, Long actorUserId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         Page<EquipmentAssignmentEntity> page =
                 assignmentRepository.findOverdueByOrganizationId(orgId, LocalDate.now(), pageable);
         return page.map(equipmentMapper::toAssignmentResponse);

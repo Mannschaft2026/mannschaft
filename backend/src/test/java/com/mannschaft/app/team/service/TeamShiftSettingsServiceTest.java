@@ -28,7 +28,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>F03.5 Phase 5 リマインド間隔カスタマイズの以下を検証:</p>
  * <ul>
- *   <li>getSettings: 設定が存在する場合・存在しない場合（自動作成）</li>
+ *   <li>getSettings: 設定が存在する場合・存在しない場合（既定値を返し、行は作らない）</li>
  *   <li>updateSettings: 正常更新</li>
  *   <li>initializeDefaultSettings: 既存なし→作成・既存あり→スキップ</li>
  * </ul>
@@ -66,19 +66,17 @@ class TeamShiftSettingsServiceTest {
     }
 
     @Test
-    @DisplayName("getSettings: 設定が存在しない場合はデフォルト値で自動作成する")
-    void getSettings_noSettings_createsDefaultAndReturns() {
-        TeamShiftSettingsEntity defaultEntity = TeamShiftSettingsEntity.createDefault(TEAM_ID);
+    @DisplayName("getSettings: 設定が存在しない場合は既定値を返し、取得では行を作らない（CMP-261124-0159 PR-W10）")
+    void getSettings_noSettings_returnsDefaultWithoutInsert() {
         given(settingsRepository.findByTeamId(TEAM_ID)).willReturn(Optional.empty());
-        given(settingsRepository.save(any(TeamShiftSettingsEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
 
         TeamShiftSettingsResponse response = settingsService.getSettings(TEAM_ID);
 
+        assertThat(response.getTeamId()).isEqualTo(TEAM_ID);
         assertThat(response.isReminder48hEnabled()).isTrue();
         assertThat(response.isReminder24hEnabled()).isTrue();
         assertThat(response.isReminder12hEnabled()).isFalse();
-        verify(settingsRepository).save(any(TeamShiftSettingsEntity.class));
+        verify(settingsRepository, never()).save(any());
     }
 
     // ========================================================================

@@ -128,8 +128,9 @@ public class TeamParkingVisitorController {
             @PathVariable Long teamId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
-        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, teamId, id,
+        // ADMIN / MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人（CMP-261209-0439 / 0440。
+        // 権限判定は D-3T 回避のため入口、本人性と設定は Service が判定する）
+        VisitorReservationResponse result = reservationService.checkIn(SCOPE_TYPE, teamId, id, userId,
                 accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
@@ -140,8 +141,9 @@ public class TeamParkingVisitorController {
             @PathVariable Long teamId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
-        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, teamId, id,
+        // ADMIN / MANAGE_PARKING 保有者、または設定で許可されていれば予約者本人（CMP-261209-0439 / 0440。
+        // 権限判定は D-3T 回避のため入口、本人性と設定は Service が判定する）
+        VisitorReservationResponse result = reservationService.complete(SCOPE_TYPE, teamId, id, userId,
                 accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
@@ -149,8 +151,11 @@ public class TeamParkingVisitorController {
     @DeleteMapping("/visitor-reservations/{id}")
     @Operation(summary = "チーム来場者予約キャンセル")
     public ResponseEntity<Void> cancelReservation(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        reservationService.cancel(SCOPE_TYPE, teamId, id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, userId);
+        // 他人の予約・直前（24時間以内）・チェックイン済みの取消は ADMIN / MANAGE_PARKING 保有者のみ（F09.3 キャンセルポリシー。
+        // CMP-261209-0503。権限判定は D-3T 回避のため入口、本人性・状態・期限は Service が判定する）
+        reservationService.cancel(SCOPE_TYPE, teamId, id, userId, accessPolicy.canManage(SCOPE_TYPE, teamId, userId));
         return ResponseEntity.noContent().build();
     }
 

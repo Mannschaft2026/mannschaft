@@ -76,7 +76,8 @@
       "photoUploaded": "Photo uploaded"
     },
     "error": {
-      "CHART_015": "This user cannot be set as a chart customer for this team."
+      "CHART_015": "This user cannot be set as a chart customer for this team.",
+      "CHART_022": "This user cannot be set as the staff member for this team's chart."
     }
   }
 }
