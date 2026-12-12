@@ -1,4 +1,5 @@
 # CMP-261124-0159 PR-P: 公開経路（匿名でも到達できる経路）の親チーム上限（F00 §20.5.3・§20.6）。
+# CMP-261124-0159 PR-Z3: チーム向けの公開経路 9 本（＋チーム検索・プレビュー）を追加。非公開チームは不在のチームと同一応答。
 # 公開チームなら 8 区分とも成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）なら 8 区分とも目印を返さず、
 # absent があれば不在データと同一応答。公開経路は閲覧者の所属に依らず上限が掛かる（述語・ガードで別経路適用）。
 package: public
@@ -38,3 +39,61 @@ routes:
     params: { token: "@token" }
     hides: "@screenName"
     absent: /signage/00000000-0000-0000-0000-000000000000
+  # ───── PR-Z3: チーム向けの公開経路（公開チームは見える・非公開チームは不在と同一の 404） ─────
+  - id: R-public-32
+    method: GET
+    path: /api/v1/public/teams/{slug}
+    hides: "@teamName"
+    absent: /api/v1/public/teams/c59-no-such-team-slug
+  - id: R-public-26
+    method: GET
+    path: /api/v1/public/teams/{teamId}/posts
+    hides: "@postTitle"
+    absent: /api/v1/public/teams/9223372036854775807/posts
+  - id: R-public-25
+    method: GET
+    path: /api/v1/public/teams/{teamId}/posts/{postId}
+    params: { postId: "@post" }
+    hides: "@postTitle"
+    absent: /api/v1/public/teams/9223372036854775807/posts/9223372036854775807
+  - id: R-public-18
+    method: GET
+    path: /api/v1/public/teams/{teamId}/events
+    absent: /api/v1/public/teams/9223372036854775807/events
+  - id: R-public-28
+    method: GET
+    path: /api/v1/public/teams/{teamId}/timeline-posts
+    absent: /api/v1/public/teams/9223372036854775807/timeline-posts
+  - id: R-public-5
+    method: GET
+    path: /api/v1/public/teams/{teamId}/activities
+    hides: "@activityTitle"
+    absent: /api/v1/public/teams/9223372036854775807/activities
+  - id: R-public-3
+    method: GET
+    path: /api/v1/public/teams/{teamId}/activities/{activityId}
+    params: { activityId: "@activity" }
+    hides: "@activityTitle"
+    absent: /api/v1/public/teams/9223372036854775807/activities/9223372036854775807
+  - id: R-public-2
+    method: GET
+    path: /api/v1/public/activities/{activityId}
+    params: { activityId: "@activity" }
+    hides: "@activityTitle"
+    absent: /api/v1/public/activities/9223372036854775807
+  - id: R-public-8
+    method: GET
+    path: /api/v1/public/teams/{teamId}/faqs
+    absent: /api/v1/public/teams/9223372036854775807/faqs
+  - id: R-public-16
+    method: GET
+    # 検索結果は PUBLIC のみ。非公開化後は 200 で目印が消える（API の拒否ではなく対象の除外が契約）
+    path: /api/v1/public/teams/search?keyword={keyword}
+    params: { keyword: "@teamKeyword" }
+    hides: "@teamName"
+  - id: R-public-41
+    method: GET
+    path: /api/v1/public/blog-posts/preview/{token}
+    params: { token: "@previewToken" }
+    hides: "@previewTitle"
+    absent: /api/v1/public/blog-posts/preview/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA

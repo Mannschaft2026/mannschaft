@@ -133,6 +133,18 @@ class PublicRoutesMembersOnlyTeamIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("CMP-261124-0159 PR-Z3: チーム slug 解決は非公開チームでも slug 以外の実データ（チーム名）を返さない（slug の実在は非機密＝対象外）")
+    void チームslug解決は実データを返さない() throws Exception {
+        String teamName = (String) em.createNativeQuery("SELECT name FROM teams WHERE id = :id")
+                .setParameter("id", fixture.teamId).getSingleResult();
+        for (Long viewer : viewers()) {
+            Resp resp = perform(get("/api/v1/public/teams/slug-resolve").param("slug", fixture.teamSlug), viewer);
+            assertThat(resp.status()).as("viewer=%s %s", viewer, resp).isEqualTo(200);
+            assertThat(resp.body()).as("viewer=%s", viewer).doesNotContain(teamName);
+        }
+    }
+
+    @Test
     @DisplayName("非公開チームを論理削除しても、公開ユーザープロフィールの投稿一覧に投稿が戻らない（公開チームの投稿は従来どおり含む）")
     void ユーザーの公開投稿一覧_論理削除後も非表示() throws Exception {
         for (Long viewer : viewers()) {

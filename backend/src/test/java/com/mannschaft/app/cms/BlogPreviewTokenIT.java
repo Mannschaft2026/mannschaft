@@ -260,6 +260,26 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("CMP-261124-0159 PR-Z3: チームが非公開（MEMBERS_AND_ABOVE）になったら、発行済みの有効トークンでも不在トークンと同一の404（公開に戻せば再び読める）")
+    void 非公開チームの下書きは不在トークンと同一応答() throws Exception {
+        Outcome missing = outcome(get(VIEW, MISSING_TOKEN));
+        Long postId = newPost(PostStatus.DRAFT);
+        String token = issueToken(adminId, postId);
+        mockMvc.perform(get(VIEW, token)).andExpect(status().isOk());
+
+        jdbc.update("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = ?", teamId);
+        try {
+            assertThat(outcome(get(VIEW, token))).as("未ログイン").isEqualTo(missing);
+            assertThat(outcome(get(VIEW, token).with(user(outsiderId.toString())))).as("非メンバー").isEqualTo(missing);
+            assertThat(outcome(get(VIEW, token).with(user(foreignAdminId.toString())))).as("別チームの管理者")
+                    .isEqualTo(missing);
+        } finally {
+            jdbc.update("UPDATE teams SET visibility = 'PUBLIC' WHERE id = ?", teamId);
+        }
+        mockMvc.perform(get(VIEW, token)).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("AC3: 記事のステータスが DRAFT/PENDING_REVIEW 以外（承認待ち等）に変わっていたら404（ハッシュが残っていても通さない）")
     void ac3_対象外ステータスは404() throws Exception {
         Outcome missing = outcome(get(VIEW, MISSING_TOKEN));
