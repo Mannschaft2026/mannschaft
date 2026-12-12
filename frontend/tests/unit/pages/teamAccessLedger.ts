@@ -19,7 +19,7 @@ export interface TeamAccessLedgerEntry {
 
 export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-activities-1', file: 'activities.vue', system: 1, handling: 'shell' },
-  { id: 'F-activity-stats-1', file: 'activity-stats.vue', system: 2, handling: 'pending:PR-A2' },
+  { id: 'F-activity-stats-1', file: 'activity-stats.vue', system: 2, handling: 'gate' },
   { id: 'F-activity-templates-1', file: 'activity-templates.vue', system: 2, handling: 'gate' },
   { id: 'F-admin-1', file: 'admin/index.vue', system: 2, handling: 'gate' },
   { id: 'F-admin-2', file: 'admin/reservations.vue', system: 2, handling: 'gate' },
