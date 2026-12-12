@@ -289,7 +289,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
                 args.add(Arguments.of(scope, op, Viewer.DEPUTY, "2xx"));
                 args.add(Arguments.of(scope, op, Viewer.MEMBER, "404 CMS_001"));
                 args.add(Arguments.of(scope, op, Viewer.FOREIGN_ADMIN, "404 CMS_001"));
-                args.add(Arguments.of(scope, op, Viewer.SYSTEM_ADMIN, "403 COMMON_002"));
+                args.add(Arguments.of(scope, op, Viewer.SYSTEM_ADMIN, "404 CMS_001"));
                 args.add(Arguments.of(scope, op, Viewer.ANONYMOUS, "401"));
             }
         }
@@ -298,22 +298,13 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0} {1} {2} → {3}")
     @MethodSource("writeMatrix")
-    @DisplayName("AC-8: UNPUBLISHED への publish・PUT・auto-save・edit-source は ADMIN・DEPUTY（MANAGE_CONTENT）だけ（作者の MEMBER は 403）。閲覧不可は 404 CMS_001、SYSTEM_ADMIN 単独は 403、未ログインは 401")
+    @DisplayName("AC-8: UNPUBLISHED への publish・PUT・auto-save・edit-source は ADMIN・DEPUTY（MANAGE_CONTENT）だけ（作者の MEMBER は 403）。閲覧不可は 404 CMS_001、SYSTEM_ADMIN 単独も非所属と同一の 404（§3.6）、未ログインは 401")
     void ac8_非公開記事の書込の門(Scope scope, Op op, Viewer viewer, String expected) throws Exception {
         BlogPostEntity post = newPost(scope, unpublished());
         int version = versionOf(post.getId());
-        MockHttpServletRequestBuilder request = switch (op) {
-            case PUBLISH -> patch(PUBLISH, post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(Map.of("status", "PUBLISHED")));
-            case PUT -> put(LIST + "/{id}", post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(
-                            Map.of("title", "改題", "body", "改稿", "version", version)));
-            case AUTO_SAVE -> patch(LIST + "/{id}/auto-save", post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(Map.of("body", "自動保存", "version", version)));
-            case EDIT_SOURCE -> get(LIST + "/{id}/edit-source", post.getId());
-        };
 
-        MvcResult res = perform(request, viewer == Viewer.ANONYMOUS ? null : idOf(viewer, scope));
+        MvcResult res = perform(writeRequest(op, post.getId(), version),
+                viewer == Viewer.ANONYMOUS ? null : idOf(viewer, scope));
 
         if ("2xx".equals(expected)) {
             assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
@@ -323,6 +314,25 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             assertThat(row(post.getId()).get("status")).isEqualTo(UNPUBLISHED);
             assertThat(versionOf(post.getId())).isEqualTo(version);
         }
+        if (viewer == Viewer.SYSTEM_ADMIN) {
+            // §3.6: 非所属の SYSTEM_ADMIN は「存在しない」と同一応答。非所属の他テナント ADMIN の応答と完全一致する
+            MvcResult outsider = perform(writeRequest(op, post.getId(), version), foreignAdminId);
+            assertThat(res.getResponse().getStatus()).isEqualTo(outsider.getResponse().getStatus());
+            assertThat(body(res)).isEqualTo(body(outsider));
+        }
+    }
+
+    private MockHttpServletRequestBuilder writeRequest(Op op, Long postId, int version) throws Exception {
+        return switch (op) {
+            case PUBLISH -> patch(PUBLISH, postId).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("status", "PUBLISHED")));
+            case PUT -> put(LIST + "/{id}", postId).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                            Map.of("title", "改題", "body", "改稿", "version", version)));
+            case AUTO_SAVE -> patch(LIST + "/{id}/auto-save", postId).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("body", "自動保存", "version", version)));
+            case EDIT_SOURCE -> get(LIST + "/{id}/edit-source", postId);
+        };
     }
 
     @Nested
@@ -382,13 +392,13 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
     class Listing {
 
         @Test
-        @DisplayName("AC-10: チーム一覧に UNPUBLISHED が含まれるのは作者・チームの ADMIN/DEPUTY・SYSTEM_ADMIN。meta.total も一致")
+        @DisplayName("AC-10: チーム一覧に UNPUBLISHED が含まれるのは作者・チームの ADMIN/DEPUTY（SYSTEM_ADMIN 単独は含まれない＝§3.6、AC-11）。meta.total も一致")
         void ac10_チーム一覧に非公開が出る閲覧者() throws Exception {
             String published = newPost(Scope.TEAM, PostStatus.PUBLISHED).getSlug();
             String hidden = newPost(Scope.TEAM, unpublished()).getSlug();
             em.flush();
 
-            for (Long viewer : List.of(authorId, teamAdminId, teamDeputyId, sysAdminId)) {
+            for (Long viewer : List.of(authorId, teamAdminId, teamDeputyId)) {
                 JsonNode body = okList(viewer, "teamId", teamId.toString());
                 assertThat(slugs(body)).as("viewer=%s", viewer).containsExactlyInAnyOrder(published, hidden);
                 assertThat(body.path("meta").path("total").asLong()).as("viewer=%s", viewer).isEqualTo(2);
@@ -400,18 +410,21 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11: 同チームの一般メンバー・サポーター・他チーム ADMIN の一覧には含まれず件数にも入らない。未ログインは 401")
+        @DisplayName("AC-11: 同チームの一般メンバー・サポーター・他チーム ADMIN・非所属の SYSTEM_ADMIN の一覧には含まれず件数にも入らない。未ログインは 401")
         void ac11_チーム一覧に非公開が出ない閲覧者() throws Exception {
             // 比較の基準に、全員が見られる PUBLIC の公開記事を置く（MEMBERS_ONLY はサポーター・他チームに見えない）
             String published = save(teamId, null, null, Visibility.PUBLIC, PostStatus.PUBLISHED).getSlug();
             newPost(Scope.TEAM, unpublished());
             em.flush();
 
-            for (Long viewer : List.of(memberId, supporterId, foreignAdminId)) {
+            for (Long viewer : List.of(memberId, supporterId, foreignAdminId, sysAdminId)) {
                 JsonNode body = okList(viewer, "teamId", teamId.toString());
                 assertThat(slugs(body)).as("viewer=%s", viewer).containsExactly(published);
                 assertThat(body.path("meta").path("total").asLong()).as("viewer=%s", viewer).isEqualTo(1);
             }
+            // §3.6: 非所属の SYSTEM_ADMIN の一覧は、非所属の他テナント ADMIN の一覧と完全一致する
+            assertThat(okList(sysAdminId, "teamId", teamId.toString()))
+                    .isEqualTo(okList(foreignAdminId, "teamId", teamId.toString()));
             MvcResult anonymous = perform(get(LIST).param("teamId", teamId.toString()), null);
             assertThat(anonymous.getResponse().getStatus()).isEqualTo(401);
         }
@@ -477,20 +490,24 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-15: UNPUBLISHED の詳細（slug）は作者・SYSTEM_ADMIN 以外 404 CMS_001")
-    void ac15_非公開記事の詳細は作者とシステム管理者だけ() throws Exception {
+    @DisplayName("AC-15: UNPUBLISHED の詳細（slug）は作者以外 404 CMS_001（非所属の SYSTEM_ADMIN も非所属と同一応答＝§3.6）")
+    void ac15_非公開記事の詳細は作者だけ() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, unpublished());
         em.flush();
 
-        for (Long viewer : List.of(memberId, supporterId, teamAdminId, teamDeputyId, foreignAdminId)) {
+        for (Long viewer : List.of(memberId, supporterId, teamAdminId, teamDeputyId, foreignAdminId, sysAdminId)) {
             MvcResult res = perform(get(DETAIL, post.getSlug()).param("teamId", teamId.toString()), viewer);
             assertThat(outcome(res)).as("viewer=%s", viewer).isEqualTo("404 CMS_001");
             assertThat(res.getResponse().getContentAsString()).doesNotContain(post.getBody());
         }
-        for (Long viewer : List.of(authorId, sysAdminId)) {
-            MvcResult res = perform(get(DETAIL, post.getSlug()).param("teamId", teamId.toString()), viewer);
-            assertThat(res.getResponse().getStatus()).as("viewer=%s", viewer).isEqualTo(200);
-        }
+        // §3.6: 非所属の SYSTEM_ADMIN は非所属の他テナント ADMIN と完全に同一の応答
+        MvcResult sys = perform(get(DETAIL, post.getSlug()).param("teamId", teamId.toString()), sysAdminId);
+        MvcResult outsider = perform(get(DETAIL, post.getSlug()).param("teamId", teamId.toString()), foreignAdminId);
+        assertThat(sys.getResponse().getStatus()).isEqualTo(outsider.getResponse().getStatus());
+        assertThat(body(sys)).isEqualTo(body(outsider));
+
+        MvcResult res = perform(get(DETAIL, post.getSlug()).param("teamId", teamId.toString()), authorId);
+        assertThat(res.getResponse().getStatus()).as("viewer=%s", authorId).isEqualTo(200);
     }
 
     @Test

@@ -267,9 +267,8 @@ public class BlogPostVisibilityResolver
     }
 
     private static boolean isScopeAdmin(BlogPostVisibilityProjection row, UserScopeRoleSnapshot snapshot) {
-        if (snapshot == null || snapshot.isSystemAdmin() || row == null
-                || row.scopeType() == null || row.scopeId() == null) {
-            return snapshot != null && snapshot.isSystemAdmin();
+        if (snapshot == null || row == null || row.scopeType() == null || row.scopeId() == null) {
+            return false;
         }
         String role = snapshot.roleByScope().get(
                 new com.mannschaft.app.common.visibility.ScopeKey(row.scopeType(), row.scopeId()));
@@ -291,7 +290,7 @@ public class BlogPostVisibilityResolver
      *   <li>{@code PUBLISHED} → {@link ContentStatus#PUBLISHED}</li>
      *   <li>{@code ARCHIVED} → {@link ContentStatus#ARCHIVED}</li>
      *   <li>{@code DRAFT} / {@code PENDING_REVIEW} / {@code PENDING_SELF_REVIEW} / {@code REJECTED}
-     *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者と SystemAdmin のみ可視）</li>
+     *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者本人のみ可視）</li>
      *   <li>{@code UNPUBLISHED}（公開後に下げた非公開・CMP-261202-1047）→ {@link ContentStatus#DRAFT}。
      *       スコープ ADMIN/DEPUTY_ADMIN の一覧には {@code BlogPostService} が別途含める（F00 は変えない）</li>
      * </ul>
@@ -301,7 +300,7 @@ public class BlogPostVisibilityResolver
      */
     private static ContentStatus mapStatus(PostStatus status) {
         if (status == null) {
-            // fail-closed: status 不明は DRAFT 扱い (基底側で SystemAdmin/作成者のみ可視)
+            // fail-closed: status 不明は DRAFT 扱い (基底側で作成者のみ可視)
             return ContentStatus.DRAFT;
         }
         return switch (status) {

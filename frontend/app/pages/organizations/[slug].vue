@@ -477,7 +477,7 @@ useAdminSegmentGuard({
 const featureVisibility = useScopeFeatureVisibility('organization', orgSlug, roleName, () => !adminLens.value)
 
 function canViewMemberSubtab(subtab: 'member_list' | 'member_profiles') {
-  if (roleName.value === 'SYSTEM_ADMIN' || isAdminOrDeputy.value) return true
+  if (isAdminOrDeputy.value) return true
   const minRole = memberSubtabMinRoles.value?.[subtab]
   if (!minRole) return false
   const viewerLevel = roleName.value === 'MEMBER' ? 2 : roleName.value === 'SUPPORTER' ? 1 : 0
@@ -488,7 +488,7 @@ function canViewMemberSubtab(subtab: 'member_list' | 'member_profiles') {
 /** 組織は Phase 1 個別 minRole を正本にし、紹介だけ既存 member_intro 条件を AND する。 */
 const canViewMemberProfiles = computed(() =>
   canViewMemberSubtab('member_profiles')
-  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+  && memberIntroductionEnabled.value,
 )
 const canViewMembers = computed(() => canViewMemberSubtab('member_list'))
 const memberTabs = computed<ScopeTab[]>(() => {

@@ -76,10 +76,10 @@ public class MatchReviewController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         // 公開側のチームのレビューは従来どおり全認証ユーザーに見せる。非公開チーム（MEMBERS_AND_ABOVE）では正式メンバー未満
-        // （在籍サポーター・部外者・他チーム・他組織）に見せない。SYSTEM_ADMIN は従来どおり（結果を変えない）。
+        // （在籍サポーター・部外者・他チーム・他組織）に見せない。
+        // Z-C1: main #5590 の SYSTEM_ADMIN の上限免除は撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用。非所属なら部外者と同一）。
         Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
-        if (!scopeContentAccessGate.isSystemAdmin(viewerId)
-                && scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         TeamReviewSummaryResponse response = reviewService.getTeamReviews(teamId, PageRequest.of(page, Math.min(size, 50)));

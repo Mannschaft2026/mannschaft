@@ -122,7 +122,7 @@ public class IdentityVisibilityResolver {
             case SUPPORTER -> supporterDisclosureOpen.getAsBoolean()
                     ? resolveForSupporter(author, scopeSettings)
                     : anonymousIdentity();
-            case MEMBER, SELF, SYSTEM_ADMIN -> resolveRealName(author);
+            case MEMBER, SELF -> resolveRealName(author);
         };
     }
 

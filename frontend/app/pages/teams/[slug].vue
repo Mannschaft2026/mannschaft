@@ -606,12 +606,11 @@ watch(
 const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
 
 /**
- * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
- * それ以外は member_intro が有効な場合だけ紹介導線を出す。
+ * member_intro が有効な場合だけ紹介導線を出す（運営ロールの管理者レンズでモジュール状態を問わない分岐は戦役 Z-A PR5 で撤去）。
  */
 const canViewMemberProfiles = computed(() =>
   featureVisibility.isVisible('member-profiles')
-  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+  && memberIntroductionEnabled.value,
 )
 const canViewMembers = computed(() => featureVisibility.isVisible('members'))
 const memberTabs = computed<ScopeTab[]>(() => {

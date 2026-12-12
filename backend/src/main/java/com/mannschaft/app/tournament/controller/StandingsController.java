@@ -156,12 +156,12 @@ public class StandingsController {
     /**
      * チームの大会履歴・通算成績は、公開側のチームでは従来どおり全認証ユーザーに見せ、非公開チーム
      * （{@code MEMBERS_AND_ABOVE}）では正式メンバー未満（在籍サポーター・部外者・他チーム・他組織）に見せない
-     * （CMP-261124-0159 PR-W9）。拒否は部外者と同一の 403 COMMON_002。SYSTEM_ADMIN は従来どおり（結果を変えない）。
+     * （CMP-261124-0159 PR-W9）。拒否は部外者と同一の 403 COMMON_002。
+     * Z-C1: main #5590 の SYSTEM_ADMIN の上限免除は撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用。非所属なら部外者と同一）。
      */
     private void requireWithinTeamContentCap(Long teamId) {
         Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
-        if (!scopeContentAccessGate.isSystemAdmin(viewerId)
-                && scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

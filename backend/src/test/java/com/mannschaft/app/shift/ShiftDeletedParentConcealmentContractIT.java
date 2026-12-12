@@ -283,7 +283,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void 生存親の許可主体と所属不足403と一覧403を維持する() throws Exception {
+    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず所属不足403と一覧403を維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long swapId = swap(slotId);
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
@@ -322,7 +322,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void runの生存親と空提案の許可主体と同scopeの既存拒否コードを維持する() throws Exception {
+    void runの生存親と空提案の許可主体はSYSTEM_ADMIN単独を通さず同scopeの既存拒否コードを維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {

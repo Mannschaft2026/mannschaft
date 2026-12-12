@@ -58,12 +58,22 @@ class MatchingScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixIT 
     }
 
     @Test
-    @DisplayName("F00 §20.2 規則 6: SYSTEM_ADMIN の従来の成否は変えない（チームのレビュー一覧・テンプレート一覧は従来どおり 200）")
-    void システム管理者の従来の結果は変わらない() throws Exception {
-        for (String path : java.util.List.of("/api/v1/teams/{teamId}/matching/reviews",
-                "/api/v1/teams/{teamId}/matching/templates", "/api/v1/teams/{teamId}/matching/ng-teams")) {
-            assertThat(perform(adhoc(path), Actor.SYSTEM_ADMIN).status()).as("%s SYSTEM_ADMIN は従来どおり 200", path)
-                    .isEqualTo(200);
+    @DisplayName("§3.6（戦役 Z-A PR3・Z-C1）: 非所属の SYSTEM_ADMIN はテンプレート一覧・NG チーム一覧・レビュー一覧を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
+    void 非所属のシステム管理者は部外者と同一() throws Exception {
+        // main #5590 の canAccessScopeContentOrSystemAdmin（SYSTEM_ADMIN の無条件通過）を Z-A PR3 で撤去し、
+        // canAccessScopeContent へ一本化した。SYSTEM_ADMIN はチーム・組織に入らない運用管理専用（マスター決定 2026-12-11）。
+        // チームのレビュー一覧（MatchReviewController の上限免除）は Z-C1 で撤去した。
+        for (String path : java.util.List.of("/api/v1/teams/{teamId}/matching/templates",
+                "/api/v1/teams/{teamId}/matching/ng-teams", "/api/v1/teams/{teamId}/matching/reviews")) {
+            Response outsider = perform(adhoc(path), Actor.OUTSIDER);
+            Response sysAdmin = perform(adhoc(path), Actor.SYSTEM_ADMIN);
+            assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider).isTrue();
+            assertThat(sameAsOutsider(sysAdmin, outsider))
+                    .as("%s 非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", path, sysAdmin, outsider)
+                    .isTrue();
+            assertThat(objectMapper.readTree(sysAdmin.body())).as("%s 本文も部外者と完全一致", path)
+                    .isEqualTo(objectMapper.readTree(outsider.body()));
         }
     }
+
 }

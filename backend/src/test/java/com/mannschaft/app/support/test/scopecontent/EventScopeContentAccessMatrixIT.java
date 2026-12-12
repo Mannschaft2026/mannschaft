@@ -135,14 +135,42 @@ class EventScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixIT {
     }
 
     @Test
-    @DisplayName("F00 §20.2 規則 6: SYSTEM_ADMIN の従来の成否は変えない（非所属の SYSTEM_ADMIN は従来どおり詳細・一覧・管理者専用の閲覧が通る）")
-    void システム管理者の従来の結果は変わらない() throws Exception {
-        for (String path : List.of("/api/v1/teams/{teamId}/events/{eventId}", "/api/v1/teams/{teamId}/events",
-                "/api/v1/teams/{teamId}/events/{eventId}/roll-call/sessions")) {
-            ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET", path,
-                    java.util.Map.of("eventId", "@event"), java.util.Map.of());
-            assertThat(perform(route, Actor.SYSTEM_ADMIN).status()).as("%s SYSTEM_ADMIN は従来どおり 200", path)
-                    .isEqualTo(200);
-        }
+    @DisplayName("§3.6（戦役 Z-A PR3）: 非所属の SYSTEM_ADMIN はイベント一覧を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
+    void 非所属のシステム管理者のイベント一覧は部外者と同一() throws Exception {
+        // main #5590 の canAccessScopeContentOrSystemAdmin（SYSTEM_ADMIN の無条件通過）を Z-A PR3 で撤去し、
+        // canAccessScopeContent へ一本化した。SYSTEM_ADMIN はチーム・組織に入らない運用管理専用（マスター決定 2026-12-11）。
+        ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET",
+                "/api/v1/teams/{teamId}/events", java.util.Map.of(), java.util.Map.of());
+        Response outsider = perform(route, Actor.OUTSIDER);
+        Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(sysAdmin, outsider))
+                .as("非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", sysAdmin, outsider).isTrue();
+        assertThat(objectMapper.readTree(sysAdmin.body())).as("本文も部外者と完全一致")
+                .isEqualTo(objectMapper.readTree(outsider.body()));
+    }
+
+    @Test
+    @DisplayName("§3.6（Z-C1）: 非所属の SYSTEM_ADMIN は点呼履歴（管理者向けの閲覧）を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
+    void 非所属のシステム管理者の点呼履歴は部外者と同一() throws Exception {
+        // main #5590 が EventRollCallController に足した SYSTEM_ADMIN の上限免除を Z-C1 で撤去した。
+        ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET",
+                "/api/v1/teams/{teamId}/events/{eventId}/roll-call/sessions", java.util.Map.of("eventId", "@event"),
+                java.util.Map.of());
+        Response outsider = perform(route, Actor.OUTSIDER);
+        Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(sysAdmin, outsider))
+                .as("非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", sysAdmin, outsider).isTrue();
+        assertThat(objectMapper.readTree(sysAdmin.body())).as("本文も部外者と完全一致")
+                .isEqualTo(objectMapper.readTree(outsider.body()));
+    }
+
+    @Test
+    @DisplayName("SYSTEM_ADMIN のイベント詳細は main #5590 以前からの個別の素通し（EventScopeAccessGuard）が残るため 200 のまま（後続の陣で撤去）")
+    void システム管理者の詳細は後続の陣まで従来どおり() throws Exception {
+        ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET",
+                "/api/v1/teams/{teamId}/events/{eventId}", java.util.Map.of("eventId", "@event"), java.util.Map.of());
+        assertThat(perform(route, Actor.SYSTEM_ADMIN).status()).as("SYSTEM_ADMIN は後続の陣まで 200").isEqualTo(200);
     }
 }

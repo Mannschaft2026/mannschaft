@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
-
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   slug: string
@@ -9,17 +7,15 @@ const props = defineProps<{
 const { t } = useI18n()
 const slug = computed(() => props.slug)
 const { roleName, isScopeAdmin: isAdmin, loadPermissions } = useRoleAccess(props.scopeType, slug)
-const { getAdminActionRequired } = useScopeTabApi()
 const flags = useFeatureFlagStore()
 const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
-const confirmedScopeManager = ref(false)
-const isSystemAdmin = computed(() => roleName.value === 'SYSTEM_ADMIN')
 const scopeManagerAccess = computed(
-  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN' || confirmedScopeManager.value,
+  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
 )
-const hubAccess = computed(() => scopeManagerAccess.value || isSystemAdmin.value)
+// 実ロールがスコープの ADMIN / DEPUTY_ADMIN の利用者だけが対象（運営専用アカウントは所属が無く出ない。戦役 Z-A PR3/PR5）。
+const hubAccess = computed(() => scopeManagerAccess.value)
 const base = computed(
   () => `/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.slug}`,
 )
@@ -28,14 +24,13 @@ interface SettingsLink {
   path: string
   title: string
   adminOnly?: boolean
-  sysAllowed?: boolean
   readOnly?: boolean
 }
 
 const links = computed(() => {
   const settings: SettingsLink[] = [
-    { path: 'faq-settings', title: 'faq.settings.title', adminOnly: true, sysAllowed: true },
-    { path: 'public-settings', title: 'public.publicSettings.title', sysAllowed: true },
+    { path: 'faq-settings', title: 'faq.settings.title', adminOnly: true },
+    { path: 'public-settings', title: 'public.publicSettings.title' },
     {
       path: 'todo-status-labels',
       title: 'todo.statusLabel.management.title',
@@ -53,9 +48,8 @@ const links = computed(() => {
     })
   }
   return settings.filter((link) => {
-    const systemException = isSystemAdmin.value && link.sysAllowed
-    if (!scopeManagerAccess.value && !systemException) return false
-    if (link.adminOnly && !isAdmin.value && !systemException) return false
+    if (!scopeManagerAccess.value) return false
+    if (link.adminOnly && !isAdmin.value) return false
     // 閉鎖先・機能別キーが OFF の設定画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
     return isRouteAvailable(`${base.value}/settings/${link.path}`)
   })
@@ -68,26 +62,10 @@ async function loadPage() {
   const isCurrent = () => sequence === loadSequence && requestedSlug === props.slug
   loading.value = true
   loadError.value = null
-  confirmedScopeManager.value = false
   try {
     const result = await loadPermissions()
     if (!isCurrent()) return
     if (!result.ok) throw result.error
-    if (roleName.value === 'SYSTEM_ADMIN' && !isAdmin.value) {
-      // 表示用ロールから兼任DEPUTYを推測せず、既存API入口の正準スコープ認可で確認する。
-      try {
-        await getAdminActionRequired(
-          props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION',
-          requestedSlug,
-          0,
-        )
-        if (!isCurrent()) return
-        confirmedScopeManager.value = true
-      } catch (error) {
-        if (!isCurrent()) return
-        if (getLoadErrorHttpStatus(error) !== 403) throw error
-      }
-    }
     if (scopeManagerAccess.value && props.scopeType === 'team' && !flags.publicLoaded) {
       await flags.loadPublicFlags()
     }
