@@ -2707,7 +2707,8 @@
       "body": "{supporters} seguidor(es) y {guests} invitado(s) serán eliminados del equipo y recibirán una notificación. {applications} solicitud(es) de seguidor pendiente(s) serán rechazadas y {tokens} invitación(es) de seguidor dejarán de funcionar. Volver a cambiar la visibilidad no los restaurará automáticamente.",
       "bodyNone": "No se eliminará a nadie y no hay solicitudes de seguidor pendientes ni invitaciones de seguidor. ¿Cambiar la visibilidad a \"Solo miembros\"?",
       "confirm": "Eliminar y cambiar",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "tokensNotice": "Los enlaces para compartir archivos y los tokens de acceso de la señalización del equipo también quedarán invalidados, sea cual sea el número anterior."
     }
   },
   "organization_visibility": {

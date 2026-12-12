@@ -2707,7 +2707,8 @@
       "body": "{supporters} 位支持者和 {guests} 位访客将被移出团队并收到通知。{applications} 条待审批的支持者申请将被驳回，{tokens} 个支持者邀请将失效。改回后也不会自动恢复。",
       "bodyNone": "没有需要移出的人，也没有待审批的支持者申请和支持者邀请。要将公开范围改为“仅限成员”吗？",
       "confirm": "移出并更改",
-      "cancel": "取消"
+      "cancel": "取消",
+      "tokensNotice": "无论上述人数多少，该团队的文件共享链接和电子看板访问令牌也将失效。"
     }
   },
   "organization_visibility": {

@@ -2707,7 +2707,8 @@
       "body": "{supporters} supporter(s) and {guests} guest(s) will be removed from the team and notified. {applications} pending supporter application(s) will be rejected and {tokens} supporter invitation(s) will stop working. Changing visibility back will not restore them automatically.",
       "bodyNone": "No one will be removed, and there are no pending supporter applications or supporter invitations. Change visibility to \"Members only\"?",
       "confirm": "Remove and change",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "tokensNotice": "File-sharing links and signage access tokens of this team will also be invalidated, regardless of the counts above."
     }
   },
   "organization_visibility": {

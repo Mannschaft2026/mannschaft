@@ -61,6 +61,10 @@ const visibilityOptions = computed(() => ([
 ] as TeamVisibility[]).map(value => ({ value, label: t(`team_visibility.${value}`) })))
 const selectedVisibility = ref<string>(props.visibility)
 watch(() => props.visibility, (v) => { selectedVisibility.value = v })
+// 事前問い合わせ〜確認の間は対象を固定する。選択が問い合わせの対象と変わったら結果を破棄する（古い version・人数で送らない）。
+watch(selectedVisibility, (v) => {
+  if (visibilityPreview.value && visibilityPreview.value.targetVisibility !== v) resetVisibilityFlow()
+})
 const visibilityChanged = computed(() => selectedVisibility.value !== props.visibility)
 const visibilitySaving = ref(false)
 const visibilityPreview = ref<TeamVisibilityChangePreviewResponse | null>(null)
@@ -125,7 +129,8 @@ async function commitVisibility(confirmed: boolean) {
   const preview = visibilityPreview.value
   if (!preview) return
   try {
-    const body: Record<string, unknown> = { visibility: selectedVisibility.value, version: preview.version }
+    // 送る対象は問い合わせの対象で固定する（Select の現在値ではない）。
+    const body: Record<string, unknown> = { visibility: preview.targetVisibility, version: preview.version }
     if (confirmed) body.confirmSupporterRemoval = true
     const res = await teamApi.updateTeam(props.teamId, body)
     resetVisibilityFlow()
@@ -400,6 +405,7 @@ async function saveTimezone() {
           option-label="label"
           option-value="value"
           class="mt-2 w-full"
+          :disabled="visibilitySaving || !!visibilityPreview"
           data-testid="team-visibility-select"
         />
         <Button
@@ -565,6 +571,12 @@ async function saveTimezone() {
           tokens: visibilityPreview.supporterInviteTokensToRevoke,
         }) }}
       </template>
+    </p>
+    <p
+      class="mt-3 text-sm text-amber-700 dark:text-amber-300"
+      data-testid="team-visibility-confirm-tokens-notice"
+    >
+      {{ $t('team_visibility.confirmMembersOnly.tokensNotice') }}
     </p>
     <template #footer>
       <Button

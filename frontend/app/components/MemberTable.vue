@@ -188,6 +188,22 @@ async function loadMembers() {
   }
 }
 
+// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。ADMIN への昇格・SYSTEM_ADMIN は含めない（オーナー委譲の別経路）。
+const ROLE_CHOICES = [
+  { name: 'DEPUTY_ADMIN', id: 3 },
+  { name: 'MEMBER', id: 4 },
+  { name: 'SUPPORTER', id: 5 },
+  { name: 'GUEST', id: 6 },
+] as const
+const FIXED_ROLE_NAMES = ['ADMIN', 'SYSTEM_ADMIN']
+/** メンバー限定のチームでは SUPPORTER・GUEST を候補から外す（BE は 403 TEAM_073 で拒否する）。 */
+const roleChoices = computed(() => ROLE_CHOICES
+  .filter(choice => !(props.membersOnly && (choice.name === 'SUPPORTER' || choice.name === 'GUEST')))
+  .map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+function currentRoleId(roleName: string): number | null {
+  return ROLE_CHOICES.find(choice => choice.name === roleName)?.id ?? null
+}
+
 async function onChangeRole(userId: number, roleId: number) {
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -304,7 +320,21 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <Column header="ロール" field="roleName" style="width: 160px">
       <template #body="{ data }">
-        <RoleBadge :role="data.roleName" />
+        <div class="flex flex-col gap-1">
+          <RoleBadge :role="data.roleName" />
+          <Select
+            v-if="canChangeRole && !FIXED_ROLE_NAMES.includes(data.roleName)"
+            :model-value="currentRoleId(data.roleName)"
+            :options="roleChoices"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-full"
+            :aria-label="t('inviteToken.role')"
+            :data-testid="`member-role-select-${data.userId}`"
+            @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
+          />
+        </div>
       </template>
     </Column>
     <Column :header="t('schedule.memberColor.column')" style="width: 170px">

@@ -2707,7 +2707,8 @@
       "body": "{supporters} Unterstützer und {guests} Gäste werden aus dem Team entfernt und benachrichtigt. {applications} ausstehende Unterstützeranträge werden abgelehnt und {tokens} Unterstützereinladungen werden ungültig. Eine spätere Rückänderung stellt sie nicht automatisch wieder her.",
       "bodyNone": "Niemand wird entfernt, und es gibt keine ausstehenden Unterstützeranträge oder Unterstützereinladungen. Sichtbarkeit auf „Nur Mitglieder\" ändern?",
       "confirm": "Entfernen und ändern",
-      "cancel": "Abbrechen"
+      "cancel": "Abbrechen",
+      "tokensNotice": "Dateifreigabe-Links und Signage-Zugriffstoken des Teams werden unabhängig von den obigen Zahlen ebenfalls ungültig."
     }
   },
   "organization_visibility": {

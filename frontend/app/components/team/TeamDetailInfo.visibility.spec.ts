@@ -152,6 +152,50 @@ describe('公開範囲の変更 UI（AC-0159-60）', () => {
   })
 })
 
+describe('問い合わせ対象の固定と注意書き（検分指摘）', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('問い合わせ〜確認の間は Select が固定され、PATCH は問い合わせの対象で送る', async () => {
+    mocks.preview.mockResolvedValue(previewOf())
+    mocks.updateTeam.mockResolvedValue({ data: { id: 'team-a', visibilityTransition: null } })
+    const wrapper = await mountInfo()
+    await choose(wrapper, 'MEMBERS_AND_ABOVE')
+    await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="team-visibility-select"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="team-visibility-confirm-ok"]').trigger('click')
+    await flushPromises()
+    expect(mocks.updateTeam).toHaveBeenCalledWith('team-a', expect.objectContaining({ visibility: 'MEMBERS_AND_ABOVE', version: 7 }))
+  })
+
+  it('選択が問い合わせの対象と変わったら結果を破棄し、確認ダイアログを閉じて PATCH しない', async () => {
+    mocks.preview.mockResolvedValue(previewOf())
+    const wrapper = await mountInfo()
+    await choose(wrapper, 'MEMBERS_AND_ABOVE')
+    await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+    await flushPromises()
+    const el = wrapper.find('[data-testid="team-visibility-select"]').element as HTMLSelectElement
+    el.value = 'GUESTS_AND_ABOVE'
+    el.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="team-visibility-confirm-dialog"]').exists()).toBe(false)
+    expect(mocks.updateTeam).not.toHaveBeenCalled()
+  })
+
+  it('確認ダイアログには人数にかかわらず共有リンク・サイネージのトークン無効化の注意書きを出す', async () => {
+    mocks.preview.mockResolvedValue(previewOf({ supportersToRemove: 0, guestsToRemove: 0, pendingApplicationsToReject: 0, supporterInviteTokensToRevoke: 0 }))
+    const wrapper = await mountInfo()
+    await choose(wrapper, 'MEMBERS_AND_ABOVE')
+    await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="team-visibility-confirm-tokens-notice"]').text()).toBe(t('team_visibility.confirmMembersOnly.tokensNotice'))
+  })
+
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'] as const)('%s に注意書きの訳がある', (locale) => {
+    expect(((load(locale).team_visibility as { confirmMembersOnly: { tokensNotice?: string } }).confirmMembersOnly.tokensNotice ?? '').length).toBeGreaterThan(0)
+  })
+})
+
 describe('人数 0 の確認と非公開時のサポーター設定（AC-0159-60b）', () => {
   beforeEach(() => vi.clearAllMocks())
 
