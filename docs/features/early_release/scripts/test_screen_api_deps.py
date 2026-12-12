@@ -3,7 +3,7 @@
 
 閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）は、コミット済みの TSV を入力に読む。FE の画面や
 composable、BE の Controller を変えたのに TSV を再生成し忘れると、巡回は古い入力で緑のまま新しい依存を見逃す。
-ここで「抽出スクリプトの出力 == コミット済み TSV」を比べ、再生成漏れを赤にする（PR 軽量検査で実行）。
+ここで「抽出スクリプトの出力 == コミット済み TSV」を比べ、再生成漏れを赤にする（必須チェック Compile & Test の同居 step `screen_api_list`（.github/workflows/backend-ci.yml の detect ジョブ）で実行）。
 
     python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 """
