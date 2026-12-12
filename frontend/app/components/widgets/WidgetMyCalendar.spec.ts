@@ -5,6 +5,12 @@ import { ref } from 'vue'
 import WidgetMyCalendar from './WidgetMyCalendar.vue'
 import type { CalendarEventItem } from '~/composables/useCalendarEvents'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 const state = {
   currentYear: ref(2026), currentMonth: ref(8), loading: ref(false), calendarLoading: ref(false), loadError: ref(false),
   filteredEvents: ref<CalendarEventItem[]>([]), extendedEvents: ref([]), allScopeOptions: ref([]),

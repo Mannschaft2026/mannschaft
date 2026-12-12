@@ -20,7 +20,6 @@ GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches	FEATURE_GATE_001	A4	範
 GET	/api/v1/teams/{teamId}/matches	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（match）
 GET	/api/v1/matching/requests/{id}/proposals	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（matching）
 GET	/api/v1/system-admin/reports	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（moderation）
-GET	/api/v1/onboarding/progresses/me	FEATURE_GATE_001	A4	範囲内画面（pages/my/index.vue のマイページトップ）がオンボーディング進捗（onboarding）の API を叩く。画面側の要素の非表示で閉じる（A4-2）（onboarding）
 GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（performance）
 GET	/api/v1/{scope}/{scopeId}/property-history/{packageId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（property）
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（property）

@@ -104,8 +104,11 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    ("pages/my/index.vue", "GET", "/api/v1/onboarding/progresses/me"):
+        "閉鎖中（未取得・取得失敗を含む）はオンボーディングのカードを出さず進捗を取らない（pages/my/index.spec.ts）",
 }
-CLOSURE_GUARD_MARK = "useExtendedScope("
+CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
+CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
 # 範囲外ウィジェットの部品表（陣 A3-3）。範囲外の機能に属するダッシュボードウィジェットは、ここで遅延読み込み
 # （`import('~/components/...vue')`）にまとめ、`DashboardExtendedScopeWidget` 経由で、BE のウィジェット一覧
@@ -914,7 +917,7 @@ def analyze():
             raise SystemExit(f"OUT_SCREENS の画面が実在しない: {rel}")
     for (screen, _, _) in CLOSURE_GUARDED_CALLS:
         sp = os.path.join(FE, screen)
-        if not os.path.isfile(sp) or CLOSURE_GUARD_MARK not in rd(sp):
+        if not os.path.isfile(sp) or not any(m in rd(sp) for m in CLOSURE_GUARD_MARKS):
             raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
 
     # 範囲内画面 → API の集計

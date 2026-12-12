@@ -6,6 +6,12 @@ import { computed, ref } from 'vue'
 import Page from './calendar.vue'
 import DashboardErrorState from '~/components/DashboardErrorState.vue'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 // ページ・取得失敗表示は実物。カレンダー取得 composable と通信境界だけ差し替える。
 const state = vi.hoisted(() => ({
   refresh: vi.fn(),

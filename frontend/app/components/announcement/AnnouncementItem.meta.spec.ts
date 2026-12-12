@@ -5,6 +5,12 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AnnouncementItem from './AnnouncementItem.vue'
 import type { AnnouncementFeedItem } from '~/types/announcement'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: () => '日付', fromNow: () => '5時間前' }) }))
 mockNuxtImport('useRouter', () => () => ({ push: vi.fn() }))

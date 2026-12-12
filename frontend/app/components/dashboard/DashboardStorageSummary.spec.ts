@@ -5,6 +5,12 @@ import { reactive } from 'vue'
 import DashboardStorageSummary from '~/components/dashboard/DashboardStorageSummary.vue'
 import type { StorageScopeUsage } from '~/types/storage'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 const getMyStorageUsage = vi.fn()
 const handleApiError = vi.fn()
 const { navigateTo } = vi.hoisted(() => ({ navigateTo: vi.fn() }))

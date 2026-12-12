@@ -189,4 +189,23 @@ describe('pages/my/index.vue — カードの機能フラグ連動', () => {
     expect(links).toContain(TOURNAMENT_FEES)
     expect(links).toContain(RECEIPTS)
   })
+
+  // 先行リリース A4-2（AC-1/4/5）: オンボーディングは範囲外。閉鎖中・未取得ではカードを出さず、進捗 API も呼ばない。
+  it.each(['closed', 'unknown'] as const)(
+    'MY-011: 閉鎖状態 %s ではオンボーディングのカードを出さず、進捗 API を呼ばない',
+    async (state) => {
+      closureState = state
+      const links = await renderedLinks()
+      expect(links).not.toContain('/my/onboarding')
+      expect(links).toContain('/my/join-requests')
+      expect(mockListMyProgresses).not.toHaveBeenCalled()
+    },
+  )
+
+  it('MY-012: 閉鎖が開ならオンボーディングのカードを出し、進捗 API を呼ぶ', async () => {
+    closureState = 'open'
+    const links = await renderedLinks()
+    expect(links).toContain('/my/onboarding')
+    expect(mockListMyProgresses).toHaveBeenCalledTimes(1)
+  })
 })

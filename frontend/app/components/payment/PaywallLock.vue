@@ -40,6 +40,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { isRouteAvailable, filterAvailable } = useRouteAvailability()
 
 const isLocked = computed<boolean>(() => {
   if (props.loading) return false
@@ -54,7 +55,13 @@ const unsatisfiedItems = computed(() => {
   return props.gateResult.requiredItems.filter((item) => !item.satisfied)
 })
 
-const payableItems = computed(() => unsatisfiedItems.value.filter((item) => item.payable === true))
+// 購入ボタンは遷移先（/payments/subscribe/*）が出せるときだけ出す。閉鎖中（範囲外）は出さない（A4-2）
+const payableItems = computed(() =>
+  filterAvailable(
+    unsatisfiedItems.value.filter((item) => item.payable === true),
+    (item) => `/payments/subscribe/${item.paymentItemId}`,
+  ),
+)
 
 const hasNotPayableItem = computed<boolean>(() =>
   unsatisfiedItems.value.some((item) => item.payable !== true),
@@ -67,6 +74,7 @@ const scopeLinkLabel = computed<string>(() =>
 )
 
 function goToSubscribe(paymentItemId: number) {
+  if (!isRouteAvailable(`/payments/subscribe/${paymentItemId}`)) return
   navigateTo(`/payments/subscribe/${paymentItemId}`)
 }
 
