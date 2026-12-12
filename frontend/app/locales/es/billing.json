@@ -183,6 +183,18 @@
           "title": "Diferencia con los beneficios beta",
           "body": "Las funciones con la insignia «Beneficio beta» las ha concedido la administración. Son independientes de los planes y complementos que contrató usted mismo y pueden tener su propia fecha de vencimiento."
         }
+      },
+      "pendingCancellation": {
+        "target": "Cambio a: {plan}",
+        "action": "Cancelar este cambio de plan",
+        "confirm": "¿Cancelar el cambio a {plan}? Tu plan y beneficios actuales continuarán.",
+        "status": {
+          "PROCESSING": "La cancelación está en curso. Recarga la página si el estado no cambia.",
+          "CANCELLED": "Se canceló el cambio de plan.",
+          "PAID": "El pago se completó. Consulta el estado actualizado del contrato.",
+          "EXPIRED": "El cambio de plan ha caducado.",
+          "RETRY_REQUIRED": "Vuelve a intentar la cancelación."
+        }
       }
     },
     "betaPerks": {

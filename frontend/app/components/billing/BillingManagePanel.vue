@@ -13,6 +13,7 @@
 import type {
   BillingActiveContract,
   BillingContractChangeResponse,
+  BillingContractWithChangeCancellation,
   BillingEntitledFeature,
   BillingPendingChange,
   BillingScopeKind,
@@ -46,7 +47,7 @@ const billingApi = useBillingApi()
 const { formatDate } = useDatetime()
 
 const loading = ref(true)
-const activePlan = ref<BillingActiveContract | null>(null)
+const activePlan = ref<BillingContractWithChangeCancellation | null>(null)
 const activeAddons = ref<BillingActiveContract[]>([])
 const entitledFeatures = ref<BillingEntitledFeature[]>([])
 
@@ -68,6 +69,9 @@ async function load(): Promise<boolean> {
   try {
     const res = await billingApi.getEntitlements(props.scopeKind, props.scopeId)
     activePlan.value = res.data.activePlan ?? null
+    if (acceptedCancellationChangeId.value && activePlan.value?.pendingChangeCancellation?.changeId === acceptedCancellationChangeId.value) {
+      acceptedCancellationChangeId.value = null
+    }
     activeAddons.value = res.data.activeAddons ?? []
     entitledFeatures.value = res.data.entitledFeatures ?? []
     return true
@@ -207,6 +211,64 @@ const activePlanPendingChange = computed<BillingPendingChange | null>(() => {
   if (!pc) return null
   return pc.status === 'PENDING_PAYMENT' || pc.status === 'REQUIRES_ACTION' ? pc : null
 })
+
+// 取消は ADMIN 操作とは別に、契約ごとのサーバー認可結果で表示する。
+const cancellationSubmitting = ref(false)
+const cancellationPolling = usePlanChangePolling()
+const cancellationKey = ref<{ changeId: string; version: number; key: string } | null>(null)
+const acceptedCancellationChangeId = ref<string | null>(null)
+const cancellationStatus = computed(() => {
+  const result = activePlan.value?.pendingChangeCancellation
+  if (acceptedCancellationChangeId.value && result?.changeId !== acceptedCancellationChangeId.value) return 'PROCESSING'
+  return result?.status
+})
+const canCancelPendingChange = computed(() => {
+  const plan = activePlan.value
+  const change = plan?.pendingChange
+  return !!(plan?.contractId && typeof plan.version === 'number' && change?.changeId
+    && change.toPlanKey && change.canCancelPendingChange
+    && (change.status === 'REQUIRES_ACTION' || change.status === 'PENDING_PAYMENT')
+    && !(plan.pendingChangeCancellation?.changeId === change.changeId
+      && ['PROCESSING', 'CANCELLED', 'PAID', 'EXPIRED'].includes(plan.pendingChangeCancellation.status ?? ''))
+    && !(acceptedCancellationChangeId.value === change.changeId))
+})
+
+async function pollCancellation() {
+  await cancellationPolling.start(async () => {
+    if (!await load()) return { done: false }
+    return { done: cancellationStatus.value !== 'PROCESSING' }
+  })
+}
+
+async function cancelPendingChange() {
+  const plan = activePlan.value
+  const change = plan?.pendingChange
+  if (cancellationSubmitting.value || !canCancelPendingChange.value || !plan?.contractId
+    || typeof plan.version !== 'number' || !change?.changeId || !change.toPlanKey) return
+  if (!window.confirm(t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey }))) return
+  cancellationSubmitting.value = true
+  const changeId = change.changeId
+  const version = plan.version
+  if (cancellationKey.value?.changeId !== changeId || cancellationKey.value.version !== version) {
+    cancellationKey.value = { changeId, version, key: crypto.randomUUID() }
+  }
+  try {
+    await billingApi.cancelPendingPlanChange(plan.contractId, changeId, version, cancellationKey.value.key)
+    acceptedCancellationChangeId.value = changeId
+    cancellationKey.value = null
+    if (await load() && cancellationStatus.value === 'PROCESSING') await pollCancellation()
+  }
+  catch (err) {
+    handleApiError(err, 'billing.manage.pendingCancellation.failed')
+    const error = err as { status?: number; statusCode?: number; response?: { status?: number } }
+    if (error?.status === 409 || error?.statusCode === 409 || error?.response?.status === 409) cancellationKey.value = null
+    // 競合を含む失敗時は最新状態を取得。応答喪失時の再送は同じ key を使う。
+    await load()
+  }
+  finally {
+    cancellationSubmitting.value = false
+  }
+}
 
 /** 契約の CAS 期待値。欠落時は決め打ちせず undefined を保つ（解約と同じ流儀）。 */
 const planChangeVersion = computed<number | undefined>(() => {
@@ -490,7 +552,9 @@ async function refreshPlanChangeTarget(): Promise<boolean> {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  if (await load() && cancellationStatus.value === 'PROCESSING') await pollCancellation()
+})
 
 defineExpose({ load })
 </script>
@@ -530,6 +594,19 @@ defineExpose({ load })
               </template>
             </p>
           </div>
+          <div v-if="activePlanPendingChange?.toPlanKey" class="text-sm" data-testid="pending-change-target">
+            {{ t('billing.manage.pendingCancellation.target', { plan: activePlanPendingChange.toPlanKey }) }}
+          </div>
+          <Button
+            v-if="canCancelPendingChange"
+            :label="t('billing.manage.pendingCancellation.action')"
+            :disabled="cancellationSubmitting"
+            severity="secondary"
+            outlined
+            size="small"
+            data-testid="cancel-pending-change"
+            @click="cancelPendingChange"
+          />
           <div v-if="canManage" class="flex items-center gap-2">
             <Button
               :label="t('billing.manage.planChange.title')"
@@ -552,7 +629,10 @@ defineExpose({ load })
         <p v-else class="text-sm text-surface-500">
           {{ t('billing.manage.noContract') }}
         </p>
-        <p v-if="!canManage" class="mt-3 text-xs text-surface-400">
+        <p v-if="cancellationStatus" role="status" data-testid="pending-cancellation-status" class="mt-3 text-sm">
+          {{ t(`billing.manage.pendingCancellation.status.${cancellationStatus}`) }}
+        </p>
+        <p v-if="!canManage && !activePlan?.pendingChange?.canCancelPendingChange" class="mt-3 text-xs text-surface-400">
           {{ t('billing.manage.adminOnlyNotice') }}
         </p>
       </SectionCard>
