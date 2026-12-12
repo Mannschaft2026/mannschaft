@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { matchGateKey } from '~/constants/featureGates'
-
 definePageMeta({ middleware: 'auth' })
 
 const onboardingApi = useOnboardingApi()
 const { captureQuiet } = useErrorReport()
 const { t } = useI18n()
-const featureFlagStore = useFeatureFlagStore()
+const { filterAvailable } = useRouteAvailability()
 
 const onboardingActiveCount = ref(0)
 
@@ -158,32 +156,24 @@ const cards = computed<MyPageCard[]>(() => [
 ])
 
 /**
- * 機能フラグで閉じられているカードを落とす。
+ * 機能フラグで閉じられている・先行リリースで閉鎖中のカードを落とす。
  *
  * ## なぜ必要か
- * ここに並ぶカードのうち複数は `GATE_ROUTE_MAP` のガード対象配下にある。
- * フラグを閉じた（β公開前の運用）瞬間、カードは見えるのにクリックすると
- * `middleware/feature-gate.global.ts` に弾かれて `/dashboard` へ戻される、という壊れ方をする。
+ * ここに並ぶカードのうち複数は `GATE_ROUTE_MAP` のガード対象や範囲外の閉鎖表の配下にある。
+ * フラグを閉じた瞬間、カードは見えるのにクリックすると `middleware/feature-gate.global.ts` に弾かれて
+ * `/dashboard` へ戻される（閉鎖中なら閉鎖表示になる）、という壊れ方をする。
  * ナビ層（ここ）と route 層（middleware）で同じ判定を使い、見えるものは必ず踏める状態を保つ。
  *
- * ## 対応表を複製しない
- * ルート → gate_key の対応は `GATE_ROUTE_MAP` が正本であり、
- * 解決は既存の純関数 `matchGateKey()`（middleware の `decideGate` が使うのと同一）に委ねる。
- * ここに gate_key を手書きすると片方だけ直される事故が起きる。
+ * ## 判定を複製しない
+ * 判定は共通部品 `useRouteAvailability().filterAvailable`（先行リリース A4-2。CMP-261201-2347）に委ねる。
+ * ここに gate_key や閉鎖先を手書きすると片方だけ直される事故が起きる。
  *
  * ## 未取得時は隠す（fail-closed）
- * `isEnabled()` は未取得のキーに false を返す。公開フラグは
- * `plugins/feature-flags.client.ts` が起動時に取得するため通常は取得済みだが、
- * 取得前の一瞬は「ガード対象カードが出ない」側に倒れる。route 層と同じく
- * fail-open（踏めないカードを見せる）にはしない。
- * ガード対象外のカード（`matchGateKey()` が null）はフラグ状態に一切依存せず常に出る。
+ * 公開フラグ・閉鎖状態のどちらも、取得前・取得失敗のときは「ガード対象カードが出ない」側に倒れる。
+ * route 層と同じく fail-open（踏めないカードを見せる）にはしない。
+ * どちらの対象でもないカードはフラグ状態に一切依存せず常に出る。
  */
-const visibleCards = computed<MyPageCard[]>(() =>
-  cards.value.filter((card) => {
-    const gateKey = matchGateKey(card.to)
-    return gateKey === null || featureFlagStore.isEnabled(gateKey)
-  }),
-)
+const visibleCards = computed<MyPageCard[]>(() => filterAvailable(cards.value, (card) => card.to))
 
 onMounted(async () => {
   try {

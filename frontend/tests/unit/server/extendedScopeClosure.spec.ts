@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   closureStateFromFlags,
   createClosureStateReader,
+  decideClosureContext,
   isExtendedScopeClosurePageRequest,
+  isPageRequest,
 } from '../../../server/utils/extendedScopeClosure'
 import { buildGateRouteRules } from '~/constants/featureGates'
 
@@ -113,5 +115,134 @@ describe('createClosureStateReader', () => {
     expect(await read()).toBe('unknown')
     expect(logFailure).toHaveBeenCalledTimes(1)
     expect(await read()).toBe('closed')
+  })
+})
+
+/**
+ * 先行リリース A4-2（CMP-261201-2347）検分指摘 1: 範囲内ページの SSR を閉鎖状態の取得で待たせない。
+ * Nitro の middleware がページ要求ごとに閉鎖状態を `event.context` に置き、Vue 側の起動時プラグインはそれを読む（二重取得しない）。
+ * 範囲内ページは最後に取れた値を待たずに使い（古ければ裏で取り直す）、一度も取れていない・直近が失敗なら unknown（導線は隠す）。
+ */
+describe('isPageRequest', () => {
+  it('GET/HEAD のページ要求だけ（API・内部・静的資産・更新系は除く）', () => {
+    expect(isPageRequest('GET', '/dashboard')).toBe(true)
+    expect(isPageRequest('HEAD', '/')).toBe(true)
+    expect(isPageRequest('GET', '/jobs')).toBe(true)
+    expect(isPageRequest('GET', '/api/v1/jobs')).toBe(false)
+    expect(isPageRequest('GET', '/_nuxt/entry.js')).toBe(false)
+    expect(isPageRequest('GET', '/favicon.ico')).toBe(false)
+    expect(isPageRequest('POST', '/dashboard')).toBe(false)
+  })
+})
+
+describe('createClosureStateReader().peek', () => {
+  const closed = [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: false }]
+  const open = [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: true }]
+
+  it('一度も取れていなければ unknown を返し、待たずに裏で取得を始める', async () => {
+    let resolve: ((v: typeof closed) => void) | undefined
+    const fetchFlags = vi.fn(
+      () =>
+        new Promise<typeof closed>((r) => {
+          resolve = r
+        }),
+    )
+    const read = createClosureStateReader({
+      fetchFlags,
+      now: () => 0,
+      ttlMs: 5_000,
+      logFailure: vi.fn(),
+    })
+    expect(read.peek()).toBe('unknown')
+    expect(fetchFlags).toHaveBeenCalledTimes(1)
+    resolve!(closed)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(read.peek()).toBe('closed')
+    expect(fetchFlags).toHaveBeenCalledTimes(1)
+  })
+
+  it('TTL を過ぎても最後に取れた値を待たずに返し、裏で取り直す', async () => {
+    let now = 0
+    const fetchFlags = vi.fn().mockResolvedValueOnce(closed).mockResolvedValueOnce(open)
+    const read = createClosureStateReader({
+      fetchFlags,
+      now: () => now,
+      ttlMs: 5_000,
+      logFailure: vi.fn(),
+    })
+    expect(await read()).toBe('closed')
+    now = 4_999
+    expect(read.peek()).toBe('closed')
+    expect(fetchFlags).toHaveBeenCalledTimes(1)
+    now = 6_000
+    expect(read.peek()).toBe('closed')
+    expect(fetchFlags).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(read.peek()).toBe('open'))
+  })
+
+  it('直近の取得が失敗したら unknown（fail-closed。古い値を使い続けない）', async () => {
+    let now = 0
+    const logFailure = vi.fn()
+    const fetchFlags = vi
+      .fn()
+      .mockResolvedValueOnce(open)
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+    const read = createClosureStateReader({ fetchFlags, now: () => now, ttlMs: 5_000, logFailure })
+    expect(await read()).toBe('open')
+    now = 6_000
+    expect(await read()).toBe('unknown')
+    expect(read.peek()).toBe('unknown')
+    expect(logFailure).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('decideClosureContext', () => {
+  const closed = [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: false }]
+
+  it('ページ要求でなければ何もしない（取得しない）', async () => {
+    const fetchFlags = vi.fn().mockResolvedValue(closed)
+    const read = createClosureStateReader({
+      fetchFlags,
+      now: () => 0,
+      ttlMs: 5_000,
+      logFailure: vi.fn(),
+    })
+    expect(await decideClosureContext('GET', '/api/v1/x', read)).toBeNull()
+    expect(fetchFlags).not.toHaveBeenCalled()
+  })
+
+  it('範囲内ページは取得を待たない（未取得なら unknown を置き、拒否しない）', async () => {
+    const fetchFlags = vi.fn(() => new Promise<typeof closed>(() => {}))
+    const read = createClosureStateReader({
+      fetchFlags,
+      now: () => 0,
+      ttlMs: 5_000,
+      logFailure: vi.fn(),
+    })
+    expect(await decideClosureContext('GET', '/dashboard', read)).toEqual({
+      state: 'unknown',
+      deny: false,
+    })
+  })
+
+  it('閉鎖表に当たるページは取得を待ち、閉なら拒否する', async () => {
+    const fetchFlags = vi.fn().mockResolvedValue(closed)
+    const read = createClosureStateReader({
+      fetchFlags,
+      now: () => 0,
+      ttlMs: 5_000,
+      logFailure: vi.fn(),
+    })
+    expect(await decideClosureContext('GET', '/jobs', read)).toEqual({
+      state: 'closed',
+      deny: true,
+    })
+    // 同じ値を使い回す範囲内ページは閉の値を待たずに得る。
+    expect(await decideClosureContext('GET', '/dashboard', read)).toEqual({
+      state: 'closed',
+      deny: false,
+    })
+    expect(fetchFlags).toHaveBeenCalledTimes(1)
   })
 })

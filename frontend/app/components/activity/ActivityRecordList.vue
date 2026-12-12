@@ -11,8 +11,11 @@ const { getActivities } = useActivityApi()
 const { resolveScopeId } = useActivityScopeId()
 const { handleApiError } = useErrorHandler()
 const activities = ref<ActivityRecordResponse[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const scopeUnavailable = ref(false)
+const hasLoaded = ref(false)
 const loadError = shallowRef<unknown>(null)
+const canCreate = computed(() => hasLoaded.value && !loadError.value && props.isMember)
 const showCreate = ref(false)
 const statusFilter = ref<string | undefined>()
 const statusOptions = computed(() => [
@@ -21,33 +24,64 @@ const statusOptions = computed(() => [
   { label: t('activity.statusLabel.PUBLISHED'), value: 'PUBLISHED' },
 ])
 
+let loadVersion = 0
 async function load(): Promise<void> {
+  const version = ++loadVersion
+  const { scopeType, scopeId: scopeRef } = props
+  const status = statusFilter.value
+  const isCurrent = () =>
+    version === loadVersion &&
+    props.scopeType === scopeType &&
+    props.scopeId === scopeRef &&
+    statusFilter.value === status
+
   loading.value = true
   loadError.value = null
+  scopeUnavailable.value = false
   try {
-    const scopeId = await resolveScopeId(props.scopeType, props.scopeId)
-    if (scopeId === null) throw new Error('活動記録のスコープを解決できません')
-    activities.value = (
-      await getActivities({
-        scope_type: props.scopeType,
-        scope_id: scopeId,
-        status: statusFilter.value,
-      })
-    ).data
+    const scopeId = await resolveScopeId(scopeType, scopeRef, { requireMembershipList: true })
+    if (!isCurrent()) return
+    if (scopeId === null) {
+      activities.value = []
+      hasLoaded.value = false
+      showCreate.value = false
+      scopeUnavailable.value = true
+      return
+    }
+    const result = await getActivities({ scope_type: scopeType, scope_id: scopeId, status })
+    if (!isCurrent()) return
+    activities.value = result.data
+    hasLoaded.value = true
   } catch (error) {
+    if (!isCurrent()) return
+    hasLoaded.value = false
+    showCreate.value = false
     loadError.value = error
     handleApiError(error, '活動記録一覧')
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
-watch(statusFilter, load)
+watch(
+  [() => props.scopeType, () => props.scopeId, statusFilter],
+  ([type, scope], [previousType, previousScope]) => {
+    if (type !== previousType || scope !== previousScope) {
+      activities.value = []
+      hasLoaded.value = false
+      showCreate.value = false
+    }
+    return load()
+  },
+)
 onMounted(load)
+onBeforeUnmount(() => {
+  loadVersion += 1
+})
 </script>
 
 <template>
   <div>
-    <div class="mb-4 mt-3 flex flex-wrap items-center justify-between gap-3">
+    <div v-if="hasLoaded" class="mb-4 mt-3 flex flex-wrap items-center justify-between gap-3">
       <Select
         v-model="statusFilter"
         :options="statusOptions"
@@ -57,7 +91,7 @@ onMounted(load)
         data-testid="activity-status-filter"
       />
       <Button
-        v-if="isMember"
+        v-if="canCreate"
         class="min-h-11 min-w-11"
         :label="t('activity.addRecord')"
         icon="pi pi-plus"
@@ -67,6 +101,12 @@ onMounted(load)
     </div>
     <PageLoading v-if="loading" />
     <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="load" />
+    <DashboardEmptyState
+      v-else-if="scopeUnavailable"
+      data-testid="activity-scope-unavailable"
+      icon="pi pi-lock"
+      :message="t('activity.membersOnly')"
+    />
     <div v-else class="space-y-3">
       <SectionCard v-for="act in activities" :key="act.id">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -121,6 +161,7 @@ onMounted(load)
       />
     </div>
     <ActivityCreateDialog
+      v-if="canCreate"
       v-model:visible="showCreate"
       :scope-type="scopeType"
       :scope-id="scopeId"

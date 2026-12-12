@@ -8,13 +8,14 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  *   - 例外後に submitting が false へ戻る
  */
 const mockSubmitNotice = vi.fn()
+const mockGetMyNotices = vi.fn()
 const handleApiError = vi.fn()
 const notifyError = vi.fn()
 
 vi.mock('~/composables/useFamilyAttendanceNoticeApi', () => ({
   useFamilyAttendanceNoticeApi: () => ({
     submitNotice: mockSubmitNotice,
-    getMyNotices: vi.fn(),
+    getMyNotices: mockGetMyNotices,
   }),
 }))
 mockNuxtImport('useNotification', () => () => ({
@@ -38,6 +39,7 @@ const body = {
 
 beforeEach(() => {
   mockSubmitNotice.mockReset()
+  mockGetMyNotices.mockReset()
   handleApiError.mockReset()
   notifyError.mockReset()
 })
@@ -73,5 +75,36 @@ describe('useFamilyAttendanceNoticeForm.submitNotice', () => {
     expect(submitting.value).toBe(false)
     expect(await submitNotice(body)).toBe(true)
     expect(mockSubmitNotice).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('useFamilyAttendanceNoticeForm.loadMyNotices（CMP-261001-0632）', () => {
+  it('対象日ではなく送信日時の降順で並べ、同時刻はID降順、元の応答は変更しない', async () => {
+    const response = [
+      { id: 1, attendanceDate: '2026-10-05', createdAt: '2026-10-01T09:00:00' },
+      { id: 2, attendanceDate: '2026-10-04', createdAt: '2026-10-01T12:30:00.100' },
+      { id: 3, attendanceDate: '2026-10-04', createdAt: '2026-10-01T12:30:00.100' },
+      { id: 4, attendanceDate: '2026-10-03', createdAt: '2026-10-01T12:30:00.250' },
+    ]
+    mockGetMyNotices.mockResolvedValue(response)
+    const { loadMyNotices, myNotices } = useFamilyAttendanceNoticeForm()
+
+    await loadMyNotices('2026-10-01', '2026-10-05')
+
+    expect(mockGetMyNotices).toHaveBeenCalledWith('2026-10-01', '2026-10-05')
+    expect(myNotices.value.map(notice => notice.id)).toEqual([4, 3, 2, 1])
+    expect(response.map(notice => notice.id)).toEqual([1, 2, 3, 4])
+  })
+
+  it('最新応答が空なら古い履歴を残さない', async () => {
+    mockGetMyNotices.mockResolvedValueOnce([
+      { id: 1, attendanceDate: '2026-10-01', createdAt: '2026-10-01T09:00:00' },
+    ]).mockResolvedValueOnce([])
+    const { loadMyNotices, myNotices } = useFamilyAttendanceNoticeForm()
+
+    await loadMyNotices('2026-10-01', '2026-10-05')
+    expect(myNotices.value).toHaveLength(1)
+    await loadMyNotices('2026-10-01', '2026-10-05')
+    expect(myNotices.value).toEqual([])
   })
 })
