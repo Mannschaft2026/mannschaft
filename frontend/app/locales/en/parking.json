@@ -101,7 +101,8 @@
       "unprocessable": "This space cannot be applied for right now. The list has been refreshed.",
       "visitorReservationNotFound": "Visitor reservation not found. The list has been refreshed",
       "visitorInvalidStatus": "This visitor reservation cannot be changed in its current status. The list has been refreshed",
-      "visitorSelfCheckInDisabled": "At this parking lot, only reception staff and managers can check in or complete visitor reservations"
+      "visitorSelfCheckInDisabled": "At this parking lot, only reception staff and managers can check in or complete visitor reservations",
+      "visitorSelfApprovalForbidden": "Other managers can approve this, so you cannot approve your own visitor reservation. Please ask another manager to approve it"
     },
     "settings": {
       "title": "Parking settings",

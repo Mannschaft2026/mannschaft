@@ -81,6 +81,9 @@ class TeamExtendedProfileServiceTest {
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private TeamExtendedProfileService service;
 
@@ -303,7 +306,7 @@ class TeamExtendedProfileServiceTest {
             // Arrange
             TeamEntity team = buildTeam(TeamEntity.Visibility.GUESTS_AND_ABOVE, null);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             doThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
                     .when(contentVisibilityChecker)
@@ -327,7 +330,7 @@ class TeamExtendedProfileServiceTest {
             ProfileVisibility visibility = new ProfileVisibility(true, true, true, false, true);
             TeamEntity team = buildTeam(TeamEntity.Visibility.PUBLIC, visibility);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             // contentVisibilityChecker.assertCanView は何もしない（PUBLIC チームは通過）
 
@@ -348,7 +351,7 @@ class TeamExtendedProfileServiceTest {
             // Arrange
             TeamEntity team = buildTeam(TeamEntity.Visibility.PUBLIC, null);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             // contentVisibilityChecker.assertCanView は何もしない（PUBLIC チームは通過）
 
@@ -369,7 +372,7 @@ class TeamExtendedProfileServiceTest {
             // Arrange
             TeamEntity team = buildTeam(TeamEntity.Visibility.PUBLIC, null);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             TeamOfficerEntity visibleOfficer = buildOfficer(OFFICER_ID, TEAM_ID, "田中", 1, true);
@@ -395,7 +398,7 @@ class TeamExtendedProfileServiceTest {
             // Arrange
             TeamEntity team = buildTeam(TeamEntity.Visibility.PUBLIC, null);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             TeamOfficerEntity visibleOfficer = buildOfficer(OFFICER_ID, TEAM_ID, "田中", 1, true);
@@ -676,7 +679,7 @@ class TeamExtendedProfileServiceTest {
             // Arrange
             TeamEntity team = buildTeam(TeamEntity.Visibility.PUBLIC, null);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(customFieldRepository.findByTeamIdOrderByDisplayOrderAsc(TEAM_ID))
                     .willReturn(List.of());

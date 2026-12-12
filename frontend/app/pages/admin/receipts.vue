@@ -39,8 +39,15 @@ const scopeType = computed(
 )
 // 領収書はチーム／組織スコープのみが対象（F08.4 §2）。個人スコープでは案内を出して終える。
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
-// 一覧の直リンク防御は DEPUTY_ADMIN 以上。無効化は下の canVoid で別途制限する。
-useAdminScopeGuard('DEPUTY_ADMIN')
+// 直リンク防御（CMP-260917-1351 課題B）。MEMBER 以下はダッシュボードへ戻す。
+// 所属一覧の取得失敗は下の権限確認（useReceiptManageAccess）が画面内にエラーを出すので、ガードのトーストは重ねない。
+useAdminScopeGuard('DEPUTY_ADMIN', undefined, { silentLoadError: true })
+// CMP-261208-1107: 領収書の管理は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（BE の ReceiptManageAccessGuard と同じ判定）。
+// 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」だけを出す（案内先は置かない。マスター裁定 2026-12-11）。
+// 無効化はさらに所属スコープ ADMIN に限る（下の canVoid。CMP-260902-1017）。
+const manageAccess = useReceiptManageAccess(computed(() => scopeStore.current.type), scopeId)
+const manageState = manageAccess.state
+const canManage = computed(() => manageState.value === 'allowed')
 const scopeReady = computed(() =>
   ['team', 'organization'].includes(scopeStore.current.type) && !!scopeId.value,
 )
@@ -69,13 +76,13 @@ function hasScopeRole(roles: string[]) {
     )
 }
 
-// 無効化は所属スコープ ADMIN 限定（CMP-260902-1017）。
-const isScopeAdmin = computed(() => hasScopeRole(['ADMIN']))
+// 無効化は管理権限（CMP-261208-1107）に加えて所属スコープ ADMIN 限定（CMP-260902-1017。
+// BE voidReceipt / bulkVoidReceipts の isAdmin 判定と同じ。RECEIPT_MANAGE を委譲された DEPUTY_ADMIN にも出さない）。
+const isScopeAdmin = computed(() => canManage.value && hasScopeRole(['ADMIN']))
 const canVoid = isScopeAdmin
-// 承認・発行は本戦役では変更しない（別戦役・要件判断待ち。docs/features/F08.4_receipt.md の
-// 「CMP-260902-1017 の部分対応」参照）。BE approveReceipt の checkAdminOrAbove と同じく
-// ADMIN/DEPUTY_ADMIN に出す。
-const canApprove = computed(() => hasScopeRole(['ADMIN', 'DEPUTY_ADMIN']))
+// 承認は BE approveReceipt の ReceiptManageAccessGuard（ADMIN、または RECEIPT_MANAGE 付き DEPUTY_ADMIN）と同じく、
+// 管理権限があり所属ロールが ADMIN/DEPUTY_ADMIN のときに、下書きの行にだけ出す。
+const canApprove = computed(() => canManage.value && hasScopeRole(['ADMIN', 'DEPUTY_ADMIN']))
 
 // 新規発行ダイアログ
 const showIssueDialog = ref(false)
@@ -111,7 +118,7 @@ async function load() {
   loadedScopeKey.value = null
   receipts.value = []
   totalRecords.value = 0
-  if (!requestScopeKey) {
+  if (!requestScopeKey || !canManage.value) {
     loading.value = false
     return
   }
@@ -137,18 +144,42 @@ async function load() {
 }
 
 // スコープが確定してから初回発火する（空の scopeId を Long へ送ると 400 になるため）。
-watch([() => scopeStore.current.type, scopeId], () => {
-  // スコープ切替後に前スコープの遅いプレビューを表示しない。
-  reissueRequestSerial += 1
-  reissueLoadingId.value = null
-  reissuePreview.value = null
-  showReissuePreview.value = false
-  page.value = 0
-  showVoidDialog.value = false
-  voidTargetId.value = null
-  voidScopeKey.value = null
-  load()
-}, { immediate: true })
+watch(
+  [() => scopeStore.current.type, scopeId],
+  () => {
+    // スコープ切替後に前スコープの遅いプレビューを表示しない。
+    reissueRequestSerial += 1
+    reissueLoadingId.value = null
+    reissuePreview.value = null
+    showReissuePreview.value = false
+    page.value = 0
+    showVoidDialog.value = false
+    voidTargetId.value = null
+    voidScopeKey.value = null
+    // 権限確認の間に前スコープの一覧を残さない（前スコープの行で無効化ボタンを出さない）。
+    loadRequestSequence += 1
+    loadedScopeKey.value = null
+    receipts.value = []
+    totalRecords.value = 0
+    loading.value = false
+    void refresh()
+  },
+  { immediate: true },
+)
+
+/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。 */
+async function refresh() {
+  let access
+  try {
+    access = await manageAccess.check()
+  } catch (err) {
+    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由を利用者に見せる。
+    console.error('[receipts] 権限の取得に失敗しました', err)
+    handleApiError(err, 'receipts.permission')
+    return
+  }
+  if (access === 'allowed') await load()
+}
 
 function onPage(event: { page: number; rows: number }) {
   page.value = event.page
@@ -337,6 +368,8 @@ function statusLabel(row: ReceiptSummary): string {
           />
         </NuxtLink>
         <Button
+          v-if="canManage"
+          data-testid="receipt-issue-button"
           :label="t('receipt.list.issueButton')"
           icon="pi pi-plus"
           :disabled="!scopeReady"
@@ -360,6 +393,33 @@ function statusLabel(row: ReceiptSummary): string {
     >
       <i class="pi pi-info-circle mr-1" />
       {{ t('receipt.list.notice.scopeNotReady') }}
+    </div>
+
+    <div
+      v-else-if="manageState === 'forbidden'"
+      data-testid="receipt-forbidden"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <p data-testid="receipt-forbidden-title" class="font-semibold text-surface-800 dark:text-surface-100">
+        <i class="pi pi-lock mr-1" />{{ t('receipt.list.forbidden.title') }}
+      </p>
+    </div>
+
+    <div
+      v-else-if="manageState === 'error'"
+      data-testid="receipt-permission-error"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-exclamation-triangle mr-1" />
+      {{ t('receipt.list.notice.permissionLoadFailed') }}
+    </div>
+
+    <div
+      v-else-if="manageState !== 'allowed'"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-spin pi-spinner mr-1" />
+      {{ t('receipt.list.notice.checkingPermission') }}
     </div>
 
     <DataTable

@@ -70,7 +70,7 @@ public class ReceiptService {
 
     /**
      * 領収書を発行する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）発行可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -81,7 +81,7 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse createReceipt(ReceiptScopeType scopeType, Long scopeId,
                                          Long userId, CreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
 
         ReceiptIssuerSettingsEntity settings = issuerSettingsRepository
                 .findByScopeTypeAndScopeIdForUpdate(scopeType, scopeId)
@@ -177,7 +177,7 @@ public class ReceiptService {
 
     /**
      * 領収書を一括発行する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）発行可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -188,7 +188,7 @@ public class ReceiptService {
     @Transactional
     public BulkResultResponse bulkCreateReceipts(ReceiptScopeType scopeType, Long scopeId,
                                                   Long userId, BulkCreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
 
         if (request.getMemberPaymentIds().size() > 50) {
             throw new BusinessException(ReceiptErrorCode.BULK_LIMIT_EXCEEDED);
@@ -343,7 +343,7 @@ public class ReceiptService {
 
     /**
      * 下書き領収書を承認する（DRAFT → ISSUED）。
-     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ承認可能。
+     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）承認可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -355,7 +355,7 @@ public class ReceiptService {
     public ReceiptResponse approveReceipt(ReceiptScopeType scopeType, Long scopeId,
                                            Long receiptId, Long userId) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(userId, receipt.getScopeId(), receipt.getScopeType().name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, receipt.getScopeType(), receipt.getScopeId());
 
         if (receipt.getStatus() != ReceiptStatus.DRAFT) {
             throw new BusinessException(ReceiptErrorCode.NOT_DRAFT);
@@ -382,7 +382,7 @@ public class ReceiptService {
 
     /**
      * 発行前プレビューを取得する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ実行可能（発行フローの一部）。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）実行可能（発行フローの一部）。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -392,7 +392,7 @@ public class ReceiptService {
      */
     public ReceiptPreviewResponse previewReceipt(ReceiptScopeType scopeType, Long scopeId,
                                                   Long actorUserId, CreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
 
         ReceiptIssuerSettingsEntity settings = issuerSettingsRepository
                 .findByScopeTypeAndScopeId(scopeType, scopeId)
@@ -433,7 +433,7 @@ public class ReceiptService {
 
     /**
      * 無効化済み領収書のデータを流用して再発行プレビューを取得する。
-     * 認可: 元領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ実行可能。
+     * 認可: 元領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）実行可能。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -445,7 +445,7 @@ public class ReceiptService {
     public ReceiptPreviewResponse reissuePreview(ReceiptScopeType scopeType, Long scopeId,
                                                   Long receiptId, Long actorUserId, ReissueReceiptRequest request) {
         ReceiptEntity original = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(actorUserId, original.getScopeId(), original.getScopeType().name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, original.getScopeType(), original.getScopeId());
 
         if (!original.isVoided()) {
             throw new BusinessException(ReceiptErrorCode.NOT_VOIDED);
@@ -506,7 +506,7 @@ public class ReceiptService {
 
     /**
      * 発行済み領収書一覧を取得する（{@code /api/v1/admin/receipts} 用、ページネーション対応）。
-     * 認可: 指定スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（認可根治戦役 CMP-260917-1350 Phase 1）。
+     * 認可: 指定スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ閲覧可能（CMP-261208-1107。旧: 認可根治戦役 CMP-260917-1350 Phase 1 で ADMIN/DEPUTY_ADMIN）。
      * 組織サイドバーで ADMIN/DEPUTY_ADMIN 限定表示している機能のため、従来の checkMembership
      * （MEMBER も閲覧可能だった）から checkAdminOrAbove へ引き上げた。メンバー本人用の
      * {@code /api/v1/my/receipts}（{@link com.mannschaft.app.receipt.service.ReceiptMyService} 等）
@@ -521,7 +521,7 @@ public class ReceiptService {
      */
     public PagedResponse<ReceiptSummaryResponse> listReceipts(ReceiptScopeType scopeType, Long scopeId,
                                                                int page, int size, Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
 
         Pageable pageable = PageRequest.of(page, size);
         Page<ReceiptEntity> receiptPage = receiptRepository
@@ -557,8 +557,10 @@ public class ReceiptService {
     }
 
     /**
-     * 認可前に領収書と入力scopeを照合する。自ドメインのscalarだけをTX外へ返す。
-     * 不一致・不在の既存404を認可より先に維持し、entityを持ち出さない。
+     * 管理用の詳細・PDF で、入力 scope の認可（{@code ReceiptManagementReadFacade} が先に
+     * {@link ReceiptManageAccessGuard#requireManage} で行う）を通った後に、領収書と入力 scope を照合する。
+     * 不在・scope 不一致は 404（RECEIPT_002）。権限のない者は照合に届かないため、不在と実在で応答が割れない。
+     * 自ドメインの scalar だけを TX 外へ返し、entity を持ち出さない。
      */
     public ReceiptReadScope resolveManagementReadScope(ReceiptScopeType scopeType, Long scopeId, Long receiptId) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
@@ -570,7 +572,7 @@ public class ReceiptService {
 
     /**
      * 領収書メールを送信する。
-     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ送信可能。
+     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）送信可能。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -583,7 +585,7 @@ public class ReceiptService {
     public SendEmailResponse sendEmail(ReceiptScopeType scopeType, Long scopeId,
                                         Long receiptId, Long actorUserId, SendEmailRequest request) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(actorUserId, receipt.getScopeId(), receipt.getScopeType().name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, receipt.getScopeType(), receipt.getScopeId());
 
         String email = request.getEmail();
         if ((email == null || email.isBlank()) && receipt.getRecipientUserId() == null) {

@@ -38,6 +38,14 @@ const api = vi.fn(async (path: string, options?: { method?: string; body?: unkno
     return { data: [{ ...receipt, id, receiptNumber: `R-${id}` }], meta: { total: 1, page: 0, size: 20, totalPages: 1 } }
   }
   if (path.includes('/void?')) return { data: { ...receipt, isVoided: true } }
+  // CMP-261208-1107 の管理権限確認（/me/permissions）。所属ロールをそのまま返し、DEPUTY_ADMIN には
+  // RECEIPT_MANAGE を委譲済みとする（委譲なしの扱いは receipts-manage-permission.spec.ts が持つ）。
+  const permissions = path.match(/^\/api\/v1\/(teams|organizations)\/([^/]+)\/me\/permissions$/)
+  if (permissions) {
+    const affiliations = permissions[1] === 'teams' ? useTeamStore().myTeams : useOrganizationStore().myOrganizations
+    const role = affiliations.find(item => item.slug === permissions[2])?.role ?? null
+    return { data: { roleName: role, permissions: role === 'DEPUTY_ADMIN' ? ['RECEIPT_MANAGE'] : [], scopeAdmin: role === 'ADMIN' } }
+  }
   throw new Error(`Unexpected API: ${path}`)
 })
 mockNuxtImport('useApi', () => () => api)

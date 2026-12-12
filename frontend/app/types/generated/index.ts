@@ -13802,6 +13802,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/team/members/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 紹介写真の署名URLを取得 */
+        get: operations["getMemberProfilePhoto"];
+        put?: never;
+        /** 本人の紹介写真をアップロード */
+        post: operations["uploadMemberProfilePhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/team/members/bulk": {
         parameters: {
             query?: never;
@@ -28772,7 +28790,10 @@ export interface paths {
         delete: operations["deleteTeam"];
         options?: never;
         head?: never;
-        /** チーム更新（ADMIN/DEPUTY のみ） */
+        /**
+         * チーム更新（ADMIN/DEPUTY のみ）
+         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す
+         */
         patch: operations["updateTeam"];
         trace?: never;
     };
@@ -29010,6 +29031,23 @@ export interface paths {
         patch: operations["setVisibility"];
         trace?: never;
     };
+    "/api/v1/team/pages/{id}/self-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** チーム紹介ページの本人編集許可を変更 */
+        patch: operations["updateSelfEdit"];
+        trace?: never;
+    };
     "/api/v1/team/pages/{id}/publish": {
         parameters: {
             query?: never;
@@ -29025,6 +29063,23 @@ export interface paths {
         head?: never;
         /** 公開ステータス変更 */
         patch: operations["changeStatus_6"];
+        trace?: never;
+    };
+    "/api/v1/team/members/{id}/self": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 本人のメンバー紹介を更新 */
+        patch: operations["selfEditMember"];
         trace?: never;
     };
     "/api/v1/team/members/reorder": {
@@ -37894,6 +37949,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/visibility-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）
+         * @description 公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）
+         */
+        get: operations["getVisibilityChangePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/transfer-ownership-offers/pending": {
         parameters: {
             query?: never;
@@ -41518,6 +41593,43 @@ export interface paths {
          * @description 未ログインで実行可能。全テナント共通の固定カテゴリマスタ（i18nキー込み・表示順・PIIなし）を返す。
          */
         get: operations["getCategories_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 匿名公開フィーチャーフラグ取得 */
+        get: operations["getAnonymousFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/blog-posts/preview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ブログ記事プレビュー取得（ログイン不要）
+         * @description プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。
+         */
+        get: operations["getBlogPostPreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55254,6 +55366,8 @@ export interface components {
             /** @description チームのIANAタイムゾーン */
             timezone?: string;
             visibility?: components["schemas"]["TeamVisibilityDto"];
+            /** @description 公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null） */
+            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"];
         };
         TeamSocialDto: {
             /** Format: int64 */
@@ -55270,6 +55384,16 @@ export interface components {
         TeamVisibilityDto: {
             supporterEnabled?: boolean;
             visibility?: string;
+        };
+        TeamVisibilityTransitionDto: {
+            /** Format: int32 */
+            rejectedApplications: number;
+            /** Format: int32 */
+            removedGuests: number;
+            /** Format: int32 */
+            removedSupporters: number;
+            /** Format: int32 */
+            revokedSupporterInviteTokens: number;
         };
         OrderItem: {
             /** Format: int32 */
@@ -66058,6 +66182,12 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        ApiResponseMemberProfilePhotoResponse: {
+            data?: components["schemas"]["MemberProfilePhotoResponse"];
+        };
+        MemberProfilePhotoResponse: {
+            signedUrl?: string;
+        };
         BulkCreateMemberRequest: {
             members: components["schemas"]["BulkMemberItem"][];
             /** Format: int64 */
@@ -72696,6 +72826,17 @@ export interface components {
             /** Format: int32 */
             mitayoCount?: number;
         };
+        ApiResponseBlogPreviewTokenResponse: {
+            data?: components["schemas"]["BlogPreviewTokenResponse"];
+        };
+        BlogPreviewTokenResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int64 */
+            postId?: number;
+            previewToken?: string;
+            previewUrl?: string;
+        };
         BlogMediaUploadUrlRequest: {
             /** Format: int64 */
             blog_post_id?: number;
@@ -74694,6 +74835,8 @@ export interface components {
         UpdateTeamRequest: {
             city?: string;
             cityCode?: string;
+            /** @description 公開範囲をメンバー限定へ変えるときは true 必須（サポーター・ゲストが外れることの確認）。それ以外では無視 */
+            confirmSupporterRemoval?: boolean;
             mapEmbedUrl?: string;
             name?: string;
             nameKana?: string;
@@ -74794,6 +74937,13 @@ export interface components {
         };
         SetVisibilityRequest: {
             isPublic: boolean;
+        };
+        UpdatePageSelfEditRequest: {
+            allowSelfEdit: boolean;
+        };
+        SelfEditMemberProfileRequest: {
+            bio?: string;
+            customFieldValues?: string;
         };
         ApiResponseReorderResponse: {
             data?: components["schemas"]["ReorderResponse"];
@@ -80301,6 +80451,43 @@ export interface components {
         ApiResponseListAdminModuleItem: {
             data?: components["schemas"]["AdminModuleItem"][];
         };
+        ApiResponseTeamVisibilityChangePreviewResponse: {
+            data?: components["schemas"]["TeamVisibilityChangePreviewResponse"];
+        };
+        /** @description 公開範囲変更の事前問い合わせ */
+        TeamVisibilityChangePreviewResponse: {
+            /** @description 現在の公開範囲 */
+            currentVisibility: string;
+            /**
+             * Format: int32
+             * @description 外れるゲスト数
+             */
+            guestsToRemove: number;
+            /**
+             * Format: int32
+             * @description 却下される PENDING のサポーター申請数
+             */
+            pendingApplicationsToReject: number;
+            /** @description 現在がメンバー限定以外で指定がメンバー限定のとき true（人数 0 でも true） */
+            requiresConfirmation: boolean;
+            /**
+             * Format: int32
+             * @description 無効化される未失効の SUPPORTER 招待トークン数
+             */
+            supporterInviteTokensToRevoke: number;
+            /**
+             * Format: int32
+             * @description 外れる在籍サポーター数
+             */
+            supportersToRemove: number;
+            /** @description 指定した公開範囲 */
+            targetVisibility: string;
+            /**
+             * Format: int64
+             * @description 判定時点のチームの楽観ロック版。PATCH の version にそのまま使う
+             */
+            version: number;
+        };
         ApiResponseListTransferOwnershipOfferResponse: {
             data?: components["schemas"]["TransferOwnershipOfferResponse"][];
         };
@@ -83598,6 +83785,22 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponseListPublicFeatureFlagResponse: {
+            data?: components["schemas"]["PublicFeatureFlagResponse"][];
+        };
+        /** @description 公開フィーチャーフラグ */
+        PublicFeatureFlagResponse: {
+            /**
+             * @description 有効フラグ
+             * @example true
+             */
+            enabled?: boolean;
+            /**
+             * @description フラグキー
+             * @example FEATURE_NEW_UI
+             */
+            flagKey?: string;
+        };
         PagePublicPostCommentResponse: {
             content?: components["schemas"]["PublicPostCommentResponse"][];
             empty?: boolean;
@@ -83615,6 +83818,15 @@ export interface components {
             totalElements?: number;
             /** Format: int32 */
             totalPages?: number;
+        };
+        ApiResponseBlogPreviewResponse: {
+            data?: components["schemas"]["BlogPreviewResponse"];
+        };
+        BlogPreviewResponse: {
+            body?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            title?: string;
         };
         ApiResponsePublicBillingCatalogResponse: {
             data?: components["schemas"]["PublicBillingCatalogResponse"];
@@ -86857,22 +87069,6 @@ export interface components {
         };
         ApiResponseListPermissionResponse: {
             data?: components["schemas"]["PermissionResponse"][];
-        };
-        ApiResponseListPublicFeatureFlagResponse: {
-            data?: components["schemas"]["PublicFeatureFlagResponse"][];
-        };
-        /** @description 公開フィーチャーフラグ */
-        PublicFeatureFlagResponse: {
-            /**
-             * @description 有効フラグ
-             * @example true
-             */
-            enabled?: boolean;
-            /**
-             * @description フラグキー
-             * @example FEATURE_NEW_UI
-             */
-            flagKey?: string;
         };
         ApiResponseListFamilyPersonalTimetableResponse: {
             data?: components["schemas"]["FamilyPersonalTimetableResponse"][];
@@ -121714,6 +121910,57 @@ export interface operations {
             };
         };
     };
+    getMemberProfilePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfilePhotoResponse"];
+                };
+            };
+        };
+    };
+    uploadMemberProfilePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfilePhotoResponse"];
+                };
+            };
+        };
+    };
     bulkCreateMembers: {
         parameters: {
             query?: never;
@@ -142637,7 +142884,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewTokenResponse"];
                 };
             };
         };
@@ -149906,6 +150153,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamResponse"];
                 };
             };
+            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamResponse"];
+                };
+            };
         };
     };
     unarchiveTeam: {
@@ -150420,6 +150676,32 @@ export interface operations {
             };
         };
     };
+    updateSelfEdit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePageSelfEditRequest"];
+            };
+        };
+        responses: {
+            /** @description 変更成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamPageResponse"];
+                };
+            };
+        };
+    };
     changeStatus_6: {
         parameters: {
             query?: never;
@@ -150442,6 +150724,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTeamPageResponse"];
+                };
+            };
+        };
+    };
+    selfEditMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfEditMemberProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfileResponse"];
                 };
             };
         };
@@ -165414,6 +165722,57 @@ export interface operations {
             };
         };
     };
+    getVisibilityChangePreview: {
+        parameters: {
+            query: {
+                visibility: string;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description visibility が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description 当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description チームが存在しない（TEAM_001） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+        };
+    };
     listPendingTeamOffers: {
         parameters: {
             query?: never;
@@ -170374,6 +170733,48 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRecruitmentCategoryResponse"];
+                };
+            };
+        };
+    };
+    getAnonymousFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicFeatureFlagResponse"];
+                };
+            };
+        };
+    };
+    getBlogPostPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewResponse"];
                 };
             };
         };
@@ -179371,7 +179772,6 @@ export interface operations {
                 teamId?: string;
                 organizationId?: string;
                 userId?: string;
-                previewToken?: string;
             };
             header?: never;
             path: {

@@ -987,6 +987,23 @@
       "failed": "自动保存失败。您输入的内容仍保留在此页面。请稍后点击“保存”。",
       "failedInvalid": "部分输入内容无法保存，因此自动保存失败（标题最多200字，正文最多50,000字）。您输入的内容仍保留在此页面。"
     },
+    "preview": {
+      "pageTitle": "预览",
+      "invalid": "链接无效或已过期。",
+      "notice": "这是尚未发布的草稿预览。",
+      "expiresAt": "链接有效期至：{time}",
+      "title": "预览链接",
+      "description": "生成一个链接，让没有账号的人也能查看此草稿。链接 24 小时后失效，重新生成后旧链接将不可用。",
+      "issue": "生成预览链接",
+      "copy": "复制链接",
+      "revoke": "停用",
+      "copied": "已复制链接",
+      "copyFailed": "无法复制链接",
+      "issueFailed": "生成预览链接失败",
+      "revokeFailed": "停用预览链接失败",
+      "revoked": "已停用预览链接",
+      "onceNotice": "此链接仅在此刻显示。离开此页面后将无法再次显示，需要时请重新生成。"
+    },
     "tag": {
       "heading": "标签",
       "addButton": "添加标签",
@@ -2351,6 +2368,7 @@
     "addRecord": "添加记录",
     "participantCount": "{count} 名参与者",
     "noRecords": "暂无活动记录",
+    "membersOnly": "只有该团队或组织的成员可以查看其活动列表。",
     "loadError": "获取活动记录失败",
     "create": {
       "dialogTitle": "添加活动记录",
@@ -2693,7 +2711,23 @@
     "PUBLIC": "公开",
     "GUESTS_AND_ABOVE": "访客及以上",
     "SUPPORTERS_AND_ABOVE": "支持者及以上",
-    "MEMBERS_AND_ABOVE": "成员及以上"
+    "MEMBERS_AND_ABOVE": "仅限成员",
+    "label": "公开范围",
+    "save": "保存公开范围",
+    "confirmRequired": "将公开范围改为“仅限成员”需要确认。请再次保存。",
+    "conflictReload": "其他人已更新团队。请确认最新状态后重试。",
+    "transitionDone": "已更改公开范围（移出了 {supporters} 位支持者和 {guests} 位访客）",
+    "saved": "已更改公开范围",
+    "supporterSettingInactive": "仅限成员的团队不接受支持者（改回公开范围后该设置将重新生效）",
+    "supporterInviteDisabled": "仅限成员的团队无法发出支持者邀请",
+    "confirmMembersOnly": {
+      "title": "将公开范围改为“仅限成员”",
+      "body": "{supporters} 位支持者和 {guests} 位访客将被移出团队并收到通知。{applications} 条待审批的支持者申请将被驳回，{tokens} 个支持者邀请将失效。改回后也不会自动恢复。",
+      "bodyNone": "没有需要移出的人，也没有待审批的支持者申请和支持者邀请。要将公开范围改为“仅限成员”吗？",
+      "confirm": "移出并更改",
+      "cancel": "取消",
+      "tokensNotice": "无论上述人数多少，该团队的文件共享链接和电子看板访问令牌也将失效。"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "公开",
@@ -3173,6 +3207,23 @@
       "title": "成员介绍",
       "retry": "重试",
       "fieldsError": "无法读取自定义字段"
+    },
+    "selfEdit": {
+      "setting": "允许本人编辑",
+      "open": "编辑我的介绍",
+      "bio": "个人介绍",
+      "loadFailed": "无法加载可编辑项目",
+      "saveSuccess": "介绍已保存",
+      "saveFailed": "无法保存介绍",
+      "settingOn": "本人编辑：允许",
+      "settingOff": "本人编辑：禁止",
+      "photo": "照片",
+      "photoUpload": "保存照片",
+      "photoAlt": "{name}的照片",
+      "photoLoadFailed": "无法加载照片",
+      "photoInvalid": "请选择不超过 5 MB 的 JPEG、PNG 或 WebP",
+      "photoSuccess": "照片已保存",
+      "photoFailed": "无法保存照片"
     }
   },
   "memberPermissions": {
@@ -3260,7 +3311,7 @@
       "PUBLIC": "公开",
       "GUESTS_AND_ABOVE": "访客及以上",
       "SUPPORTERS_AND_ABOVE": "支持者及以上",
-      "MEMBERS_AND_ABOVE": "成员及以上"
+      "MEMBERS_AND_ABOVE": "仅限成员"
     }
   },
   "relativeTime": {

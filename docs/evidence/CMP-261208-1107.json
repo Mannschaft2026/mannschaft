@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-1107",
+  "scope": "app",
+  "implementation": {
+    "pr": 5651,
+    "sha": "6c9784bffc1eaef0845a7fb84e37b2412919d505",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48769304730,
+        "baseEvidenceRunIds": [48769903152],
+        "fixPr": 5650,
+        "reason": "main の FE 単体テスト teamAccessShellAll.spec.ts（Unit test (vitest) ステップ）の赤に巻き込まれた（同じ時間帯に別ブランチの run 48769903152 も同じステップで失敗。本 PR は当該 spec とその依存を変更していない）。修正 PR #5650 でモックを現行実装に合わせて復旧した"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ADMIN・RECEIPT_MANAGE 委譲済みの DEPUTY_ADMIN は一覧・詳細・PDF が 200。委譲なしの DEPUTY・MEMBER（他人分も本人分も）・RECEIPT_MANAGE 入りグループを持つ MEMBER・SUPPORTER・SYSTEM_ADMIN のみは 403 COMMON_002（TEAM・ORG の両 scope）",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "ReceiptManageAccessGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/service/ReceiptManageAccessGuardTest.java" },
+        { "name": "ReceiptServiceListReceiptsAuthzTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptServiceListReceiptsAuthzTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "詳細・PDF は権限のない者には不在 ID も実在 ID と同じ 403、権限のある者の不在 ID は 404 RECEIPT_002",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "ReceiptManageAccessGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/service/ReceiptManageAccessGuardTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他テナントの ADMIN は被害側 scopeId を指定すると 403、自分の scopeId で他テナントの ID を指定すると 404",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "OrganizationAdminReadScopeContractIT", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "拒否時に本文へ宛名・金額・%PDF を含めず、receipt_pdf_archives を増やさない",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "CSV・ZIP・発行待ちキュー一覧など管理系の経路も、委譲なしの DEPUTY は 403、委譲ありは 2xx",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "ReceiptExportServiceAuthzTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/service/ReceiptExportServiceAuthzTest.java" },
+        { "name": "ReceiptQueueServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptQueueServiceTest.java" },
+        { "name": "ReceiptExportServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptExportServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "本人は /api/v1/my/receipts/{id}/pdf で自分の領収書を 200 で取得できる",
+      "tests": [
+        { "name": "ReceiptManageRoleMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "RECEIPT_MANAGE は権限カタログにあり、既定付与は ADMIN だけ",
+      "tests": [
+        { "name": "DeadPermissionCatalogFlywayIT", "evidence": "backend/src/test/java/com/mannschaft/app/role/DeadPermissionCatalogFlywayIT.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "委譲の迂回の封鎖: 委譲なし DEPUTY は RECEIPT_MANAGE 入りグループを作成できず自分へ割り当てられない（403・行を作らない）。委譲ありの DEPUTY もさらに委譲するグループは作れない。ADMIN は作成 201",
+      "tests": [
+        { "name": "receiptManageIsAdminOnlyGrantable", "evidence": "backend/src/test/java/com/mannschaft/app/role/service/PermissionGroupServiceTest.java" },
+        { "name": "createPermissionGroup_receiptManageRejectsDeputy", "evidence": "backend/src/test/java/com/mannschaft/app/role/service/PermissionGroupServiceTest.java" },
+        { "name": "assignPermissionGroups_receiptManageSelfAssignRejectsDeputy", "evidence": "backend/src/test/java/com/mannschaft/app/role/service/PermissionGroupServiceTest.java" },
+        { "name": "deputyCannotCreateReceiptManageGroup", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "deputyCannotSelfAssignReceiptManageGroup", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "FE: 委譲なしの DEPUTY のサイドバーに領収書を出さない",
+      "tests": [
+        { "name": "ReceiptSidebarManage", "evidence": "frontend/tests/unit/components/ReceiptSidebarManage.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "FE: 委譲なしの DEPUTY は一覧 API を呼ばず「権限がありません」だけを表示する（案内リンクなし）",
+      "tests": [
+        { "name": "receipts-manage-permission", "evidence": "frontend/tests/unit/pages/admin/receipts-manage-permission.spec.ts" },
+        { "name": "admin-guard-before-api", "evidence": "frontend/tests/unit/pages/admin/admin-guard-before-api.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "FE: 権限 API・所属一覧の取得失敗は権限なしにせず読み込みエラー（receipt-permission-error）にする。後発の取得に追い越されても正しく判定する",
+      "tests": [
+        { "name": "receipts-affiliation-failure", "evidence": "frontend/tests/unit/pages/admin/receipts-affiliation-failure.spec.ts" },
+        { "name": "receipts-manage-permission", "evidence": "frontend/tests/unit/pages/admin/receipts-manage-permission.spec.ts" },
+        { "name": "useOrganizationStore", "evidence": "frontend/app/stores/useOrganizationStore.spec.ts" },
+        { "name": "useAdminScopeGuard", "evidence": "frontend/tests/unit/composables/useAdminScopeGuard.spec.ts" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48769304582 },
+    { "runId": 48769304743 },
+    { "runId": 48769304590 },
+    { "runId": 48769304763 },
+    { "runId": 48769304624 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5651"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-1107-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-1107-exploratory.md"
+    }
+  },
+  "regressions": []
+}

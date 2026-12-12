@@ -5,9 +5,15 @@ import com.mannschaft.app.team.service.TeamOrgSummaryService;
 import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamClosurePolicy;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -38,6 +44,7 @@ import com.mannschaft.app.team.dto.RenameSlugRequest;
 import com.mannschaft.app.team.dto.TeamOrgSummaryResponse;
 import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.TeamSummaryResponse;
+import com.mannschaft.app.team.dto.TeamVisibilityChangePreviewResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
 import com.mannschaft.app.supporter.dto.BulkApproveRequest;
 import com.mannschaft.app.supporter.dto.FollowStatusResponse;
@@ -93,6 +100,8 @@ public class TeamController {
     private final FollowService followService;
     private final TeamClosurePolicy teamClosurePolicy;
     private final ContentVisibilityChecker contentVisibilityChecker;
+    private final TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     // ========================================
@@ -167,17 +176,46 @@ public class TeamController {
     }
 
     @PatchMapping("/{slug}")
-    @Operation(summary = "チーム更新（ADMIN/DEPUTY のみ）")
+    @Operation(summary = "チーム更新（ADMIN/DEPUTY のみ）",
+            description = "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。"
+                    + "サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・"
+                    + "サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "当該チームの ADMIN/DEPUTY でない")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、"
+                    + "または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない")
     public ResponseEntity<ApiResponse<TeamResponse>> updateTeam(
             @PathVariable String slug, @Valid @RequestBody UpdateTeamRequest req) {
         Long id = teamService.resolveTeamId(slug);
+        Long userId = SecurityUtils.getCurrentUserId();
         // F00 正準: チームそのものの設定変更は当該チームの ADMIN/DEPUTY 相当のみ許可する
         //（同一クラスの兄弟 EP renameSlug と同じ流儀に揃える）。
+        accessControlService.checkAdminOrAbove(userId, id, SCOPE_TYPE);
+        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(
+                teamVisibilityTransitionFacade.updateTeam(id, req, userId)));
+    }
+
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チームの公開範囲の変更（PATCH /teams/{slug}）の事前確認であり、チーム管理の中核操作として機能フラグで閉じない")
+    @GetMapping("/{slug}/visibility-change-preview")
+    @Operation(summary = "公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）",
+            description = "公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される"
+                    + " SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "visibility が不正（COMMON_001）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
+            description = "当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            description = "チームが存在しない（TEAM_001）")
+    public ResponseEntity<ApiResponse<TeamVisibilityChangePreviewResponse>> getVisibilityChangePreview(
+            @PathVariable String slug, @RequestParam String visibility) {
+        Long id = teamService.resolveTeamId(slug);
+        // 認可は PATCH /{slug} と同一（権限なしは PATCH の拒否と同一応答。公開範囲の値の検証より前に行う）
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        return ResponseEntity.ok(teamClosurePolicy.applySupporterCount(teamService.updateTeam(id, req)));
+        return ResponseEntity.ok(ApiResponse.of(teamVisibilityTransitionFacade.preview(id, visibility)));
     }
 
     @PutMapping("/{slug}/slug")
@@ -400,7 +438,9 @@ public class TeamController {
     public ResponseEntity<PagedResponse<SupporterResponse>> getSupporters(
             @PathVariable String slug, Pageable pageable) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(supporterService.getSupporters(SCOPE_TYPE, id, pageable));
     }
 
@@ -411,7 +451,9 @@ public class TeamController {
     public ResponseEntity<PagedResponse<SupporterApplicationResponse>> getSupporterApplications(
             @PathVariable String slug, Pageable pageable) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
     }
 
@@ -462,7 +504,9 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SupporterSettingsResponse>> getSupporterSettings(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(ApiResponse.of(supporterService.getSettings(SCOPE_TYPE, id)));
     }
 
@@ -496,6 +540,10 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<InviteTokenResponse>>> getInviteTokens(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        // （InviteService 側の checkAdminOrAbove は role ドメインの既存の判定として残る）
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(ApiResponse.of(
                 inviteService.getInviteTokens(id, SCOPE_TYPE, SecurityUtils.getCurrentUserId())));
     }
@@ -523,7 +571,9 @@ public class TeamController {
         Long id = teamService.resolveTeamId(slug);
         // F00 正準: 権限グループはチームの権限設計そのものであり、作成/更新/削除
         //（PermissionGroupService 側で checkAdminOrAbove 済み）と同じ粒度で読み取りも保護する。
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(ApiResponse.of(
                 permissionGroupService.getPermissionGroups(id, SCOPE_TYPE)));
     }
@@ -580,6 +630,10 @@ public class TeamController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<BlockResponse>>> getBlocks(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
+        // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
+        // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
+        // （BlockService 側の checkAdminOrAbove は role ドメインの既存の判定として残る）
+        requireScopeAdminForContent(id);
         return ResponseEntity.ok(ApiResponse.of(
                 blockService.getBlocks(id, SCOPE_TYPE, SecurityUtils.getCurrentUserId())));
     }
@@ -711,5 +765,17 @@ public class TeamController {
                 ReferenceType.TEAM, id, SecurityUtils.getCurrentUserIdOrNull());
         List<FollowResponse> followers = followService.getTeamFollowers(id, size, teamClosurePolicy.isClosed());
         return ResponseEntity.ok(ApiResponse.of(followers));
+    }
+
+    /**
+     * 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取りの認可（CMP-261124-0159）。
+     * PR-SA の {@link ScopeContentAccessGate#isScopeAdminOrAbove}（ADMIN / DEPUTY_ADMIN の判定に親チーム上限を AND。
+     * 在籍を失ってロールだけ残った元管理者は非公開チームで不可。認証済みの閲覧者本人の読み取りでは SYSTEM_ADMIN の既存許可を維持）に寄せる。
+     * 拒否は従来の checkAdminOrAbove と同じ 403（COMMON_002）。
+     */
+    private void requireScopeAdminForContent(Long teamId) {
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TYPE)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

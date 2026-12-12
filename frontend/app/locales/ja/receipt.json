@@ -79,10 +79,15 @@
       },
       "notice": {
         "personalScopeUnsupported": "領収書管理は個人スコープでは利用できません。チームまたは組織スコープに切り替えてください。",
-        "scopeNotReady": "スコープを選択すると領収書一覧を表示します。"
+        "scopeNotReady": "スコープを選択すると領収書一覧を表示します。",
+        "checkingPermission": "権限を確認しています…",
+        "permissionLoadFailed": "権限を確認できませんでした。時間をおいて再度お試しください。"
       },
       "validation": {
         "voidReasonRequired": "無効化の理由を入力してください"
+      },
+      "forbidden": {
+        "title": "権限がありません"
       }
     },
     "settings": {

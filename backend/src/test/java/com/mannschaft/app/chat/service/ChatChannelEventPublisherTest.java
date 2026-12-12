@@ -24,6 +24,9 @@ class ChatChannelEventPublisherTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
+
     @InjectMocks
     private ChatChannelEventPublisher publisher;
 
@@ -46,6 +49,9 @@ class ChatChannelEventPublisherTest {
         assertThat(destinationCaptor.getValue()).isEqualTo(EXPECTED_DESTINATION);
         assertThat(payloadCaptor.getValue().type()).isEqualTo("MEMBER_KICKED");
         assertThat(payloadCaptor.getValue().userId()).isEqualTo(KICKED_USER_ID);
+        // CMP-261124-0159 PR-WS: メンバー行の削除で、そのチャンネルの既存購読の受信資格を失効させる
+        verify(applicationEventPublisher).publishEvent(new com.mannschaft.app.common.websocket.StompAccessInvalidatedEvent(
+                java.util.Set.of("CHANNEL:42")));
     }
 
     @Test
