@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 
 /**
  * CMP-261030-0651: 緊急休業画面の送信履歴・プレビュー表の 390px 崩れ（DOM 寸法 E2E）。
@@ -82,6 +83,8 @@ async function setupMocks(page: Page, long = false): Promise<string[]> {
     unmatched.push(`${method} ${p}`)
     return route.fulfill(ok([]))
   })
+  // 範囲外ルート（閉鎖表）の閉鎖状態は「開」で返す（先行リリース A4-1。catch-all より後に登録して優先させる）。
+  await mockExtendedScopeOpen(page)
   return unmatched
 }
 

@@ -85,19 +85,24 @@ public class MembersOnlyTransitionMembershipService {
                     guests.subList(from, Math.min(from + USER_CHUNK_SIZE, guests.size()))));
         }
         if (supporterRows.isEmpty() && guestRows.isEmpty()) {
-            return new Result(List.of(), List.of());
+            return new Result(List.of(), List.of(), 0);
         }
         List<MembershipsBulkEndedEvent.EndedMembership> ended = new ArrayList<>();
         Map<Long, Long> guestMemberships = new LinkedHashMap<>();
         List<Long> supporterUserIds = new ArrayList<>(supporterRows.size());
+        java.util.Set<Long> supporterMembershipIds = new java.util.HashSet<>();
         for (Object[] row : supporterRows) {
             Long membershipId = ((Number) row[0]).longValue();
+            supporterMembershipIds.add(membershipId);
+            if (row[1] == null) {
+                // 匿名化済み（退会処理で user_id を NULL にした）の在籍行も終了の対象に含める（下の一括 UPDATE は述語で拾う）。
+                // 利用者がいないので、利用者 ID が要る通知・後始末のイベントからだけ除く
+                continue;
+            }
             Long userId = ((Number) row[1]).longValue();
             ended.add(new MembershipsBulkEndedEvent.EndedMembership(userId, membershipId));
             supporterUserIds.add(userId);
         }
-        java.util.Set<Long> supporterMembershipIds = new java.util.HashSet<>();
-        ended.forEach(e -> supporterMembershipIds.add(e.membershipId()));
         for (Object[] row : guestRows) {
             Long membershipId = ((Number) row[0]).longValue();
             if (!supporterMembershipIds.contains(membershipId)) {
@@ -119,17 +124,21 @@ public class MembersOnlyTransitionMembershipService {
             positions += memberPositionRepository.endCurrentByMembershipIds(ids, now);
             updated += membershipRepository.endActiveByIds(ids, LeaveReason.REMOVED, EffortShareDisposition.REVOKED, now);
         }
-        if (updated != ended.size()) {
+        int locked = supporterRows.size() + guestMemberships.size();
+        if (updated != locked) {
             // チーム行の排他ロックの下では起きない（起きたら後始末の対象と通知の宛先がずれるので止める）
             throw new IllegalStateException("在籍の一括終了件数がロックした行数と一致しない: teamId="
-                    + teamId + ", locked=" + ended.size() + ", updated=" + updated);
+                    + teamId + ", locked=" + locked + ", updated=" + updated);
         }
-        eventPublisher.publishEvent(new MembershipsBulkEndedEvent(
-                ScopeType.TEAM.name(), teamId, ended, MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION,
-                now.atZone(wallClock.getZone()).toInstant()));
+        if (!ended.isEmpty()) {
+            eventPublisher.publishEvent(new MembershipsBulkEndedEvent(
+                    ScopeType.TEAM.name(), teamId, ended, MembershipsBulkEndedEvent.Reason.MEMBERS_ONLY_TRANSITION,
+                    now.atZone(wallClock.getZone()).toInstant()));
+        }
         log.info("非公開化に伴う一括退出: teamId={}, supporters={}, guestMemberships={}, positionsEnded={}",
                 teamId, supporterUserIds.size(), guestMemberships.size(), positions);
-        return new Result(List.copyOf(supporterUserIds), List.copyOf(new LinkedHashSet<>(guestMemberships.values())));
+        return new Result(List.copyOf(supporterUserIds), List.copyOf(new LinkedHashSet<>(guestMemberships.values())),
+                supporterRows.size());
     }
 
     /**
@@ -137,6 +146,14 @@ public class MembersOnlyTransitionMembershipService {
      *
      * @param supporterUserIds   外したサポーターの user_id（在籍 ID の昇順）
      * @param guestMemberUserIds 在籍を終えた GUEST の user_id（GUEST の割当が作った在籍を持っていた人）
+     * @param endedSupporterMemberships 一括 UPDATE で実際に終えたサポーター在籍の数（匿名化済みで user_id の無い行も含む。
+     *                                  応答の removedSupporters に使う）
      */
-    public record Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds) { }
+    public record Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds, int endedSupporterMemberships) {
+
+        /** 匿名化済みの行が無い場合の形（終えたサポーター在籍の数＝通知の宛先の数）。 */
+        public Result(List<Long> supporterUserIds, List<Long> guestMemberUserIds) {
+            this(supporterUserIds, guestMemberUserIds, supporterUserIds.size());
+        }
+    }
 }

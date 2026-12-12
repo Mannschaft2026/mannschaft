@@ -642,6 +642,20 @@ public class MembershipService {
         return membershipRepository.countActiveByScopeAndRoleKind(scopeType, scopeId, RoleKind.SUPPORTER);
     }
 
+    /**
+     * チーム系の在籍確認（{@link #isActiveMemberForUpdate}）を複数人ぶん続けて行う前に、チーム行を {@code FOR SHARE} で読む
+     * （CMP-261124-0159。ロック順の規則 teams → memberships）。
+     *
+     * <p>非公開化（チーム行 {@code FOR UPDATE} の後にサポーター・GUEST の在籍行を区分ごとにロックする）と、チャットの作成・参加者追加
+     * （在籍行を利用者 ID の昇順でロックする）は、在籍行の順だけでは逆順になり得て循環待ちになる。チーム行を先に取ってそろえる。</p>
+     *
+     * @param teamId チーム ID（null なら何もしない）
+     */
+    @Transactional
+    public void lockTeamRowBeforeMembershipCheck(Long teamId) {
+        membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(teamId);
+    }
+
     /** user行ロック後の変更処理向けに、RR snapshotへ依存しない現在の在籍有無を返す。 */
     @Transactional
     public boolean isActiveMemberForUpdate(Long userId, ScopeType scopeType, Long scopeId) {

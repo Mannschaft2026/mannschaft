@@ -24,7 +24,7 @@ import java.util.Set;
  *
  * <p>{@link MembershipsBulkEndedEvent} を発行元のコミット後（{@code AFTER_COMMIT}）に非同期（{@code event-pool}）で受け、
  * 1,000 人単位のトランザクションごとに、1 件ずつの退出（{@code MembershipService#leave}）が発行するのと同じイベント
- * （{@link MembershipChangedEvent}（REMOVED）・{@link MembershipEndedEvent}・TEAM なら {@link TeamEffortMembershipRevokedEvent}）
+ * （{@link MembershipChangedEvent}（REMOVED）・{@link MembershipEndedEvent}。どちらも一括退出の再発行である印つき）
  * を発行する。既存の後始末リスナー（チャンネルメンバー・権限キャッシュ・サポーター数・ダッシュボードのキャッシュ無効化ほか）は
  * 変更せず、そのまま同じ処理を行う。発行元のトランザクションの中では人数分のイベントを発行しない。</p>
  *
@@ -36,7 +36,8 @@ import java.util.Set;
  * （{@code TeamMemberCountListener}。再加入の有無にかかわらず旧在籍の終了を反映）。そのほかの購読者（ダッシュボード・
  * チーム詳細のキャッシュ無効化、支払い資格、個人時間割、行事・予定の代理、Google カレンダー連携、確認通知、マイスコープフォルダ。
  * 組織スコープ専用の委員会・組織詳細は対象外）は利用者とスコープの今の状態に対する後始末なので、退出後に再加入した利用者には
- * 渡さない（再加入後の状態を消さない）。終了した加入期間に束縛された {@link TeamEffortMembershipRevokedEvent} は常に渡す。</p>
+ * 渡さない（再加入後の状態を消さない）。非同期（event-pool）の購読側（頑張り記録の共有の失効・会費の受益者適格の見直し）は、
+ * 人数分のタスクで待ち行列を溢れさせないよう、一括イベントを 1 件として処理し、再発行分は見送る。</p>
  *
  * <p>閲覧の拒否は後始末の完了を待たない: 外した利用者の在籍はコミットの時点で終わっており、チームの中身は
  * F00 §20 の親チーム上限で既に拒否される。後始末の 1 区切りが失敗しても他の区切りは続け、失敗は ERROR で残す
@@ -86,7 +87,7 @@ public class MembershipsBulkEndedEventAdapter {
      * （REMOVED。購読側はユーザー ID とスコープだけで今の状態を消すため、再加入後の状態を消してしまう）を渡さない。
      * {@link MembershipEndedEvent} は終了時刻つきで常に渡す（購読側が終えた加入期間に限る）。再加入の判定は {@code FOR SHARE} で読み、この区切りの
      * トランザクションが終わるまで新しい再加入と直列化する。終えた加入期間に束縛された失効
-     * （{@link TeamEffortMembershipRevokedEvent}。在籍 ID で対象を限る）は再加入しても発行する。
+     * （頑張り記録の共有の失効）は一括イベントの購読側が再加入に関わらず行う。
      */
     private void publishChunk(MembershipsBulkEndedEvent event, List<MembershipsBulkEndedEvent.EndedMembership> chunk) {
         Set<Long> userIds = new HashSet<>();
@@ -111,9 +112,9 @@ public class MembershipsBulkEndedEventAdapter {
         // 在籍終了の後始末は再加入しても渡す。購読側は終了時刻（endedAt）で「終えた加入期間に由来するもの」に限るか
         //（確認通知・行事／予定の代理）、自分の書き込みと同じ tx で今の在籍を確かめて再加入済みなら何もしない
         //（マイスコープフォルダ・Google カレンダー連携。期間に依らない今の状態の後始末）。
-        eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId(), event.endedAt()));
-        if (scopeType == ScopeType.TEAM) {
-            eventPublisher.publishEvent(new TeamEffortMembershipRevokedEvent(event.scopeId(), m.userId(), m.membershipId()));
-        }
+        eventPublisher.publishEvent(new MembershipEndedEvent(m.userId(), scopeType, event.scopeId(), event.endedAt(), true));
+        // 加入期間に束縛された頑張り記録の共有の失効（TeamEffortMembershipRevokedEvent）は、非同期の購読側が人数分の
+        // タスクを event-pool に積まないよう、一括イベント（MembershipsBulkEndedEvent）を 1 件として処理する
+        // EffortShareEventListener#onMembershipsBulkEnded が行う（ここでは 1 件ずつ再発行しない）
     }
 }
