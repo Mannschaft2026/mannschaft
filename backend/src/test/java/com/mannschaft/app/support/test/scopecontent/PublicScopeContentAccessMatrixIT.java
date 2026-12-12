@@ -12,7 +12,6 @@ import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
-import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.recruitment.RecruitmentListingStatus;
 import com.mannschaft.app.recruitment.RecruitmentParticipationType;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
@@ -69,7 +68,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
 
     @Autowired private BlogPostRepository postRepository;
     @Autowired private ActivityResultRepository activityRepository;
-    @Autowired private SecretTokenVault secretTokenVault;
     @Autowired private RecruitmentCategoryRepository categoryRepository;
     @Autowired private RecruitmentListingRepository listingRepository;
     @Autowired private RecruitmentListingRegionRepository regionRepository;
@@ -94,9 +92,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     private String teamName;
     private String teamKeyword;
     private Long activityId;
-    private Long previewPostId;
-    private String previewToken;
-    private String previewTitle;
     private String activityTitle;
     /** 開始前のフラグ値（行なしは Map に載らない）。 */
     private final Map<String, Boolean> flagsBefore = new LinkedHashMap<>();
@@ -120,8 +115,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             case "@teamKeyword" -> teamKeyword;
             case "@activity" -> String.valueOf(activityId);
             case "@activityTitle" -> activityTitle;
-            case "@previewToken" -> previewToken;
-            case "@previewTitle" -> previewTitle;
             case "@postTitle" -> postTitle;
             case "@token" -> token;
             case "@screenName" -> screenName;
@@ -167,17 +160,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
                 .postType(PostType.BLOG).visibility(Visibility.PUBLIC).priority(PostPriority.NORMAL)
                 .status(PostStatus.PUBLISHED).publishedAt(LocalDateTime.now().minusHours(1))
                 .readingTimeMinutes((short) 1).build()).getId();
-
-        // 下書きのプレビュートークン（43 文字の base64url。ハッシュだけを保存する）
-        previewTitle = marker + "-preview";
-        previewToken = (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "").substring(0, 43);
-        BlogPostEntity draft = BlogPostEntity.builder()
-                .teamId(fx.teamId).authorId(authorId).title(previewTitle)
-                .slug("c59pre-" + UUID.randomUUID()).body("本文 " + previewTitle)
-                .postType(PostType.BLOG).visibility(Visibility.PUBLIC).priority(PostPriority.NORMAL)
-                .status(PostStatus.DRAFT).readingTimeMinutes((short) 1).build();
-        draft.issuePreviewToken(secretTokenVault.hash(previewToken), LocalDateTime.now().plusDays(2));
-        previewPostId = postRepository.saveAndFlush(draft).getId();
 
         // 公開の活動記録（チーム配下の一覧・詳細・ID 直引き）
         activityTitle = marker + "-activity";
@@ -261,8 +243,6 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             em.createNativeQuery("DELETE FROM signage_screens WHERE id = :id")
                     .setParameter("id", screenId).executeUpdate();
             em.createNativeQuery("DELETE FROM blog_posts WHERE id = :id").setParameter("id", postId).executeUpdate();
-            em.createNativeQuery("DELETE FROM blog_posts WHERE id = :id").setParameter("id", previewPostId)
-                    .executeUpdate();
             em.createNativeQuery("DELETE FROM activity_results WHERE id = :id").setParameter("id", activityId)
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM recruitment_listings WHERE id IN (:ids)")

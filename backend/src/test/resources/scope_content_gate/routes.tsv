@@ -288,7 +288,7 @@ R-public-37	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}	com.
 R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannschaft.app.tournament.controller.PublicTournamentController#listPublicTournaments	対象外	PR-Z3	TournamentControllerAuthorizationTest	移行済み
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	対象外	PR-Z3	VillageNewsletterPublicControllerTest	移行済み
 R-public-40	HTTP	GET /api/v1/public/feature-flags	com.mannschaft.app.admin.controller.PublicFeatureFlagController#getAnonymousFlags	対象外	PR-Z3	PublicFeatureFlagControllerIT	移行済み
-R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	門	PR-Z3	PublicScopeContentAccessMatrixIT	移行済み
+R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	未分類	PR-P		未移行
 R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	未分類	PR-Z		未移行
 R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	未分類	PR-Z		未移行
 R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み

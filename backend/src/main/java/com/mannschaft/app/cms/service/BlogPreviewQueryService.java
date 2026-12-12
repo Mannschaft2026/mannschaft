@@ -8,7 +8,6 @@ import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
 import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
@@ -23,7 +22,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -58,8 +56,6 @@ public class BlogPreviewQueryService {
     private final BlogPostRepository postRepository;
     private final SecretTokenVault secretTokenVault;
     private final TeamService teamService;
-    /** 非公開チーム（メンバー限定）の判定。共通契約（common）だけを通して読む。 */
-    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
     private final OrganizationService organizationService;
     private final PaymentGateService paymentGateService;
     private final BlogBodyMediaResolver blogBodyMediaResolver;
@@ -112,12 +108,6 @@ public class BlogPreviewQueryService {
                 organizationService.assertActiveOrganizationExists(post.getOrganizationId());
             }
         } catch (BusinessException e) {
-            throw notFound();
-        }
-        // CMP-261124-0159 PR-Z3: 非公開チーム（MEMBERS_AND_ABOVE）の下書きは、発行済みの有効トークンでも
-        // 不在トークンと同一の 404 にする（トークンの持ち主は在籍者とは限らないため、公開範囲を中身の上限にする）。
-        if (post.getTeamId() != null
-                && !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(post.getTeamId())).isEmpty()) {
             throw notFound();
         }
     }

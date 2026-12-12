@@ -1,5 +1,5 @@
 # CMP-261124-0159 PR-P: 公開経路（匿名でも到達できる経路）の親チーム上限（F00 §20.5.3・§20.6）。
-# CMP-261124-0159 PR-Z3: チーム向けの公開経路 9 本（＋チーム検索・プレビュー）を追加。非公開チームは不在のチームと同一応答。
+# CMP-261124-0159 PR-Z3: チーム向けの公開経路 9 本（＋チーム検索）を追加。非公開チームは不在のチームと同一応答。
 # 公開チームなら 8 区分とも成功（目印が見える）、非公開チーム（MEMBERS_AND_ABOVE）なら 8 区分とも目印を返さず、
 # absent があれば不在データと同一応答。公開経路は閲覧者の所属に依らず上限が掛かる（述語・ガードで別経路適用）。
 package: public
@@ -91,9 +91,3 @@ routes:
     path: /api/v1/public/teams/search?keyword={keyword}
     params: { keyword: "@teamKeyword" }
     hides: "@teamName"
-  - id: R-public-41
-    method: GET
-    path: /api/v1/public/blog-posts/preview/{token}
-    params: { token: "@previewToken" }
-    hides: "@previewTitle"
-    absent: /api/v1/public/blog-posts/preview/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
