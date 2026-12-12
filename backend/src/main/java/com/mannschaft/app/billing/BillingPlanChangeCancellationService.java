@@ -341,10 +341,18 @@ public class BillingPlanChangeCancellationService {
                 + "\",\"operationId\":\"" + operation.getId() + "\",\"changeCreatedBy\":" + change.getCreatedBy()
                 + ",\"cancellationRequestedBy\":" + operation.getCreatedBy()
                 + ",\"settlementReason\":\"" + reason + "\"}";
-        auditLog.record(event.name(), operation.getCreatedBy(), null,
-                contract.getScopeKind() == EntitlementScopeKind.TEAM ? contract.getScopeId() : null,
-                contract.getScopeKind() == EntitlementScopeKind.ORG ? contract.getScopeId() : null,
-                null, null, null, metadata);
+        Long actorId = operation.getCreatedBy();
+        Long teamId = contract.getScopeKind() == EntitlementScopeKind.TEAM ? contract.getScopeId() : null;
+        Long organizationId = contract.getScopeKind() == EntitlementScopeKind.ORG ? contract.getScopeId() : null;
+        // 非同期監査が確定前に書かれ、決着rollback後も成功記録だけが残ることを防ぐ。
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        auditLog.record(event.name(), actorId, null, teamId, organizationId,
+                                null, null, null, metadata);
+                    }
+                });
     }
 
     private boolean matches(Inspection inspection, PlanChangeInvoiceSnapshot snapshot) {

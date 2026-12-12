@@ -373,10 +373,11 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         sendWebhook(payload).andExpect(status().is5xxServerError());
         assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.PENDING_PAYMENT);
         assertThat(pointerCount()).isEqualTo(1L);
-        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef))
-                .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+        org.mockito.BDDMockito.willReturn(
+                new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
                         invoiceRef, subscriptionRef, "cus_pr6b1_" + teamId, "cus_pr6b1_" + teamId,
-                        invoiceRef, "paid", false, "subscription_update", List.of(TO_STRIPE_PRICE_REF)));
+                        invoiceRef, "paid", false, "subscription_update", List.of(TO_STRIPE_PRICE_REF)))
+                .given(planChangeGateway).inspectCancellation(subscriptionRef, invoiceRef);
         sendWebhook(payload).andExpect(status().isOk());
         assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.APPLIED);
         assertThat(reloadContract().getPlanKey()).isEqualTo(TO_PLAN_KEY);
