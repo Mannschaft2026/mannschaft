@@ -823,6 +823,10 @@
       "description": "F08.10 採点競技（フィギュア/体操）採点結果（合計点）"
     },
     {
+      "name": "システム管理 - サポート閲覧",
+      "description": "F10.9 本人承認制のサポート閲覧（代理ログイン）の運営側 API"
+    },
+    {
       "name": "時間割コマテンプレート管理",
       "description": "F03.9 組織レベルのコマ定義管理"
     },
@@ -1857,6 +1861,10 @@
     {
       "name": "管理 - フィードバック",
       "description": "F10.1 フィードバック管理API（管理者向け）"
+    },
+    {
+      "name": "マイページ - サポート閲覧",
+      "description": "F10.9 本人承認制のサポート閲覧（代理ログイン）の本人側 API"
     },
     {
       "name": "居住者書類（組織）",
@@ -57708,6 +57716,186 @@
         }
       }
     },
+    "/api/v1/system-admin/support-access/grants": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "自分の依頼一覧",
+        "description": "自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。",
+        "operationId": "supportAccessAdminListGrants",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetUserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の依頼",
+        "description": "対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。",
+        "operationId": "supportAccessAdminCreateGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupportAccessGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/sessions": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "代理閲覧の開始",
+        "description": "承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。",
+        "operationId": "supportAccessAdminStartSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/sessions/end": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "代理閲覧の終了",
+        "operationId": "supportAccessAdminEndSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/cancel": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "依頼・許可の撤回",
+        "description": "PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。",
+        "operationId": "supportAccessAdminCancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/storage-migration/run": {
       "post": {
         "tags": [
@@ -80556,6 +80744,122 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/revoke": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の許可の取消",
+        "description": "いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。",
+        "operationId": "supportAccessMyRevoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/deny": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の拒否",
+        "operationId": "supportAccessMyDeny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAccessDenyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/approve": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の許可",
+        "description": "再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。",
+        "operationId": "supportAccessMyApprove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAccessApproveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
                 }
               }
             }
@@ -122018,7 +122322,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                  "$ref": "#/components/schemas/ApiResponseListSkillSearchItemResponse"
                 }
               }
             }
@@ -130959,6 +131263,89 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSystemLogFileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "依頼の詳細",
+        "operationId": "supportAccessAdminGetGrant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/logs": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "閲覧記録",
+        "description": "この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。",
+        "operationId": "supportAccessAdminListLogs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessLogView"
                 }
               }
             }
@@ -146949,6 +147336,107 @@
         }
       }
     },
+    "/api/v1/me/support-access/logs": {
+      "get": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "自分の画面が閲覧された記録",
+        "description": "日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。",
+        "operationId": "supportAccessMyListLogs",
+        "parameters": [
+          {
+            "name": "grantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessLogView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants": {
+      "get": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "自分宛のサポート閲覧の依頼・許可の一覧",
+        "description": "運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。",
+        "operationId": "supportAccessMyListGrants",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseMySupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/subscriptions": {
       "get": {
         "tags": [
@@ -156665,7 +157153,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListMapStringString"
+                  "$ref": "#/components/schemas/ApiResponseListSupportedLocaleResponse"
                 }
               }
             }
@@ -201979,6 +202467,133 @@
           }
         }
       },
+      "CreateSupportAccessGrantRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "referenceType": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "targetUserId"
+        ]
+      },
+      "ApiResponseSupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupportAccessGrantResponse"
+          }
+        }
+      },
+      "SupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedReason": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guardianApprovalRequired": {
+            "type": "boolean"
+          },
+          "guardianDecidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "referenceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "referenceType": {
+            "type": "string"
+          },
+          "requestExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestReason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseSupportAccessSessionResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupportAccessSessionResponse"
+          }
+        }
+      },
+      "SupportAccessSessionResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remainingSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "応答時点での許可の残り秒数（BE の時刻基準）。FE はこの値を基準に残り時間を表示する"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "SecurityIncidentCreateRequest": {
         "type": "object",
         "properties": {
@@ -212550,6 +213165,97 @@
           }
         }
       },
+      "ApiResponseMySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MySupportAccessGrantResponse"
+          }
+        }
+      },
+      "MySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "canApprove": {
+            "type": "boolean"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedReason": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guardianApprovalRequired": {
+            "type": "boolean"
+          },
+          "guardianApproved": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operatorDisplayName": {
+            "type": "string"
+          },
+          "referenceType": {
+            "type": "string"
+          },
+          "requestExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestReason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetApproved": {
+            "type": "boolean"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          }
+        }
+      },
+      "SupportAccessDenyRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        }
+      },
+      "SupportAccessApproveRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "passkeyAssertionJson": {
+            "type": "string"
+          }
+        }
+      },
       "AddFolderItemRequest": {
         "type": "object",
         "properties": {
@@ -220137,7 +220843,8 @@
           "purpose": {
             "type": "string",
             "enum": [
-              "POINTCARD_PRESENT"
+              "POINTCARD_PRESENT",
+              "SUPPORT_ACCESS_GRANT"
             ]
           }
         },
@@ -234145,17 +234852,61 @@
           }
         }
       },
-      "ApiResponseListMapStringObject": {
+      "ApiResponseListSkillSearchItemResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "object"
-              }
+              "$ref": "#/components/schemas/SkillSearchItemResponse"
             }
+          }
+        }
+      },
+      "SkillSearchItemResponse": {
+        "type": "object",
+        "properties": {
+          "acquiredOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "hasCertificate": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "memberSkillId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -242267,6 +243018,63 @@
             "format": "int64"
           },
           "type": {
+            "type": "string"
+          }
+        }
+      },
+      "CursorPagedResponseSupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportAccessGrantResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "CursorPagedResponseSupportAccessLogView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportAccessLogView"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "SupportAccessLogView": {
+        "type": "object",
+        "properties": {
+          "eventKind": {
+            "type": "string"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operatorDisplayName": {
+            "type": "string"
+          },
+          "requestPath": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
             "type": "string"
           }
         }
@@ -254344,6 +255152,20 @@
           }
         }
       },
+      "CursorPagedResponseMySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MySupportAccessGrantResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
       "ApiResponseListObject": {
         "type": "object",
         "properties": {
@@ -256224,11 +257046,31 @@
           }
         }
       },
+      "TimetableTodayChange": {
+        "type": "object",
+        "properties": {
+          "change_type": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "room_name": {
+            "type": "string"
+          },
+          "subject_name": {
+            "type": "string"
+          },
+          "teacher_name": {
+            "type": "string"
+          }
+        }
+      },
       "TimetableTodayItem": {
         "type": "object",
         "properties": {
           "change": {
-            "type": "object"
+            "$ref": "#/components/schemas/TimetableTodayChange"
           },
           "color": {
             "type": "string"
@@ -258643,6 +259485,20 @@
           }
         }
       },
+      "ApiResponseListMapStringObject": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
       "AdminReservationSummaryResponse": {
         "type": "object",
         "properties": {
@@ -259676,7 +260532,7 @@
             "format": "date-time"
           },
           "detail": {
-            "type": "object",
+            "$ref": "#/components/schemas/ScheduleFeedDetail",
             "description": "変更差分（SCHEDULE系のみ非null）"
           },
           "id": {
@@ -259728,6 +260584,46 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ActivityFeedPageResponse"
+          }
+        }
+      },
+      "FieldDiff": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "field": {
+            "type": "string"
+          }
+        }
+      },
+      "ScheduleFeedDetail": {
+        "type": "object",
+        "description": "変更差分（SCHEDULE系のみ非null）",
+        "properties": {
+          "affectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDiff"
+            }
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -262543,17 +263439,25 @@
           }
         }
       },
-      "ApiResponseListMapStringString": {
+      "ApiResponseListSupportedLocaleResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
+              "$ref": "#/components/schemas/SupportedLocaleResponse"
             }
+          }
+        }
+      },
+      "SupportedLocaleResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nativeName": {
+            "type": "string"
           }
         }
       },

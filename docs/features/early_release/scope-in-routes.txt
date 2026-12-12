@@ -155,6 +155,7 @@
 /settings/security                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/social-profiles                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/storage                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/support-access                                         # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/todo-status-labels                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/visibility-templates                                   # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/visibility-templates/create                            # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
@@ -173,6 +174,7 @@
 /system-admin/gdpr                                               # api: 機械判定
 /system-admin/logs                                               # api: 機械判定
 /system-admin/nav-features                                       # api: 機械判定
+/system-admin/support-access                                     # api: 機械判定
 /system-admin/teams/deleted                                      # rule: 削除済みチーム（admin）
 /teams                                                           # rule: チーム一覧（team・scopefolder。裁可1）
 /teams/*                                                         # rule: チームのトップ（範囲外ウィジェットは A3-3 で非表示）

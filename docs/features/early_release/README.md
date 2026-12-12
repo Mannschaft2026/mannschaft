@@ -19,7 +19,7 @@
 
 | 区分 | パッケージ |
 |---|---|
-| 範囲内（当初 48 + 補正で 3） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal` |
+| 範囲内（当初 48 + 補正で 3 + 戦役 Z-B で 1） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal`、戦役 Z-B で追加 `supportaccess`（F10.9 サポート閲覧。本人側はマスター裁可 2026-12-06、運営側の依頼・閲覧開始は同 2026-12-07 で範囲へ含めた。認可は変えず運営側は SYSTEM_ADMIN のみ） |
 | 範囲内（Controller 単位） | `matching` のうち `controller/MasterDataController.java`（都道府県マスタ API `/api/v1/master/prefectures` のみ）。`matching` の他の Controller は範囲外。 |
 | 範囲内（陣 A3-6 で編入） | `scopefolder`（裁可1）、`proxy`（裁可5: Guardianship の代理操作）、`mail`・`health`（基盤）。`family` はパッケージ単位では範囲外のまま、CareLink 系の `controller/CareLinkController.java`・`PublicCareLinkController.java`・`TeamCareOverrideController.java` だけを Controller 単位で範囲内にした（裁可5: Guardianship の子アカウント切替・代理操作が依存する部分）。 |
 | 範囲内（表記の確定） | `i18n`: 直下に存在しない（`common/i18n` が実体）ため `common` で範囲内に含まれる。陣 A3-6 で `scope-in.txt` から実在しない `i18n` 行を外した（実在しない名前は番人 `EarlyReleaseClosureGuardTest` (h) が赤にする）。 |
@@ -28,7 +28,7 @@
 
 上記以外の全パッケージ。境界上の `event`、`corkboard`、`moderation`、`committee`、`incident`、`webhook`、`payment`、`line` なども範囲外とする。
 
-件数: 67 パッケージ（陣 A3-6 の編入後）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
+件数: 67 パッケージ（陣 A3-6 の編入後。戦役 Z-B で新設した `supportaccess` は機能全体を範囲内へ加えたため含まない）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
 
 ## 決定事項
 

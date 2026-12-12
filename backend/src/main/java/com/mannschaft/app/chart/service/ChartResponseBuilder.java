@@ -1,5 +1,6 @@
 package com.mannschaft.app.chart.service;
 
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.chart.ChartMapper;
 import com.mannschaft.app.chart.ChartPhotoUrlProvider;
 import com.mannschaft.app.chart.dto.ChartBodyMarkResponse;
@@ -61,11 +62,16 @@ public class ChartResponseBuilder {
 
         // 写真
         List<ChartPhotoEntity> photos = photoRepository.findByChartRecordIdOrderBySortOrder(entity.getId());
+        boolean maskPhotoUrl = SupportAccessContextHolder.isActive();
         List<ChartPhotoResponse> photoResponses = photos.stream()
                 .filter(p -> staff || (actorUserId.equals(entity.getCustomerUserId())
                         && Boolean.TRUE.equals(entity.getIsSharedToCustomer())
                         && Boolean.TRUE.equals(p.getIsSharedToCustomer())))
                 .map(p -> {
+                    // F10.9 サポート閲覧（代理）中は署名 URL（写真の取得に使える資格情報）だけをマスクし、本文は返す。
+                    if (maskPhotoUrl) {
+                        return chartMapper.toPhotoResponse(p, null, null);
+                    }
                     var expiresAt = photoUrlProvider.getExpiresAt();
                     return chartMapper.toPhotoResponse(p, photoUrlProvider.generateSignedUrl(p.getS3Key()), expiresAt);
                 })

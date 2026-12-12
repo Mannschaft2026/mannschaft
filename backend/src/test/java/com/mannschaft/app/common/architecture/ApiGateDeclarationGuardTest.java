@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,793 件（総数の内訳は下記の定数コメント）、
+ * HTTP は 3,805 件（総数の内訳は下記の定数コメント）、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3812);   // 3812 = 3811 (main) + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token} 1本
+                .isEqualTo(3824);   // 3824 = 3812 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3812 = 3811 (main) + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token} 1本
                                     //   （BlogPreviewController。ログイン不要で @IntentionallyPublic。contact-invite の公開プレビューと同じく
                                     //   feature gate 未宣言の流儀で 新規 1|1。発行 POST・取消 DELETE は main 既存。旧 getBySlugWithPreviewToken は BlogPostController 内の分岐で別 mapping ではない）。
                                     // 3811 = 3810 (main) + CMP-261124-0159 PR-T 公開範囲変更の事前問い合わせ GET /api/v1/teams/{slug}/visibility-change-preview 1本
@@ -58,6 +59,7 @@ class ApiGateDeclarationGuardTest {
                                     // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
                                     //   （ShiftScheduleController。どちらもメソッドの @RequireFeature("FEATURE_SHIFT_ENABLED") で宣言済み、未宣言増加0。0|9 → 0|11）。
                                     // 3800 = 3795 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。main 取り込み（14回目）。3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
+                                    // 3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
                                     //   （ShiftRequestController。先行リリースの閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED のクラス単位
                                     //   @RequireFeature で既存6本と同じく閉じられ、未宣言増加0で 0|6 → 0|7。
                                     //   認可は ShiftRequestFacade → ShiftManageAccessGate）。

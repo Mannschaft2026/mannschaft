@@ -248,6 +248,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationDraftPurgeEventListener` | confirmabledraft | `confirmable_notification_drafts`（確認通知の作成フォームの下書き）を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-261126-1558） |
 | AccountPurgedEvent | `com.mannschaft.app.gdpr.service.GdprSettingsPurgeRetryService` | moduleevent | moduleevent の公開 API で本人の再開理由を強匿名化し、同じ所有TXで理由の再生を防止する。所有TXのコミット後に完了記録し、失敗時は PENDING から手動で再試行できる（CMP-261115-1834） |
 | AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |
+| AccountPurgedEvent | `com.mannschaft.app.supportaccess.listener.SupportAccessPurgeEventListener` | supportaccess | 本人が target の `support_access_logs` は消さず `target_user_id`・`grant_id` を外して `request_path` の ID を伏せて残し（匿名化。マスター決定 2026-12-04）、その後 `support_access_grants` を物理削除し（FK 順）、監査 outbox は反映済みのみ削除・未反映は本人の userId を外して残し、通知 outbox と運営者の依頼ロックを削除。保護者としてだけの行は guardian_user_id を外す。commit後に完了記録（戦役Z-B・F10.9） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 番人は固定件数ではなく購読者の集合そのものを照合する。

@@ -5,5 +5,7 @@ package com.mannschaft.app.auth;
  */
 public enum ReauthPurpose {
     /** F18 ポイントカード提示モードの開始。 */
-    POINTCARD_PRESENT
+    POINTCARD_PRESENT,
+    /** F10.9 サポート閲覧の許可（本人承認時の再認証。署名検証だけを行い、F18 の再認証済みフラグは書かない）。 */
+    SUPPORT_ACCESS_GRANT
 }

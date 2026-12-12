@@ -1,5 +1,6 @@
 package com.mannschaft.app.proxy.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
@@ -52,6 +53,7 @@ public class ProxyMonthlySummaryController {
      * @return {@code { "downloadUrl": "https://..." }}
      */
     @Operation(summary = "代理入力月次サマリPDF ダウンロードURL取得")
+    @SupportAccessDenied
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "Guardianship の代理操作（代理入力の月次サマリ）。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/{year}/{month}/{subjectUserId}/download-url")
