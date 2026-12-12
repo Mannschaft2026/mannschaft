@@ -98,6 +98,7 @@ com/mannschaft/app/event/service/EventRegistrationService.java	isSystemAdmin( @ 
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertAdmin	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertMember	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ isEventScopeMember	1
+com/mannschaft/app/facility/service/FacilityAccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireBookingOwnerOrAdminForRead	1
 com/mannschaft/app/family/service/RoleAliasService.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/faq/service/FaqAdminService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/filesharing/service/SharedFileSearchContributor.java	"SYSTEM_ADMIN" @ levelsFor	1
@@ -123,6 +124,7 @@ com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	isSystemAdmin( @ check
 com/mannschaft/app/inbox/service/adapter/AnnouncementInboxAdapter.java	"SYSTEM_ADMIN" @ isVisibleTo	1
 com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ requireListVisibility	1
 com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ requireVisibleOrConceal	1
+com/mannschaft/app/incident/service/MaintenanceScheduleService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ listSchedules	1
 com/mannschaft/app/match/service/MatchAccessService.java	isSystemAdmin( @ findTeamIdsBeyondContentCap	1
 com/mannschaft/app/match/visibility/MatchVisibilityResolver.java	isSystemAdmin( @ authorizedMatchIds	1
 com/mannschaft/app/matching/controller/MatchReviewController.java	isSystemAdmin( @ getTeamReviews	1
@@ -183,6 +185,7 @@ com/mannschaft/app/publicview/service/AdminPublicSettingsService.java	isSystemAd
 com/mannschaft/app/publicview/service/SupporterNameDisclosureService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/publicview/visibility/IdentityVisibilityResolver.java	SYSTEM_ADMIN(bare) @ resolveIdentityForViewer	1
 com/mannschaft/app/publicview/visibility/ViewerStatus.java	SYSTEM_ADMIN(bare) @ -	1
+com/mannschaft/app/queue/service/QueueContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminReadable	1
 com/mannschaft/app/ranch/service/RanchAdminAdmission.java	checkSystemAdmin( @ checked	1
 com/mannschaft/app/recruitment/event/RecruitmentNoShowWaiverNotificationListener.java	getSystemAdminUserIds( @ sendRepeatAlert	1
 com/mannschaft/app/recruitment/repository/RecruitmentCancellationRecordRepository.java	findChunkForSystemAdmin( @ -	1
@@ -201,6 +204,7 @@ com/mannschaft/app/recruitment/visibility/RecruitmentNoShowWaiverRepeatAlertVisi
 com/mannschaft/app/repairplan/controller/RepairPlanQuoteKanbanController.java	isSystemAdmin( @ checkReadAccess	1
 com/mannschaft/app/repairplan/service/RepairPlanQuoteKanbanService.java	isSystemAdmin( @ resolveIsAdmin	1
 com/mannschaft/app/reservation/service/ReservationDetailFacade.java	isSystemAdmin( @ denyDetailView	1
+com/mannschaft/app/reservation/service/ReservationViewAccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ assertCanView	1
 com/mannschaft/app/role/authorization/RolePriority.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/role/repository/FriendRequestSourceTeamRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	2
 com/mannschaft/app/role/repository/UserRoleRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	6
@@ -221,6 +225,7 @@ com/mannschaft/app/role/service/RoleService.java	"SYSTEM_ADMIN" @ rolePriority	1
 com/mannschaft/app/role/service/RoleService.java	existsSystemAdminByUserId( @ requireActorScopeAdminOnly	1
 com/mannschaft/app/role/service/RoleService.java	findSystemAdminUserIds( @ getSystemAdminUserIds	1
 com/mannschaft/app/role/service/RoleService.java	getSystemAdminUserIds( @ getSystemAdminUserIds	1
+com/mannschaft/app/safetycheck/service/SafetyCheckReadGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireWithinContentCap	1
 com/mannschaft/app/schedule/controller/EventCategoryCommonController.java	isSystemAdmin( @ checkCategoryScopeAdminAccess	1
 com/mannschaft/app/schedule/controller/ScheduleDelegationController.java	isSystemAdmin( @ requireAdmin	1
 com/mannschaft/app/schedule/controller/TeamAnnualScheduleController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ getCopyLogs	1
@@ -283,6 +288,7 @@ com/mannschaft/app/team/service/TeamService.java	findDeletedTeamsForSystemAdmin(
 com/mannschaft/app/team/service/TeamService.java	getDeletedTeamsForSystemAdmin( @ getDeletedTeamsForSystemAdmin	1
 com/mannschaft/app/template/service/ScopeFeatureDisplayPolicyService.java	isSystemAdmin( @ checkReadAccess	1
 com/mannschaft/app/template/service/ScopeFeatureDisplayPolicyService.java	isSystemAdmin( @ updateSettings	1
+com/mannschaft/app/ticket/service/TicketContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminReadable	1
 com/mannschaft/app/tournament/controller/StandingsController.java	isSystemAdmin( @ requireWithinTeamContentCap	1
 com/mannschaft/app/tournament/entry/TournamentEntryMemberService.java	isSystemAdmin( @ checkEntryManageable	1
 com/mannschaft/app/tournament/entry/TournamentEntryMemberService.java	isSystemAdmin( @ checkEntryViewable	1
