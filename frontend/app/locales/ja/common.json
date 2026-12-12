@@ -2504,7 +2504,40 @@
       "confirm": "活動記録を削除します。元の予定は削除されません。",
       "success": "活動記録を削除しました"
     },
-    "templateLink": "活動テンプレート"
+    "templateLink": "活動テンプレート",
+    "stats": {
+      "title": "活動統計",
+      "aggregate": "集計する",
+      "fetchError": "統計の取得に失敗しました",
+      "dateFrom": "開始日",
+      "dateTo": "終了日",
+      "granularityLabel": "集計単位",
+      "granularity": {
+        "WEEK": "週ごと",
+        "MONTH": "月ごと",
+        "QUARTER": "四半期ごと",
+        "YEAR": "年ごと"
+      },
+      "totalActivities": "活動数",
+      "totalParticipations": "延べ参加数",
+      "uniqueParticipants": "参加した人数",
+      "averageParticipants": "1 回あたりの平均参加数",
+      "byTemplate": "テンプレート別",
+      "byPeriod": "推移",
+      "noTemplate": "テンプレートなし",
+      "topParticipants": "参加回数の多い人",
+      "withdrawnUser": "退会したユーザー",
+      "participationCount": "{count} 回",
+      "topParticipantsVisibleToMembers": "参加回数の多い人をメンバーにも見せる",
+      "settingsSaved": "公開設定を保存しました",
+      "settingsSaveError": "公開設定の保存に失敗しました",
+      "settingsLoadError": "公開設定の取得に失敗しました",
+      "membersOnly": "活動統計はチームのメンバーと管理者だけが見られます",
+      "invalidRange": "終了日は開始日以降の日付にしてください",
+      "rangeTooLong": "期間は 3 年以内で指定してください",
+      "exportCsv": "CSV に書き出す",
+      "exportError": "CSV の書き出しに失敗しました"
+    }
   },
   "dashboard": {
     "team_reservation_link": "予約管理"

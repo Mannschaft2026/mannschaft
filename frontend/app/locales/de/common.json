@@ -2504,7 +2504,40 @@
       "confirm": "Dieser Aktivitätsbericht wird gelöscht. Der ursprüngliche Termin bleibt erhalten.",
       "success": "Aktivitätsbericht gelöscht"
     },
-    "templateLink": "Aktivitätsvorlagen"
+    "templateLink": "Aktivitätsvorlagen",
+    "stats": {
+      "title": "Aktivitätsstatistik",
+      "aggregate": "Auswerten",
+      "fetchError": "Statistik konnte nicht geladen werden",
+      "dateFrom": "Startdatum",
+      "dateTo": "Enddatum",
+      "granularityLabel": "Intervall",
+      "granularity": {
+        "WEEK": "Wöchentlich",
+        "MONTH": "Monatlich",
+        "QUARTER": "Vierteljährlich",
+        "YEAR": "Jährlich"
+      },
+      "totalActivities": "Aktivitäten",
+      "totalParticipations": "Teilnahmen insgesamt",
+      "uniqueParticipants": "Teilnehmende",
+      "averageParticipants": "Durchschnittliche Teilnehmende pro Aktivität",
+      "byTemplate": "Nach Vorlage",
+      "byPeriod": "Verlauf",
+      "noTemplate": "Ohne Vorlage",
+      "topParticipants": "Häufigste Teilnehmende",
+      "withdrawnUser": "Gelöschter Benutzer",
+      "participationCount": "{count}-mal",
+      "topParticipantsVisibleToMembers": "Häufigste Teilnehmende auch Mitgliedern anzeigen",
+      "settingsSaved": "Sichtbarkeitseinstellung gespeichert",
+      "settingsSaveError": "Sichtbarkeitseinstellung konnte nicht gespeichert werden",
+      "settingsLoadError": "Sichtbarkeitseinstellung konnte nicht geladen werden",
+      "membersOnly": "Die Aktivitätsstatistik ist nur für Teammitglieder und Administratoren sichtbar",
+      "invalidRange": "Das Enddatum muss am oder nach dem Startdatum liegen",
+      "rangeTooLong": "Bitte wähle einen Zeitraum von höchstens 3 Jahren",
+      "exportCsv": "Als CSV exportieren",
+      "exportError": "CSV-Export fehlgeschlagen"
+    }
   },
   "dashboard": {
     "team_reservation_link": "Reservierungen"

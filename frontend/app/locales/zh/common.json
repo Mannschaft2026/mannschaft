@@ -2504,7 +2504,40 @@
       "confirm": "将删除活动记录。原日程不会被删除。",
       "success": "活动记录已删除"
     },
-    "templateLink": "活动模板"
+    "templateLink": "活动模板",
+    "stats": {
+      "title": "活动统计",
+      "aggregate": "汇总",
+      "fetchError": "获取统计失败",
+      "dateFrom": "开始日期",
+      "dateTo": "结束日期",
+      "granularityLabel": "汇总单位",
+      "granularity": {
+        "WEEK": "按周",
+        "MONTH": "按月",
+        "QUARTER": "按季度",
+        "YEAR": "按年"
+      },
+      "totalActivities": "活动数",
+      "totalParticipations": "累计参与人次",
+      "uniqueParticipants": "参与人数",
+      "averageParticipants": "每次平均参与人数",
+      "byTemplate": "按模板",
+      "byPeriod": "趋势",
+      "noTemplate": "无模板",
+      "topParticipants": "参与次数最多的人",
+      "withdrawnUser": "已注销的用户",
+      "participationCount": "{count} 次",
+      "topParticipantsVisibleToMembers": "向成员显示参与次数最多的人",
+      "settingsSaved": "已保存公开设置",
+      "settingsSaveError": "保存公开设置失败",
+      "settingsLoadError": "获取公开设置失败",
+      "membersOnly": "活动统计仅限团队成员和管理员查看",
+      "invalidRange": "结束日期必须在开始日期当天或之后",
+      "rangeTooLong": "请将期间设置在 3 年以内",
+      "exportCsv": "导出 CSV",
+      "exportError": "导出 CSV 失败"
+    }
   },
   "dashboard": {
     "team_reservation_link": "预约管理"

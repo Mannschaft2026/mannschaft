@@ -2504,7 +2504,40 @@
       "confirm": "Delete this activity record. The source schedule will remain.",
       "success": "Activity record deleted"
     },
-    "templateLink": "Activity templates"
+    "templateLink": "Activity templates",
+    "stats": {
+      "title": "Activity statistics",
+      "aggregate": "Aggregate",
+      "fetchError": "Failed to load statistics",
+      "dateFrom": "Start date",
+      "dateTo": "End date",
+      "granularityLabel": "Interval",
+      "granularity": {
+        "WEEK": "Weekly",
+        "MONTH": "Monthly",
+        "QUARTER": "Quarterly",
+        "YEAR": "Yearly"
+      },
+      "totalActivities": "Activities",
+      "totalParticipations": "Total participations",
+      "uniqueParticipants": "Participants",
+      "averageParticipants": "Average participants per activity",
+      "byTemplate": "By template",
+      "byPeriod": "Trend",
+      "noTemplate": "No template",
+      "topParticipants": "Most frequent participants",
+      "withdrawnUser": "Deleted user",
+      "participationCount": "{count} times",
+      "topParticipantsVisibleToMembers": "Show most frequent participants to members",
+      "settingsSaved": "Visibility setting saved",
+      "settingsSaveError": "Failed to save the visibility setting",
+      "settingsLoadError": "Failed to load the visibility setting",
+      "membersOnly": "Activity statistics are only available to team members and administrators",
+      "invalidRange": "The end date must be on or after the start date",
+      "rangeTooLong": "Please choose a period of 3 years or less",
+      "exportCsv": "Export CSV",
+      "exportError": "Failed to export CSV"
+    }
   },
   "dashboard": {
     "team_reservation_link": "Reservations"

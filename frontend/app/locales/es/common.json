@@ -2504,7 +2504,40 @@
       "confirm": "Se eliminará este registro de actividad. El evento original se conservará.",
       "success": "Registro de actividad eliminado"
     },
-    "templateLink": "Plantillas de actividad"
+    "templateLink": "Plantillas de actividad",
+    "stats": {
+      "title": "Estadísticas de actividad",
+      "aggregate": "Calcular",
+      "fetchError": "No se pudieron obtener las estadísticas",
+      "dateFrom": "Fecha de inicio",
+      "dateTo": "Fecha de fin",
+      "granularityLabel": "Intervalo",
+      "granularity": {
+        "WEEK": "Semanal",
+        "MONTH": "Mensual",
+        "QUARTER": "Trimestral",
+        "YEAR": "Anual"
+      },
+      "totalActivities": "Actividades",
+      "totalParticipations": "Participaciones totales",
+      "uniqueParticipants": "Participantes",
+      "averageParticipants": "Promedio de participantes por actividad",
+      "byTemplate": "Por plantilla",
+      "byPeriod": "Evolución",
+      "noTemplate": "Sin plantilla",
+      "topParticipants": "Participantes más frecuentes",
+      "withdrawnUser": "Usuario dado de baja",
+      "participationCount": "{count} veces",
+      "topParticipantsVisibleToMembers": "Mostrar a los miembros los participantes más frecuentes",
+      "settingsSaved": "Configuración de visibilidad guardada",
+      "settingsSaveError": "No se pudo guardar la configuración de visibilidad",
+      "settingsLoadError": "No se pudo obtener la configuración de visibilidad",
+      "membersOnly": "Las estadísticas de actividad solo están disponibles para los miembros y administradores del equipo",
+      "invalidRange": "La fecha de fin debe ser igual o posterior a la fecha de inicio",
+      "rangeTooLong": "Indica un periodo de 3 años como máximo",
+      "exportCsv": "Exportar CSV",
+      "exportError": "No se pudo exportar el CSV"
+    }
   },
   "dashboard": {
     "team_reservation_link": "Gestión de reservas"
