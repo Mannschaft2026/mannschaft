@@ -180,6 +180,23 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
     }
 
     @Test
+    @DisplayName("管理権限があってもアップグレード以外は取り消せない")
+    void deniesCancellationForNonUpgrade() {
+        BillingContractChangeEntity downgrade = change(PENDING_UPDATE_EXPIRES_AT);
+        downgrade.setKind(BillingContractChangeKind.DOWNGRADE);
+        when(billingContractRepository.findByScopeKindAndScopeIdAndStatusInAndDeletedAtIsNull(
+                eq(EntitlementScopeKind.USER), eq(1L), anyList())).thenReturn(List.of(contract()));
+        when(billingContractChangeRepository.findByContractIdInAndStatusInAndDeletedAtIsNull(
+                anyList(), anyList())).thenReturn(List.of(downgrade));
+        when(billingAccessGuard.canManageByActorId(1L, EntitlementScopeKind.USER, 1L)).thenReturn(true);
+        when(entitlementQueryService.entitledFeatureKeys(any(), any())).thenReturn(Set.of());
+        when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());
+
+        assertThat(service.getSummary(1L, EntitlementScopeKind.USER, 1L)
+                .getActivePlan().getPendingChange().isCanCancelPendingChange()).isFalse();
+    }
+
+    @Test
     @DisplayName("管理権限がなければ取消を表示しない")
     void deniesCancellationWithoutManagementPermission() {
         assertThat(project(PENDING_UPDATE_EXPIRES_AT).isCanCancelPendingChange()).isFalse();

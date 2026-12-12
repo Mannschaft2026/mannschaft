@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingCancelState;
 import com.mannschaft.app.billing.BillingContractChangeEntity;
+import com.mannschaft.app.billing.BillingContractChangeKind;
 import com.mannschaft.app.billing.BillingContractChangeRepository;
 import com.mannschaft.app.billing.BillingContractChangeStatus;
 import com.mannschaft.app.billing.BillingContractEntity;
@@ -178,7 +179,7 @@ public class BillingEntitlementQueryService {
                         .changeId(pendingChange.getId() == null ? null : pendingChange.getId().toString())
                         .status(pendingChange.getStatus().name())
                         .toPlanKey(pendingChange.getToPlanKey())
-                        .canCancelPendingChange(canManage)
+                        .canCancelPendingChange(canManage && pendingChange.getKind() == BillingContractChangeKind.UPGRADE)
                         .effectiveAt(pendingChange.getEffectiveAt())
                         .paymentActionRequired(
                                 pendingChange.getStatus() == BillingContractChangeStatus.REQUIRES_ACTION)
