@@ -22,7 +22,7 @@ import java.time.Instant;
  * F10.9 サポート閲覧の依頼と本人許可（support_access_grants）。
  *
  * <p>状態遷移はドメインメソッドで<b>このインスタンスをその場で</b>書き換える（JPA の dirty checking 前提）。
- * open_flag は生成列なので insertable/updatable=false。Flyway は V294（V294.20261211211639__create_support_access_tables.sql）で追加する。</p>
+ * open_flag は生成列なので insertable/updatable=false。Flyway は V295（V295.20261212050034__create_support_access_tables.sql）で追加する。</p>
  *
  * <p><b>排他</b>: 遷移は {@code SupportAccessGrantRepository#findByIdForUpdate}（{@code SELECT ... FOR UPDATE}）で
  * 行ロックを取ってから書き換える（{@code @Version} による楽観ロックではなく悲観ロック。取消・撤回が後勝ちの
