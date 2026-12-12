@@ -542,7 +542,8 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
         self.assertIn("timeout-minutes: 20", detect)
         self.assertNotIn("continue-on-error", detect, "同居 step に continue-on-error は使わない")
         for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage", "screen_api_list"):
-            self.assertIn(f"steps.{key}.outcome", detect, f"detect の outputs に {key} の outcome を出すこと")
+            expected = f"steps.{key}.outputs.result" if key == "screen_api_list" else f"steps.{key}.outcome"
+            self.assertIn(expected, detect, f"detect の outputs に {key} の結果を出すこと")
             self.assertIn(f"needs.detect.outputs.{key}", gate, f"gate が {key} の outcome を検査すること")
 
 
@@ -645,6 +646,8 @@ class GateJudgementExecutionTest(unittest.TestCase):
         at = detect.index("id: screen_api_list")
         step = detect[at:at + 900]
         self.assertNotIn("if:", step.split("run:")[0], "パス条件・backend_changed 条件を付けない（FE-only でも走らせる）")
+        self.assertIn("result=failure", step, "照合が赤でも step は失敗させず、結果を outputs に出して gate に判定させる")
+        self.assertNotIn("exit 1", step)
         self.assertIn("test_screen_api_deps.py", step)
         self.assertIn("extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv", step)
 

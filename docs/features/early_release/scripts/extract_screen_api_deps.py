@@ -121,7 +121,8 @@ def gated_widgets():
     path = os.path.join(FE, GATED_WIDGET_REGISTRY)
     if not os.path.isfile(path):
         return []
-    return [(m.group(1), os.path.join(FE, m.group(2))) for m in GATED_WIDGET_RE.finditer(rd(path))]
+    # Windows では FE（\\ 区切り）に / 区切りを足すと混在し、load_fe の正規化済みキーと一致せず部品から何も辿れなくなる
+    return [(m.group(1), os.path.normpath(os.path.join(FE, m.group(2)))) for m in GATED_WIDGET_RE.finditer(rd(path))]
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}

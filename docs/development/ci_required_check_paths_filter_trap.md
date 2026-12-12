@@ -166,7 +166,7 @@ CI の遅さの主因は、実行数秒のジョブが GitHub ランナーの順
 
 ### 範囲内画面 API 一覧の照合は Compile & Test に同居（CMP-261212-1245）
 
-`docs/features/early_release/scope-in-screen-apis.tsv` の照合（`test_screen_api_deps.py`）は、必須でない `PR 軽量検査` では素通りして API の追加・移動の PR が一覧を再生成せず main に入る事故が繰り返されたため、必須チェック `Compile & Test`（`backend-ci.yml` の detect ジョブの step `screen_api_list`）へ移した（Ruleset は変えない）。一覧は FE の画面・composable と BE の Controller の両方から作るので、パス条件・`backend_changed` 条件を付けず全 PR・全 merge group で常に走らせる（抽出は 10 秒程度）。gate は `SCREEN_API_LIST_OUTCOME` が success 以外（skipped・空文字を含む）なら、backend 無変更でも赤にする。失敗したら `python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv` で再生成する。`PR 軽量検査` 側の同じ step は二重になるので外した。
+`docs/features/early_release/scope-in-screen-apis.tsv` の照合（`test_screen_api_deps.py`）は、必須でない `PR 軽量検査` では素通りして API の追加・移動の PR が一覧を再生成せず main に入る事故が繰り返されたため、必須チェック `Compile & Test`（`backend-ci.yml` の detect ジョブの step `screen_api_list`）へ移した（Ruleset は変えない）。一覧は FE の画面・composable と BE の Controller の両方から作るので、パス条件・`backend_changed` 条件を付けず全 PR・全 merge group で常に走らせる（抽出は 10 秒程度）。step 自体は失敗させず（他の同居検査・shard 等の下流ジョブを止めない）、合否を outputs.result に出す。gate は `SCREEN_API_LIST_OUTCOME` が success 以外（skipped・空文字を含む）なら、backend 無変更でも赤にする。失敗したら `python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv` で再生成する。`PR 軽量検査` 側の同じ step は二重になるので外した。
 
 ### PR 軽量検査の merge queue 対応（CMP-261207-0917）
 
