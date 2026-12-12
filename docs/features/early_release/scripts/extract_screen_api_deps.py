@@ -104,6 +104,29 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
+    # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
+    # follow/status は getFollowStatus の名前がチーム・組織で同じため、両方の画面から両方の API に届く（名前の衝突）。
+    ("pages/teams/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "DELETE", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "DELETE", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/search.vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
+    ("pages/organizations/search.vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
     ("pages/teams/[slug]/index.vue", "GET", "/api/v1/teams/{teamId}/attendance/permissions"):
         "閉鎖中は学校出欠の導線を出さず権限 API を呼ばない（index-school-attendance-closure.spec.ts）",
     ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/events"):
@@ -249,6 +272,22 @@ def lex(text):
     return "".join(out), lits
 
 
+def expression_end(masked, start):
+    """矢印関数の式本体（start から）の終わりの位置。括弧の外（depth 0）の改行・`;`、または式を囲む括弧の閉じで終わる。"""
+    depth = 0
+    for k in range(start, len(masked)):
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif depth == 0 and ch in "\n;":
+            return k
+    return len(masked)
+
+
 def match_brace(masked, open_idx):
     depth = 0
     for k in range(open_idx, len(masked)):
@@ -275,6 +314,21 @@ def functions(masked):
             k = m.end()
             if masked[m.end() - 1] == "{":
                 body_open = m.end() - 1
+            elif masked.startswith("=>", m.end() - 2):
+                # シグネチャが `=>` で終わる（矢印関数）。`{` が続けばブロック本体、続かなければ式本体で、
+                # 式本体は depth 0 の改行で終わる（後ろの `{` まで走査すると無関係な範囲を巻き込む。陣 A4-2 T5 検分）。
+                # 式が次の行から始まる書き方（`name: (x) =>` の改行の後に式）もあるので、先頭の空白・改行は飛ばす。
+                k3 = k
+                while k3 < len(masked) and masked[k3] in " \t\r\n":
+                    k3 += 1
+                if k3 < len(masked) and masked[k3] == "{":
+                    body_open = k3
+                else:
+                    key = (name, m.start())
+                    if key not in seen:
+                        seen.add(key)
+                        fns.append((name, m.start(), expression_end(masked, k3)))
+                    continue
             else:
                 # 引数リストを飛ばして { / => を探す
                 depth, k2 = 0, (k - 1 if masked[k - 1] == "(" else k)
@@ -296,7 +350,9 @@ def functions(masked):
                         e = masked.find("\n", k3)
                         k2 = -(e if e >= 0 else len(masked))  # 式本体
                         break
-                    elif depth < 0 or ch == ";":
+                    # 引数の中の `;`（`params?: { page?: number; size?: number }` のようなオブジェクト型）では打ち切らない。
+                    # 打ち切ると本体の API 呼び出しが外側の関数に帰属し、過大に数える（陣 A4-2 T5）。
+                    elif depth < 0 or (depth <= 0 and ch == ";"):
                         k2 = None
                         break
                     k2 += 1

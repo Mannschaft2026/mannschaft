@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import OrganizationShell from '../organizations/[slug].vue'
 import TeamShell from './[slug].vue'
@@ -77,6 +77,13 @@ mockNuxtImport('useDashboardWidgetVisibility', () => () => ({
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   error: mocks.featureError,
   isVisible: () => true,
+}))
+// 先行リリースの閉鎖は開（フォロー・サポーターは範囲外機能。陣 A4-2 T5）。本 spec はシェルの取得・出し分けを見るので、
+// 閉鎖判定と導線の絞り込みは従来どおり全て通す（閉鎖中の挙動は useScopeFollowWiring.closure.spec.ts ほか）。
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => true))
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 mockNuxtImport('useScopeFollowWiring', () => () => ({
   followStatus: ref('NONE'),

@@ -15,8 +15,15 @@ const followingOrgIds = ref<string[]>([])
 
 const myOrgSlugs = computed(() => new Set(orgStore.myOrganizations.map((org) => org.slug)))
 
+/**
+ * フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中（未取得・取得失敗を含む）は「サポーターになる」を出さず、
+ * フォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
+ */
+const extendedScopeOpen = useExtendedScopeOpen()
+
 async function followOrg(orgId: string, event: Event) {
   event.stopPropagation()
+  if (!extendedScopeOpen.value) return
   followingOrgIds.value.push(orgId)
   try {
     await orgApi.followOrganization(String(orgId))
@@ -162,7 +169,7 @@ onMounted(() => {
             <span><i class="pi pi-users mr-1" />{{ $t('orgHub.memberCount', { count: org.memberCount }) }}</span>
           </div>
           <div
-            v-if="org.supporterEnabled && !myOrgSlugs.has(org.slug)"
+            v-if="extendedScopeOpen && org.supporterEnabled && !myOrgSlugs.has(org.slug)"
             class="mt-3 border-t border-surface-100 pt-3"
           >
             <span

@@ -69,6 +69,8 @@ function setup(followApi: FollowStatusApi, refreshDetail: () => Promise<unknown>
     api: followApi,
     roleAccess: { roleName: roleAccess.roleName, loadPermissions: roleAccess.loadPermissions },
     refreshDetail,
+    // 先行リリースの閉鎖は開（従来の期待を保つ。閉鎖中は useScopeFollowWiring.closure.spec.ts）。
+    extendedScopeOpen: ref(true),
   })
   return { slug, wiring }
 }

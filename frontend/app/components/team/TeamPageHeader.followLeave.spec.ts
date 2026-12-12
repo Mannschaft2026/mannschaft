@@ -6,7 +6,7 @@ import TeamPageHeader from './TeamPageHeader.vue'
 import { GATE_ROUTE_MAP } from '~/constants/featureGates'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 
-// 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は tests/unit/components/scope-admin-closed-links.spec.ts で検証）。
+// 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は tests/unit/components/scope-admin-closed-links.spec.ts で検証。フォロー・サポーターの閉鎖中は scopeHeaderFollow.closure.spec.ts）。
 beforeEach(() => {
   const store = useFeatureFlagStore()
   store.closureState = 'open'
