@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "活动统计",
-      "period_start": "期间开始",
-      "period_end": "期间结束",
-      "aggregate": "汇总",
-      "total_activities": "总活动数",
-      "total_participants": "总参与人数",
-      "avg_participants": "平均参与人数",
-      "monthly_chart_title": "月度活动数量",
-      "table_month": "月份",
-      "table_count": "活动数量",
-      "fetch_error": "获取统计数据失败"
-    },
     "template": {
       "page_title": "活动模板管理",
       "create_button": "创建模板",

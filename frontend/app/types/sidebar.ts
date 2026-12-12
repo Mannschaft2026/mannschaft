@@ -18,7 +18,7 @@ export interface SidebarItem {
    * 個別の可視判定。`receipt-manage` は領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ
    * （moduleSlug の判定は残す）。
    */
-  access?: 'loyalty-operate' | 'scope-admin' | 'shift-manage' | 'shift-hourly-rate' | 'receipt-manage' | 'shift-budget-view'
+  access?: 'loyalty-operate' | 'scope-admin' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view'
 }
 
 export interface SidebarCategory {
