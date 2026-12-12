@@ -27,6 +27,9 @@ let pendingList: Promise<void> | null = null
 let failList = false
 // 実 API（ReceiptSummaryResponse）形状の行。指定時は status を持たない一覧を返す。
 let summaryRows: Array<Record<string, unknown>> | null = null
+// 権限 API の応答を所属一覧のロールと切り離して差し替える（別セッションでの降格を表す）。
+let permissionOverride: { roleName: string | null; permissions: string[]; scopeAdmin: boolean } | null = null
+let pendingPermission: Promise<void> | null = null
 const api = vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
   if (path.startsWith('/api/v1/admin/receipts?') && !options?.method) {
     const wait = pendingList
@@ -42,6 +45,8 @@ const api = vi.fn(async (path: string, options?: { method?: string; body?: unkno
   // RECEIPT_MANAGE を委譲済みとする（委譲なしの扱いは receipts-manage-permission.spec.ts が持つ）。
   const permissions = path.match(/^\/api\/v1\/(teams|organizations)\/([^/]+)\/me\/permissions$/)
   if (permissions) {
+    if (pendingPermission) await pendingPermission
+    if (permissionOverride) return { data: permissionOverride }
     const affiliations = permissions[1] === 'teams' ? useTeamStore().myTeams : useOrganizationStore().myOrganizations
     const role = affiliations.find(item => item.slug === permissions[2])?.role ?? null
     return { data: { roleName: role, permissions: role === 'DEPUTY_ADMIN' ? ['RECEIPT_MANAGE'] : [], scopeAdmin: role === 'ADMIN' } }
@@ -86,6 +91,8 @@ beforeEach(() => {
   pendingList = null
   failList = false
   summaryRows = null
+  permissionOverride = null
+  pendingPermission = null
   useScopeStore().clear()
   useTeamStore().clear()
   useOrganizationStore().clear()
@@ -134,14 +141,32 @@ describe('CMP1017: 領収書無効化の表示と送信境界', () => {
     wrapper.unmount()
   })
 
-  it('所属一覧を再確認中は、以前のADMIN行が残っていても無効化操作を表示しない', async () => {
+  it('権限の確認中は、所属一覧がADMINでも無効化操作を表示しない', async () => {
     selectScope('team', 'ADMIN')
-    useTeamStore().loading = true
+    let finish: () => void = () => {}
+    pendingPermission = new Promise<void>((resolve) => { finish = resolve })
     const wrapper = await mountPage()
     expect(voidButtons(wrapper)).toHaveLength(0)
-    useTeamStore().loading = false
+    expect(api.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/receipts?'))).toBe(false)
+    finish()
     await flushPromises()
     expect(voidButtons(wrapper)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it.each(['team', 'organization'] as const)('%s: 所属一覧のキャッシュがADMINでも、権限応答が委譲DEPUTY_ADMIN（scopeAdmin=false）なら一覧は見せて無効化は出さない', async (type) => {
+    summaryRows = [
+      { recipientName: '宛名下書き', description: '会費', amount: 1100, isQualifiedInvoice: false, paymentDate: '2026-10-03', issuedAt: null, sealStamped: false, id: 1, receiptNumber: null, isVoided: false },
+      { recipientName: '宛名発行済み', description: '会費', amount: 1100, isQualifiedInvoice: false, paymentDate: '2026-10-03', issuedAt: null, sealStamped: false, id: 2, receiptNumber: 'R-2', isVoided: false },
+    ]
+    selectScope(type, 'ADMIN')
+    permissionOverride = { roleName: 'DEPUTY_ADMIN', permissions: ['RECEIPT_MANAGE'], scopeAdmin: false }
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('宛名発行済み')
+    expect(voidButtons(wrapper)).toHaveLength(0)
+    // 承認は委譲 DEPUTY_ADMIN にも許される（BE ReceiptManageAccessGuard と同じ）ので下書きの行には出す
+    expect(wrapper.findAllComponents(Button).filter(button => button.props('label') === 'receipt.list.action.approve')).toHaveLength(1)
+    expect(api.mock.calls.some(([path]) => path.includes('/void?'))).toBe(false)
     wrapper.unmount()
   })
 
@@ -149,7 +174,9 @@ describe('CMP1017: 領収書無効化の表示と送信境界', () => {
     selectScope('team', 'ADMIN')
     const wrapper = await mountPage()
     const oldButton = voidButtons(wrapper)[0]!
-    useTeamStore().myTeams[0]!.role = 'DEPUTY_ADMIN'
+    // 権限の再確認の結果が届く前（別スコープへ移った直後）に古いボタンのクリックが届く
+    permissionOverride = { roleName: 'DEPUTY_ADMIN', permissions: ['RECEIPT_MANAGE'], scopeAdmin: false }
+    selectScope('organization', 'ADMIN')
     oldButton.vm.$emit('click')
     await flushPromises()
     expect(voidDialog(wrapper).props('visible')).toBe(false)

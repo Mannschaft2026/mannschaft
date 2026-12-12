@@ -81,9 +81,11 @@ describe('/admin/receipts の金額契約とモバイル表示', () => {
     expect(code).toContain('row.isVoided')
     expect(code).toContain('row.receiptNumber')
     expect(code).toContain('v-if="canApprove && isDraft(data)"')
-    // 承認は BE（checkAdminOrAbove）と同じ ADMIN/DEPUTY_ADMIN、無効化だけ ADMIN 限定
-    expect(code).toContain("hasScopeRole(['ADMIN', 'DEPUTY_ADMIN'])")
-    expect(code).toContain("hasScopeRole(['ADMIN'])")
+    // 承認は BE（ReceiptManageAccessGuard）と同じ管理権限（allowed）、無効化だけ /me/permissions の scopeAdmin で ADMIN 限定
+    // （所属一覧にキャッシュされたロールでは判定しない。CMP-260902-1017）
+    expect(code).toContain('const canApprove = computed(() => canManage.value && listReady.value)')
+    expect(code).toContain('const canVoid = computed(() => canManage.value && manageAccess.scopeAdmin.value && listReady.value)')
+    expect(code).not.toContain('hasScopeRole(')
   })
 
   it('状態の文言は 6 言語のロケールにある', () => {

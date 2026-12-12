@@ -29,8 +29,6 @@ const { formatDate } = useDatetime()
 
 const scopeStore = useScopeStore()
 const authStore = useAuthStore()
-const teamStore = useTeamStore()
-const organizationStore = useOrganizationStore()
 // 領収書 API はクエリ scopeId に数値 ID のみ受ける（slug は 400）。ストアの識別子を数値へ解決して渡す（CMP-261126-1100）
 const { resolveScopeNumericId } = useScopeNumericId()
 const scopeId = computed(() => scopeStore.current.id ?? '')
@@ -61,28 +59,21 @@ const rows = ref(20)
 const loadedScopeKey = ref<string | null>(null)
 let loadRequestSequence = 0
 
-// 所属を確認済みの、指定ロールのいずれかを持つときだけ true（一覧の取得完了・所属一覧の確認済みが前提）。
-// SYS の兼任も UI では対象外。
-function hasScopeRole(roles: string[]) {
-  if (!authStore.user || authStore.isSystemAdmin || loading.value
-    || !scopeKey.value || loadedScopeKey.value !== scopeKey.value) return false
-  if (scopeStore.current.type === 'team') {
-    return !teamStore.loading
-      && teamStore.myTeams.some(team => String(team.id) === scopeId.value && roles.includes(team.role))
-  }
-  return !organizationStore.loading
-    && organizationStore.myOrganizations.some(organization =>
-      String(organization.id) === scopeId.value && roles.includes(organization.role),
-    )
-}
+// 同じスコープの一覧取得が成功して表示中のときだけ true（取得中・失敗・別スコープの一覧では操作を出さない）。
+// SYS の兼任も UI では対象外（BE は兼任 ADMIN の無効化を許可するが、新 UI では出さない。F08.4 §2）。
+const listReady = computed(() =>
+  !!authStore.user && !authStore.isSystemAdmin && !loading.value
+  && !!scopeKey.value && loadedScopeKey.value === scopeKey.value,
+)
 
-// 無効化は管理権限（CMP-261208-1107）に加えて所属スコープ ADMIN 限定（CMP-260902-1017。
+// 無効化は管理権限（CMP-261208-1107）に加えてスコープ ADMIN 限定（CMP-260902-1017。
 // BE voidReceipt / bulkVoidReceipts の isAdmin 判定と同じ。RECEIPT_MANAGE を委譲された DEPUTY_ADMIN にも出さない）。
-const isScopeAdmin = computed(() => canManage.value && hasScopeRole(['ADMIN']))
-const canVoid = isScopeAdmin
-// 承認は BE approveReceipt の ReceiptManageAccessGuard（ADMIN、または RECEIPT_MANAGE 付き DEPUTY_ADMIN）と同じく、
-// 管理権限があり所属ロールが ADMIN/DEPUTY_ADMIN のときに、下書きの行にだけ出す。
-const canApprove = computed(() => canManage.value && hasScopeRole(['ADMIN', 'DEPUTY_ADMIN']))
+// 判定は一覧の閲覧を許可したのと同じ /me/permissions の応答（scopeAdmin）で行う。所属一覧にキャッシュされたロールは
+// 別セッションでの降格を反映せず、古い ADMIN で無効化ボタンを出して 403 になるため使わない。
+const canVoid = computed(() => canManage.value && manageAccess.scopeAdmin.value && listReady.value)
+// 承認は BE approveReceipt の ReceiptManageAccessGuard（ADMIN、または RECEIPT_MANAGE 付き DEPUTY_ADMIN）と同じ。
+// 管理権限（allowed）がその判定そのものなので、一覧が表示中なら下書きの行にだけ出す。
+const canApprove = computed(() => canManage.value && listReady.value)
 
 // 新規発行ダイアログ
 const showIssueDialog = ref(false)

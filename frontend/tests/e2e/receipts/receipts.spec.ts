@@ -92,6 +92,17 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
         }),
       })
     })
+    // 画面は所属一覧の slug で権限 API（/me/permissions）を確かめてから一覧を取得する（CMP-261208-1107）。
+    // 組織 ADMIN（scopeAdmin=true）として、一覧の閲覧と無効化ボタンの前提を作る（CMP-260902-1017）。
+    await page.route('**/api/v1/organizations/*/me/permissions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { roleName: 'ADMIN', permissions: ['RECEIPT_MANAGE'], scopeAdmin: true, canGrantAdminOnly: true, scopeAdminOrDeputy: true },
+        }),
+      })
+    })
     // 異常系で useErrorHandler が送る静かなエラー報告をこのモックE2E内で完結させる。
     await page.route('**/api/v1/error-reports', async (route) => {
       await route.fulfill({

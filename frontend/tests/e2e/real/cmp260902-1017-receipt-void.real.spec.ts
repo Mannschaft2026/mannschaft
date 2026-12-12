@@ -1,4 +1,19 @@
-/** CMP1017: Actions 専用 DB の正規 fixture で、単発 UI と無効化認可を検証する。 */
+/**
+ * CMP1017: Actions 専用 DB の正規 fixture で、単発 UI と無効化認可を検証する。
+ *
+ * 役割:
+ *  - owner   … 団体を作成したスコープ ADMIN（無効化できる）
+ *  - deputy  … DEPUTY_ADMIN に昇格し、RECEIPT_MANAGE 入りの権限グループを委譲された副管理者
+ *              （一覧は見えるが、無効化ボタンは出ず、単発・一括の無効化 API は 403）
+ *  - member / foreign … 一般会員・他団体の ADMIN（403）
+ *  - system  … 運営専用アカウント e2e-operator（SYSTEM_ADMIN。どこにも所属しない。非所属の拒否ケースとして 403）
+ *
+ * SYSTEM_ADMIN と同スコープ ADMIN の兼任（BE は無効化を許可・UI は非表示）は、ここでは作らない。運営アカウントは
+ * テナントに所属できず（docs/security/03_role_authority_model.md §3.6「運営アカウントは専用、テナントに所属しない」。
+ * 団体作成も作成者所属を作るため 403）、実機では兼任データを正規の経路で用意できないため。兼任の契約は
+ * BE が ReceiptAuthzContractTest#voidReceipt_scopeAdminOnly（SYSTEM_SCOPE_ADMIN の 200）、UI 非表示が
+ * ReceiptVoidAccess.spec.ts とモック E2E の RECEIPT-005b で検証する。
+ */
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { test, expect, type APIResponse, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
@@ -12,7 +27,7 @@ const emails = {
   deputy: 'e2e-dummy-2@test.mannschaft.local',
   member: 'e2e-dummy-3@test.mannschaft.local',
   foreign: 'e2e-dummy-4@test.mannschaft.local',
-  system: 'e2e-admin@test.mannschaft.local',
+  system: 'e2e-operator@test.mannschaft.local',
 } as const
 type ActorKey = keyof typeof emails
 type ScopeType = 'teams' | 'organizations'
@@ -110,6 +125,31 @@ async function createScope(owner: ActorKey, type: ScopeType) {
   expect(saved.status()).toBe(200)
   expect((await saved.json()).data).toMatchObject({ issuerName: name, isQualifiedInvoicer: false })
   return scope
+}
+
+/** owner が RECEIPT_MANAGE 入りの DEPUTY_ADMIN 向け権限グループを作って deputy に割り当て、委譲を /me/permissions で確かめる。 */
+async function delegateReceiptManage(scope: Scope) {
+  await ownsScope(scope)
+  const owner = actors[scope.owner].page
+  const deputy = actors.deputy
+  const catalog = await owner.request.get(`${API}/api/v1/permissions?${query(scope)}`)
+  expect(catalog.status()).toBe(200)
+  const permissionId = ((await catalog.json()).data as Array<{ id: number; name: string }>).find(item => item.name === 'RECEIPT_MANAGE')?.id
+  expect(permissionId, '権限カタログに RECEIPT_MANAGE がある').toBeGreaterThan(0)
+  const group = await owner.request.post(`${API}/api/v1/${scope.type}/${scope.slug}/permission-groups`, {
+    data: { name: `CMP1017 領収書委譲 ${scope.slug}`, targetRole: 'DEPUTY_ADMIN', permissionIds: [permissionId] },
+  })
+  expect(group.status()).toBe(201)
+  const groupId = (await group.json()).data.id as number
+  expect(groupId).toBeGreaterThan(0)
+  const assigned = await owner.request.put(`${API}/api/v1/${scope.type}/${scope.slug}/members/${deputy.id}/permission-groups`, { data: { groupIds: [groupId] } })
+  expect(assigned.status()).toBe(200)
+  const permission = await deputy.page.request.get(`${API}/api/v1/${scope.type}/${scope.slug}/me/permissions`)
+  expect(permission.status()).toBe(200)
+  const data = (await permission.json()).data as { roleName: string; permissions: string[]; scopeAdmin: boolean }
+  expect(data.roleName).toBe('DEPUTY_ADMIN')
+  expect(data.permissions, '副管理者に領収書の管理が委譲されている').toContain('RECEIPT_MANAGE')
+  expect(data.scopeAdmin, '委譲されてもスコープ ADMIN ではない').toBe(false)
 }
 
 async function join(scope: Scope, actorKey: 'deputy' | 'member', memberRoleId: number, deputyRoleId: number) {
@@ -229,7 +269,16 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
       expect(me.status()).toBe(200)
       const user = (await me.json()).data as { id: number; systemRole?: string | null }
       expect(user.id).toBeGreaterThan(0)
-      if (key === 'system') expect(user.systemRole).toBe('SYSTEM_ADMIN')
+      if (key === 'system') {
+        expect(user.systemRole).toBe('SYSTEM_ADMIN')
+        // 運営アカウントはどこにも所属しない（非所属の拒否ケースとして使う）
+        const teams = await page.request.get(`${API}/api/v1/me/teams`)
+        const organizations = await page.request.get(`${API}/api/v1/me/organizations`)
+        expect(teams.status()).toBe(200)
+        expect(organizations.status()).toBe(200)
+        expect((await teams.json()).data).toEqual([])
+        expect((await organizations.json()).data).toEqual([])
+      }
       else expect(user.systemRole).not.toBe('SYSTEM_ADMIN')
       actors[key] = { context, page, id: user.id }
     }
@@ -242,9 +291,10 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
     for (const type of ['teams', 'organizations'] as const) {
       const scope = await createScope('owner', type)
       await join(scope, 'deputy', memberRoleId, deputyRoleId)
+      await delegateReceiptManage(scope)
       await join(scope, 'member', memberRoleId, deputyRoleId)
       await createScope('foreign', type)
-      await createScope('system', type)
+      // 運営アカウント（system）には団体を作らせない（所属禁止。上の冒頭コメント参照）
     }
   })
 
@@ -303,7 +353,7 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
       await screenshot(page, info, `${type}-admin-void`)
     })
 
-    test(`${type}: DEPUTY/MEMBER/SYS 資格のみは単発・一括403、別 tenant の ID 束縛を維持する`, async ({ browser: _browser }, info) => {
+    test(`${type}: 委譲DEPUTY/MEMBER/非所属の運営/他団体ADMINは単発・一括403、別 tenant の ID 束縛を維持する`, async ({ browser: _browser }, info) => {
       const scope = scopes.find(item => item.type === type && item.owner === 'owner')!
       for (const actorKey of ['deputy', 'member', 'system', 'foreign'] as const) {
         const receipt = await createReceipt(scope, actorKey)
@@ -317,6 +367,7 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
         expect(bulk.status(), `${actorKey} bulk`).toBe(403)
         expect(audit(await getReceipt(scope, receipt.id))).toEqual(before)
         if (actorKey === 'deputy') {
+          // RECEIPT_MANAGE を委譲された副管理者は一覧を閲覧できる（一覧 GET 200 を openList が待つ）が、無効化ボタンは出ない
           await openList(page, scope, receipt)
           await expect(page.getByRole('row').filter({ hasText: receipt.recipientName }).filter({ visible: true })).toHaveCount(1)
           await expect(page.getByRole('button', { name: '無効化', exact: true })).toHaveCount(0)
@@ -332,7 +383,7 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
       }
     })
 
-    test(`${type}: mixed bulk は既存 skip を維持し、SYS 兼任は BE 許可と UI 非表示を分ける`, async ({ browser: _browser }, info) => {
+    test(`${type}: mixed bulk は既存 skip を維持する`, async ({ browser: _browser }) => {
       const scope = scopes.find(item => item.type === type && item.owner === 'owner')!
       const foreign = scopes.find(item => item.type === type && item.owner === 'foreign')!
       const valid = await createReceipt(scope, 'bulk-valid')
@@ -349,28 +400,7 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
       expect(await getReceipt(scope, valid.id)).toMatchObject({ isVoided: true, voidedBy: actors.owner.id, voidedReason: '混在一括' })
       expect(audit(await getReceipt(scope, already.id))).toEqual(priorAudit)
       expect(audit(await getReceipt(foreign, other.id))).toEqual(otherAudit)
-      const dual = scopes.find(item => item.type === type && item.owner === 'system')!
-      await ownsScope(dual)
-      const singleReceipt = await createReceipt(dual, 'SYS-dual-single')
-      const bulkReceipt = await createReceipt(dual, 'SYS-dual-bulk')
-      const page = actors.system.page
-      await openList(page, dual, singleReceipt)
-      await expect(page.getByRole('row').filter({ hasText: singleReceipt.recipientName }).filter({ visible: true })).toHaveCount(1)
-      await expect(page.getByRole('button', { name: '無効化', exact: true })).toHaveCount(0)
-      await screenshot(page, info, `${type}-sys-dual-no-void`)
-      const single = await page.request.post(`${API}/api/v1/admin/receipts/${singleReceipt.id}/void?${query(dual)}`, { data: { reason: '同 scope ADMIN 兼任' } })
-      recordResponse('system', single)
-      expect(single.status()).toBe(200)
-      const dualBulk = await page.request.post(`${API}/api/v1/admin/receipts/bulk-void?${query(dual)}`, { data: { receiptIds: [bulkReceipt.id], reason: '同 scope ADMIN 兼任一括' } })
-      recordResponse('system', dualBulk)
-      expect(dualBulk.status()).toBe(200)
-      expect((await dualBulk.json()).data).toEqual({ voidedCount: 1, skippedCount: 0 })
-      for (const receipt of [singleReceipt, bulkReceipt]) {
-        const actual = await getReceipt(dual, receipt.id)
-        expect(actual.isVoided).toBe(true)
-        expect(actual.voidedAt).not.toBeNull()
-        expect(actual.voidedBy).toBe(actors.system.id)
-      }
+      // SYSTEM_ADMIN と同スコープ ADMIN の兼任は実機で作れないため、BE 統合テストと UI 単体・モック E2E で検証する（冒頭コメント）。
     })
   }
 })
