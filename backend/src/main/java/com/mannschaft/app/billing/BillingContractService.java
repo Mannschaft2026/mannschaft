@@ -5,9 +5,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -50,7 +52,6 @@ public class BillingContractService {
     private final PlanRepository planRepository;
     private final PlanFeatureRepository planFeatureRepository;
     private final FeatureCatalogRepository featureCatalogRepository;
-    private final PlanPriceBandRepository planPriceBandRepository;
     private final ScopeMemberCountService scopeMemberCountService;
     private final EntitlementCacheEvictor cacheEvictor;
     private final Clock clock;
@@ -74,6 +75,13 @@ public class BillingContractService {
      * 非終端 operation を同一トランザクションで終端化してから pointer を解放する（D3・AC-16/17）。</p>
      */
     private final BillingContractOperationSagaService billingContractOperationSagaService;
+
+    /**
+     * 価格解決（{@link BillingPriceSelector} は PRIMARY を別 TX で読む）を書き込み TX の<b>外</b>で済ませるため、
+     * 書き込み部分だけを {@link TransactionTemplate} で明示的に囲む。外側 TX を持ったまま価格を読むと、
+     * 1 リクエストが接続を 2 本（外側 TX ＋ 読み取りの REQUIRES_NEW）同時に握りプール枯渇で詰まる。
+     */
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 契約変更操作の結果（API 層 DTO 組み立て用・付与/取消 feature_key 集合を含む）。
@@ -136,34 +144,52 @@ public class BillingContractService {
      * @param operatorUserId 契約操作者（監査用・論理参照）
      * @return 付与された feature_key 集合を含む結果
      */
-    @Transactional
     public ContractResult createContract(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
 
-        billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
-        return createContractInternal(scopeKind, scopeId, organizationId,
-                contractKind, planKey, featureKey, operatorUserId);
+        // 認可を価格解決より先に評価する（未認可の呼び出しに価格 SQL・存在情報を出さない）。接続は短い TX の終了で返す。
+        writeTransaction().executeWithoutResult(status ->
+                billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId));
+        // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
+        PlanPricing pricing = contractKind == ContractKind.PLAN
+                ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
+        return writeTransaction().execute(status -> {
+            billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
+            return createContractInternal(scopeKind, scopeId, organizationId,
+                    contractKind, planKey, featureKey, operatorUserId, true, pricing);
+        });
     }
 
     /** SYSTEM_ADMIN専用入口。Controller側のSYSTEM_ADMIN認可を経た手動付与だけが利用する。 */
-    @Transactional
     public ContractResult createContractBySystemAdmin(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
-        return createContractInternal(scopeKind, scopeId, organizationId,
-                contractKind, planKey, featureKey, operatorUserId);
+        PlanPricing pricing = contractKind == ContractKind.PLAN
+                ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.GRANT_BAND) : null;
+        return writeTransaction().execute(status -> createContractInternal(scopeKind, scopeId, organizationId,
+                contractKind, planKey, featureKey, operatorUserId, false, pricing));
     }
 
     private ContractResult createContractInternal(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
-            ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
+            ContractKind contractKind, String planKey, String featureKey, Long operatorUserId, boolean requireFree,
+            PlanPricing pricing) {
         LocalDateTime now = LocalDateTime.now(clock);
         List<String> grantedKeys;
         String slotAddonKey;
+        BillingPriceResolver.ResolvedPlanPrice resolvedPrice = null;
 
         if (contractKind == ContractKind.PLAN) {
-            grantedKeys = validatePlanAndResolveFeatures(planKey);
+            ValidatedPlan validated = pricing.requireValidated();
+            planKey = validated.plan().getPlanKey();
+            grantedKeys = validated.featureKeys();
+            if (requireFree) {
+                resolvedPrice = pricing.requirePrice();
+                if (resolvedPrice.priceJpy() != 0) {
+                    throw new BusinessException(EntitlementErrorCode.CONTRACT_CHANGE_REQUIRES_PAYMENT);
+                }
+            }
             slotAddonKey = "";
             featureKey = null;
         } else if (contractKind == ContractKind.ADDON) {
@@ -178,10 +204,14 @@ public class BillingContractService {
 
         Integer memberCountSnapshot = null;
         Short bandNoSnapshot = null;
-        if (scopeKind != EntitlementScopeKind.USER) {
+        if (resolvedPrice != null) {
+            memberCountSnapshot = resolvedPrice.memberCount();
+            bandNoSnapshot = resolvedPrice.bandNo();
+        } else if (scopeKind != EntitlementScopeKind.USER) {
             memberCountSnapshot = scopeMemberCountService.countActiveMembers(scopeKind, scopeId);
             if (contractKind == ContractKind.PLAN) {
-                bandNoSnapshot = resolveBandNo(planKey, scopeKind, memberCountSnapshot);
+                // 手動付与（resolvedPrice 無し）の人数帯。新価格表の選択結果から解決済み（旧表は読まない）。
+                bandNoSnapshot = pricing.grantBand();
             }
         }
 
@@ -294,13 +324,24 @@ public class BillingContractService {
      *
      * @return 付与（新）・取消（旧）した feature_key 集合を含む結果
      */
-    @Transactional
     public ContractResult changePlan(
             EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
             String newPlanKey, Long operatorUserId) {
+        // 認可・契約の所属 scope 検査・状態検査を価格解決より先に評価する（未認可・他人の契約 ID に価格 SQL・存在情報を出さない）。
+        // 接続は短い TX の終了で返す。書き込み TX で同じ検査をやり直すため、競合時の安全性は従来どおり。
+        writeTransaction().executeWithoutResult(status ->
+                checkChangePlanPreconditions(scopeKind, scopeId, contractId, newPlanKey, operatorUserId));
+        // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
+        PlanPricing pricing = preparePlanPricing(newPlanKey, scopeKind, scopeId, PricingMode.PRICE);
+        return writeTransaction().execute(status ->
+                changePlanInTransaction(scopeKind, scopeId, contractId, newPlanKey, operatorUserId, pricing));
+    }
 
+    /** プラン変更の価格解決より前に評価する検査（認可 → 契約の所属 scope → 進行中操作・状態）。副作用なし。 */
+    private BillingContractEntity checkChangePlanPreconditions(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
+            String newPlanKey, Long operatorUserId) {
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
-        LocalDateTime now = LocalDateTime.now(clock);
         BillingContractEntity oldContract = loadContractInScope(scopeKind, scopeId, contractId);
         // ★PR6a AC-20: 旧 PUT 経路も operation pointer を尊重する（進行中の Saga と競合させない）。
         billingContractOperationSagaService.requireNoActiveOperation(contractId);
@@ -319,6 +360,16 @@ public class BillingContractService {
         if (newPlanKey != null && newPlanKey.equals(oldContract.getPlanKey())) {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_ALREADY_ACTIVE);
         }
+        return oldContract;
+    }
+
+    private ContractResult changePlanInTransaction(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID contractId,
+            String newPlanKey, Long operatorUserId, PlanPricing pricing) {
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        BillingContractEntity oldContract = checkChangePlanPreconditions(
+                scopeKind, scopeId, contractId, newPlanKey, operatorUserId);
 
         // ★AC-44（検分差し戻し・御裁可済み簡潔案A）: changePlan は決済レールを持たないため、有償が絡む変更は
         // 二重ガードで 409 拒否し「解約→新規契約」へ誘導する。
@@ -327,19 +378,13 @@ public class BillingContractService {
         if (oldContract.getPspSubscriptionRef() != null) {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_CHANGE_REQUIRES_PAYMENT);
         }
-        // (b) 変更先プランが有償（価格設定済み）: Checkout を経ず priceJpySnapshot=NULL で即 ACTIVE になると
-        //     有料機能の無償付与（D-4 の抜け穴）になるため拒否。
-        //     早馬・課金事故対応（2026-09-22）: 変更先プランの価格がマスタ未設定（NULL）の場合、resolver は
-        //     もはや null を返さず PLAN_PRICE_NOT_CONFIGURED を投げて拒否する（従来は null→無償扱いで
-        //     ここを素通りしてしまっていた）。newPlanKey がマスタ不在の場合のみ null が返り、その場合は
-        //     下の validatePlanAndResolveFeatures が PLAN_NOT_FOUND を検証する。
-        Integer newPlanPrice = billingPriceResolver.resolveMonthlyPriceJpy(
-                scopeKind, scopeId, ContractKind.PLAN, newPlanKey, null);
-        if (newPlanPrice != null && newPlanPrice > 0) {
+        ValidatedPlan validated = pricing.requireValidated();
+        newPlanKey = validated.plan().getPlanKey();
+        BillingPriceResolver.ResolvedPlanPrice resolvedPrice = pricing.requirePrice();
+        if (resolvedPrice.priceJpy() != 0) {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_CHANGE_REQUIRES_PAYMENT);
         }
-
-        List<String> newKeys = validatePlanAndResolveFeatures(newPlanKey);
+        List<String> newKeys = validated.featureKeys();
 
         // 旧契約 CANCELLED＋由来 entitlements revoke。
         oldContract.setStatus(ContractStatus.CANCELLED);
@@ -348,12 +393,8 @@ public class BillingContractService {
         List<String> oldKeys = revokeEntitlementsOfContract(oldContract, operatorUserId, now);
 
         // 新契約 ACTIVE＋新 entitlements 発行。
-        Integer memberCountSnapshot = null;
-        Short bandNoSnapshot = null;
-        if (scopeKind != EntitlementScopeKind.USER) {
-            memberCountSnapshot = scopeMemberCountService.countActiveMembers(scopeKind, scopeId);
-            bandNoSnapshot = resolveBandNo(newPlanKey, scopeKind, memberCountSnapshot);
-        }
+        Integer memberCountSnapshot = resolvedPrice.memberCount();
+        Short bandNoSnapshot = resolvedPrice.bandNo();
         BillingContractEntity newContract = BillingContractEntity.builder()
                 .scopeKind(scopeKind)
                 .scopeId(scopeId)
@@ -405,16 +446,36 @@ public class BillingContractService {
      *
      * @return PENDING 契約の結果（{@code grantedFeatureKeys} は空・発行は入金 webhook 時）
      */
-    @Transactional
     public ContractResult createPendingPaidContract(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, int priceJpy, Long operatorUserId) {
+        // 認可を価格解決より先に評価する（未認可の呼び出しに価格 SQL を出さない）。接続は短い TX の終了で返す。
+        writeTransaction().executeWithoutResult(status ->
+                billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId));
+        // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
+        PlanPricing pricing = contractKind == ContractKind.PLAN
+                ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
+        return writeTransaction().execute(status -> createPendingPaidContractInTransaction(
+                scopeKind, scopeId, organizationId, contractKind, planKey, featureKey, priceJpy, operatorUserId,
+                pricing));
+    }
+
+    private ContractResult createPendingPaidContractInTransaction(
+            EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
+            ContractKind contractKind, String planKey, String featureKey, int priceJpy, Long operatorUserId,
+            PlanPricing pricing) {
 
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
         LocalDateTime now = LocalDateTime.now(clock);
         String slotAddonKey;
+        BillingPriceResolver.ResolvedPlanPrice resolvedPrice = null;
         if (contractKind == ContractKind.PLAN) {
-            validatePlanAndResolveFeatures(planKey); // 存在/enabled 検証（発行は入金時）
+            ValidatedPlan validated = pricing.requireValidated();
+            planKey = validated.plan().getPlanKey();
+            resolvedPrice = pricing.requirePrice();
+            if (resolvedPrice.priceJpy() != priceJpy) {
+                throw new BusinessException(EntitlementErrorCode.PRICE_NOT_SELLABLE);
+            }
             slotAddonKey = "";
             featureKey = null;
         } else if (contractKind == ContractKind.ADDON) {
@@ -427,11 +488,12 @@ public class BillingContractService {
 
         Integer memberCountSnapshot = null;
         Short bandNoSnapshot = null;
-        if (scopeKind != EntitlementScopeKind.USER) {
+        if (resolvedPrice != null) {
+            memberCountSnapshot = resolvedPrice.memberCount();
+            bandNoSnapshot = resolvedPrice.bandNo();
+        } else if (scopeKind != EntitlementScopeKind.USER) {
+            // PLAN は必ず resolvedPrice 経由（上の分岐）。ここへ来るのは ADDON のみで帯は持たない。
             memberCountSnapshot = scopeMemberCountService.countActiveMembers(scopeKind, scopeId);
-            if (contractKind == ContractKind.PLAN) {
-                bandNoSnapshot = resolveBandNo(planKey, scopeKind, memberCountSnapshot);
-            }
         }
 
         BillingContractEntity contract = BillingContractEntity.builder()
@@ -930,20 +992,22 @@ public class BillingContractService {
         return contract;
     }
 
-    private List<String> validatePlanAndResolveFeatures(String planKey) {
+    private ValidatedPlan validatePlanAndResolveFeatures(String planKey) {
         if (planKey == null || planKey.isBlank()) {
             throw new BusinessException(EntitlementErrorCode.PLAN_NOT_FOUND);
         }
-        PlanEntity plan = planRepository.findById(planKey).orElse(null);
+        PlanEntity plan = planRepository.findAllById(List.of(planKey)).stream().findFirst().orElse(null);
         if (plan == null || !Boolean.TRUE.equals(plan.getEnabled())) {
             throw new BusinessException(EntitlementErrorCode.PLAN_NOT_FOUND);
         }
         List<String> keys = new ArrayList<>();
-        for (PlanFeatureEntity pf : planFeatureRepository.findByPlanKey(planKey)) {
+        for (PlanFeatureEntity pf : planFeatureRepository.findByPlanKey(plan.getPlanKey())) {
             keys.add(pf.getFeatureKey());
         }
-        return keys;
+        return new ValidatedPlan(plan, keys);
     }
+
+    private record ValidatedPlan(PlanEntity plan, List<String> featureKeys) { }
 
     private void validateAddonFeature(String featureKey) {
         if (featureKey == null || featureKey.isBlank()) {
@@ -976,31 +1040,52 @@ public class BillingContractService {
         return revokedKeys;
     }
 
-    /** 人数バンドを解決する（TEAM/ORG の PLAN のみ。バンド未定義なら null）。 */
-    private Short resolveBandNo(String planKey, EntitlementScopeKind scopeKind, int memberCount) {
-        PlanPriceBandScopeKind bandScope = toBandScope(scopeKind);
-        if (bandScope == null) {
-            return null;
-        }
-        for (PlanPriceBandEntity band
-                : planPriceBandRepository.findByPlanKeyAndScopeKindOrderByBandNoAsc(planKey, bandScope)) {
-            boolean lowerOk = band.getMinMembers() != null && memberCount >= band.getMinMembers();
-            boolean upperOk = band.getMaxMembers() == null || memberCount <= band.getMaxMembers();
-            if (lowerOk && upperOk) {
-                return band.getBandNo();
-            }
-        }
-        return null;
+    private TransactionTemplate writeTransaction() {
+        return new TransactionTemplate(transactionManager);
     }
 
-    private static PlanPriceBandScopeKind toBandScope(EntitlementScopeKind scopeKind) {
-        switch (scopeKind) {
-            case TEAM:
-                return PlanPriceBandScopeKind.TEAM;
-            case ORG:
-                return PlanPriceBandScopeKind.ORG;
-            default:
-                return null; // USER はバンド無し。
+    private enum PricingMode { PRICE, GRANT_BAND }
+
+    /**
+     * 書き込み TX の外で先に済ませた「プラン検証＋価格（または手動付与の帯）」の結果。
+     * 検証・価格の失敗は握りつぶさず保持し、TX 内で従来と同じ位置（認可・状態検査の後）の
+     * {@code requireValidated}/{@code requirePrice} で必ず再送出する（エラーの優先順位を変えない）。
+     */
+    private record PlanPricing(ValidatedPlan validated, BusinessException validationFailure,
+                               BillingPriceResolver.ResolvedPlanPrice price, BusinessException priceFailure,
+                               Short grantBand) {
+        ValidatedPlan requireValidated() {
+            if (validationFailure != null) {
+                throw validationFailure;
+            }
+            return validated;
+        }
+
+        BillingPriceResolver.ResolvedPlanPrice requirePrice() {
+            if (priceFailure != null) {
+                throw priceFailure;
+            }
+            return price;
+        }
+    }
+
+    private PlanPricing preparePlanPricing(
+            String planKey, EntitlementScopeKind scopeKind, Long scopeId, PricingMode mode) {
+        ValidatedPlan validated;
+        try {
+            validated = validatePlanAndResolveFeatures(planKey);
+        } catch (BusinessException e) {
+            return new PlanPricing(null, e, null, null, null);
+        }
+        if (mode == PricingMode.GRANT_BAND) {
+            return new PlanPricing(validated, null, null, null,
+                    billingPriceResolver.resolveGrantBand(validated.plan(), scopeKind, scopeId));
+        }
+        try {
+            return new PlanPricing(validated, null,
+                    billingPriceResolver.resolvePlanPrice(validated.plan(), scopeKind, scopeId), null, null);
+        } catch (BusinessException e) {
+            return new PlanPricing(validated, null, null, e, null);
         }
     }
 

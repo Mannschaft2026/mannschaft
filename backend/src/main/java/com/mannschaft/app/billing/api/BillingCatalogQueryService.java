@@ -3,11 +3,12 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.FeatureCatalogEntity;
 import com.mannschaft.app.billing.FeatureCatalogRepository;
 import com.mannschaft.app.billing.FeatureKeys;
+import com.mannschaft.app.billing.BillingPriceSelector;
+import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.LegacyPlanPriceMapper;
 import com.mannschaft.app.billing.PlanEntity;
 import com.mannschaft.app.billing.PlanFeatureEntity;
 import com.mannschaft.app.billing.PlanFeatureRepository;
-import com.mannschaft.app.billing.PlanPriceBandEntity;
-import com.mannschaft.app.billing.PlanPriceBandRepository;
 import com.mannschaft.app.billing.PlanPriceBandScopeKind;
 import com.mannschaft.app.billing.PlanRepository;
 import com.mannschaft.app.billing.api.dto.FeatureItem;
@@ -16,10 +17,12 @@ import com.mannschaft.app.billing.api.dto.PlanItem;
 import com.mannschaft.app.billing.api.dto.PriceBand;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * F20.1: プランカタログ（利用者向け・読み取り）の組み立て（設計書 02 §2.1）。
@@ -29,25 +32,40 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class BillingCatalogQueryService {
 
     private final PlanRepository planRepository;
     private final PlanFeatureRepository planFeatureRepository;
-    private final PlanPriceBandRepository planPriceBandRepository;
+    private final BillingPriceSelector priceSelector;
+    private final LegacyPlanPriceMapper priceMapper;
     private final FeatureCatalogRepository featureCatalogRepository;
 
-    /** プランカタログを組み立てて返す（sort_order 昇順・enabled のみ）。 */
+    /**
+     * プランカタログを組み立てて返す（sort_order 昇順・enabled のみ）。
+     *
+     * <p>TX 注釈を付けない理由: 価格選択（{@link BillingPriceSelector#selectLegacyPlans}）は PRIMARY を別 TX
+     * （REQUIRES_NEW）で読むため、ここで外側 TX を持つと 1 リクエストが接続を 2 本同時に握りプール枯渇で詰まる。
+     * {@code NOT_SUPPORTED} にしても TX 同期が有効になり、TX 外の repository 読み取りが使う EntityManager（接続）が
+     * メソッド終了まで解放されないため（接続1本のプールで実測済み）、注釈そのものを外している。
+     * プラン・機能の読み取りは repository 呼び出しごとに接続を借りて返す（返すのはスカラ値のみ）。</p>
+     */
     public PlanCatalogResponse getCatalog() {
+        List<PlanEntity> plans = planRepository.findByEnabledTrueOrderBySortOrderAsc();
+        Set<BillingPriceSelector.PlanScopeKey> keys = plans.stream().flatMap(plan ->
+                java.util.Arrays.stream(EntitlementScopeKind.values())
+                        .map(scope -> new BillingPriceSelector.PlanScopeKey(plan.getPlanKey(), scope)))
+                .collect(Collectors.toSet());
+        Map<BillingPriceSelector.PlanScopeKey, BillingPriceSelector.LegacyPlanSelection> selections =
+                priceSelector.selectLegacyPlans(keys);
         List<PlanItem> items = new ArrayList<>();
-        for (PlanEntity plan : planRepository.findByEnabledTrueOrderBySortOrderAsc()) {
+        for (PlanEntity plan : plans) {
             items.add(PlanItem.builder()
                     .planKey(plan.getPlanKey())
                     .displayNameKey(plan.getDisplayNameKey())
                     .descriptionKey(plan.getDescriptionKey())
-                    .baseMonthlyPriceJpy(plan.getBaseMonthlyPriceJpy())
+                    .baseMonthlyPriceJpy(basePriceOfPlan(plan.getPlanKey(), selections))
                     .features(featuresOfPlan(plan.getPlanKey()))
-                    .priceBands(priceBandsOfPlan(plan.getPlanKey()))
+                    .priceBands(priceBandsOfPlan(plan.getPlanKey(), selections))
                     .build());
         }
         return PlanCatalogResponse.builder().plans(items).build();
@@ -70,21 +88,55 @@ public class BillingCatalogQueryService {
         return result;
     }
 
-    private List<PriceBand> priceBandsOfPlan(String planKey) {
-        List<PriceBand> bands = new ArrayList<>();
-        for (PlanPriceBandScopeKind scope : PlanPriceBandScopeKind.values()) {
-            for (PlanPriceBandEntity band
-                    : planPriceBandRepository.findByPlanKeyAndScopeKindOrderByBandNoAsc(planKey, scope)) {
-                bands.add(PriceBand.builder()
-                        .scopeKind(band.getScopeKind().name())
-                        .bandNo(band.getBandNo())
-                        .minMembers(band.getMinMembers())
-                        .maxMembers(band.getMaxMembers())
-                        .monthlyPriceJpy(band.getMonthlyPriceJpy())
-                        .build());
+    private Integer basePriceOfPlan(String planKey,
+            Map<BillingPriceSelector.PlanScopeKey, BillingPriceSelector.LegacyPlanSelection> selections) {
+        BillingPriceSelector.LegacyPlanSelection selection = selections.get(
+                new BillingPriceSelector.PlanScopeKey(planKey, EntitlementScopeKind.USER));
+        if (selection == null) {
+            return null;
+        }
+        if ("FREE".equals(planKey)) {
+            return selection.oldPrice() == null ? null : selection.oldPrice().baseMonthlyPriceJpy();
+        }
+        if (selection.state() == BillingPriceSelector.LegacyPlanSelectionState.SELECTED) {
+            List<BillingPriceSelector.LegacyPlanBandSnapshot> matching = selection.snapshot().bands().stream()
+                    .filter(band -> band.minMembers() != null && band.minMembers() <= 1
+                            && (band.maxMembers() == null || band.maxMembers() >= 1)).toList();
+            return matching.size() == 1 ? priceMapper.toCatalogPriceJpy(matching.getFirst().amountIncludingTax()) : null;
+        }
+        return selection.state() == BillingPriceSelector.LegacyPlanSelectionState.NO_PUBLISHED_PRICE
+                && selection.oldPrice() != null && Integer.valueOf(0).equals(selection.oldPrice().baseMonthlyPriceJpy())
+                ? 0 : null;
+    }
+
+    private List<PriceBand> priceBandsOfPlan(String planKey,
+            Map<BillingPriceSelector.PlanScopeKey, BillingPriceSelector.LegacyPlanSelection> selections) {
+        List<PriceBand> result = new ArrayList<>();
+        for (PlanPriceBandScopeKind oldScope : PlanPriceBandScopeKind.values()) {
+            EntitlementScopeKind scope = switch (oldScope) {
+                case TEAM -> EntitlementScopeKind.TEAM;
+                case ORG -> EntitlementScopeKind.ORG;
+            };
+            BillingPriceSelector.LegacyPlanSelection selection = selections.get(
+                    new BillingPriceSelector.PlanScopeKey(planKey, scope));
+            if (selection == null) {
+                continue;
+            }
+            if (!"FREE".equals(planKey) && selection.state() == BillingPriceSelector.LegacyPlanSelectionState.SELECTED) {
+                selection.snapshot().bands().stream()
+                        .sorted(java.util.Comparator.comparing(BillingPriceSelector.LegacyPlanBandSnapshot::bandNo))
+                        .map(band -> priceMapper.toCatalogBand(band, scope.name())).forEach(result::add);
+            } else if (selection.oldPrice() != null && ("FREE".equals(planKey)
+                    || selection.state() == BillingPriceSelector.LegacyPlanSelectionState.NO_PUBLISHED_PRICE)) {
+                BillingPriceSelector.LegacyPlanOldPriceSnapshot oldPrice = selection.oldPrice();
+                oldPrice.bands().stream().filter(band -> band.scopeKind() == oldScope)
+                        .filter(band -> "FREE".equals(planKey) || Integer.valueOf(0).equals(
+                                band.monthlyPriceJpy() == null ? oldPrice.baseMonthlyPriceJpy() : band.monthlyPriceJpy()))
+                        .sorted(java.util.Comparator.comparing(BillingPriceSelector.LegacyPlanOldBandSnapshot::bandNo))
+                        .map(priceMapper::toOldCatalogBand).forEach(result::add);
             }
         }
-        return bands;
+        return result;
     }
 
     static FeatureItem toFeatureItem(FeatureCatalogEntity feature) {
