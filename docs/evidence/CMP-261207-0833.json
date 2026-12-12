@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-0833",
+  "scope": "app",
+  "implementation": {
+    "pr": 5500,
+    "sha": "b6dbb580f188381367b276d73b5b5fd19e9044a1",
+    "note": "sha は実装 PR #5500 の head。main 上の squash commit は 35709c910d3576be63eb5bb4b8fb25defe82dc5e。head の check はすべて success か skipped のため baseFailureWaivers は宣言しない"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "仕様 F06.1 の blog_scope_settings どおり、行が無いスコープは OFF（publicationAutoApprove=false・version=0）として返し、取得では行を作らない。スコープ管理者が保存すると行ができ、チームと組織・スコープごとに独立する",
+      "tests": [
+        {
+          "name": "行が無いスコープは OFF（publicationAutoApprove=false・version=0）で返り、取得しても行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "ADMIN は version=0 で ON に保存でき（行ができ version=1）、取得で ON が返る。続けて version=1 で OFF に戻せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "スコープごとに独立: チームを ON にしても、他のチーム・同じ ID の組織は OFF のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "slug でも取得・更新できる（パス変数は数値 ID と slug の両方）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "実機（API）A1・A1b・A8・A8b・A9b・A14・A14b・A19・A21: 行の無いサッカー部は {false,0} で行を作らない、部長の保存で行ができる、チームと協会の行は別",
+          "evidence": "docs/evidence/CMP-261207-0833-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取得・変更できるのはスコープ管理者（ADMIN、MANAGE_CONTENT の DEPUTY_ADMIN）だけ。所属者で権限不足（MANAGE_CONTENT の無い DEPUTY_ADMIN・MEMBER・SUPPORTER）は 403、部外者・他テナント・SYSTEM_ADMIN 単独・不存在／論理削除のスコープは 404、未認証は 401。拒否では行を作らない",
+      "tests": [
+        {
+          "name": "チーム: ADMIN・MANAGE_CONTENT の DEPUTY は取得・更新とも 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "組織: ADMIN・MANAGE_CONTENT の DEPUTY は取得・更新とも 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "チーム: MANAGE_CONTENT の無い DEPUTY・MEMBER・SUPPORTER は取得・更新とも 403 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "組織: MANAGE_CONTENT の無い DEPUTY・MEMBER は取得・更新とも 403 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "チーム: 他テナントの ADMIN・SYSTEM_ADMIN 単独・組織の ADMIN（チームに所属なし）は 404 CMS_024 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "組織: 他テナントの ADMIN・SYSTEM_ADMIN 単独・チームの ADMIN（組織に所属なし）は 404 CMS_025 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "論理削除済みのチーム・組織は、その ADMIN にも部外者と同じ 404 を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "未認証は 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "実機（API）A2〜A7b・A4c・A11b・A11c・A12・A15〜A18、アリシゼーション X4〜X6・X10・Y1・Y2: 副部長（記事の管理なし）・山田さん・サポーターは 403、野球部の部長・SYSTEM_ADMIN は 404、未ログインは 401、権限の取り消し・降格は直後から 403",
+          "evidence": "docs/evidence/CMP-261207-0833-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "更新は取得した version を送り、不一致（行が無いのに 0 以外・行があるのに古い値）と初回保存・既存行の同時実行は 409 CMS_009 にする。必須項目の欠落・不正な値は 400",
+      "tests": [
+        {
+          "name": "行が無いのに version=1 を送ると 409 CMS_009 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "行があるのに古い version（0）を送ると 409 CMS_009 で値は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "必須項目（publicationAutoApprove・version）が無い更新は 400 で行を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "行が無いスコープへの初回保存（version 0）を同時に2本投げると 200 と 409 が1件ずつで、行は1行だけできる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsConcurrencyIT.java"
+        },
+        {
+          "name": "既存行を同じ version で並行に更新すると 200 と 409 が1件ずつで、version は 1 つだけ進む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsConcurrencyIT.java"
+        },
+        {
+          "name": "実機（API）A10〜A10d・A20・A22・A22b、アリシゼーション X9: 古い version は 409、同時保存は 200 と 409 が 1 件ずつで行は 1 つ、不正な本文は 400",
+          "evidence": "docs/evidence/CMP-261207-0833-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "設定画面（チーム・組織の「設定 > ブログ設定」、i18n 6 言語）から取得・変更でき、409 は通知して読み直す。権限のない者・部外者の URL 直打ちは「見つかりません」。サイドバーの導線はスコープ管理者だけに出す",
+      "tests": [
+        {
+          "name": "チームの設定を GET し、行が無いスコープの既定値（OFF）を表示する。変更が無ければ保存ボタンは押せない",
+          "evidence": "frontend/app/components/blog/BlogScopeSettingsPanel.spec.ts"
+        },
+        {
+          "name": "ON にして保存すると、取得した version を付けて PUT し、応答の version を次の保存に使う",
+          "evidence": "frontend/app/components/blog/BlogScopeSettingsPanel.spec.ts"
+        },
+        {
+          "name": "409 CMS_009（他の管理者が先に変更）は警告して最新を読み直す",
+          "evidence": "frontend/app/components/blog/BlogScopeSettingsPanel.spec.ts"
+        },
+        {
+          "name": "ブログ設定の導線: $label は $visible",
+          "evidence": "frontend/app/components/BaseSidebar.spec.ts"
+        },
+        {
+          "name": "実機（画面）U1〜U13: 部長・副部長（記事の管理あり）・協会長はメニューから設定画面へ行けて保存できる。副部長（記事の管理なし）・山田さん・サポーター・野球部の部長・SYSTEM_ADMIN は導線が無く直打ちは「見つかりません」。未ログインはログインへ。2 人同時の保存は警告して読み直す。幅 390・英語表示・メンバー表示",
+          "evidence": "docs/evidence/CMP-261207-0833-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48927084376,
+      "note": "実装PR head b6dbb580 に対する Backend — CI (PR Check) が success（BlogScopeSettingsIT・BlogScopeSettingsConcurrencyIT・Sidebar module reachability を含む）"
+    },
+    {
+      "runId": 48927084334,
+      "note": "Frontend — CI (PR Check) success（Install の vitest を含む）"
+    },
+    {
+      "runId": 48927084309,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48927084362,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 48927084550,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48927084730,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48927084631,
+      "note": "型定義自動生成チェック success"
+    },
+    {
+      "runId": 48927084408,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48927084386,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5500"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261207-0833-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261207-0833-real.md"
+    }
+  },
+  "regressions": []
+}
