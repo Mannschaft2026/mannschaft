@@ -121,7 +121,13 @@ public class BillingPlanChangeConfirmationService {
         if (planChangeGateway == null || bandRepository == null) {
             return false;
         }
-        var snapshot = planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef);
+        com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot snapshot;
+        try {
+            snapshot = planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef);
+        } catch (RuntimeException e) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の差額請求書の外部照合に失敗したため再送を待ちます", e);
+        }
         var contract = contractRepository.findByIdAndDeletedAtIsNull(change.getContractId()).orElse(null);
         String targetPrice = bandRepository.findById(change.getToPriceBandVersionId())
                 .map(BillingPriceBandVersionEntity::getStripePriceRef).orElse(null);

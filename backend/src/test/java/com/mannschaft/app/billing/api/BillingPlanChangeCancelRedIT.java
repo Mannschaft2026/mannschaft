@@ -240,8 +240,7 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
                 """.formatted(subscriptionRef, teamId, originalId), null);
         assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
         assertThat(pointerCount()).isEqualTo(1L);
-        String invoice = StripeWebhookPayloadFixture.invoiceObject("in_cancel_" + userId,
-                "cus_pr6b1_" + teamId, subscriptionRef, "void", "jpy", 777L, 0L, 0L, 777L, "");
+        String invoice = invoice("in_cancel_" + userId, "void");
         String requestKey = userVoid ? BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId()) : null;
         postWebhook("invoice.voided", invoice, requestKey);
         assertThat(cancellationOperations().getFirst().getCancellationStatus()).isEqualTo(userVoid
@@ -317,8 +316,7 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
                 .willThrow(new IllegalStateException("外部Stripeの応答喪失"));
         cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
         for (String invoiceStatus : List.of("paid", "void")) {
-            String invoice = StripeWebhookPayloadFixture.invoiceObject("in_other_" + userId + invoiceStatus,
-                    "cus_pr6b1_" + teamId, subscriptionRef, invoiceStatus, "jpy", 777L, 0L, 0L, 777L, "");
+            String invoice = invoice("in_other_" + userId + invoiceStatus, invoiceStatus);
             postWebhook(invoiceStatus.equals("paid") ? "invoice.paid" : "invoice.voided", invoice, null);
             assertThat(cancellationOperations().getFirst().getCancellationStatus())
                     .isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
@@ -345,14 +343,59 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
                 .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
                         otherInvoice, subscriptionRef, "cus_pr6b1_" + teamId, "cus_pr6b1_" + teamId,
                         otherInvoice, "paid", false, "subscription_cycle", List.of(FROM_STRIPE_PRICE_REF)));
-        postWebhook("invoice.paid", StripeWebhookPayloadFixture.invoiceObject(otherInvoice,
-                "cus_pr6b1_" + teamId, subscriptionRef, "paid", "jpy", 777L, 0L, 0L, 777L, ""), null);
+        postWebhook("invoice.paid", invoice(otherInvoice, "paid"), null);
         assertThat(requireSingleChange().getStripeInvoiceRef()).isNull();
         assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.PENDING_PAYMENT);
         assertThat(reloadContract().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
         assertThat(cancellationOperations().getFirst().getCancellationStatus())
                 .isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
         assertThat(pointerCount()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("未保存invoiceの外部照合失敗は5xxで再送され、正当なpaidの再送で収束する")
+    void lookupFailureRequestsRedeliveryAndLaterPaidConverges() throws Exception {
+        UUID changeId = startChange("open", true);
+        UUID originalId = requireSingleChange().getOperationId();
+        transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(
+                "UPDATE billing_contract_changes SET stripe_invoice_ref = NULL, pending_update_expires_at = NULL, "
+                        + "status = 'PENDING_PAYMENT' WHERE id = :id")
+                .setParameter("id", changeId).executeUpdate());
+        org.mockito.BDDMockito.given(billingPaymentGateway.findOperationIdOnSubscription(subscriptionRef))
+                .willReturn(Optional.of(originalId));
+        cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+        String invoiceRef = "in_cancel_" + userId;
+        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef))
+                .willThrow(new com.mannschaft.app.common.BusinessException(
+                        com.mannschaft.app.payment.PaymentErrorCode.STRIPE_API_ERROR));
+        String payload = StripeWebhookPayloadFixture.event("evt_lookup_retry_" + UUID.randomUUID(),
+                "invoice.paid", invoice(invoiceRef, "paid"));
+        sendWebhook(payload).andExpect(status().is5xxServerError());
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.PENDING_PAYMENT);
+        assertThat(pointerCount()).isEqualTo(1L);
+        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef))
+                .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+                        invoiceRef, subscriptionRef, "cus_pr6b1_" + teamId, "cus_pr6b1_" + teamId,
+                        invoiceRef, "paid", false, "subscription_update", List.of(TO_STRIPE_PRICE_REF)));
+        sendWebhook(payload).andExpect(status().isOk());
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.APPLIED);
+        assertThat(reloadContract().getPlanKey()).isEqualTo(TO_PLAN_KEY);
+        assertThat(cancellationOperations().getFirst().getCancellationStatus())
+                .isEqualTo(BillingPlanChangeCancellationStatus.PAID);
+        assertThat(pointerCount()).isZero();
+    }
+
+    private String invoice(String invoiceRef, String invoiceStatus) {
+        String line = StripeWebhookPayloadFixture.lineObject(
+                "il_" + invoiceRef, "差額請求試練", 1L, 777L, 0L, 0L, false, null);
+        return StripeWebhookPayloadFixture.invoiceObject(invoiceRef, "cus_pr6b1_" + teamId,
+                subscriptionRef, invoiceStatus, "jpy", 777L, 0L, 0L, 777L, line);
+    }
+
+    private ResultActions sendWebhook(String payload) throws Exception {
+        return mockMvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)
+                .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
+                .content(payload));
     }
 
     private void postWebhook(String type, String object, String requestKey) throws Exception {
@@ -364,9 +407,7 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
             root.putObject("request").put("idempotency_key", requestKey);
         }
         payload = objectMapper.writeValueAsString(root);
-        mockMvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)
-                .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
-                .content(payload)).andExpect(status().isOk());
+        sendWebhook(payload).andExpect(status().isOk());
     }
 
     private UUID startChange(String invoiceStatus, boolean pending) throws Exception {

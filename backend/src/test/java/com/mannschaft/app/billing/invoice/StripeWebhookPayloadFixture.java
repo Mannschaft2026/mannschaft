@@ -96,7 +96,7 @@ public final class StripeWebhookPayloadFixture {
     }
 
     /** Stripe Invoice line（{@code line_item}）を組み立てる。 */
-    static String lineObject(String lineId, String description, long quantity, long amount,
+    public static String lineObject(String lineId, String description, long quantity, long amount,
                              long discountAmount, long taxAmount, boolean taxInclusive,
                              Integer taxRateBasisPoints) {
         String taxRates = taxRateBasisPoints == null
