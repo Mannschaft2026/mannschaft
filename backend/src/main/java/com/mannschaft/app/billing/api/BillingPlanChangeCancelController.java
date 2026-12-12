@@ -49,7 +49,7 @@ public class BillingPlanChangeCancelController {
     @PreAuthorize("isAuthenticated()")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "既存契約の未確定変更をGate状態にかかわらず取り消せるようにするため")
-    @Operation(summary = "未確定の上位プラン変更を取り消す")
+    @Operation(operationId = "cancelPendingBillingPlanChange", summary = "未確定の上位プラン変更を取り消す")
     public ResponseEntity<ApiResponse<BillingPlanChangeCancellationResponse>> cancel(
             @PathVariable UUID contractId, @PathVariable UUID changeId,
             @Valid @RequestBody BillingCancelRequest request,
