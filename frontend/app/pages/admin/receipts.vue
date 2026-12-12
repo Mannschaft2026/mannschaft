@@ -64,6 +64,9 @@ const loadFailure = ref<{ error: unknown } | null>(null)
 // 一覧エラーの再試行中に権限取得も失敗したとき、再試行の手段を失わせない（PR #3605 4回目検分 P2）。
 const permissionFailure = ref<{ error: unknown } | null>(null)
 let loadRequestSequence = 0
+// 権限確認からやり直す refresh() の通し番号。スコープ切替で前スコープの確認が後から終わっても、
+// その結果でエラーを記録したり（切替先の）一覧を取り直したりしない（PR #3605 5回目検分 P2）。
+let refreshSequence = 0
 // 承認の送信中の行 ID。応答前の連打で同じ下書きへ承認を二重送信しない（BE も行ロックで採番を 1 回に限る）。
 const approvingIds = ref<ReadonlySet<number>>(new Set())
 
@@ -171,17 +174,22 @@ watch(
 
 /** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。初回表示と一覧取得失敗の再試行の両方がこれを通す。 */
 async function refresh() {
+  const sequence = ++refreshSequence
   let access
   permissionFailure.value = null
   try {
     access = await manageAccess.check()
   } catch (err) {
+    // 後発の refresh が始まっていれば、古い確認の失敗で切替先の表示（一覧・権限エラー）を上書きしない。
+    if (sequence !== refreshSequence) return
     // 握りつぶさない: 取得失敗は権限なしに倒さず、理由と再試行（同じ refresh）を利用者に見せる。
     console.error('[receipts] 権限の取得に失敗しました', err)
     handleApiError(err, 'receipts.permission')
     permissionFailure.value = { error: err }
     return
   }
+  // 古い check() は切替先の状態（allowed）を返し得るので、最新の呼び出しだけが一覧を読む。
+  if (sequence !== refreshSequence) return
   if (access === 'allowed') await load()
 }
 
@@ -436,6 +444,7 @@ function statusLabel(row: ReceiptSummary): string {
     <DashboardErrorState
       v-else-if="loadFailure"
       :error="loadFailure.error"
+      :show-retry="true"
       testid="receipt-list-error"
       @retry="refresh"
     />

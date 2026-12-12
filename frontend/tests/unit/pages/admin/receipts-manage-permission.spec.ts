@@ -218,3 +218,61 @@ describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] 
     orgFetch.mockRestore()
   })
 })
+
+describe('pages/admin/receipts.vue — 取得失敗の再試行と権限確認の追い越し（PR #3605 5回目検分）', () => {
+  it('一覧 API が 403 で失敗しても再試行ボタンを出し、押すと権限確認から一覧を取り直す', async () => {
+    setScope('team', 'ADMIN', [])
+    mocks.getReceipts.mockReset()
+      .mockRejectedValueOnce(Object.assign(new Error('403'), { statusCode: 403 }))
+      .mockResolvedValue({ data: [], meta: { total: 0 } })
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(true)
+    const retry = wrapper.find('[data-testid="receipt-list-error-retry"]')
+    expect(retry.exists()).toBe(true)
+    await retry.trigger('click')
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+  })
+
+  it('A の権限確認中に B へ切り替え、B の一覧表示後に A の確認が終わっても B の一覧を取り直さない', async () => {
+    const scopeStore = useScopeStore()
+    scopeStore.current = { type: 'team', id: '5', name: 'スコープA' }
+    const member = { nickname1: null, iconUrl: null, role: 'ADMIN', memberCount: 3, template: 'DEFAULT' }
+    useTeamStore().myTeams = [
+      { ...member, id: 5, slug: 'scope-a', name: 'スコープA' },
+      { ...member, id: 6, slug: 'scope-b', name: 'スコープB' },
+    ]
+    useOrganizationStore().myOrganizations = []
+    let resolveA: (value: unknown) => void = () => {}
+    mocks.api.mockImplementation((url: string) => {
+      if (url === '/api/v1/teams/scope-a/me/permissions') {
+        return new Promise((resolve) => { resolveA = resolve })
+      }
+      if (url === '/api/v1/teams/scope-b/me/permissions') {
+        return Promise.resolve({ data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } })
+      }
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    const row = { id: 61, receiptNumber: 'R-0061', recipientName: 'B の受領者', amount: 1000, isVoided: false, issuedAt: null }
+    mocks.getReceipts.mockReset().mockResolvedValue({ data: [row], meta: { total: 1 } })
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    expect(mocks.getReceipts).not.toHaveBeenCalled()
+
+    scopeStore.current = { type: 'team', id: '6', name: 'スコープB' }
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(1)
+    expect(mocks.getReceipts.mock.calls[0]?.[1]).toBe(6)
+    expect(wrapper.text()).toContain('B の受領者')
+
+    // A の確認が後から終わる。古い refresh は B の一覧を取り直さず、表示済みの行も消さない。
+    mocks.getReceipts.mockRejectedValue(Object.assign(new Error('500'), { statusCode: 500 }))
+    resolveA({ data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } })
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('B の受領者')
+  })
+})
