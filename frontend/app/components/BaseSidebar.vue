@@ -61,16 +61,16 @@ const loadError = shallowRef<unknown>()
 const { getOrganizationModules } = useOrganizationModuleApi()
 const { getTeamModules } = useModuleApi()
 
-const featureFlagStore = useFeatureFlagStore()
+const { isRouteAvailable } = useRouteAvailability()
 
 // 項目表示判定
 function isItemVisible(item: SidebarItem): boolean {
   const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
   if (!featureVisibility.isVisible(feature)) return false
-  // 機能ゲートが閉じている（OFF・未取得）項目は出さない（fail-closed）。
-  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。
-  // access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
-  if (item.gateKey !== undefined && !featureFlagStore.isEnabled(item.gateKey)) return false
+  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は出さない（fail-closed）。
+  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。判定はスコープの絶対パスを組み立てて共通部品に委ねる
+  // （先行リリース A4-2。CMP-261201-2347）。access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
+  if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))

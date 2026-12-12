@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { matchGateKey } from '~/constants/featureGates'
-
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   slug: string
@@ -10,6 +8,7 @@ const { t } = useI18n()
 const slug = computed(() => props.slug)
 const { roleName, isScopeAdmin: isAdmin, loadPermissions } = useRoleAccess(props.scopeType, slug)
 const flags = useFeatureFlagStore()
+const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
 const scopeManagerAccess = computed(
@@ -51,8 +50,8 @@ const links = computed(() => {
   return settings.filter((link) => {
     if (!scopeManagerAccess.value) return false
     if (link.adminOnly && !isAdmin.value) return false
-    const gate = matchGateKey(`${base.value}/settings/${link.path}`)
-    return gate === null || (flags.publicLoaded && flags.isEnabled(gate))
+    // 閉鎖先・機能別キーが OFF の設定画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
+    return isRouteAvailable(`${base.value}/settings/${link.path}`)
   })
 })
 
