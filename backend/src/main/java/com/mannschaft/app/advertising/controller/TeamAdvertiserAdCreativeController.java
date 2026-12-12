@@ -49,7 +49,9 @@ import java.util.Objects;
  * 在籍を失ってロールだけ残った元管理者も通していた。{@code AccessGuard#isScopeAdmin} は読み取りの要求で上限
  * （{@code ScopeContentAccessGate#isBeyondTeamContentCapUnlessSystemAdmin}。閲覧者本人の読み取りなので SYSTEM_ADMIN は区分 (a) で免除）を
  * AND し、拒否は部外者と同一の 403（COMMON_002）。従来の {@code checkAdminOrAbove} はそのまま残す（SYSTEM_ADMIN・公開チームの結果は不変）。
- * 書き込みは対象外（従来どおり）。</p>
+ * 既存データを応答で返す書き込み（中身を返す書き込み。F00 §20.5.1。HTTP メソッドではなく応答の中身で分類する）には
+ * {@code @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(...)")} で同じ上限を重ねる（書き込みの要求では区分 (a) の
+ * 免除が効かないため、SYSTEM_ADMIN を従来どおり通す同メソッドを使う）。新規作成・削除など既存データを返さない書き込みは従来どおり。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -106,6 +108,7 @@ public class TeamAdvertiserAdCreativeController {
     /**
      * クリエイティブを更新する。
      */
+    @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")
     @PutMapping("/{adId}")
     public ApiResponse<AdCreativeResponse> update(
             @PathVariable Long teamId,

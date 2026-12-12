@@ -8,6 +8,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,6 +68,51 @@ class OnboardingScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdmi
             } finally {
                 setTeamVisibility("MEMBERS_AND_ABOVE");
             }
+        }
+    }
+
+    @Test
+    @DisplayName("在籍なし・ロール残存の元管理者は、公開チームでは 2 経路を従来どおり読め（2xx）、非公開チームでは部外者と同一応答（上限は非公開チームだけ）")
+    void 元管理者は公開チームでは読め非公開チームでは拒否される() throws Exception {
+        List<Route> routes = ScopeContentMatrixTable.load(matrixFile()).routes();
+        for (Route route : routes) {
+            Response outsider = perform(route, Actor.OUTSIDER);
+            Response stale = performAsUser(route, staleAdminId);
+            assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", route.id(), outsider).isTrue();
+            assertThat(sameAsOutsider(stale, outsider))
+                    .as("%s 非公開チームの元管理者は部外者と同一応答: stale=%s outsider=%s", route.id(), stale, outsider)
+                    .isTrue();
+        }
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        try {
+            for (Route route : routes) {
+                Response stale = performAsUser(route, staleAdminId);
+                assertThat(stale.status()).as("%s 公開チームの元管理者は従来どおり 2xx: %s", route.id(), stale)
+                        .isBetween(200, 299);
+            }
+        } finally {
+            setTeamVisibility("MEMBERS_AND_ABOVE");
+        }
+    }
+
+    @Test
+    @DisplayName("中身を返す書き込み（リマインド送信は進行中の件数を返す）: 非公開チームの元管理者は部外者と同一応答、"
+            + "在籍する ADMIN と公開チームの元管理者は従来どおり 2xx")
+    void リマインド送信も上限で拒否される() throws Exception {
+        Route remind = new Route("onboarding-remind", "POST", "/api/v1/teams/{teamId}/onboarding/remind", Map.of(), Map.of());
+        Response outsider = perform(remind, Actor.OUTSIDER);
+        Response stale = performAsUser(remind, staleAdminId);
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(stale, outsider))
+                .as("非公開チームの元管理者は部外者と同一応答: stale=%s outsider=%s", stale, outsider).isTrue();
+        Response admin = perform(remind, Actor.ADMIN);
+        assertThat(admin.status()).as("在籍する ADMIN は従来どおり 2xx: %s", admin).isBetween(200, 299);
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        try {
+            Response open = performAsUser(remind, staleAdminId);
+            assertThat(open.status()).as("公開チームの元管理者は従来どおり 2xx: %s", open).isBetween(200, 299);
+        } finally {
+            setTeamVisibility("MEMBERS_AND_ABOVE");
         }
     }
 }
