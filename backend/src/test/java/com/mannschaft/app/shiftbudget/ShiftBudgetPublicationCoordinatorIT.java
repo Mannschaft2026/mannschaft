@@ -84,7 +84,7 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
             }
             applyMigration(dataSource, "V290.20261208044200__create_shift_publication_reservations.sql");
         }
-        applyMigration(dataSource, "V294.20261208044533__create_shift_budget_publication_operations.sql");
+        applyMigration(dataSource, "V295.20261208044533__create_shift_budget_publication_operations.sql");
         jdbc.execute("CREATE TABLE it_4308_coordinator_budget (schedule_id BIGINT NOT NULL, amount BIGINT NOT NULL)");
     }
 
@@ -102,7 +102,7 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
     static void removeTestSchema(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
         jdbc.execute("DROP TABLE it_4308_coordinator_budget");
         new ResourceDatabasePopulator(new ClassPathResource(
-                "db/rollback/V294.20261208044533_rollback.sql")).execute(dataSource);
+                "db/rollback/V295.20261208044533_rollback.sql")).execute(dataSource);
     }
 
     @Test
