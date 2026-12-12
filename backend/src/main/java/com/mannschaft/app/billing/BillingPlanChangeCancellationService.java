@@ -110,6 +110,9 @@ public class BillingPlanChangeCancellationService {
                 || !PENDING.contains(change.getStatus())
                 || original == null || original.getKind() != BillingOperationKind.PLAN_CHANGE
                 || !contractId.equals(original.getContractId())
+                || !Objects.equals(change.getBillingCustomerId(), original.getBillingCustomerId())
+                || !Objects.equals(change.getStripeSubscriptionRef(), contract.getPspSubscriptionRef())
+                || !Objects.equals(original.getStripeSubscriptionRef(), contract.getPspSubscriptionRef())
                 || original.getStatus() != BillingOperationStatus.CALLING_STRIPE
                 || !Objects.equals(contract.getVersion(), version)
                 || pointers.findById(contractId).filter(p -> original.getId().equals(p.getOperationId())).isEmpty()) {

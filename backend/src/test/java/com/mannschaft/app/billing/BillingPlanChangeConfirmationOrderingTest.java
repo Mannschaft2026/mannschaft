@@ -159,6 +159,8 @@ class BillingPlanChangeConfirmationOrderingTest {
         UUID contractId = UUID.randomUUID();
         BillingContractChangeEntity change = changeFixture(
                 contractId, BillingContractChangeStatus.REQUIRES_ACTION);
+        // 本検体の焦点はpaid/appliedの逆順。対象invoiceは同期応答で既に保存済みとする。
+        change.setStripeInvoiceRef("in_upgrade");
         change.setPendingUpdateExpiresAt(Instant.parse("2026-09-17T06:00:00Z"));
         change.setPendingUpdateTargetSnapshot("{\"items\":[{\"price\":\"price_full\"}]}");
         BillingContractEntity contract = contractFixture(contractId);

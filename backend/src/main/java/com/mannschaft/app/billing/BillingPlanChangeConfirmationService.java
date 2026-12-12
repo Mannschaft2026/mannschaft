@@ -129,12 +129,21 @@ public class BillingPlanChangeConfirmationService {
             throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
                     "未保存の差額請求書の照合材料が揃わないため再送を待ちます");
         }
-        return invoiceRef.equals(snapshot.invoiceRef()) && invoiceRef.equals(snapshot.latestInvoiceRef())
+        if (!"subscription_update".equals(snapshot.billingReason())) {
+            return false; // 更新差額ではない通常請求を、未保存changeへ結び付けない。
+        }
+        boolean matches = invoiceRef.equals(snapshot.invoiceRef()) && invoiceRef.equals(snapshot.latestInvoiceRef())
                 && subscriptionRef.equals(snapshot.subscriptionRef())
+                && subscriptionRef.equals(change.getStripeSubscriptionRef())
+                && subscriptionRef.equals(contract.getPspSubscriptionRef())
                 && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.customerRef())
                 && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.subscriptionCustomerRef())
-                && "subscription_update".equals(snapshot.billingReason())
                 && snapshot.priceRefs() != null && snapshot.priceRefs().contains(targetPrice);
+        if (!matches) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の更新差額請求書と保存済み変更先が一致しないため再照合を待ちます");
+        }
+        return true;
     }
 
     /**
