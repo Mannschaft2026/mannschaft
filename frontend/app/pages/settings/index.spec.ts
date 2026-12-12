@@ -8,6 +8,8 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import SettingsIndexPage from './index.vue'
 import SettingsRanchSection from '~/components/settings/SettingsRanchSection.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+import type { ClosureState } from '~/constants/featureGates'
 
 const external = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => external.api)
@@ -20,6 +22,8 @@ beforeEach(async () => {
   const nuxt = useNuxtApp()
   setActivePinia(nuxt.$pinia)
   originalLocale = nuxt.$i18n.locale.value
+  // 先行リリース A4-2: 既存の各ケースは範囲外が開いた状態で検証する（閉鎖中は専用の describe）
+  useFeatureFlagStore().$patch({ closureState: 'open', flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
   const auth = useAuthStore()
   auth.$reset()
   auth.$patch({ user: {
@@ -90,5 +94,34 @@ describe('設定ハブの常時表示する本人牧場入口', () => {
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(target), { timeout: 1000 })
     expect(external.api).not.toHaveBeenCalled()
+  })
+})
+
+describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）', () => {
+  const closedLinks = ['/my/ranch', '/my/ranch/results']
+  const closedHubItems = ['/settings/billing', '/settings/ad-preferences', '/settings/seals']
+
+  async function mountWith(closure: ClosureState) {
+    useFeatureFlagStore().$patch({ closureState: closure, flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
+    const wrapper = await mountSuspended(SettingsIndexPage)
+    // 個別設定の一覧は折りたたみなので、検索で全項目を並べて確かめる
+    await wrapper.get('input').setValue('a')
+    return wrapper
+  }
+
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では牧場入口と billing・広告・印鑑の項目を出さない', async closure => {
+    const wrapper = await mountWith(closure)
+    for (const href of [...closedLinks, ...closedHubItems]) {
+      expect(wrapper.find(`a[href="${href}"]`).exists(), href).toBe(false)
+    }
+    // 範囲内の項目は残る（全部消える退化を殺す対）
+    expect(wrapper.find('a[href="/settings/account"]').exists()).toBe(true)
+  })
+
+  it('閉鎖が開なら従来どおり出す', async () => {
+    const wrapper = await mountWith('open')
+    for (const href of [...closedLinks, ...closedHubItems]) {
+      expect(wrapper.find(`a[href="${href}"]`).exists(), href).toBe(true)
+    }
   })
 })

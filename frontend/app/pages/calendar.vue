@@ -12,6 +12,8 @@ const { t } = useI18n()
 // 週ビューの「今日」判定はユーザー設定タイムゾーンで行う（Codex 検分 [3]）。
 const { userTimezone } = useDatetime()
 const router = useRouter()
+const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
 const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
@@ -187,6 +189,8 @@ async function onToday() {
 const dayEvents = computed(() => {
   if (!selectedDay.value) return []
   return extendedEvents.value.filter((e) => {
+    // 振り返りは範囲外。閉鎖中・未取得は出さない（A4-2）
+    if (e.isReflection && !extendedScopeOpen.value) return false
     const start = e.startAt.slice(0, 10)
     const end = e.endAt.slice(0, 10)
     return selectedDay.value! >= start && selectedDay.value! <= end
@@ -218,14 +222,19 @@ function onRangeSelect(startAt: string, endAt: string) {
  * - それ以外（REFLECTION_ENTRY 等）: エントリ詳細へ遷移。
  */
 async function onReflectionClick(referenceUuid: string, referenceKind: string) {
+  // 遷移先（振り返り）は範囲外。閉鎖中は遷移しない（A4-2）
   if (referenceKind === 'REFLECTION_RECALL') {
-    await router.push(`/reflections/recall?entry=${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/recall?entry=${referenceUuid}`)) {
+      await navigateTo(`/reflections/recall?entry=${referenceUuid}`)
+    }
   }
   else if (referenceKind === 'REFLECTION_PRE_EXAM') {
-    await router.push(`/reflections/themes/${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/themes/${referenceUuid}`)) {
+      await navigateTo(`/reflections/themes/${referenceUuid}`)
+    }
   }
-  else {
-    await router.push(`/reflections/entries/${referenceUuid}`)
+  else if (isRouteAvailable(`/reflections/entries/${referenceUuid}`)) {
+    await navigateTo(`/reflections/entries/${referenceUuid}`)
   }
 }
 

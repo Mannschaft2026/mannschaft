@@ -15,6 +15,7 @@ definePageMeta({
 })
 
 const { t, tm } = useI18n()
+const { isRouteAvailable } = useRouteAvailability()
 const route = useRoute()
 
 type QaCategory = 'basic' | 'pwa' | 'offline' | 'troubleshooting'
@@ -122,6 +123,7 @@ useHead({
 
     <!-- チュートリアル誘導バナー -->
     <section
+      v-if="isRouteAvailable('/my/onboarding')"
       class="mb-8 overflow-hidden rounded-2xl border-[3px] border-surface-400 bg-surface-0 p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-surface-500 dark:bg-surface-800"
       :aria-label="t('qa.tutorial_banner.title')"
     >

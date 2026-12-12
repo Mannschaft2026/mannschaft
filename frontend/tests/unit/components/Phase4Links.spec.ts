@@ -4,6 +4,12 @@ import type { SocialProfile } from '~/types/social-profile'
 import type { InvitationResponse, ParentLinkResponse } from '~/types/parental-consent'
 import { useAuthStore } from '~/stores/useAuthStore'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 /**
  * CMP-260909-1141 Phase 4 のユニットテスト。
  *

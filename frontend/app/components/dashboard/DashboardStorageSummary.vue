@@ -3,6 +3,7 @@ import type { StorageScopeUsage } from '~/types/storage'
 import { formatBytes } from '~/utils/formatBytes'
 
 const { t } = useI18n()
+const { isRouteAvailable } = useRouteAvailability()
 const dashboardStore = useScopeDashboardStore()
 const storageApi = useStorageUsageApi()
 const { handleApiError } = useErrorHandler()
@@ -148,7 +149,7 @@ function clearWarningAfterLeave(): void {
       <div class="flex flex-wrap justify-end gap-2">
         <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.cancel')" @click="requestWarningClose" />
         <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.checkStorage')" @click="requestWarningClose(); navigateTo('/settings/storage')" />
-        <Button class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.viewPlans')" @click="requestWarningClose(); navigateTo('/billing/plans')" />
+        <Button v-if="isRouteAvailable('/billing/plans')" class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.viewPlans')" @click="requestWarningClose(); navigateTo('/billing/plans')" />
       </div>
       </template>
     </Dialog>

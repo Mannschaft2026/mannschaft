@@ -5,6 +5,7 @@ const onboardingApi = useOnboardingApi()
 const { captureQuiet } = useErrorReport()
 const { t } = useI18n()
 const { filterAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
 
 const onboardingActiveCount = ref(0)
 
@@ -175,13 +176,31 @@ const cards = computed<MyPageCard[]>(() => [
  */
 const visibleCards = computed<MyPageCard[]>(() => filterAvailable(cards.value, (card) => card.to))
 
-onMounted(async () => {
+/**
+ * オンボーディング進捗の件数を取る。オンボーディングは範囲外なので、閉鎖中（未取得・取得失敗を含む）は
+ * カードを出さず、この API も呼ばない（A4-2。マスター裁可 2026-12-11）。
+ */
+async function loadOnboardingCount() {
   try {
     const progresses = await onboardingApi.listMyProgresses()
     onboardingActiveCount.value = progresses.filter((p) => p.status === 'IN_PROGRESS').length
   } catch (error) {
     captureQuiet(error, { context: 'MyPageHub: オンボーディング件数取得' })
   }
+}
+
+// 閉鎖状態はハイドレーション後に確定し得る（SSR では取らない）ので、開放と分かったときに 1 回だけ取得する
+onMounted(() => {
+  let requested = false
+  watch(
+    extendedScopeOpen,
+    (open) => {
+      if (!open || requested) return
+      requested = true
+      void loadOnboardingCount()
+    },
+    { immediate: true },
+  )
 })
 </script>
 

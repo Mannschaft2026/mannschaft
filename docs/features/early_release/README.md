@@ -263,7 +263,9 @@
 - **5 出口の一本化（T1）**: グローバルナビ（`useAppNavGroups`）・スコープサイドバー（`BaseSidebar` の `isItemVisible`。相対パスはスコープの絶対パスを組み立てて判定）・スコープのタブとメンバー導線（`ScopePageShell`）・マイページのカード（`pages/my/index.vue`）・設定ハブ（`AdminSettingsHub`）を `isRouteAvailable` / `filterAvailable` に寄せた。スコープサイドバーの項目に手書きしていた機能別キー（`SidebarItem.gateKey`）は廃止し、パスから解決する。番人 `frontend/tests/unit/composables/useRouteAvailability.single-entry.spec.ts` が、5 出口が共通部品を通ること・`matchGateKey` を定義元（`featureGates.ts`）の外で直接使わないこと・`isLinkTargetOpen` と `matchesExtendedScopeClosure` を許可したファイル（定義元・composable・サーバー側の 404 判定）でしか使わないことを検査する。
 - **モック E2E への影響**: 起動時プラグインがどの画面でも公開フラグ API（`/api/v1/public/feature-flags`）を呼ぶ。モック E2E で範囲外への導線を検証する spec は、A4-1 と同じく `mockExtendedScopeOpen(page)` で閉鎖を開にする（返さないと取得失敗で `unknown` となり、範囲外への導線が隠れる）。
 - **API 依存 TSV**: 抽出が拾う公開フラグ API の画面数が 1 → 2 に増えたため `scope-in-screen-apis.tsv` を再生成した（行の増減なし。巡回 IT の既知の失敗台帳は変えない）。
-- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
+- **個人・設定系の置き換え（T3）**: 設定ハブ（`pages/settings/index.vue`。`filterAvailable` で billing・ad-preferences・seals を外す）、`pages/social/[handle].vue`・`SocialProfileCard`（followers・following）、`pages/calendar.vue`・`WidgetMyCalendar`（振り返り）、`pages/help/qa.vue`（チュートリアル誘導バナー）、`pages/my/member-qr.vue`、`PaywallModal`（プラン CTA）・`PaywallLock`（購入ボタン）、`AnnouncementItem`（広告停止メニュー）、`SpotlightSlot`・`SyncProgressIndicator`・`SettingsRanchSection`・`TimelinePostCard`（村バッジ）・`DashboardPersonalWidgetGrid`・`DashboardStorageSummary`・`WidgetMyTeams` を共通部品経由にした。凍結台帳は 27 行減った（86 行・90 件 → 59 行・63 件）。
+  - **オンボーディング進捗**: `pages/my/index.vue` は閉鎖中（未取得・取得失敗を含む）カードを出さず、`GET /api/v1/onboarding/progresses/me` も呼ばない（`useExtendedScopeOpen()` が true になったとき 1 回だけ取る）。`CLOSURE_GUARDED_CALLS` に登録し、抽出の閉鎖判定の目印に `useExtendedScopeOpen(` も認めた（`CLOSURE_GUARD_MARKS`）。`scope-in-screen-apis.tsv`・`inventory.md` を再生成し、巡回台帳の該当 1 行を削除した。
+- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え（T3 以外）、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
 
 ## 機械抽出について
 

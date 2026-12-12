@@ -60,18 +60,18 @@ watch(handle, loadProfile)
           <p class="text-surface-500">@{{ profile.handle }}</p>
           <p v-if="profile.bio" class="mt-2 text-sm">{{ profile.bio }}</p>
           <div class="mt-3 flex items-center gap-4">
-            <NuxtLink
+            <GuardedLink
               :to="`/users/${profile.id}/followers`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followerCount }}</strong> {{ $t('label.followers') }}
-            </NuxtLink>
-            <NuxtLink
+            </GuardedLink>
+            <GuardedLink
               :to="`/users/${profile.id}/following`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followingCount }}</strong> {{ $t('label.following') }}
-            </NuxtLink>
+            </GuardedLink>
             <FollowButton
               followed-type="SOCIAL_PROFILE"
               :followed-id="profile.id"

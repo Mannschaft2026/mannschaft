@@ -4,6 +4,7 @@ definePageMeta({
 })
 
 const { t } = useI18n()
+const { filterAvailable } = useRouteAvailability()
 
 interface SettingsHubItem {
   label: string
@@ -31,7 +32,7 @@ const accountItem = computed<SettingsHubItem>(() => ({
   to: '/settings/account',
 }))
 
-const individualItems = computed<SettingsHubItem[]>(() => [
+const allIndividualItems = computed<SettingsHubItem[]>(() => [
   {
     // account.vue の SettingsProfileSection と同じキー（settings.profile.section_title）を再利用。
     label: t('settings.profile.section_title'),
@@ -193,6 +194,14 @@ const individualItems = computed<SettingsHubItem[]>(() => [
     to: '/settings/billing',
   },
 ])
+
+/**
+ * 表示する項目。範囲外（閉鎖中の billing・ad-preferences・seals など）の遷移先は共通部品で外す（A4-2）。
+ * 見えるものは必ず踏める状態を保つ。
+ */
+const individualItems = computed<SettingsHubItem[]>(() =>
+  filterAvailable(allIndividualItems.value, (item) => item.to),
+)
 
 const searchQuery = ref('')
 const showIndividual = useState('settings-show-individual', () => false)

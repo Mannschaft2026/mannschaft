@@ -585,6 +585,7 @@ PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
+GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
 GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
@@ -671,7 +672,6 @@ POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
 GET	/api/v1/matching/requests/{id}/proposals	out	matching	MatchProposalController	A4	8
 POST	/api/v1/teams/{teamId}/matching/requests	out	matching	MatchRequestController	A4	8
 GET	/api/v1/system-admin/reports	out	moderation	SystemAdminReportController	A4	1
-GET	/api/v1/onboarding/progresses/me	out	onboarding	OnboardingMeController	A4	1
 DELETE	/api/v1/organizations/{slug}/follow	out	organization	OrganizationController	A4	1
 POST	/api/v1/organizations/{slug}/follow	out	organization	OrganizationController	A4	2
 GET	/api/v1/organizations/{slug}/follow/status	out	organization	OrganizationController	A4	2
