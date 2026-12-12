@@ -260,13 +260,22 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                         ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/swap-requests/{id}", t.newSwap()))),
                 // --- change request ---
+                // CMP-260905-1630: 未公開（DRAFT）のシフト表は一般メンバーには不在と同じ 404 で伏せられ、
+                // 認可フックへ到達しない。親消失の競合を見るため、変更依頼を受け付ける COLLECTING に上げてから叩く。
                 new ParentDeletedCase("change 作成", Hook.GATE_MEMBER, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
-                        t -> new Req(t.memberId, t.postJson("/api/v1/shifts/change-requests",
-                                Map.of("scheduleId", t.scheduleId, "requestType", "INDIVIDUAL_SWAP",
-                                        "reason", "競合テスト")))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.memberId, t.postJson("/api/v1/shifts/change-requests",
+                                    Map.of("scheduleId", t.scheduleId, "requestType", "INDIVIDUAL_SWAP",
+                                            "reason", "競合テスト")));
+                        }),
+                // 一覧も同様。DRAFT のままだと秘匿ヘルパー内の 404 で「たまたま」通ってしまうので公開側で検証する。
                 new ParentDeletedCase("change 一覧", Hook.GATE_PERMITTED, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
-                        t -> new Req(t.memberId, get("/api/v1/shifts/change-requests")
-                                .param("scheduleId", String.valueOf(t.scheduleId)))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.memberId, get("/api/v1/shifts/change-requests")
+                                    .param("scheduleId", String.valueOf(t.scheduleId)));
+                        }),
                 new ParentDeletedCase("change 審査", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, patch("/api/v1/shifts/change-requests/{id}/review", t.newChangeRequest())
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -525,6 +534,13 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> em.createNativeQuery(
                         "UPDATE shift_schedules SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", scheduleId).executeUpdate());
+    }
+
+    private void updateScheduleStatus(ShiftScheduleStatus status) {
+        tx.executeWithoutResult(s -> em.createNativeQuery(
+                        "UPDATE shift_schedules SET status = :status WHERE id = :id")
+                .setParameter("status", status.name())
                 .setParameter("id", scheduleId).executeUpdate());
     }
 

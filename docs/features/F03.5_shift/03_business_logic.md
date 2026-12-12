@@ -311,13 +311,13 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
 
 変更依頼画面の承認・却下は、対象チームの実効ロールが ADMIN / DEPUTY_ADMIN の場合に表示する。SYSTEM_ADMIN（チーム管理者との兼任を含む）は運営専用のため業務導線を表示しない（[ロール・権限モデル §3.5](../../security/03_role_authority_model.md#35-system_admin-の-ui-表示方針--beの許可経路とfeのスコープ管理者導線cmp-260909-1509)）。API 側の認可と自己審査禁止は別途強制する。
 
-**対象**: `DRAFT / COLLECTING / ADJUSTING` 状態のスケジュール。`PUBLISHED` 以降は A-2/A-3 の交代依頼フロー（`shift_swap_requests`）に案内する。
+**対象**: `COLLECTING / ADJUSTING` 状態のスケジュール。`PUBLISHED` 以降は A-2/A-3 の交代依頼フロー（`shift_swap_requests`）に案内する。未公開の `DRAFT` は対象外（CMP-260905-1630。一般メンバーには存在ごと隠すため）。
 
 **スコープ境界（shift_swap_requests との使い分け）**:
 
 | パターン | 対象ステータス | 使うテーブル | 承認者 | 影響 |
 |---|---|---|---|---|
-| A-1 確定前の変更依頼 | DRAFT / COLLECTING / ADJUSTING | `shift_change_requests` | スケジュール作成者（ADMIN / DEPUTY_ADMIN） | 調整作業の参考情報（実スロット変更は管理者が手動実施） |
+| A-1 確定前の変更依頼 | COLLECTING / ADJUSTING | `shift_change_requests` | スケジュール作成者（ADMIN / DEPUTY_ADMIN） | 調整作業の参考情報（実スロット変更は管理者が手動実施） |
 | A-2 個別交代依頼 | PUBLISHED | `shift_swap_requests` | 管理者 | 承認で `assigned_user_ids` 自動差替 |
 | A-3 オープンコール | PUBLISHED | `shift_swap_requests` | 管理者（`select-claimer` 後 `approve`）| 承認で `assigned_user_ids` 自動差替 |
 

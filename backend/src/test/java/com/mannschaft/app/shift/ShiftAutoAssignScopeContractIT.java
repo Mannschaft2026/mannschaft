@@ -675,13 +675,13 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-1: 同チームの非ADMINメンバーは、管理EP（実行・一覧）は403、run を指す EP（確定・破棄・詳細・目視確認）は不在と同じ404")
+        @DisplayName("AC-2/AC-1: 同チームの非ADMINメンバーは、管理EP（実行）は403、未公開（DRAFT）の履歴一覧は不在と同じ404（CMP-260905-1630 で 403 から反転）、run を指す EP（確定・破棄・詳細・目視確認）は不在と同じ404")
         void AC2_同チーム非ADMINの応答() throws Exception {
             setAuth(memberTeamAId);
-            for (String kind : List.of("run", "runs")) {
-                org.assertj.core.api.Assertions.assertThat(call(kind, realId(kind)).getResponse().getStatus())
-                        .as(kind).isEqualTo(403);
-            }
+            org.assertj.core.api.Assertions.assertThat(call("run", realId("run")).getResponse().getStatus())
+                    .as("run").isEqualTo(403);
+            // scheduleA は DRAFT（未公開）。閲覧権限の無い一般メンバーには不在と同じ応答で存在を隠す。
+            assertSameError(call("runs", realId("runs")), call("runs", 999_999_999L));
             for (String kind : List.of("confirm", "revoke", "detail", "visual")) {
                 assertSameError(call(kind, realId(kind)), call(kind, 999_999_999L));
             }

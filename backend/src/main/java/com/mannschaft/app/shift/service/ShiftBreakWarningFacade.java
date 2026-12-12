@@ -1,7 +1,5 @@
 package com.mannschaft.app.shift.service;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.ShiftBreakWarningResponse;
 import lombok.RequiredArgsConstructor;
@@ -27,12 +25,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ShiftBreakWarningFacade {
 
-    private static final String TEAM = "TEAM";
-
     private final ShiftSlotService slotService;
     private final ShiftBreakWarningService breakWarningService;
     private final ShiftManageAccessGate manageGate;
-    private final AccessControlService accessControlService;
 
     /**
      * シフト表の休憩不足の警告を取得する。
@@ -43,13 +38,8 @@ public class ShiftBreakWarningFacade {
      */
     public List<ShiftBreakWarningResponse> listBreakWarnings(Long scheduleId, Long userId) {
         ShiftScheduleScope scope = slotService.resolveScheduleScope(scheduleId);
-        if (scope.isHidden() && !manageGate.canView(userId, scope.teamId())) {
-            // 越境は不在と同じ 404、在籍の無い user_roles のみの管理者は所属者向けの 403。
-            manageGate.requireMemberOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-            if (!accessControlService.isSupporter(userId, scope.teamId(), TEAM)) {
-                throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-            }
-        }
+        // 越境は不在と同じ 404、在籍の無い user_roles のみの管理者は所属者向けの 403、未公開は一般メンバーに 404。
+        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         return breakWarningService.listBreakWarnings(scheduleId);
     }

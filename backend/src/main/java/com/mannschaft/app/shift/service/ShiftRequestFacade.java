@@ -34,19 +34,22 @@ import java.util.Objects;
  * 主体＼EP                    一覧/サマリー(scheduleId)  提出(POST)            更新(PATCH)            削除(DELETE)
  * 部外者(非メンバー)          404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
  * 同チーム SUPPORTER          403 COMMON_002            403 COMMON_002        403 COMMON_002         403 COMMON_002
- * 同チーム一般メンバー        403 COMMON_002            201                   403 COMMON_002(他人分)  403 COMMON_002(他人分)
+ * 同チーム一般メンバー        403 COMMON_002（未公開は 404 SHIFT_001）  201  403 COMMON_002(他人分)  403 COMMON_002(他人分)
  * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  200  201  200(状態次第)  204
  * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  一覧/サマリーは切替OFF=403 COMMON_002（一般メンバーと同じ）・閲覧切替ON=200。
  *                             他人分の更新・削除は常に 403 COMMON_002。本人分は一般メンバーと同じ（CMP-261125-2114）
  * 提出者本人                  (一般メンバーと同じ)      201                   200(状態次第)          204
  * SYSTEM_ADMIN(チームロール無し) 部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない。一覧/サマリー・提出・更新・削除とも
  *                             越境として 404。チームの ADMIN／MANAGE_SHIFTS 付き DEPUTY・在籍メンバーを兼ねる場合はその立場で判定）
- * user_roles のみの ADMIN     200                       403 COMMON_002        200(状態次第)          204
+ * user_roles のみの ADMIN     403 COMMON_002（在籍を要求）  403 COMMON_002   403 COMMON_002         403 COMMON_002
  * 対象不在(schedule/request)  404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
  * 親だけ不在(論理削除)        404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
  *                             (SYSTEM_ADMIN・本人を含め全主体で同一。認可より前に親の生存を確認する)
  * DB 変更: 拒否・不在はすべて変更なし。成功のみ shift_requests の insert/update/論理削除。
  * </pre>
+ * <p>一覧・サマリーの未公開（DRAFT・公開を経ない ARCHIVED）は、閲覧権限（{@code canView}。MANAGE_SHIFTS 無しの
+ * DEPUTY_ADMIN は閲覧切替 ON のときだけ）の無い一般メンバーに不在と同じ 404 SHIFT_001（CMP-260905-1630）。
+ * SUPPORTER・user_roles のみの管理者は状態に依らず 403。提出（POST）の未公開の扱いは書込系として今回の対象外。</p>
  * <h3>管理者入力（CMP-261204-2259）</h3>
  * <pre>
  * 主体＼EP                    管理者入力(POST /requests/admin-input)   他人分の更新(PATCH)・削除(DELETE)
@@ -92,7 +95,9 @@ public class ShiftRequestFacade {
      * @return シフト希望一覧
      */
     public List<ShiftRequestResponse> listRequests(Long scheduleId, Long userId) {
-        ShiftRequestService.ScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
+        ShiftScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
+        // CMP-260905-1630: 閲覧権限の無い一般メンバーには、未公開シフト表を不在と同じ 404 で隠してから閲覧ゲートを掛ける。
+        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         return requestService.listRequests(scheduleId);
     }
@@ -105,7 +110,7 @@ public class ShiftRequestFacade {
      * @return 提出されたシフト希望
      */
     public ShiftRequestResponse submitRequest(CreateShiftRequestRequest req, Long userId) {
-        ShiftRequestService.ScheduleScope scope = requestService.resolveScheduleScope(req.getScheduleId());
+        ShiftScheduleScope scope = requestService.resolveScheduleScope(req.getScheduleId());
         // 越境は不在と同一の SHIFT_001。user_roles のみの ADMIN は許可せず 403。
         manageGate.requireMemberOrConceal(userId, scope.teamId(),
                 ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, true);
@@ -120,7 +125,7 @@ public class ShiftRequestFacade {
      * @return 入力されたシフト希望（管理者入力の印付き）
      */
     public ShiftRequestResponse submitAdminInput(AdminShiftRequestInputRequest req, Long userId) {
-        ShiftRequestService.ScheduleScope scope = requestService.resolveScheduleScope(req.getScheduleId());
+        ShiftScheduleScope scope = requestService.resolveScheduleScope(req.getScheduleId());
         // 越境は不在と同一の SHIFT_001、所属者の権限不足（一般メンバー・SUPPORTER・MANAGE_SHIFTS 無しの副管理者）は 403。
         manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         requireRequestTargetMember(req.getUserId(), scope.teamId());
@@ -215,7 +220,9 @@ public class ShiftRequestFacade {
      * @return 提出サマリー
      */
     public ShiftRequestSummaryResponse getRequestSummary(Long scheduleId, Long userId) {
-        ShiftRequestService.ScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
+        ShiftScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
+        // CMP-260905-1630: 一覧と同じく、未公開の秘匿を閲覧ゲートより先に行う。
+        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 提出対象メンバーの列挙は role ドメインの窓口（RoleService）から tx の外で取得し、tx 本体へ引数で渡す。
         List<Long> memberCandidateIds = roleService.getMemberCandidateUserIdsByTeamId(scope.teamId());

@@ -1,7 +1,7 @@
 # F03.5 シフト管理 — §10 未公開シフト表の遮断方針（CMP-260826-2127）
 
 > **ステータス**: 🟢 設計確定（未決事項なし）・実装未着手
-> **初版**: 2026-09-03（軍議やり直し版） / **v1.1**: Codex 検分 12 件を反映 / **v1.2**: U-1 決着（案B・マスター裁可）で設計確定
+> **初版**: 2026-09-03（軍議やり直し版） / **v1.1**: Codex 検分 12 件を反映 / **v1.2**: U-1 決着（案B・マスター裁可）で設計確定 / **v1.4**: 参照系全体の未公開存在秘匿（§3.7。CMP-260905-1630）
 > **正本課題**: CMP-260826-2127「シフト表の未公開ステータスが API では絞られていない」
 > **関連**: 本ディレクトリ `04_security_operations.md` §6（PDF・IDOR・情報隠蔽の既存方針）、`02_api_design.md` §4（API 一覧）
 > **管理者の形の再定義（CMP-261125-2114）**: 本書で「管理者」（ADMIN/DEPUTY_ADMIN・SYSTEM_ADMIN）と書いた未公開シフトの可視性・割当の非マスクは、ADMIN と `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN、およびチームの閲覧切替（`deputy_shift_view_enabled`）が ON のときの DEPUTY_ADMIN に限る。切替 OFF の `MANAGE_SHIFTS` 無し DEPUTY_ADMIN は一般メンバーと同じ（未公開は 404）。チームロールを持たない SYSTEM_ADMIN は管理者の形で見られず、他の部外者と同じ応答（[ロール・権限モデル §3.6](../../security/03_role_authority_model.md#36-system_admin-とテナント業務情報の分離2026-11-15-マスター判断)）。B-7 の「親不在・越境」の応答作り分け自体は変更しない。
@@ -386,29 +386,79 @@ DTO から判定できるが、**DTO は `status` が `null` でも組み立て�
 
 ---
 
-### 3.7 充足状況サマリの存在秘匿（CMP-260905-1630）
+### 3.7 参照系の未公開存在秘匿（CMP-260905-1630）
 
-`GET /shifts/schedules/{id}/summary` は管理者専用でも、未公開シフトに対する一般メンバーの
-403 と不在 ID の 404 が割れると、シフト表の存在を推定できる。管理者限定の判定だけでは足りない。
-現行の認可ファサード `ShiftScheduleFacade` は、既存の `ShiftScheduleScope#isHidden()` を参照して
-未公開の存在秘匿を先に行い、その後に既存の管理者ゲートを適用する。
+管理者専用の EP でも、未公開シフト表に対する一般メンバーの 403 と不在 ID の 404 が割れると、シフト表の存在を
+推定できる（存在オラクル）。v1.3 で充足サマリ（`/summary`）を是正し、v1.4 でシフト表 ID を入力に取る**参照系すべて**へ
+広げた。管理者限定の判定だけでは足りないので、各認可ファサードは 1 回だけ解決した `ShiftScheduleScope` を
+共通の入口 `ShiftManageAccessGate#concealHiddenFromNonViewer` に渡し、未公開の秘匿を先に行ってから既存の
+管理者ゲート・入力検査・状態判定を適用する。
 
-| 主体 | DRAFT・未公開ARCHIVED・status=null | COLLECTING・ADJUSTING・PUBLISHED・公開済ARCHIVED |
-|---|---|---|
-| 当該チームの一般メンバー | 404 `SHIFT_001`（不在と同一のcode・message） | 403 `COMMON_002` |
-| SUPPORTER | 403 `COMMON_002` | 403 `COMMON_002` |
-| 別チーム管理者・無所属 | 404 `SHIFT_001` | 404 `SHIFT_001` |
-| ADMIN・DEPUTY_ADMIN・SYSTEM_ADMIN・user_rolesのみのADMIN | 200 | 200 |
+- **未公開**: `ShiftScheduleScope#isHidden()`（DRAFT、公開を経ない ARCHIVED、status=null の fail-closed）。
+  遷移表（`ShiftScheduleStatus`）上、公開を経ずに ARCHIVED になる行がある。
+- **伏せる条件は `canView`（閲覧権限）**。`canManage` ではない。ADMIN・`MANAGE_SHIFTS` 付き DEPUTY_ADMIN と、閲覧切替
+  （`deputy_shift_view_enabled`）ON のときの `MANAGE_SHIFTS` 無し DEPUTY_ADMIN には隠さない（その後の管理者ゲートで、
+  閲覧扱いの EP は 200、管理操作扱いの EP は 403）。
+- **SUPPORTER** は公開状態に依らず既存の 403 を維持する（D-2127-1）。例外は公開側で SUPPORTER にも中身を返す
+  変更依頼一覧で、未公開では SUPPORTER も 404 にする（200 と不在 404 の差を作らない）。
+- **在籍の無い所属者**（user_roles にだけ ADMIN/DEPUTY_ADMIN が残る人）は所属者向けの 403 `COMMON_002`。
+  シフトは在籍を要求するので管理者の形にもならない（CMP-261125-2114。v1.3 の表の「user_roles のみの ADMIN は 200」は
+  Gate の方針に合わせて訂正した）。
+- **他チーム・無所属・チームロールの無い SYSTEM_ADMIN** は全状態で不在と同じ 404（SYSTEM_ADMIN を特別扱いしない。
+  [ロール・権限モデル §3.6](../../security/03_role_authority_model.md#36-system_admin-とテナント業務情報の分離2026-11-15-マスター判断)）。
 
-SUPPORTER の実在 ID と不在 ID の応答差は従来契約 D-2127-1 のままとし、公開状態による差を新設しない。
-不在・対象スケジュール自身の論理削除は全主体で 404 `SHIFT_001`。チーム削除の新しい保証は本件に含めない。
-枠がない管理者のサマリは `summaryByDate=[]` とする。認可後の集計本体は対象を再取得し、
-scope 解決後にスケジュールが削除された場合も 404 とする。
+#### 3.7.1 シフト表 ID 起点の参照系（一般メンバー＝在籍し閲覧権限の無い人）
 
-scope 解決は1回で、詳細DTO取得や集計SQLを追加しない。追加の認可読取は未公開経路の定数回に限る。
-存在秘匿と管理者ゲートはトランザクションの外に置き、詳細・枠・PDF・一覧・交代の契約は変更しない。
-`ShiftScheduleSummaryVisibilitySecurityContractIT` が実JWT・実Security・実MySQLのHTTP境界と削除後再取得を、
-`ShiftScheduleFacadeTest` がnull状態と集計非実行・scope解決1回を検査する。
+| EP | 未公開（DRAFT・未公開 ARCHIVED・null） | 公開側（COLLECTING・ADJUSTING・PUBLISHED・公開済 ARCHIVED） | 閲覧切替 ON の権限なし DEPUTY（未公開） |
+|---|---|---|---|
+| `GET /schedules/{id}`（詳細）・`/slots`・`/pdf` | 404 `SHIFT_001`（§3.2〜§3.4。従来） | 200（PDF は FULL のみ） | 200 |
+| `GET /schedules/{id}/summary`（充足サマリ） | 404 `SHIFT_001`（v1.3） | 403 `COMMON_002` | 200 |
+| `GET /schedules/{id}/break-warnings` | 404 `SHIFT_001`（従来） | 403 `COMMON_002` | 200 |
+| `GET /requests?scheduleId`（希望一覧） | **404 `SHIFT_001`**（v1.4。是正前 403） | 403 `COMMON_002` | 200 |
+| `GET /requests/summary?scheduleId`（提出サマリー） | **404 `SHIFT_001`**（v1.4。是正前 403） | 403 `COMMON_002` | 200 |
+| `GET /schedules/{id}/assignment-runs`（自動割当履歴） | **404 `SHIFT_001`**（v1.4。是正前 403） | 403 `COMMON_002` | 403 `COMMON_002`（管理操作扱い） |
+| `GET /schedules/{id}/status-impact`（影響件数） | **404 `SHIFT_001`**（v1.4。action 不正の 400・状態不一致の 409 より先。是正前 403） | 403 `COMMON_002` | 403 `COMMON_002`（管理操作扱い） |
+| `GET /change-requests?scheduleId`（変更依頼一覧） | **404 `SHIFT_001`**（v1.4。自分の依頼が残っていても。是正前 200） | 200（自分の依頼） | 200（全件） |
+| `POST /change-requests`（変更依頼作成） | **404 `SHIFT_001`**（v1.4。DB 不変。是正前 201） | COLLECTING・ADJUSTING は 201、PUBLISHED・ARCHIVED は 409 `SHIFT_012` | 409 `SHIFT_012`（DRAFT は受付対象外） |
+
+404 は不在 ID と **status・本文 JSON 全体（`error.code`・`error.message`・`error.fieldErrors`）・Content-Type** が一致する。
+SUPPORTER は希望一覧・提出サマリー・履歴・影響件数・作成とも全状態で 403、変更依頼一覧は未公開 404・公開側 200。
+ADMIN・`MANAGE_SHIFTS` 付き DEPUTY_ADMIN は全状態で従来どおり（影響件数は状態不一致なら 409）。
+run 詳細（`/assignment-runs/{runId}`）は管理者以外に状態に依らず 404 `SHIFT_024`、`?teamId=` 指定の一覧（シフト表一覧・交代一覧）と
+`/my/*` は個別 ID を入力に取らないため対象外（前者は一般メンバーに未公開を含めない）。
+
+#### 3.7.2 変更依頼の既存データ（未公開になったシフト表に残っている依頼）
+
+是正前は DRAFT にも変更依頼を作れたため、未公開のシフト表に依頼が残っていることがある。v1.4 で DRAFT を受付対象から外し
+（`01_db_design.md` の受付対象ステータスは COLLECTING・ADJUSTING だけ）、既存データは次のとおり扱う。データの移行・削除はしない。
+
+| 操作 | 依頼者本人 | 本人以外の一般メンバー（閲覧権限なし） | SUPPORTER・在籍の無い所属者 | 閲覧権限のある人 |
+|---|---|---|---|---|
+| 一覧（`?scheduleId`） | 404 `SHIFT_001`（件数で実在を読ませない） | 404 `SHIFT_001` | SUPPORTER 404 / 在籍なし 403 | 200（全件） |
+| 詳細（`/{id}`） | 200（本人の経路は親の状態に依存しない。従来どおり） | 404 `SHIFT_030`（従来） | 404 `SHIFT_030`（従来） | 200 |
+| 審査（`PATCH /{id}/review`） | 403（自己審査・権限不足。従来） | **404 `SHIFT_030`**（v1.4。公開側は 403 `COMMON_002`） | 403 `COMMON_002`（従来） | 管理者 200、閲覧切替 ON の権限なし DEPUTY 403 |
+| 取下げ（`DELETE /{id}`） | 204（OPEN のみ。従来） | **404 `SHIFT_030`**（v1.4。公開側は 403 `SHIFT_019`） | 403 `SHIFT_019`（従来） | 403 `SHIFT_019`（代理取下げは対象外） |
+
+本人が通知のリンク等から ID で自分の依頼を開き、取り下げる経路は残す（本人は作成時に実在を知っており、本人の経路は親の状態を
+読まないので新しいオラクルにならない）。
+
+#### 3.7.3 実装と検査
+
+scope の解決は 1 回（`ShiftRequestService#resolveScheduleScope`・`ShiftAutoAssignService#resolveScheduleScope`・
+`ShiftChangeRequestService#resolveScheduleScope` は `ShiftScheduleScope` を返す。2 回目の `resolveScope` を足さない）。
+追加の認可読取は未公開経路の定数回に限る。存在秘匿と管理者ゲートはトランザクションの外に置く。
+
+- `ShiftUnpublishedReadConcealmentContractIT`: 実 JWT・実 Security・実 MySQL で、主体（ADMIN・権限付き/なし DEPUTY・一般メンバー・
+  SUPPORTER・user_roles のみの ADMIN・他チーム ADMIN・無所属・SYSTEM_ADMIN）× 6 状態 × 上表の EP を閲覧切替 OFF/ON で網羅し、
+  404 は不在 ID と本文・Content-Type の一致まで検査する。変更依頼の既存データの扱い（§3.7.2）も同 IT。
+- `ShiftUnpublishedReadConcealmentCoverageGuardTest`（番人）: Spring 文脈なしで shift の `@RestController` を走査し、全 GET と
+  `POST /change-requests` を「秘匿 IT の EP 表」か「理由付きの除外表」のどちらかに分類させる（未分類・陳腐化で失敗）。
+- `ShiftScheduleSummaryVisibilitySecurityContractIT`（サマリ）、`ShiftScheduleFacadeTest`・`ShiftUnpublishedReadConcealmentFacadeTest`・
+  `ShiftRequestFacadeTest`（status=null の fail-closed、scope 解決 1 回、拒否時に tx 本体へ入らない）。
+
+**残存（今回の対象外）**: 書込系（シフト表の更新・削除・遷移・複製・remind・アーカイブ解除、枠の書込、`POST /requests`）は
+一般メンバーに未公開でも 403 のまま（不在 404 と割れる）。完了 PR で新規起票する。user_roles のみの管理者は所属者向けの
+403 を受容した差として残す（越境 404 と区別するのが所属判定の仕様）。応答時間の差（未公開経路は認可読取が定数回多い）は扱わない。
 
 ---
 
@@ -459,8 +509,8 @@ scheduleId を総当りすることで「このチームに未公開シフトが
 | T10 | `ShiftSlotScopeContractIT`（IT） | 403 系・書込系すべて | — | **影響なし**。書込は可視性判定の対象外（管理者しか到達しない） | 変更不要 |
 | T11 | `ShiftRequestServiceTest`（UT） | :98 COLLECTING / :110 DRAFT / :120 COLLECTING | 希望提出の対象スケジュール | **影響なし**。`submitRequest` は `findScheduleOrThrow`（可視性判定を持たない）を直接呼ぶ。DRAFT フィクスチャは「DRAFT には提出できない」の検証で期待は例外のまま | 変更不要。ただし `findScheduleOrThrow` に可視性判定を足してはならない（R2） |
 | T12 | `ShiftRequestProxyInputTest`（UT） | :98 COLLECTING | 代理入力 | **影響なし**。同上 | 変更不要 |
-| T13 | `ShiftChangeRequestScopeContractIT`（IT） | schedule が **DRAFT**（:103） | 変更依頼の一覧・詳細 | **影響なし**。変更依頼 API は射程外（§8 B-4）で可視性判定を足さない | 変更不要 |
-| T14 | `ShiftAutoAssignScopeContractIT`（IT） | schedule が **DRAFT**（:556） | 自動割当・run 参照 | **影響なし**。すべて管理者専用 EP で可視性判定の対象外（R7） | 変更不要 |
+| T13 | `ShiftChangeRequestScopeContractIT`（IT） | schedule が **DRAFT**（:103） | 変更依頼の一覧・詳細 | v1.0 時点は影響なし（射程外）。**v1.4（CMP-260905-1630）で B-4 を是正**し、越境・権限の契約を見る fixture を COLLECTING に変更、DRAFT の一覧は一般メンバー 404 へ反転（§3.7.2） | v1.4 で変更 |
+| T14 | `ShiftAutoAssignScopeContractIT`（IT） | schedule が **DRAFT**（:556） | 自動割当・run 参照 | v1.0 時点は影響なし。**v1.4 で履歴一覧（`/assignment-runs`）の一般メンバーを 403 から 404 `SHIFT_001` へ反転**（§3.7.1。R7 の訂正） | v1.4 で変更 |
 | T15 | `ShiftSwapScopeContractIT`（IT） | schedule が **PUBLISHED**（:478）だが **`publishedAt` を設定していない**（:472-483） | 交代リクエスト | **影響なし**。§2.2(e) で PUBLISHED は `publishedAt` を見ないと定めたため。**初版のように「publishedAt が唯一のオラクル」と書いていたらここが赤くなっていた** | 変更不要（この設計判断の妥当性を裏付ける証拠） |
 | T16 | `ShiftSwapServiceTest`（UT） | schedule が **DRAFT**（:97） | 交代リクエスト | **影響なし**。交代 API は射程外（§8 B-3/B-5/B-11） | 変更不要 |
 | T17 | `ShiftMapperTest`（UT） | :70-78 が **`status(PUBLISHED)` かつ `publishedAt` 未設定** | DTO 変換のみ | **影響なし**。Mapper は可視性を判定しない。PUBLISHED は `publishedAt` を見ない規則のため矛盾も生じない | 変更不要 |
@@ -561,11 +611,11 @@ AC-4 は暫定を外して確定形に書き換えた（§7）。
 | R4 | 管理者の調整画面・D&D ボード | `toSlotResponse`（:316 付近）自体でマスクすると `board.vue`・`shift/[id]/edit.vue` の割当編集が空になる。マスクは `listSlots` / `getSlot` の側で行う | 管理者で ADJUSTING のボードに既存割当が表示される |
 | R5 | FE の null 安全 | `assignedUserIds` を `null` にする（案B でも `null` は禁止。空配列 + `assignmentMasked=true`） | メンバーで COLLECTING の枠一覧を開いて TypeError が出ない |
 | R6 | 既存の 403 契約・入力軸ごとの認可契約 | 可視性判定を認可判定より前に置く。その際も一覧teamIdの403・個別ID越境の不在404・同scope権限不足の403を混同しない | `ShiftScheduleScopeContractIT` / `ShiftSlotScopeContractIT` の 403 系（T8・T10）と `ShiftDeletedParentConcealmentContractIT` の対応する正常・拒否ケースが全て緑のまま |
-| R7 | 自動割当・公開ゲート | `assertNoUnreviewedRuns` 等の管理者専用操作は既存の認可を維持する。サマリの存在秘匿は別途 R11 で検査する | T14 が緑のまま |
+| R7 | 自動割当・公開ゲート | `assertNoUnreviewedRuns` 等の管理者専用操作は既存の認可を維持する。ただし「管理者専用なら可視性不要」は誤りで、参照系（サマリ・履歴一覧・影響件数・希望一覧/サマリー）の未公開の秘匿は R11 で検査する（v1.4） | T14 の操作系が緑のまま |
 | R8 | 検索の既存挙動 | 取得後 Java フィルタで実装する（上限 10 件を取ってから削るため結果がさらに減る） | 絞りが SQL 述語側で行われている |
 | R9 | 交代リクエスト作成ダイアログ | `ShiftSwapRequestFormDialog.vue`（:110-128）が `assignedUserIds` を走査して候補者を作る。公開済みシフトでマスクが誤発火すると候補が空になる | 公開済みシフトで交代相手の候補が出る |
 | R10 | `PUBLISHED` かつ `publishedAt = NULL` の行 | 「publishedAt が入っていること」を PUBLISHED の判定条件にする | `ShiftSwapScopeContractIT`（:472-483）・`ShiftMapperTest`（:70-78）が緑のまま（T15・T17） |
-| R11 | サマリの未公開存在秘匿と既存の管理者限定契約 | 管理者限定を理由に可視性を省くと、一般メンバーの未公開403と不在404が割れる | §3.7 の応答表と不在本文一致、管理者全状態成功、SUPPORTER全状態403を実Security契約ITで検査する |
+| R11 | 参照系の未公開存在秘匿と既存の管理者限定契約 | 管理者限定を理由に可視性を省くと、一般メンバーの未公開403と不在404が割れる。伏せる条件を canManage にすると閲覧切替 ON の DEPUTY が見られなくなる | §3.7 の応答表（主体×6状態×EP、閲覧切替 OFF/ON）と不在の本文・Content-Type 一致を実Security契約IT（`ShiftUnpublishedReadConcealmentContractIT`）で、EP の網羅を番人（`ShiftUnpublishedReadConcealmentCoverageGuardTest`）で検査する |
 
 ### 6.1 FE 側に必要な変更
 
@@ -723,7 +773,7 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
 | B-1 | `ShiftMyService#getMyConfirmedSlots`（:53-121）が schedule のステータスを見ずに CONFIRMED 割当を返す。未公開シフトの日時・チーム名・シフト表名が本人に露出する | §1.2 X1 | 中。公開前に「自分のシフトが決まった」と誤認させる。本件と同じ根（ステータス無視） |
 | B-2 | 当時のダッシュボード直近予定（旧 `ShiftAssignmentRepository#findUpcomingByUserIdBetween`:61-71 / `DashboardController`:334,351-352）が同様にステータス非考慮 | §1.2 X2（当時の調査記録）・CMP-260903-0652・[PR #3175](https://github.com/kenta-0420/mannschaft/pull/3175) | 本設計の射程外だった残件は PR #3175 で解消済み。現行は `ShiftMyService#getUpcomingAssignedSlots` → `ShiftSlotRepository#findUpcomingAssignedByUserIdBetween` の native SQL が `ShiftScheduleEntity.FULLY_VISIBLE_SQL` を適用し、未公開・削除済みシフト表を除外する。[Backend CI #37062334549](https://github.com/kenta-0420/mannschaft/actions/runs/37062334549) は確認時 main と同一 backend tree で、実 MySQL＋MockMvc の直近予定2件（公開表示・DRAFT 非表示）を含む契約 IT 12件と `ShiftMyServiceTest` 8件が成功・skip 0。MockMvc は `addFilters=false` で JWT 認証は証明せず、全6状態の unit 確認は `getMyConfirmedSlots` の範囲 |
 | B-3 | `ShiftRequestService#listMyRequests`（:84-87）・`ShiftSwapService#listMySwapRequests`（:91-94）に status 境界が無い | §1.2 X3/X5 | 低。自分が出したものしか返らない |
-| B-4 | `ShiftChangeRequestService#list`（:110-122）/ `#get`（:141-153）に status 境界が無い | §1.2 X4 | 低〜中。認可自体は効いている |
+| B-4 | `ShiftChangeRequestService#list`（:110-122）/ `#get`（:141-153）に status 境界が無い | §1.2 X4 | **v1.4（CMP-260905-1630）で解消**。一覧・作成は未公開を閲覧権限の無い人に不在と同じ 404、DRAFT への作成を受付対象外、審査・取下げも本人以外に 404 `SHIFT_030`（§3.7.2） |
 | B-5 | **`ShiftSwapService#createOpenCall`（:222-235）に認可が一切無い。** `slotId` の所属チーム検証もしていないため、任意の slotId に対してオープンコールを作成できる | §1.2 X6 | **高。本件とは別系統の欠陥で、書込 API の無認可**。単独で早期起票を推奨 |
 | B-6 | `ShiftPdfService#checkMemberAndNotSupporter`（:100-106）が SYSTEM_ADMIN を短絡しない | §1.2 X7 | 低。ただし**本設計の AC-11(b) で今回まとめて直す**ため、別起票は不要になる可能性がある。射程判断は殿に委ねる |
 | B-7 | shiftの越境・親削除応答を入力リソースごとに整理する | §1.3・§4.2 | CMP-260903-0657でswap/runの親不在も入力リソースの不在コードへ統一。teamId一覧403と個別ID不在404の差自体は正規仕様であり、一律統一しない。時給削除Facadeは本件の対象外 |
@@ -736,6 +786,7 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
 
 ## 9. 変更履歴
 
+- **v1.4 (2026-12-12)**: CMP-260905-1630 の完了条件後半「shift の参照系すべてで 403/404 方針を揃える」。§3.7 をサマリだけから参照系全体の表へ広げ（希望一覧・提出サマリー・自動割当履歴・影響件数・変更依頼の一覧/作成）、変更依頼の既存データの扱い（§3.7.2）を定めた。伏せる条件は canView、SUPPORTER・在籍の無い所属者は従来の 403、共通の入口 `ShiftManageAccessGate#concealHiddenFromNonViewer`、scope 解決 1 回。v1.3 の「SYSTEM_ADMIN・user_roles のみの ADMIN は 200」を Gate の方針（CMP-261125-2114）に合わせて訂正。T13・T14・R7・R11・B-4 を更新。
 - **v1.3 (2026-11-07)**: CMP-260905-1630 のサマリ存在秘匿を §3.7 / R11 へ追補。R7 の「管理者専用なら可視性不要」というサマリの設計漏れを是正し、SUPPORTER・越境・管理者の既存契約、対象スケジュール自身の削除境界、トランザクションと読取回数の制約を明記。
 - **v1.2 (2026-09-03)**: 未決事項 U-1 にマスターの裁可（**案B**）が下りたため設計を締めた。
   - AC-4 を暫定から**確定形**へ書き換え（`assignmentMasked: boolean` の新設・空配列の維持・

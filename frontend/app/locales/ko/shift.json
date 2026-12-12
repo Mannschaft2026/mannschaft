@@ -126,6 +126,7 @@
       "rejectSuccess": "변경 요청을 거부했습니다",
       "withdrawSuccess": "변경 요청을 철회했습니다",
       "closedForNew": "이 근무표는 이미 공개되어 새로운 변경 요청을 받지 않습니다",
+      "closedForNewUnpublished": "이 근무표는 아직 준비 중이어서 변경 요청을 받지 않습니다. 희망 수집 또는 조정 단계가 되면 받습니다.",
       "reviewedAt": "심사 일시",
       "reviewConflict": "다른 사람이 먼저 업데이트했습니다. 목록을 다시 불러왔으니 최신 상태를 확인해 주세요"
     },

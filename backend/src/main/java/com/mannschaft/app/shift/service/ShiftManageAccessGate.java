@@ -175,6 +175,44 @@ public class ShiftManageAccessGate {
     }
 
     /**
+     * 未公開のシフト表を、閲覧権限（{@link #canView}）の無い人から<b>不在と同じ応答で隠す</b>（CMP-260905-1630）。
+     * シフト表 ID を入力に取る参照系（とその派生）の共通の入口。公開済み、または閲覧権限がある人には何もしない。
+     *
+     * <p>隠す順序は詳細（{@code ShiftScheduleFacade#getSchedule}）と同じ。越境は {@code notFoundCode}、
+     * 在籍の無い所属者（user_roles のみの管理者）は所属者向けの 403 {@code COMMON_002}、在籍する一般メンバーは
+     * {@code notFoundCode}。SUPPORTER は公開状態に依らず呼び出し側の既存の拒否（403）に任せ、ここでは通す
+     * （D-2127-1: SUPPORTER に 403/404 の差で公開状態を読ませない）。判定は {@code scope.isHidden()} の 1 回だけで、
+     * scope の再解決はしない（呼び出し側が 1 回解決した scope を渡す）。</p>
+     *
+     * @param userId       操作者
+     * @param scope        呼び出し側が 1 回だけ解決したシフト表の scope
+     * @param notFoundCode 不在時に投げるコードと同一のコード
+     */
+    public void concealHiddenFromNonViewer(Long userId, ShiftScheduleScope scope, ErrorCode notFoundCode) {
+        concealHiddenFromNonViewer(userId, scope, notFoundCode, true);
+    }
+
+    /**
+     * {@link #concealHiddenFromNonViewer(Long, ShiftScheduleScope, ErrorCode)} の SUPPORTER の扱いを選べる版。
+     *
+     * @param supporterDeniedDownstream SUPPORTER が呼び出し側で状態に依らず 403 になるなら true（ここでは通す）。
+     *                                  公開側で SUPPORTER にも中身を返す EP（変更依頼一覧）は false にし、
+     *                                  未公開では SUPPORTER も一般メンバーと同じ {@code notFoundCode} にする
+     */
+    public void concealHiddenFromNonViewer(Long userId, ShiftScheduleScope scope, ErrorCode notFoundCode,
+                                           boolean supporterDeniedDownstream) {
+        if (!scope.isHidden() || canView(userId, scope.teamId())) {
+            return;
+        }
+        // 越境は不在と同じ、在籍の無い所属者（user_roles のみの管理者）は所属者向けの 403。
+        requireMemberOrConceal(userId, scope.teamId(), notFoundCode);
+        if (supporterDeniedDownstream && accessControlService.isSupporter(userId, scope.teamId(), TEAM)) {
+            return;
+        }
+        throw new BusinessException(notFoundCode);
+    }
+
+    /**
      * 他メンバーの時給の閲覧の認可（チーム単位の一覧。権限不足は越境・所属者とも 403 {@code COMMON_002}）。
      * {@link #canViewHourlyRates} を満たさなければ拒否する。
      */

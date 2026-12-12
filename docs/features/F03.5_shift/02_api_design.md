@@ -2037,7 +2037,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 #### `POST /api/v1/shifts/change-requests`【v2.1 新規】
 
-確定前（`DRAFT / COLLECTING / ADJUSTING`）のスケジュールに対して、メンバーが変更依頼を作成する。
+確定前（`COLLECTING / ADJUSTING`）のスケジュールに対して、メンバーが変更依頼を作成する。`DRAFT`（未公開）は CMP-260905-1630 で受付対象から外した（閲覧権限の無いメンバーには不在と同じ 404 `SHIFT_001`、閲覧権限のある管理者の形には 409 `SHIFT_012`。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)）。
 
 **リクエストボディ**
 ```json
@@ -2052,7 +2052,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 }
 ```
 
-- `schedule_id`: 必須。`status ∈ {DRAFT, COLLECTING, ADJUSTING}` のスケジュールであること
+- `schedule_id`: 必須。`status ∈ {COLLECTING, ADJUSTING}` のスケジュールであること（CMP-260905-1630 で DRAFT を除外）
 - `slot_id`: 任意。特定スロットを対象にする場合のみ。NULL は日付/スケジュール全体に対する依頼
 - `request_type`: 必須。`SWAP_SELF / CHANGE_DATE / CHANGE_SLOT / CANCEL_SELF / OTHER` のいずれか
 - `target_user_id`: 任意（`SWAP_SELF` のヒント）
