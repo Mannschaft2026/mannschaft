@@ -2710,7 +2710,23 @@
     "PUBLIC": "公开",
     "GUESTS_AND_ABOVE": "访客及以上",
     "SUPPORTERS_AND_ABOVE": "支持者及以上",
-    "MEMBERS_AND_ABOVE": "成员及以上"
+    "MEMBERS_AND_ABOVE": "仅限成员",
+    "label": "公开范围",
+    "save": "保存公开范围",
+    "confirmRequired": "将公开范围改为“仅限成员”需要确认。请再次保存。",
+    "conflictReload": "其他人已更新团队。请确认最新状态后重试。",
+    "transitionDone": "已更改公开范围（移出了 {supporters} 位支持者和 {guests} 位访客）",
+    "saved": "已更改公开范围",
+    "supporterSettingInactive": "仅限成员的团队不接受支持者（改回公开范围后该设置将重新生效）",
+    "supporterInviteDisabled": "仅限成员的团队无法发出支持者邀请",
+    "confirmMembersOnly": {
+      "title": "将公开范围改为“仅限成员”",
+      "body": "{supporters} 位支持者和 {guests} 位访客将被移出团队并收到通知。{applications} 条待审批的支持者申请将被驳回，{tokens} 个支持者邀请将失效。改回后也不会自动恢复。",
+      "bodyNone": "没有需要移出的人，也没有待审批的支持者申请和支持者邀请。要将公开范围改为“仅限成员”吗？",
+      "confirm": "移出并更改",
+      "cancel": "取消",
+      "tokensNotice": "无论上述人数多少，该团队的文件共享链接和电子看板访问令牌也将失效。"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "公开",
@@ -3294,7 +3310,7 @@
       "PUBLIC": "公开",
       "GUESTS_AND_ABOVE": "访客及以上",
       "SUPPORTERS_AND_ABOVE": "支持者及以上",
-      "MEMBERS_AND_ABOVE": "成员及以上"
+      "MEMBERS_AND_ABOVE": "仅限成员"
     }
   },
   "relativeTime": {

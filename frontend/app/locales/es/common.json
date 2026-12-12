@@ -2710,7 +2710,23 @@
     "PUBLIC": "Público",
     "GUESTS_AND_ABOVE": "Invitados y superiores",
     "SUPPORTERS_AND_ABOVE": "Seguidores y superiores",
-    "MEMBERS_AND_ABOVE": "Miembros y superiores"
+    "MEMBERS_AND_ABOVE": "Solo miembros",
+    "label": "Visibilidad",
+    "save": "Guardar visibilidad",
+    "confirmRequired": "Cambiar la visibilidad a \"Solo miembros\" requiere confirmación. Guarda de nuevo.",
+    "conflictReload": "Otra persona ha actualizado el equipo. Revisa el estado más reciente e inténtalo de nuevo.",
+    "transitionDone": "Visibilidad cambiada ({supporters} seguidor(es) y {guests} invitado(s) eliminados)",
+    "saved": "Visibilidad cambiada",
+    "supporterSettingInactive": "Los equipos de solo miembros no aceptan seguidores (la configuración se aplicará de nuevo al restablecer la visibilidad)",
+    "supporterInviteDisabled": "No se pueden emitir invitaciones de seguidor en equipos de solo miembros",
+    "confirmMembersOnly": {
+      "title": "Cambiar la visibilidad a \"Solo miembros\"",
+      "body": "{supporters} seguidor(es) y {guests} invitado(s) serán eliminados del equipo y recibirán una notificación. {applications} solicitud(es) de seguidor pendiente(s) serán rechazadas y {tokens} invitación(es) de seguidor dejarán de funcionar. Volver a cambiar la visibilidad no los restaurará automáticamente.",
+      "bodyNone": "No se eliminará a nadie y no hay solicitudes de seguidor pendientes ni invitaciones de seguidor. ¿Cambiar la visibilidad a \"Solo miembros\"?",
+      "confirm": "Eliminar y cambiar",
+      "cancel": "Cancelar",
+      "tokensNotice": "Los enlaces para compartir archivos y los tokens de acceso de la señalización del equipo también quedarán invalidados, sea cual sea el número anterior."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Público",
@@ -3294,7 +3310,7 @@
       "PUBLIC": "Público",
       "GUESTS_AND_ABOVE": "Invitados y superiores",
       "SUPPORTERS_AND_ABOVE": "Seguidores y superiores",
-      "MEMBERS_AND_ABOVE": "Miembros y superiores"
+      "MEMBERS_AND_ABOVE": "Solo miembros"
     }
   },
   "relativeTime": {

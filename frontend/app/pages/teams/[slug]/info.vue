@@ -19,6 +19,8 @@ const teamSlug = computed(() => String(route.params.slug))
 const {
   team,
   isAdmin,
+  canManageScope,
+  refresh,
   templateLabel,
   visibilityLabel,
   mutators,
@@ -49,11 +51,14 @@ const {
       :supporter-enabled="team.visibility?.supporterEnabled ?? false"
       :description="null"
       :is-admin="isAdmin"
+      :can-edit-visibility="canManageScope"
       :map-embed-url="team.metadata?.mapEmbedUrl ?? null"
       :timezone="team.timezone ?? 'Asia/Tokyo'"
       @updated:map-embed-url="mutators.updateTeamMapEmbed"
       @updated:region-codes="mutators.updateTeamRegionCodes"
       @updated:timezone="mutators.updateTeamTimezone"
+      @updated:team="mutators.replaceTeam"
+      @reload-requested="refresh"
     />
   </div>
 </template>
