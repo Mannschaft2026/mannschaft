@@ -328,14 +328,40 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         }
     }
 
+    @Test
+    @DisplayName("invoice参照・保留期限が未保存でも同じsubscriptionの通常paidをupgradeへ結び付けない")
+    void missingInvoiceReferenceCannotBindUnrelatedPaidInvoice() throws Exception {
+        UUID changeId = startChange("open", true);
+        UUID originalId = requireSingleChange().getOperationId();
+        transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(
+                "UPDATE billing_contract_changes SET stripe_invoice_ref = NULL, pending_update_expires_at = NULL, "
+                        + "status = 'PENDING_PAYMENT' WHERE id = :id")
+                .setParameter("id", changeId).executeUpdate());
+        org.mockito.BDDMockito.given(billingPaymentGateway.findOperationIdOnSubscription(subscriptionRef))
+                .willReturn(Optional.of(originalId));
+        cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+        String otherInvoice = "in_unrelated_null_" + userId;
+        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, otherInvoice))
+                .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+                        otherInvoice, subscriptionRef, "cus_pr6b1_" + teamId, "cus_pr6b1_" + teamId,
+                        otherInvoice, "paid", false, "subscription_cycle", List.of(FROM_STRIPE_PRICE_REF)));
+        postWebhook("invoice.paid", StripeWebhookPayloadFixture.invoiceObject(otherInvoice,
+                "cus_pr6b1_" + teamId, subscriptionRef, "paid", "jpy", 777L, 0L, 0L, 777L, ""), null);
+        assertThat(requireSingleChange().getStripeInvoiceRef()).isNull();
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.PENDING_PAYMENT);
+        assertThat(reloadContract().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
+        assertThat(cancellationOperations().getFirst().getCancellationStatus())
+                .isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
+        assertThat(pointerCount()).isEqualTo(1L);
+    }
+
     private void postWebhook(String type, String object, String requestKey) throws Exception {
         String payload = StripeWebhookPayloadFixture.event("evt_cancel_" + UUID.randomUUID(), type, object);
         var root = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(payload);
-        var request = root.putObject("request");
         if (requestKey == null) {
-            request.putNull("idempotency_key");
+            root.putNull("request");
         } else {
-            request.put("idempotency_key", requestKey);
+            root.putObject("request").put("idempotency_key", requestKey);
         }
         payload = objectMapper.writeValueAsString(root);
         mockMvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON)

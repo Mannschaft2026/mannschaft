@@ -294,7 +294,7 @@ public class BillingSubscriptionWebhookService {
                 BillingContractEntity contract = bySubscription.get();
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
-                        () -> applyContractTransition(event, invoiceRef, null, false));
+                        () -> applyContractTransition(event, invoiceRef, null, false, Optional.empty()));
             }
             // subscription は billing のものだが customer が scope 所有 Customer と一致しない。
             // 所有と断定できないので投影せず、確定もさせない（再送で customer 行が整えば成功しうる）。
@@ -307,13 +307,16 @@ public class BillingSubscriptionWebhookService {
         }
 
         BillingInvoiceOwner resolved = owner.get();
+        // Stripe の補助照合は invoice の INSERT/UPDATE と行ロックより前に済ませる。
+        Optional<BillingContractChangeEntity> resolvedPlanChange =
+                planChangeConfirmationService.resolveByInvoice(invoiceRef, event.subscriptionId());
         return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                 resolved.contractId(), resolved.billingCustomerId(),
                 () -> {
                     invoiceProjectionService.project(
                             invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
                     return applyContractTransition(event, invoiceRef,
-                            payloadParser.eventRequestIdempotencyKey(payload), true);
+                            payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange);
                 });
     }
 
@@ -327,11 +330,10 @@ public class BillingSubscriptionWebhookService {
      * {@link BillingPlanChangeConfirmationService} が change 側だけで完結させる。</p>
      */
     private WebhookProcessStatus applyContractTransition(
-            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified) {
+            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified,
+            Optional<BillingContractChangeEntity> planChange) {
         String subscriptionId = event.subscriptionId();
 
-        Optional<BillingContractChangeEntity> planChange =
-                planChangeConfirmationService.resolveByInvoice(invoiceRef, subscriptionId);
         if (planChange.isPresent()) {
             return switch (event.type()) {
                 case INVOICE_PAID -> {
