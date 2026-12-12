@@ -5,6 +5,7 @@ import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -227,13 +228,18 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
             Future<ShiftPublicationReservationApi.ReservationState> result = transaction.execute(status -> {
                 jdbc.update("UPDATE shift_schedules SET status = 'ARCHIVED' WHERE id = ?", schedule);
                 var pending = pool.submit(() -> reservations.reserve(schedule, GENERATION, attempt));
-                await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject("""
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に親行を読み（保持側の TX 内の一貫性読み取り）、ページを載せ直す。
+                await().atMost(Duration.ofSeconds(15)).until(() -> {
+                    LockDataPageResidency.touch(jdbc, "shift_schedules", schedule);
+                    return jdbc.queryForObject("""
                         SELECT COUNT(*)
                         FROM performance_schema.data_lock_waits w
                         JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
                         WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'shift_schedules'
                           AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_DATA = ?
-                        """, Integer.class, String.valueOf(schedule)) > 0);
+                        """, Integer.class, String.valueOf(schedule)) > 0;
+                });
                 return pending;
             });
             assertThat(result).isNotNull();

@@ -18,6 +18,7 @@ import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
 import com.mannschaft.app.recruitment.event.MarketListingReachedFullEvent;
 import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -355,8 +356,16 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
      * （Testcontainers の MySQL は root のパスワードを利用者のパスワードと同じにする）。ロック保持側の接続とは別物。</p>
      */
     private static long waitingRowLocks(String table, Long id) throws SQLException {
-        try (Connection c = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
-             PreparedStatement ps = c.prepareStatement(
+        try (Connection c = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
+            // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+            // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+            LockDataPageResidency.touch(c, table, id);
+            return waitingRowLocks(c, table, id);
+        }
+    }
+
+    private static long waitingRowLocks(Connection c, String table, Long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
                      "SELECT COUNT(*) FROM performance_schema.data_locks"
                              + " WHERE OBJECT_SCHEMA = ? AND OBJECT_NAME = ? AND INDEX_NAME = 'PRIMARY'"
                              + " AND LOCK_STATUS = 'WAITING' AND LOCK_DATA = ?")) {
