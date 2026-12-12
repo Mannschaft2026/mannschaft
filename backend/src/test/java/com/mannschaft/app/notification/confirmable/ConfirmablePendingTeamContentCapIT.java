@@ -139,6 +139,10 @@ class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
     void 保留中一覧APIはトランザクションの外で200を返す() throws Exception {
         Long capped = notify(fixture.teamId, Actor.MEMBER, Actor.SUPPORTER);
         Long open = notify(fixture.otherTeamId, Actor.MEMBER, Actor.SUPPORTER);
+        Long memberCapped = recipientId(capped, Actor.MEMBER);
+        Long memberOpen = recipientId(open, Actor.MEMBER);
+        Long supporterCapped = recipientId(capped, Actor.SUPPORTER);
+        Long supporterOpen = recipientId(open, Actor.SUPPORTER);
 
         String member = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .get("/api/v1/me/confirmable-notifications/pending")
@@ -146,9 +150,12 @@ class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
                                 .user(String.valueOf(fixture.user(Actor.MEMBER)))))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<Number> memberRows = com.jayway.jsonpath.JsonPath.read(member, "$.data[*].id");
+        assertThat(memberRows.stream().map(Number::longValue).toList())
+                .as("正式メンバーには非公開チーム・公開チームの両方の受信者行（受信者 user の項目を読んでも 500 にならない）")
+                .containsExactlyInAnyOrder(memberCapped, memberOpen);
         List<Number> memberUsers = com.jayway.jsonpath.JsonPath.read(member, "$.data[*].userId");
-        assertThat(memberUsers).as("非公開チーム・公開チームの両方（受信者 user の項目を読んでも 500 にならない）").hasSize(2)
-                .allMatch(u -> u.longValue() == fixture.user(Actor.MEMBER));
+        assertThat(memberUsers).allMatch(u -> u.longValue() == fixture.user(Actor.MEMBER));
 
         String supporter = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .get("/api/v1/me/confirmable-notifications/pending")
@@ -156,9 +163,18 @@ class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
                                 .user(String.valueOf(fixture.user(Actor.SUPPORTER)))))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        List<Number> supporterUsers = com.jayway.jsonpath.JsonPath.read(supporter, "$.data[*].userId");
-        assertThat(supporterUsers).as("非公開チームの確認通知は出さず、公開チームの分だけ").hasSize(1);
-        assertThat(pendingParentIds(Actor.SUPPORTER)).doesNotContain(capped).contains(open);
+        List<Number> supporterRows = com.jayway.jsonpath.JsonPath.read(supporter, "$.data[*].id");
+        assertThat(supporterRows.stream().map(Number::longValue).toList())
+                .as("サポーターには公開チームの受信者行だけ（非公開チームの受信者行は出さない）")
+                .containsExactly(supporterOpen)
+                .doesNotContain(supporterCapped);
+    }
+
+    /** 確認通知（親）と受信者の区分から、受信者行の ID を引く。 */
+    private Long recipientId(Long notificationId, Actor actor) {
+        return tx.execute(t -> ((Number) em.createNativeQuery(
+                        "SELECT id FROM confirmable_notification_recipients WHERE confirmable_notification_id = :n AND user_id = :u")
+                .setParameter("n", notificationId).setParameter("u", fixture.user(actor)).getSingleResult()).longValue());
     }
 
     private long count(Actor actor) {

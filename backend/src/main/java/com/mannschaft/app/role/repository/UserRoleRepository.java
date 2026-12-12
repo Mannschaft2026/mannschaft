@@ -1442,7 +1442,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            "ORDER BY uid ASC",
+            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
+            "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeyset(
             @Param("organizationId") Long organizationId,
@@ -1550,7 +1552,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            "ORDER BY uid ASC",
+            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
+            "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeysetSharded(
             @Param("organizationId") Long organizationId,
@@ -1632,7 +1636,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            "ORDER BY uid ASC",
+            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
+            "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrgTeamsAudienceKeyset(
             @Param("organizationId") Long organizationId,
