@@ -95,6 +95,26 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         self.assertEqual(got, [("api", "v1", "dashboard", "organization", "\x00", "admin-x"),
                                ("api", "v1", "dashboard", "team", "\x00", "admin-x")])
 
+    def test_引数の型にセミコロン区切りのオブジェクト型がある関数も関数として切り出す(self):
+        # `params?: { page?: number; size?: number }` の `;` で関数の切り出しを打ち切ると、本体の API 呼び出しが
+        # 外側の composable 関数に帰属し、その composable を使う全画面から届くと過大に数えていた（陣 A4-2 T5）。
+        text = ("export function useX() {\n"
+                "  async function getSupporters(slug: string, params?: { page?: number; size?: number }) {\n"
+                "    return api(`/api/v1/teams/${slug}/supporters`)\n"
+                "  }\n"
+                "  return { getSupporters }\n"
+                "}\n")
+        masked, lits = deps.lex(text)
+        fns = deps.functions(masked)
+        self.assertIn("getSupporters", [n for n, _, _ in fns])
+
+        class Fake:
+            pass
+        src = Fake()
+        src.fns = fns
+        pos = next(st for (st, _, v) in lits if "/api/v1" in v)
+        self.assertEqual(deps.Src.owner_of(src, pos), "getSupporters")
+
     def test_部品表の書式を読める(self):
         sample = ("  'recruitment-feed': defineAsyncComponent(() => import('~/components/widgets/WidgetRecruitmentFeed.vue')),\n"
                   "  favorites: defineAsyncComponent(() => import('~/components/widgets/WidgetFavorites.vue')),\n")

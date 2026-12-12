@@ -17,12 +17,11 @@ GET	/api/v1/activity-templates	in	activity	ActivityTemplateController		5
 POST	/api/v1/activity-templates	in	activity	ActivityTemplateController		1
 DELETE	/api/v1/activity-templates/{id}	in	activity	ActivityTemplateController		1
 PUT	/api/v1/activity-templates/{id}	in	activity	ActivityTemplateController		1
-POST	/api/v1/activity-templates/{id}/duplicate	in	activity	ActivityTemplateController		7
+POST	/api/v1/activity-templates/{id}/duplicate	in	activity	ActivityTemplateController		1
 GET	/api/v1/public/activities/{id}	in	activity	ActivityPublicController		1
 GET	/api/v1/public/organizations/{slug}/activities	in	activity	ActivityPublicController		1
 GET	/api/v1/public/teams/{teamId}/activities	in	activity	ActivityPublicController		1
 GET	/api/v1/admin/business-alerts/summary	in	admin	AdminBusinessAlertController		1
-GET	/api/v1/admin/dashboard/users	in	admin	AdminDashboardController		1
 GET	/api/v1/admin/feedbacks	in	admin	AdminFeedbackController		1
 PATCH	/api/v1/admin/feedbacks/{id}/respond	in	admin	AdminFeedbackController		1
 PATCH	/api/v1/admin/feedbacks/{id}/status	in	admin	AdminFeedbackController		1
@@ -31,12 +30,11 @@ PUT	/api/v1/admin/member-permissions	in	admin	AdminMemberPermissionController		3
 GET	/api/v1/admin/permission-groups	in	admin	AdminPermissionGroupController		1
 POST	/api/v1/admin/permission-groups	in	admin	AdminPermissionGroupController		1
 DELETE	/api/v1/admin/permission-groups/{id}	in	admin	AdminPermissionGroupController		1
-PUT	/api/v1/admin/permission-groups/{id}	in	admin	AdminPermissionGroupController		2
+PUT	/api/v1/admin/permission-groups/{id}	in	admin	AdminPermissionGroupController		1
 PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	in	admin	AdminPermissionGroupController		1
 POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGroupController		1
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
-GET	/api/v1/feedbacks/me	in	admin	FeedbackController		1
 GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		2
 GET	/api/v1/system-admin/feedbacks	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/respond	in	admin	SystemAdminFeedbackController		1
@@ -186,7 +184,6 @@ POST	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationReci
 POST	/api/v1/circulations/{documentId}/recipients/{userId}/skip	in	circulation	CirculationRecipientController		2
 POST	/api/v1/circulations/{documentId}/stamp	in	circulation	CirculationStampController		3
 POST	/api/v1/circulations/{documentId}/stamp/skip	in	circulation	CirculationStampController		3
-GET	/api/v1/me/circulations/created	in	circulation	MyCirculationController		3
 GET	/api/v1/blog/feed	in	cms	BlogPostController		1
 POST	/api/v1/blog/media/upload-url	in	cms	BlogMediaController		1
 POST	/api/v1/blog/media/{mediaId}/complete	in	cms	BlogMediaController		1
@@ -204,7 +201,7 @@ PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
 DELETE	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 POST	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 GET	/api/v1/blog/tags	in	cms	BlogTagController		4
-POST	/api/v1/blog/tags	in	cms	BlogTagController		9
+POST	/api/v1/blog/tags	in	cms	BlogTagController		4
 DELETE	/api/v1/blog/tags/{id}	in	cms	BlogTagController		4
 PUT	/api/v1/blog/tags/{id}	in	cms	BlogTagController		1
 GET	/api/v1/public/blog-posts/preview/{token}	in	cms	BlogPreviewController		1
@@ -219,7 +216,7 @@ PUT	/api/v1/users/me/blog/settings	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts/{slug}	in	cms	PersonalBlogController		11
 GET	/api/v1/me/storage/usage	in	common	StorageUsageController		4
-POST	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		4
+POST	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		1
 DELETE	/api/v1/contact-invite-tokens/{id}	in	contact	ContactInviteTokenController		1
 GET	/api/v1/contact-invite/{token}	in	contact	ContactInviteController		1
 POST	/api/v1/contact-invite/{token}/accept	in	contact	ContactInviteController		1
@@ -233,10 +230,8 @@ POST	/api/v1/contact-requests/{requestId}/accept	in	contact	ContactRequestContro
 POST	/api/v1/contact-requests/{requestId}/reject	in	contact	ContactRequestController		1
 GET	/api/v1/contacts	in	contact	ContactController		3
 DELETE	/api/v1/contacts/{userId}	in	contact	ContactController		1
-GET	/api/v1/organizations/{orgId}/members/contactable	in	contact	ContactableMemberController		8
-GET	/api/v1/teams/{teamId}/members/contactable	in	contact	ContactableMemberController		8
 GET	/api/v1/users/contact-handle-check	in	contact	ContactHandleController		1
-GET	/api/v1/users/contact-handle/{handle}	in	contact	ContactHandleController		7
+GET	/api/v1/users/contact-handle/{handle}	in	contact	ContactHandleController		2
 PUT	/api/v1/users/me/contact-handle	in	contact	ContactHandleController		1
 PUT	/api/v1/users/me/contact-privacy	in	contact	ContactPrivacyController		1
 GET	/api/v1/dashboard/action-required	in	dashboard	PersonalActionRequiredController		1
@@ -312,7 +307,7 @@ PUT	/api/v1/team/member-fields/{id}	in	member	MemberProfileFieldController		1
 GET	/api/v1/team/members	in	member	MemberProfileController		4
 POST	/api/v1/team/members	in	member	MemberProfileController		2
 POST	/api/v1/team/members/bulk	in	member	MemberProfileController		2
-GET	/api/v1/team/members/lookup	in	member	MemberProfileController		5
+GET	/api/v1/team/members/lookup	in	member	MemberProfileController		3
 DELETE	/api/v1/team/members/{id}	in	member	MemberProfileController		2
 GET	/api/v1/team/members/{id}	in	member	MemberProfileController		3
 PUT	/api/v1/team/members/{id}	in	member	MemberProfileController		2
@@ -344,7 +339,7 @@ PATCH	/api/v1/organizations/{orgPublicId}/members/{memberUserId}/calendar-color	
 POST	/api/v1/teams/{teamId}/checkin-locations	in	membership	TeamMemberCardController		2
 DELETE	/api/v1/teams/{teamId}/checkin-locations/{locationId}	in	membership	TeamMemberCardController		2
 PUT	/api/v1/teams/{teamId}/checkin-locations/{locationId}	in	membership	TeamMemberCardController		2
-GET	/api/v1/teams/{teamId}/checkins/stats	in	membership	TeamMemberCardController		5
+GET	/api/v1/teams/{teamId}/checkins/stats	in	membership	TeamMemberCardController		2
 GET	/api/v1/teams/{teamId}/member-cards	in	membership	TeamMemberCardController		2
 DELETE	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	membership	TeamMemberCalendarColorController		2
 PATCH	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	membership	TeamMemberCalendarColorController		2
@@ -371,24 +366,23 @@ GET	/api/v1/organizations/{orgId}/notification-credits/balance	in	notification	N
 GET	/api/v1/organizations/{orgId}/notification-credits/purchases	in	notification	NotificationCreditController		1
 GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibilityController		2
 POST	/api/v1/organizations	in	organization	OrganizationController		5
-GET	/api/v1/organizations/search	in	organization	OrganizationController		38
+GET	/api/v1/organizations/search	in	organization	OrganizationController		37
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		43
-DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		37
-PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		18
+DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		36
+PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
-POST	/api/v1/organizations/{slug}/blocks	in	organization	OrganizationController		37
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		2
 POST	/api/v1/organizations/{slug}/custom-fields	in	organization	OrganizationExtendedProfileController		2
 PUT	/api/v1/organizations/{slug}/custom-fields/reorder	in	organization	OrganizationExtendedProfileController		1
 DELETE	/api/v1/organizations/{slug}/custom-fields/{fieldId}	in	organization	OrganizationExtendedProfileController		1
 PATCH	/api/v1/organizations/{slug}/custom-fields/{fieldId}	in	organization	OrganizationExtendedProfileController		1
 GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
-POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		39
+POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		68
-GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		42
+GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
 PUT	/api/v1/organizations/{slug}/members/{userId}/permission-groups	in	organization	OrganizationController		2
@@ -397,8 +391,8 @@ POST	/api/v1/organizations/{slug}/officers	in	organization	OrganizationExtendedP
 PUT	/api/v1/organizations/{slug}/officers/reorder	in	organization	OrganizationExtendedProfileController		1
 DELETE	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
 PATCH	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
-POST	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		37
-PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		37
+POST	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		5
+PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		2
 PATCH	/api/v1/organizations/{slug}/profile	in	organization	OrganizationExtendedProfileController		2
 PUT	/api/v1/organizations/{slug}/slug	in	organization	OrganizationController		2
 GET	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamAffiliationSettingsController		1
@@ -407,13 +401,11 @@ GET	/api/v1/organizations/{slug}/team-application-form	in	organization	TeamAffil
 GET	/api/v1/organizations/{slug}/team-groups	in	organization	OrgTeamGroupController		2
 GET	/api/v1/organizations/{slug}/teams	in	organization	OrganizationController		5
 GET	/api/v1/content-gates/check	in	payment	ContentGateCheckController		4
-GET	/api/v1/organizations/{orgId}/proxy-input-consents	in	proxy	ProxyInputConsentController		3
+GET	/api/v1/organizations/{orgId}/proxy-input-consents	in	proxy	ProxyInputConsentController		2
 GET	/api/v1/proxy-input-consents/active	in	proxy	ProxyInputConsentController		1
 PATCH	/api/v1/proxy-input-consents/{id}/approve	in	proxy	ProxyInputConsentController		2
 PATCH	/api/v1/proxy-input-consents/{id}/revoke	in	proxy	ProxyInputConsentController		2
 POST	/api/v1/proxy-votes	in	proxyvote	ProxyVoteSessionController		2
-POST	/api/v1/proxy-votes/{id}/cast	in	proxyvote	ProxyVoteSessionController		2
-PUT	/api/v1/proxy-votes/{id}/cast	in	proxyvote	ProxyVoteSessionController		2
 GET	/api/v1/admin/organizations/{organizationId}/public-settings	in	publicview	AdminPublicSettingsController		1
 PATCH	/api/v1/admin/organizations/{organizationId}/public-settings	in	publicview	AdminPublicSettingsController		1
 GET	/api/v1/admin/teams/{teamId}/public-settings	in	publicview	AdminPublicSettingsController		1
@@ -437,7 +429,7 @@ GET	/api/v1/public/users/{userId}/posts	in	publicview	PublicUserProfileControlle
 POST	/api/v1/me/voice-input-consents	in	quickmemo	UserVoiceInputConsentController		3
 DELETE	/api/v1/me/voice-input-consents/active	in	quickmemo	UserVoiceInputConsentController		3
 GET	/api/v1/me/voice-input-consents/active	in	quickmemo	UserVoiceInputConsentController		3
-GET	/api/v1/quick-memos	in	quickmemo	QuickMemoController		4
+GET	/api/v1/quick-memos	in	quickmemo	QuickMemoController		2
 POST	/api/v1/quick-memos	in	quickmemo	QuickMemoController		3
 GET	/api/v1/quick-memos/search	in	quickmemo	QuickMemoController		3
 GET	/api/v1/quick-memos/settings	in	quickmemo	QuickMemoSettingsController		3
@@ -468,7 +460,6 @@ GET	/api/v1/teams/{slug}/transfer-ownership-offers/pending	in	role	OwnershipTran
 DELETE	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
-PATCH	/api/v1/event-categories/{categoryId}	in	schedule	EventCategoryCommonController		2
 GET	/api/v1/me/attendance-stats	in	schedule	ScheduleCommonController		11
 GET	/api/v1/me/calendar-layers	in	schedule	MyCalendarLayerController		11
 DELETE	/api/v1/me/calendar-layers/{scopeType}/{scopeId}	in	schedule	MyCalendarLayerController		11
@@ -509,7 +500,7 @@ DELETE	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite/{invitat
 GET	/api/v1/search	in	search	GlobalSearchController		2
 GET	/api/v1/search/suggestions	in	search	GlobalSearchController		1
 GET	/api/v1/announcements/me	in	social	PersonalAnnouncementController		3
-GET	/api/v1/me/friend-request-source-teams	in	social	FriendRequestSourceTeamController		4
+GET	/api/v1/me/friend-request-source-teams	in	social	FriendRequestSourceTeamController		3
 GET	/api/v1/organizations/{orgId}/announcement-templates	in	social	AnnouncementRangeTemplateController		2
 POST	/api/v1/organizations/{orgId}/announcement-templates	in	social	AnnouncementRangeTemplateController		2
 POST	/api/v1/organizations/{orgId}/announcements/read-batch	in	social	AnnouncementFeedOrgController		2
@@ -522,7 +513,7 @@ DELETE	/api/v1/teams/{id}/friend-folders/{folderId}	in	social	FriendFolderContro
 PUT	/api/v1/teams/{id}/friend-folders/{folderId}	in	social	FriendFolderController		1
 POST	/api/v1/teams/{id}/friend-folders/{folderId}/members	in	social	FriendFolderController		1
 DELETE	/api/v1/teams/{id}/friend-folders/{folderId}/members/{teamFriendId}	in	social	FriendFolderController		1
-GET	/api/v1/teams/{id}/friend-forward-exports	in	social	FriendContentForwardController		2
+GET	/api/v1/teams/{id}/friend-forward-exports	in	social	FriendContentForwardController		1
 GET	/api/v1/teams/{id}/friends	in	social	TeamFriendsController		4
 POST	/api/v1/teams/{id}/friends/follow	in	social	TeamFriendsController		3
 POST	/api/v1/teams/{id}/friends/follow-operations	in	social	TeamFriendsController		3
@@ -532,8 +523,8 @@ GET	/api/v1/teams/{teamId}/announcement-templates	in	social	AnnouncementRangeTem
 POST	/api/v1/teams/{teamId}/announcement-templates	in	social	AnnouncementRangeTemplateController		2
 POST	/api/v1/teams/{teamId}/announcements/read-all	in	social	AnnouncementFeedController		1
 POST	/api/v1/teams/{teamId}/broadcast	in	social	AnnouncementBroadcastController		2
-GET	/api/v1/teams/{teamId}/friends/incoming	in	social	TeamFriendIncomingFollowController		4
-GET	/api/v1/teams/{teamId}/friends/pending	in	social	TeamFriendPendingFollowController		4
+GET	/api/v1/teams/{teamId}/friends/incoming	in	social	TeamFriendIncomingFollowController		3
+GET	/api/v1/teams/{teamId}/friends/pending	in	social	TeamFriendPendingFollowController		3
 PUT	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
 POST	/api/v1/surveys/{surveyId}/remind	in	survey	SurveyResultController		1
 POST	/api/v1/surveys/{surveyId}/responses	in	survey	SurveyResponseController		2
@@ -553,23 +544,22 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	Survey
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		5
-GET	/api/v1/teams/search	in	team	TeamController		60
+GET	/api/v1/teams/search	in	team	TeamController		59
 GET	/api/v1/teams/slug-available	in	team	TeamController		61
-DELETE	/api/v1/teams/{slug}	in	team	TeamController		17
-GET	/api/v1/teams/{slug}	in	team	TeamController		56
-PATCH	/api/v1/teams/{slug}	in	team	TeamController		18
+DELETE	/api/v1/teams/{slug}	in	team	TeamController		16
+GET	/api/v1/teams/{slug}	in	team	TeamController		55
+PATCH	/api/v1/teams/{slug}	in	team	TeamController		17
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/blocks	in	team	TeamController		55
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 PUT	/api/v1/teams/{slug}/custom-fields/reorder	in	team	TeamExtendedProfileController		1
 DELETE	/api/v1/teams/{slug}/custom-fields/{fieldId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/custom-fields/{fieldId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
-POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		61
+POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
 GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		66
-GET	/api/v1/teams/{slug}/members	in	team	TeamController		72
+GET	/api/v1/teams/{slug}/members	in	team	TeamController		24
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
 PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	in	team	TeamController		2
@@ -579,12 +569,13 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
-POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		59
-PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		59
+POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		2
+PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
+GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
 GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
@@ -615,12 +606,12 @@ GET	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 PATCH	/api/v1/todos/{id}	in	todo	PersonalTodoController		2
 PUT	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 POST	/api/v1/todos/{id}/restore	in	todo	PersonalTodoController		1
-PATCH	/api/v1/todos/{id}/status	in	todo	PersonalTodoController		8
+PATCH	/api/v1/todos/{id}/status	in	todo	PersonalTodoController		2
 PATCH	/api/v1/todos/{id}/toggle	in	todo	PersonalTodoController		1
 GET	/api/v1/organizations/{orgId}/translations/dashboard	in	translation	ContentTranslationController		1
 PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	in	translation	ContentTranslationController		1
 PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	in	translation	ContentTranslationController		1
-DELETE	/api/v1/users/blocks/{blockedId}	in	user	UserBlockController		4
+DELETE	/api/v1/users/blocks/{blockedId}	in	user	UserBlockController		1
 GET	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 POST	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 DELETE	/api/v1/visibility-templates/{id}	in	visibility	VisibilityTemplateController		1
@@ -642,7 +633,6 @@ POST	/api/v1/events/{eventId}/delegations/{delegationId}/checkin	out	event	Event
 POST	/api/v1/events/{eventId}/registrations	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1
-GET	/api/v1/events/{eventId}/tickets	out	event	EventTicketController	A4	1
 POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
 GET	/api/v1/public/organizations/{slug}/faqs	out	faq	PublicFaqController	A4	1
 GET	/api/v1/public/teams/{teamId}/faqs	out	faq	PublicFaqController	A4	1
@@ -668,15 +658,7 @@ GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordCo
 POST	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
 GET	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
 POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
-GET	/api/v1/matching/requests/{id}/proposals	out	matching	MatchProposalController	A4	8
-POST	/api/v1/teams/{teamId}/matching/requests	out	matching	MatchRequestController	A4	8
-GET	/api/v1/system-admin/reports	out	moderation	SystemAdminReportController	A4	1
 GET	/api/v1/onboarding/progresses/me	out	onboarding	OnboardingMeController	A4	1
-DELETE	/api/v1/organizations/{slug}/follow	out	organization	OrganizationController	A4	1
-POST	/api/v1/organizations/{slug}/follow	out	organization	OrganizationController	A4	2
-GET	/api/v1/organizations/{slug}/follow/status	out	organization	OrganizationController	A4	2
-GET	/api/v1/organizations/{slug}/supporter-applications	out	organization	OrganizationController	A4	37
-GET	/api/v1/organizations/{slug}/supporters	out	organization	OrganizationController	A4	37
 POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
 GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	out	performance	PerformanceStatsController	A4	11
 POST	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk	out	performance	PerformanceScheduleController	A4	11
@@ -697,16 +679,8 @@ GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissio
 POST	/api/v1/users/{userId}/seals	out	seal	SealController	A4	4
 POST	/api/v1/users/{userId}/seals/regenerate	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
-PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	4
-DELETE	/api/v1/users/{userId}/seals/{sealId}	out	seal	SealController	A4	4
-GET	/api/v1/users/{userId}/seals/{sealId}	out	seal	SealController	A4	4
-PUT	/api/v1/users/{userId}/seals/{sealId}	out	seal	SealController	A4	4
+PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
-DELETE	/api/v1/teams/{slug}/follow	out	team	TeamController	A4	1
-POST	/api/v1/teams/{slug}/follow	out	team	TeamController	A4	2
-GET	/api/v1/teams/{slug}/follow/status	out	team	TeamController	A4	2
-GET	/api/v1/teams/{slug}/supporter-applications	out	team	TeamController	A4	55
-GET	/api/v1/teams/{slug}/supporters	out	team	TeamController	A4	55
 POST	/api/v1/{scopeType}/{scopeId}/workflow-requests	out	workflow	WorkflowRequestController	A4	14
 DELETE	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	9
 GET	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	out	workflow	WorkflowRequestController	A4	9

@@ -27,20 +27,47 @@ export function useScopeFollowWiring(options: {
    * 内部で済ませているため、ここでは二重通知も状態巻き戻しもしない）。
    */
   refreshDetail?: () => Promise<unknown>
+  /**
+   * 先行リリースの範囲外機能が開いているか（ページは `useExtendedScopeOpen()` を渡す。陣 A4-2 T5・CMP-261201-2347）。
+   * フォロー（サポーター）は範囲外機能なので、`false`（閉鎖中・閉鎖状態が未取得・取得失敗）の間は
+   * フォロー状態の取得・応援・解除の API を 1 回も呼ばない。
+   */
+  extendedScopeOpen: Readonly<Ref<boolean>>
 }) {
-  const { scopeSlug, api, roleAccess, refreshDetail } = options
+  const { scopeSlug, api, roleAccess, refreshDetail, extendedScopeOpen } = options
   const core = useFollowSelfStatus(api)
   const showCancelSupporterConfirm = ref(false)
+  /**
+   * 閉鎖状態が確定する前（未取得）にページが状態取得を頼んだか。開放が確定したら、頼まれたスコープのまま
+   * なら 1 回だけ取得する（起動時プラグインがハイドレーション後に閉鎖状態を取り直すため、取得の順序に依らず
+   * 開放中は従来どおり状態を出す）。スコープが変わったら捨てる（ページが新しいスコープで改めて頼む）。
+   */
+  let deferredFetchSlug: string | null = null
 
   // スコープ（slug）が変わった瞬間に同期的に世代を進める。ページの slug watch（詳細取得を
   // await してから状態を取り直す）より前に旧スコープの遅延応答を無効化するため flush: 'sync'。
   watch(scopeSlug, (next) => {
     showCancelSupporterConfirm.value = false
+    deferredFetchSlug = null
     core.resetForScope(next)
   }, { flush: 'sync' })
 
-  /** AC-5: ロールの有無に関係なく常に取得する（SUPPORTER ロール自身の状態も含む）。 */
+  watch(extendedScopeOpen, (open) => {
+    if (!open || deferredFetchSlug === null) return
+    const slug = deferredFetchSlug
+    deferredFetchSlug = null
+    if (slug === scopeSlug.value) void core.fetchFollowStatus(slug)
+  })
+
+  /**
+   * AC-5: ロールの有無に関係なく常に取得する（SUPPORTER ロール自身の状態も含む）。
+   * 閉鎖中は呼ばない（状態は `UNKNOWN` のままで、ヘッダーはフォロー系の要素を出さない）。
+   */
   async function fetchFollowStatus() {
+    if (!extendedScopeOpen.value) {
+      deferredFetchSlug = scopeSlug.value
+      return
+    }
     await core.fetchFollowStatus(scopeSlug.value)
   }
 
@@ -62,6 +89,7 @@ export function useScopeFollowWiring(options: {
   }
 
   async function applySupporter() {
+    if (!extendedScopeOpen.value) return
     const succeeded = await core.applySupporter(scopeSlug.value)
     if (succeeded) await refreshDetailSafely()
   }
@@ -72,6 +100,7 @@ export function useScopeFollowWiring(options: {
    * 同様に成功後は詳細（人数）の取り直しを行う（CMP-261004-1942）。
    */
   async function cancelSupporter() {
+    if (!extendedScopeOpen.value) return
     const succeeded = await core.cancelSupporter(scopeSlug.value, roleAccess.loadPermissions)
     if (succeeded) {
       showCancelSupporterConfirm.value = false
@@ -86,6 +115,7 @@ export function useScopeFollowWiring(options: {
 
   /** AC-9 の再試行導線: 権限再取得のみをやり直す。 */
   async function retryFollowPermissionSync() {
+    if (!extendedScopeOpen.value) return
     await core.retryFollowPermissionSync(roleAccess.loadPermissions)
   }
 

@@ -199,7 +199,7 @@
 | 残す（範囲内） | チーム間フレンド: `/teams/{id}/friends`（フォロー・フォロー操作ID・解除・一覧・公開設定）、`/teams/{teamId}/friends/pending`・`/incoming`、`GET /teams/{slug}/followers`、`/friend-feed`・`/friend-folders`・`/friend-forward-exports` | 閉鎖の影響を受けない。巻き込まないことを `FollowSupporterClosureIT` で固定 |
 
 - 公開ページ（チーム・組織の公開トップ等）のレスポンスにはイベント一覧の要素が無い（`publicEventsEnabled` の真偽値のみ）ので、閉鎖中に空にする対象は無い。範囲内の公開ページは閉鎖中も 200 のまま（`FollowSupporterClosureIT` ほか）。
-- 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 で行う。
+- 閉鎖後も範囲内画面（`teams/[slug].vue`・`organizations/[slug].vue`・`teams/search.vue`・`organizations/search.vue` ほか、`useTeamSupporters`/`useOrganizationApi` 経由）がこれらを叩く。巡回 IT の台帳に陣 A4（導線を外す）として 6 行を載せた。FE の導線除去は A4-2 T5 で行い、6 行を台帳から消した（下の「A4-2」節）。
 - **新しい応援者は作らせない（検分 H2）**: 閉鎖中は SUPPORTER ロールの発行（共有招待 `InviteService`・個人指名 `MembershipInviteService`）・再招待（`InviteReissueRequestService`）・承諾（`InviteAcceptanceWriter`）・参加申請承認を含む付与の共通口（`MembershipGrantService`）を 403 `FEATURE_GATE_001` で拒否する。判定は `InviteRolePolicy#requireOpenFor`（`ExtendedScopeGate`）に集約。MEMBER は影響なし。`SupporterInviteClosureIT`・`SupporterInviteClosureUnitTest` で固定。
 - **フォロー関係の除外は DB 側で種別を絞る（検分 M1・M3〜M5）**: 閉鎖中の `/social/follows/following|followers`・`GET /users/{id}/following|followers`（`UserFollowListReader`）・`GET /teams/{slug}/followers`（TEAM 発のみ＝チーム間フレンド）・プロフィールのフォロー数は、対象種別を DB 側で絞って取得・集計する（取得後に除くと 1 ページが size に満たない）。閉鎖の判定は D-3/D-5 凍結の鍵を動かさないよう、`FollowService`・`TeamService` ではなく、ゲートをコンストラクタ注入で持つ別部品（`FollowController`・`UserFollowListReader`・`TeamClosurePolicy`）が行い、結果を引数で渡す。
 - **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細はキャッシュ（`team-detail`）を通った後ろの層（`TeamClosurePolicy`。Controller から適用）で 0 にするため、開放中に温めた値が残っていても閉鎖中は 0 を返す。組織は `OrganizationDetailFacade`。
@@ -263,7 +263,13 @@
 - **5 出口の一本化（T1）**: グローバルナビ（`useAppNavGroups`）・スコープサイドバー（`BaseSidebar` の `isItemVisible`。相対パスはスコープの絶対パスを組み立てて判定）・スコープのタブとメンバー導線（`ScopePageShell`）・マイページのカード（`pages/my/index.vue`）・設定ハブ（`AdminSettingsHub`）を `isRouteAvailable` / `filterAvailable` に寄せた。スコープサイドバーの項目に手書きしていた機能別キー（`SidebarItem.gateKey`）は廃止し、パスから解決する。番人 `frontend/tests/unit/composables/useRouteAvailability.single-entry.spec.ts` が、5 出口が共通部品を通ること・`matchGateKey` を定義元（`featureGates.ts`）の外で直接使わないこと・`isLinkTargetOpen` と `matchesExtendedScopeClosure` を許可したファイル（定義元・composable・サーバー側の 404 判定）でしか使わないことを検査する。
 - **モック E2E への影響**: 起動時プラグインがどの画面でも公開フラグ API（`/api/v1/public/feature-flags`）を呼ぶ。モック E2E で範囲外への導線を検証する spec は、A4-1 と同じく `mockExtendedScopeOpen(page)` で閉鎖を開にする（返さないと取得失敗で `unknown` となり、範囲外への導線が隠れる）。
 - **API 依存 TSV**: 抽出が拾う公開フラグ API の画面数が 1 → 2 に増えたため `scope-in-screen-apis.tsv` を再生成した（行の増減なし。巡回 IT の既知の失敗台帳は変えない）。
-- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
+- **フォロー・サポーター（T5）**: フォロー（サポーター）は範囲外機能なので、閉鎖中（未取得・取得失敗を含む）は次を出さない・呼ばない。開放中は従来どおり。
+  - チーム・組織のシェル（`pages/teams/[slug].vue`・`pages/organizations/[slug].vue`）は `useScopeFollowWiring` に `extendedScopeOpen: useExtendedScopeOpen()` を渡す。閉の間はフォロー状態の取得（`GET .../follow/status`）・応援・解除を呼ばず、状態は `UNKNOWN` のまま。未取得のあいだに頼まれた状態取得は、開放が確定したら同じスコープに限り 1 回だけ行う（`useScopeFollowWiring.closure.spec.ts`）。
+  - ヘッダー（`TeamPageHeader`・`OrgPageHeader`）はフォロー系のボタン・状態表示とサポーター数を出さない（`scopeHeaderFollow.closure.spec.ts`）。検索（`pages/teams/search.vue`・`pages/organizations/search.vue`）は「サポーターになる」を出さず応援しない（`tests/unit/pages/scopeSearchFollow.closure.spec.ts`）。
+  - スコープのタブ表（両シェルの `tabs`）は `filterAvailable` で絞る（`supporters`・`reservations` などの閉鎖先。`ScopePageShell` も同じ判定で絞る）。静的番人の台帳から 3 行を消した。
+  - 呼び出しは `CLOSURE_GUARDED_CALLS` に登録し（閉鎖判定の印は `useExtendedScope(` と `useExtendedScopeOpen(` のどちらでもよい）、`scope-in-screen-apis.tsv` を再生成した。巡回 IT の既知の失敗台帳から follow/supporter の 6 行を消した。
+  - **抽出の過大計上の是正**: `extract_screen_api_deps.py` の関数の切り出しが、引数の型の `;`（`params?: { page?: number; size?: number }`）で打ち切られ、その関数の API 呼び出しを外側の composable 関数（`useTeamSupporters` など）に帰属させていた。そのため composable を使う全画面（supporters は 55 画面）から届くと数えていた。引数の中の `;` では打ち切らないよう直した（`test_screen_api_deps.py`）。同じ理由で過大に数えていた範囲外の GET 4 本（`/events/{eventId}/tickets`・`/matching/requests/{id}/proposals`・`/system-admin/reports`・`/users/{userId}/seals/{sealId}`。いずれも呼ぶ関数を範囲内画面が使っていない）も入力から消えたので、巡回台帳から消した（計 10 行）。範囲内 API の画面数も実態に合わせて減った（巡回する GET の一部が入力から消えた）。
+- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、公開ページ、LP、Playwright 巡回。
 
 ## 機械抽出について
 

@@ -68,6 +68,8 @@ const memberCountText = computed(() => {
     ? t('common.scopeShell.memberCount', { count: '—' }, 2)
     : t('common.scopeShell.memberCount', count)
 })
+/** フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はボタン・状態表示・サポーター数を出さない（陣 A4-2 T5）。 */
+const extendedScopeOpen = useExtendedScopeOpen()
 const supporterCountText = computed(() => {
   const count = props.team.social?.supporterCount
   return count === null || count === undefined
@@ -154,7 +156,7 @@ const overflowMenuItems = computed(() => {
             {{ memberCountText }}
           </span>
           <span
-            v-if="team.visibility?.supporterEnabled"
+            v-if="extendedScopeOpen && team.visibility?.supporterEnabled"
             class="flex items-center gap-1 whitespace-nowrap"
             data-testid="scope-header-supporter-count"
           >
@@ -198,79 +200,82 @@ const overflowMenuItems = computed(() => {
           かつ同期エラーが無いときだけ出す。
           AC-6: UNKNOWN/LOADING の間は押せる状態を一切出さない（fail-close）。
         -->
-        <template v-if="followStatus === 'APPROVED'">
+        <!-- フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中（未取得・取得失敗を含む）は出さない（陣 A4-2 T5・CMP-261201-2347）。 -->
+        <template v-if="extendedScopeOpen">
+          <template v-if="followStatus === 'APPROVED'">
+            <Button
+              icon="pi pi-heart-fill"
+              :label="$t('common.scopeShell.follow_approved_badge')"
+              :aria-label="$t('common.scopeShell.follow_unfollow_aria')"
+              size="small"
+              data-testid="follow-unfollow-button"
+              :loading="followLoading"
+              class="border-red-400 bg-red-50 text-red-500 hover:bg-red-100"
+              outlined
+              @click="emit('showCancelConfirm')"
+            />
+          </template>
+          <!--
+            検分修繕: PENDING の「取消」は SUPPORTER 以外の正規所属ロールを持つ人には出さない
+            （MEMBER/ADMIN 等の正規所属に PENDING 申請が併存していても、BE はそれを解除対象として
+            扱わないため、取消ボタンを出すと誤操作導線になる）。
+          -->
+          <span
+            v-else-if="followStatus === 'PENDING' && (!roleName || roleName === 'SUPPORTER')"
+            class="flex items-center gap-2 text-sm text-orange-500"
+          >
+            <i class="pi pi-clock" />{{ $t('common.scopeShell.follow_pending_label') }}
+            <Button
+              :label="$t('common.scopeShell.follow_pending_cancel_button')"
+              size="small"
+              severity="secondary"
+              text
+              data-testid="follow-pending-cancel-button"
+              :loading="followLoading"
+              @click="emit('cancelSupporter')"
+            />
+          </span>
+          <span
+            v-else-if="followStatus === 'ERROR'"
+            class="flex items-center gap-2 text-sm text-red-500"
+            data-testid="follow-fetch-error"
+          >
+            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_fetch_error') }}
+            <Button
+              :label="$t('common.scopeShell.retry')"
+              text
+              size="small"
+              data-testid="follow-retry-button"
+              @click="emit('retryFollowStatus')"
+            />
+          </span>
+          <!-- AC-9: 解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。 -->
+          <span
+            v-else-if="followPermissionSyncError"
+            class="flex items-center gap-2 text-sm text-red-500"
+            data-testid="follow-permission-sync-error"
+          >
+            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
+            <Button
+              :label="$t('common.scopeShell.retry')"
+              text
+              size="small"
+              data-testid="follow-permission-sync-retry-button"
+              @click="emit('retryFollowPermissionSync')"
+            />
+          </span>
           <Button
-            icon="pi pi-heart-fill"
-            :label="$t('common.scopeShell.follow_approved_badge')"
-            :aria-label="$t('common.scopeShell.follow_unfollow_aria')"
-            size="small"
-            data-testid="follow-unfollow-button"
-            :loading="followLoading"
-            class="border-red-400 bg-red-50 text-red-500 hover:bg-red-100"
+            v-else-if="followStatus === 'NONE' && team.visibility?.supporterEnabled && !roleName"
+            :label="$t('common.scopeShell.follow_apply_button')"
+            icon="pi pi-heart"
+            severity="secondary"
             outlined
-            @click="emit('showCancelConfirm')"
+            size="small"
+            data-testid="follow-apply-button"
+            :loading="followLoading"
+            @click="emit('applySupporter')"
           />
         </template>
-        <!--
-          検分修繕: PENDING の「取消」は SUPPORTER 以外の正規所属ロールを持つ人には出さない
-          （MEMBER/ADMIN 等の正規所属に PENDING 申請が併存していても、BE はそれを解除対象として
-          扱わないため、取消ボタンを出すと誤操作導線になる）。
-        -->
-        <span
-          v-else-if="followStatus === 'PENDING' && (!roleName || roleName === 'SUPPORTER')"
-          class="flex items-center gap-2 text-sm text-orange-500"
-        >
-          <i class="pi pi-clock" />{{ $t('common.scopeShell.follow_pending_label') }}
-          <Button
-            :label="$t('common.scopeShell.follow_pending_cancel_button')"
-            size="small"
-            severity="secondary"
-            text
-            data-testid="follow-pending-cancel-button"
-            :loading="followLoading"
-            @click="emit('cancelSupporter')"
-          />
-        </span>
-        <span
-          v-else-if="followStatus === 'ERROR'"
-          class="flex items-center gap-2 text-sm text-red-500"
-          data-testid="follow-fetch-error"
-        >
-          <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_fetch_error') }}
-          <Button
-            :label="$t('common.scopeShell.retry')"
-            text
-            size="small"
-            data-testid="follow-retry-button"
-            @click="emit('retryFollowStatus')"
-          />
-        </span>
-        <!-- AC-9: 解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。 -->
-        <span
-          v-else-if="followPermissionSyncError"
-          class="flex items-center gap-2 text-sm text-red-500"
-          data-testid="follow-permission-sync-error"
-        >
-          <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
-          <Button
-            :label="$t('common.scopeShell.retry')"
-            text
-            size="small"
-            data-testid="follow-permission-sync-retry-button"
-            @click="emit('retryFollowPermissionSync')"
-          />
-        </span>
-        <Button
-          v-else-if="followStatus === 'NONE' && team.visibility?.supporterEnabled && !roleName"
-          :label="$t('common.scopeShell.follow_apply_button')"
-          icon="pi pi-heart"
-          severity="secondary"
-          outlined
-          size="small"
-          data-testid="follow-apply-button"
-          :loading="followLoading"
-          @click="emit('applySupporter')"
-        />
         <template v-if="team.visibility?.visibility === 'PUBLIC' && !roleName">
           <JoinRequestSelfStatusControl
             :status="joinRequestStatus"

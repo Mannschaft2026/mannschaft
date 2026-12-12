@@ -56,6 +56,8 @@ function setup(followApi: FollowStatusApi) {
     scopeSlug: slug,
     api: followApi,
     roleAccess: { roleName: roleAccess.roleName, loadPermissions: loadPermissionsSpy },
+    // 先行リリースの閉鎖は開（従来の期待を保つ。閉鎖中は useScopeFollowWiring.closure.spec.ts）。
+    extendedScopeOpen: ref(true),
   })
   return { slug, roleAccess, loadPermissionsSpy, wiring }
 }
@@ -233,6 +235,8 @@ describe.each([
   it('useScopeFollowWiring に slug と実物の roleName/loadPermissions を渡している', () => {
     expect(source).toMatch(new RegExp(`useScopeFollowWiring\\(\\{\\s*scopeSlug: ${slugName},`))
     expect(source).toContain('roleAccess: { roleName, loadPermissions },')
+    // 先行リリース A4-2 T5: 閉鎖判定を渡し、閉鎖中はフォロー API を呼ばない。
+    expect(source).toContain('extendedScopeOpen: useExtendedScopeOpen(),')
   })
 
   it('ヘッダと確認ダイアログが composable のラッパーを直接呼ぶ', () => {

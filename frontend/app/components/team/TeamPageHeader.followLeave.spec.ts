@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { TeamResponse } from '~/types/team'
 import type { FollowUiStatus } from '~/composables/useFollowSelfStatus'
 import TeamPageHeader from './TeamPageHeader.vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+// 先行リリースの閉鎖は開（フォロー・サポーターは範囲外機能。従来の期待を保つ。閉鎖中は scopeHeaderFollow.closure.spec.ts）。
+beforeEach(() => {
+  useFeatureFlagStore().closureState = 'open'
+})
 
 /**
  * フォロー解除・退出表示の受け入れ条件テスト（チームヘッダー・CMP-261001-0835）。

@@ -104,8 +104,32 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
+    # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
+    # follow/status は getFollowStatus の名前がチーム・組織で同じため、両方の画面から両方の API に届く（名前の衝突）。
+    ("pages/teams/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "DELETE", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "DELETE", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/search.vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
+    ("pages/organizations/search.vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
 }
-CLOSURE_GUARD_MARK = "useExtendedScope("
+CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
+CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
 # 範囲外ウィジェットの部品表（陣 A3-3）。範囲外の機能に属するダッシュボードウィジェットは、ここで遅延読み込み
 # （`import('~/components/...vue')`）にまとめ、`DashboardExtendedScopeWidget` 経由で、BE のウィジェット一覧
@@ -285,7 +309,9 @@ def functions(masked):
                         e = masked.find("\n", k3)
                         k2 = -(e if e >= 0 else len(masked))  # 式本体
                         break
-                    elif depth < 0 or ch == ";":
+                    # 引数の中の `;`（`params?: { page?: number; size?: number }` のようなオブジェクト型）では打ち切らない。
+                    # 打ち切ると本体の API 呼び出しが外側の関数に帰属し、過大に数える（陣 A4-2 T5）。
+                    elif depth < 0 or (depth <= 0 and ch == ";"):
                         k2 = None
                         break
                     k2 += 1
@@ -914,7 +940,7 @@ def analyze():
             raise SystemExit(f"OUT_SCREENS の画面が実在しない: {rel}")
     for (screen, _, _) in CLOSURE_GUARDED_CALLS:
         sp = os.path.join(FE, screen)
-        if not os.path.isfile(sp) or CLOSURE_GUARD_MARK not in rd(sp):
+        if not os.path.isfile(sp) or not any(m in rd(sp) for m in CLOSURE_GUARD_MARKS):
             raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
 
     # 範囲内画面 → API の集計
