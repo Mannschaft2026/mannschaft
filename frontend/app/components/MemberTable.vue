@@ -12,8 +12,6 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
-  /** メンバー限定（MEMBERS_AND_ABOVE）のチームか。GUEST・SUPPORTER への変更先は出さない（CMP-261124-0159）。 */
-  membersOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -188,23 +186,26 @@ async function loadMembers() {
   }
 }
 
-// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。ADMIN への昇格・SYSTEM_ADMIN は含めない（オーナー委譲の別経路）。
+// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。
+// DEPUTY_ADMIN ⇔ MEMBER だけにする。SUPPORTER・GUEST への降格は、BE の RoleService#changeRole が
+// memberships.role_kind を書き換えない欠陥の修正まで UI に出さない（メンバー限定の 60d 契約もこの形で満たす）。
 const ROLE_CHOICES = [
   { name: 'DEPUTY_ADMIN', id: 3 },
   { name: 'MEMBER', id: 4 },
-  { name: 'SUPPORTER', id: 5 },
-  { name: 'GUEST', id: 6 },
 ] as const
-const FIXED_ROLE_NAMES = ['ADMIN', 'SYSTEM_ADMIN']
-/** メンバー限定のチームでは SUPPORTER・GUEST を候補から外す（BE は 403 TEAM_073 で拒否する）。 */
-const roleChoices = computed(() => ROLE_CHOICES
-  .filter(choice => !(props.membersOnly && (choice.name === 'SUPPORTER' || choice.name === 'GUEST')))
-  .map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+/** ロール変更の Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN）にだけ出す。所属だけのサポーター等には出さない。 */
 function currentRoleId(roleName: string): number | null {
   return ROLE_CHOICES.find(choice => choice.name === roleName)?.id ?? null
 }
+/** 変更中（PATCH〜一覧の再同期）の行。その行の Select は無効にする。 */
+const changingRoleUserIds = ref<number[]>([])
+/** 失敗時に Select を確定済みのロールへ戻すための再描画キー（PrimeVue の Select は内部値を持つため）。 */
+const roleSelectRevision = ref(0)
 
 async function onChangeRole(userId: number, roleId: number) {
+  if (changingRoleUserIds.value.includes(userId)) return
+  changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/role`, {
@@ -216,9 +217,13 @@ async function onChangeRole(userId: number, roleId: number) {
     emit('roleChanged')
   }
   catch (error) {
-    // TEAM_073（メンバー限定のチームに GUEST・SUPPORTER は付与できない）は BE の文言を出し、表は変えない。
+    // 失敗したら Select を確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
+    roleSelectRevision.value++
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+  }
+  finally {
+    changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
   }
 }
 
@@ -323,7 +328,9 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
           <Select
-            v-if="canChangeRole && !FIXED_ROLE_NAMES.includes(data.roleName)"
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            :key="`${data.userId}-${roleSelectRevision}`"
+            :disabled="changingRoleUserIds.includes(data.userId)"
             :model-value="currentRoleId(data.roleName)"
             :options="roleChoices"
             option-label="label"

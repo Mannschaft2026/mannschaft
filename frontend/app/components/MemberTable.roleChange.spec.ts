@@ -39,7 +39,7 @@ const Table = defineComponent({
 async function mountTable(over: Record<string, unknown> = {}) {
   mocks.api.mockImplementation(async (url: string, opts?: { method?: string }) => {
     if (opts?.method === 'PATCH') return undefined
-    return { data: [{ userId: 7, displayName: 'A', avatarUrl: null, roleName: 'MEMBER', joinedAt: '2026-01-01' }, { userId: 1, displayName: 'Boss', avatarUrl: null, roleName: 'ADMIN', joinedAt: '2026-01-01' }], meta: { page: 0, size: 20, total: 2, totalPages: 1 } }
+    return { data: [{ userId: 7, displayName: 'A', avatarUrl: null, roleName: 'MEMBER', joinedAt: '2026-01-01' }, { userId: 1, displayName: 'Boss', avatarUrl: null, roleName: 'ADMIN', joinedAt: '2026-01-01' }, { userId: 8, displayName: 'Dep', avatarUrl: null, roleName: 'DEPUTY_ADMIN', joinedAt: '2026-01-01' }, { userId: 9, displayName: 'Sup', avatarUrl: null, roleName: 'SUPPORTER', joinedAt: '2026-01-01' }, { userId: 10, displayName: 'Gst', avatarUrl: null, roleName: 'GUEST', joinedAt: '2026-01-01' }], meta: { page: 0, size: 20, total: 5, totalPages: 1 } }
   })
   const wrapper = mount(MemberTable, {
     props: { scopeType: 'team', scopeId: 'team-a', canChangeRole: true, canRemove: false, ...over },
@@ -62,10 +62,11 @@ async function mountTable(over: Record<string, unknown> = {}) {
 describe('メンバー表のロール変更（AC-0159-60d）', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('権限のある管理者には出て、ADMIN の行には出ない', async () => {
+  it('user_roles を持つ行（MEMBER / DEPUTY_ADMIN）にだけ出し、ADMIN・所属だけのサポーター・ゲストの行には出さない', async () => {
     const wrapper = await mountTable()
     expect(wrapper.find('[data-testid="member-role-select-7"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="member-role-select-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="member-role-select-8"]').exists()).toBe(true)
+    for (const id of [1, 9, 10]) expect(wrapper.find(`[data-testid="member-role-select-${id}"]`).exists()).toBe(false)
   })
 
   it('権限なしには出ない', async () => {
@@ -73,19 +74,10 @@ describe('メンバー表のロール変更（AC-0159-60d）', () => {
     expect(wrapper.find('[data-testid="member-role-select-7"]').exists()).toBe(false)
   })
 
-  it('公開側のチームでは SUPPORTER・GUEST も候補に出る', async () => {
+  it('候補は DEPUTY_ADMIN と MEMBER だけで、SUPPORTER・GUEST は公開側でもメンバー限定でも出さない', async () => {
     const wrapper = await mountTable()
     const labels = wrapper.find('[data-testid="member-role-select-7"]').findAll('option').map(o => o.text())
-    expect(labels).toContain(t('role.SUPPORTER'))
-    expect(labels).toContain(t('role.GUEST'))
-  })
-
-  it('メンバー限定では SUPPORTER・GUEST が候補から外れる', async () => {
-    const wrapper = await mountTable({ membersOnly: true })
-    const labels = wrapper.find('[data-testid="member-role-select-7"]').findAll('option').map(o => o.text())
-    expect(labels).toContain(t('role.MEMBER'))
-    expect(labels).not.toContain(t('role.SUPPORTER'))
-    expect(labels).not.toContain(t('role.GUEST'))
+    expect(labels).toEqual([t('role.DEPUTY_ADMIN'), t('role.MEMBER')])
   })
 
   it('選ぶと既存の PATCH /members/{userId}/role を送る', async () => {
@@ -95,11 +87,25 @@ describe('メンバー表のロール変更（AC-0159-60d）', () => {
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/teams/team-a/members/7/role', { method: 'PATCH', body: { roleId: 3 } })
   })
 
-  it('API 直叩きで 403 TEAM_073 が返れば BE の文言をトーストに出す', async () => {
+  it('PATCH が失敗したら Select を確定済みのロールへ戻し、BE の文言（TEAM_073 等）をトーストに出す', async () => {
     const wrapper = await mountTable()
     mocks.api.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'TEAM_073', message: 'メンバー限定のチームにはサポーターを追加できません' } } })
-    await wrapper.find('[data-testid="member-role-select-7"]').setValue('5')
+    await wrapper.find('[data-testid="member-role-select-7"]').setValue('3')
     await flushPromises()
     expect(mocks.error).toHaveBeenCalledWith('メンバー限定のチームにはサポーターを追加できません')
+    expect((wrapper.find('[data-testid="member-role-select-7"]').element as HTMLSelectElement).value).toBe('4')
+  })
+
+  it('PATCH から一覧の再同期が終わるまで、その行の Select は無効（他の行は有効）', async () => {
+    const wrapper = await mountTable()
+    let release: () => void = () => {}
+    mocks.api.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve }))
+    await wrapper.find('[data-testid="member-role-select-7"]').setValue('3')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="member-role-select-7"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="member-role-select-8"]').attributes('disabled')).toBeUndefined()
+    release()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="member-role-select-7"]').attributes('disabled')).toBeUndefined()
   })
 })
