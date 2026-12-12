@@ -514,8 +514,9 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-17: 発行済みのプレビュートークンは非公開化で消える")
     void ac17_非公開化でプレビュートークンが消える() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, PostStatus.PUBLISHED);
-        em.createNativeQuery("UPDATE blog_posts SET preview_token = 'tok-" + key
-                        + "', preview_token_expires_at = :exp WHERE id = :id")
+        em.createNativeQuery("UPDATE blog_posts SET preview_token_hash = SHA2(CONCAT('tok-', :k), 256),"
+                        + " preview_token_expires_at = :exp WHERE id = :id")
+                .setParameter("k", key)
                 .setParameter("exp", LocalDateTime.now().plusHours(1))
                 .setParameter("id", post.getId()).executeUpdate();
         em.flush();
@@ -525,7 +526,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
         Map<String, Object> row = row(post.getId());
-        assertThat(row.get("preview_token")).isNull();
+        assertThat(row.get("preview_token_hash")).isNull();
         assertThat(row.get("preview_token_expires_at")).isNull();
     }
 
@@ -682,14 +683,14 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
     private Map<String, Object> row(Long postId) {
         Object[] r = (Object[]) em.createNativeQuery(
-                        "SELECT status, published_at, first_published_at, preview_token, preview_token_expires_at, title "
+                        "SELECT status, published_at, first_published_at, preview_token_hash, preview_token_expires_at, title "
                                 + "FROM blog_posts WHERE id = :id")
                 .setParameter("id", postId).getSingleResult();
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("status", r[0]);
         row.put("published_at", r[1] == null ? null : toLocalDateTime(r[1]));
         row.put("first_published_at", r[2]);
-        row.put("preview_token", r[3]);
+        row.put("preview_token_hash", r[3]);
         row.put("preview_token_expires_at", r[4]);
         row.put("title", r[5]);
         return row;
