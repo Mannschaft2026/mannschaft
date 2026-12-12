@@ -91,7 +91,10 @@ public class NotificationService {
      * @return 通知レスポンスのページ
      */
     @Timed(value = "mannschaft.repository.query", extraTags = {"operation", "NotificationService.listNotifications"})
-    public Page<NotificationResponse> listNotifications(Long userId, Boolean isRead, Pageable pageable) {
+    public Page<NotificationResponse> listNotifications(Long userId, Boolean isRead, Pageable requested) {
+        // 並びはクエリで固定する（作成日時降順・id 降順）。通知の取得は親チーム上限つきのネイティブクエリのため、
+        // 要求の Sort（列名の翻訳が効かない）は渡さない（CMP-261124-0159 PR-N）
+        Pageable pageable = unsorted(requested);
         Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
         Page<NotificationEntity> page;
         if (closed.isEmpty()) {
@@ -142,7 +145,8 @@ public class NotificationService {
      * @return フィルタ済みの通知ページ
      */
     public Page<NotificationResponse> listNotificationsInScopes(
-            Long userId, NotificationScopeType scopeType, List<Long> scopeIds, Boolean isRead, Pageable pageable) {
+            Long userId, NotificationScopeType scopeType, List<Long> scopeIds, Boolean isRead, Pageable requested) {
+        Pageable pageable = unsorted(requested);
         if (scopeIds.isEmpty()) {
             return Page.empty(pageable);
         }
@@ -498,6 +502,17 @@ public class NotificationService {
         long read = total - unread;
 
         return new NotificationStatsResponse(total, unread, read, totalSubscriptions);
+    }
+
+    /** 要求のページ番号・件数だけを保った Sort なしの Pageable（未ページングはそのまま）。 */
+    private static Pageable unsorted(Pageable requested) {
+        if (requested.isUnpaged() || requested.getSort().isUnsorted()) {
+            return requested;
+        }
+        // 受け取ったページ番号・件数（呼び出し側で検証・丸め済み）を保ったまま Sort だけを外す（新たにページ要求を組み立てない）
+        return requested instanceof org.springframework.data.domain.PageRequest pageRequest
+                ? pageRequest.withSort(org.springframework.data.domain.Sort.unsorted())
+                : com.mannschaft.app.common.paging.PageRequests.of(requested.getPageNumber(), requested.getPageSize());
     }
 
     private Page<NotificationResponse> enrichConfirmationStates(

@@ -49,6 +49,11 @@ public class ConfirmableNotificationQueryService {
     private final MediaUrlResolver mediaUrlResolver;
     /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中は範囲外スコープ（委員会）の確認通知を保留中一覧から外す。 */
     private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
+    /**
+     * CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 受信者本人の未確認一覧から、送り元が非公開チームで本人が
+     * 正式メンバー以上でない確認通知を外す（共通の門の一括版 1 回）。
+     */
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 確認通知の詳細を取得する。
@@ -349,14 +354,43 @@ public class ConfirmableNotificationQueryService {
      * @return 未確認受信者エンティティリスト
      */
     public List<ConfirmableNotificationRecipientEntity> listPending(Long userId) {
+        // 親の確認通知（親チーム上限の判定）と受信者 user（応答の表示名・アバター）を同じ SQL で取得する。LAZY による受信者ごとの
+        // 追加の問い合わせを出さず、トランザクションの外の Mapper が遅延ロードに触れない（open-in-view 無効。CMP-261124-0159 PR-N）
         List<ConfirmableNotificationRecipientEntity> pending =
-                recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(userId);
-        if (!extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+                recipientRepository.findPendingByUserIdWithNotificationAndUser(userId);
+        if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            // 閉鎖中は範囲外スコープ（委員会）の確認通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
+            pending = pending.stream()
+                    .filter(r -> !ExtendedScopeTypeGuard.isOutOfScopeType(r.getConfirmableNotification().getScopeType()))
+                    .toList();
+        }
+        return excludeBeyondTeamContentCap(userId, pending);
+    }
+
+    /**
+     * 送り元が非公開チームで、本人がそのチームの正式メンバー以上でない確認通知を外す（CMP-261124-0159 PR-N・F00 §20.3.1）。
+     * 受信者行は今も在籍していることを示さないため、判定は門の一括版
+     * {@link com.mannschaft.app.common.ScopeContentAccessGate#findTeamIdsBeyondContentCapWithoutExemption}（区分 (b)。
+     * SYSTEM_ADMIN も免除しない。PR-SA）を 1 回だけ呼ぶ（件数・チーム数に比例しない）。公開側のチーム・TEAM 以外は従来どおり。
+     */
+    private List<ConfirmableNotificationRecipientEntity> excludeBeyondTeamContentCap(
+            Long userId, List<ConfirmableNotificationRecipientEntity> pending) {
+        List<Long> teamIds = pending.stream()
+                .map(ConfirmableNotificationRecipientEntity::getConfirmableNotification)
+                .filter(n -> n.getScopeType() == ScopeType.TEAM && n.getScopeId() != null)
+                .map(ConfirmableNotificationEntity::getScopeId)
+                .distinct()
+                .toList();
+        if (teamIds.isEmpty()) {
             return pending;
         }
-        // 閉鎖中は範囲外スコープ（委員会）の確認通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
+        java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
+        if (beyond == null || beyond.isEmpty()) {
+            return pending;
+        }
         return pending.stream()
-                .filter(r -> !ExtendedScopeTypeGuard.isOutOfScopeType(r.getConfirmableNotification().getScopeType()))
+                .filter(r -> r.getConfirmableNotification().getScopeType() != ScopeType.TEAM
+                        || !beyond.contains(r.getConfirmableNotification().getScopeId()))
                 .toList();
     }
 

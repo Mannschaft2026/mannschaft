@@ -1,0 +1,10 @@
+# CMP-261124-0159 PR-N: 一斉配信の宛先作成の番人（TeamContentAudienceCoverageTest）の許可リスト
+# 列: 呼び出し元（クラス#メソッド。ラムダは外側のメソッド） / 理由
+# 生の宛先の母集団を呼ぶが、非公開チームの絞り込みを同じメソッドで呼ばなくてよい理由を書く。宛先を足すときは絞り込みを先に検討する。
+com.mannschaft.app.role.fanout.OrgTeamsFanoutRecipientSource#nextPage	宛先 SQL（UserRoleRepository#findDistributionUserIdsForOrgTeamsAudienceKeyset）の中で非公開の宛先チームを正式メンバー以上に絞る（OrgTeamsFanoutRecipientSourceIT の V-0159-38-4）
+com.mannschaft.app.auth.service.UserSearchContributor#candidates	全体検索（USER 種別）の母集団。閲覧者の在籍チームは SearchViewerResolver が非公開チームの正式メンバー未満を外した集合（PR-S #5470・GlobalSearchTeamContentMembersOnlyCapIT）
+com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isEnrolledStudent	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）
+com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#requireEnrolledStudents	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）
+com.mannschaft.app.shift.service.ShiftHourlyRateFacade#listEffectiveRatesForTeam	通知の宛先ではない（時給一覧の対象者。閲覧者の認可はシフトの門・区分 (b)。PR-W5）
+com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	通知の宛先ではない（選手登録の候補の照合。閲覧者の認可は門で済ませた後。PR-W9）
+com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	通知の宛先ではない（選手登録の候補の一覧。閲覧者の認可は門で済ませた後。PR-W9）

@@ -125,6 +125,7 @@ public class TeamSlotNoteNotifyListener {
     }
 
     private void deliver(TimetableSlotNoteUpdatedEvent event, String key, Debounce debounce) {
+        // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームのコマメモ通知はサポーター・ゲストへ送らない
         List<Long> memberIds = userRoleRepository.findUserIdsByScope("TEAM", event.getTeamId());
         String body = truncate(event.getNotes(), 100);
 
