@@ -5,7 +5,7 @@ import com.mannschaft.app.notification.dto.NotificationInboxItemView;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
+import com.mannschaft.app.common.paging.PageRequests;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +36,8 @@ public class NotificationInboxQueryService {
      */
     public List<NotificationInboxItemView> findInboxWindow(Long userId, String excludedType, int window) {
         return notificationRepository
-                .findInboxByUserIdOrderByPriorityThenCreatedAtDesc(userId, excludedType, PageRequest.of(0, window))
+                .findInboxByUserIdOrderByPriorityThenCreatedAtDesc(userId, excludedType,
+                        PageRequests.of(0, window, window))
                 .stream().map(NotificationInboxQueryService::toView).toList();
     }
 
@@ -63,6 +64,6 @@ public class NotificationInboxQueryService {
                 n.getSourceType(),
                 n.getSourceId(),
                 ConfirmableNotificationLinks.inboxActionUrl(n),
-                n.getCreatedAt());
+                n.getCreatedAt() != null ? n.getCreatedAt().toInstant(java.time.ZoneOffset.UTC) : null);
     }
 }

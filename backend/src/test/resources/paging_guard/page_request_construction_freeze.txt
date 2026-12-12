@@ -123,7 +123,6 @@ com.mannschaft.app.inbox.service.InboxAggregationService#getInbox×1
 com.mannschaft.app.inbox.service.InboxAggregationService#requiredWindow×1
 com.mannschaft.app.inbox.service.adapter.ConfirmableInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.MentionInboxAdapter#fetch×1
-com.mannschaft.app.inbox.service.adapter.NotificationInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.TodoDueInboxAdapter#fetch×1
 com.mannschaft.app.incident.controller.IncidentController#listIncidents×1
 com.mannschaft.app.incidentbanner.controller.SystemAdminIncidentBannerController#list×1
@@ -149,7 +148,6 @@ com.mannschaft.app.member.controller.TeamPageController#listPages×1
 com.mannschaft.app.member.service.MemberProfileService#lookupMembers×1
 com.mannschaft.app.membership.batch.MembershipConsistencyChecker#checkConsistency×1
 com.mannschaft.app.membership.fanout.ScheduleKeepTeamFanoutRecipientSource#nextPage×1
-com.mannschaft.app.membership.fanout.TeamFanoutRecipientSource#nextPage×1
 com.mannschaft.app.membership.query.ActiveMembershipPageQueryService#findActiveTeamUserIds×2
 com.mannschaft.app.membership.service.RecentMembershipScopeQueryService#findRecentTeamAndOrganizationScopes×1
 com.mannschaft.app.moderation.controller.SystemAdminModerationController#getAppeals×1

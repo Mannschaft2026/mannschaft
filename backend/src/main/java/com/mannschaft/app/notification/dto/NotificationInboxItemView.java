@@ -1,6 +1,6 @@
 package com.mannschaft.app.notification.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 統合インボックス（F04.11）の NOTIFICATION ソースへ渡す、本人に見える通知 1 件の読み取り専用ビュー。
@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * @param sourceType ソース種別
  * @param sourceId   ソース ID
  * @param actionUrl  行き先 URL（補完済み）
- * @param createdAt  作成日時
+ * @param createdAt  作成日時（通知の行の {@code created_at} を UTC オフセットで瞬間にしたもの。起きた瞬間は Instant で運ぶ）
  */
 public record NotificationInboxItemView(
         Long id,
@@ -32,5 +32,5 @@ public record NotificationInboxItemView(
         String sourceType,
         Long sourceId,
         String actionUrl,
-        LocalDateTime createdAt) {
+        Instant createdAt) {
 }

@@ -1,6 +1,7 @@
 package com.mannschaft.app.membership.fanout;
 
 import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.notification.fanout.FanoutPageRequest;
@@ -68,12 +69,14 @@ public class TeamFanoutRecipientSource implements FanoutRecipientSource {
         // 現役判定（left_at IS NULL）と scope_id 等値絞り込みはリポジトリのクエリに閉じ込め、
         // 被覆索引 idx_membership_fanout_keyset で 1 チャンクぶんの [user_id, locale] を昇順に返す。
         // includeSupporters は TEAM では母集団に影響しない（従来の 3 引数版と同じ挙動）。
+        // チャンクの件数は Worker が決める（1 以上）。共通の検証つきの組み立てを使う
+        PageRequest chunk = PageRequests.of(0, request.limit(), request.limit());
         if (membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
             // 非公開チーム: 正式メンバー以上だけ（サポーター・GUEST を宛先に入れない。同じ user_id 昇順のキーセット）
             return FanoutRecipientRowMapper.toRecipients(membershipRepository.findTeamContentAudienceUserIdsByKeyset(
-                    scopeId, request.cursorSubjectId(), PageRequest.of(0, request.limit())));
+                    scopeId, request.cursorSubjectId(), chunk));
         }
         return FanoutRecipientRowMapper.toRecipients(membershipRepository.findActiveUserIdsByScopeKeyset(
-                ScopeType.TEAM, scopeId, request.cursorSubjectId(), PageRequest.of(0, request.limit())));
+                ScopeType.TEAM, scopeId, request.cursorSubjectId(), chunk));
     }
 }

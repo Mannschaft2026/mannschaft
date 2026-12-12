@@ -506,9 +506,13 @@ public class NotificationService {
 
     /** 要求のページ番号・件数だけを保った Sort なしの Pageable（未ページングはそのまま）。 */
     private static Pageable unsorted(Pageable requested) {
-        return requested.isPaged()
-                ? org.springframework.data.domain.PageRequest.of(requested.getPageNumber(), requested.getPageSize())
-                : requested;
+        if (requested.isUnpaged() || requested.getSort().isUnsorted()) {
+            return requested;
+        }
+        // 受け取ったページ番号・件数（呼び出し側で検証・丸め済み）を保ったまま Sort だけを外す（新たにページ要求を組み立てない）
+        return requested instanceof org.springframework.data.domain.PageRequest pageRequest
+                ? pageRequest.withSort(org.springframework.data.domain.Sort.unsorted())
+                : com.mannschaft.app.common.paging.PageRequests.of(requested.getPageNumber(), requested.getPageSize());
     }
 
     private Page<NotificationResponse> enrichConfirmationStates(

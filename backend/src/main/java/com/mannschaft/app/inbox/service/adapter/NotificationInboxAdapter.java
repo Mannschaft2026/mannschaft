@@ -102,7 +102,7 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
                 priority,
                 scope,
                 n.actionUrl(),
-                n.createdAt(),
+                n.createdAt() != null ? java.time.LocalDateTime.ofInstant(n.createdAt(), java.time.ZoneOffset.UTC) : null,
                 sourceState,
                 null,
                 List.of(),
