@@ -1,10 +1,11 @@
 package com.mannschaft.app.repairplan.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.dto.RepairPlanTimelineResponse;
 import com.mannschaft.app.repairplan.module.RequireRepairPlanModule;
 import com.mannschaft.app.repairplan.service.RepairPlanTimelineService;
@@ -18,9 +19,10 @@ import org.springframework.web.bind.annotation.*;
  * 地層タイムラインコントローラー（F08.8 Phase 3）。
  *
  * <p>URL: {@code GET /api/v1/{scope}/{scopeId}/repair-plan/timeline}</p>
- * <p>認可: スコープ所属確認（{@link AccessControlService#checkMembership}）。MEMBER 以上閲覧可。</p>
+ * <p>認可: スコープ所属確認（{@link ScopeContentAccessGate#checkScopeContentAccess}）。MEMBER 以上閲覧可。</p>
  */
-@RequireRepairPlanModule
+@RequireRepairPlanModule(scopeTypeParam = "scope")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/repair-plan")
 @Tag(name = "修繕計画タイムライン", description = "F08.8 Phase 3 地層タイムライン")
@@ -28,7 +30,7 @@ import org.springframework.web.bind.annotation.*;
 public class RepairPlanTimelineController {
 
     private final RepairPlanTimelineService timelineService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 地層タイムライン取得。
@@ -51,7 +53,7 @@ public class RepairPlanTimelineController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         String scopeType = normalizeScopePathSegment(scope);
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         RepairPlanTimelineResponse response =
                 timelineService.getTimeline(scopeType, scopeId, yearFrom, yearTo);

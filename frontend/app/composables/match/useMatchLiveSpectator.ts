@@ -29,7 +29,8 @@
  */
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
-import { buildStompConnectHeaders, handleStompErrorFrame, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { isFeatureDisabledError } from '~/utils/loadError'
 import type {
   MatchEventResponse,
   MatchLiveEventView,
@@ -272,7 +273,12 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
       }
       hasSnapshot.value = true
       return true
-    } catch {
+    } catch (error) {
+      // 機能の閉鎖（403 + FEATURE_GATE_001）は通信断ではない。OFFLINE を挟まず即 CLOSED にし、STOMP も張らない。
+      if (isFeatureDisabledError(error)) {
+        connectionState.value = 'CLOSED'
+        return false
+      }
       // HTTP 不通（端末オフライン等）。最後のスナップショットを保持し OFFLINE を示す（04 §G.17）。
       // useMatchApi/useMatchEventApi が握り潰さずトースト済み（症状は隠さない）。
       return false
@@ -295,7 +301,7 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
 
   /** 再接続しても解消しない確定状態か（DENIED / UNAUTHENTICATED）。 */
   function isTerminalState(): boolean {
-    return connectionState.value === 'DENIED' || connectionState.value === 'UNAUTHENTICATED'
+    return connectionState.value === 'DENIED' || connectionState.value === 'CLOSED' || connectionState.value === 'UNAUTHENTICATED'
   }
 
   /** STOMP 購読を確立する（接続済み時のみ）。 */
@@ -316,6 +322,8 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
     // まず初期スナップショットを取得（HTTP 正本・07 §J.4）。失敗は OFFLINE 表示で継続。
     const ok = await fetchSnapshot()
     if (disposed) return
+    // 機能の閉鎖（CLOSED）は確定状態。通信断の OFFLINE にせず、STOMP も張らない。
+    if (connectionState.value === 'CLOSED') return
     if (!ok) connectionState.value = 'OFFLINE'
 
     // BE の /ws は SockJS 登録のみのため、生 WebSocket は /ws/websocket でしか接続できない
@@ -355,8 +363,8 @@ export function useMatchLiveSpectator(ctx: MatchSpectatorContext) {
         //  - UNAUTHENTICATED: トークン更新 1 回 → 再接続。回復不能なら UNAUTHENTICATED にして止める
         //  - 未知: 従来どおり自動再接続（onWebSocketClose が RECONNECTING を示す）
         const recovery = handleStompErrorFrame(frame, authRecovery, {
-          onDenied: () => {
-            connectionState.value = 'DENIED'
+          onDenied: (code) => {
+            connectionState.value = isFeatureDisabledRejection(code) ? 'CLOSED' : 'DENIED'
             void client?.deactivate()
           },
           onUnauthenticated: () => {

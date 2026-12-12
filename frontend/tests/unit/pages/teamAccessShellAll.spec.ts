@@ -1,0 +1,159 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import TeamShell from '../../../app/pages/teams/[slug].vue'
+import { TEAM_ACCESS_LEDGER } from './teamAccessLedger'
+
+/**
+ * CMP-261124-0159 PR-F2d / AC-0159-88（系統 1 の全画面）: 台帳の系統 1（親シェル `pages/teams/[slug].vue` が一括対応する画面）を表駆動で検証する。
+ * 親シェルは SHELL_SEGMENTS に一致する子ルートでチーム詳細を読み、403/404 のときは子ページ（NuxtPage）を描かない
+ * ＝子の本文 API は呼ばれず、共通部品 ScopeNotFound の「見つかりません」が出る（理由は出さない・トーストなし）。
+ * マウント流儀は app/pages/teams/[slug].scope-not-found.spec.ts に合わせる。
+ */
+const SHELL_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 1)
+
+const mocks = vi.hoisted(() => ({
+  route: { current: {} as Record<string, unknown> },
+  getDetail: vi.fn(),
+  resolve: vi.fn(),
+  navigate: vi.fn(),
+  error: vi.fn(),
+  notifyError: vi.fn(),
+  /** シェルの補助取得（所属チーム・フォロー状態・モジュール）。スコープ拒否後は呼ばない */
+  aux: vi.fn(async () => ({ data: [] })),
+  states: new Map<string, unknown>(),
+}))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+vi.mock('~/components/TeamSidebar.vue', () => ({ default: { template: '<div />' } }))
+mockNuxtImport('useRoute', () => () => mocks.route.current)
+mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
+  if (!mocks.states.has(key)) mocks.states.set(key, ref(init?.()))
+  return mocks.states.get(key)
+})
+mockNuxtImport('navigateTo', () => mocks.navigate)
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（#5521）。
+// この画面の検証対象ではないので、フラグ読取APIだけを差し替える（プラグイン側は変えない）。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
+mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getDetail }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: mocks.notifyError }))
+mockNuxtImport('useScopeLabels', () => () => ({ templateLabel: {}, visibilityLabel: {} }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  roleName: ref('MEMBER'),
+  roleResolved: ref(true),
+  roleLoadFailed: ref(false),
+  permissions: ref([]),
+  loading: ref(false),
+  isAdmin: ref(false),
+  isScopeAdmin: ref(false),
+  canGrantAdminOnlyPermissions: ref(false),
+  isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
+  loadPermissions: async () => ({ ok: true }),
+}))
+mockNuxtImport('useDashboardWidgetVisibility', () => () => ({ settings: ref([]), fetch: async () => {} }))
+mockNuxtImport('useScopeFeatureVisibility', () => () => ({ error: ref(null), isVisible: () => true }))
+mockNuxtImport('useScopeFollowWiring', () => () => ({
+  followStatus: ref('NONE'),
+  followLoading: ref(false),
+  followPermissionSyncError: ref(false),
+  showCancelSupporterConfirm: ref(false),
+  fetchFollowStatus: mocks.aux,
+}))
+mockNuxtImport('useJoinRequestSelfStatus', () => () => ({ joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false) }))
+mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: mocks.aux }))
+
+const Header = defineComponent({
+  props: ['displayName', 'org'],
+  setup: props => () => h('div', { 'data-testid': 'shell-header' }, props.displayName ?? props.org?.basicInfo?.name),
+})
+const Shell = defineComponent({
+  setup: (_, { slots }) => () => h('section', { 'data-testid': 'shell-tabs' }, [slots.header?.(), slots.default?.()]),
+})
+const ChildPage = { template: '<div data-testid="child-page" />' }
+const NotFoundStub = { template: '<div data-testid="scope-not-found" />' }
+const ButtonStub = { props: ['label'], template: '<button type="button" data-testid="button">{{ label }}</button>' }
+
+function setRoute(tail: string) {
+  Object.assign(mocks.route.current, {
+    path: `/teams/a/${tail}`,
+    fullPath: `/teams/a/${tail}`,
+    params: { slug: 'a' },
+    query: {},
+    hash: '',
+  })
+}
+async function settle() {
+  await flushPromises()
+  await nextTick()
+  await flushPromises()
+}
+function mountShell() {
+  return mount(TeamShell, {
+    global: {
+      stubs: {
+        ScopePageShell: Shell,
+        TeamPageHeader: Header,
+        NuxtPage: ChildPage,
+        NuxtLink: true,
+        LoadingBounce: true,
+        Button: ButtonStub,
+        TeamSidebar: true,
+        Dialog: true,
+        MemberPermissionSetupDialog: true,
+        DashboardErrorState: { template: '<div data-testid="dashboard-error" />' },
+        ScopeNotFound: NotFoundStub,
+      },
+    },
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.states.clear()
+  mocks.route.current = reactive({})
+  mocks.getDetail.mockImplementation(async (slug: string) => ({
+    data: { slug, id: slug, numericId: 1, basicInfo: { name: `成功:${slug}` } },
+  }))
+  mocks.resolve.mockResolvedValue({ status: 'NOT_FOUND' })
+})
+
+describe('系統 1 の台帳行が 1 件以上ある', () => {
+  it('台帳から系統 1 の画面を拾える', () => {
+    expect(SHELL_ENTRIES.length).toBeGreaterThan(0)
+  })
+})
+
+describe.each(SHELL_ENTRIES.map(e => e.file))('%s（AC-0159-88・親シェル）', (file) => {
+  const tail = file.replace(/\.vue$/, '').replace(/\/index$/, '').replace(/\[[^\]]+\]/g, '1')
+
+  for (const status of [403, 404] as const) {
+    it(`${status}: 「見つかりません」を出し、子ページ（本文）を描かない・トーストを出さない`, async () => {
+      setRoute(tail)
+      mocks.getDetail.mockRejectedValueOnce({ response: { status }, statusCode: status })
+      const wrapper = mountShell()
+      await settle()
+
+      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
+      expect(mocks.error).not.toHaveBeenCalled()
+      expect(mocks.notifyError).not.toHaveBeenCalled()
+      expect(mocks.aux).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+  }
+
+  it('200: 従来どおり子ページを描き、「見つかりません」は出さない', async () => {
+    setRoute(tail)
+    const wrapper = mountShell()
+    await settle()
+
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})

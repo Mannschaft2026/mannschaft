@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
@@ -34,11 +35,12 @@ public class DutyRotationService {
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private final DutyRotationRepository dutyRotationRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ObjectMapper objectMapper;
 
     public ApiResponse<List<DutyRotationResponse>> getDuties(Long teamId, Long actorUserId) {
         // 認可根治 Wave2-2C: 閲覧=checkMembership
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<DutyRotationEntity> duties = dutyRotationRepository.findByTeamIdAndDeletedAtIsNullOrderByCreatedAtAsc(teamId);
         return ApiResponse.of(duties.stream().map(this::toResponse).toList());
     }
@@ -84,7 +86,7 @@ public class DutyRotationService {
     }
 
     public ApiResponse<List<DutyTodayResponse>> getTodayDuties(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<DutyRotationEntity> duties = dutyRotationRepository
                 .findByTeamIdAndDeletedAtIsNullAndIsEnabledTrueOrderByCreatedAtAsc(teamId);
         List<DutyTodayResponse> responses = duties.stream().map(duty -> {

@@ -1,13 +1,19 @@
-/** `/api/v1/me/teams` の所属チーム1件（slug → 数値 teamId 解決に必要な最小フィールド）。 */
-interface MyTeamItem {
+/** 所属スコープの slug → 数値 ID 解決に必要な最小フィールド。 */
+interface MembershipItem {
   id: number
   slug: string
 }
 
-/** `/api/v1/me/organizations` の所属組織1件（slug → 数値 orgId 解決に必要な最小フィールド）。 */
-interface MyOrganizationItem {
-  id: number
-  slug: string
+function isMembershipItem(item: unknown): item is MembershipItem {
+  if (typeof item !== 'object' || item === null) return false
+  const { id, slug } = item as Partial<MembershipItem>
+  return (
+    typeof id === 'number' &&
+    Number.isSafeInteger(id) &&
+    id > 0 &&
+    typeof slug === 'string' &&
+    slug.length > 0
+  )
 }
 
 /**
@@ -18,7 +24,8 @@ interface MyOrganizationItem {
  * （いずれも {@code id} が数値・{@code slug} 付き）を引いて当該スコープの数値 id を得る。</p>
  *
  * <p>数値文字列が渡された場合は API 往復を省いて {@code Number()} で数値化して返す。
- * 解決不能（未所属・不通）の場合は null を返す（呼び出し側で null ガード・症状は隠さない）。</p>
+ * 取得に成功して該当なし（未所属）のときだけ null を返す。取得に失敗したときは例外を投げる
+ * （呼び出し側で try/catch し、エラー表示と再試行を出す）。</p>
  */
 export function useActivityScopeId() {
   const api = useApi()
@@ -26,25 +33,20 @@ export function useActivityScopeId() {
   async function resolveScopeId(
     scopeType: 'TEAM' | 'ORGANIZATION',
     scopeRef: string,
+    { requireMembershipList = false }: { requireMembershipList?: boolean } = {},
   ): Promise<number | null> {
     const numeric = Number(scopeRef)
     if (Number.isInteger(numeric) && numeric > 0 && String(numeric) === scopeRef) {
       return numeric
     }
-    try {
-      if (scopeType === 'TEAM') {
-        const res = await api<{ data: MyTeamItem[] }>('/api/v1/me/teams')
-        const team = (res.data ?? []).find((tm) => tm.slug === scopeRef)
-        return team ? team.id : null
-      }
-      const res = await api<{ data: MyOrganizationItem[] }>('/api/v1/me/organizations')
-      const org = (res.data ?? []).find((o) => o.slug === scopeRef)
-      return org ? org.id : null
-    } catch {
-      // 不通・未所属いずれも null に潰れる。取得失敗を沈黙させないためログに残す（呼び出し側は null ガード）。
-      console.warn('[useActivityScopeId] スコープID解決に失敗しました', { scopeType, scopeRef })
-      return null
+    const endpoint = scopeType === 'TEAM' ? '/api/v1/me/teams' : '/api/v1/me/organizations'
+    const res = await api<{ data: MembershipItem[] }>(endpoint)
+    // 一覧表示では形式不正を対象スコープへの未所属と見なさない。既存呼び出し元は従来契約のまま。
+    if (requireMembershipList && (!Array.isArray(res?.data) || !res.data.every(isMembershipItem))) {
+      throw new Error('所属一覧の応答形式が不正です')
     }
+    const item = (res.data ?? []).find(({ slug }) => slug === scopeRef)
+    return item ? item.id : null
   }
 
   return { resolveScopeId }

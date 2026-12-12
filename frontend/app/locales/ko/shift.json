@@ -12,8 +12,43 @@
     "board": {
       "title": "시프트 보드",
       "memberPool": "미배정 멤버",
+      "remainingHours": "남은 {hours}시간",
+      "noUnassignedMembers": "미배정 멤버가 없습니다",
+      "noMatchingMembers": "검색 조건에 일치하는 멤버가 없습니다",
       "dragHint": "멤버를 드래그하여 배정",
-      "unassignedSlots": "{count}건 미배정"
+      "unassignedSlots": "{count}건 미배정",
+      "backToList": "근무 목록으로 돌아가기",
+      "colDateTime": "날짜 / 시간대",
+      "assignedOfRequired": "{assigned} / {required}명",
+      "full": "정원 마감",
+      "addMember": "추가",
+      "addMemberTitle": "멤버 추가",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "추가할 수 있는 멤버가 없습니다",
+      "removeAssignment": "{name} 배정 해제",
+      "fullReason": "정원이 가득 차 추가할 수 없습니다",
+      "overlapReason": "{slot}와(과) 시간이 겹쳐 선택할 수 없습니다",
+      "overlapSlotLabel": "{date} {time} \"{position}\"",
+      "overlapConflictMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names}님은 {slots} 근무 칸과 시간이 겹칩니다. 다른 멤버를 선택하거나 근무 칸의 시간을 변경해 주세요.",
+      "overlapConflictSwapMessage": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다: {slots}. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictSwapMessageNamed": "{names}님은 {slots} 근무 칸과 시간이 겹칩니다. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictSwapNoDetail": "같은 멤버가 시간이 겹치는 다른 근무 칸에 이미 배정되어 있습니다. 거절하거나 겹치는 근무 칸의 배정을 먼저 해제해 주세요.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
+    },
+    "breakWarning": {
+      "title": "휴게 시간이 부족한 근무가 있습니다 ({count}건)",
+      "note": "노동기준법에 따라 근로 시간이 6시간을 넘으면 45분 이상, 8시간을 넘으면 60분 이상의 휴게가 필요합니다. 같은 날 근무 칸 사이의 간격을 휴게로 계산합니다. 경고일 뿐이며 저장과 공개는 가능합니다.",
+      "item": "{name}, {date}: 실근로 {work}, 휴게 {rest} ({required} 이상 필요)",
+      "chip": "휴게 부족: 실근로 {work}, 휴게 {rest} ({required} 이상 필요)",
+      "loadError": "휴게 확인 결과를 가져오지 못했습니다",
+      "retry": "다시 시도",
+      "durationHours": "{hours}시간",
+      "durationMinutes": "{minutes}분",
+      "durationHoursMinutes": "{hours}시간 {minutes}분"
     },
     "autoAssign": {
       "button": "자동 배정",
@@ -31,17 +66,28 @@
       "slotsFilled": "{filled}/{total} 슬롯 충족",
       "warnings": "{count}건의 경고",
       "disabledBadge": "중지 중",
-      "disabledReason": "자동 배정은 현재 중지되어 있습니다. 수동으로 편성해 주세요."
+      "disabledReason": "자동 배정은 현재 중지되어 있습니다. 수동으로 편성해 주세요.",
+      "cspV1": "CSP(제약 프로그래밍)",
+      "comingSoon": "(준비 중)"
     },
     "visualReview": {
       "title": "목시 확인",
-      "check1": "모든 슬롯에 담당자가 배정되어 있음",
+      "check1": "제안된 배정 멤버와 슬롯을 확인했습니다",
       "check2": "절대 휴무 멤버가 배정되지 않음",
       "check3": "연속 근무일수 제약을 위반하지 않음",
       "check4": "월간 근무 시간 상한을 초과하지 않음",
       "check5": "멤버의 희망이 가능한 한 반영됨",
       "note": "확인 메모 (선택)",
-      "submit": "목시 확인 완료"
+      "submit": "목시 확인 완료",
+      "resume": "육안 확인이 완료되었습니다. 남은 배정 제안을 확정할 수 있습니다.",
+      "empty": "검토할 배정 제안이 없습니다.",
+      "proposals": "배정 제안",
+      "submitConfirm": "검토 후 확정",
+      "confirmRemaining": "남은 제안 확정",
+      "memberId": "멤버 ID {id}",
+      "slotId": "슬롯 ID {id}",
+      "changed": "배정 제안이 변경되었습니다. 최신 목록을 확인해 주세요.",
+      "versionUnavailable": "근무표 버전을 가져올 수 없습니다. 확정을 다시 시도해 주세요."
     },
     "constraint": {
       "warning": "근무 제약에 주의가 필요합니다",
@@ -50,6 +96,8 @@
     },
     "changeRequest": {
       "title": "변경 요청",
+      "typeColumn": "요청 유형",
+      "empty": "변경 요청이 아직 없습니다",
       "type": {
         "PRE_CONFIRM_EDIT": "확정 전 변경",
         "INDIVIDUAL_SWAP": "개별 교대",
@@ -70,7 +118,16 @@
       "reject": "거절",
       "reviewComment": "심사 코멘트",
       "openCallLimit": "오픈 콜은 월 3건까지",
-      "fetchError": "변경 요청 조회에 실패했습니다"
+      "fetchError": "변경 요청 조회에 실패했습니다",
+      "requester": "요청자",
+      "unknownRequester": "알 수 없는 사용자",
+      "createSuccess": "변경 요청을 제출했습니다",
+      "approveSuccess": "변경 요청을 승인했습니다",
+      "rejectSuccess": "변경 요청을 거부했습니다",
+      "withdrawSuccess": "변경 요청을 철회했습니다",
+      "closedForNew": "이 근무표는 이미 공개되어 새로운 변경 요청을 받지 않습니다",
+      "reviewedAt": "심사 일시",
+      "reviewConflict": "다른 사람이 먼저 업데이트했습니다. 목록을 다시 불러왔으니 최신 상태를 확인해 주세요"
     },
     "pdf": {
       "teamLayout": "팀 전체 표 PDF",
@@ -83,7 +140,8 @@
       "empty": "근무가 없습니다",
       "fetchError": "근무 정보 조회에 실패했습니다",
       "description": "제출한 희망과 심사 상태 확인",
-      "scheduleDeleted": "근무표가 삭제되었습니다"
+      "scheduleDeleted": "근무표가 삭제되었습니다",
+      "adminInput": "관리자 입력"
     },
     "page": {
       "title": "근무",
@@ -95,7 +153,14 @@
       "edit": "편집",
       "requests": "신청 목록",
       "workConstraints": "근무 제약",
-      "teamLoadFailed": "팀 정보를 불러오지 못했습니다"
+      "teamLoadFailed": "팀 정보를 불러오지 못했습니다",
+      "tabSchedules": "근무표",
+      "tabSwaps": "근무 교환",
+      "tabPositions": "포지션 관리",
+      "createDialogTitle": "근무표 만들기",
+      "createSuccess": "근무표를 만들었습니다",
+      "createFailed": "만들지 못했습니다",
+      "titlePlaceholder": "예: 2026년 4월 첫째 주"
     },
     "status": {
       "all": "전체",
@@ -111,6 +176,7 @@
       "createDialog": "근무 새로 만들기",
       "createSuccess": "근무를 생성했습니다",
       "selectTeam": "팀 선택",
+      "statusFilterLabel": "상태",
       "fromDate": "시작일",
       "toDate": "종료일",
       "noSchedule": "근무가 없습니다",
@@ -121,18 +187,40 @@
       "formStart": "시작일",
       "formEnd": "종료일",
       "formDeadline": "신청 마감",
+      "formDeadlineInvalid": "신청 마감은 실제로 존재하는 날짜와 시간을 \"2026/12/31 23:59\" 형식으로 입력하세요",
+      "formDateInvalid": "올바른 날짜를 입력해 주세요.",
       "formNote": "메모",
       "formNotePlaceholder": "선택 사항"
+    },
+    "publishError": {
+      "hourlyRateMissing": {
+        "title": "시급이 설정되지 않아 게시할 수 없습니다",
+        "description": "예산과 연동된 근무일에 유효한 시급이 설정되지 않은 담당자가 있습니다. 아래 담당자의 시급을 설정한 뒤 다시 게시하세요.",
+        "unknownUser": "사용자 ID {id}",
+        "goSettings": "시급 설정 열기"
+      },
+      "conflict": {
+        "title": "근무표 내용이 변경되었습니다",
+        "description": "게시 확인 중에 근무표 내용이 바뀌었습니다. 화면을 새로 불러와 내용을 확인한 뒤 다시 게시하세요."
+      },
+      "close": "닫기"
     },
     "detail": {
       "tabOverview": "개요",
       "tabEdit": "편집",
       "tabRequests": "신청 목록",
       "tabConstraints": "근무 제약",
+      "changeRequestLink": "변경 요청",
       "startCollecting": "신청 수집 시작",
       "startAdjusting": "조정 시작",
       "publish": "확정 공개",
       "archive": "보관",
+      "unpublish": "공개 취소",
+      "unpublishConfirmHeader": "이 근무표의 공개를 취소하시겠습니까?",
+      "unpublishConfirmMessage": "근무표가 '조정 중'으로 돌아갑니다. 멤버는 배정 내용을 볼 수 없게 되며, 근무 예산의 예상 집행도 취소됩니다. 조정 후 다시 공개하면 멤버에게 다시 알림이 전송됩니다.",
+      "backToCollecting": "신청 수집으로 되돌리기",
+      "backToCollectingConfirmHeader": "신청 수집으로 되돌리시겠습니까?",
+      "backToCollectingConfirmMessage": "근무표가 '신청 수집 중'으로 돌아갑니다. 작업 중인 배정과 이미 제출된 신청은 그대로 유지됩니다. 멤버는 다시 신청을 제출하거나 수정할 수 있습니다. 제출 기한은 변경되지 않으므로, 기한이 지났다면 먼저 기한을 연장하세요.",
       "transitionSuccess": "상태를 변경했습니다",
       "saveSuccess": "저장했습니다",
       "deleteTitle": "근무표 삭제",
@@ -143,7 +231,11 @@
       "colDate": "날짜",
       "colSlots": "슬롯",
       "editDialogTitle": "근무 편집",
-      "accessDeniedRedirect": "이 페이지를 볼 권한이 없습니다"
+      "accessDeniedRedirect": "이 페이지를 볼 권한이 없습니다",
+      "tabBoard": "근무 보드",
+      "tabChangeRequests": "변경 요청",
+      "unarchive": "보관 해제",
+      "unarchiveSuccess": "보관을 해제했습니다"
     },
     "slot": {
       "createTitle": "슬롯 생성",
@@ -152,7 +244,7 @@
       "bulkCreateSuccess": "{count}개의 슬롯을 생성했습니다",
       "noSlot": "슬롯이 없습니다",
       "noPosition": "포지션 없음",
-      "assigned": "배정됨",
+      "assigned": "배정 인원",
       "date": "날짜",
       "startTime": "시작 시간",
       "endTime": "종료 시간",
@@ -162,10 +254,21 @@
       "notePlaceholder": "선택 사항",
       "dayOfWeek": "요일",
       "dayOfWeekHint": "선택한 요일에만 슬롯을 생성합니다",
+      "moveDateTitle": "날짜 변경 확인",
+      "moveDateMessage": "날짜를 {oldDate}에서 {newDate}(으)로 변경합니다. 이 근무 칸에 제출된 희망이 있으면 새 날짜로 함께 이동합니다.",
+      "moveDateAccept": "근무 시간대와 희망 이동",
       "saveSuccess": "슬롯을 저장했습니다",
       "deleteSuccess": "슬롯을 삭제했습니다",
-      "assignmentMasked": "조정 중",
-      "assignmentMaskedHint": "공개 전이므로 배정은 표시되지 않습니다"
+      "assignmentHidden": "배정 비공개",
+      "assignmentMaskedHint": "공개 전이므로 배정은 표시되지 않습니다",
+      "deleteTitle": "근무 시간대 삭제",
+      "deleteConfirmPlain": "이 시간대를 삭제하시겠습니까? 삭제될 때까지 이 시간대에 제출된 희망이 있으면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "deleteConfirmBoth": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건, 삭제될 때까지 이 시간대에 추가로 제출된 희망이 있으면 그 희망, 배정 {assignments}건도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "deleteConfirmRequestsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망 {requests}건과 삭제될 때까지 이 시간대에 추가로 제출된 희망이 있으면 그 희망도 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "deleteConfirmAssignmentsOnly": "이 시간대를 삭제하시겠습니까? 이 시간대의 배정 {assignments}건과 삭제될 때까지 이 시간대에 제출된 희망이 있으면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "deleteConfirmUnknown": "이 시간대를 삭제하시겠습니까? 이 시간대에 제출된 희망과 배정이 있다면 함께 삭제됩니다. 일반적인 조작으로는 되돌릴 수 없습니다.",
+      "editAria": "{date} {time} 근무 칸 편집",
+      "deleteAria": "{date} {time} 근무 칸 삭제"
     },
     "requests": {
       "submissionRate": "제출률",
@@ -173,7 +276,32 @@
       "matrixTitle": "희망 매트릭스",
       "noRequests": "신청이 없습니다",
       "colUser": "멤버",
-      "legend": "범례"
+      "unknownMember": "알 수 없는 멤버",
+      "legend": "범례",
+      "adminInputCount": "관리자 입력",
+      "adminInputBadge": "관리자 입력",
+      "allDay": "종일",
+      "editHint": "셀을 누르면 멤버의 희망을 입력·변경·삭제할 수 있습니다(입력한 희망에는 \"관리자 입력\" 표시가 붙고 본인에게 알림이 갑니다).",
+      "editUnavailable": "멤버의 희망은 접수 중·조정 중인 근무표에서만 입력·변경할 수 있습니다.",
+      "cellLabel": "{member}의 {column} 희망",
+      "cellEmpty": "미입력",
+      "editDialog": {
+        "titleCreate": "멤버 희망 입력",
+        "titleEdit": "멤버 희망 변경",
+        "member": "멤버",
+        "column": "근무 시간대",
+        "note": "메모",
+        "notePlaceholder": "선택 사항(최대 200자)",
+        "save": "저장",
+        "delete": "삭제",
+        "cancel": "취소",
+        "deleteBack": "뒤로",
+        "deleteConfirmTitle": "희망 삭제",
+        "deleteConfirmMessage": "{member}님의 \"{column}\" 희망을 삭제합니다. 본인에게 알림이 갑니다. 계속하시겠습니까?",
+        "lastAdminInput": "관리자 마지막 입력: {at}",
+        "saved": "멤버의 희망을 저장했습니다",
+        "deleted": "멤버의 희망을 삭제했습니다"
+      }
     },
     "preference": {
       "preferred": "출근 희망",
@@ -241,7 +369,14 @@
       "userId": "사용자 ID",
       "userIdPlaceholder": "사용자 ID 입력",
       "saveSuccess": "근무 제약을 저장했습니다",
-      "deleteSuccess": "근무 제약을 삭제했습니다"
+      "deleteSuccess": "근무 제약을 삭제했습니다",
+      "unknownMember": "알 수 없는 사용자",
+      "selectMember": "멤버 선택",
+      "searchMember": "이름으로 검색",
+      "noSelectableMembers": "추가할 수 있는 멤버가 없습니다",
+      "membersLoadError": "멤버 목록을 불러오지 못했습니다",
+      "deleteTitle": "근무 제약 삭제",
+      "deleteConfirm": "이 근무 제약을 삭제하시겠습니까?"
     },
     "validation": {
       "atLeastOneConstraint": "최소 하나의 항목을 지정해 주세요"
@@ -342,7 +477,8 @@
       "errorLoad": "데이터 로드에 실패했습니다",
       "errorSubmit": "제출에 실패했습니다",
       "errorDelete": "삭제에 실패했습니다",
-      "errorUpdate": "업데이트에 실패했습니다"
+      "errorUpdate": "업데이트에 실패했습니다",
+      "errorSubmitPartial": "{total}건 중 {failed}건의 제출에 실패했습니다. 입력 내용은 남아 있습니다. 다시 제출하면 완료되지 않은 항목만 전송합니다."
     },
     "view": {
       "monthly": "월 보기",
@@ -389,11 +525,14 @@
       }
     },
     "entry": {
+      "notStarted": "근무 희망 접수가 아직 시작되지 않았습니다.",
       "sectionTitle": "희망 제출 / 시프트 보드",
       "bulkRequest": "한꺼번에 희망 제출",
       "board": "시프트 보드",
+      "edit": "근무 칸 편집",
       "weeklyDefault": "요일별 기본값 설정",
-      "closed": "희망 접수가 종료되었습니다"
+      "closed": "희망 접수가 종료되었습니다",
+      "changeRequest": "변경 요청"
     },
     "submitConfirm": {
       "title": "이 내용으로 제출할까요?",
@@ -417,7 +556,6 @@
       "loadFailed": "시급을 불러오지 못했습니다",
       "historyLoadFailed": "시급 이력을 불러오지 못했습니다",
       "permissionLoadFailed": "권한을 불러오지 못했습니다",
-      "forbidden": "이 화면을 볼 권한이 없습니다",
       "noMembers": "멤버가 없습니다",
       "dialogTitle": "{name}의 시급 설정",
       "effectiveFromHint": "지정한 날짜부터 적용됩니다. 이전 설정은 이력으로 남습니다. 같은 날짜로 다시 등록하면 해당 날짜의 설정이 정정됩니다.",
@@ -431,6 +569,79 @@
       "validation": {
         "rateRequired": "시급을 입력해 주세요",
         "ratePositive": "시급은 1엔 이상으로 입력해 주세요"
+      },
+      "readOnlyNotice": "시급은 열람만 허용됩니다. 등록·변경에는 \"근무 시프트 관리\" 권한이 필요합니다."
+    },
+    "permission": {
+      "noManagePermission": "\"근무 시프트 관리\" 권한이 없어 열람만 가능합니다. 작성·편집을 하려면 관리자에게 권한 그룹으로 \"근무 시프트 관리\"를 부여해 달라고 요청해 주세요.",
+      "noManageRequestsPermission": "\"근무 시프트 관리\" 권한이 없어 변경 요청의 승인·반려 등 관리는 할 수 없습니다. 변경 요청을 제출하는 것은 가능합니다. 관리하려면 관리자에게 권한 그룹으로 \"근무 시프트 관리\"를 부여해 달라고 요청해 주세요.",
+      "adminNotice": "부관리자는 권한 그룹으로 \"근무 시프트 관리\"를 부여받지 않으면 시프트를 관리할 수 없으며, 시프트 설정에서 허용한 경우에만 열람할 수 있습니다. \"대상 역할\"을 \"부관리자\"로 한 권한 그룹을 만들어 \"근무 시프트 관리\"를 추가하고, 필요한 부관리자에게 할당해 주세요.",
+      "adminNoticeLink": "권한 그룹 열기"
+    },
+    "positionManager": {
+      "add": "추가",
+      "displayOrder": "표시 순서: {order}",
+      "displayOrderLabel": "표시 순서",
+      "namePlaceholder": "예: 계산 담당",
+      "empty": "아직 포지션이 없습니다",
+      "editTitle": "포지션 편집",
+      "addTitle": "포지션 추가",
+      "saved": "포지션을 저장했습니다",
+      "saveFailed": "저장하지 못했습니다",
+      "deleteConfirm": "이 포지션을 삭제하시겠습니까?"
+    },
+    "scheduleList": {
+      "fetchContext": "근무표 불러오기",
+      "publishContext": "근무 공개",
+      "archived": "보관했습니다",
+      "tooltipPublish": "공개",
+      "tooltipArchive": "보관",
+      "archiveContext": "근무표 보관"
+    },
+    "runHistory": {
+      "strategy": "전략",
+      "startedAt": "실행 일시",
+      "fillRate": "충족률",
+      "detailTitle": "실행 상세",
+      "assignmentsTitle": "배정 목록 ({count}건)",
+      "slotId": "슬롯 ID",
+      "userId": "사용자 ID",
+      "score": "점수"
+    },
+    "requestWizard": {
+      "unsavedNotice": "전송하지 않은 변경 사항이 있습니다. 제출하기 전까지 희망은 저장되지 않습니다.",
+      "unsavedBadge": "미전송",
+      "loadFailed": "불러오지 못했습니다. 통신 상태를 확인하고 다시 시도해 주세요.",
+      "noSlots": "이 스케줄에는 희망을 제출할 수 있는 슬롯이 없습니다",
+      "adminInput": "이 희망은 근무 관리자가 입력했습니다"
+    },
+    "transitionConfirm": {
+      "slotsContext": "근무 시간대 불러오기",
+      "impactContext": "영향 건수 불러오기",
+      "publishHeader": "근무표를 확정 공개하시겠습니까?",
+      "publishMessage": "확정 공개하면 모든 멤버에게 알림이 전송되고 담당자의 할 일이 생성됩니다. 이미 전송된 알림과 생성된 할 일은 공개를 취소해도 되돌려지지 않습니다.",
+      "publishUnderstaffedWarning": "인원이 부족한 시간대가 {count}건 있습니다. 이대로 공개해도 되는지 확인해 주세요.",
+      "publishAccept": "공개",
+      "archiveHeader": "이 근무표를 보관하시겠습니까?",
+      "archiveMessage": "이 근무표를 보관합니다.",
+      "archiveTodoCancel": "담당자의 완료되지 않은 할 일 {count}건이 취소됩니다.",
+      "archiveTodoNone": "취소되는 할 일은 없습니다.",
+      "archiveUndoNote": "기간 종료 후 7일 이내에는 보관을 해제할 수 있습니다. 기간이 끝난 근무 시간대의 할 일은 해제해도 되살아나지 않습니다.",
+      "archiveAccept": "보관",
+      "unarchiveHeader": "보관을 해제하시겠습니까?",
+      "unarchiveMessage": "이 근무표를 '확정' 상태로 되돌립니다.",
+      "unarchiveTodoReopen": "보관으로 취소된 담당자의 할 일 중 {count}건이 다시 열립니다.",
+      "unarchiveTodoNone": "다시 열리는 할 일은 없습니다.",
+      "unarchiveBudget": "근무 예산이 다시 계상됩니다.",
+      "unarchiveNoNotice": "멤버에게 알림은 전송되지 않습니다.",
+      "unarchiveAccept": "해제",
+      "unarchiveError": {
+        "periodExpired": "기간 종료 후 7일이 지난 근무표는 보관을 해제할 수 없습니다",
+        "neverPublished": "한 번도 공개된 적 없는 근무표는 보관을 해제해 공개로 되돌릴 수 없습니다"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "기간 종료 후 7일이 지나 보관을 해제할 수 없습니다.",
+        "neverPublished": "한 번도 공개된 적이 없어 보관을 해제할 수 없습니다."
       }
     }
   },
@@ -499,7 +710,7 @@
     },
     "create": {
       "title": "새 근무 일정 만들기",
-      "body": "팀 관리자는 새 근무 일정을 만들 수 있습니다. 제목과 기간을 설정해 시작해 보세요.",
+      "body": "팀 관리자와, 권한 그룹으로 \"근무 시프트 관리\"를 부여받은 부관리자는 새 근무 일정을 만들 수 있습니다. 그 밖의 부관리자는 관리자가 시프트 설정에서 허용했을 때만 열람할 수 있으며(다른 멤버의 시급은 별도 스위치), 작성·편집은 할 수 없습니다. 제목과 기간을 설정해 시작해 보세요.",
       "steps": {
         "step1": "오른쪽 위의 \"새로 만들기\" 버튼을 클릭합니다",
         "step2": "제목·시작일·종료일을 입력합니다(필수)",
@@ -520,9 +731,9 @@
     },
     "requests": {
       "title": "멤버의 근무 희망 수집·확인하기",
-      "body": "\"수집 중\" 상태가 되면 멤버가 희망을 제출할 수 있습니다. 상세 페이지의 \"희망 목록\" 탭에서 모든 멤버의 현황을 매트릭스로 확인할 수 있습니다.",
+      "body": "\"수집 중\" 상태가 되면 멤버가 희망을 제출할 수 있습니다. 관리자는 상세 페이지의 \"희망 목록\" 탭(관리자 전용)에서 모든 멤버의 현황을 매트릭스로 확인할 수 있습니다.",
       "steps": {
-        "step1": "상세 페이지의 \"희망 목록\" 탭을 클릭합니다",
+        "step1": "(관리자 전용) 상세 페이지의 \"희망 목록\" 탭을 클릭합니다",
         "step2": "요약 카드에서 제출률과 미제출 인원을 확인합니다",
         "step3": "매트릭스 표에서 멤버별·날짜별 희망 강도를 확인합니다",
         "step4": "\"근무 희망·지정 없음·근무 가능하지만 희망하지 않음·가능하면 휴무·절대 휴무\"의 5단계로 표시됩니다"

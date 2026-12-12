@@ -91,6 +91,8 @@ class PermissionGroupServiceTest {
                     return states;
                 });
         lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        // 既定は対象スコープの管理者（by-id 操作の存在秘匿判定 concealUnlessScopeAdmin を通す）。
+        lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
         lenient().when(accessControlService.resolveEffectiveRoleName(anyLong(), anyLong(), anyString()))
                 .thenReturn("DEPUTY_ADMIN");
         lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
@@ -375,6 +377,37 @@ class PermissionGroupServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ROLE_006"));
+        }
+    }
+
+    @Nested
+    @DisplayName("by-id 操作の存在秘匿（update/delete/duplicate）")
+    class ByIdConcealment {
+
+        private void stubGroup() {
+            given(permissionGroupRepository.findByIdForUpdate(GROUP_ID))
+                    .willReturn(Optional.of(createGroupEntity(GROUP_ID, "g")));
+        }
+
+        private void assertCode(Runnable call, String code) {
+            assertThatThrownBy(call::run)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo(code));
+        }
+
+        @Test
+        @DisplayName("管理者でない者（他テナント・一般メンバー）には実在 ID でも不在と同じ ROLE_006。課金ガード・保存より前に拒否する")
+        void nonMember_concealedAsNotFound() {
+            stubGroup();
+            given(accessControlService.isAdminOrAbove(CREATED_BY, SCOPE_ID, "TEAM")).willReturn(false);
+            PermissionGroupRequest req = createRequest();
+
+            assertCode(() -> permissionGroupService.updatePermissionGroup(GROUP_ID, req, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.deletePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            assertCode(() -> permissionGroupService.duplicatePermissionGroup(GROUP_ID, CREATED_BY), "ROLE_006");
+            verifyNoInteractions(billingPermissionGroupGuard);
+            verify(permissionGroupRepository, never()).delete(any());
+            verify(permissionGroupRepository, never()).save(any());
         }
     }
 
@@ -789,6 +822,58 @@ class PermissionGroupServiceTest {
         verify(accessControlService, times(3)).checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
         verify(userPermissionGroupRepository, never()).deleteByUserIdAndGroupIdIn(anyLong(), anyList());
         verify(userPermissionGroupRepository, never()).save(any(UserPermissionGroupEntity.class));
+    }
+
+    @Test
+    @DisplayName("CMP-261208-1107: RECEIPT_MANAGE は ADMIN 専用で委譲する権限（委譲迂回の封鎖）")
+    void receiptManageIsAdminOnlyGrantable() {
+        assertThat(PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS).contains("RECEIPT_MANAGE");
+    }
+
+    @Test
+    @DisplayName("CMP-261208-1107: 委譲なし DEPUTY_ADMIN は RECEIPT_MANAGE 入りグループを作成できず 403、保存しない")
+    void createPermissionGroup_receiptManageRejectsDeputy() {
+        PermissionGroupRequest request = new PermissionGroupRequest(
+                "receipt", "DEPUTY_ADMIN", List.of(SENSITIVE_PERM_ID));
+        given(permissionRepository.findByIdIn(List.of(SENSITIVE_PERM_ID)))
+                .willReturn(List.of(createPermissionEntity(SENSITIVE_PERM_ID, "RECEIPT_MANAGE")));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(CREATED_BY, SCOPE_ID, "TEAM");
+
+        assertThatThrownBy(() -> permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", request, CREATED_BY))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        verify(accessControlService).checkScopeAdminOnly(CREATED_BY, SCOPE_ID, "TEAM");
+        verify(accessControlService, never()).checkAdminOrAbove(CREATED_BY, SCOPE_ID, "TEAM");
+        verify(permissionGroupRepository, never()).save(any(PermissionGroupEntity.class));
+    }
+
+    @Test
+    @DisplayName("CMP-261208-1107: 委譲なし DEPUTY_ADMIN は RECEIPT_MANAGE 入りグループを自分へ割り当てられず 403、割当しない")
+    void assignPermissionGroups_receiptManageSelfAssignRejectsDeputy() {
+        PermissionGroupEntity receiptGroup = createGroupEntity(GROUP_ID, "receipt");
+        given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(receiptGroup));
+        given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of());
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID)
+                        .permissionId(SENSITIVE_PERM_ID).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(
+                createPermissionEntity(SENSITIVE_PERM_ID, "RECEIPT_MANAGE")));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+
+        // 自己割当（操作者＝対象者）
+        assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of(GROUP_ID)), USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        verify(accessControlService).checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+        verify(userPermissionGroupRepository, never()).save(any(UserPermissionGroupEntity.class));
+        verify(userPermissionGroupRepository, never()).deleteByUserIdAndGroupIdIn(anyLong(), anyList());
     }
 
     @Test

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toLocalDateString, formatLocalDateOnly } from '~/utils/localDate'
+import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -27,6 +27,15 @@ function withTz<T>(tz: string, fn: () => T): T {
     process.env.TZ = original
   }
 }
+
+it.each(['Pacific/Kiritimati', 'America/Los_Angeles'])('数値の暦日表示は端末TZ %s によらず各ロケールの書式を保つ', (tz) => {
+  withTz(tz, () => {
+    expect(formatNumericLocalDate('2026-09-30', 'ja')).toBe('2026/09/30')
+    expect(formatNumericLocalDate('2026-09-30', 'en')).toBe('09/30/2026')
+    expect(formatNumericLocalDate('2026-09-30', 'de')).toBe('30.09.2026')
+    expect(formatNumericLocalDate('2026-02-30', 'ja')).toBe('')
+  })
+})
 
 describe('toLocalDateString', () => {
   it('LDATE-001: JST のローカル 0:00 はその日付自身を返す（toISOString だと前日）', () => {
@@ -119,5 +128,42 @@ describe('formatLocalDateOnly', () => {
     withTz('Asia/Tokyo', () => {
       expect(formatLocalDateOnly('2026-08-20', 'ja-JP')).toContain('8/20')
     })
+  })
+})
+
+// CMP-261111-1429 ALIC-1: 同じ分に作成されたレコードを一覧で見分けるため、秒まで整形する
+describe('formatInstantDateTimeSeconds', () => {
+  it('同じ分・異なる秒の2つの瞬間が異なる文字列になる（ja / Asia/Tokyo）', () => {
+    const a = formatInstantDateTimeSeconds(new Date('2026-10-16T09:15:05+09:00'), 'ja', 'Asia/Tokyo')
+    const b = formatInstantDateTimeSeconds(new Date('2026-10-16T09:15:42+09:00'), 'ja', 'Asia/Tokyo')
+    expect(a).toBe('2026/10/16 09:15:05')
+    expect(b).toBe('2026/10/16 09:15:42')
+  })
+
+  it('全ロケールで秒（2桁）まで含む', () => {
+    for (const locale of ['ja', 'en', 'zh', 'ko', 'es', 'de']) {
+      const text = formatInstantDateTimeSeconds(new Date('2026-10-16T09:15:07+09:00'), locale, 'Asia/Tokyo')
+      expect(text).toMatch(/\d{2}:\d{2}:07/)
+    }
+  })
+
+  it('不正な Date は空文字', () => {
+    expect(formatInstantDateTimeSeconds(new Date('x'), 'ja', 'Asia/Tokyo')).toBe('')
+  })
+})
+
+describe('formatNumericLocalDateRange（暦日の範囲を年付きの数値日付で整形する。CMP-260909-2152 r18 P3）', () => {
+  it('ja は YYYY/MM/DD〜YYYY/MM/DD', () => {
+    expect(formatNumericLocalDateRange('2026-12-16', '2027-01-15', 'ja')).toBe('2026/12/16〜2027/01/15')
+  })
+
+  it('ja 以外は各言語の数値日付を「 – 」で繋ぐ', () => {
+    expect(formatNumericLocalDateRange('2026-12-01', '2026-12-15', 'en')).toBe('12/01/2026 – 12/15/2026')
+    expect(formatNumericLocalDateRange('2026-12-01', '2026-12-15', 'de')).toBe('01.12.2026 – 15.12.2026')
+  })
+
+  it('どちらかが空・不正なら空文字', () => {
+    expect(formatNumericLocalDateRange('2026-02-30', '2026-03-01', 'ja')).toBe('')
+    expect(formatNumericLocalDateRange(null, '2026-03-01', 'ja')).toBe('')
   })
 })

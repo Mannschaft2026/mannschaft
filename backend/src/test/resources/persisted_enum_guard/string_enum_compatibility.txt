@@ -3,6 +3,10 @@
 # 作法: docs/development/persisted_enum_deployment.md
 # FeatureDisplayScope初回2定数: 新設表のみ、旧mainに読取経路なしの親検分承認。F01.3.1 §5参照。配布済みの証明ではない。
 # 本人診断6定数: 読取り互換性を全taskへ先配布し、旧task0の証跡後に別releaseで書込み開始。実展開済みの証明ではない。
+# CMP-261203-1520 MembershipSubscriptionCancelReason 3定数: 新設列 membership_subscriptions.cancel_reason のみ（NULL許容・V279）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。配布済みの証明ではない。
+# F06.4.1 PR-3a 6定数（EffortTeamShareState・EffortShareDisposition）: 新設表 effort_team_shares と memberships の新列のみ。旧mainのEntityは列を写像せず読取経路なし。書込み開始は同PRの実装。配布済みの証明ではない。
+# CMP-261203-1211 TodoCancelReason 2定数: 新設列 todos.cancel_reason のみ（NULL許容・V284）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。書込み開始は同PRの実装。配布済みの証明ではない。
+# CMP-261204-2259 3定数: ShiftRequestInputSource（SELF/ADMIN）は新設列 shift_requests.input_source のみ（V286）。旧バイナリは列を写像せず未知値を読まない。ShiftRequestDeleteReason#ADMIN_DELETED は既存列 delete_reason の新値だが、論理削除行を実体へ読む経路は親削除（PARENT_DELETED）だけに絞った本人履歴のみで、旧バイナリが ADMIN_DELETED 行を読む経路は無い。本番未構築のため第1段階・第2段階の展開記録は初回本番展開の手順へ委ねる。配布済みの証明ではない。
 com.mannschaft.app.actionmemo.ActionMemoMood#BAD
 com.mannschaft.app.actionmemo.ActionMemoMood#GOOD
 com.mannschaft.app.actionmemo.ActionMemoMood#GREAT
@@ -192,6 +196,18 @@ com.mannschaft.app.auth.ParentalConsentLinkStatus#APPROVED
 com.mannschaft.app.auth.ParentalConsentLinkStatus#PENDING
 com.mannschaft.app.auth.ParentalConsentLinkStatus#REJECTED
 com.mannschaft.app.auth.ParentalConsentLinkStatus#REVOKED
+# PendingInviteStatus初回9定数（CMP-261107-1833）: 新設表 registration_pending_invites のみ、旧mainに読取経路なし。配布済みの証明ではない。
+com.mannschaft.app.auth.PendingInviteStatus#ACCEPTING
+com.mannschaft.app.auth.PendingInviteStatus#DECLINED
+com.mannschaft.app.auth.PendingInviteStatus#DISCARDED
+com.mannschaft.app.auth.PendingInviteStatus#DISMISSED
+com.mannschaft.app.auth.PendingInviteStatus#EXPIRED
+com.mannschaft.app.auth.PendingInviteStatus#JOINED
+com.mannschaft.app.auth.PendingInviteStatus#PENDING
+com.mannschaft.app.auth.PendingInviteStatus#REISSUE_REQUESTED
+# PendingInviteStatus#REISSUE_DECLINED（CMP-261107-1833 PR3）: 同じ新設表のみ。表ごと未配布（本番未構築・初回9定数と同じ campaign 内）のため二段階の第1段階に当たる旧版が無い。配布済みの証明ではない。
+com.mannschaft.app.auth.PendingInviteStatus#REISSUE_DECLINED
+com.mannschaft.app.auth.PendingInviteStatus#UNAVAILABLE
 com.mannschaft.app.auth.TwoFactorMethod#EMAIL
 com.mannschaft.app.auth.TwoFactorMethod#TOTP
 com.mannschaft.app.auth.entity.OAuthAccountEntity$OAuthProvider#APPLE
@@ -375,6 +391,7 @@ com.mannschaft.app.cms.PostStatus#PENDING_REVIEW
 com.mannschaft.app.cms.PostStatus#PENDING_SELF_REVIEW
 com.mannschaft.app.cms.PostStatus#PUBLISHED
 com.mannschaft.app.cms.PostStatus#REJECTED
+com.mannschaft.app.cms.PostStatus#UNPUBLISHED
 com.mannschaft.app.cms.PostType#ANNOUNCEMENT
 com.mannschaft.app.cms.PostType#BLOG
 com.mannschaft.app.cms.Visibility#ADMINS_AND_ABOVE
@@ -492,6 +509,19 @@ com.mannschaft.app.disclosure.DisclosureOutputFormat#WORD
 com.mannschaft.app.disclosure.DraftStatus#DRAFT
 com.mannschaft.app.disclosure.DraftStatus#EXPORTED
 com.mannschaft.app.disclosure.DraftStatus#READY
+com.mannschaft.app.effortrecord.enums.EffortReceiptRouteKind#OWNER
+com.mannschaft.app.effortrecord.enums.EffortReceiptRouteKind#TEAM
+com.mannschaft.app.effortrecord.enums.EffortShareState#FAILED
+com.mannschaft.app.effortrecord.enums.EffortShareState#MODERATED
+com.mannschaft.app.effortrecord.enums.EffortShareState#PENDING
+com.mannschaft.app.effortrecord.enums.EffortShareState#REVOKED
+com.mannschaft.app.effortrecord.enums.EffortShareState#VISIBLE
+com.mannschaft.app.effortrecord.enums.EffortSourceType#PRESET
+com.mannschaft.app.effortrecord.enums.EffortSourceType#TEAM
+com.mannschaft.app.effortrecord.enums.EffortTeamShareState#MODERATED
+com.mannschaft.app.effortrecord.enums.EffortTeamShareState#PENDING
+com.mannschaft.app.effortrecord.enums.EffortTeamShareState#REVOKED
+com.mannschaft.app.effortrecord.enums.EffortTeamShareState#VISIBLE
 com.mannschaft.app.equipment.EquipmentStatus#ALL_ASSIGNED
 com.mannschaft.app.equipment.EquipmentStatus#AVAILABLE
 com.mannschaft.app.equipment.EquipmentStatus#MAINTENANCE
@@ -742,6 +772,7 @@ com.mannschaft.app.jobmatching.enums.WorkLocationType#ONSITE
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#APPROVED
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#PENDING
 com.mannschaft.app.joinrequest.entity.JoinRequestStatus#REJECTED
+com.mannschaft.app.joinrequest.entity.JoinRequestStatus#WITHDRAWN
 com.mannschaft.app.knowledgebase.PageAccessLevel#ADMIN_ONLY
 com.mannschaft.app.knowledgebase.PageAccessLevel#ALL_MEMBERS
 com.mannschaft.app.knowledgebase.PageAccessLevel#CUSTOM
@@ -985,6 +1016,9 @@ com.mannschaft.app.notification.NotificationScopeType#ORGANIZATION
 com.mannschaft.app.notification.NotificationScopeType#PERSONAL
 com.mannschaft.app.notification.NotificationScopeType#SYSTEM
 com.mannschaft.app.notification.NotificationScopeType#TEAM
+com.mannschaft.app.notification.confirmable.entity.ConfirmableDraftAudienceMode#DEFAULT
+com.mannschaft.app.notification.confirmable.entity.ConfirmableDraftAudienceMode#GROUP
+com.mannschaft.app.notification.confirmable.entity.ConfirmableDraftAudienceMode#TARGETS
 com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationDeliveryStatus#DELIVERED
 com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationDeliveryStatus#DELIVERING
 com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationDeliveryStatus#PARTIALLY_FAILED
@@ -1117,6 +1151,9 @@ com.mannschaft.app.payment.AdvanceSettlementStatus#PENDING
 com.mannschaft.app.payment.AdvanceSettlementStatus#SETTLED
 com.mannschaft.app.payment.BillingInterval#MONTHLY
 com.mannschaft.app.payment.BillingInterval#YEARLY
+com.mannschaft.app.payment.MembershipSubscriptionCancelReason#ELIGIBILITY_LOST
+com.mannschaft.app.payment.MembershipSubscriptionCancelReason#PAYER_WITHDRAWAL
+com.mannschaft.app.payment.MembershipSubscriptionCancelReason#USER
 com.mannschaft.app.payment.MembershipSubscriptionStatus#ACTIVE
 com.mannschaft.app.payment.MembershipSubscriptionStatus#CANCELLED
 com.mannschaft.app.payment.MembershipSubscriptionStatus#EXPIRED
@@ -1424,6 +1461,7 @@ com.mannschaft.app.recruitment.PenaltyApplyScope#THIS_SCOPE_ONLY
 com.mannschaft.app.recruitment.PenaltyLiftReason#ADMIN_MANUAL
 com.mannschaft.app.recruitment.PenaltyLiftReason#AUTO_EXPIRED
 com.mannschaft.app.recruitment.PenaltyLiftReason#DISPUTE_REVOKED
+com.mannschaft.app.recruitment.PenaltyLiftReason#NO_SHOW_WAIVER
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#FOLLOWERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#MEMBERS
 com.mannschaft.app.recruitment.RecruitmentDistributionTargetType#PUBLIC_FEED
@@ -1438,6 +1476,9 @@ com.mannschaft.app.recruitment.RecruitmentListingStatus#COMPLETED
 com.mannschaft.app.recruitment.RecruitmentListingStatus#DRAFT
 com.mannschaft.app.recruitment.RecruitmentListingStatus#FULL
 com.mannschaft.app.recruitment.RecruitmentListingStatus#OPEN
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#CONTINUES
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED
+com.mannschaft.app.recruitment.RecruitmentNoShowWaiverOutcome#LIFTED_WITH_REMAINING_RESTRICTION
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#APPLIED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#ATTENDED
 com.mannschaft.app.recruitment.RecruitmentParticipantStatus#CANCELLED
@@ -1720,6 +1761,8 @@ com.mannschaft.app.shift.ShiftAssignmentRunStatus#SUCCEEDED
 com.mannschaft.app.shift.ShiftAssignmentStatus#CONFIRMED
 com.mannschaft.app.shift.ShiftAssignmentStatus#PROPOSED
 com.mannschaft.app.shift.ShiftAssignmentStatus#REVOKED
+com.mannschaft.app.shift.ShiftOverlapPurgeAction#PURGED
+com.mannschaft.app.shift.ShiftOverlapPurgeAction#RECORDED_ONLY
 com.mannschaft.app.shift.ShiftPeriodType#CUSTOM
 com.mannschaft.app.shift.ShiftPeriodType#MONTHLY
 com.mannschaft.app.shift.ShiftPeriodType#WEEKLY
@@ -1728,9 +1771,12 @@ com.mannschaft.app.shift.ShiftPreference#AVAILABLE
 com.mannschaft.app.shift.ShiftPreference#PREFERRED
 com.mannschaft.app.shift.ShiftPreference#STRONG_REST
 com.mannschaft.app.shift.ShiftPreference#WEAK_REST
+com.mannschaft.app.shift.ShiftRequestDeleteReason#ADMIN_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#PARENT_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#SLOT_DELETED
 com.mannschaft.app.shift.ShiftRequestDeleteReason#WITHDRAWN
+com.mannschaft.app.shift.ShiftRequestInputSource#ADMIN
+com.mannschaft.app.shift.ShiftRequestInputSource#SELF
 com.mannschaft.app.shift.ShiftScheduleStatus#ADJUSTING
 com.mannschaft.app.shift.ShiftScheduleStatus#ARCHIVED
 com.mannschaft.app.shift.ShiftScheduleStatus#COLLECTING
@@ -1747,11 +1793,24 @@ com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#MANUAL_REVERSE
 com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#POST_CLOSE_REVERSE
 com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#RE_PUBLISHED
 com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#SHIFT_DELETED
+com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#SLOT_MOVED_OUT_OF_ALLOCATION
+com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#SLOT_MOVED_TO_CLOSED_PERIOD
 com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#SLOT_REMOVED
 com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason#USER_UNASSIGNED
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseActorKind#BATCH
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseActorKind#MANUAL
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseActorKind#UNKNOWN
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin#CLOSE
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin#LEGACY_IMPORT
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState#ABORTED
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState#CLOSED
+com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState#PREPARED
 com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus#CANCELLED
 com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus#CONFIRMED
 com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus#PLANNED
+com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState#PENDING
+com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState#REDEFERRED
+com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState#REPLAYED
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus#EXHAUSTED
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus#MANUAL_RESOLVED
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus#PENDING
@@ -1759,6 +1818,7 @@ com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus#RETRYING
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus#SUCCEEDED
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#CONSUMPTION_CANCEL
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#CONSUMPTION_RECORD
+com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#MONTHLY_CLOSE
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#NOTIFICATION_SEND
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#THRESHOLD_ALERT
 com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType#WORKFLOW_START
@@ -1929,6 +1989,8 @@ com.mannschaft.app.todo.ProjectStatus#COMPLETED
 com.mannschaft.app.todo.ProjectVisibility#MEMBERS_ONLY
 com.mannschaft.app.todo.ProjectVisibility#PRIVATE
 com.mannschaft.app.todo.ProjectVisibility#PUBLIC
+com.mannschaft.app.todo.TodoCancelReason#SHIFT_ARCHIVED
+com.mannschaft.app.todo.TodoCancelReason#SHIFT_UNASSIGNED
 com.mannschaft.app.todo.TodoPriority#HIGH
 com.mannschaft.app.todo.TodoPriority#LOW
 com.mannschaft.app.todo.TodoPriority#MEDIUM
@@ -2184,5 +2246,14 @@ com.mannschaft.app.loyalty.RequestOperation#REDEEM
 com.mannschaft.app.loyalty.RequestOperation#REJECT
 com.mannschaft.app.loyalty.RequestOperation#SELF_SUBMIT
 com.mannschaft.app.loyalty.RequestOperation#STAFF_AWARD
+com.mannschaft.app.membership.domain.EffortShareDisposition#RETAINED_ACCOUNT_WITHDRAWAL
+com.mannschaft.app.membership.domain.EffortShareDisposition#REVOKED
 com.mannschaft.app.template.FeatureDisplayScope#TEAM
 com.mannschaft.app.template.FeatureDisplayScope#ORGANIZATION
+# L1-M初回5定数: 基盤をreader先配布し、全task旧版0の証跡後の別releaseでC/F業務writerを採用する。
+# 新表empty・実業務ReliableEvent/listener未採用が前提。運用文書「永続enumの二段階配布」参照。実展開済みの証明ではない。
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#IN_PROGRESS
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#PENDING
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#QUARANTINED
+com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#ORGANIZATION
+com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#TEAM

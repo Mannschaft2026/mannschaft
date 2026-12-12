@@ -1,6 +1,7 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.matching.dto.CreateNgTeamRequest;
 import com.mannschaft.app.matching.dto.NgTeamResponse;
 import com.mannschaft.app.matching.service.NgTeamService;
@@ -24,6 +25,7 @@ import java.util.List;
 /**
  * NGチームコントローラー。NGチームの追加・削除・一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/matching/ng-teams")
 @Tag(name = "NGチーム", description = "F08.1 NGチーム管理")
@@ -38,7 +40,7 @@ public class NgTeamController {
     @GetMapping
     @Operation(summary = "NGリスト取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<NgTeamResponse>>> listNgTeams(@PathVariable Long teamId) {
         List<NgTeamResponse> response = ngTeamService.listNgTeams(teamId);
         return ResponseEntity.ok(ApiResponse.of(response));

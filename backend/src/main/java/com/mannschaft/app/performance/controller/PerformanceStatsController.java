@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.MemberPerformanceResponse;
 import com.mannschaft.app.performance.dto.SchedulePerformanceResponse;
 import com.mannschaft.app.performance.dto.TeamStatsResponse;
@@ -21,6 +22,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * パフォーマンス統計コントローラー。チーム統計・メンバー統計・スケジュール/活動記録紐付き一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "パフォーマンス統計", description = "F07.2 パフォーマンス統計ダッシュボード・メンバー統計")
 @RequiredArgsConstructor

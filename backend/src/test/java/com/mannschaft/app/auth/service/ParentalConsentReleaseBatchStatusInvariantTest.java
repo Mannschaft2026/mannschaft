@@ -41,6 +41,8 @@ class ParentalConsentReleaseBatchStatusInvariantTest {
     private UserRepository userRepository;
     @Mock
     private EmailOutboxService emailOutboxService;
+    @Mock
+    private java.time.Clock clock;
 
     @InjectMocks
     private ParentalConsentReleaseBatchService service;
@@ -64,7 +66,8 @@ class ParentalConsentReleaseBatchStatusInvariantTest {
         when(child.getEmail()).thenReturn("child@example.com");
         when(child.getDisplayName()).thenReturn("子ユーザー");
         when(child.getId()).thenReturn(childUserId);
-        when(userRepository.findById(childUserId)).thenReturn(Optional.of(child));
+        when(userRepository.findAllById(any())).thenReturn(List.of(child));
+        when(clock.instant()).thenReturn(java.time.Instant.parse("2026-06-14T10:00:00Z"));
 
         service.execute();
 

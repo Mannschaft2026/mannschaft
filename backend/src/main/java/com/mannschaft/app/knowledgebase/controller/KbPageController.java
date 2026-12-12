@@ -1,8 +1,10 @@
 package com.mannschaft.app.knowledgebase.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.CreateKbPageRequest;
 import com.mannschaft.app.knowledgebase.dto.KbPageResponse;
@@ -29,6 +31,7 @@ import java.util.List;
  * ナレッジベースページコントローラー。
  * ページのCRUD・ツリー操作・公開/アーカイブ・ピン留めAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -39,6 +42,7 @@ public class KbPageController {
     private final KbPageService kbPageService;
     private final KnowledgeBaseMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ページツリーを取得する。
@@ -49,7 +53,7 @@ public class KbPageController {
     @GetMapping("/teams/{teamId}/knowledge-base/pages")
     public ApiResponse<List<KbPageSummaryResponse>> getPageTree(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         List<KbPageSummaryResponse> result = kbPageService
@@ -72,7 +76,7 @@ public class KbPageController {
     public ApiResponse<KbPageResponse> getPage(@PathVariable Long teamId,
                                                 @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         return ApiResponse.of(
@@ -92,7 +96,7 @@ public class KbPageController {
     public ApiResponse<KbPageResponse> createPage(@PathVariable Long teamId,
                                                    @Valid @RequestBody CreateKbPageRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         KbPageService.CreateKbPageRequest serviceReq = new KbPageService.CreateKbPageRequest(
                 request.title(),
@@ -122,7 +126,7 @@ public class KbPageController {
                                                    @PathVariable Long pageId,
                                                    @Valid @RequestBody UpdateKbPageRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         KbPageService.UpdateKbPageRequest serviceReq = new KbPageService.UpdateKbPageRequest(
@@ -151,7 +155,7 @@ public class KbPageController {
     public void deletePage(@PathVariable Long teamId,
                            @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         kbPageService.deletePage(pageId, SCOPE_TYPE, teamId);
     }
@@ -169,7 +173,7 @@ public class KbPageController {
                          @PathVariable Long pageId,
                          @RequestBody MoveKbPageRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         kbPageService.movePage(pageId, request.newParentId(), SCOPE_TYPE, teamId);
     }
@@ -185,7 +189,7 @@ public class KbPageController {
     public ApiResponse<KbPageResponse> publishPage(@PathVariable Long teamId,
                                                     @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
 
         return ApiResponse.of(
                 mapper.toResponse(kbPageService.publishPage(pageId, SCOPE_TYPE, teamId).getData())
@@ -203,7 +207,7 @@ public class KbPageController {
     public ApiResponse<KbPageResponse> archivePage(@PathVariable Long teamId,
                                                     @PathVariable Long pageId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
 
         return ApiResponse.of(
                 mapper.toResponse(kbPageService.archivePage(pageId, SCOPE_TYPE, teamId).getData())
@@ -219,7 +223,7 @@ public class KbPageController {
     @GetMapping("/teams/{teamId}/knowledge-base/recent")
     public ApiResponse<List<KbPageSummaryResponse>> getRecentPages(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         List<KbPageSummaryResponse> result = kbPageService
@@ -240,7 +244,7 @@ public class KbPageController {
     @GetMapping("/teams/{teamId}/knowledge-base/pins")
     public ApiResponse<List<KbPageSummaryResponse>> getPinnedPages(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
 
         List<KbPageSummaryResponse> result = kbPageService
                 .getPinnedPages(SCOPE_TYPE, teamId)

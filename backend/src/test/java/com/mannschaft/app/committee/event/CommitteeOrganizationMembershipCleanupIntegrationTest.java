@@ -18,6 +18,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -33,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -61,6 +63,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
     @Autowired private CommitteeInvitationService committeeInvitationService;
     @Autowired private UserRowLockService userRowLockService;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @PersistenceContext private EntityManager entityManager;
 
     private final Set<Long> committeeIds = new LinkedHashSet<>();
@@ -222,14 +225,14 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             Future<Throwable> acceptance = executor.submit(() -> {
                 acceptanceStarted.countDown();
                 try {
-                    committeeInvitationService.acceptInvitation(fixture.token(), fixture.userId());
+                    acceptAsController(fixture.token(), fixture.userId());
                     return null;
                 } catch (Throwable failure) {
                     return failure;
                 }
             });
             assertThat(acceptanceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-            assertThat(waitUntilDone(acceptance, 300)).as("user行のlock待ちで未完了").isFalse();
+            CommitteeLockWaitObserver.awaitUserWait(MYSQL, fixture.userId(), acceptance);
 
             releaseCleanup.countDown();
             cleanup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -247,6 +250,75 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
     }
 
     @Test
+    @DisplayName("受諾がuserロックを待つ間に招集が取り下げられると、ロック後の最新行で拒否され取り下げを上書きしない")
+    void 招集受諾_ロック待ち中の取り下げを上書きしない() throws Exception {
+        assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("受諾がuserロックを待つ間に招集が失効すると、ロック後の最新行で拒否され失効を上書きしない")
+    void 招集受諾_ロック待ち中の失効を上書きしない() throws Exception {
+        assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution.EXPIRED);
+    }
+
+    /**
+     * 受諾はロック前にトークンで招集状の射影（id・委員会・宛先）だけを読む（X5/X7）。Entity を読んでいないので、
+     * user 行のロックを待つ間に commit された解決が、ロック後の findByIdForUpdate で反映される。
+     * 受諾が user 行で実際にロック待ちに入ったこと（data_lock_waits）を確かめてから解決側を commit し、
+     * 組織所属は残したまま招集状だけを解決して、受諾が INVITATION_EXPIRED で止まり解決が残ることを確かめる。
+     */
+    private void assertResolvedWhileWaitingIsNotOverwritten(CommitteeInvitationResolution resolution)
+            throws Exception {
+        AcceptanceFixture fixture = createAcceptanceFixture();
+        CountDownLatch resolvedUnderLock = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+        CountDownLatch acceptanceStarted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> resolver = executor.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+                userRowLockService.lockAll(fixture.userId());
+                entityManager.createNativeQuery("""
+                                UPDATE committee_invitations
+                                   SET resolution = :resolution, resolved_at = NOW()
+                                 WHERE id = :id
+                                """)
+                        .setParameter("resolution", resolution.name())
+                        .setParameter("id", fixture.invitationId())
+                        .executeUpdate();
+                resolvedUnderLock.countDown();
+                await(releaseLock);
+            }));
+            assertThat(resolvedUnderLock.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Future<Throwable> acceptance = executor.submit(() -> {
+                acceptanceStarted.countDown();
+                try {
+                    acceptAsController(fixture.token(), fixture.userId());
+                    return null;
+                } catch (Throwable failure) {
+                    return failure;
+                }
+            });
+            assertThat(acceptanceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            CommitteeLockWaitObserver.awaitUserWait(MYSQL, fixture.userId(), acceptance);
+
+            releaseLock.countDown();
+            resolver.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            Throwable failure = acceptance.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            assertThat(failure).isInstanceOfSatisfying(BusinessException.class, exception ->
+                    assertThat(exception.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+            assertThat(committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
+                    fixture.committeeId(), fixture.userId())).isFalse();
+            assertThat(committeeInvitationRepository.findById(fixture.invitationId()).orElseThrow().getResolution())
+                    .isEqualTo(resolution);
+        } finally {
+            releaseLock.countDown();
+            shutdown(executor);
+        }
+    }
+
+    @Test
     @DisplayName("CLOSED committee invitation cannot create a new active member")
     void closedCommitteeInvitationIsRejected() {
         AcceptanceFixture fixture = createAcceptanceFixture();
@@ -256,7 +328,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             committeeRepository.save(committee);
         });
 
-        assertThatThrownBy(() -> committeeInvitationService.acceptInvitation(
+        assertThatThrownBy(() -> acceptAsController(
                 fixture.token(), fixture.userId()))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
@@ -284,7 +356,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             if (withInvitation) {
                 invitation = committeeInvitationRepository.save(CommitteeInvitationEntity.builder()
                         .committeeId(committee.getId()).inviteeUserId(removedUserId)
-                        .inviteToken(UUID.randomUUID().toString()).expiresAt(LocalDateTime.now().plusDays(1))
+                        .inviteTokenHash(new com.mannschaft.app.common.token.SecretTokenVault().hash(UUID.randomUUID().toString())).expiresAt(LocalDateTime.now().plusDays(1))
                         .build());
             }
             if (deleted) {
@@ -296,6 +368,18 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             return new Fixture(organizationId, committee.getId(), removedUserId, successorUserId,
                     removed.getId(), successor.getId(), invitation == null ? null : invitation.getId());
         });
+    }
+
+    /**
+     * 招集受諾を Controller と同じ二段で呼ぶ（戦役 Z-A PR2）。運営アカウントの判定は取引の外で
+     * {@link PlatformAccountAffiliationPolicy#judge} し、{@link PlatformAccountAffiliationPolicy#callJudged} の範囲で
+     * 取引の入口を呼ぶ（{@code CommitteeInvitationController#acceptInvitation} と同じ）。判定結果が無いまま
+     * Service を直に呼ぶと、取引の中の判定が判定漏れとして IllegalStateException で止まる。
+     */
+    private void acceptAsController(String token, Long userId) {
+        PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)),
+                () -> committeeInvitationService.acceptInvitation(token, userId));
     }
 
     private AcceptanceFixture createAcceptanceFixture() {
@@ -312,7 +396,7 @@ class CommitteeOrganizationMembershipCleanupIntegrationTest extends AbstractMySq
             CommitteeInvitationEntity invitation = committeeInvitationRepository.save(
                     CommitteeInvitationEntity.builder()
                             .committeeId(committee.getId()).inviteeUserId(userId)
-                            .inviteToken(token).expiresAt(LocalDateTime.now().plusDays(1)).build());
+                            .inviteTokenHash(new com.mannschaft.app.common.token.SecretTokenVault().hash(token)).expiresAt(LocalDateTime.now().plusDays(1)).build());
             return new AcceptanceFixture(
                     organizationId, userId, committee.getId(), invitation.getId(), token);
         });

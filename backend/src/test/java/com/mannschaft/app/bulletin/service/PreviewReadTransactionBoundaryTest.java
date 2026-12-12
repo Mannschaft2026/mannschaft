@@ -64,6 +64,8 @@ class PreviewReadTransactionBoundaryTest {
             var gate = dependency(context, PaymentGateService.class);
             dependency(context, BlogBodyMediaResolver.class);
             dependency(context, AccessControlService.class);
+            // 元ブログの管理者素通しの判定（gate-check と同じ範囲。CMP-261205-0005）
+            dependency(context, com.mannschaft.app.payment.service.ContentGateAccessService.class);
             var thread = dependency(context, BulletinThreadService.class);
             dependency(context, BulletinAttachmentService.class);
             var accessGuard = dependency(context, BulletinAccessGuard.class);
@@ -73,6 +75,10 @@ class PreviewReadTransactionBoundaryTest {
             // 委任経路（ALIC-1）の依存。この試験は通常経路の境界を見るので未使用だが Facade の生成に要る
             dependency(context, com.mannschaft.app.bulletin.visibility.BulletinThreadVisibilityResolver.class);
             dependency(context, BulletinAnnouncementPreviewReader.class);
+            // 大会連絡スペースの閲覧門（CMP-261116-0726）。この試験の対象スレッドは大会スコープではない
+            dependency(context, BulletinTournamentScopeAccessGuard.class);
+            // 範囲外スコープの閉鎖判定（陣 A3-5）。この試験の対象スレッドは範囲内
+            dependency(context, BulletinThreadScopeGate.class);
             context.refresh();
             context.getBean(TxControl.class).check(); // annotation interceptor の陽性対照
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
@@ -93,7 +99,7 @@ class PreviewReadTransactionBoundaryTest {
             doAnswer(invocation -> {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 return null;
-            }).when(accessGuard).checkMembership(anyLong(), any(), anyLong());
+            }).when(accessGuard).checkScopeContentAccess(anyLong(), any(), anyLong());
             doAnswer(invocation -> {
                 // 既存 common Checker 自身の readOnly TX は外側 Facade TX と区別する。
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();

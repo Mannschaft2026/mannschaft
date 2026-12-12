@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement.visibility;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver;
 import com.mannschaft.app.common.visibility.ContentStatus;
 import com.mannschaft.app.common.visibility.FollowBatchService;
@@ -14,6 +15,7 @@ import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
 import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
+import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.visibility.service.VisibilityTemplateEvaluator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,7 +58,8 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
  * 本 Resolver は個別可視性判定（{@link #canView}/{@link #decide}/{@link #filterAccessible}）に使用する。</p>
  *
  * <p><strong>status 軸</strong>: {@code announcement_feeds} はステータスを持たないため
- * {@link ContentStatus#PUBLISHED} 固定（既定実装を踏襲）。</p>
+ * {@link ContentStatus#PUBLISHED} 固定（既定実装を踏襲）。元のブログ記事・タイムライン投稿が公開済みでないお知らせは、
+ * {@link #loadProjections} が投影から外す（不在扱い。N9）。</p>
  */
 @Slf4j
 @Component
@@ -65,10 +68,15 @@ public class AnnouncementFeedVisibilityResolver
 
     private final AnnouncementFeedRepository announcementFeedRepository;
     private final PaymentGateService paymentGateService;
+    private final AnnouncementSourcePublicationGuard sourcePublication;
+    /** 範囲外（決済を含む）の閉鎖判定。閉鎖中の CUSTOM は所属者だけに無料で見せる（陣 A3-2）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     public AnnouncementFeedVisibilityResolver(
             AnnouncementFeedRepository announcementFeedRepository,
             PaymentGateService paymentGateService,
+            AnnouncementSourcePublicationGuard sourcePublication,
+            ExtendedScopeGate extendedScopeGate,
             MembershipBatchQueryService membershipBatchQueryService,
             VisibilityTemplateEvaluator templateEvaluator,
             VisibilityMetrics visibilityMetrics,
@@ -78,6 +86,8 @@ public class AnnouncementFeedVisibilityResolver
                 followBatchService, auditLogService);
         this.announcementFeedRepository = announcementFeedRepository;
         this.paymentGateService = paymentGateService;
+        this.sourcePublication = sourcePublication;
+        this.extendedScopeGate = extendedScopeGate;
     }
 
     @Override
@@ -90,10 +100,16 @@ public class AnnouncementFeedVisibilityResolver
      *
      * <p>{@link AnnouncementFeedEntity} を ID 集合で一括取得し、
      * {@link AnnouncementFeedVisibilityProjection#from(AnnouncementFeedEntity)} で変換する。</p>
+     *
+     * <p><b>元コンテンツの公開状態（N9）</b>: ブログ記事・タイムライン投稿の元が公開済みでない（下書き・論理削除・不在）
+     * お知らせは投影に含めない＝<b>不在と同じ扱い</b>（閲覧不可・{@code NOT_FOUND}）にする。一覧クエリと同じ定義を
+     * {@link AnnouncementSourcePublicationGuard} で一括判定する。</p>
      */
     @Override
     protected List<AnnouncementFeedVisibilityProjection> loadProjections(Collection<Long> ids) {
-        List<AnnouncementFeedEntity> entities = announcementFeedRepository.findByIdIn(ids);
+        List<AnnouncementFeedEntity> entities = sourcePublication.retainPublished(
+                announcementFeedRepository.findByIdIn(ids),
+                AnnouncementFeedEntity::getSourceType, AnnouncementFeedEntity::getSourceId);
         return entities.stream()
                 .map(AnnouncementFeedVisibilityProjection::from)
                 .toList();
@@ -131,6 +147,12 @@ public class AnnouncementFeedVisibilityResolver
         if (viewerUserId == null || row == null || row.id() == null) {
             // 未認証またはデータ不整合 → fail-closed（漏洩より過剰遮断・03_security §4）
             return false;
+        }
+        // 決済無効（範囲外の閉鎖中）は課金ゲートが無料扱い（誰でも閲覧可）を返すため、CUSTOM の可否をゲートだけで決めると
+        // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
+        if (extendedScopeGate.isClosed()) {
+            return com.mannschaft.app.payment.spi.ClosedPaywallAudience.canViewFree(
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
         }
         // content_type="ANNOUNCEMENT" で announcement_feeds.id をゲートキーとして評価
         return paymentGateService.checkAccess(ContentGateType.ANNOUNCEMENT, row.id(), viewerUserId,

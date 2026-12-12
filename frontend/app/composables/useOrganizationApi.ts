@@ -56,9 +56,12 @@ interface BlockResponse {
 }
 
 interface TeamSummaryResponse {
-  id: number
+  /** URL 識別子（スラッグ）。BE `OrgTeamSummaryResponse.id` は数値ではなくスラッグ文字列を返す。数値IDが要る場合は getTeam の numericId を使う。 */
+  id: string
   /** チームスラッグ（URLルーティング用）。BE `OrgTeamSummaryResponse.slug` と 1:1。 */
   slug: string
+  /** チームの内部 BIGINT ID。URL には使わず、確認通知の宛先指定など Long を要求する API 専用。 */
+  numericId: number
   name: string
   nickname1: string | null
   iconUrl: string | null
@@ -94,6 +97,15 @@ interface SupporterSettings {
 
 interface FollowStatusResponse {
   status: 'NONE' | 'PENDING' | 'APPROVED'
+}
+
+export type MemberSubtabMinRole = 'PUBLIC' | 'SUPPORTER' | 'MEMBER'
+
+interface MemberSubtabVisibilityResponse {
+  subtabs?: Array<{
+    subtabKey?: 'member_list' | 'member_profiles'
+    minRole?: MemberSubtabMinRole
+  }>
 }
 
 export function useOrganizationApi() {
@@ -185,6 +197,13 @@ export function useOrganizationApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<PagedData<MemberResponse>>(`/api/v1/organizations/${orgSlug}/members?${query}`)
+  }
+
+  /** 組織メンバー親タブの一覧／紹介ごとの最低閲覧ロール（CMP-260919-1140 Phase 1）。 */
+  async function getMemberSubtabVisibility(orgSlug: string) {
+    return api<{ data: MemberSubtabVisibilityResponse }>(
+      `/api/v1/organizations/${orgSlug}/member-subtab-visibility`,
+    )
   }
 
   async function changeRole(orgSlug: string, userId: number, roleId: number) {
@@ -311,7 +330,7 @@ export function useOrganizationApi() {
 
   async function createPermissionGroup(
     orgSlug: string,
-    body: { name: string; description?: string; permissions: string[] },
+    body: { name: string; targetRole: string; permissionIds: number[] },
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups`,
@@ -322,7 +341,7 @@ export function useOrganizationApi() {
   async function updatePermissionGroup(
     orgSlug: string,
     groupId: number,
-    body: { name?: string; description?: string; permissions?: string[] },
+    body: { name: string; targetRole: string; permissionIds: number[] },
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups/${groupId}`,
@@ -440,6 +459,7 @@ export function useOrganizationApi() {
     updateOrganization,
     deleteOrganization,
     getMembers,
+    getMemberSubtabVisibility,
     changeRole,
     removeMember,
     leaveOrganization,

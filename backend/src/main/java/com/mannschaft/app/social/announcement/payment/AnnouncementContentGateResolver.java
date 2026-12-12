@@ -31,12 +31,20 @@ public class AnnouncementContentGateResolver implements ContentGateResolver {
         return ContentGateType.ANNOUNCEMENT;
     }
 
+    /**
+     * 元コンテンツが削除されておらず、表示期間内（{@code startsAt} が未設定か現在以前、かつ {@code expiresAt} が未設定か未来）の
+     * お知らせの所有スコープを返す。
+     *
+     * <p>表示開始前のお知らせはフィードに出ないため、課金ゲート判定 API でも「存在しない」と扱う（存在オラクル封じ。
+     * CMP-261125-2120 範囲B）。境界は {@code startsAt == 現在} を表示中とする。</p>
+     */
     @Override
     public Optional<ContentGateTarget> resolveForAccess(Long contentId) {
+        LocalDateTime now = LocalDateTime.now(wallClock);
         return announcementFeedRepository.findById(contentId)
                 .filter(feed -> feed.getSourceDeletedAt() == null)
-                .filter(feed -> feed.getExpiresAt() == null
-                        || feed.getExpiresAt().isAfter(LocalDateTime.now(wallClock)))
+                .filter(feed -> feed.getStartsAt() == null || !feed.getStartsAt().isAfter(now))
+                .filter(feed -> feed.getExpiresAt() == null || feed.getExpiresAt().isAfter(now))
                 .map(feed -> new ContentGateTarget(
                         feed.getId(),
                         feed.getScopeType() == AnnouncementScopeType.TEAM ? feed.getScopeId() : null,

@@ -1,6 +1,6 @@
 package com.mannschaft.app.repairplan.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * パス変数名を scopeType に統一している（他コントローラーと揃える）。
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan")
 @Tag(name = "修繕計画ダッシュボード", description = "F08.8 マンション修繕長期計画ダッシュボード")
@@ -34,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class RepairPlanDashboardController {
 
     private final RepairPlanDashboardService dashboardService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @GetMapping("/dashboard")
     @Operation(
@@ -48,7 +49,7 @@ public class RepairPlanDashboardController {
             @PathVariable("scopeId") Long scopeId) {
         Long userId = SecurityUtils.getCurrentUserId();
         String normalizedScope = normalizeScopePathSegment(scopeType);
-        accessControlService.checkMembership(userId, scopeId, normalizedScope);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, normalizedScope);
         RepairPlanDashboardResponse response = dashboardService.get(scopeId, normalizedScope, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

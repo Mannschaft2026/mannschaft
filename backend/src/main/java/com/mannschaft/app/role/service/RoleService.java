@@ -21,15 +21,18 @@ import com.mannschaft.app.role.repository.TeamRolePermissionRepository;
 import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.dto.ScopeRoleUserContact;
 import com.mannschaft.app.role.dto.ScopeUserRoleResponse;
 import com.mannschaft.app.role.dto.UserRoleOnlyDiffRow;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.membership.domain.LeaveReason;
+import com.mannschaft.app.membership.domain.MembershipEndCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
+import com.mannschaft.app.membership.dto.MembershipLeaveRequest;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.team.event.TeamMemberAuditEvent;
 import com.mannschaft.app.organization.event.OrganizationMemberAuditEvent;
@@ -45,6 +48,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,6 +80,8 @@ public class RoleService {
 
     private final UserRowLockService userRowLockService;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     /**
      * 自己プロキシ参照（issue #2544）。{@code @Cacheable} は Spring AOP プロキシ経由でのみ作用するため、
@@ -89,6 +95,11 @@ public class RoleService {
 
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
+
+    /** 指定スコープのロール割当を持つ利用者の ID を取得する。 */
+    public List<Long> listScopeRoleHolderIds(String scopeType, Long scopeId) {
+        return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
+    }
 
     /**
      * 束1 権限昇格根治（Service 層二重防御）: ロール変更・除名の操作者が当該スコープの
@@ -149,11 +160,38 @@ public class RoleService {
     }
 
     /**
+     * 入口の関所（CMP-261124-0159・F01.2 03「入口の関所」）: TEAM で GUEST / SUPPORTER を付与・変更するときは、
+     * user_roles・memberships の行に触れる前にチーム行を {@code FOR SHARE} で読み、非公開チームなら 403 TEAM_073。
+     * 操作者の認可（{@code requireActorAdmin} 等）の後に呼ぶ（判定順: 既存の認可 → 公開範囲）。
+     */
+    private void requireSupporterOrGuestEntryAllowed(Long scopeId, String scopeType, String roleName) {
+        if ("TEAM".equals(scopeType) && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(roleName)) {
+            membersOnlyTeamEntryGuard.assertSupporterEntryAllowed(scopeId);
+        }
+    }
+
+    /**
+     * F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
+     * 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
+     * AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
+     * AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
+     */
+    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
+                                                              RoleEntity requestedRole, Long changedBy) {
+        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                targetUserId, scopeId, scopeType, requestedRole.getName())) {
+            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+        }
+    }
+
+    /**
      * ユーザーにロールを割り当てる。
      */
     @Transactional
     public void assignRole(Long scopeId, String scopeType, Long targetUserId, Long roleId, Long grantedBy) {
         lockUsers(grantedBy, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         // ロール存在確認
         RoleEntity assignedRole = roleRepository.findById(roleId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
@@ -168,11 +206,18 @@ public class RoleService {
         }
         // P2: ロール付与も変更・削除と同じく、当該scopeの管理者だけに限定する。
         requireActorAdmin(scopeId, scopeType, grantedBy);
+        // 入口の関所: 非公開チームへの GUEST / SUPPORTER の付与は 403 TEAM_073（CMP-261124-0159）。
+        // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の上書き（降格）権限を先に確認してから関所を通す。
+        // 既存ロールの読み取りはロックを取らず、チーム行のロックはロール行（管理者行）のロックより前に取る。
+        Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
+        if (existingRole.isPresent() && isAdminRole(existingRole.get())) {
+            requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
+        }
+        requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
 
         // 既存ロール存在チェック → 上書き
         // 上書き時は changeRole と同様に flush して DELETE を先に確定させる
         // （uq_user_roles_user_scope ユニーク制約の衝突回避。詳細は changeRole 参照）。
-        Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
         if (existingRole.isPresent()) {
             UserRoleEntity existing = existingRole.get();
             boolean existingAdmin = isAdminRole(existing);
@@ -266,6 +311,8 @@ public class RoleService {
     public void changeRole(Long scopeId, String scopeType, Long targetUserId,
                            RoleChangeRequest req, Long changedBy) {
         lockUsers(changedBy, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, changedBy);
 
@@ -277,9 +324,36 @@ public class RoleService {
             // ADMIN への昇格は当該スコープの ADMIN のみ（DEPUTY_ADMIN は 403）。対象の在籍有無に依らず先に弾く。
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
+        // 入口の関所: 非公開チームでの GUEST / SUPPORTER への変更（降格・非所属者への付与）は 403 TEAM_073
+        // （CMP-261124-0159）。対象のロール行の有無（ROLE_001）より前に判定する。
+        // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の降格権限（ADMIN のみ）を先に確認してから関所を通す。
+        Optional<UserRoleEntity> currentOpt = findUserRole(targetUserId, scopeId, scopeType);
+        if ("TEAM".equals(scopeType) && currentOpt.isPresent()
+                && !MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName())
+                && roleRepository.findById(currentOpt.get().getRoleId()).map(RoleEntity::getName)
+                        .filter(MembersOnlyTeamEntryGuard::isSupporterOrGuestRole).isPresent()) {
+            // CMP-261124-0159: GUEST / SUPPORTER からの変更（昇格）も、ロール行を変える前にチーム行を FOR SHARE で取り、
+            // 非公開化（チーム行 FOR UPDATE → GUEST の利用者を引いて在籍ごと外す）と直列化する（F01.2 03 のロック順:
+            // users → teams → user_roles）。非公開化が先なら GUEST の割当は消えているので、最新の行を取り直して ROLE_001。
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+            // REPEATABLE READ の外側スナップショットではなく、チーム行の取得後の最新のロール行を読む（ロックつき）。
+            // 非公開化が先に GUEST の割当を消してコミットしていれば空になり、下で ROLE_001 になる
+            currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
+        }
+        if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
+            requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
+        }
+        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）に限り、関所より先に剥奪権限を判定する
+        // （操作権限のない利用者へ TEAM_073 で公開範囲を示さない。従来どおり COMMON_002）。
+        // 関所の対象外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
+        boolean entryGated = "TEAM".equals(scopeType)
+                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName());
+        if (entryGated) {
+            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
+        }
+        requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
-        UserRoleEntity current = findUserRole(targetUserId, scopeId, scopeType)
-                .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
+        UserRoleEntity current = currentOpt.orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
 
         boolean currentAdmin = isAdminRole(current);
         if (currentAdmin || requestedAdmin) {
@@ -299,13 +373,8 @@ public class RoleService {
             throw new BusinessException(RoleErrorCode.ROLE_001);
         }
 
-        // F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
-        // 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
-        // AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
-        // AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
-        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                targetUserId, scopeId, scopeType, requestedRole.getName())) {
-            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+        if (!entryGated) {
+            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
         }
 
         // 既存を削除して新規作成
@@ -356,6 +425,7 @@ public class RoleService {
     @Transactional
     public void removeMember(Long scopeId, String scopeType, Long targetUserId, Long operatorUserId) {
         lockUsers(operatorUserId, targetUserId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, operatorUserId);
 
@@ -414,7 +484,23 @@ public class RoleService {
         // F00.5 認可基盤: memberships の在籍も同時に終了させる（在籍が認可の真実の源）。
         // 本メソッドは ADMIN 保護をバイパスする安全弁だが、直前の user_roles 削除を flush 済みのため
         // membership 側の最後の ADMIN 保護（user_roles 参照）も同様に発火せず、保護バイパスの性質を保つ。
-        leaveMembershipForRoleRevoke(targetUserId, scopeId, scopeType, LeaveReason.REMOVED, null);
+        // F06.4.1 §8: 本メソッドの呼出元は退会処理（AccountPurge → RolePurgeScopeExecutor・孤児補正バッチ）の
+        // 内部経路だけなので、加入期間の終了理由に ACCOUNT_WITHDRAWAL を明示する（leaveReason=REMOVED は通常除名と
+        // 同じため推測に使わない）。終了本体は MembershipService#leave に委譲し、在籍行が無ければ
+        // leaveMembershipForRoleRevoke と同じく MembershipChangedEvent(REMOVED) を補填発火する。
+        // 対象 user は冒頭で行ロック済みなので、在籍行 ID の取得から終了までの間に他の終了は割り込まない。
+        ScopeType membershipScope = "TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+        Optional<Long> activeMembershipId =
+                membershipService.findActiveMembershipIdForUpdate(targetUserId, membershipScope, scopeId);
+        if (activeMembershipId.isPresent()) {
+            MembershipLeaveRequest withdrawal = new MembershipLeaveRequest();
+            withdrawal.setLeaveReason(LeaveReason.REMOVED);
+            withdrawal.setEndCause(MembershipEndCause.ACCOUNT_WITHDRAWAL);
+            membershipService.leave(activeMembershipId.get(), withdrawal);
+        } else {
+            eventPublisher.publishEvent(new MembershipChangedEvent(
+                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.REMOVED));
+        }
     }
 
     /**
@@ -423,6 +509,7 @@ public class RoleService {
     @Transactional
     public void leaveScope(Long userId, Long scopeId, String scopeType) {
         lockUsers(userId);
+        lockTeamRowBeforeRoleRevoke(scopeId, scopeType);
         Optional<UserRoleEntity> currentRole = findUserRole(userId, scopeId, scopeType);
         if (currentRole.isEmpty()) {
             ScopeType membershipScope = "TEAM".equals(scopeType)
@@ -545,6 +632,27 @@ public class RoleService {
      */
     public List<Long> getAdminUserIdsByTeamId(Long teamId) {
         return userRoleRepository.findAdminUserIdsByTeamIds(List.of(teamId));
+    }
+
+    /**
+     * 指定チームの「ADMIN、または指定権限を持つ DEPUTY_ADMIN」のユーザー ID 一覧を返す。
+     *
+     * <p>シフト変更依頼の管理者宛通知（ADMIN ＋ MANAGE_SHIFTS を持つ DEPUTY_ADMIN）の受信者解決用。
+     * 所属中の ADMIN（{@code findActiveAdminUserIdsByTeamId}。ロールだけ残って退会済みの ADMIN は除く）と
+     * {@code findDeputyAdminUserIdsByTeamIdAndPermission}（権限を持つ DEPUTY_ADMIN。ロール定義・
+     * 権限グループの両経路、チーム所属中のみ）を合わせる。既存の {@code findAdminUserIdsByTeamId}
+     * （他の呼び出し元あり）の挙動は変えない。
+     * 宛先は引数のチームの管理者だけで、他チームの管理者は含まれない。</p>
+     *
+     * @param teamId         対象チーム ID
+     * @param permissionName 副管理者に要求する権限名（例: {@code "MANAGE_SHIFTS"}）
+     * @return 重複のない受信者のユーザー ID 一覧
+     */
+    public List<Long> getAdminAndPermittedDeputyUserIdsByTeamId(Long teamId, String permissionName) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(
+                userRoleRepository.findActiveAdminUserIdsByTeamId(teamId));
+        ids.addAll(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(teamId, permissionName));
+        return new ArrayList<>(ids);
     }
 
     /**
@@ -793,6 +901,8 @@ public class RoleService {
     @Transactional
     public void transferOwnership(Long scopeId, String scopeType, Long currentUserId, Long targetUserId) {
         Map<Long, UserState> lockedUserStates = userRowLockService.lockAll(currentUserId, targetUserId);
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(targetUserId);
         if (currentUserId.equals(targetUserId)) {
             throw new BusinessException(RoleErrorCode.ROLE_001);
         }
@@ -908,6 +1018,18 @@ public class RoleService {
         };
     }
 
+    /**
+     * CMP-261124-0159: チームの除名・自主退会は、ロール行・在籍行を変える前にチーム行を {@code FOR SHARE} で取り、非公開化
+     * （チーム行 FOR UPDATE → 在籍行 → user_roles の GUEST 削除）と直列化する（F01.2 03 のロック順: users → teams →
+     * user_roles・memberships）。user_roles を先に消してから在籍行をロックすると、非公開化と逆順になり循環待ちになる。
+     * 利用者行のロックの直後、スナップショットを作る読み取りより前に呼ぶ（以後の読み取りは非公開化の確定後の状態を見る）。
+     */
+    private void lockTeamRowBeforeRoleRevoke(Long scopeId, String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+        }
+    }
+
     /** F01.2: role変更・離脱後に不適格なpermission group割当を同一Txで除去する。 */
     private void lockUsers(Long... userIds) {
         userRowLockService.lockAll(userIds);
@@ -940,7 +1062,10 @@ public class RoleService {
         req.setRoleKind(RoleKind.MEMBER);
         req.setInvitedBy(invitedBy);
         req.setSource(source);
-        membershipService.join(req);
+        // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
+        // role の取引の中なので、ここで判定してから呼ぶ。
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)), () -> membershipService.join(req));
     }
 
     /**

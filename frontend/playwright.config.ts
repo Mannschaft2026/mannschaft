@@ -6,6 +6,9 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env.test') })
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:8081'
 
+/** SYSTEM_ADMIN 専用の実機 spec（運営アカウント e2e-operator で実行。チーム ADMIN の e2e-admin とは別アカウント）。 */
+const REAL_OPERATOR_SPECS = ['**/real/admin/system-admin.spec.ts', '**/real/admin/incident-banner-real.spec.ts']
+
 export default defineConfig({
   globalSetup: './tests/e2e/global.setup.ts',
   testDir: './tests/e2e',
@@ -78,6 +81,11 @@ export default defineConfig({
       name: 'setup-real-admin',
       testMatch: /.*real-admin\.setup\.ts/,
     },
+    // Setup: 実機テスト用運営アカウント（SYSTEM_ADMIN 専用・どこにも所属しない）の認証状態を保存
+    {
+      name: 'setup-real-operator',
+      testMatch: /.*real-operator\.setup\.ts/,
+    },
     // 実機テスト: 一般ユーザー（real/ 配下のみ実行）
     // storageState が存在しない場合は各テスト内の loginIfNeeded() でフォールバックする
     {
@@ -91,12 +99,20 @@ export default defineConfig({
       // F01.2.1 の実機E2E は作成データの後始末を globalTeardown で行うため、専用設定 playwright-f0121.config.ts で実行する。
       // CMP-261103-1225 の N+1 実機E2E は前提データを専用の globalSetup で作るため、専用設定 playwright-n1p1.config.ts で実行する。
       // CMP-261105-1507 の既存不具合修正の実機E2E も前提データを専用の globalSetup で作るため、専用設定 playwright-cmp1507.config.ts で実行する。
+      // CMP-261113-0110 の GROUP_DM 導出名実機E2E は専用設定 playwright-gdm.config.ts で実行する。
       testIgnore: [
         '**/real/team-restore-ui.spec.ts',
         '**/real/password-generator.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
         '**/real/cmp1507-*.real.spec.ts',
+        '**/real/chat-group-dm-derived-name.spec.ts',
+        // 専用設定 playwright-cmp0900.config.ts でのみ実行（BE 8081 / FE 3001・自前で作った前提データの後始末あり）
+        '**/real/cmp-261118-0900-*.real.spec.ts',
+        // 専用設定 playwright-cmp261124-0159.config.ts でのみ実行（非公開チーム・閲覧者 4 種の seed と環境変数が前提。前提不足は赤で未実施を知らせる設計）
+        '**/real/team-access-gate/**',
+        // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
+        '**/real/action-memo-team-post-split.spec.ts',
       ],
       dependencies: ['setup-real-user'],
     },
@@ -108,7 +124,19 @@ export default defineConfig({
         storageState: 'tests/e2e/.auth/real-admin.json',
       },
       testMatch: '**/real/admin/**/*.spec.ts',
+      // SYSTEM_ADMIN 専用の spec は運営アカウント（chromium-real-operator）で実行する（戦役 Z-A PR2: 運営はテナントに所属しない）
+      testIgnore: REAL_OPERATOR_SPECS,
       dependencies: ['setup-real-admin'],
+    },
+    // 実機テスト: 運営アカウント（SYSTEM_ADMIN 専用。チーム・組織に所属しない）
+    {
+      name: 'chromium-real-operator',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: 'tests/e2e/.auth/real-operator.json',
+      },
+      testMatch: REAL_OPERATOR_SPECS,
+      dependencies: ['setup-real-operator'],
     },
   ],
 

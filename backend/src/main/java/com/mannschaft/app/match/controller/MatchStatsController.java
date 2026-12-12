@@ -7,6 +7,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.OrgScopeId;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.match.MatchErrorCode;
@@ -50,6 +51,7 @@ import java.time.LocalDateTime;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/02_playing_time_and_aggregation.md §F.1 / §F.2 / §F.3</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchStatsController")
 @RequestMapping("/api/v1/organizations/{orgId}")
 @Tag(name = "試合統計", description = "F08.10 個人・チーム集計")
@@ -152,7 +154,8 @@ public class MatchStatsController {
 
     @GetMapping("/teams/{teamId}/match-stats")
     @Operation(summary = "チーム統計（メンバー以上・ランキングは MEMBER 以上＝SUPPORTER 除外）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    // CMP-261124-0159: チーム統計はチームの中身。非公開チームでは正式メンバー以上だけ（共通の門。在籍サポーター等は部外者と同一応答）
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<TeamMatchStatsResponse>> getTeamStats(
             @PathVariable OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -161,8 +164,9 @@ public class MatchStatsController {
             @RequestParam(required = false) MatchKind kind,
             @RequestParam(required = false) Sport sport) {
         Long viewer = SecurityUtils.getCurrentUserId();
-        // 第一防御（Service 層相当の明示判定）: メンバー以上であること
-        if (!accessControlService.isMember(viewer, teamId.value(), SCOPE_TEAM)) {
+        // 第一防御（Service 層相当の明示判定）: チームの中身を読めること（CMP-261124-0159: 共通の門。非公開チームでは正式メンバー以上。
+        // SYSTEM_ADMIN を特別扱いしない）。@PreAuthorize も同じ門で判定する。
+        if (!aggregationService.canViewTeamMatchContent(viewer, teamId.value())) {
             throw new BusinessException(MatchErrorCode.MATCH_010);
         }
         // playerRankings は MEMBER 以上（SUPPORTER 除外・02 §F.3）。SUPPORTER はランキングを隠す。
@@ -204,7 +208,9 @@ public class MatchStatsController {
         boolean publicProfile = userRepository.findById(targetUserId)
                 .map(UserEntity::isPublicProfileEnabled)
                 .orElse(false);
-        if (publicProfile && accessControlService.isMember(viewer, teamId, SCOPE_TEAM)) {
+        // CMP-261124-0159: 閲覧者側はチームの中身を読めること（共通の門。非公開チームでは正式メンバー以上。拒否は従来どおり MATCH_010 で、
+        // 公開範囲によって拒否の応答を変えない）
+        if (publicProfile && aggregationService.canViewTeamMatchContent(viewer, teamId)) {
             return;
         }
         throw new BusinessException(MatchErrorCode.MATCH_010);

@@ -44,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -63,7 +64,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * の {@code COMMON_000} → 401（status のみ検証）。</p>
  *
  * <p><b>4象限＋BOLA秘匿</b>: 非メンバー（outsider・403）/ 別 scope ADMIN（teamB の ADMIN が
- * teamA の URL を叩く越境・403）/ 非 ADMIN メンバー（閲覧系 200・変更系 403）/ 正当 ADMIN（成功）。
+ * teamA の URL を叩く越境・403）/ 非 ADMIN メンバー（設定の閲覧だけ 200。カルテ本体・薬剤レシピ・問診票・顧客別一覧・
+ * 経過グラフの閲覧と変更系はすべて 403。CMP-261205-2113）/ 正当 ADMIN（成功）。
  * さらに「teamB ADMIN が自チームの URL（path teamId=teamB）で teamA 配下の entity ID を指定する」
  * 横アクセスは {@code findByIdAndTeamId} 不一致 → CHART_xxx NOT_FOUND → <b>404 で存在秘匿</b>
  * されることを 6 Controller の代表エンドポイントで検証する。</p>
@@ -131,7 +133,9 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, adminBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, adminBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
-        // outsiderId / customerAId はどのチームにも所属させない。
+        // カルテの顧客はチームに在籍する正式メンバーに限る（CMP-261205-2114。作成・コピーの 201 の前提）。
+        MembershipTestHelper.insertMembership(em, customerAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        // outsiderId はどのチームにも所属させない。
 
         ChartRecordEntity chartA = chartRecordRepository.save(ChartRecordEntity.builder()
                 .teamId(teamAId)
@@ -213,11 +217,12 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは403（CMP-261205-2113 AC-4: 一覧は管理者だけ）")
+        void 非ADMINメンバーは403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts", teamAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
@@ -311,16 +316,19 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは403（CMP-261205-2113 AC-4: 詳細は管理者だけ）")
+        void 非ADMINメンバーは403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId))
                     .andExpect(status().isOk());
@@ -358,6 +366,8 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当ADMINは200")
         void 正当ADMINは200() throws Exception {
+            chartPhotoRepository.deleteById(photoAId);
+            chartPhotoRepository.flush();
             setAuth(adminAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/charts/{id}", teamAId, chartAId)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -509,11 +519,12 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは顧客別一覧200")
-        void 非ADMINメンバーは顧客別一覧200() throws Exception {
+        @DisplayName("非ADMINメンバーは顧客別一覧403（CMP-261205-2113 AC-4）")
+        void 非ADMINメンバーは顧客別一覧403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/customer/{userId}", teamAId, customerAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
@@ -525,11 +536,12 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは経過グラフ200")
-        void 非ADMINメンバーは経過グラフ200() throws Exception {
+        @DisplayName("非ADMINメンバーは経過グラフ403（CMP-261205-2113 AC-4）")
+        void 非ADMINメンバーは経過グラフ403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/customer/{userId}/progress", teamAId, customerAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
     }
 
@@ -617,11 +629,12 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは一覧200")
-        void 非ADMINメンバーは一覧200() throws Exception {
+        @DisplayName("非ADMINメンバーは一覧403（CMP-261205-2113 AC-4: 薬剤レシピは管理者だけ）")
+        void 非ADMINメンバーは一覧403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}/formulas", teamAId, chartAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
@@ -716,11 +729,12 @@ class ChartScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは取得200")
-        void 非ADMINメンバーは取得200() throws Exception {
+        @DisplayName("非ADMINメンバーは取得403（CMP-261205-2113 AC-4: 問診票は管理者だけ）")
+        void 非ADMINメンバーは取得403() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/charts/{id}/intake-form", teamAId, chartAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test

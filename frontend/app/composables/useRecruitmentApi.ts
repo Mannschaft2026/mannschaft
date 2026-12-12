@@ -54,6 +54,11 @@ export function useRecruitmentApi() {
     setDistributionTargets: applications.setDistributionTargets,
     confirmApplication: applications.confirmApplication,
     // ----- キャンセルポリシー・検索 (useRecruitmentCrud) -----
+    listTemplates: crud.listTemplates,
+    createTemplate: crud.createTemplate,
+    updateTemplate: crud.updateTemplate,
+    archiveTemplate: crud.archiveTemplate,
+    createFromTemplate: crud.createFromTemplate,
     listTeamCancellationPolicies: crud.listTeamCancellationPolicies,
     createCancellationPolicy: crud.createCancellationPolicy,
     getCancellationPolicy: crud.getCancellationPolicy,
@@ -69,7 +74,6 @@ export function useRecruitmentApi() {
     getPenaltySetting: matching.getPenaltySetting,
     upsertPenaltySetting: matching.upsertPenaltySetting,
     getScopePenalties: matching.getScopePenalties,
-    liftPenalty: matching.liftPenalty,
     getMyPenalties: matching.getMyPenalties,
     // ----- F03.11.1 キャンセル料の免除 (useRecruitmentCancellationFee) -----
     listCancellationRecords: cancellationFee.listCancellationRecords,

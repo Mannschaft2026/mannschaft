@@ -19,7 +19,9 @@ final class ShiftBudgetConsumptionCancelRaceTestFixture {
     static ShiftScheduleEntity schedule(Long teamId, ShiftScheduleStatus status) {
         return ShiftScheduleEntity.builder().teamId(teamId).title("0717取消競合")
                 .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.of(2026, 7, 1))
-                .endDate(LocalDate.of(2026, 7, 7)).status(status).build();
+                .endDate(LocalDate.of(2026, 7, 7)).status(status)
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.of(2026, 6, 20, 10, 0) : null)
+                .build();
     }
 
     static ShiftSlotEntity slot(Long scheduleId) {
@@ -37,7 +39,7 @@ final class ShiftBudgetConsumptionCancelRaceTestFixture {
 
     static ShiftBudgetConsumptionEntity consumption(Long allocationId, Long scheduleId, Long slotId,
                                                      BigDecimal amount, ShiftBudgetConsumptionStatus status) {
-        return ShiftBudgetConsumptionEntity.builder().allocationId(allocationId).shiftId(scheduleId)
+        return ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15)).allocationId(allocationId).shiftId(scheduleId)
                 .slotId(slotId).userId(9173L).hourlyRateSnapshot(amount).hours(BigDecimal.ONE)
                 .amount(amount).currency("JPY").status(status).recordedAt(LocalDateTime.now()).build();
     }

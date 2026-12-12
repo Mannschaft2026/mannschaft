@@ -1,11 +1,13 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.AdminTicketRequest;
 import com.mannschaft.app.queue.dto.CreateTicketRequest;
 import com.mannschaft.app.queue.dto.TicketResponse;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueTicketService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,6 +35,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * read・発券系は membership、管理操作（全チケット一覧・チケット操作・次の呼び出し）は ADMIN を要求し、
  * ID 指定 API は対象エンティティ由来の scope と URL パスの {@code teamId} を突合して越境参照を 404 で秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue")
 @Tag(name = "順番待ちチケット管理", description = "F03.7 順番待ちチケットの発行・操作")
@@ -41,6 +44,8 @@ public class QueueTicketController {
 
     private final QueueTicketService ticketService;
     private final QueueAccessGuard accessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final QueueContentAccessGate contentGate;
 
     /**
      * チケットを発行する。
@@ -69,7 +74,7 @@ public class QueueTicketController {
     public ResponseEntity<ApiResponse<List<TicketResponse>>> listWaitingTickets(
             @PathVariable Long teamId,
             @PathVariable Long counterId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireCounterInScope(counterId, QueueScopeType.TEAM, teamId);
         List<TicketResponse> tickets = ticketService.listWaitingTickets(counterId);
         return ResponseEntity.ok(ApiResponse.of(tickets));
@@ -84,7 +89,7 @@ public class QueueTicketController {
     public ResponseEntity<ApiResponse<List<TicketResponse>>> listAllTickets(
             @PathVariable Long teamId,
             @PathVariable Long counterId) {
-        accessGuard.requireScopeAdmin(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireCounterInScope(counterId, QueueScopeType.TEAM, teamId);
         List<TicketResponse> tickets = ticketService.listAllTickets(counterId);
         return ResponseEntity.ok(ApiResponse.of(tickets));
@@ -99,7 +104,7 @@ public class QueueTicketController {
     public ResponseEntity<ApiResponse<TicketResponse>> getTicket(
             @PathVariable Long teamId,
             @PathVariable Long ticketId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireTicketInScope(ticketId, QueueScopeType.TEAM, teamId);
         TicketResponse ticket = ticketService.getTicket(ticketId);
         return ResponseEntity.ok(ApiResponse.of(ticket));
@@ -118,8 +123,8 @@ public class QueueTicketController {
     public ResponseEntity<ApiResponse<List<TicketResponse>>> listMyTickets(
             @PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, userId);
-        List<TicketResponse> tickets = ticketService.listMyTickets(userId);
+        contentGate.requireReadable(userId, teamId);
+        List<TicketResponse> tickets = ticketService.listMyTickets(userId, QueueScopeType.TEAM, teamId);
         return ResponseEntity.ok(ApiResponse.of(tickets));
     }
 
@@ -183,7 +188,7 @@ public class QueueTicketController {
     public ResponseEntity<ApiResponse<List<TicketResponse>>> listCategoryTickets(
             @PathVariable Long teamId,
             @PathVariable Long categoryId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireCategoryInScope(categoryId, QueueScopeType.TEAM, teamId);
         List<TicketResponse> tickets = ticketService.listCategoryTickets(categoryId);
         return ResponseEntity.ok(ApiResponse.of(tickets));

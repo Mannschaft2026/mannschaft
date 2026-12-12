@@ -2,6 +2,8 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import com.mannschaft.app.family.service.CareLinkService;
@@ -38,6 +40,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
 @AuthorizedInService
+// 先行リリース 陣 A3-6: マスター裁可 2026-12-06（論点5）で範囲内へ編入したため閉鎖キーを外した。
+// A1 より前と同じくクラス単位の機能別キーは持たず、各メソッドを常時到達（CORE）として宣言する。
 @RestController
 @RequestMapping("/api/v1/care-links/invitations")
 @Tag(name = "ケアリンク（招待）", description = "F03.12 招待トークンを使ったケアリンク承認/拒否")
@@ -49,6 +53,8 @@ public class PublicCareLinkController {
     /**
      * 招待トークンからケアリンク情報を取得する（確認画面表示用）。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink の招待受諾。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/{token}")
     @Operation(summary = "招待トークン情報取得")
     public ResponseEntity<ApiResponse<CareLinkResponse>> getInvitationByToken(
@@ -61,6 +67,8 @@ public class PublicCareLinkController {
     /**
      * 招待を承認してケアリンクをアクティブにする。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink の招待受諾。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/{token}/accept")
     @Operation(summary = "招待承認")
     public ResponseEntity<ApiResponse<CareLinkResponse>> acceptInvitation(
@@ -73,6 +81,8 @@ public class PublicCareLinkController {
     /**
      * 招待を拒否する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink の招待受諾。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/{token}/reject")
     @Operation(summary = "招待拒否")
     public ResponseEntity<Void> rejectInvitation(@PathVariable String token) {

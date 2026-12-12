@@ -37,6 +37,9 @@ mockNuxtImport('useErrorReport', () => () => ({
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
 mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（CMP-261014-1425）。
+// この画面の外部HTTP境界とは別系統なので、フラグ読取APIだけを差し替えて画面のHTTP計数に混ぜない。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 const alpha: DeletedTeamSummary = {
   name: 'Alpha',
@@ -295,7 +298,10 @@ describe('削除済チーム復元の実ページと外部HTTP境界', () => {
       await openConfirm(wrapper)
       await accept()
       expect(external.success).not.toHaveBeenCalled()
-      expect(external.error).toHaveBeenCalled()
+      // 5xx のトーストは useApi が一元的に表示するので、handleApiError（useNotification）は呼ばれないことだけを確認する。
+      // useApi 側で1枚出ることは `app/composables/useApi.5xx-toast.spec.ts` の AC7 が担保する（CMP-261125-1951）。
+      if (failure === 'network') expect(external.error).toHaveBeenCalled()
+      else expect(external.error).not.toHaveBeenCalled()
       expect(
         wrapper.get('[data-testid="restore-restore-alpha"]').attributes('disabled'),
       ).toBeUndefined()

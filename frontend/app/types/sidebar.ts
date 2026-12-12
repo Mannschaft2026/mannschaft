@@ -13,14 +13,12 @@ export interface SidebarItem {
    */
   absolutePath?: string
   moduleSlug: string | null
-  /**
-   * 機能ゲート（gate_key。`constants/featureGates.ts` の GATE_ROUTE_MAP と同じ値）。
-   * 指定された項目は、そのフラグが ON のときだけ表示する（OFF・未取得は非表示。SYSTEM_ADMIN も同様）。
-   * route 層 middleware が弾くページへの導線を出さない（見えるものは必ず踏める）ための仕組み。
-   */
-  gateKey?: string
   requiredRole: 'MEMBER' | 'DEPUTY_ADMIN' | 'ADMIN'
-  access?: 'loyalty-operate' | 'scope-admin'
+  /**
+   * 個別の可視判定。`receipt-manage` は領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ
+   * （moduleSlug の判定は残す）。
+   */
+  access?: 'loyalty-operate' | 'scope-admin' | 'shift-manage' | 'shift-hourly-rate' | 'receipt-manage'
 }
 
 export interface SidebarCategory {

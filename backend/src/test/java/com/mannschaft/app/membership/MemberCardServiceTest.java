@@ -1,6 +1,7 @@
 package com.mannschaft.app.membership;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -79,8 +80,21 @@ class MemberCardServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private MemberCardService memberCardService;
+
+    /** 門の管理者専用の読み取りは、従来の checkAdminOrAbove と同一の拒否を返す（親チーム上限の判定は門の単体テストと Matrix IT で確かめる）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void gateDelegatesAdminCheck() {
+        org.mockito.Mockito.lenient().doAnswer(inv -> {
+            accessControlService.checkAdminOrAbove(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            return null;
+        }).when(scopeContentAccessGate).checkScopeAdminOrAboveContentAccess(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
 
     // ========================================
     // テスト用定数・ヘルパー
@@ -222,8 +236,6 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            doNothing().when(accessControlService)
-                    .checkOwnerOrAdmin(USER_ID, USER_ID, SCOPE_ID, "TEAM");
             given(nameResolverService.resolveScopeName("TEAM", SCOPE_ID)).willReturn("テストチーム");
 
             // When
@@ -281,8 +293,8 @@ class MemberCardServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 他人の会員証でMEMBERSHIP_002例外")
-        void 取得_他人の会員証_MEMBERSHIP002例外() {
+        @DisplayName("異常系: 他人の会員証でMEMBERSHIP_001例外")
+        void 取得_他人の会員証_MEMBERSHIP001例外() {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
@@ -293,7 +305,7 @@ class MemberCardServiceTest {
             assertThatThrownBy(() -> memberCardService.getQrToken(CARD_ID, otherUserId))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("MEMBERSHIP_002"));
+                            .isEqualTo("MEMBERSHIP_001"));
         }
 
         @Test
@@ -340,8 +352,8 @@ class MemberCardServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 他人の会員証でMEMBERSHIP_002例外")
-        void 再生成_他人の会員証_MEMBERSHIP002例外() {
+        @DisplayName("異常系: 他人の会員証でMEMBERSHIP_001例外")
+        void 再生成_他人の会員証_MEMBERSHIP001例外() {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
@@ -352,7 +364,7 @@ class MemberCardServiceTest {
             assertThatThrownBy(() -> memberCardService.regenerateQr(CARD_ID, otherUserId))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("MEMBERSHIP_002"));
+                            .isEqualTo("MEMBERSHIP_001"));
         }
 
         @Test
@@ -882,7 +894,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
             given(memberCardRepository.save(any(MemberCardEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
@@ -901,7 +913,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createSuspendedCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.suspend(CARD_ID))
@@ -916,7 +928,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createRevokedCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.suspend(CARD_ID))
@@ -931,7 +943,7 @@ class MemberCardServiceTest {
             // Given: card は実在するがカードスコープの isMember が false（非メンバー・越境）
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.suspend(CARD_ID))
@@ -957,7 +969,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createSuspendedCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
             given(memberCardRepository.save(any(MemberCardEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
@@ -976,7 +988,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createRevokedCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.reactivate(CARD_ID))
@@ -991,7 +1003,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.reactivate(CARD_ID))
@@ -1006,7 +1018,7 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createSuspendedCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            given(accessControlService.isMember(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() -> memberCardService.reactivate(CARD_ID))
@@ -1032,8 +1044,6 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            doNothing().when(accessControlService)
-                    .checkOwnerOrAdmin(USER_ID, USER_ID, SCOPE_ID, "TEAM");
 
             LocalDateTime from = LocalDateTime.now().minusDays(7);
             LocalDateTime to = LocalDateTime.now();
@@ -1069,8 +1079,6 @@ class MemberCardServiceTest {
             // Given
             MemberCardEntity card = createActiveCard();
             given(memberCardRepository.findByIdAndDeletedAtIsNull(CARD_ID)).willReturn(Optional.of(card));
-            doNothing().when(accessControlService)
-                    .checkOwnerOrAdmin(USER_ID, USER_ID, SCOPE_ID, "TEAM");
             given(checkinRepository.findByMemberCardIdAndCheckedInAtBetweenOrderByCheckedInAtDesc(
                     eq(CARD_ID), any(LocalDateTime.class), any(LocalDateTime.class)))
                     .willReturn(List.of());

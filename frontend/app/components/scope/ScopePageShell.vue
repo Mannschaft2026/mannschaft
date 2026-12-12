@@ -25,6 +25,12 @@ const props = withDefaults(
     tabs: ScopeTab[]
     /** 現在アクティブなタブ key（親がルート末尾セグメントから導出して渡す）。 */
     activeTab: string
+    /** メンバー親タブ配下の一覧／紹介導線。親が既存の権限・モジュール判定を済ませて渡す。 */
+    memberTabs?: ScopeTab[]
+    /** メンバー導線で現在アクティブな子 key。 */
+    memberTabActive?: string
+    /** 共通メンバー導線のアクセシブルな名前。 */
+    memberNavigationLabelKey?: string
     /** サイドバーに描画するコンポーネント（null 許容: 村など不要な場合）。 */
     sidebar?: Component | null
     /** サイドバーコンポーネントへ渡す props。 */
@@ -37,6 +43,9 @@ const props = withDefaults(
     lens?: boolean
   }>(),
   {
+    memberTabs: () => [],
+    memberTabActive: '',
+    memberNavigationLabelKey: 'common.menu',
     sidebar: null,
     sidebarProps: () => ({}),
     // 呼び出し元を増やしても従来の表示を変えない。権限で隠すページだけ false を渡す。
@@ -51,10 +60,19 @@ const emit = defineEmits<{
 }>()
 
 const route = useRoute()
+const { filterAvailable } = useRouteAvailability()
 
-/** 描画対象のタブ（visible が明示的に false のものを除外）。 */
+/**
+ * 描画対象のタブ（visible が明示的に false のもの、遷移先が閉鎖中・機能別キー OFF のものを除外）。
+ * 閉鎖先の判定は共通部品に一本化している（先行リリース A4-2。CMP-261201-2347）。
+ */
 const visibleTabs = computed<ScopeTab[]>(() =>
-  props.tabs.filter(tab => tab.visible !== false),
+  filterAvailable(props.tabs.filter(tab => tab.visible !== false), tab => tab.to),
+)
+
+/** 親が許可したメンバー導線だけを描画する（閉鎖先は除く）。片方だけでも行き止まりを作らない。 */
+const visibleMemberTabs = computed<ScopeTab[]>(() =>
+  filterAvailable(props.memberTabs.filter(tab => tab.visible !== false), tab => tab.to),
 )
 
 /** サイドバー Drawer の開閉。ルート変更時に閉じる（layouts/team.vue L13-15 のパターン）。 */
@@ -126,6 +144,29 @@ const lensModel = computed<boolean>({
         </div>
       </div>
     </div>
+
+    <!-- メンバー親タブ配下の共通導線。名簿／紹介それぞれの既存ルートを再利用する。 -->
+    <nav
+      v-if="visibleMemberTabs.length > 0"
+      class="flex gap-2 border-b border-surface-200 bg-surface-50 px-6 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+      :aria-label="$t(memberNavigationLabelKey)"
+      data-testid="scope-member-subnav"
+    >
+      <NuxtLink
+        v-for="tab in visibleMemberTabs"
+        :key="tab.key"
+        :to="tab.to"
+        class="min-h-11 rounded px-3 py-2 no-underline"
+        :class="tab.key === memberTabActive
+          ? 'bg-primary-100 font-medium text-primary-800 dark:bg-primary-900 dark:text-primary-100'
+          : 'text-surface-700 hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-700'"
+        :aria-current="tab.key === memberTabActive ? 'page' : undefined"
+        :data-testid="`scope-member-subnav-${tab.key}`"
+      >
+        <i :class="tab.icon" aria-hidden="true" />
+        <span class="ml-2">{{ $t(tab.labelKey) }}</span>
+      </NuxtLink>
+    </nav>
 
     <!-- タブ本体（子）— 永続シェル下で差し替え -->
     <div class="px-6 pb-6">

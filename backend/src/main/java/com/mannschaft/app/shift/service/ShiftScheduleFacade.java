@@ -3,18 +3,27 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.shift.ShiftErrorCode;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.ShiftStatusImpactAction;
+import com.mannschaft.app.shift.dto.ShiftStatusImpactResponse;
+import com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
+import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * シフトスケジュールの <b>認可ファサード</b>（トランザクションの外）。手動リマインドもここに置く。
@@ -24,38 +33,52 @@ import java.util.List;
  * 流れは「{@link ShiftScheduleService#resolveScope} の readOnly な scope 解決（自ドメインのみ・FOR UPDATE なし）→
  * 認可 → {@link ShiftScheduleService} / {@link ShiftPreferenceReminderBatchService} の tx 本体（中で読み直す）」。
  * Controller は本クラスだけを呼ぶ。名前を {@code *AccessService} / {@code *AccessGate} にしないのは、
- * 呼んだだけで認可シグナル扱いになり本クラス内の認可漏れを AuthzControllerGuard が見逃すのを避けるため。</p>
+ * 呼んだだけで認可シグナル扱いになり本クラス内の認可漏れを AuthzControllerGuard が見逃すのを避けるため。
+ * 管理操作の判定は {@link ShiftManageAccessGate}（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ）。</p>
  *
- * <h3>認可表（是正前の契約から変えていない。ただし remind の越境は不在と同じ 404 へ揃えた）</h3>
+ * <h3>認可表（未公開の詳細・サマリは後述の 404 秘匿を適用）</h3>
  * <pre>
  * 主体＼EP                  一覧(teamId)   詳細(id)         作成(teamId)    更新/削除/遷移/サマリ/複製/remind(id)
  * 部外者(越境)              403 COMMON_002 404 SHIFT_001    403 COMMON_002  404 SHIFT_001（remind も。是正前は 403）
  * 同チーム SUPPORTER        403 COMMON_002 403 COMMON_002   403 COMMON_002  403 COMMON_002
  * 同チーム一般メンバー      200            200              403 COMMON_002  403 COMMON_002
- * チーム ADMIN/DEPUTY_ADMIN 200(全件)      200              201             200/204/201
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  200(全件)  200  201             200/204/201
+ * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  切替OFF=一般メンバーと同じ／閲覧切替ON=閲覧だけ管理者の形（一覧・詳細・サマリ）。
+ *                           作成・更新・削除・遷移・複製・remind は切替に関わらず 403 COMMON_002
  * user_roles のみの ADMIN   403 COMMON_002 200              201             200/204/201（一覧は是正前から在籍を要求。広げない）
- * SYSTEM_ADMIN(非/メンバー) 200(全件)      200              201             200/204/201
+ * user_roles のみの DEPUTY_ADMIN（MANAGE_SHIFTS 無し・切替 OFF） 一覧 403／詳細 403 COMMON_002（所属者。越境の 404 にはしない）／
+ *                           作成・更新等も 403 COMMON_002（MANAGE_SHIFTS 無し）。在籍していないので一般メンバーとしても見られない
+ * SYSTEM_ADMIN(チームロール無し) 一覧 403 COMMON_002／他は部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない）
  * 対象不在・親削除済み      (n/a)          404 SHIFT_001    (n/a)           404 SHIFT_001
  * </pre>
- * <p>未公開（DRAFT・ARCHIVED で publishedAt なし）の詳細は、一般メンバーには 404 SHIFT_001 へ寄せる
- * （越境・SUPPORTER の判定の後。SUPPORTER は公開状態に依らず 403。存在オラクル対策）。一覧・作成は {@code ?teamId=} 直接指定なので越境も不在も 403 のまま（隠さない）。</p>
+ * <p>未公開（DRAFT・ARCHIVED で publishedAt なし）の詳細・サマリは、一般メンバーには 404 SHIFT_001 へ寄せる
+ * （存在オラクル対策）。SUPPORTER は公開状態に依らず既存の 403 を維持する。
+ * 一覧・作成は {@code ?teamId=} 直接指定なので越境も不在も 403 のまま（隠さない）。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class ShiftScheduleFacade {
 
     private static final String TEAM = "TEAM";
+    private static final long PUBLICATION_RETRY_BUDGET_NANOS = Duration.ofSeconds(1).toNanos();
+    private static final long PUBLICATION_RETRY_INTERVAL_NANOS = Duration.ofMillis(50).toNanos();
 
     private final ShiftScheduleService scheduleService;
     private final ShiftPreferenceReminderBatchService reminderService;
-    private final ScopeConcealingAccessGate accessGate;
+    private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
+    private final TeamService teamService;
+    /** CMP-261115-1821: 公開の予算連動判定の値を公開 TX の外で取得する口（実装は shiftbudget）。 */
+    private final ShiftPublicationBudgetContextPort publicationBudgetContextPort;
+    /** CMP-261203-1211 PR-2: 影響件数の照会は ToDo の取消・再開と同じ述語を ToDo ドメインの Service で数える。 */
+    private final ShiftScheduleTodoArchiveService todoArchiveService;
 
     /**
      * チームのシフトスケジュール一覧を取得する（期間指定は {@code from}・{@code to} が両方あるとき）。
      *
-     * <p>SYSTEM_ADMIN、または当該チームの非 SUPPORTER メンバーのみ。それ以外は 403（{@code COMMON_002}）。
-     * 管理者側（SYSTEM_ADMIN・ADMIN 以上）は未公開も含めて全量、一般メンバーは公開済みのみ。</p>
+     * <p>当該チームの非 SUPPORTER メンバーのみ。それ以外（チームロールを持たない SYSTEM_ADMIN を含む）は
+     * 403（{@code COMMON_002}）。管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN、または閲覧切替 ON の
+     * DEPUTY_ADMIN）は未公開も含めて全量、一般メンバーは公開済みのみ。</p>
      *
      * @param teamId チームID
      * @param from   期間開始（null なら期間指定なし）
@@ -64,14 +87,13 @@ public class ShiftScheduleFacade {
      * @return シフトスケジュール一覧
      */
     public List<ShiftScheduleResponse> listSchedules(Long teamId, LocalDate from, LocalDate to, Long userId) {
-        boolean systemAdmin = accessControlService.isSystemAdmin(userId);
-        if (!systemAdmin) {
-            if (!accessControlService.isMember(userId, teamId, TEAM)
-                    || accessControlService.isSupporter(userId, teamId, TEAM)) {
-                throw new BusinessException(CommonErrorCode.COMMON_002);
-            }
+        // ?teamId= 直接指定のため越境・権限不足とも 403。SYSTEM_ADMIN を特別扱いしない（§3.6）。
+        // 在籍の判定は共通の門（在籍 かつ 親チーム上限の内側。CMP-261124-0159 PR-W5）。
+        if (!manageGate.canAccessContent(userId, teamId)
+                || accessControlService.isSupporter(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        boolean privileged = systemAdmin || accessControlService.isAdminOrAbove(userId, teamId, TEAM);
+        boolean privileged = manageGate.canView(userId, teamId);
         if (from != null && to != null) {
             return scheduleService.listSchedulesByPeriod(teamId, from, to, privileged);
         }
@@ -81,7 +103,8 @@ public class ShiftScheduleFacade {
     /**
      * シフトスケジュールを単体取得する。
      *
-     * <p>管理者側（SYSTEM_ADMIN・ADMIN 以上。user_roles のみの ADMIN も含む）は常に可。それ以外は、所属していなければ越境として 404、
+     * <p>管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN、閲覧切替 ON の DEPUTY_ADMIN。user_roles のみの ADMIN も含む）は常に可。
+     * それ以外（チームロールを持たない SYSTEM_ADMIN を含む）は、所属していなければ越境として 404、
      * SUPPORTER は公開状態に依らず 403、その後に未公開なら 404（SUPPORTER に応答差で公開状態を読ませない）。</p>
      *
      * @param id     スケジュールID
@@ -90,13 +113,12 @@ public class ShiftScheduleFacade {
      */
     public ShiftScheduleResponse getSchedule(Long id, Long userId) {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
-        boolean privileged = isPrivileged(scope.teamId(), userId);
+        boolean privileged = manageGate.canView(userId, scope.teamId());
         if (!privileged) {
             // 越境は不在と同じ 404、SUPPORTER は公開状態に依らず一律 403、未公開の 404 はその後
             // （SUPPORTER に 404/403 の差で公開状態を読ませない。CMP-260826-2127 D-2127-1）。
-            if (!accessControlService.isMember(userId, scope.teamId(), TEAM)) {
-                throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-            }
+            // 所属していない（越境）は不在と同じ 404、所属しているが在籍していない（user_roles のみの副管理者等）は 403。
+            manageGate.requireMemberOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
             if (accessControlService.isSupporter(userId, scope.teamId(), TEAM)) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }
@@ -108,7 +130,7 @@ public class ShiftScheduleFacade {
     }
 
     /**
-     * シフトスケジュールを作成する（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。
+     * シフトスケジュールを作成する（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
      *
      * <p>{@code ?teamId=} 直接指定のため、越境・不在・権限不足はいずれも 403（{@code COMMON_002}）のまま。</p>
      *
@@ -118,14 +140,15 @@ public class ShiftScheduleFacade {
      * @return 作成されたシフトスケジュール
      */
     public ShiftScheduleResponse createSchedule(Long teamId, CreateShiftScheduleRequest req, Long userId) {
-        if (!accessControlService.isSystemAdmin(userId)) {
-            accessControlService.checkAdminOrAbove(userId, teamId, TEAM);
+        manageGate.requireManage(userId, teamId);
+        if (teamService.findTeamSummary(teamId).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         return scheduleService.createSchedule(teamId, req, userId);
     }
 
     /**
-     * シフトスケジュールを更新する（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。
+     * シフトスケジュールを更新する（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
      *
      * @param id     スケジュールID
      * @param req    更新リクエスト
@@ -138,7 +161,7 @@ public class ShiftScheduleFacade {
     }
 
     /**
-     * シフトスケジュールを論理削除する（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。
+     * シフトスケジュールを論理削除する（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
      *
      * <p>親行の FOR UPDATE は認可の後（tx 本体の中）で取る。部外者は他チームの行を掴めない。</p>
      *
@@ -147,36 +170,149 @@ public class ShiftScheduleFacade {
      */
     public void deleteSchedule(Long id, Long userId) {
         requireAdmin(scheduleService.resolveScope(id), userId);
-        scheduleService.deleteSchedule(id, userId);
+        retryPublicationMutation(() -> {
+            scheduleService.deleteSchedule(id, userId);
+            return null;
+        });
     }
 
     /**
-     * シフトスケジュールのステータスを遷移する（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。
+     * シフトスケジュールのステータスを遷移する（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
      *
      * @param id     スケジュールID
      * @param status 遷移先ステータス
      * @param userId 操作者ID
+     * <p>CMP-261115-1821: 公開（PUBLISHED）は、認可の後・公開 TX の前に、現在の枠日付の範囲に重なる予算割当候補と
+     * 予算機能の判定を取得して不変の {@link ShiftPublicationBudgetContext} に固定し、公開 TX へ値として渡す。
+     * 公開 TX の中から shiftbudget・budget・feature の Repository へ到達させないため（D-3T の新規越境を作らない）。</p>
+     *
      * @return 更新されたシフトスケジュール
      */
     public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId) {
-        requireAdmin(scheduleService.resolveScope(id), userId);
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        requireAdmin(scope, userId);
+        if (ShiftScheduleStatus.PUBLISHED.name().equals(status)) {
+            ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId, budgetContext));
+        }
+        if (ShiftScheduleStatus.ARCHIVED.name().equals(status) || ShiftScheduleStatus.ADJUSTING.name().equals(status)) {
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId));
+        }
         return scheduleService.transitionStatus(id, status, userId);
     }
 
+    /** TX本体がロールバックして親行を解放した後だけ待つ。競合が続けば既存の409へ畳む。 */
+    private static <T> T retryPublicationMutation(Supplier<T> operation) {
+        long deadline = System.nanoTime() + PUBLICATION_RETRY_BUDGET_NANOS;
+        while (true) {
+            try {
+                return operation.get();
+            } catch (ShiftPublicationReservationBusyException busy) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0 || TransactionSynchronizationManager.isActualTransactionActive()) {
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+                }
+                try {
+                    TimeUnit.NANOSECONDS.sleep(Math.min(remaining, PUBLICATION_RETRY_INTERVAL_NANOS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT, interrupted);
+                }
+                if (deadline - System.nanoTime() <= 0) {
+                    throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+                }
+            }
+        }
+    }
+
     /**
-     * 充足状況サマリーを取得する（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。
+     * シフト表のアーカイブを解除して公開に戻す（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。
+     * CMP-261203-1211 PR-2）。
+     *
+     * <p>公開と同じく、認可の後・TX の前に予算連動判定の値を固定して TX へ渡す（時給の検証が TX の中から shiftbudget へ
+     * 到達しないため）。他チームは 404（SHIFT_001）、管理者でなければ 403。</p>
+     *
+     * @param id     スケジュールID
+     * @param userId 操作者ID
+     * @return 更新されたシフトスケジュール
+     */
+    public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId) {
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        requireAdmin(scope, userId);
+        ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
+        return retryPublicationMutation(() -> scheduleService.unarchiveSchedule(id, userId, budgetContext));
+    }
+
+    /**
+     * アーカイブ／アーカイブ解除を実行したときの影響件数を返す（権限は解除と同じ。CMP-261203-1211 PR-2）。
+     *
+     * <p>ToDo の件数は実行時と同じ述語で数える（ToDo ドメインの Service に任せる）。{@code ARCHIVE} は PUBLISHED のとき、
+     * {@code UNARCHIVE} は ARCHIVED のときだけ意味があるので、状態に合わない照会は 409（SHIFT_012）。</p>
+     *
+     * @param id      スケジュールID
+     * @param action  {@code ARCHIVE} / {@code UNARCHIVE}
+     * @param userId  操作者ID
+     * @return 影響件数
+     */
+    public ShiftStatusImpactResponse getStatusImpact(Long id, String action, Long userId) {
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        requireAdmin(scope, userId);
+        ShiftStatusImpactAction parsed = EnumInputParser.parse(ShiftStatusImpactAction.class, action, "action");
+        return switch (parsed) {
+            case ARCHIVE -> {
+                requireStatus(scope, ShiftScheduleStatus.PUBLISHED);
+                yield new ShiftStatusImpactResponse(parsed.name(),
+                        todoArchiveService.countCancellableForSchedule(id), 0);
+            }
+            case UNARCHIVE -> {
+                requireStatus(scope, ShiftScheduleStatus.ARCHIVED);
+                yield new ShiftStatusImpactResponse(parsed.name(),
+                        0, todoArchiveService.countReopenableForSchedule(id));
+            }
+        };
+    }
+
+    private void requireStatus(ShiftScheduleScope scope, ShiftScheduleStatus expected) {
+        if (scope.status() != expected) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
+    }
+
+    /** 公開・アーカイブ解除に共通の、予算連動判定の値（認可の後・TX の前に固定する）。 */
+    private ShiftPublicationBudgetContext loadBudgetContext(ShiftScheduleScope scope, Long id) {
+        ShiftSlotDateRange range = scheduleService.findSlotDateRange(id);
+        return range.isEmpty()
+                ? ShiftPublicationBudgetContext.noSlots()
+                : publicationBudgetContextPort.load(scope.teamId(), range.from(), range.to());
+    }
+
+    /**
+     * 充足状況サマリーを取得する（閲覧扱い: ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN、閲覧切替 ON の DEPUTY_ADMIN）。
+     *
+     * <p>一般メンバーの未公開シフトは不在と同じ 404 で秘匿してから、既存の管理者ゲートを適用する。
+     * SUPPORTER は全状態で既存の 403 を維持し、公開状態による応答差を新設しない。</p>
      *
      * @param id     スケジュールID
      * @param userId 操作者ユーザーID
      * @return 日付別・ポジション別の充足状況サマリー
      */
     public ShiftScheduleSummaryResponse getScheduleSummary(Long id, Long userId) {
-        requireAdmin(scheduleService.resolveScope(id), userId);
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        // 管理者限定でも、未公開への403と不在404との差から存在が分かる。SUPPORTERの既存403は維持する。
+        if (scope.isHidden() && !manageGate.canView(userId, scope.teamId())) {
+            // 越境は不在と同じ 404、在籍の無い user_roles のみの管理者は所属者向けの 403（getSchedule と同じ順序）。
+            manageGate.requireMemberOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            if (!accessControlService.isSupporter(userId, scope.teamId(), TEAM)) {
+                throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            }
+        }
+        // サマリーは閲覧扱い（閲覧切替 ON の DEPUTY_ADMIN にも許す）。
+        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         return scheduleService.getScheduleSummary(id);
     }
 
     /**
-     * 未提出メンバーへ手動でリマインド通知を送る（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN。COLLECTING のみ）。
+     * 未提出メンバーへ手動でリマインド通知を送る（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。COLLECTING のみ）。
      *
      * <p>越境は不在と同じ 404（{@code SHIFT_001}）。是正前は実在の他チーム ID が 403、不在 ID が 404 で
      * 割れていた（存在オラクル）。Valkey の連打防止ロックは認可の後（tx 本体の先頭）で取るので、
@@ -192,7 +328,7 @@ public class ShiftScheduleFacade {
     }
 
     /**
-     * シフトスケジュールを複製する（複製元の所属チームの SYSTEM_ADMIN、または ADMIN/DEPUTY_ADMIN）。
+     * シフトスケジュールを複製する（複製元の所属チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
      *
      * @param id     複製元ID
      * @param userId 作成者ID
@@ -210,17 +346,6 @@ public class ShiftScheduleFacade {
      * @param userId 操作者
      */
     private void requireAdmin(ShiftScheduleScope scope, Long userId) {
-        accessGate.requireAdminOrConceal(
-                userId, scope.teamId(), TEAM, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-    }
-
-    /**
-     * 管理者側（未公開も全量見てよい立場）かを判定する。SYSTEM_ADMIN を最初に短絡し、次に
-     * user_roles と memberships の 2 系統を統合した {@code isAdminOrAbove} で判定する
-     *（user_roles にだけ ADMIN を持つ利用者を越境と誤判定しない）。
-     */
-    private boolean isPrivileged(Long teamId, Long userId) {
-        return accessControlService.isSystemAdmin(userId)
-                || accessControlService.isAdminOrAbove(userId, teamId, TEAM);
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
     }
 }

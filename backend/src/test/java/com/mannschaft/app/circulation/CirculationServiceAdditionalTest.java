@@ -75,6 +75,8 @@ class CirculationServiceAdditionalTest {
     @Mock private StorageAclService storageAclService;
     @Mock private com.mannschaft.app.common.DomainEventPublisher domainEventPublisher;
     @Mock private AccessControlService accessControlService;
+
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
 
     /** Issue #2715 CMP-055 lot C-5/C-6: newly added i18n dependencies. */
@@ -103,12 +105,17 @@ class CirculationServiceAdditionalTest {
         org.mockito.Mockito.lenient().when(accessControlService.isMember(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembership(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString());
         org.mockito.Mockito.lenient().doNothing().when(accessControlService).checkMembershipOrDescendant(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyBoolean());
-        org.mockito.Mockito.lenient().doNothing().when(contentVisibilityChecker).assertCanView(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+        // CMP-261206-0222: 閲覧判定（CirculationReadAccess#canRead）は可視性基盤の canView を使う。既定は閲覧可。
+        org.mockito.Mockito.lenient().when(contentVisibilityChecker.canView(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
     }
@@ -161,8 +168,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_ステータスフィルタなし_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findReadableByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -176,8 +183,9 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_ステータスフィルタあり_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any())).willReturn(page);
+            given(documentRepository.findReadableByScopeAndStatus(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(CirculationStatus.DRAFT), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                    org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
 
             Page<DocumentResponse> result = service.listDocuments(
@@ -191,8 +199,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_createdByName充填_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findReadableByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             MemberSummary summary = memberSummary(USER_ID, "山田太郎");
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.of(summary));
@@ -209,8 +217,8 @@ class CirculationServiceAdditionalTest {
         void 文書一覧_createdByName未解決_null() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
-            given(documentRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), any())).willReturn(page);
+            given(documentRepository.findReadableByScope(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
             given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
 
@@ -323,6 +331,34 @@ class CirculationServiceAdditionalTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.DUPLICATE_RECIPIENT));
         }
+
+        @Test
+        @DisplayName("AC-0159-17: 起票は門が読めないと判定した者（非公開チームの MEMBER 未満）を、管理者でなければ COMMON_002 で拒否する")
+        void 文書作成_門が不可なら拒否() {
+            CreateDocumentRequest request = new CreateDocumentRequest(
+                    "新文書", "本文", null, null, null, null, null, null,
+                    List.of(new RecipientEntry(50L, null)), null);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, SCOPE_TYPE)).willReturn(false);
+
+            assertThatThrownBy(() -> service.createDocument(SCOPE_TYPE, SCOPE_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verifyNoInteractions(documentRepository, recipientRepository);
+        }
+
+        @Test
+        @DisplayName("AC-0159-17: 要対応集計の未確認回覧は、門が拒否すると COMMON_002 で拒否され、文書を引かない")
+        void 未確認集計_門が拒否() {
+            org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, SCOPE_TYPE);
+
+            assertThatThrownBy(() -> service.getUnconfirmedForUserInScope(SCOPE_TYPE, SCOPE_ID, USER_ID, 5))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verifyNoInteractions(recipientRepository);
+        }
     }
 
     // ========================================
@@ -340,6 +376,8 @@ class CirculationServiceAdditionalTest {
                     .documentId(DOCUMENT_ID).userId(USER_ID).sortOrder(0).build();
             RecipientResponse response = new RecipientResponse(RECIPIENT_ID, DOCUMENT_ID, USER_ID,
                     0, "PENDING", null, null, null, null, null, null, null);
+            // CMP-261206-0222: 文書不在は読めない相手と同一の不在応答になるため、文書の実在を前提に置く
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(createDraft()));
             given(recipientRepository.findByDocumentIdOrderBySortOrderAsc(DOCUMENT_ID))
                     .willReturn(List.of(entity));
             given(circulationMapper.toRecipientResponseList(any())).willReturn(List.of(response));
@@ -508,7 +546,7 @@ class CirculationServiceAdditionalTest {
                     .willReturn(Optional.of(attachment));
             given(documentRepository.save(document)).willReturn(document);
 
-            service.removeAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID);
+            service.removeAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID, USER_ID);
 
             verify(attachmentRepository).delete(attachment);
             assertThat(document.getAttachmentCount()).isEqualTo(0);
@@ -524,7 +562,7 @@ class CirculationServiceAdditionalTest {
                     .willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.removeAttachment(
-                    SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID))
+                    SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, ATTACHMENT_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.ATTACHMENT_NOT_FOUND));

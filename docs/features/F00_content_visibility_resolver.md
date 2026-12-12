@@ -1,6 +1,6 @@
 # F00: ContentVisibilityResolver 共通基盤
 
-> **ステータス**: 🟢 **設計完了**（v1.1 — 第 1 回・第 2 回精査全件反映、マスター裁可済 / 2026-06-05 `_AND_ABOVE` 統一の**目標仕様**確定。コードは後続 wave で追従）
+> **ステータス**: 🟢 **設計完了**（v1.1 — 第 1 回・第 2 回精査全件反映、マスター裁可済 / 2026-06-05 `_AND_ABOVE` 統一の**目標仕様**確定。コードは後続 wave で追従）／🟢 §20 チーム公開範囲によるコンテンツ閲覧上限 設計完了（CMP-261124-0159）
 > **最終更新**: 2026-06-05
 > **マスター裁可済**: §17 Q1 確定（未認証ユーザーは PUBLIC のみ閲覧可、それ以外は fail-closed）
 > **モジュール種別**: 横断基盤（権限管理・共通部品）
@@ -1897,6 +1897,8 @@ canView(documentId, viewerUserId) :=
 - recipients 取得は別 SQL（バルク N+1 回避は `MembershipBatchQueryService` 拡張で Phase D 以降に実施＝Phase C スコープ外）。
 - Projection には `scopeType/scopeId` を載せておき、SystemAdmin 判定や監査用途には対応可能とする。
 - 削除済 document（`deleted_at IS NOT NULL`）は SystemAdmin 以外 fail-closed（既存 §7.5 status ガード規約に従う）。
+- status の正規化: `DRAFT` → DRAFT、`ACTIVE` / `COMPLETED` / `CANCELLED` → PUBLISHED（CMP-261206-0222 で `CANCELLED` を ARCHIVED から変更。取消済みも作成者・あて先が読めないと、一覧と詳細の閲覧範囲が食い違うため）。
+- 作成者本人は recipients 未登録でも可視。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は本 Resolver では判定せず（D-14 により `AccessControlService` に触れない）、回覧板ドメインの唯一の閲覧定義 `CirculationReadAccess#canRead` が先に許可する（F05.2 §6「閲覧範囲」）。
 
 ### 11.3 IDOR 防止
 
@@ -3165,6 +3167,419 @@ type だけ厳格にガードする漸進的アプローチを採用。Phase B �
 | `README.md` | アーキテクチャ図に共通基盤として追加 |
 | `docs/features/F09.8.1_corkboard_pin_dashboard.md` | §5.2 を本基盤前提に書き換え（Phase D 完了後） |
 | `~/.claude/projects/.../memory/project_visibility_enum_unification_pending.md` | 「F00 で本格対応」に状態更新 |
+
+---
+
+## 20. チーム公開範囲によるコンテンツ閲覧上限（CMP-261124-0159・2026-11-25 マスター裁定 MC-261125-0010）
+
+> **ステータス**: 🟢 設計完了
+> **裁定の正本**: [docs/master-confirmations.md](../master-confirmations.md) MC-261125-0010
+> **用語の正本**: 「メンバー限定」の定義は F00.5 §2.6（本節は再定義しない）
+> **関連設計書（本節の分担）**: F01.2（[02 API](F01.2_org_team_member_role/02_api_design.md)・[03 業務](F01.2_org_team_member_role/03_business_logic.md)・[04 Flyway](F01.2_org_team_member_role/04_security_operations.md)：サポーターの入口と非公開化の状態遷移・是正 migration）／F04.6 §6（検索の母集団）／F06.4 §15（活動統計）／F05.1・F05.5 §画面（チーム詳細 403 の理由表示）／各ドメイン設計書の冒頭注記
+
+### 20.1 裁定の要旨と大原則
+
+- **大原則（マスター厳命）**: 他の人・別チーム・別組織など権限範囲外のデータを取得させないこと。本節のすべての規則はこれに従う。
+- チームの公開範囲（`teams.visibility`）は、**そのチームの中身全体の閲覧上限**とする。対象は掲示板・ファイル・タイムライン・活動記録・スケジュール・ギャラリー・アンケート・回覧・KB・TODO/プロジェクト・チャット・フォーム・ダッシュボード・検索・通知/フィードほか、TEAM スコープに属する全コンテンツ。
+- 上限が効くのは `visibility = MEMBERS_AND_ABOVE`（以下「非公開チーム」）のときだけ。非公開チームの中身は**サポーター・ゲスト・部外者（未ログイン含む）・他チーム/他組織の利用者**に見せない。見られるのはそのチームの ADMIN / DEPUTY_ADMIN / MEMBER。
+- 公開側（`PUBLIC` / `GUESTS_AND_ABOVE` / `SUPPORTERS_AND_ABOVE`）は従来どおり、各コンテンツ自身の公開範囲で判定する（上限を足さない。挙動不変）。
+- 組織の `PRIVATE`（= SCOPE_AFFILIATED、サポーター込み）は今回対象外（§20.10 既知課題）。
+- 非公開チームにはサポーター（とゲスト）が**在籍しない**ことを不変条件とする（F01.2 03「非公開化フロー」・是正 migration）。上限判定はこの不変条件が崩れた場合の多層防御も兼ねる。
+
+### 20.2 上限判定の規則（F00 Resolver・親チーム上限）
+
+1. TEAM スコープ（およびスコープ解決の結果 TEAM に帰属する）コンテンツについて、所属チームが非公開チームなら、Resolver は**コンテンツ自身の段の判定（`visibleByLevel`）に加えて**「閲覧者がそのチームを閲覧できること」を AND で課す。
+2. 「そのチームを閲覧できること」の判定は、**チーム詳細の正準判定（`ContentVisibilityChecker` → `TeamVisibilityMapper` → `visibleByLevel`）と同じ規則**を使う（二つ目の判定器を作らない）。非公開チームでは ADMIN / DEPUTY_ADMIN / MEMBER（RolePriority ≦ MEMBER）のみ真。
+3. 公開側のチームでは上限を課さない（規則 1 は `MEMBERS_AND_ABOVE` のときだけ発動）。
+4. 実装位置は §11.6（親 ORG 停止の連鎖ルール）と同じく `AbstractContentVisibilityResolver` の共通テンプレートで強制し、個別 Resolver に分散させない。`UserScopeRoleSnapshot` に「判定対象コンテンツの所属チームのうち非公開チームの ID 集合（`membersOnlyTeamIds`）」を積む。
+5. 一括読み込み: `filterAccessible` / `snapshotForUser` は、対象コンテンツ群の所属チーム ID をまとめて `SELECT id FROM teams WHERE id IN (...) AND visibility = 'MEMBERS_AND_ABOVE'` の **1 本**で引く（コンテンツ件数・チーム数に比例して問い合わせを増やさない。N+1 禁止）。1 リクエスト内のメモ化は §9.3 と同じ方式で、リクエストをまたぐキャッシュは持たない（公開範囲の変更は次のリクエストから即時に効く）。
+6. SYSTEM_ADMIN: **上限を課さない（既存挙動維持）**。各経路の SystemAdmin の結果は本戦役の前後で変わらない（新たなバイパスも新たな拒否も足さない）。共通の門では PR-SA で一元化した。**免除は認証済みの閲覧者本人の既存許可の回復に限る**: 門の API を 2 区分に分ける。(a) 閲覧者本人の読み取り（`canAccessScopeContent` / `checkScopeContentAccess` / `checkScopeContentAccessOrDescendant` / `filterAccessibleTeamIds` / `findTeamIdsBeyondContentCap` / `isBeyondTeamContentCapUnlessSystemAdmin` / `isScopeAdminOrAbove` / `isScopeAdmin` / `hasScopeAdminOrPermission` / `filterScopeAdminOrPermissionScopeIds`）は、従来の判定（在籍確認・管理者ロール・作成者/所有者条件など）を通過した SYSTEM_ADMIN に上限を課さない（非公開チームにサポーター在籍のまま・管理者ロール兼任など）。在籍確認そのものは免除しないため、非在籍・非ロールの SYSTEM_ADMIN は従来どおり拒否。SYSTEM_ADMIN の照会は上限に抵触したときだけ撃つ。(a) の免除は HTTP の書き込みの要求（POST / PUT / PATCH / DELETE）では効かせない（閲覧用の免除を書き込み・参加・編集の資格へ広げない多層防御。`common.ReadRequestContext#isWriteRequest`）。ただし要求のメソッドだけが POST の「中身を返す読み取り相当」（例: フォーム PDF 生成。提出者本人・作成者・管理者の既存認可は免除しない）は、呼び出し側が `isBeyondTeamContentCapUnlessSystemAdminForContentRead` で区分 (a) を明示する。母集団が在籍を保証しない一括判定（例: 個人ダッシュボードの担当 TODO）は `findTeamIdsBeyondContentCapWithoutExemption`（区分 (b)）を使う。(b) 免除なし（`isBeyondTeamContentCap` / `canAccessScopeContentWithoutExemption` / `filterAccessibleUserIdsInTeam`）は、本人以外（宛先・提出者・対象者・確認者）の資格判定、書き込み・参加・編集の資格（本人であっても。例: コルクボードの ALL_MEMBERS 編集・チャンネルの自己参加）、プラットフォーム権限の短絡を認めない機能（シフト。F03.5 04_security_operations）、未認証のトークン経路の宛先判定（確認通知の `confirmByToken` 等）、所有者・個別許可の成功経路に使う。
+7. **チームに在籍しない親組織の ADMIN**: 既存のチーム可視性判定（`visibleByLevel` の `MEMBERS_AND_ABOVE` は**そのチームのスコープでの**ロールだけを見る）に従い、非公開チームの詳細も中身も見えない（部外者と同一扱い）。親組織の ADMIN であることで上限を緩めない。組織の機能として配下チームの情報を集計表示する既存経路（組織ダッシュボード等）は §20.5.2 の棚卸しで個別に分類する。
+8. 未ログイン（`userId = null`）: §17 Q1 どおり PUBLIC のみ。非公開チームの中身は PUBLIC 記事であっても見えない（公開 EP は既存の「非公開チーム」と同じ 404 応答。F06.4 `ActivityPublicContractIT` の等価性番人 AC-32 を本規則込みで維持する）。
+9. **在籍の無いロール（PR-SA）**: 非公開チームでは、TEAM スコープの ADMIN / DEPUTY_ADMIN ロール（`user_roles`）は**在籍（`memberships` の離脱していない行）がある場合だけ**上限の内側に数える（門の `isRegularMemberOrAbove` と同じ規則）。在籍を失ってロールだけが残った元管理者は部外者と同一。適用先は Resolver 基盤（`UserScopeRoleSnapshot.roleOnlyTeamIds`。`MembershipBatchQueryService` が取得済みの在籍行から追加の照会なしで組み立てる）、門の管理権限照会（`isScopeAdminOrAbove` / `isScopeAdmin` / `hasScopeAdminOrPermission`）、および読み取りの要求（書き込みのメソッド `POST` / `PUT` / `PATCH` / `DELETE` 以外。HTTP の要求の外を含む fail-closed。`common.ReadRequestContext`）での `@PreAuthorize` の管理者判定（`AccessGuard#isScopeAdmin` / `isScopeStrictAdmin` / `hasScopePermission`）と秘匿ゲートの管理者短絡（`ScopeConcealingAccessGate`）。公開側のチームでは従来どおりロールだけで通る（挙動不変）。書き込みの要求の管理者判定は本戦役前と同一（在籍の無い `user_roles` の管理者も管理者として通す既存契約。例: `MatchTemplateScopeContractIT`。§20.5.1 の「書き込みは不変条件に依拠する」と同じ扱い）。
+
+### 20.3 共通の門 `ScopeContentAccessGate#checkScopeContentAccess`
+
+Resolver を通らない読み取り経路（スコープ単位の一覧・集計・設定読み取りなど）のために、共通の門 `com.mannschaft.app.common.ScopeContentAccessGate` を新設する（PR #4893 で実装。2026-11-25 殿承認）。メソッド名は既存の `checkMembership` / `isMember` の命名に合わせる。
+
+- **置き場所**: 門は `AccessControlService` / `DefaultAccessControlService` には足さず、トランザクションを開かない common の部品として置く。`DefaultAccessControlService` はクラス単位の `@Transactional` を持つため、公開メソッドを足すとその全てが他ドメイン（membership）の Repository へ推移的に到達する入口になり、番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）の新規違反になるため。門は `AccessControlService` の既存の照会（`isMember`・`isRegularMemberOrAbove`・`getTeamMembershipStates`・`checkMembership`）と下記の非公開チーム判定だけを組み合わせる。
+- **非公開チームの判定**: `com.mannschaft.app.common.MembersOnlyTeamQuery`（実装 `common.visibility.MembersOnlyTeamQueryService`）。`SELECT id FROM teams WHERE id IN (...) AND visibility = 'MEMBERS_AND_ABOVE'` の 1 本（`teams` の id と visibility だけを読む・書かない・キャッシュしない）。親チーム上限は共通の可視性基盤の責務（§20.2 規則 4/5）なので common に置く（team ドメインの Repository 経由にすると、Resolver を通る他ドメインのトランザクション入口すべてに D-3T の新規違反が出る）。Resolver（`MembershipBatchQueryService`）と門が同じ実装を使う。
+- **呼び出し**: 後続 PR は `scopeContentAccessGate.checkScopeContentAccess(...)` / `canAccessScopeContent` / `filterAccessibleTeamIds` / `checkMembershipForWrite` を呼ぶ（`accessControlService.checkScopeContentAccess` は存在しない）。
+
+| メソッド | 契約 |
+|---|---|
+| `void checkScopeContentAccess(Long userId, Long scopeId, String scopeType)` | **既存メソッドの組合せで作る（二つ目の判定器を作らない。精査 M-2）**: `isMember(userId, scopeId, scopeType)` が真、かつ scopeType=TEAM で当該チームが非公開チームなら既存の `isRegularMemberOrAbove(userId, scopeId, "TEAM")`（`DefaultAccessControlService`。在籍が `role_kind=MEMBER`、または在籍したうえで ADMIN / DEPUTY_ADMIN。SUPPORTER・GUEST・非在籍を除く。SYSTEM_ADMIN を特別扱いしない）も真であること。満たさなければ **既存 `checkMembership` の非所属拒否と同一の例外**（403 `COMMON_002`）を投げる。ORGANIZATION / その他の scopeType は `checkMembership` と完全に同じ（挙動不変）。 |
+| `boolean canAccessScopeContent(Long userId, Long scopeId, String scopeType)` | 上記の真偽版（例外を投げない） |
+| `Set<Long> filterAccessibleTeamIds(Long userId, Collection<Long> teamIds)` | 複数チームの一括版。在籍・管理者の一括取得（既存 `getTeamMembershipStates` の 2 本）＋在籍はあるが正式メンバー以上でないチームがあるときだけ非公開チーム判定 1 本。チーム数・件数に比例しない。在籍は archive 済みを除く投影で判定するため単体版より閲覧不可側に倒れる |
+| `Set<Long> findTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds)` | PR-D4。`isBeyondTeamContentCap` の一括版。非公開チームで正式メンバー以上でないチーム ID だけを返す（公開側・非公開チームの正式メンバー以上は含めない）。`filterAccessibleTeamIds` と違い在籍の有無で絞らないため、ダッシュボードの件数バッジ・チャンネル一覧・活動フィードなど「所属・参加の母集団から上限を越えるものだけを除く」用途に使う（公開側の結果を本戦役前と変えない）。問い合わせは非公開チーム判定 1 本＋非公開チームがあるときだけ在籍資格の一括取得 2 本 |
+| `boolean isBeyondTeamContentCap(Long userId, Long scopeId, String scopeType)` | TEAM の非公開チームで正式メンバー以上でなければ true（在籍の有無は問わない。SYSTEM_ADMIN も免除しない区分 (b)。閲覧者本人の読み取りで SYSTEM_ADMIN を免除する区分 (a) は `isBeyondTeamContentCapUnlessSystemAdmin`。規則 6・PR-SA）。`ScopeConcealingAccessGate` が所有者・`permitted`・在籍メンバーの成功経路に AND する（AC-0159-94）。TEAM 以外・公開側は false |
+| `void checkMembershipForWrite(Long userId, Long scopeId, String scopeType)` | 中身を返さない書き込み用の別名。判定は `checkMembership` と同一（§20.5.1。呼び出し箇所の意図を明示し ArchUnit で分類するため） |
+| `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（SYSTEM_ADMIN を特別扱いしない）。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（在籍の無いロールを管理者扱いしない。規則 9。`isScopeAdmin` も同じ）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
+| `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（規則 9）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
+| `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
+| `boolean isActiveRegularTeamMember(Long userId, Long teamId)` | CMP-261205-2114。**閲覧者ではなく対象者**（カルテの顧客）がチームに在籍する有効な正式メンバーかの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし・`role_kind=MEMBER` または明示の ADMIN / DEPUTY_ADMIN）と `isActiveUser`（未削除かつ ACTIVE。退会猶予中・凍結・アーカイブ済みを除く）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireCustomerInTeam` が使う |
+| `boolean isActiveTeamStaff(Long userId, Long teamId)` | CMP-261206-1753。**閲覧者ではなく対象者**（カルテの担当者）がチームの管理者として在籍する有効な利用者かの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし）・`isSupporter` の否定（在籍が MEMBER 種別。SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く）・`isActiveUser`（未削除かつ ACTIVE）・`isAdminOrAbove`（TEAM の ADMIN / DEPUTY_ADMIN。permission は問わない）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireStaffInTeam` が使う |
+
+- `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
+- GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。
+- 門と Resolver（§20.2）の結果が非公開チームで一致することを等価性の番人（§20.6 `ScopeContentAccessGateEquivalenceTest`）で固定する。
+- 中身を返さない書き込みは不変条件（非公開チームにサポーター・ゲストが在籍しない）で守る。**応答本文で中身を返す書き込み**（作成・更新の応答に一覧・他人の投稿・添付 URL 等を含むもの）は門を通す（精査 S-5）。
+- **D-3T の認可境界（PR-D0・殿の裁定）**: 門は、ドメインがドメインの外の認可（在籍・ロール・チームの公開範囲）を Service 経由で問い合わせる正規の経路であり、**読み取り専用の認可ポート**である。番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は門の 1 クラス（`AUTHORIZATION_BOUNDARIES`。完全修飾名で明示し、ワイルドカードは使わない）を「越境読み取り専用の認可境界」として扱い、門への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける（メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が両方を固定）。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、門の先の role / membership の Repository の読み取りはこれに反しない。門の中まで辿ると、門を呼ぶ全ドメインの `@Transactional` 入口が `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る（PR-D2 #4963 で 73 件）。凍結ストアへの大量追加（負債増・約 30 本の PR が同じストアを触り直列マージになる）と門の native SQL 化（精査 M-2 に反する）は採らない。
+- **門の読み取り専用の番人**（境界を名乗る前提条件）: `ScopeContentAccessGateReadOnlyArchTest` が、(1) 門のクラス・メソッドの `@Transactional` は付かないか `readOnly = true`、(2) 門から推移的に（interface は全実装へ展開して）Repository の `save*` / `delete*` / `flush*` / `@Modifying`、`EntityManager` の `persist` / `merge` / `remove` / `flush` / `lock`、`Query#executeUpdate`、`JdbcTemplate` の更新系へ到達しない、(3) `@Lock`・`FOR UPDATE` / `FOR SHARE` の `@Query`・`LockModeType.PESSIMISTIC_*` を使わない、を機械的に強制する。自己検査 `ScopeContentAccessGateReadOnlyGuardConditionTest` が違反するダミーの門で赤になることを確かめる。門に書き込みが必要になったら境界は名乗れない（境界の定義から見直す）。
+
+#### 20.3.1 通知の読み出し時の除外（精査 S-4）
+
+- 通知一覧・未読件数・通知詳細（F04.11 の受信箱、確認通知の一覧を含む）を読み出すとき、通知の送り元スコープ（`notifications.scope_type = 'TEAM'` と `scope_id`）が非公開チームで、閲覧者のそのチームでのロールが MEMBER 未満なら**除外**する。判定は読み出す通知群のチーム ID を集めて `filterAccessibleTeamIds` で 1 回（N+1 禁止）。未読件数も同じ述語で数える。詳細は不在の通知と同一応答。
+- 既に送信済みの Web Push・メールの本文は取り消せない（既知の制約）。遡って行を削除はしない。
+- 非公開化で外したことを知らせる通知（F01.2 03）は、送り元スコープをチームではなく受信者本人（`PERSONAL`／システム）で保存し、この除外の対象にしない。
+
+### 20.4 拒否時の HTTP 応答と存在オラクル
+
+- **上限による拒否は、その経路で現在「部外者（非所属のログイン利用者）」が受ける応答と status・`error.code`・`error.message` まで完全に一致させる**。新しい拒否コードは作らない（サポーターだけ別のコードになると、拒否理由から公開範囲の段が推測できるため）。
+  - スコープ単位の経路（`checkMembership` 系）: 403 `COMMON_002`。
+  - 子リソース ID 指定の経路で `ScopeConcealingAccessGate`（docs/security/01_authorization_baseline.md §3.3.2）を使うもの: 不在 ID と同一の 404。上限による拒否もこの秘匿ゲートを通し、越境応答＝不在応答の契約を崩さない。
+  - Resolver の `assertCanView` 経路: §7.4 どおり 403 `VISIBILITY_001` / 404 `VISIBILITY_004`（DenyReason 単位）。
+- チーム slug の実在は非機密（01_authorization_baseline.md の 2026-08-04 確定注記）。`GET /api/v1/teams/{slug}` が実在＝403 `VISIBILITY_001`・不在＝404 `TEAM_001` で分かれる既存挙動は維持し、FE は 403 でも 404 でも同じ中立な「見つかりません」を出す（2026-11-27 マスター裁定（MC-261125-0010 追記）で CMP-261125-1108 に合わせ、403 も 404 と同じ中立な「見つかりません」（`ScopeNotFound`）に統一した。権限・存在の別を画面に示さない。F05.1 / F05.5 §画面）。拒否時の本文にチーム名・メンバー・中身を含めない。
+- 公開範囲の段（非公開か SUPPORTERS_AND_ABOVE か等）を拒否応答に載せない。FE は理由を表示せず、共通の「見つかりません」（`common.scopeNotFound.*`）とする（§20.8。**AC-0159-86・87 の「403 の理由表示」は取り下げ**）。
+
+### 20.5 読み取り経路の棚卸し（全パッケージ・2026-11-25 精査第1パス S-1 で差し替え）
+
+#### 20.5.1 判定の分類と書き分けの規則
+
+| 分類 | 意味 | 実装 |
+|---|---|---|
+| **門** | TEAM スコープの中身を返す読み取り | `ScopeContentAccessGate#checkScopeContentAccess` / `#canAccessScopeContent` / `#filterAccessibleTeamIds`（§20.3） |
+| **Resolver** | `ContentVisibilityChecker` を通る経路 | §20.2 の上限で自動。追加の門は不要（重ねてもよい） |
+| **書き込み** | 中身を返さない作成・更新・削除 | 新設の `ScopeContentAccessGate#checkMembershipForWrite`（`checkMembership` と同じ判定の別名）。不変条件（非公開チームにサポーター・ゲストが在籍しない）に依拠する |
+| **中身を返す書き込み** | 作成・更新の応答本文に中身（他人の投稿・一覧・添付 URL 等）を含むもの | **門**を通す（精査 S-5） |
+| **対象外** | チームの中身を返さない・TEAM スコープでない | 理由を棚卸し表と ArchUnit の許可リストに書く |
+
+- **直呼び禁止**: `checkMembership` / `isMember` を業務パッケージから直接呼ぶことを ArchUnit（`ScopeContentAccessGateCoverageTest`、全パッケージ対象）で禁止する。呼び出し側は上表のどれかの名前で意図を明示する。例外は理由付きの許可リスト（クラス名＋理由）だけ。これにより「読み取りか書き込みか」が全呼び出し箇所で機械的に分類される。
+- 判定はパッケージ単位で分類し、各パッケージ内のメソッドは上表の規則で書き分ける（同じクラスに読み取りと書き込みが混在するため）。
+
+#### 20.5.2 棚卸し表（BE。origin/main 2026-11-25 時点、`checkMembership(` / `isMember(` の呼び出し 550 箇所・250 ファイル・71 パッケージ）
+
+括弧内はそのクラスの呼び出し数。分類「門」のパッケージでも、書き込み専用メソッドは §20.5.1 の「書き込み」に書き分ける。
+
+| パッケージ | 呼び出し数 | クラス（呼び出し数） | 分類 | 理由・備考 |
+|---|---|---|---|---|
+| `activity` | 21 | ActivityStatsController(1)、ActivityCommentService(1)、ActivityDetailService(2)、ActivityResultService(7)、ActivityScheduleSyncService(2)、ActivityScopeAccessGuard(4)、ActivityTemplateService(1)、AutomaticActivityListService(3) | 門 | 一覧・詳細・コメント・統計（F06.4 §15）。書き込みは書き込み用。**実装済み（PR-A1a）**: `ActivityScopeAccessGuard` を門の名前（`checkScopeContentAccess`／`canAccessScopeContent`／`checkMembershipForWrite`）に置き換え、読み取り（一覧・詳細・コメント一覧・テンプレート一覧/詳細・予定連携の auto 読み取り・同期プレビュー・統計/CSV）と中身を返す書き込み（複製・参加者の追加/削除。応答に元記録の中身・参加者一覧を含む）は門、中身を返さない書き込み（作成・下書き作成・コメント投稿・予定からの下書き作成・削除前参照）は書き込み用。`isMember` は common の `AutomaticActivityActualPolicy`（PR-Z で棚卸し）のためだけに `canAccessScopeContent` の別名として残す |
+| `admin` | 1 | FeedbackService(1) | 対象外 | プラットフォーム運営のフィードバック。チームの中身を返さない |
+| `analytics` | 2 | PageViewScopeType(1)、PageViewAnalyticsAccessGuard(1) | 門 | チームのアクセス解析（管理者向け読み取り）。**移行済み（PR-W10）**: `PageViewAnalyticsAccessGuard` の TEAM 判定を `canAccessScopeContent` に置き換え（非公開チームの在籍サポーター・ロールだけ残った元管理者は非メンバーと同じ 404 TEAMANALYTICS_001）。SYSTEM_ADMIN の既存の許可は変えない。Matrix: `template_analytics.yaml`・`TemplateAnalyticsScopeContentAccessMatrixIT` |
+| `auth` | 2 | PendingInviteService(2) | 対象外（入口表） | PendingInviteService は入口。F01.2 03 の入口表で TEAM_073 |
+| `billing` | 1 | BillingEntitlementQueryService(1) | 対象外 | 課金・権利の照会。中身でなく契約情報で、既存の管理者判定に従う |
+| `budget` | 7 | BudgetCategoryService(1)、BudgetReportService(2)、BudgetTransactionService(4) | 門 | 予算・取引・報告の読み取り。**PR-W4 移行済み**: 取引の一覧・詳細・作成（応答に取引内容を含む書き込み）・添付系の存在秘匿・報告書の一覧とダウンロード URL・前年度カテゴリのコピーの入口は、会計年度・取引・報告書が属する**実スコープ**で `checkScopeContentAccess` / `canAccessScopeContent`（404 の存在秘匿は維持）。チームの管理者専用 3 経路（設定・会計年度一覧・取引一覧。経路台帳 R-budget-1〜3）は従来の `checkAdminOrAbove` に親チーム上限を AND（`TeamContentCapGuard`。在籍なし・ロール残存の ADMIN を除く。`BudgetScopeContentAccessMatrixIT`） |
+| `bulletin` | 39 | BulletinAccessGuard(4)、BulletinArchiveFolderService(4)、BulletinAttachmentService(1)、BulletinCategoryService(5)、BulletinReactionService(1)、BulletinReadFacade(1)、BulletinReadStatusService(4)、BulletinReplyService(4)、BulletinThreadService(14)、SurveyBulletinThreadService(1) | 門 | 掲示板（F05.1）。**移行済み（PR-D1）**: `BulletinAccessGuard` が `ScopeContentAccessGate` の `checkScopeContentAccess`（読み取り・既存の投稿を返す更新）/ `checkMembershipForWrite`（作成・削除・既読化）へ委譲。Matrix: `scope_content_matrix/bulletin.yaml`・`_bulletin_global.yaml`（グローバル方式。台帳対象外） |
+| `chart` | 9 | ChartFormulaService(1)、ChartIntakeFormService(1)、ChartRecordService(3)、ChartSettingsService(4) | 門 | カルテ・記録の読み取り **移行済み（PR-W6）**: 一覧・詳細・顧客別一覧・経過・薬剤レシピ・問診票・PDF・セクション設定・カスタム項目・カルテテンプレートの読み取りを `checkScopeContentAccess`（門）へ。詳細系（詳細・薬剤レシピ・問診票・PDF）は、認可を存在確認より先に行い、非所属者には対象の有無によらず部外者と同一の 403 COMMON_002 を返す（従来は不在なら 404、在れば 403 で存在が判別できた。取得は path のチームに束縛されるため認可対象と取得対象は一致）。SYSTEM_ADMIN は従来も在籍が無ければ拒否で変更なし。Matrix: `chart.yaml`・`ChartScopeContentAccessMatrixIT`（在籍なし・ロールだけの ADMIN・別チームの ID を URL のチームで引く IDOR を含む） |
+| `chat` | 4 | ChatChannelAccessGuard(4) | 門 | チャンネル・メッセージ（F04.2）。**成功経路にも上限を AND する**: `ChatChannelAccessGuard#requireMembershipRowOrConceal`（チャンネルメンバー行があれば即許可）で、チャンネルがチーム系（`TEAM_PUBLIC` / `TEAM_PRIVATE`）なら許可の前に門を通す（存在認知判定の `isMember` の置換だけでは止まらない）。自分のチャンネル一覧 `ChatChannelService#listMyChannels`（メンバー行から直接取得）は、チーム系チャンネルのチーム ID を集めて `filterAccessibleTeamIds` で一括フィルタする。WebSocket は §20.5.5 **移行済み（PR-D4）**: `ChatChannelAccessGuard` の閲覧述語（`canViewChannel`。STOMP の購読認可と共有）・`requireMembershipRowOrConceal`・存在認知 `isAwareOfChannel` で、チーム系チャンネル（`team_id` を持つ。メンバー行で判定する種別に加え、チームイベントのチャット `EVENT_CHAT` など種別を問わない）は種別ごとの既存の認可に `isBeyondTeamContentCap` を AND し（SYSTEM_ADMIN は既存の結果を変えない）、上限を越える者は存在を知り得ない利用者として不在と同一応答。スコープ所属の判定は `canAccessScopeContent`、作成は `checkMembershipForWrite`。`listMyChannels` は `findTeamIdsBeyondContentCap` で一括除外（公開側のチームの結果を変えないため `filterAccessibleTeamIds` ではなく上限越えの除外にした）。Matrix: `_chat.yaml`・`ChatScopeContentAccessMatrixIT`（AC-0159-21 (a)(b)(c)） |
+| `circulation` | 2 | CirculationService(2) | 門 | 回覧（受信者 ACL と AND）。**移行済み（PR-D3）**: 読み取り（一覧・詳細・統計・付随 API）は CMP-261206-0222（#5392）で `CirculationReadAccess#canReadScope`（在籍＋`isBeyondTeamContentCap`）に済み。PR-D3 で残る直呼び 2 件を移行: 未確認集計 `getUnconfirmedForUserInScope` は `checkScopeContentAccess`、起票 `createDocument` の在籍判定は `canAccessScopeContent`（管理者・SYSTEM_ADMIN の分岐は不変）。Matrix: `scope_content_matrix/circulation.yaml`（受信者に指定されたサポーターも部外者と同一応答） |
+| `cms` | 11 | BlogMediaAclService(1)、BlogPostService(2)、BlogSeriesService(4)、BlogTagService(4) | 門 | ブログのタグ・連載・メディア ACL。記事本体は Resolver（既存 assertCanView(TEAM)）。**PR-D2 移行済み**: 一覧（タグ・連載）は `checkScopeContentAccess`、作成・メディア登録は `checkMembershipForWrite`（`CmsScopeContentAccessMatrixIT`・各 ServiceTest） |
+| `committee` | 4 | CommitteeInvitationService(1)、CommitteeService(3) | 対象外 | COMMITTEE スコープ（チームではない） |
+| `common` | 8 | AccessControlService(2)、ScopeConcealingAccessGate(2)、AutomaticActivityActualPolicy(1)、AccessGuard(1)、MembershipQueryCache(2) | 基盤 | AccessControlService の定義・ScopeConcealingAccessGate・MembershipQueryCache・門本体 `ScopeContentAccessGate`（対象外リストに理由付きで登録）。AccessGuard#isScopeMember・AutomaticActivityActualPolicy#filterEligible は担当 PR 未割当のため未移行リストに残し、PR-Z で棚卸しする。秘匿ゲート内部の所属判定を門へ差し替える |
+| `corkboard` | 8 | CorkboardPermissionService(3)、CorkboardScopedBoardVisibilityGuard(1)、CorkboardService(4) | 門（回帰） | REST は既に CorkboardScopedBoardVisibilityGuard で防げている。ボード読み取りを門へ統一。WebSocket `/topic/corkboard/{boardId}` は購読認可が無いため §20.5.5 で新設 **移行済み（PR-D4）**: ボード一覧・詳細（チーム・組織・ID 単独）・可視性ガード・編集権限の所属判定を `canAccessScopeContent` に統一。拒否応答は従来どおり（一覧 403 CORKBOARD_009・詳細 404 CORKBOARD_001）。Matrix: `corkboard.yaml`・`CorkboardScopeContentAccessMatrixIT`（ブログ記事本体の回帰も同 IT。AC-0159-24） |
+| `dashboard` | 5 | DashboardScopeTabService(1)、DashboardService(2)、DashboardWidgetVisibilityService(2) | 門 | チーム/個人ダッシュボード・ウィジェット・要対応（一括版） **移行済み（PR-D4）**: チームダッシュボード・チームの統合「要対応」（`ScopeActionRequiredFacade`）は門（上限越えは部外者と同一の 403 COMMON_002）。個人ダッシュボードのチーム由来項目（掲示板未読 `BulletinUnreadQueryService`・チャット未読とチャットハブ `ChatMemberBatchQueryService`→`ChatChannelAccessGuard`・活動フィード `ActivityFeedService`・個人の「要対応」`PersonalActionRequiredService`・自分の TODO `TodoTeamContentCapQueryService`（担当行が残った非公開チームの TODO を、表示候補として取得した行の ID からその同じ行の所属チームで一括判定し、除外後の同じ集合から一覧・未完了／期限超過の件数を出す。状態で引き直さない。PR-D4b）・自分の投稿 `TimelineOwnPostContentCapQueryService`（閲覧できなくなったチームへの自分の投稿を表示件数の制限より前に除き、除外後も表示枠を埋める。一括取得と `GET /dashboard/my-posts` が共有。PR-D4b））は `findTeamIdsBeyondContentCap` で一括除外（件数バッジにも含めない。チーム数に比例しない）。直近予定（`GET /dashboard/upcoming-events`）のうち、**シフト**（チームが作成して本人に割り当てた勤務）は TODO の割り当てと同じくチームの中身として親チーム上限を適用し、外されたチーム・非公開チームで正式メンバー以上でない分を、集計前に所属チームでまとめて 1 回だけ判定して除く（PR-D4b。問い合わせ本数はチーム数に比例しない）。**予約**（本人が申し込んだもの）は本人の資産として上限の対象外（殿裁定 2026-12-08）。自分の TODO（担当行）・自分の投稿（投稿者）・シフト（割り当て）は、いずれも現在の在籍を保証しない行に基づくため SYSTEM_ADMIN の上限免除をしない区分 (b)（`findTeamIdsBeyondContentCapWithoutExemption`。PR-SA の規則 6 に合わせる）。**個人ダッシュボードの通知（最新 5 件・未読件数・総件数。`DashboardService#getPersonalDashboard` の通知取得）の読み出し除外は §20.3.1 の担当 PR-N**（本 PR では未実装。経路台帳 `routes.tsv` は TEAM パスの GET・公開経路・宛先作成・WS をコードから導出する台帳で、個人ダッシュボードの内部の取得は行として持てないため、ここに担当を明記する）。予定は Resolver の上限で自動。ウィジェット可視性設定は上限越えに既定値だけ。タブ並び順（書き込み）は在籍集合の 1 回取得で判定。`DashboardService` はコンストラクタ署名が凍結ストアの照合キーのため、注入済みの `ScopeActionRequiredFacade` から門を受け取る。Matrix: `_dashboard.yaml`・`DashboardScopeContentAccessMatrixIT`（N+1 番人を含む。AC-0159-23） |
+| `digest` | 3 | DigestConfigService(1)、DigestGenerationService(2) | 門 | タイムラインダイジェストの設定・生成結果の読み取り **移行済み（PR-D4）**: 設定の読み取り（`DigestConfigService`）は門。履歴一覧・詳細は `DigestController` がトランザクションの外で門を通してから認可を持たない tx 本体を呼ぶ（詳細は entity 由来のスコープを `findDigestScope` で引く）。Matrix: `_digest.yaml`・`DigestScopeContentAccessMatrixIT` |
+| `directmail` | 2 | DirectMailService(1)、DirectMailTemplateService(1) | 門 | DM・テンプレートの読み取り **移行済み（PR-W7。1 件残置）**: `DirectMailTemplateService#checkReadAccess` は門（`checkScopeContentAccess`）。`DirectMailService` はコンストラクタ署名が D-5・D-3 の凍結ストアの照合キーに載るため署名を変えられず、`TeamDirectMailController` が tx の外で門を通してから呼ぶ（一覧・詳細・統計・プレビューは `checkScopeContentAccess`、管理者専用の受信者一覧・配信対象見積は `isBeyondTeamContentCap` で上限を重ねる）。`DirectMailService#checkReadAccess` の直呼びは未移行リストに残し、PR-Z で構造（クエリ層の分離）ごと返済する。Matrix: `directmail.yaml`・`DirectmailScopeContentAccessMatrixIT` |
+| `disclosure` | 6 | DisclosureExportService(2)、DisclosureFormDraftService(2)、DisclosureFormTemplateService(2) | 門 | 情報開示フォームの読み取り・出力 **移行済み（PR-W8）**: ORGANIZATION スコープ専用のため親チーム上限は掛からず、判定は従来の `checkMembership` と同一（門 `checkScopeContentAccess` へ置換）。`DisclosureExportService` のコンストラクタ署名は凍結ストアの照合キーのため、出力履歴の入口は協力クラス `DisclosureFormDraftService#checkScopeContentAccess` 経由（`DisclosureFormDraftServiceTest`・`DisclosureFormTemplateServiceTest`） |
+| `effortrecord` | 1 | EffortTeamAccessGuard(1) | 門 | 頑張り記録のチーム共有投影 **移行済み（PR-D4）**: `EffortTeamAccessGuard` を読み取り（共有投影の一覧・詳細・定義候補、定義 snapshot を返す登録・preview）の `requireContentAccess`（門）と、中身を返さない書き込みの `requireMember`（`checkMembershipForWrite`）に書き分け。Matrix: `effortrecord.yaml`・`EffortrecordScopeContentAccessMatrixIT` |
+| `equipment` | 13 | EquipmentAssignmentService(4)、EquipmentAssignmentViewAccessGuard(1)、EquipmentItemService(8) | 門 | 備品・貸出の読み取り。**PR-W2 移行済み**: 備品・貸出の一覧・詳細・カテゴリ・QR・履歴・遅延は `checkScopeContentAccess` / `canAccessScopeContent`（貸出記録の閲覧資格 `EquipmentAssignmentViewAccessGuard` も同じ。経路台帳 R-equipment-1〜6。`EquipmentFacilityScopeContentAccessMatrixIT`） |
+| `event` | 2 | EventScopeAccessGuard(2) | 門 | イベント（チケット含む）の読み取り。公開 EP は §20.5.2 **移行済み（PR-W9）**: `EventScopeAccessGuard#assertMember`（詳細・出欠・解散状態ほか入口の在籍判定）と `#isEventScopeMember`（チャット連携）は門（`canAccessScopeContent`）。URL のチームの閲覧判定をイベントの存在確認より先に行い、拒否は実在・不在で同一（403 COMMON_002）。管理者向けの閲覧（点呼候補・点呼履歴・事前通知一覧）は、ガードが @Transactional クラスで入口を増やせない（D-3T）ため Controller（`EventRollCallController`・`EventRsvpController`）が従来の管理者判定の前に上限を AND（ロールだけ残った元管理者を弾く）。チームのイベント一覧の `@PreAuthorize` は `AccessGuard#canAccessScopeContentOrSystemAdmin`。**SYSTEM_ADMIN は従来どおり通す**（結果を変えない。一元化は PR-SA）。Matrix: `event.yaml` |
+| `facility` | 3 | FacilityAccessGuard(3) | 門 | 施設予約の読み取り。**PR-W2 移行済み**: 施設・予約の読み取りは `checkScopeContentAccess`（Guard 3 メソッド）、予約者本人・管理者の高速パス（支払い・統計）にも上限を AND、予約作成（チーム側）は応答が施設の料金設定由来の値（usageFee・totalFee）を含むため中身を返す書き込みとして読み取り用の門を通す（殿裁定。組織側は `checkMembershipForWrite`）（経路台帳 R-facility-1〜13。`EquipmentFacilityScopeContentAccessMatrixIT`） |
+| `family` | 30 | AnniversaryService(5)、CoinTossService(3)、DutyRotationService(2)、PresenceIconService(1)、PresenceService(4)、RoleAliasService(1)、ShoppingListService(13)、WallpaperService(1) | 門 | 家族チーム（記念日・当番・買い物リスト等）。TEAM スコープのため同じ規則。**PR-W3 移行済み**: 読み取り（一覧・履歴・状態・買い物アイテム・壁紙）は `checkScopeContentAccess`、既存の中身を返す更新・共有・チェック切替・リスト複製も `checkScopeContentAccess`、作成・削除・件数だけを返す一括操作・プレゼンス送信は `checkMembershipForWrite`、管理者専用のプレゼンス統計は `checkScopeAdminOrAboveContentAccess`（`FamilyScopeContentAccessMatrixIT`）。ケア通知上書き（R-family-13）は当事者本人の設定でチームの中身ではないため対象外 |
+| `filesharing` | 10 | SharedFolderAccessGuard(2)、SharedFolderQueryService(2)、SharedFolderService(6) | 門 | ファイル共有（F05.5）。公開リンクは §20.5.2。**移行済み（PR-D1）**: `SharedFolderAccessGuard#authorizeBaseView`（フォルダ・ファイル・版・コメント等の閲覧、ダウンロード URL 発行の入口）・`SharedFolderQueryService#authorizeScopeView`・`SharedFolderService`（ルート一覧・フォルダ閲覧は門、作成は `checkMembershipForWrite`）。Matrix: `filesharing.yaml`・`_filesharing_files.yaml` |
+| `forms` | 6 | FormPresetCatalogController(1)、FormSubmissionService(3)、FormTemplateService(2) | 門 | フォーム（F05.7）。**移行済み（PR-D3）**: テンプレート一覧・詳細、自分の提出一覧、提出詳細、プリセットカタログは `checkScopeContentAccess`、提出作成は `checkMembershipForWrite`。**所有者の成功経路**: `FormPdfService#ensureViewerCanAccess`（提出者・テンプレート作成者・管理者）の入口に `isBeyondTeamContentCap` を AND し、非公開チームの MEMBER 未満は提出者でも `PDF_ACCESS_DENIED`（権限なしと同一）。Matrix: `scope_content_matrix/forms.yaml` |
+| `gallery` | 5 | GalleryMediaUploadService(1)、PhotoService(4) | 門 | ギャラリー（F06.2）。画像 URL 発行を含む。**PR-D2 移行済み**: 写真一覧・個別/一括ダウンロード URL は `checkScopeContentAccess`、メディア登録・アップロード URL 発行は `checkMembershipForWrite`（`GalleryScopeContentAccessMatrixIT`・`PhotoServiceTest`） |
+| `gamification` | 7 | GamificationBadgeController(2)、GamificationPointController(2)、GamificationRankingController(1)、GamificationSettingController(2) | 門 | バッジ・ポイント・ランキング・設定の読み取り **移行済み（PR-W6）**: 自分・指定ユーザーのバッジ、自分のポイント・履歴、ランキング、自分の設定の読み取りを門へ。自分の設定の更新（本人の設定だけを返す書き込み）は `checkMembershipForWrite`。管理者専用のバッジ一覧・チーム設定・ポイントルール一覧は、ロールだけで通る経路（在籍を失って ADMIN ロールだけ残った人）にも上限（`isBeyondTeamContentCap`）を AND する（公開側のチームの結果は従来と同一）（本人の履歴・設定も上限の対象とした: 殿裁定の本人資産＝本人が購入・作成したものには当たらず、チームの活動の記録であるため）。Matrix: `gamification.yaml`・`GamificationScopeContentAccessMatrixIT` |
+| `incident` | 7 | IncidentAccessGuard(2)、IncidentCategoryService(2)、IncidentService(2)、MaintenanceScheduleService(1) | 門 | インシデント・保守予定の読み取り。**PR-W2 移行済み**: 在籍確認を `canAccessScopeContent`（404 の存在秘匿を維持）、通報は `checkMembershipForWrite`。SYSTEM_ADMIN の既存短絡は不変、ロール残存の管理者にも上限を AND（`IncidentScopeContentAccessMatrixIT`。経路台帳に行なし） |
+| `jobmatching` | 2 | JobPolicy(2) | 門 | チーム内の求人方針の読み取り **移行済み（PR-W9）**: `JobPolicy#canApply` の在籍判定（TEAM_MEMBERS・TEAM_MEMBERS_SUPPORTERS）を門（`canAccessScopeContent`）へ。応募は中身を返さない書き込みだが真偽が要るため読み取り側の門を使う（非公開チームでは正式メンバー以上だけが応募できる）。単体: `JobPolicyTest` |
+| `joinrequest` | 2 | JoinRequestService(2) | 対象外（入口表） | 参加申請。申請者は非所属が前提。承認で SUPPORTER を作る経路は入口表 |
+| `knowledgebase` | 22 | KbFavoriteController(3)、KbPageController(10)、KbRevisionController(3)、KbSearchController(2)、KbTemplateController(4) | 門 | KB（F06.5）。**移行済み（PR-D3）**: 一覧・詳細・版・検索・お気に入り一覧・テンプレート一覧と、既存ページの中身を返す更新系（更新・公開・アーカイブ・版の復元・テンプレート更新）は `checkScopeContentAccess`、中身を返さない書き込み（作成・削除・移動・お気に入りの追加削除・アップロード URL・テンプレート作成削除）は `checkMembershipForWrite`。Matrix: `scope_content_matrix/knowledgebase.yaml` |
+| `line` | 2 | SnsFeedConfigService(2) | 門 | SNS フィード設定（管理者向け読み取り） **移行済み（PR-W7）**: 一覧・プレビューは門（TEAM のプレビューは存在確認より先に判定し、不在 ID と同一応答。ORGANIZATION は従来の判定順を維持）。BOT 設定・送受信ログ（`LineBotConfigService#getConfig`・`#getMessageLogs`）は管理者専用の読み取りで、在籍を失い user_roles だけに ADMIN が残る者を通さないよう `isBeyondTeamContentCap` で上限を重ねた。Matrix: `line.yaml`・`LineScopeContentAccessMatrixIT` |
+| `match` | 7 | MatchStatsController(3)、MatchAccessService(1)、MatchVisibilityResolver(3) | 門 | 試合統計。MatchVisibilityResolver は Resolver 上限で自動 **移行済み（PR-D4。1 件残置）**: `MatchVisibilityResolver` は在籍から `findTeamIdsBeyondContentCap` を除いて一括判定（試合ごとの所属照会を廃止）、`MatchAccessService#canListTeamMatches` は門、一覧・入口の解決・チーム統計の `@PreAuthorize` は `AccessGuard#canAccessScopeContent`（在籍サポーター等は部外者と同じく 403 COMMON_002。**SYSTEM_ADMIN を特別扱いしない**: 従来も下流の所属確認で非所属の SYSTEM_ADMIN は拒否していた）。チーム統計はメソッド内でも門で再判定。`MatchVisibilityResolver` は記録主体チームの上限を関係スコープ（相手チーム・主催組織）の判定全体に AND（主催組織だけの所属者・親組織の管理者に非公開チームの試合を見せない）。試合統計・個人統計・個人タイムライン（`MatchStatsAggregationService`）も、対戦相手側として取得した試合のうち記録主体チームが上限を越えるものを集計・件数・ページングの前に一括で除く（詳細と判定を一致させる）。一覧・予定／対戦カードからの解決は記録主体チーム＝パスのチームに限るため門の判定で足りる。他者のチーム内統計は公開設定時の閲覧者の所属確認を門（`MatchStatsAggregationService#canViewTeamMatchContent`→`MatchService`→`MatchAccessService`）に置き換え、拒否は公開範囲によらず従来の MATCH_010。`MatchStatsController#assertCanViewOtherUserStats` に残る対象者の所属確認の直呼びは、コンストラクタ署名が凍結ストア（D-5）の照合キーのため門を注入できず未移行リストに残す（閲覧者側は門で判定済み。締め PR-Z で扱う）。Matrix: `match.yaml`・`MatchScopeContentAccessMatrixIT` |
+| `matching` | 3 | MatchProposalService(3) | 門 | チーム間マッチングの自チーム側の読み取り **移行済み（PR-W9）**: 自チーム側 7 経路（推薦通知設定・キャンセル履歴・応募一覧・募集一覧・テンプレート・NG チーム）の `@PreAuthorize` を `AccessGuard#canAccessScopeContentOrSystemAdmin` へ（SYSTEM_ADMIN は従来どおり）。チームのレビュー一覧は従来「全認証ユーザーに公開」の設計のため、公開側のチームでは従来どおり、非公開チームでは正式メンバー未満を 403 COMMON_002（SYSTEM_ADMIN は従来どおり）。`MatchProposalService#listProposals`（応募者一覧＝中身を返す読み取り）は門、`#checkProposalReadAccess`（キャンセル・合意承認・承諾・拒否・取り下げ・レビュー投稿の前段＝中身を返さない書き込み）は在籍の判定だけ門を通し、管理者ロールには上限を AND しない（書き込みの結果は変えない。F00 §20.5.1）。Matrix: `matching.yaml` |
+| `member` | 10 | MemberProfileFieldService(2)、MemberSubtabVisibilityService(2)、TeamPageService(6) | 門 | メンバープロフィール・サブタブ・TeamPageService。**PR-W3 移行済み**: ページ一覧・項目定義一覧は `checkScopeContentAccess`、ページ詳細・セクション・プロフィールの閲覧判定（`checkPageViewableOrNotFound`・`checkPageMembershipOrNotFound`）は `canAccessScopeContent`＋管理者の高速パスにも `isBeyondTeamContentCap` を AND（存在秘匿の 404 は従来どおり）、サブタブ設定の更新は `checkMembershipForWrite`（SYSTEM_ADMIN の短絡は従来どおり。`MemberScopeContentAccessMatrixIT`） |
+| `memberinfo` | 3 | MemberInfoFieldService(1)、MemberInfoResponseService(2) | 門 | メンバー情報フォーム・回答。**PR-W3 移行済み**: 項目一覧・自分の回答は `checkScopeContentAccess`、回答の保存は `checkMembershipForWrite`、回答状況（管理者専用）は `checkScopeAdminOrAboveContentAccess`（`MemberinfoScopeContentAccessMatrixIT`） |
+| `membership` | 2 | CheckinLocationService(1)、MemberCardService(1) | 門 | 会員証・チェックイン地点。**PR-W3 移行済み**: 拠点一覧は `checkScopeContentAccess`、拠点 QR・チェックイン統計/履歴・会員証一覧（管理者専用）は `checkScopeAdminOrAboveContentAccess`、会員証の管理操作の存在秘匿（`requireMemberOrConceal`）は `canAccessScopeContent`（`MembershipScopeContentAccessMatrixIT`） |
+| `notification` | 11 | OrgConfirmableNotificationController(1)、OrgConfirmableNotificationSettingsController(1)、OrgConfirmableNotificationTemplateController(1)、OrgConfirmableRecipientGroupController(1)、TeamConfirmableNotificationController(1)、TeamConfirmableNotificationSettingsController(1)、TeamConfirmableNotificationTemplateController(1)、TeamConfirmableRecipientGroupController(1)、ConfirmableScopeAuthorizer(2)、NotificationPreferenceService(1) | 門 | 確認通知（Team* コントローラ・ConfirmableScopeAuthorizer）。NotificationPreferenceService は個人設定で対象外 **移行済み（PR-W7）**: 一覧・設定・テンプレート・宛先グループは `checkScopeContentAccess`。詳細・受信者（ページ）は `ConfirmableScopeAuthorizer#requireMember` を門（`canAccessScopeContent`）へ置換し、上限を超える在籍者（非公開チームのサポーター等）の拒否は部外者と同一の 404 NOT_FOUND（関係者の権限不足の 403 は在籍の正規メンバー以上に限る）。受信者一覧（全件）は ADMIN の高速パス・受信者本人の経路にも `isBeyondTeamContentCap` を重ねた（従来の user_roles だけの ADMIN への 403 は維持）。設定の取得は行を作らず既定値を返す（`findOrDefault`。作成は更新時）。**下書き（`TeamConfirmableNotificationDraftController` の取得・一覧）は本人分だけを返す本人資産のため上限の対象外**（殿裁定 2026-12-08。`R-notification-8・9` を「対象外」へ）。Matrix: `notification.yaml`・`NotificationScopeContentAccessMatrixIT` |
+| `organization` | 2 | OrganizationExtendedProfileService(2) | 対象外 | 組織スコープ（F00 §20.10 K-1） |
+| `parking` | 9 | ParkingAccessGuard(1)、ParkingSettingsService(1)、ParkingSpaceService(6)、ParkingVisitorReservationService(1) | 門 | 駐車場 |
+| `payment` | 12 | OrganizationAccessRequirementController(1)、OrganizationContentPaymentGateController(1)、OrganizationPaymentController(1)、OrganizationPaymentItemController(1)、OrganizationPaymentSummaryController(1)、TeamAccessRequirementController(1)、TeamContentPaymentGateController(1)、TeamPaymentController(1)、TeamPaymentItemController(1)、TeamPaymentSummaryController(1)、PaymentItemService(2) | 門 | チームの支払い・支払い項目・課金ゲート・集計（Team* コントローラ）。Organization* は対象外。**PR-W4 移行済み**: 会員が読める 5 経路（アクセス要件・コンテンツゲート一覧・支払い状況一覧・支払い項目一覧・支払いサマリー）は `checkScopeContentAccess`、管理者専用の 8 経路（手数料明細と PDF・継続課金・立替/精算・受益者制限設定・支払い明細 CSV・受信した協会請求の一覧と詳細）は従来の管理者判定に親チーム上限を AND（拒否は従来の非管理者と同一応答。協会請求・立替/精算は経路固有の `PAYMENT_REQUEST_NOT_FOR_THIS_TEAM`）。経路台帳 R-payment-1〜13。`PaymentScopeContentAccessMatrixIT`。**既存不具合の是正**: 支払い明細 CSV は支払い項目のチーム帰属を検証しておらず、他チームの項目 ID で支払い明細を出力できたため、項目の帰属検証（404・存在秘匿）を追加 |
+| `performance` | 10 | PerformanceExportService(2)、PerformanceMetricService(2)、PerformanceRecordService(1)、PerformanceStatsService(5) | 門 | パフォーマンス記録・統計・出力 **移行済み（PR-W6）**: 記録のエクスポート（件数・CSV）、チーム統計、メンバー成績、スケジュール／活動記録の紐付け成績を門へ。`getMyPerformance` の teamId 指定は、従来の許可（SYSTEM_ADMIN・管理者ロール・在籍）を変えず、管理者ロールだけで通る経路にも上限を AND（在籍を失ってロールだけ残った人は非公開チームでは拒否。SYSTEM_ADMIN は従来どおり）。自己記録の作成（本人の記録だけを返す書き込み）は `checkMembershipForWrite`。`PerformanceMetricService` はコンストラクタ署名が凍結ストア（D-5）の照合キーに載るため門を注入できず、指標一覧・連携可能フィールドは唯一の呼び出し元 `PerformanceMetricController` で門を通す。Matrix: `performance.yaml`・`PerformanceScopeContentAccessMatrixIT` |
+| `promotion` | 7 | CouponService(2)、PromotionService(4)、SegmentPresetService(1) | 門 | クーポン・プロモーション・セグメント **移行済み（PR-W7。4 件残置）**: `CouponService`・`SegmentPresetService` は門（詳細は存在確認より先に判定し、取得は URL のスコープで絞る）。`PromotionService` はコンストラクタ署名が D-5・D-3 の凍結ストアの照合キーに載るため署名を変えられず、`TeamPromotionController` が tx の外で門を通してから呼ぶ（一覧・詳細・統計・配信対象見積）。`PromotionService` の直呼び 4 件は未移行リストに残し、PR-Z で返済する。Matrix: `promotion.yaml`・`PromotionScopeContentAccessMatrixIT` |
+| `property` | 8 | PropertyWorkPackageController(7)、VendorController(1) | 門 | 物件作業・業者 |
+| `proxyvote` | 12 | ProxyDelegationService(3)、ProxyVoteCastService(2)、ProxyVoteCommentService(2)、ProxyVoteExportService(2)、ProxyVoteSessionService(3) | 門 | 議決権代理行使 **移行済み（PR-W8）**: セッション一覧・詳細・結果・出席状況・コメント・エクスポートと、投票・投票変更・委任・取り下げ・コメント投稿（議決権＝中身の閲覧権の内側）を、セッションのスコープ（TEAM は teamId）で `checkScopeContentAccess`。`ProxyVoteSessionService`・`ProxyDelegationService` のコンストラクタ署名は凍結ストアの照合キーのため、門は協力クラス `ProxyVoteResultService#checkScopeContentAccess` 経由。自分の投票・委任履歴（`/my`）は本人資産のため上限の対象外（殿裁定 2026-12-08）。`ProxyVoteScopeContentGateTest` |
+| `queue` | 1 | QueueAccessGuard(1) | 門 | 順番待ち。**PR-W2 移行済み**: 読み取りは薄い部品 `QueueContentAccessGate`（非トランザクション）経由で門へ。管理者限定の読み取りにも上限を AND。`QueueAccessGuard#requireScopeMember` は書き込み専用（経路台帳 R-queue-1〜13。`QueueScopeContentAccessMatrixIT`） |
+| `receipt` | 1（棚卸し時点は 2） | ReceiptPresetService(1)（棚卸し時点の ReceiptManagementReadFacade(1) は CMP-261208-1107 で門を外したため 0） | 門 | 領収書管理の読み取り。**PR-W4 移行済み**: TEAM スコープのプリセット一覧を `checkScopeContentAccess` へ（ORGANIZATION は従来どおり ADMIN 以上で挙動不変。`BudgetScopeContentAccessMatrixIT` の領収書プリセット検証・`ReceiptScopeContentGateTest`）。管理用の領収書詳細・PDF は CMP-261208-1107 で門を外し、TEAM・ORGANIZATION とも ADMIN と `RECEIPT_MANAGE` を持つ DEPUTY_ADMIN だけ（`ReceiptManageAccessGuard`。会員の閲覧は「中身の読み取り」ではなく管理権限の問題のため門の対象外。`ReceiptManageRoleMatrixIT`）。管理者専用の領収書一覧・エクスポート等（`ReceiptService`。コンストラクタ署名が凍結ストアの照合キー）は本 PR の対象外 |
+| `recruitment` | 10 | RecruitmentListingFacade(5)、RecruitmentListingService(1)、RecruitmentMoneyFacade(2)、RecruitmentSubcategoryService(1)、RecruitmentTemplateService(1) | 門 | 募集掲載の内部読み取り。公開マーケット（`/api/v1/public/market`）は §20.5.3 で親チーム上限を掛ける（精査で別課題から今回の対象へ戻した） **移行済み（PR-W9）**: テンプレート・サブカテゴリの一覧は門（`checkScopeContentAccess`）。募集枠一覧は `RecruitmentListingService` のコンストラクタ署名が凍結ストアの照合キーのため、門を Controller（`TeamRecruitmentListingController`・`OrganizationRecruitmentListingController`）が呼び、死んだ引数になる `userId` を `listByScope` から削除。募集ファサード・精算ファサードの 403/404 振り分け（在籍者の判定）は門へ、ロールだけの管理者には上限を AND（非公開チームでは不在と同一の 404）。管理者専用の閲覧（欠席記録・ペナルティ設定・ペナルティ一覧・キャンセルポリシー）は Controller で、免除の対象一覧・候補・監査詳細は各ファサードで、管理者判定に上限を AND（SYSTEM_ADMIN は従来どおり）。Matrix: `recruitment.yaml` |
+| `repairplan` | 12 | RepairPlanDashboardController(1)、RepairPlanQuoteKanbanController(1)、RepairPlanTimelineController(1)、BoardHandoverPackService(2)、RepairPlanItemService(2)、RepairPlanScenarioService(3)、TeamMemberTermService(2) | 門 | 修繕計画 |
+| `reservation` | 3 | ReservationDetailFacade(1)、ReservationSlotTemplateService(1)、ReservationViewAccessGuard(1) | 門 | 予約の内部読み取り。**PR-W2 移行済み**: `ReservationViewAccessGuard#assertCanView` を門経由にし、公開予約（allow_public_reservation）ON でも非公開チームの上限が勝つ。詳細・グループは、予約者本人は本人資産のため上限対象外（従来の本人判定のまま）、管理者として閲覧する経路だけ上限を AND（SYSTEM_ADMIN の成否は従来どおり）。管理者向け読み取りは `ReservationAdminReadGuard` で上限を AND（経路台帳 R-reservation-1〜23。`ReservationScopeContentAccessMatrixIT`） |
+| `resident` | 12 | DwellingUnitService(4)、PropertyListingService(6)、ResidentDocumentService(1)、ResidentRegistryService(1) | 門 | 住民台帳・住戸・物件掲載・書類 |
+| `role` | 13 | DefaultAccessControlService(7)、MembershipInviteService(2)、OwnershipTransferOfferService(1)、PermissionGroupService(2)、InviteReissueRequestService(1) | 対象外（権限管理） | DefaultAccessControlService 本体・招待・再招待・オーナー委譲・権限グループ（管理操作。入口は入口表）。InviteReissueRequestService は CMP-261107-1833 PR3 で増えた再招待（依頼者が在籍済みかを見るだけ。PR-E で対象外へ登録） |
+| `safetycheck` | 7 | SafetyCheckService(2)、SafetyFollowupService(1)、SafetyResponseService(1)、SafetyTemplateService(3) | 門 | 安否確認。**PR-W2 移行済み**: 在籍確認を `canAccessScopeContent`（404 の存在秘匿を維持）、結果集計・未回答者はロール残存の管理者にも上限を AND。`SafetyCheckService` は凍結済みの署名を変えないため、一覧・履歴・詳細・結果集計・未回答者の判定は Controller 層の `SafetyCheckReadGate` に置き、Service は従来どおり到達する（`SafetyCheckService#getSafetyCheck`・`#requireScopeMember` は未移行リストに残す）（`SafetycheckScopeContentAccessMatrixIT`・`SafetyCheckScopeContentCapTest`。経路台帳に行なし） |
+| `schedule` | 11 | OrgAnnualScheduleController(2)、TeamAnnualScheduleController(2)、TeamEventCategoryController(1)、ScheduleCrossRefService(1)、ScheduleMediaAclService(2)、ScheduleMediaQueryService(1)、ScheduleService(2) | 門 | 予定・年間計画・イベントカテゴリ・予定メディア。**PR-D2 移行済み**: 年間計画・プレビュー・カテゴリ（Controller）・出欠一覧/CSV（`ScheduleService#checkScopeViewAccess`）・受信招待は `checkScopeContentAccess`、予定メディアのアップロードは `checkMembershipForWrite`、メディア所有者判定は `canAccessScopeContent`（SYSTEM_ADMIN は従来どおり門を通さない）。予定の詳細・一覧・キープは既存の Resolver／MEMBER 閾値（`ScheduleKeepAccessGuard`）、出席率統計・コピーログは既存の ADMIN 限定で上限以上のため回帰のみ（`ScheduleScopeContentAccessMatrixIT`、経路台帳 R-schedule-1〜15 を移行済みに更新） |
+| `school` | 3 | AttendanceRequirementService(2)、SchoolAttendanceAccessPolicy(1) | 門 | 出欠要件・出欠アクセス方針。**PR-W3 移行済み**: 規程一覧は `checkScopeContentAccess`、出欠アクセス方針（`SchoolAttendanceAccessPolicy`）の V/R/P 判定・権限判定 API・担任の在籍確認に親チーム上限を AND（ロール・委任権限・担任名簿の高速パスにも適用）、学級担任一覧・開示履歴（管理者専用）にも `isBeyondTeamContentCap` を AND（`SchoolScopeContentAccessMatrixIT`） |
+| `service` | 14 | ServiceRecordExportService(2)、ServiceRecordFieldService(2)、ServiceRecordService(6)、ServiceRecordTemplateService(4) | 門 | サービス記録 **移行済み（PR-W6）**: 一覧・詳細・メンバー履歴・サマリー・CSV エクスポート・項目一覧・機能設定・チームテンプレート（組織テンプレートの併載も門）・組織テンプレート一覧の読み取りを門へ。詳細系（記録詳細・テンプレート詳細）は、認可を存在確認より先に行い、非所属者には対象の有無によらず部外者と同一の 403 COMMON_002 を返す（取得は path のチームに束縛）。リアクションの追加・取消（本人の記録に対する 1 件の書き込みで、応答もそのリアクションのみ）は `checkMembershipForWrite`。組織テンプレート一覧は ORGANIZATION スコープで、門の判定は従来の `checkMembership` と同一。Matrix: `service.yaml`・`ServiceScopeContentAccessMatrixIT`（別チームの ID を URL のチームで引く IDOR を含む） |
+| `shift` | 17 | MemberWorkConstraintService(2)、ShiftAvailabilityService(1)、ShiftChangeRequestFacade(3)、ShiftHourlyRateAuthorizer(3)、ShiftPdfFacade(2)、ShiftPositionFacade(1)、ShiftScheduleFacade(2)、ShiftSlotFacade(1)、ShiftSwapFacade(2) | 門 | シフト・希望・交代・時給（時給は既存の追加判定と AND）。シフト管理ゲート `ShiftManageAccessGate`（CMP-261125-2114）は対象外リストに載せない: 在籍判定を `canAccessScopeContent` で行い、所有者の成功経路に `isBeyondTeamContentCap` を AND し、拒否経路で上限を越える在籍者を不在と同一の 404 にする（`ScopeConcealingAccessGate` と同じ扱い。AC-0159-94）。書き込みの在籍確認（設定変更・本人の時給削除・時給の登録対象の確認）は `checkMembershipForWrite`。**移行済み（PR-W5）**: 在籍の判定は `ShiftManageAccessGate#canAccessContent` / `requireContentAccess`（共通の門 `canAccessScopeContent` への委譲。`isMember` を直接呼ばない）に統一。本人の時給閲覧・他人の時給の対象側の在籍は門で判定し既存の管理者判定と AND。`ShiftChangeRequestFacade` の依頼者本人経路（詳細・取下げ）と `ShiftSwapFacade` の申請者本人キャンセルにも `isBeyondTeamContentCap` を AND し、上限を越える本人は不在と同一応答（AC-0159-94）。SYSTEM_ADMIN は特別扱いしない（従来から拒否で変更なし） |
+| `shiftbudget` | 7 | ShiftBudgetSummaryController(1)、BudgetThresholdAlertService(1)、MonthlyShiftBudgetCloseService(1)、ShiftBudgetAllocationService(1)、ShiftBudgetFailedEventService(1)、ShiftBudgetSummaryService(1)、TodoBudgetLinkService(1) | 門 | シフト予算。**移行済み（PR-W5）**: 組織スコープの在籍判定のうち `BudgetThresholdAlertService`・`ShiftBudgetFailedEventService`・`ShiftBudgetSummaryService` は門（ORGANIZATION では `isMember` と同一判定）へ置換。`ShiftBudgetAllocationService`・`TodoBudgetLinkService`・`ShiftBudgetSummaryController` は ORGANIZATION スコープ限定で、D-5 凍結ストアの構築子署名・コントローラテストの構成キーを変えないため対象外リストへ理由付きで載せる。チームの時給集計を返す必要シフト枠数の逆算（`ShiftBudgetCalcService`。保存しない計算の読み取り用 POST）は既存の MANAGE_SHIFTS 判定に、在籍と親チーム上限（`checkScopeContentAccess`）を AND |
+| `signage` | 4 | SignageEmergencyService(1)、SignageScreenReadFacade(1)、SignageScreenService(1)、SignageSlotService(1) | 門 | サイネージの管理画面系。表示端末のトークン経路 `/signage/{token}` は §20.5.3、WebSocket 配信は §20.5.5 |
+| `social` | 9 | AnnouncementBroadcastService(1)、AnnouncementRangeTemplateService(1)、BroadcastAudienceResolver(2)、TeamFriendFolderService(1)、TeamFriendQueryService(3)、TeamFriendViewAccessGuard(1) | 門／宛先 | TeamFriend* は門。AnnouncementBroadcastService・BroadcastAudienceResolver は宛先作成（§20.5.3）。**移行済み（PR-W10）**: 告知範囲テンプレート一覧（`AnnouncementRangeTemplateService#findAll`。AC-0159-97）・フレンドフォルダ一覧・フレンド関係の閲覧判定（`TeamFriendViewAccessGuard#canSeeFrom`）は門。フレンド一覧は `TeamFriendViewAccessGuard#requireListAccess`（門）を Controller で先に通す（`TeamFriendQueryService#listFriends` の所属確認はコンストラクタ署名が凍結ストア D-5 の照合キーのため門を注入できず未移行リストに残す。PR-Z）。フレンド管理（MANAGE_FRIEND_TEAMS）の読み取り（転送履歴・管理者フィード・受信通知・受信申請・フォロー中）は権限判定（ロールだけで通る）に `isBeyondTeamContentCapUnlessSystemAdmin`（PR-SA の区分 (a)）を AND し、拒否は各経路の権限なしと同一（SOCIAL_105 / COMMON_002）。`FriendFeedService`・`FriendNotificationService` は凍結ストアの照合キーのため Controller（トランザクションの外）で判定する。お知らせ一覧は既存の Resolver（TEAM の可視性ラダー）で上限済み（回帰）。お知らせ本文プレビューは TEAM のとき存在確認より前に上限を判定し、不在と同一の 404 ANNOUNCE_001（`isBeyondTeamContentCapUnlessSystemAdmin`。SYSTEM_ADMIN は従来どおり）。Matrix: `social.yaml`・`SocialScopeContentAccessMatrixIT` |
+| `survey` | 1 | SurveyAccessGuard(1) | 門 | アンケート（F05.4）。**移行済み（PR-D3）**: 作成の在籍確認 `SurveyAccessGuard#checkCanCreate` は `checkMembershipForWrite`。一覧・詳細・統計・未回答集計の入口（`checkMembershipOrDescendant`。組織は配下ツリーの応答母集団を含む）は、同じ判定に親チーム上限を AND する門の `checkScopeContentAccessOrDescendant` へ置換。**所有者の成功経路**: 結果・CSV・回答者一覧（作成者・結果閲覧者・管理者の高速パス）と `SurveyResultAccessGuard#canViewResults` に `isBeyondTeamContentCap` を AND し、非公開チームの MEMBER 未満は作成者でも権限なしと同一の拒否。Matrix: `scope_content_matrix/survey.yaml`（作成者は在籍サポーター） |
+| `team` | 5 | OrganizationTeamSearchController(1)、TeamShiftSettingsController(1)、TeamExtendedProfileService(2)、TeamSearchService(1) | 門／対象外 | TeamExtendedProfileService・TeamShiftSettingsController は門。TeamSearchService・OrganizationTeamSearchController はチーム自身の可視性述語（既存）で対象外。**移行済み（PR-W10）**: シフト設定の参照・役員/カスタムフィールドの「メンバー」判定は門。管理者向けの読み取り（サポーター・申請・サポーター設定・招待トークン・権限グループ・ブロック）は PR-SA の `isScopeAdminOrAbove`（ADMIN / DEPUTY の判定に上限を AND。ロールだけ残った元管理者を部外者と同一の 403、閲覧者本人の読み取りでは SYSTEM_ADMIN の既存許可を維持）。加盟の一覧（申請中・受信した招待・止めている招待）は `TeamAffiliationAccessGuard#requireOperatorForRead`（MANAGE_ORG_AFFILIATION に `isBeyondTeamContentCapUnlessSystemAdmin` を AND）。チーム本体・メンバー一覧・所属組織・フォロワー・拡張プロフィールは既存の Resolver で上限済み（回帰）。フォロー申請状態・自分の有効権限は本人の状態だけを返すため対象外（本人資産）。シフト設定の取得で既定行を作っていた既存不具合を是正（取得では書き込まない）。Matrix: `team.yaml`・`TeamScopeContentAccessMatrixIT` |
+| `template` | 4 | OrganizationModuleController(2)、TeamModuleController(2) | 門 | チームのモジュール設定の読み取り。Organization* は対象外。**移行済み（PR-W10）**: `TeamModuleController` の一覧・カタログは門。チームの機能表示設定（`ScopeFeatureDisplayPolicyService`）は所属ロール判定に `isBeyondTeamContentCap` を AND（SYSTEM_ADMIN の既存の許可は変えない）。Matrix: `template_analytics.yaml`・`TemplateAnalyticsScopeContentAccessMatrixIT` |
+| `ticket` | 1 | TicketAccessGuard(1) | 門 | 回数券。**PR-W2 移行済み**: 読み取りは薄い部品 `TicketContentAccessGate` 経由で門へ。マイチケット（一覧・ウィジェット・詳細・QR・領収書）は本人資産のため上限対象外（殿裁定 2026-12-08。従来の本人判定のまま・F08.5 顧客保護。元サポーターが自分の有効券を利用できる回帰テストあり）。商品マスタ・他人の券・スタッフ面は上限の対象（経路台帳 R-ticket-1〜11。`TicketScopeContentAccessMatrixIT`） |
+| `timeline` | 7 | TimelineAttachmentAccessGuard(2)、TimelinePostService(2)、TimelinePostVisibilityAccessGuard(3) | 門＋Resolver | タイムライン（F04.1）。**PR-D2 移行済み**: 投稿の可視性判定（`TimelinePostVisibilityAccessGuard#isVisible`）は `canAccessScopeContent`（詳細・返信・投票・みたよ・ブックマークの共通入口）、フィード・ピン留めは `checkScopeContentAccess`、投稿作成・添付アップロード先は `checkMembershipForWrite`。**再 grep で表に無かった母集団経路を追加**: `TimelinePostService#getMyFeed`・`#getUserPosts`・`#searchPosts` は在籍チーム ID を `filterAccessibleTeamIds` で 1 回絞り込む（`readableTeamIds`。在籍していても上限を越えるチームの投稿を母集団に入れない。`TimelineScopeContentAccessMatrixIT`・`TimelinePostServiceTest`）。全体検索側（`TimelinePostSearchContributor`）は **PR-S 移行済み**: 母集団（`SearchViewerResolver`）で非公開チームの MEMBER 未満を外す（`GlobalSearchTeamContentMembersOnlyCapIT`） |
+| `timetable` | 13 | TimetableChangeService(1)、TimetablePeriodTemplateService(1)、TimetableService(4)、TimetableSlotService(5)、TimetableTermService(2) | 門 | 時間割 **移行済み（PR-W8）**: 学期一覧・時間割一覧・現在有効・詳細・週間表示・臨時変更・スロット・教科名候補（チーム）と組織の学期・時限テンプレート（ORGANIZATION は従来と同一）を `checkScopeContentAccess`。詳細は存在確認より先に門を通す（上限で拒否された利用者に不在 ID との応答の差を出さない）。Matrix: `timetable.yaml`・`TimetableScopeContentAccessMatrixIT`（在籍なし・ロール残存と他チーム ID の IDOR も固定） |
+| `todo` | 13 | MilestoneGateController(1)、ProjectAccessGuard(4)、TodoAccessGuard(2)、TodoCommentService(1)、TodoHandoffService(3)、TodoStatusLabelService(2) | 門 | TODO・プロジェクト・マイルストーン。**移行済み（PR-D3）**: 読み取りと書き込みで共用するガード（`ProjectAccessGuard`・`TodoAccessGuard`・`TodoCommentService`・`MilestoneGateController`・`TodoStatusLabelService` の参照）は、狭い側に倒して `checkScopeContentAccess` を用いる（非公開チームの MEMBER 未満は書き込みも拒否）。引き継ぎ（`TodoHandoffService`）の操作者・宛先・履歴閲覧の在籍判定は `canAccessScopeContent`。Matrix: `scope_content_matrix/todo.yaml` |
+| `tournament` | 7 | OrganizationTournamentSummaryController(1)、TournamentEntryMemberService(1)、TournamentEntryTemplateService(1)、FixtureRosterService(2)、TournamentTemplateService(2) | 門 | 大会の自チーム側（エントリーメンバー等）。Organization* は対象外 **移行済み（PR-W9）**: エントリーメンバー・エントリーテンプレートの閲覧判定は在籍を門へ、主催組織の管理者（ロール判定）にも参加チームの上限を AND。メンバー表（`FixtureRosterService#requireTeamMember`・`FixtureRosterPlayerFacade#resolveMyParticipant`）と大会テンプレート（組織スコープは `checkMembership` と同一）は門。連絡スペースはチーム文脈の解決に上限を AND（チーム不在と同一の TOUR_029）。チームの大会履歴・通算成績（従来は全認証ユーザーに公開）は公開側のチームでは従来どおり、非公開チームでは正式メンバー未満を 403 COMMON_002。リーグ移籍の閲覧は `LeagueTransferService` のコンストラクタ署名が凍結ストアの照合キーのため Controller で上限を AND（従来の閲覧拒否と同一応答）。SYSTEM_ADMIN は従来どおり。Matrix: `tournament.yaml` |
+| `translation` | 20 | ContentTranslationController(14)、TranslationAssignmentController(4)、TranslationConfigController(2) | 門 | 翻訳（チームのコンテンツの翻訳本文を返すため）。**移行済み（PR-W10）**: 読み取りと中身を返す書き込み（作成・更新・状態変更。応答に翻訳本文を含む）は `checkScopeContentAccess`、ダッシュボード・公開は PR-SA の `isScopeAdminOrAbove`。組織スコープは門が checkMembership と同一判定のため挙動不変。翻訳 ID は URL のスコープに束縛して引く（IDOR は不在と同一応答）。Matrix: `translation.yaml`・`TranslationScopeContentAccessMatrixIT` |
+| `village` | 4 | VillageService(4) | 対象外 | VILLAGE スコープ（チームではない） |
+| `workflow` | 8 | WorkflowApprovalService(1)、WorkflowCommentService(1)、WorkflowRequestAttachmentService(1)、WorkflowRequestService(3)、WorkflowTemplateService(2) | 門 | ワークフロー申請・承認・添付 **移行済み（PR-W8）**: テンプレート・申請の一覧・詳細・作成は `checkScopeContentAccess`。申請の可視性判定（詳細・承認・コメント・添付の共通入口）は、メンバーは門、**申請者本人・ADMIN の高速パスにも `isBeyondTeamContentCap` を AND**（在籍を失い user_roles に ADMIN だけ残った人・退会後の申請者を非公開チームで通さない。拒否は従来どおり不在と同一の 404 `REQUEST_NOT_FOUND`）。Matrix: `workflow.yaml`・`WorkflowScopeContentAccessMatrixIT`（申請者は在籍なしの GUEST で seed） |
+
+##### 組織の配下チーム集計（PR-W10・AC-0159-109。殿裁定: 件数のみは許可、中身は門）
+
+親組織の ADMIN が配下チームを横断して表示する経路を棚卸しした（origin/main 2026-12-09）。補助 ID は `AGG-<n>`（経路台帳 `routes.tsv` は TEAM パスの GET だけを持つため本表で管理する）。
+
+| 補助ID | 経路 | 返すもの | 判定 | 検証 |
+|---|---|---|---|---|
+| AGG-1 | `GET /api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown`（OrgScheduleController#getAttendanceTeamBreakdown） | チーム別の出欠件数とチーム名 | 件数のみ（非公開チーム分を含めてよい） | V-0159-109-1（応答スキーマ固定） |
+| AGG-2 | 同上の `/export`（CSV） | AGG-1 と同じ件数とチーム名 | 件数のみ | V-0159-109-1 |
+| AGG-3 | `GET /api/v1/organizations/{slug}/team-groups`（OrgTeamGroupController#list） | グループごとの所属チーム数・未分類数 | 件数のみ | V-0159-109-2 |
+| AGG-4 | `GET /api/v1/organizations/{slug}/teams`（OrganizationController#getTeams） | 所属チームの構成情報（名前・人数・公開範囲・グループ） | 構成情報のみ（中身でない） | V-0159-109-3 |
+| AGG-5 | 組織の加盟管理の一覧（OrgTeamApplication / OrgTeamInvite / OrgTeamAffiliationRestriction の GET） | 加盟の申請・招待・制限（チーム名） | 対象外（所属管理。チームの中身を返さない） | — |
+
+中身（題名・本文・人名）を配下チーム横断で返す経路は棚卸しで見つからなかった。配下チームの中身はそれぞれのチームの経路（共通の門・Resolver）でしか読めず、非在籍の親組織 ADMIN はそこで部外者と同一応答になる（V-0159-109-4。`TeamScopeContentAccessMatrixIT` ほか W10 の Matrix IT で親組織 ADMIN を部外者と突き合わせる）。チームに MEMBER として在籍していれば各チームの経路で従来どおり読める。件数だけでも非公開チームの存在と活動量は親組織 ADMIN に見えるが、裁定どおり許容する。応答に項目を足すときは `OrgChildTeamAggregateSchemaTest` が赤になるので、中身でないことを確かめてから更新する。
+
+#### 20.5.3 公開 EP・トークン経路（未ログインでも到達。AC-0159-08 は本表から表駆動）
+
+非公開チームに対しては、各経路で**既存の「非公開チーム」または「不在」と同一の応答**を返す。
+
+| 経路 | 実装 | 非公開チームでの扱い |
+|---|---|---|
+| `GET /api/v1/public/teams/{slug}` | `PublicTeamController` | 既存の非公開チーム応答（`PUBLIC_001` 系 404）。回帰固定 |
+| `GET /api/v1/public/teams/{teamId}/posts`・`/posts/{postId}` | `PublicTeamPostController:54` | 同上（PUBLIC 記事でも返さない） |
+| `GET /api/v1/public/teams/{teamId}/events` | `PublicEventController:71` | 同上 |
+| `GET /api/v1/public/teams/{teamId}/timeline-posts` | `PublicTimelinePostController:72` | 同上 |
+| `GET /api/v1/public/teams/{teamId}/activities`・`/activities/{id}`・`/api/v1/public/activities/{id}` | `ActivityPublicController` | 同上。`ActivityPublicContractIT` の等価性番人 AC-32 を維持 |
+| `GET /api/v1/public/teams/{teamId}/faqs` | `PublicFaqController:73` | 同上 |
+| `GET/POST /api/v1/public/blog-posts/{postId}/comments` | `PublicPostCommentController` | 記事が非公開チームのものなら不在の記事と同一応答 |
+| `POST /api/v1/public/confirm/{token}` | `PublicConfirmationController` | トークンの宛先がそのチームで MEMBER 未満なら不在トークンと同一応答（MEMBER 以上の宛先は従来どおり） |
+| `POST /api/v1/public/file-links/{token}/access`・`/download-url`、`POST /api/v1/shared-links/{token}/access` | `PublicFileLinkController`・`FileLinkController`・`SharedFileLinkService` | **多層防御**: (1) 発行 `POST /api/v1/files/{fileId}/links` は非公開チームのファイルなら 403 `FILE_SHARING_021`（新規・番号はマージ時に再確認）。(2) 非公開化（F01.2 03）と是正 migration（F01.2 04）で、そのチームのファイルのリンクを `is_active = FALSE` にする。(3) アクセス時にもファイルの所属チームの公開範囲を再確認し、非公開なら無効化済みリンクと同一応答（410 `FILE_SHARING_018`） |
+| `GET /api/v1/public/market/listings`・`/listings/{id}`・`/summary`（`/regions` はマスタで対象外。`MarketController`・`MarketQueryService`・`RecruitmentListingRepository`） | 公開マーケット（募集） | **親チーム上限を掛ける**。現状は募集自身の公開範囲だけを見て Repository から直接返すため、掲載元が非公開チームの募集を一覧・詳細・`/summary` から除外する。一覧（匿名・認証済みの両方。総件数は一覧の `total`）と `/summary` の地域別件数（`MarketSummaryResponse` の `byPrefecture`・`byCity`）は、同じ述語（掲載元 `scope_type='TEAM'` のとき `teams.visibility <> 'MEMBERS_AND_ABOVE'` を JOIN 条件に入れる）で絞り、詳細は不在の募集と同一応答。**`/regions` は地域マスタの一覧で募集件数を返さないため変更対象外**（`/categories` も件数を返さないなら対象外）。募集は複数地域に属しうるため、地域別件数の合計は一覧の total と一致しない（一致を期待しない） |
+| `GET /signage/{token}`（`SignageDisplayController`・`SignageAccessTokenService#validateToken`）と `/ws/signage` | サイネージ表示端末（capability トークン） | (1) 非公開チームの画面にはトークンを発行しない（`POST /api/v1/signage/screens/{id}/tokens` は 403 `SIGNAGE_009`（新規。`SignageErrorCode` の現在の最大 SIGNAGE_008＋1 で予約、確定はマージ時に origin/main で再確認））。(2) 非公開化（F01.2 03）と是正 migration（F01.2 04）で既存トークン（**期限なしを含む**）を `is_active = FALSE`。(3) 利用時も `validateToken` の後に画面の所属チームの公開範囲を確かめ、非公開なら無効トークンと同一応答（画面情報・スロット・緊急メッセージを返さない） |
+| `GET /sitemap.xml`・`/sitemap-{page}.xml` | `PublicSitemapController` | 非公開チームの URL を含めない（回帰固定） |
+| `GET /api/v1/public/users/{userId}/posts` | `PublicUserProfileController` | 非公開チームのスコープの投稿を含めない |
+| `GET /api/v1/public/teams/search`（Discover） | `PublicDiscoverController` | 既存どおり PUBLIC のみ（回帰固定） |
+| `GET /api/v1/public/teams/slug-resolve` | `PublicSlugResolveController` | 対象外（slug の実在は非機密。2026-08-04 確定） |
+| `GET /api/v1/organizations/*/teams/search` | `OrganizationTeamSearchController`（F15.4） | 対象外（チームの検索 2 クラスは PR-01 の `exempt_direct_calls.txt` で既決。チームの中身を返さない） |
+| `GET /api/v1/public/organizations/**`・`/api/v1/embed/organizations/**`・`/api/v1/tournaments/*/folders` | 組織・大会の公開ページ | 対象外（ORGANIZATION / TOURNAMENT スコープ。組織 PRIVATE は §20.10） |
+
+実装時に `SecurityConfig` の permitAll と `@IntentionallyPublic` の全件を列挙して本表と突き合わせ、漏れがあれば本表に足す（§20.5.7）。
+
+**実装状況（PR-P・2026-11-27）**: 本表の全行を実装・回帰固定した。突き合わせ（origin/main 2026-11-27 の `SecurityConfig` permitAll 全行と `@IntentionallyPublic` 付与 30 クラス）で、チームの中身に触れる未掲載の経路は無く、対象外の 2 行（組織内チーム検索・組織／大会の公開ページ）を追記した。
+- 公開マーケット: `RecruitmentListingRepository` の市向け 6 クエリ（一覧 2・詳細 2・地域別件数 2）に同じ述語（TEAM なら `teams` に `visibility = 'MEMBERS_AND_ABOVE'` の行が無いこと）を足した。`/regions`・`/categories` は件数を返さないので不変。
+- 共有リンク: `SharedFileLinkService#createLink`（403 `FILE_SHARING_021`）・アクセス時の再確認（`validateLinkForAccess` で is_active の直後、410 `FILE_SHARING_018`）・一括失効 `SharedFileLinkService#deactivateLinksForTeam(teamId)`（論理削除済みのファイル・フォルダを含む UPDATE 1 本。PR-T が呼ぶ）。
+- サイネージ: `SignageAccessTokenService#issueToken`（403 `SIGNAGE_009`）・`#validateToken` の再確認（無効トークンと同一の `SIGNAGE_002`）・一括無効化 `#deactivateTokensForTeam(teamId)`（期限なし・削除済み画面を含む UPDATE 1 本。PR-T が呼ぶ）。管理画面の読み取り 4 経路（`SignageScreenReadFacade`・`SignageScreenService#listScreensForActor`・`SignageSlotService#listSlotsForActor`・`SignageEmergencyService#listEmergencyMessages`）は門に置換。購読認可は §20.5.5。
+- 確認トークン: `ConfirmableNotificationConfirmService#confirmByToken` が、送り元 TEAM の通知で宛先が `isBeyondTeamContentCap` なら不在トークンと同一の `INVALID_TOKEN`。
+- 公開プロフィールの投稿一覧: `BlogPostRepository#findPublicPostsByAuthorId` に同じ述語。公開記事コメント: `PublicPostCommentService#validatePublicPost` で不在の記事と同一の `PUBLIC_008`（一覧・投稿とも）。
+- 論理削除済みの親チーム: JPQL で `TeamEntity` を引くと `@SQLRestriction`（論理削除済みを隠す）がサブクエリにも掛かり、非公開チームを論理削除した瞬間に `NOT EXISTS` が真へ反転して募集・記事が公開経路へ戻る。このため公開プロフィールの投稿・公開マーケットの 6 クエリ・サイネージ WS の資格照合（`SignageAccessTokenRepository#findSocketAccessByTokenHash`・`#findSocketAccessById`）は、`teams` を直接引く SQL 断片（Hibernate の `sql()` 関数）で削除状態を問わず公開範囲だけで判定する（`MembersOnlyTeamQuery` と同じ意味）。削除の前後で非表示が保たれることを `PublicRoutesMembersOnlyTeamIT`・`MarketMembersOnlyTeamCeilingIT`・`SignageWebSocketAuthorizationIT` で固定した。
+- 試練: `PublicRoutesMembersOnlyTeamIT`・`MarketMembersOnlyTeamCeilingIT`・`SharedFileLinkMembersOnlyTeamIT`・`SignageMembersOnlyTeamCeilingIT`・`SignageWebSocketAuthorizationIT`。
+
+#### 20.5.4 一斉配信の宛先作成（精査 M-1）
+
+チームの中身を知らせる一斉配信の宛先は、非公開チームでは **MEMBER 以上に限る**（不変条件に頼らず上限を掛ける）。宛先解決に `AccessControlService#listActiveRegularMemberIds` 相当の集合（1 クエリ）を使う。
+
+| 宛先作成箇所 | 現在の母集団 | 非公開チームでの扱い |
+|---|---|---|
+| `membership/fanout/TeamFanoutRecipientSource`（fan-out） | 在籍全員（サポーター込み） | キーセット問い合わせに「非公開チームなら role_kind=MEMBER のみ」を加える |
+| `UserRoleRepository#findUserIdsByScope` を使う `ScheduleAttendanceService`・`ScheduleAttendanceSolicitationNotificationListener`・`ScheduleReminderNotificationListener`・`SurveyUniverseResolver`・`SurveyPublishNotificationListener`・`TeamSlotNoteNotifyListener`・`VisibilityTemplateEvaluator` | スコープの所属（ロール込み） | MEMBER 以上に絞る（`includeSupporters` 等のトグルが ON でも非公開チームではサポーターを含めない） |
+| `social/AnnouncementBroadcastService`・`BroadcastAudienceResolver` | 配信範囲で決まる | 非公開チームを配信元・配信先とするとき MEMBER 以上に絞る |
+| `recruitment/RecruitmentListingService`（宛先 SUPPORTERS） | サポーター | 非公開チームでは空集合 |
+| `MembershipService#getActiveUserIdsInScopes`（検索 USER 種別） | 在籍全員 | F04.6 の母集団規則に従う |
+
+実装時に `listActiveMemberIds` / `findUserIdsByScope` / `findActive*UserIdsByScope*` / `getActiveUserIdsInScopes` の呼び出しを grep で全件列挙し、本表と突き合わせる（§20.5.7）。
+
+#### 20.5.5 WebSocket（配信側の全 destination から棚卸し）・署名付き URL
+
+origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しから destination を列挙した（2026-11-25）。購読認可 Interceptor は `WebSocketConfig#configureClientInboundChannel` に登録された `MatchLiveSubscriptionInterceptor`・`EmergencyClosureSubscriptionInterceptor`・`ChatChannelSubscriptionInterceptor` の 3 つだけで、コルクボードとサイネージには無い（サイネージは CMP-261114-0713 で新設済み。下表）。コルクボードは CMP-261124-0159 PR-WS で `CorkboardSubscriptionInterceptor` を新設した。
+
+| destination | 配信元 | 中身 | 購読認可（SUBSCRIBE） | 非公開チームでの扱い |
+|---|---|---|---|---|
+| `/topic/channels/{channelId}` | `ChatMessagePublisher`・`ChatTypingController` | メッセージ本文・入力中 | `ChatChannelSubscriptionInterceptor` | チーム系チャンネルは門を AND |
+| `/topic/channels/{channelId}/events` | `ChatChannelEventPublisher` | チャンネルのイベント（メンバー変更等） | 同上（`/events` も同じ Interceptor の対象に**含めることを明記**して検証する） | 同上 |
+| `/topic/corkboard/{boardId}` | `CorkboardEventListener` | カード本体 | `CorkboardSubscriptionInterceptor`（CMP-261124-0159 PR-WS で新設。REST と同じ門 `canAccessScopeContent`） | チームのボードは門を AND |
+| `/topic/matches/{matchId}/live` | `MatchLiveBroadcastListener` | 試合速報 | `MatchLiveSubscriptionInterceptor`（匿名も F00 判定へ渡す） | Resolver 上限（§20.2）で自動 |
+| `/topic/teams/{teamId}/emergency-closures/{closureId}/confirmations` | `EmergencyClosureBroadcastListener` | 臨時休業の確認状況 | `EmergencyClosureSubscriptionInterceptor` | 門を AND |
+| `/topic/signage/{screenId}/emergency`・`/update` | `SignageWebSocketPublisher` | 緊急メッセージ本文・画面更新 | `SignageSubscriptionInterceptor`（CONNECT・SUBSCRIBE）と `SignageDeliveryInterceptor`（配送ごと。CMP-261114-0713 で実装）。端末は STOMP CONNECT の標準 `passcode` header にトークンを載せる（Spring がデコード時点で平文を退避・伏字化し、検証後は資格 header も除去。サーバは token ID・画面 ID・直接 peer だけを保持）。CONNECT・SUBSCRIBE・各配送で、トークンが有効（存在・未失効・期限内・許可 IP）、画面が有効（`is_active`・未削除）で購読先と一致し、画面の所属チームが非公開でない（論理削除済みのチームも公開範囲で判定）ことを DB で確かめる。`/topic/signage` 名前空間のそれ以外の宛先は `INVALID_DESTINATION`。名前空間外の wildcard 購読（`/topic/**` 等）は配送時に exact 束縛が無いため本文を配送しない（`SignageWebSocketAuthorizationIT` AC4） | 拒否（非公開化の時点で既存接続への配送も止まる。AC-0159-26b） |
+| `/user/queue/notifications` | `NotificationDispatchService`・`WebSocketRelaySubscriber` | 本人宛て通知 | 本人のみ（既存） | 通知の作成時点で宛先が絞られる（§20.5.4）。送り元が非公開チームで受信者が MEMBER 未満なら送出しない（§20.3.1 と同じ述語） |
+| `/topic/villages/{villageId}/lobby/presence` | `VillageLobbyPresenceService` | 村のロビー在席 | 既存 | 対象外（VILLAGE スコープ） |
+
+- **受信資格の判定器（CMP-261124-0159 PR-WS で実装）**: チームに帰属しうる宛先ごとに `StompDestinationAuthorizer`（`common.websocket`）を 1 つ置き、購読認可（SUBSCRIBE）・送出直前の判定・既存購読の再認可の 3 か所で同じ述語を使う。`ChatChannelStompAccess`（`/topic/channels/{id}`・`/events`。REST と同じ `ChatChannelAccessGuard` の述語）・`CorkboardStompAccess`（`/topic/corkboard/{boardId}`。ボード実体のスコープで門 `canAccessScopeContent`。個人ボードは所有者だけ。REST と違い管理者ロールだけで在籍の無い利用者には配信しない）・`MatchLiveStompAccess`（`MatchAccessService#canView` に主体チームの親チーム上限を AND）・`EmergencyClosureStompAccess`（`isAdminOrAbove` に親チーム上限を AND）。**いずれも SYSTEM_ADMIN を免除しない**（§20.2 の (b)。HTTP 要求の外の WebSocket は `ReadRequestContext` で書き込みと判別できないため、免除が効く側に入れない）。新しい宛先を足したら判定器を受け持たせるか、理由つきで除外する（番人 `WebSocketTeamDestinationCoverageTest`）。
+- **購読台帳と送出ガード**: inbound の最後段の `StompSubscriptionLedger` が、全ての購読認可を通った購読を「セッション × 購読 ID × 宛先」で記録する（購読者の userId〔匿名は null〕・判定器・失効キー）。outbound の `TeamContentOutboundGuardInterceptor`（範囲外機能の閉鎖・サイネージ配送の後）は、判定器が受け持つ宛先への MESSAGE フレームを送る直前に、台帳に無い購読（解除済み・記録前）への配送を落とし、台帳にある購読は判定のメモで送否を決める。メモは**セッション × 宛先**ごとに「判定結果・判定の前に読んだ失効キーの世代・有効期限 60 秒」を持ち、フレームごとに失効キーの世代を 1 回読み（relay 有効時は Valkey の `MGET` 1 回）、メモの世代と違えば DB で再判定する（1 セッション × 宛先あたり 1 回。AC-0159-96）。不合格なら落としてその購読を外す。世代を読めない（Valkey 不通）・判定が例外のときは送らない（fail-closed）。
+- **失効キーと世代番号（§0 #3 の殿裁定）**: 購読は依存する失効キー（`TEAM:{id}`・`ORGANIZATION:{id}`・`CHANNEL:{id}`・`MATCH:{id}`）を持つ。試合速報は試合単位のキーも持ち、`MatchService#updateMeta` で対戦相手を変えると `StompAccessInvalidatedEvent` で失効させる。再認可で受信資格が残った購読は、失効キーを引き直す（帰属の変更後の失効を新しい帰属で受ける）。`StompAccessInvalidationListener` が次の契機で該当キーを、発行元のトランザクションの**コミット直前に処理ごとの「失効処理中」の印を足し**（`StompAccessGenerationStore#beginPending`。Valkey ではキーごとの印の集合）、**コミットかロールバックが確定した後に自分の印だけを外して世代を上げる**（世代の更新と印の取り外しは Lua で原子的。同じキーへの処理が重なっても、未確定の処理の印が 1 つでも残る間は失効処理中のまま）。失効処理中のキーに依存する購読へは、送出ガードが許可メモを使わず送らず、購読も外さない（コミット前の DB を読んだ旧資格のメモで、確定までの間に本文を届けない。失効処理中の印は印ごとに 120 秒で効力を失い（時間切れの印だけを数えない）、ノードが落ちても配信を永久には止めない）。トランザクションの外で発行されたイベントはその場で失効させる。(1) 公開範囲の変更 `TeamMembersOnlyTransitionedEvent`（外した人が 0 人でも発行される）、(2) 在籍の終了とロール変更 `MembershipChangedEvent`（除名・自主退会・ロール変更・GDPR の除名を含む）・`MembershipsBulkEndedEvent`、(3) 関連 ACL の変更 `StompAccessInvalidatedEvent`（チャンネルメンバー行の削除＝`ChatChannelEventPublisher#publishMemberKicked`）。コルクボードの共有先はボードのスコープ（チーム・組織）なので、共有先から外すことはそのスコープの在籍の終了（(2)）で失効する。世代は数値の加算でなく毎回新しい乱数値に置き換える（ストアが値を失っても古いメモと一致しない）。relay 無効（単一ノード）はノード内の表、relay 有効（複数ノード）は Valkey（`mannschaft:ws:access-gen:{key}`）に置く。**共有ストアに書けないとき**: コミット直前の「失効処理中」の書き込みに失敗したら例外で発行元のトランザクションを巻き戻す（DB だけがコミットされ他ノードに旧世代と許可メモが残る状態を作らない。Valkey 不通の間、relay 有効の構成では受信資格を減らす変更そのものが失敗する）。確定後の更新に失敗したら、キーは失効処理中のまま（全ノードで送らない）で、そのノードのメモを全て捨て、共有ストアへ届くまで 1 秒ごとに再送する（届いたら他ノードへ配り再認可する）。送出時の再判定でも失効キーを現在の帰属から引き直す。判定が一時的に失敗した（DB 障害など）ときは送らないが購読は外さず、購読を外すのは不許可が確定したときだけ。再認可の予約は失効キーの集合にまとめて重複を除き（有界）、処理中に届いた予約は 1 回の追加処理にまとめる。送出ガードは世代を読めなかったときにそのノードのメモを全て捨てる（復旧直後に旧許可を再利用しない）。一括退出をコミット後に 1 人ずつ再発行する `MembershipChangedEvent`（`appliedInIssuingTransaction`）は、`MembershipsBulkEndedEvent` で失効済みのため処理しない。
+- **既存購読の再認可と解除**: `AFTER_COMMIT` で、そのキーに依存する**このノードの全購読**（外した人に限らず、匿名・部外者・他チームを含む）を台帳から列挙し、宛先ごとに一括で再認可して（チャット・チームのボードは利用者数に比例しない一括判定。組織のボードは在籍者 ID の一括取得 1 本との突き合わせ。試合速報〔Resolver に利用者複数版が無い。未ログインは 1 回にまとめる〕・臨時休業確認〔購読できるのはそのチームの ADMIN / DEPUTY_ADMIN だけで件数が管理者数で頭打ち。一括のロール解決は利用者状態の判定が単体と揃わず許可側にずれうるため使わない〕・メンバー行で判定しない横断スペース〔村・イベント・大会の各ドメインに利用者複数版の判定が無い〕は、このノードでその宛先を購読している利用者ごとの判定）、不合格の購読をブローカーの購読表から外す（`StompAccessRevoker`。専用の 1 本のスレッドで行い、要求スレッドを待たせない）。relay 有効時は失効キーを Valkey Pub/Sub（`mannschaft:ws:access-revoke`）で他ノードへ配り、各ノードが自ノードの購読を再認可する。解除は**購読単位**で、接続ごと切る ERROR フレームは送らない（同じ利用者の別の許可済み宛先は受信を続ける。AC-0159-100。当初案の「ERROR フレームで解除」は接続全体を切るため改めた）。再認可が遅れても・失効通知が欠落しても、送出ガードが世代で旧許可を使わないため、非公開化・除名・退会・ロール変更・ACL 変更をコミットした時刻以後の MESSAGE は届かない（AC-0159-37(5)・AC-0159-95）。
+- **試験用の遅延フック**: 再認可の直前に呼ぶ `StompRevocationDelayHook` の実装はテストのソース（`TestStompRevocationDelayHook`。`test` プロファイル限定）にだけ置き、本番には無い（番人 `WebSocketTeamDestinationCoverageTest`）。
+- **既知の制約**: (a) `AFTER_COMMIT` の世代更新はコミットと同じスレッドの直後に走るが、その間（コミット直後〜`AFTER_COMMIT` の実行までの同一スレッド内の短い区間）に、コミット前の世代で作ったメモを使う配送が出る余地は理論上残る（その区間に送られるフレームは、コミット前に発行済みの配信に限られる）。(b) `/events` の終了通知（`CHANNEL_DELETED`・`CHANNEL_ARCHIVED` と本人宛ての `MEMBER_KICKED`）は、本文の認可を緩めずに、受信資格を失った購読・外した直後 30 秒以内の購読へも届ける（FE がタブを閉じる合図。F04.2.1 §3.10。判定は `ChatChannelStompAccess#permitsTerminalNotice`。他人宛ての `MEMBER_KICKED` と本文・入力中は届けない）。(c) 除名・退会以外で受信資格を失う経路のうち、`MembershipChangedEvent` 等を発行しないもの（アカウント停止など）は、メモの有効期限 60 秒で再判定される。
+- 運用（Valkey 不通時は全ノードでチームに帰属しうる宛先の配信が止まる・監視メトリクス・復旧手順）は `docs/architecture/websocket_external_broker_valkey.md` §2.8。
+- 署名付き URL（R2 Presigned URL）と CDN キャッシュは、発行済みのものは**有効期限まで有効**（取り消せない既知の制約 K-6）。新たな発行は門で止める。期限の値は実装の設定値を AC-0159-37 で観測し記録する。
+
+#### 20.5.6 FE 画面（`frontend/app/pages/teams/[slug]/` 配下 91 項目。origin/main 2026-11-25 時点の 90 項目に、F06.4.1 PR-4 の `effort-records` を足した）
+
+`pages/teams/[slug].vue` は永続シェル（親）で、`SHELL_SEGMENTS` に一致する子ルートでだけチーム詳細を読み、`team=null` のときは `<NuxtPage/>` を描かずに `common.scopeShell.load_error_title` を出す（`handleApiError` のトーストも出る）。このため FE の実装は 2 系統に分ける。
+
+**系統 1: シェル対象（`SHELL_SEGMENTS`。26 セグメント）— 親 `[slug].vue` で一括対応**
+
+`info`、`members`、`invites`、`supporters`、`join-requests`、`modules`、`affiliations`、`permission-groups`、`reservations`、`nav`、`guide`、`schedule`、`todos`、`timeline`、`bulletin`、`blog`、`chat`、`member-profiles`、`activities`、`gallery`、`circulation`、`surveys`、`member-info`、`tournaments`、`match-analytics`、`projects`
+
+- 親 `[slug].vue` の取得失敗表示: **403 も 404 も** 共通の `ScopeNotFound`（「見つかりません」。CMP-261125-1108）を出し、`handleApiError` のトーストを**出さない**。**404** は先に slug 移転のリダイレクト（`resolveSlugRedirectPath`）を試す。403 の理由表示（`TeamAccessDeniedState`）は2026-11-27 マスター裁定で取り下げた。**その他**（5xx・通信失敗）は既存の再試行表示（`load_error_title` / `load_error_body`）とトースト。
+- 各子ページは個別の対応をしない（親が `<NuxtPage/>` を描かないため、子の API は呼ばれない）。
+
+**系統 2: シェル対象外（65 セグメント）— 各ページで対応**
+
+`activity-stats`、`activity-templates`、`admin`、`advertiser`、`analytics`、`anniversaries`、`announcements`、`annual-plan`、`audit-logs`、`billing`、`budget`、`charts`、`coin-toss`、`direct-mail`、`duties`、`effort-records`、`equipment`、`events`、`extended-profile`、`facilities`、`files`、`forms`、`friend-feed`、`friend-folders`、`friend-forward-exports`、`friends`、`gamification`、`homerooms`、`incidents`、`index`、`jobs`、`kb`、`league-transfers`、`loyalty`、`market`、`matches`、`matching`、`member-cards`、`member-fields`、`onboarding`、`parking`、`payment-requests`、`payments`、`performance`、`presence`、`queue`、`recruitment-listings`、`repair-plan`、`residents`、`safety`、`schedule-attendance`、`schedule-keeps`、`school-attendance`、`service-records`、`settings`、`shifts`、`shopping-lists`、`signage`、`skills`、`tickets`、`timeline-digest`、`timetable`、`voting`、`webhooks`、`workflows`
+
+- 各ページは最初にチーム詳細を取得し（または共通 composable `useTeamAccessGate(slug)` を新設して使い）、403＝「見つかりません」（`ScopeNotFound`。トーストなし）、404＝slug 移転の解決が不成立なら同じ「見つかりません」、その他＝既存のエラー表示に分ける。403/404 の間は本文の API を呼ばない。
+- 管理者専用画面（`settings`・`admin`・`audit-logs`・`billing`・`webhooks`・`advertiser` など）も 403 時は同じ「見つかりません」を出す（判定は既存の管理者判定のまま。理由は出さない）。
+- 本文の読み込み（`onMounted` で行っていた API 呼び出し・権限取得）は `useTeamAccessGate` が返す `onOk(fn)` に渡す。`state === 'ok'` になった時点（再判定で ok に戻ったときも）でだけ呼ばれ、403/404/判定中/通信失敗の間は呼ばれない。テンプレートは `ScopeNotFound`／読み込み中／`DashboardErrorState`／本文の順に出し分ける。
+- **適用状況（台帳 `teamAccessLedger.ts` の `handling` が正本）**: PR-F2a で `activity-templates`・`admin`・`advertiser`・`analytics`・`anniversaries`・`announcements`・`annual-plan`・`audit-logs`・`billing`・`budget`・`charts`・`coin-toss`・`direct-mail`・`duties`・`equipment`・`events` の 34 画面を適用済み（`gate`）。PR-F2d で `settings`（10 画面）・`shifts`（3）・`shopping-lists`・`signage`・`skills`・`tickets`・`timeline-digest`・`timetable`・`voting`・`webhooks`・`workflows`（3）の 24 画面を適用済み。F2c は下記（#4998）。F2b は台帳が正本。F06.4.1 PR-4 で新設した `effort-records` は新設時から適用済み（`gate`。台帳 `F-effort-records-1`）。表駆動の検証は `frontend/tests/unit/pages/teamAccessGateF2a.spec.ts`・`teamAccessGateF2b.spec.ts` と、台帳全体を入力にする `teamAccessGateAll.spec.ts`（系統 2・403/404/判定中/通信失敗で本文 API 0 回、200 は従来どおり）。
+- PR-F2c で `payment-requests`・`payments`・`performance`・`presence`・`queue`・`recruitment-listings`・`repair-plan`・`residents`・`safety`・`schedule-attendance`・`schedule-keeps`・`school-attendance`・`service-records` の 23 画面を適用済み（台帳 `gate`）。検証は `frontend/tests/unit/pages/teamAccessGateF2c.spec.ts`。チーム請求 3 画面（`payment-requests/index`・`payment-requests/[id]`・`payments/advances`）は共通 composable `useTeamPaymentPage` が `useTeamAccessGate` を内蔵し、チーム判定が `ok` になるまで権限取得も本文 API も呼ばない（`gateState` で出し分け）。
+- AC-0159-88 は系統 1・2 の全項目から表駆動で生成する。実装: 系統 1 は `frontend/tests/unit/pages/teamAccessShellAll.spec.ts`（親シェルの 403/404 で子ページを描かず「見つかりません」）、系統 2 は `teamAccessGateAll.spec.ts`、実ブラウザの URL 直打ちは `frontend/tests/e2e/real/team-access-gate/ac-0159-88.real.spec.ts`（`playwright-cmp261124-0159.config.ts`。不在 slug は常時、非公開チームは `AC88_PRIVATE_TEAM_SLUG` 指定時）。
+
+#### 20.5.7 棚卸しの自動生成と突き合わせ（実装時の手順）
+
+1. 実装 PR の作業開始時に、origin/main で次を実行して一覧を作る（各行: ファイル・行・メソッド名・呼び出し先）。
+   - `git grep -n -E '\b(checkMembership|isMember)\(' -- backend/src/main/java`
+   - `git grep -n -E 'listActiveMemberIds|findUserIdsByScope|findActive[A-Za-z]*UserIdsByScope|getActiveUserIdsInScopes' -- backend/src/main/java`
+   - `SecurityConfig` の permitAll と `@IntentionallyPublic`、`*SubscriptionInterceptor`
+   - `frontend/app/pages/teams/[slug]/` 配下のページ
+2. 一覧を本節の表と突き合わせ、表に無いパッケージ・経路が出たら**本節に行を足してから**実装する（設計書を正本に保つ）。
+3. 置き換え後、ArchUnit `ScopeContentAccessGateCoverageTest` が全パッケージで緑（直呼び 0・許可リストは理由付き）であることを確認する。
+4. `ScopeContentAccessMatrixIT` は本節の表（門・Resolver の行）から読み取りエンドポイントを表駆動で生成し、§20.6 の検証を行う。
+
+### 20.6 番人（ガードテスト）
+
+- `ScopeContentAccessMatrixIT`（新設）: §20.5.2 の棚卸し表（門・Resolver の行）と §20.5.3 の公開 EP 表から読み取りエンドポイントを**表駆動**で生成し、非公開チームに対して、**期待値を「既存の認可 AND 親チーム上限」**とする（MEMBER 一律 200 とはしない）。各エンドポイントの行に既存の許可ロール・所有者条件・ACL（例: `ShiftHourlyRateAuthorizer` の他人の時給は管理者のみ、回覧の受信者 ACL、チャンネルメンバー行）を記載し、権限あり側は「本戦役前に 200 だった閲覧者は 200 のまま」、権限なし側（在籍サポーター（是正前データを模したフィクスチャ）・GUEST・部外者・他チームのメンバー・他組織のメンバー）は**部外者と同一応答**を表駆動で検証する。期待値表は本戦役前の実挙動を記録して作り（スナップショット）、上限の追加で変わるのは権限なし側だけであることを確かめる。公開チーム（`SUPPORTERS_AND_ABOVE`）では従来の結果を回帰固定する。
+- `ScopeContentAccessGateCoverageTest`（新設・ArchUnit）: **全パッケージ**の Service / Guard / Controller / Facade / Listener から `AccessControlService#checkMembership` / `#isMember`（および `ActivityScopeAccessGuard` 等の同名ラッパ）を直接呼ぶと落ちる。呼び出しは `ScopeContentAccessGate` の `checkScopeContentAccess` 系か `checkMembershipForWrite` のどちらかに書き分ける（§20.5.1）。例外は理由付きの許可リスト（クラス名＋理由）だけ。
+- `ScopeContentAccessGateReadOnlyArchTest`（PR-D0・ArchUnit）: 門が読み取り専用であること（§20.3「門の読み取り専用の番人」）。D-3T が門を認可境界として展開を止める前提条件。自己検査は `ScopeContentAccessGateReadOnlyGuardConditionTest`。
+- `ScopeContentAccessGateEquivalenceTest`（新設）: 非公開チームで、閲覧者ロール（ADMIN / DEPUTY_ADMIN / MEMBER / SUPPORTER / GUEST / 非在籍の親組織 ADMIN / 部外者 / SYSTEM_ADMIN）ごとに、門（`canAccessScopeContent`）と Resolver（`canView(TEAM, teamId)`）の結果が一致する（SYSTEM_ADMIN は既存挙動どおりの差を許可リストで明示）。
+- `TeamContentAudienceCoverageTest`（新設・ArchUnit）: §20.5.4 の宛先作成メソッドを、非公開チーム用の絞り込みを経ずに通知・fan-out へ渡す呼び出しを禁止する（許可リストは理由付き）。
+- `MembersOnlyTeamEntryChokePointTest`（新設・ArchUnit）: `memberships` への SUPPORTER 在籍の作成・変更と `user_roles` への GUEST 付与が、入口の関所（F01.2 03「入口の関所」）以外から行われないこと（入口の網羅の番人。精査 S-5）。
+- `MembersOnlyTeamSupporterInvariantIT`（新設）: 非公開化・招待承諾・申請承認・ロール変更の操作列の後、非公開チームに在籍中の SUPPORTER（`memberships.role_kind='SUPPORTER' AND left_at IS NULL`）と GUEST（`user_roles`）が 0 件であること。
+- Resolver: `AbstractContentVisibilityResolver` の上限判定の単体テスト（チーム 4 段 × 閲覧者ロール 6 種＋未ログイン＋SystemAdmin の全組合せ）と、問い合わせ本数の番人（`filterAccessible` で 50 チーム混在でも追加問い合わせ 1 本）。
+
+### 20.7 非機能要件
+
+- 1000 万ユーザー・チーム数十万を前提とする。上限判定の追加コストは `filterAccessible` 1 回あたり問い合わせ 1 本（`teams` の主キー IN）まで。ループ内 Repository 呼び出し禁止。
+- 閲覧者のロールが既に MEMBER 以上のチームは上限が発動し得ないため、Resolver（`MembershipBatchQueryService`）は非公開チームの問い合わせに載せない。direct の TEAM すべてで MEMBER 以上なら 1 本も撃たない（在籍メンバーの閲覧の問い合わせ本数は本戦役前と同一。F03.16 AC-29 等の本数番人を維持）。委任役割で MEMBER 未満へ差し替える経路（`*Delegated*`）だけは、差し替えたチームを必要時に 1 本で引き直す。
+- 検索の母集団除外は `SearchViewerResolver` の既存の定数回の問い合わせに相乗りさせ、所属スコープ数に比例させない。
+- 非公開化の後始末（F01.2 03）は集合演算の UPDATE で行い、対象人数に比例した行単位の問い合わせを行わない（通知の作成のみ件数比例・非同期）。
+- 検証の主手段は**問い合わせ本数の番人**（Hibernate statistics）と **`EXPLAIN` の索引確認**とする（精査 M-7）。性能の実測は補助。
+
+### 20.8 i18n キー（FE。6 言語 ja/en/zh/ko/es/de 全てにその言語の訳を入れる）
+
+> **取り下げ（2026-11-27）**: 403 の理由表示を廃止したため、`team.access.*`（`forbiddenTitle` / `forbiddenBody` / `notFoundTitle` / `notFoundBody` / `backToHome`）と部品 `TeamAccessDeniedState` は作らない（実装も削除済み）。チーム配下の 403/404 は既存の `common.scopeNotFound.*` を使う（CMP-261125-1108）。
+
+非公開化の確認・統計・設定のキーは F01.2 02 / F06.4 §15 に記載する。BE のエラーメッセージ（`messages_{ja,en,zh,ko,es,de}.properties`）は新規コード（TEAM_073 / TEAM_074 / ACTIVITY_024 / ACTIVITY_025 / FILE_SHARING_021 / SIGNAGE_009）を 6 言語で登録する。非公開化で外したことを知らせる通知の題名・本文も BE の 6 言語メッセージ（F01.2 02）で持つ。
+
+### 20.9 受け入れ条件（AC。本戦役の正本一覧）
+
+区分の略記: **権限あり**＝そのチームの MEMBER・ADMIN（必要に応じ DEPUTY_ADMIN）／**権限なし**＝そのチームのサポーター（是正前データを模して直接 INSERT したフィクスチャ）・GUEST・部外者（ログイン済み非所属）／**他テナント**＝別チーム・別組織の ADMIN / MEMBER。「部外者と同一応答」は status・`error.code`・`error.message` の完全一致を指す。
+
+#### 実機 E2E の前提データ
+
+- **(a) 外されたサポーター（正規フロー）**: 公開チーム（`SUPPORTERS_AND_ABOVE`）で ADMIN が SUPPORTER 招待を発行 → サポーター用アカウントが UI で承諾 → ADMIN が `/teams/{slug}/info` で「メンバー限定」へ変更して了承、の順に UI で作る。DB を直接書かない。
+- **(b) 非公開チームに在籍するサポーター・GUEST（是正前データを模したフィクスチャ）**: 正規の UI では作れない状態のため、seed スクリプト `backend/scripts/seed-cmp0159-e2e.js`（既存 `seed-f087-visibility-e2e.js` と同じ形式・`INSERT IGNORE` で冪等）で作る。SUPPORTER は `memberships`（`scope_type='TEAM'`・`role_kind='SUPPORTER'`・`left_at IS NULL`）の行だけを作り、`user_roles` には行を作らない（V60.010 以降・CMP-261124-0157 の正しい形）。GUEST は `user_roles` に GUEST の行だけを作り、`memberships` は作らない。`roles.id` は数値を直書きせず `SELECT id FROM roles WHERE name = 'SUPPORTER'`（GUEST も同様）で引く。ユーザーのメールは `e2e-0159-<役割>-<実行ID>@test.mannschaft.local` とする。
+- **(c) 使い捨てチーム**: 実行ごとに E2E 専用チーム（slug `e2e-0159-<実行ID>`、公開チームと非公開チームの 2 つ）を UI または API で作り、終了時に後始末スクリプトで論理削除し、残骸（そのチーム宛ての `notifications`・`invite_tokens`・`invite_token_claims`・`supporter_applications`・`shared_file_links`・`signage_access_tokens`・seed したユーザー）を作成元を確かめたうえで削除する（テスト作成データの削除はマスター事前許可済み。既存の利用者データ・作成元不明のデータは含めない。テストユーザー 991783 / 991784 は消さない）。
+- **(d) ログインアカウント（5 区分）**:
+
+| 区分 | アカウント | 対象チームでの状態 |
+|---|---|---|
+| 管理者 | `e2e-0159-admin-<実行ID>` | 両チームの ADMIN |
+| メンバー | `e2e-0159-member-<実行ID>` | 両チームの MEMBER |
+| サポーター | `e2e-0159-supporter-<実行ID>` | (a) の正規フローで加入→非公開化で外れる／(b) のフィクスチャで非公開チームに在籍 |
+| ゲスト | `e2e-0159-guest-<実行ID>` | (b) のフィクスチャで非公開チームの GUEST |
+| 部外者・他テナント | `e2e-0159-outsider-<実行ID>`・`e2e-0159-otheradmin-<実行ID>` | どちらのチームにも所属しない／別チーム（別組織）の ADMIN |
+
+未ログインは Cookie なしのブラウザで踏む。
+
+#### G. 上限判定・共通の門
+
+- **AC-0159-01**: 非公開チームの TEAM コンテンツ（コンテンツ自身は PUBLIC）について、Resolver `canView` は権限ありで true、権限なし・他テナント・未ログインで false。
+- **AC-0159-02**: 同じコンテンツが `SUPPORTERS_AND_ABOVE` / `GUESTS_AND_ABOVE` / `PUBLIC` のチームにあるとき、結果は本戦役前と同一（回帰）。
+- **AC-0159-03**: `filterAccessible` に 50 チーム（4 段混在）のコンテンツ 500 件を渡しても、追加の問い合わせは 1 本（Hibernate statistics で計測）。
+- **AC-0159-04**: `ScopeContentAccessGate#checkScopeContentAccess` は非公開チームで MEMBER / DEPUTY_ADMIN / ADMIN を通し、SUPPORTER / GUEST / 部外者を 403 `COMMON_002`（`checkMembership` の部外者拒否と同一）で拒否する。ORGANIZATION スコープでは `checkMembership` と結果が全件一致する。
+- **AC-0159-05**: `checkMembership` の結果は本戦役前と全件一致（書き込み経路の回帰）。
+- **AC-0159-06**: チームを公開→非公開に変更した直後の次のリクエストから上限が効く（キャッシュで旧判定が残らない）。非公開→公開も同様に即時。
+- **AC-0159-07**: SYSTEM_ADMIN の各経路の結果は本戦役前と同一（新たなバイパス・拒否なし）。
+- **AC-0159-08**: §20.5.3 の表の**全行**（未ログイン・ログイン済み部外者・外されたサポーターの各閲覧者）について、非公開チームでは表の「非公開チームでの扱い」どおりの応答になり、本文に中身が出ない（表駆動）。公開チームでは本戦役前と同一。`ActivityPublicContractIT` の等価性番人（AC-32）とサイトマップの回帰が緑のまま。
+- **AC-0159-09**: 非公開チームに在籍しない親組織の ADMIN は、チーム詳細・§20.5.2 の門の経路とも部外者と同一応答。そのチームに MEMBER として在籍していれば見える。
+- **AC-0159-94**: `ScopeConcealingAccessGate` の所有者一致・`permitted`・在籍メンバーの成功経路でも、所属チームが非公開でスコープのロールが MEMBER 未満なら不在と同一の 404（拒否経路でもそうした在籍者は 403 ではなく不在と同一）。上限を越える所有者でも ADMIN / DEPUTY_ADMIN の資格があれば従来どおり許可。公開チームでは所有者経路の結果が本戦役前と同一（単体＋IT）。検証事項 V-0159-94-1〜4。
+- **AC-0159-107**: 経路台帳（`backend/src/test/resources/scope_content_gate/routes.tsv`。補助 ID `R-<pkg>-<n>`・`R-public-<n>`・`R-aud-<n>`・`R-ws-<n>`）・Matrix 表（`scope_content_matrix/<package>.yaml`）・コード側の読み取りエンドポイント一覧（`RequestMappingHandlerMapping` が読むのと同じ合成済みマッピングから TEAM スコープ・公開経路の GET を導出）・検証事項表（`verification_items.tsv`。`V-0159-<AC>-<n>`）が双方向に一致し、どれか 1 件を削除・追加すると `ScopeContentRouteLedgerCoverageTest` が赤になる（自己検査で固定）。台帳は再生成モード（`SCOPE_ROUTES_REGENERATE=1`）でコードから導出し、手書きしない。検証事項 V-0159-107-1〜7。
+
+#### D. ドメイン別（各行: 非公開チームで 権限あり=**既存の認可どおり**（本戦役前に 200 だった閲覧者は 200。既存の追加認可・所有者条件・ACL で拒否されていたものは拒否のまま）／権限なし・他テナント=部外者と同一応答／公開チーム SUPPORTERS_AND_ABOVE ではサポーターの結果が本戦役前と同一／FE の該当画面 URL 直打ちで権限なし・他テナントは §20.8 の理由表示、不在 slug は「見つかりません」）
+
+- **AC-0159-10** 掲示板（スレッド一覧・詳細・返信・既読状況）
+- **AC-0159-11** ファイル共有（フォルダ一覧・ファイル詳細・ダウンロード URL 発行。発行 URL が返らないこと）
+- **AC-0159-12** タイムライン（チームフィード・投稿詳細・添付取得）【PR-D2 実装: `TimelineScopeContentAccessMatrixIT`（表駆動＋マイフィード・ユーザー投稿一覧の母集団）・`TimelinePostServiceTest#MembersOnlyCap`】
+- **AC-0159-13** 活動記録（一覧・詳細・コメント。PUBLIC 記録も権限なしには返らない）
+- **AC-0159-14** スケジュール（予定一覧・詳細・年間計画・イベントカテゴリ）【PR-D2 実装: `ScheduleScopeContentAccessMatrixIT`・`ScheduleServiceTest`・`ScheduleCrossRefServiceTest`】
+- **AC-0159-15** ブログのタグ・連載一覧【PR-D2 実装: `CmsScopeContentAccessMatrixIT`・`BlogTagServiceTest`・`BlogSeriesServiceTest`】
+- **AC-0159-16** アンケート（一覧・詳細・集計）【PR-D3 実装: `SurveyScopeContentAccessMatrixIT`（作成者が在籍サポーターでも結果・回答者一覧は部外者と同一応答）】
+- **AC-0159-17** 回覧（一覧・詳細。受信者に指定されていても権限なしは不可）【PR-D3 実装: `CirculationScopeContentAccessMatrixIT`（読み取り本体は CMP-261206-0222）】
+- **AC-0159-18** ギャラリー（アルバム一覧・写真一覧・画像 URL 発行）【PR-D2 実装: `GalleryScopeContentAccessMatrixIT`・`PhotoServiceTest#MembersOnlyCap`・`GalleryMediaUploadServiceTest#MembersOnlyCap`】
+- **AC-0159-19** ナレッジベース（ページ一覧・詳細）【PR-D3 実装: `KnowledgebaseScopeContentAccessMatrixIT`】
+- **AC-0159-20** TODO・プロジェクト（一覧・詳細）【PR-D3 実装: `TodoScopeContentAccessMatrixIT`】
+- **AC-0159-21** チャット: チャンネルメンバー行を残したまま外されたサポーター（フィクスチャ）について、(a) 自分のチャンネル一覧にそのチームのチャンネルが出ない、(b) チャンネル詳細が部外者と同一応答、(c) メッセージ本文の取得が部外者と同一応答、を**別々に**検証する。権限ありは従来どおり。【PR-D4 実装: `ChatScopeContentAccessMatrixIT`（(a)(b)(c) を別メソッド＋`_chat.yaml` の表駆動）】
+- **AC-0159-22** フォーム（テンプレート一覧・提出一覧・提出詳細）【PR-D3 実装: `FormsScopeContentAccessMatrixIT`（提出者が在籍サポーターでも PDF は部外者と同一応答）】
+- **AC-0159-23** ダッシュボード（チームダッシュボードのウィジェット、個人ダッシュボードのチーム由来項目・要対応一覧に非公開チームの項目が権限なしには出ない。件数バッジも含めない）【PR-D4 実装: `DashboardScopeContentAccessMatrixIT`（チームダッシュボード・要対応の表駆動、未読件数バッジ・一括取得・チャットハブ・ウィジェット可視性設定、N+1 番人。PR-D4b で自分の投稿〔非公開チームから外された投稿者・上限を越える在籍者、除外後も 5 件を埋める、投稿チーム数に比例しない〕と直近予定のシフト〔権限なしではシフトだけ消え、本人の予約は残る。チーム数に比例しない〕を追加）・`ScopeContentAccessGateBeyondCapBatchTest`・`DashboardServiceTest`（自分の TODO を表示候補の行で判定。PR-D4b）・`TimelineOwnPostContentCapQueryServiceTest`】
+- **AC-0159-24** コルクボード・ブログ記事本体（回帰固定。既存の拒否が維持される）【PR-D4 実装: `CorkboardScopeContentAccessMatrixIT`（コルクボード表駆動・記事本体）】
+- **AC-0159-25** 番人: `ScopeContentAccessMatrixIT` が §20.5.2 の「門」「Resolver」の全パッケージの読み取りエンドポイントを網羅して緑（AC-0159-10〜24 はその主要部分）。`ScopeContentAccessGateCoverageTest` が、任意のパッケージで `checkMembership` / `isMember` を直接呼ぶ変更で赤になる。`ScopeContentAccessGateEquivalenceTest` が緑。【PR-W7 実装: `DirectmailScopeContentAccessMatrixIT`・`LineScopeContentAccessMatrixIT`・`NotificationScopeContentAccessMatrixIT`・`PromotionScopeContentAccessMatrixIT`（各 `scope_content_matrix/<package>.yaml` の表駆動＋別チーム ID の不在 ID 同一応答＋在籍なし・ロール残存の管理者）】【PR-W2 寄与: equipment・facility・reservation・queue・ticket・incident・safetycheck を表駆動に追加し、未移行リストから該当行を削除】
+- **AC-0159-26b** サイネージ: 非公開チームの画面へのトークン発行は 403（新規 `SIGNAGE_009`）。非公開化・是正 migration の後、そのチームのトークン（期限なしを含む）は無効。フィクスチャで有効のまま残したトークンで `GET /signage/{token}` を叩くと無効トークンと同一応答で、画面名・スロット・緊急メッセージが返らない。そのトークンで `/ws/signage` から `/topic/signage/{screenId}/emergency` を購読しても拒否され、緊急メッセージ本文を 1 件も受信しない。公開チームでは従来どおり。
+- **AC-0159-27** 公開マーケット: 公開募集を持つチーム（地域 A・B に属する募集 1 件、地域 A のみの募集 1 件）を非公開化すると、匿名・認証済みの `/api/v1/public/market/listings` の一覧と total からその 2 件が消え、`/listings/{id}` は不在の募集と同一応答、総件数は一覧の `total` が 2 減ることで検証し、`/summary` は `byPrefecture`・`byCity` の地域別件数で地域 A が 2・地域 B が 1 減ることを検証する（各集計の期待値を個別に検証し、地域別件数の合計と一覧 total との一致は求めない）。`/regions` の応答は前後で変わらない（マスタ）。公開に戻すと再び出る。他チームの募集は不変。
+- **AC-0159-99** サイネージ画面間 IDOR: 公開チームの画面 A の有効トークンで `/ws/signage` に接続し、別画面 B の `/topic/signage/{B}/emergency`・`/update` を購読すると拒否され 1 件も受信しない。A の `/emergency`・`/update` は許可。トークンなし・無効トークン・失効トークンでの購読はすべて拒否（`SignageWebSocketAuthorizationIT`）。
+- **AC-0159-26** 公開ファイルリンク: 非公開チームのファイルにリンクを発行すると 403 `FILE_SHARING_021`。非公開化（F01.2 03）と是正 migration の後、そのチームのファイルの既存リンクは `is_active = FALSE`。フィクスチャで `is_active = TRUE` のまま残したリンクでも、アクセス・ダウンロード URL 発行は無効化済みリンクと同一応答（410 `FILE_SHARING_018`）で、URL もファイル名も返らない。公開チームのリンクは従来どおり。
+
+#### S. 全体検索（F04.6 §6）
+
+- **AC-0159-30**: 非公開チームの権限なし（サポーター・GUEST）で検索すると、そのチームのコンテンツ（POST / THREAD / FILE / ACTIVITY / MESSAGE / ARTICLE）が結果にも `counts` にも出ない。`scopeType=TEAM&scopeId={そのチーム}` 指定時は非所属と同一の全種別 0 件応答。【PR-S 実装: `SearchViewerResolver` がロール一括解決のスナップショット（`membersOnlyTeamIds`・`isBeyondMembersOnlyTeamCap`）で母集団から外す（追加の問い合わせなし）。`GlobalSearchTeamContentMembersOnlyCapIT`（`Results`・`ScopeRestricted`）・`SearchViewerResolverTest`】
+- **AC-0159-31**: 権限ありの検索結果は本戦役前と同一（回帰）。公開チームのサポーターの結果も同一。【PR-S 実装: `GlobalSearchTeamContentMembersOnlyCapIT`（ADMIN / DEPUTY_ADMIN / MEMBER・公開チーム（`SUPPORTERS_AND_ABOVE` / `PUBLIC`）のサポーター）・`SearchViewerResolverTest`】
+- **AC-0159-32**: サジェスト（`/search/suggestions`）も AC-0159-30 と同じ母集団で絞られる。【PR-S 実装: 検索本体と同じ `SearchViewerResolver` を通す。`GlobalSearchTeamContentMembersOnlyCapIT`（`Suggestions`）】
+
+#### N. 通知・フィード
+
+- **AC-0159-35**: 非公開チームの新規コンテンツ（掲示板・タイムライン・活動記録・予定）の通知・メンション・アクティビティフィードは、権限なし（フィクスチャのサポーター）に配信されず一覧にも出ない。権限ありには従来どおり配信される。
+- **AC-0159-36**: 外されたサポーターについて、(a) **非公開化の前に通知一覧を表示したままのタブ**から旧通知（掲示板・予定）を開く、(b) 非公開化の前に控えた `actionUrl`（例 `/teams/{slug}/bulletin?threadId=…`・`/teams/{slug}/schedule/{id}`）を**直打ち**する、のどちらでも、遷移先は系統 1（シェル）の画面で共通の「見つかりません」（`ScopeNotFound`。2026-11-27 マスター裁定で理由表示から変更）になり、トーストは出ず、本文の API は呼ばれない。(c) 通知一覧を**再取得**すると旧通知は消えている（AC-0159-39 と同じ述語）。外したことを知らせる通知は一覧に残り、その `actionUrl` は `/teams/{slug}`（チームのトップ）で、開くと同じ理由表示になる（クラッシュ・空表示・無限スピナーにならない）。
+- **AC-0159-37**（WebSocket・署名付き URL）: 観測手順: (1) タブ A に MEMBER、タブ B に外される予定のサポーター（公開チームで正規フローで加入）、タブ C に未ログイン（公開試合を購読）を開き、各タブでチーム系チャンネル・コルクボード・試合速報・臨時休業確認を購読する。(2) 管理者が非公開化を了承した時刻を記録する。(3) その直後から 10 秒間、タブ A から 1 秒ごとにメッセージ・カード更新を送り、試合速報を更新する。(4) タブ B・C の受信ログ（ブラウザの WebSocket フレーム記録）に、非公開化の時刻以後の MESSAGE フレームが **0 件**であることを確かめる（「5 秒以内に止まる」ではなく、送出ガードにより時刻以後は 0 件）。タブ A は全件受信する。(5) 再認可・購読解除を意図的に遅らせる設定（テスト用の遅延フック 10 秒）でも (4) が 0 件であること。新たな SUBSCRIBE は拒否される。(6) **非公開チームのまま**、購読中の MEMBER（タブ D）を ADMIN が除名する・タブ D の本人が自主退会する、のそれぞれの直後から、タブ A が送るメッセージ・カード更新をタブ D が **1 件も受信しない**（メモの失効。§20.5.5）。チャンネルメンバー行だけを外した場合も同様。署名付き URL は有効期限の値（実装の設定値）を記録し、非公開化前に発行した URL が期限後に取得できないこと、非公開化後は新たな発行が拒否されることを確かめる。
+- **AC-0159-38**: 非公開チームの一斉配信（fan-out・予定の出欠依頼/リマインド・アンケート公開・時間割メモ・お知らせ配信・募集のサポーター宛て）の宛先に、フィクスチャで残したサポーター・GUEST が入らない（不変条件に頼らない）。公開チームでは従来どおり（`includeSupporters` 等のトグルも従来どおり効く）。
+- **AC-0159-39**: 通知一覧・未読件数・通知詳細で、送り元が非公開チームの通知は、そのチームで MEMBER 未満の閲覧者には出ない（未読件数にも数えない。詳細は不在と同一応答）。MEMBER 以上には従来どおり。外したことを知らせる通知は外された本人に見える。通知 100 件の一覧取得で追加の問い合わせは 1 本。
+
+#### A. 活動統計（F06.4 §15 の AC-0159-70〜83 を参照）
+
+- **AC-0159-101**: 記録 3 件（参加者 {u1,u2,u3}・{u1,u2}・{u1}、うち 1 件はテンプレートなし）で `totalParticipations=6`・`uniqueParticipants=3`・`averageParticipants=2.0`。四捨五入の境界（延べ 7／3 件 → 2.3、延べ 5／2 件 → 2.5）が仕様どおり。`byTemplate` にテンプレートなし行（`templateId=null`・`templateName=null`・件数）が最後に並ぶ。
+- **AC-0159-102**: 期間内の対象記録が 0 件のとき 200 で `totalActivities=0`・`totalParticipations=0`・`uniqueParticipants=0`・`averageParticipants=null`・`byTemplate=[]`・`byPeriod` は期間内の全バケットが 0 で昇順・`topParticipants` は見せる閲覧者には `[]`（見せない閲覧者には null）。
+- **AC-0159-104**: 集計の各問い合わせ（総数・バケット・参加者・上位・名前解決）のいずれかで例外を注入すると、部分集計の 200 を返さず 5xx（既存の共通エラー応答）。参加者取得の例外を空集合へ変換する旧処理が撤去されている。
+- **AC-0159-105**: 期間の日数＝`date_to − date_from + 1`（両端含む）とし、1,095 日・1,096 日は 200、1,097 日は 400 `ACTIVITY_025`（うるう日をまたぐ期間でも同じ算定）。算定式は F06.4 §15.2。
+
+#### E・T・M. サポーターの入口・非公開化・是正 migration（F01.2 03/04 の AC-0159-40〜68 を参照）
+
+- **AC-0159-91**: 非公開チームの SUPPORTER トークンを承諾すると、grant TX（claim ロック後・在籍付与前）で 403 `TEAM_073` となり、既存の補償で claim が戻り（付与印なし）`used_count` が承諾前の値に復元され、在籍・`user_roles` は作られない。`InviteAcceptanceBoundaryArchTest`（Facade 非 TX 契約）が緑。claim TX は teams をロックしない（取得順を SQL 記録で検証）。本文の正本は F01.2 03「受け入れ条件（E: 入口）」。
+
+#### F. 画面（AC-0159-85 は F06.4 §15.7、86 は F05.5 §6.9、87 は F05.1 §6.9）
+
+- **AC-0159-88**: 非公開チームの他の配下画面（`/teams/{slug}/` 配下のタイムライン・スケジュール・年間計画・活動記録・ギャラリー・アンケート・回覧・KB・TODO/プロジェクト・チャット・フォーム・ダッシュボード）を、サポーター（フィクスチャ）・GUEST・部外者・他チームの ADMIN が URL 直打ちすると、共通部品 `ScopeNotFound` の「見つかりません」が出る（空表示・クラッシュ・無限スピナーにならない。理由は出さない。403 と不在 slug で表示は同じ）。§20.5.6 の一覧（実装時に §20.5.7 で再生成して突き合わせる）から表駆動の E2E で全ページを踏む。
+- **AC-0159-89**: 本戦役で追加した i18n キー（F00 §20.8・F01.2 02・F06.4 §15.6）が 6 言語すべてにその言語の訳で存在し、`locale-no-japanese-residue.spec.ts` が緑。BE の新規エラーコード 6 件と通知文が 6 言語の `messages_*.properties` にある。
+
+#### P. 性能
+
+- **AC-0159-90**: 主手段は番人。`filterAccessible`・`filterAccessibleTeamIds`・通知一覧・検索の母集団解決の追加問い合わせが、対象件数（10 件と 1,000 件）・チーム数（1 と 100）で変わらず各 1 本以内（Hibernate statistics）。追加の問い合わせは、実際の束縛値のまま `EXPLAIN` して `teams` を主キー（`PRIMARY`）または可視性索引（`idx_teams_visibility`）によるキー検索・範囲検索（`const` / `eq_ref` / `ref` / `range`）で引くこと（全走査 `ALL`・全索引走査 `index` は不可）。補助として 1,000 チーム × 100 コンテンツの試験データで p95 を記録する（閾値は設けず回帰比較に使う）。
+
+### 20.10 既知課題（範囲外。握りつぶさず別課題とする）
+
+- **K-1 組織 PRIVATE**: 組織の `PRIVATE`（SCOPE_AFFILIATED＝サポーター込み）配下の中身にサポーターを含めるかは今回対象外（裁定 1）。台帳への起票は殿が判断する（本設計 PR では起票しない）。
+- **K-2 用語の表示文言**: チームの公開範囲の選択肢 `MEMBERS_AND_ABOVE` の表示は本戦役で 6 言語とも「メンバー限定」に変える（F01.2 02。K-2 には含めない）。残る課題は、schedule `MEMBERS_ONLY`・gallery `ALL_MEMBERS` がサポーター込みなのに画面上「メンバー限定」と読める文言になっていないかの棚卸し（F00.5 §2.6 用語表）。enum 名は変えない。
+- **K-3 書き込み経路**: 書き込み経路の `checkMembership` は不変条件（非公開チームにサポーター・ゲストが在籍しない）に依拠する。不変条件は番人 `MembersOnlyTeamSupporterInvariantIT` で固定するが、書き込み経路そのものへの上限適用は別課題とする。
+- **K-4 受信済み通知**: 通知の行は遡って削除しないが、読み出し時に除外する（§20.3.1・AC-0159-39）。**送信済みの Web Push・メール**の本文は取り消せない（既知の制約）。
+- **K-6 署名付き URL・CDN**: 発行済みの署名付き URL と CDN キャッシュは有効期限まで有効（§20.5.5）。
+
 
 ---
 

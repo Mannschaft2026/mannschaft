@@ -63,6 +63,7 @@
       "admin": "Admin",
       "backToMember": "Back to member view",
       "openConsole": "Open admin console",
+      "widgetListFetchFailed": "Could not load the admin widget list. Some cards cannot be shown.",
       "widgets": {
         "approvals": "Approvals",
         "console": "Admin console",
@@ -83,7 +84,8 @@
           "RESERVATION": "Reservations",
           "SHIFT_REQUEST": "Shifts",
           "MATCHING": "Matching",
-          "PAYMENT": "Payments"
+          "PAYMENT": "Payments",
+          "INVITE_REISSUE": "Re-invitation requests"
         }
       },
       "payments": {

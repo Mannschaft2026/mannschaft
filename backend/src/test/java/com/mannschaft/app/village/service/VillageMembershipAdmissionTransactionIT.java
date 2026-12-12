@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.persistence.probe.UnsignedIdProbeRepository;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.village.VillageErrorCode;
 import com.mannschaft.app.village.dto.JoinRequestReviewRequest;
 import com.mannschaft.app.village.dto.MembershipBanRequest;
@@ -25,6 +26,7 @@ import com.mannschaft.app.village.repository.VillageInvitationRepository;
 import com.mannschaft.app.village.repository.VillageJoinRequestRepository;
 import com.mannschaft.app.village.repository.VillageRepository;
 import jakarta.persistence.Converter;
+import org.flywaydb.core.api.MigrationVersion;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManagerFactory;
@@ -192,6 +194,7 @@ class VillageMembershipAdmissionTransactionIT {
 
     @Autowired private VillageMembershipService memberships;
     @Autowired private VillageSubjectAuthorizationGuard subjectGuard;
+    @Autowired private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** 上限を下げた状態の試験だけで値を差し替える（各試験の後に自動で戻る）。 */
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private VillageParticipationLimitProvider limitProvider;
@@ -236,9 +239,26 @@ class VillageMembershipAdmissionTransactionIT {
         String lockDdl = jdbc.queryForObject("SHOW CREATE TABLE village_user_admission_locks",
                 (rs, row) -> rs.getString(2));
         assertThat(lockDdl).as("入村ロック行の表と USER 一意").contains("uk_vual_user");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
+        assertThat(slotMigrationApplied())
+                .as("V255.20261031062322 が V 行、またはそれを取り込んだ B ベースライン行として適用済み").isTrue();
+    }
+
+    /**
+     * 入村枠 migration（V255.20261031062322）が適用済みか。B ベースライン導入後は、B の版以下の V は
+     * 履歴に行が残らず B の SQL_BASELINE 行へ取り込まれるため、V 行が無ければ「その版以上の B 行が
+     * success=1」で適用済みとみなす。スキーマの実在は上の DDL 検査（制約名）が担保する。
+     */
+    private boolean slotMigrationApplied() {
+        Integer vRows = jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
                 + "WHERE success=1 AND script='V255.20261031062322__enforce_village_membership_slots.sql'",
-                Integer.class)).isEqualTo(1);
+                Integer.class);
+        if (vRows != null && vRows == 1) {
+            return true;
+        }
+        MigrationVersion required = MigrationVersion.fromVersion("255.20261031062322");
+        return jdbc.queryForList("SELECT version FROM flyway_schema_history "
+                        + "WHERE success=1 AND type='SQL_BASELINE'", String.class).stream()
+                .anyMatch(v -> MigrationVersion.fromVersion(v).compareTo(required) >= 0);
     }
 
     static Stream<Arguments> availableSlots() {
@@ -750,9 +770,11 @@ class VillageMembershipAdmissionTransactionIT {
         Fixture fixture = prepare(Writer.FREE);
         long attacker = newUser();
 
-        assertThatThrownBy(() -> memberships.join(fixture.villageId(), attacker,
-                new MembershipJoinRequest(VillageSubjectType.USER, fixture.subjectId()),
-                subjectGuard.judge(attacker, VillageSubjectType.USER, fixture.subjectId())))
+        assertThatThrownBy(() -> PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(attacker, fixture.subjectId())),
+                () -> memberships.join(fixture.villageId(), attacker,
+                        new MembershipJoinRequest(VillageSubjectType.USER, fixture.subjectId()),
+                        subjectGuard.judge(attacker, VillageSubjectType.USER, fixture.subjectId()))))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(VillageErrorCode.REPRESENT_FORBIDDEN));
 
@@ -942,7 +964,18 @@ class VillageMembershipAdmissionTransactionIT {
                 invitationId, token, creationId, slug);
     }
 
+    /**
+     * 入村の入口を Controller と同じ二段で呼ぶ（戦役 Z-A PR2）。運営アカウントの判定は取引の外で
+     * {@link PlatformAccountAffiliationPolicy#judge} し、{@link PlatformAccountAffiliationPolicy#callJudged} の範囲で
+     * 取引の入口を呼ぶ（各 Controller と同じ。判定の対象は所属する本人＝主体）。判定結果が無いまま Service を直に呼ぶと、
+     * 取引の中の判定が判定漏れとして IllegalStateException で止まる。
+     */
     private UUID invoke(Fixture fixture) {
+        return PlatformAccountAffiliationPolicy.callJudged(
+                platformAccountAffiliationPolicy.judge(List.of(fixture.subjectId())), () -> invokeJudged(fixture));
+    }
+
+    private UUID invokeJudged(Fixture fixture) {
         return switch (fixture.writer()) {
             case FREE -> {
                 memberships.join(fixture.villageId(), fixture.subjectId(),

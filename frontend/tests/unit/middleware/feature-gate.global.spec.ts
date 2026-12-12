@@ -29,6 +29,8 @@ interface StoreStub {
   publicLoaded: boolean
   isEnabled: (key: string) => boolean
   loadPublicFlags: () => Promise<void>
+  closureState: 'open' | 'closed' | 'unknown'
+  loadClosureState: () => Promise<void>
 }
 
 let storeStub: StoreStub
@@ -48,6 +50,9 @@ function makeStore(overrides: Partial<StoreStub> = {}): StoreStub {
     publicLoaded: true,
     isEnabled: vi.fn(() => true),
     loadPublicFlags: vi.fn(async () => {}),
+    // 範囲外ルートの閉鎖（A4-1）は「開」を前提に、従来の機能別キー判定を検証する。
+    closureState: 'open',
+    loadClosureState: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -125,12 +130,16 @@ describe('feature-gate.global ミドルウェア', () => {
     expect(toastHandle!.add).not.toHaveBeenCalled()
   })
 
-  it('(AC-3) 取得済みかつ enabled:false なら既定の戻り先へ navigateTo し、error トーストを1回出す', async () => {
+  it.each([
+    ['/shift/12', 'FEATURE_SHIFT_ENABLED'],
+    ['/teams/my-team/admin/matching', 'FEATURE_MATCHING_ENABLED'],
+  ])('(AC-3) %s は enabled:false なら既定の戻り先へ遷移し、error トーストを1回出す', async (path, key) => {
     toastHandle = installToast()
     storeStub = makeStore({ publicLoaded: true, isEnabled: vi.fn(() => false) })
 
-    await featureGateMiddleware(route('/shift/12'), from)
+    await featureGateMiddleware(route(path), from)
 
+    expect(storeStub.isEnabled).toHaveBeenCalledWith(key)
     expect(mockNavigateTo).toHaveBeenCalledTimes(1)
     expect(mockNavigateTo).toHaveBeenCalledWith(GATE_FALLBACK_PATH, { replace: true })
 

@@ -2,7 +2,9 @@ package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.mail.outbox.EmailOutboxService;
 import com.mannschaft.app.membership.ScopeType;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationDeliveryStatus;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
@@ -11,12 +13,23 @@ import com.mannschaft.app.notification.confirmable.entity.UnconfirmedVisibility;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationCreatedEvent;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
+import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationDraftRepository;
+import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationTargetRepository;
+import com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationCreateRequest;
+import com.mannschaft.app.notification.confirmable.dto.ConfirmableRecipientPreviewResponse;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationDraftEntity;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJobService;
+import com.mannschaft.app.common.BusinessException;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import com.mannschaft.app.notification.service.NotificationHelper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -24,18 +37,28 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link ConfirmableNotificationService} の単体テスト。
@@ -79,6 +102,28 @@ class ConfirmableNotificationServiceTest {
     @Mock
     private ConfirmableNotificationQueryService queryService;
 
+    // CMP-261126-1558（AC5）: sendAsync 経路の協調者と下書きリポジトリ
+    @Mock
+    private ConfirmableNotificationTargetRepository targetRepository;
+
+    @Mock
+    private ConfirmableTargetAuthorizationValidator targetAuthorizationValidator;
+
+    @Mock
+    private ConfirmableTargetSelectionValidator targetSelectionValidator;
+
+    @Mock
+    private ConfirmableRecipientGroupService recipientGroupService;
+
+    @Mock
+    private ConfirmableRecipientPreviewService recipientPreviewService;
+
+    @Mock
+    private NotificationFanoutJobService fanoutJobService;
+
+    @Mock
+    private ConfirmableNotificationDraftRepository draftRepository;
+
     @InjectMocks
     private ConfirmableNotificationService notificationService;
 
@@ -109,6 +154,22 @@ class ConfirmableNotificationServiceTest {
                 .defaultFirstReminderMinutes(firstReminderMinutes)
                 .defaultSecondReminderMinutes(secondReminderMinutes)
                 .build();
+    }
+
+    private void stubSuccessfulAsyncSend(long estimatedRecipients, Integer firstDefault, Integer secondDefault) {
+        given(targetSelectionValidator.resolve(any(), any(), any()))
+                .willReturn(new ConfirmableTargetSelectionValidator.Resolution(null, null));
+        given(recipientPreviewService.preview(any(), any(), any(), any()))
+                .willReturn(ConfirmableRecipientPreviewResponse.builder()
+                        .estimatedRecipientCount(estimatedRecipients).build());
+        given(settingsService.getOrCreate(ScopeType.TEAM, SCOPE_ID)).willReturn(createSettings(firstDefault, secondDefault));
+        given(userRepository.findById(USER_ID_1)).willReturn(Optional.empty());
+        given(notificationRepository.save(any(ConfirmableNotificationEntity.class))).willAnswer(invocation -> {
+            ConfirmableNotificationEntity notification = invocation.getArgument(0);
+            ReflectionTestUtils.setField(notification, "id", 123L);
+            return notification;
+        });
+        given(targetRepository.saveAll(any())).willAnswer(invocation -> invocation.getArgument(0));
     }
 
     // ========================================
@@ -383,5 +444,124 @@ class ConfirmableNotificationServiceTest {
             // then: AC-9 — 同期 send は組織スコープでも課金しない。現状は consume(10, 2, CONFIRMABLE) が呼ばれるため red
             verify(notificationCreditService, never()).consume(any(), anyInt(), any());
         }
+    }
+
+    // ========================================
+    // CMP-261126-1558 AC5: draftId 付き sendAsync の下書き削除
+    // ========================================
+
+    @Nested
+    @DisplayName("AC5: sendAsync 成功時の下書き削除（CMP-261126-1558）")
+    class SendAsyncDeletesDraft {
+
+        private final UUID draftId = UUID.fromString("0190c0de-0000-7000-8000-0000000000d1");
+
+        private ConfirmableNotificationCreateRequest request(UUID draft) {
+            ConfirmableNotificationCreateRequest request = new ConfirmableNotificationCreateRequest();
+            ReflectionTestUtils.setField(request, "title", "下書きからの送信");
+            ReflectionTestUtils.setField(request, "draftId", draft);
+            return request;
+        }
+
+        @Test
+        @DisplayName("draftId 付きで sendAsync が成功すると、本人・同スコープの条件でその下書きを削除する")
+        void success_deletesOwnDraft() {
+            stubSuccessfulAsyncSend(3, null, null);
+
+            notificationService.sendAsync(ScopeType.TEAM, SCOPE_ID, request(draftId), USER_ID_1);
+
+            verify(draftRepository).deleteByIdAndScopeTypeAndScopeIdAndUserId(
+                    draftId, ScopeType.TEAM, SCOPE_ID, USER_ID_1);
+        }
+
+        @Test
+        @DisplayName("draftId を省略した sendAsync は下書きに触れない（従来どおり）")
+        void noDraftId_doesNotTouchDrafts() {
+            stubSuccessfulAsyncSend(3, null, null);
+
+            notificationService.sendAsync(ScopeType.TEAM, SCOPE_ID, request(null), USER_ID_1);
+
+            verifyNoInteractions(draftRepository);
+        }
+
+        @Test
+        @DisplayName("他人の draftId を渡しても、その下書きは削除しない（削除は送信者本人・送信スコープで絞る）")
+        void othersDraftId_isNotDeleted() {
+            stubSuccessfulAsyncSend(3, null, null);
+            ConfirmableNotificationDraftEntity othersDraft = ConfirmableNotificationDraftEntity.builder()
+                    .scopeType(ScopeType.TEAM).scopeId(SCOPE_ID).userId(USER_ID_2).title("他人の下書き").build();
+            othersDraft.setId(draftId);
+            given(draftRepository.findById(draftId)).willReturn(Optional.of(othersDraft));
+
+            notificationService.sendAsync(ScopeType.TEAM, SCOPE_ID, request(draftId), USER_ID_1);
+
+            verify(draftRepository).deleteByIdAndScopeTypeAndScopeIdAndUserId(
+                    draftId, ScopeType.TEAM, SCOPE_ID, USER_ID_1);
+            verify(draftRepository, never()).deleteByIdAndScopeTypeAndScopeIdAndUserId(
+                    eq(draftId), any(), any(), eq(USER_ID_2));
+            verify(draftRepository, never()).deleteById(any());
+            verify(draftRepository, never()).delete(any());
+            verify(draftRepository, never()).deleteByUserId(any());
+        }
+
+        @Test
+        @DisplayName("送信が失敗（RECIPIENTS_EMPTY）したら下書きを削除しない")
+        void failure_keepsDraft() {
+            stubSuccessfulAsyncSend(0, null, null);
+
+            assertThatThrownBy(() -> notificationService.sendAsync(
+                    ScopeType.TEAM, SCOPE_ID, request(draftId), USER_ID_1))
+                    .isInstanceOf(BusinessException.class);
+
+            verifyNoInteractions(draftRepository);
+        }
+    }
+
+    @ParameterizedTest(name = "通知個別値 {3}/{4}、受信者解決値 {5}/{6}")
+    @CsvSource(delimiter = '|', textBlock = """
+            {"title":"試験","firstReminderMinutes":240,"secondReminderMinutes":60} | 90 | 45 | 240 | 60 | 240 | 60
+            {"title":"試験","firstReminderMinutes":null,"secondReminderMinutes":60} | 90 | 45 | | 60 | 90 | 60
+            {"title":"試験","firstReminderMinutes":240} | 90 | | 240 | | 240 | 120
+            {"title":"試験"} | | | | | 180 | 120
+            """)
+    void 非同期送信は個別リマインド分数を保存して受信者ごとに解決する(
+            String body, Integer firstDefault, Integer secondDefault, Integer firstOverride, Integer secondOverride,
+            int resolvedFirst, int resolvedSecond) throws Exception {
+        stubSuccessfulAsyncSend(1, firstDefault, secondDefault);
+        var request = new ObjectMapper().readValue(body, ConfirmableNotificationCreateRequest.class);
+
+        var accepted = notificationService.sendAsync(ScopeType.TEAM, SCOPE_ID, request, USER_ID_1);
+
+        var captured = ArgumentCaptor.forClass(ConfirmableNotificationEntity.class);
+        verify(notificationRepository).save(captured.capture());
+        verifyNoInteractions(recipientRepository);
+        var notification = captured.getValue();
+        verify(fanoutJobService).enqueueInCurrentTransaction(any(), any(), any(), any(), any(), any(), any(), any(),
+                eq(notification.getId()));
+        assertThat(accepted.getDeliveryStatus()).isEqualTo(ConfirmableNotificationDeliveryStatus.QUEUED);
+        assertThat(accepted.getId()).isEqualTo(notification.getId());
+        assertThat(accepted.getEstimatedRecipientCount()).isEqualTo(1);
+
+        var jdbc = mock(JdbcTemplate.class);
+        given(jdbc.query(startsWith("SELECT default_first_reminder_minutes"),
+                org.mockito.ArgumentMatchers.<RowMapper<Integer[]>>any(), eq(ScopeType.TEAM.name()), eq(SCOPE_ID)))
+                .willReturn(List.<Integer[]>of(new Integer[]{firstDefault, secondDefault}));
+        var transactionManager = mock(PlatformTransactionManager.class);
+        given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
+        given(notificationRepository.findByIdForUpdate(notification.getId())).willReturn(Optional.of(notification));
+        var sink = new ConfirmableFanoutChunkSink(notificationRepository, notificationCreditService,
+                mock(EmailOutboxService.class), jdbc, mock(MessageSource.class), fanoutJobService, transactionManager);
+
+        sink.processChunk(UUID.randomUUID(), notification.getId(), List.of(USER_ID_2));
+
+        var bindings = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(startsWith("INSERT INTO confirmable_notification_recipients"), bindings.capture());
+        Object[] inserted = bindings.getValue();
+        assertSoftly(softly -> {
+            softly.assertThat(notification.getFirstReminderMinutes()).as("本体の1回目").isEqualTo(firstOverride);
+            softly.assertThat(notification.getSecondReminderMinutes()).as("本体の2回目").isEqualTo(secondOverride);
+            softly.assertThat(inserted[3]).as("受信者の1回目").isEqualTo(resolvedFirst);
+            softly.assertThat(inserted[4]).as("受信者の2回目").isEqualTo(resolvedSecond);
+        });
     }
 }

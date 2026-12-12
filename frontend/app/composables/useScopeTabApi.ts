@@ -20,6 +20,7 @@ import type {
   CirculationActionItem,
   SurveyActionItem,
   AttendanceActionItem,
+  ConfirmableActionItem,
 } from '~/types/dashboard-scope'
 import type {
   AdminActionRequiredSummary,
@@ -71,6 +72,11 @@ interface RawActionRequiredSummary {
   attendance: {
     unanswered_count: number
     items: { schedule_id: number; event_title: string; starts_at: string }[]
+  }
+  /** 確認通知（CMP-261002-1602）。古い BE では無い。 */
+  confirmable?: {
+    unconfirmed_count: number
+    items: { id: number; title: string; priority: string; deadline_at: string | null; created_at: string }[]
   }
   total_action_count: number
 }
@@ -145,6 +151,13 @@ function toActionRequiredSummary(r: RawActionRequiredSummary): ActionRequiredSum
     eventTitle: i.event_title,
     startsAt: i.starts_at,
   }))
+  const confirmableItems: ConfirmableActionItem[] = (r.confirmable?.items ?? []).map((i) => ({
+    id: i.id,
+    title: i.title,
+    priority: i.priority,
+    deadlineAt: i.deadline_at ?? null,
+    createdAt: i.created_at,
+  }))
   return {
     circulation: {
       unconfirmedCount: r.circulation?.unconfirmed_count ?? 0,
@@ -157,6 +170,10 @@ function toActionRequiredSummary(r: RawActionRequiredSummary): ActionRequiredSum
     attendance: {
       unansweredCount: r.attendance?.unanswered_count ?? 0,
       items: attendanceItems,
+    },
+    confirmable: {
+      unconfirmedCount: r.confirmable?.unconfirmed_count ?? 0,
+      items: confirmableItems,
     },
     totalActionCount: r.total_action_count ?? 0,
   }
@@ -212,7 +229,8 @@ interface RawAdminPaymentSummary {
 }
 
 interface RawAdminBusinessAlert {
-  new_reservations: number
+  /** 範囲外（予約）が閉じている間は BE が省略する（先行リリース 陣 A3-3）。 */
+  new_reservations?: number
   unread_inquiries: number
 }
 
@@ -254,7 +272,8 @@ function toAdminPaymentSummary(r: RawAdminPaymentSummary): AdminPaymentSummary {
 
 function toAdminBusinessAlert(r: RawAdminBusinessAlert): AdminBusinessAlert {
   return {
-    newReservations: r.new_reservations ?? 0,
+    // 省略（閉鎖中）は 0 で埋めず undefined のまま渡す。画面は行ごと隠す
+    newReservations: r.new_reservations ?? undefined,
     unreadInquiries: r.unread_inquiries ?? 0,
   }
 }

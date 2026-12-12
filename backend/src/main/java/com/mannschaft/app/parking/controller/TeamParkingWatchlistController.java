@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.CreateWatchlistRequest;
 import com.mannschaft.app.parking.dto.WatchlistResponse;
@@ -20,6 +21,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チームウォッチリストコントローラー（3 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/parking/watchlist")
 @Tag(name = "チームウォッチリスト", description = "F09.3 チーム駐車場ウォッチリスト")
@@ -44,7 +46,7 @@ public class TeamParkingWatchlistController {
     public ResponseEntity<ApiResponse<WatchlistResponse>> create(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateWatchlistRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         WatchlistResponse result = watchlistService.create(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
@@ -52,7 +54,7 @@ public class TeamParkingWatchlistController {
     @DeleteMapping("/{id}")
     @Operation(summary = "チームウォッチリスト削除")
     public ResponseEntity<Void> delete(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         watchlistService.delete(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, teamId, id);
         return ResponseEntity.noContent().build();
     }

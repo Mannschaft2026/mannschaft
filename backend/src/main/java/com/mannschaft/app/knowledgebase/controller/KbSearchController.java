@@ -1,8 +1,10 @@
 package com.mannschaft.app.knowledgebase.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.dto.KbUploadUrlRequest;
@@ -25,6 +27,7 @@ import java.util.List;
  * ナレッジベース検索・画像アップロードコントローラー。
  * 全文検索APIおよび画像アップロードURL取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -36,6 +39,7 @@ public class KbSearchController {
     private final KbImageService kbImageService;
     private final KnowledgeBaseMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ページを全文検索する。
@@ -48,7 +52,7 @@ public class KbSearchController {
     public ApiResponse<List<KbPageSummaryResponse>> search(@PathVariable Long teamId,
                                                             @RequestParam String keyword) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
         String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
 
         List<KbPageSummaryResponse> result = kbSearchService
@@ -71,7 +75,7 @@ public class KbSearchController {
     public ApiResponse<KbUploadUrlResponse> getUploadUrl(@PathVariable Long teamId,
                                                           @Valid @RequestBody KbUploadUrlRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
 
         KbImageService.ImageUploadUrlResult result = kbImageService
                 .generateUploadUrl(SCOPE_TYPE, teamId, userId, request.contentType(), request.fileSize())

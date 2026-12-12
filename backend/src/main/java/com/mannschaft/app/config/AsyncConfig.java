@@ -70,6 +70,35 @@ public class AsyncConfig {
     }
 
     /**
+     * 会費契約の適格喪失の一括再判定専用スレッドプール（CMP-261124-0159）。
+     *
+     * <p>チームの非公開化で一度に外れた人の契約を、受益者ごとの DB と Stripe の呼び出しで再判定する。件数が多いと
+     * 長時間かかるため {@code event-pool} から物理分離する（{@code event-pool} の監査ログ・通知を巻き添えにしない）。
+     * 1 回の一括退出が 1 タスク（ジョブ）で、その中で上限件数（{@code scope-inline-limit}）ずつ区切って最後まで処理する
+     * （続きを再投入しないので、満杯でも受付済みの残りは失われない）。</p>
+     *
+     * <p>サイジング: 1 スレッドで直列に処理する（Stripe への同時呼び出しを増やさない）。待ち行列は 100。投入拒否は
+     * 握りつぶさず ERROR を残して呼び出し元へ例外を返す（取りこぼしは日次整合バッチが拾う）。</p>
+     */
+    @Bean("membership-eligibility-pool")
+    public Executor membershipEligibilityPoolExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("membership-eligibility-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
+        executor.setRejectedExecutionHandler((runnable, poolExecutor) -> {
+            log.error("membership-eligibility-pool 投入拒否: pool_saturated event=async_task_rejected "
+                            + "pool=membership-eligibility-pool activeCount={} queueSize={}",
+                    poolExecutor.getActiveCount(), poolExecutor.getQueue().size());
+            ABORT_POLICY.rejectedExecution(runnable, poolExecutor);
+        });
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 退会フロー専用スレッドプール（Phase W-A 前提インフラ）。
      *
      * <p>退会即時匿名化（{@code UserAnonymizedEvent}）配下の 9 ドメインリスナーを

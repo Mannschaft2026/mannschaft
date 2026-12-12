@@ -12,8 +12,43 @@
     "board": {
       "title": "Tablero de turnos",
       "memberPool": "Miembros sin asignar",
+      "remainingHours": "Quedan {hours} h",
+      "noUnassignedMembers": "No hay miembros sin asignar",
+      "noMatchingMembers": "Ningún miembro coincide con la búsqueda",
       "dragHint": "Arrastra miembros para asignar",
-      "unassignedSlots": "{count} turnos sin asignar"
+      "unassignedSlots": "{count} turnos sin asignar",
+      "backToList": "Volver a la lista de turnos",
+      "colDateTime": "Fecha y horario",
+      "assignedOfRequired": "{assigned} / {required}",
+      "full": "Completo",
+      "addMember": "Añadir",
+      "addMemberTitle": "Añadir miembro",
+      "addMemberSlotLabel": "{slot}",
+      "noAddableMembers": "No hay miembros que añadir",
+      "removeAssignment": "Quitar a {name} de este turno",
+      "fullReason": "Completo: no se puede añadir",
+      "overlapReason": "Se solapa con {slot}; no se puede elegir",
+      "overlapSlotLabel": "{date} {time} «{position}»",
+      "overlapConflictMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSlot": "{date} {time}",
+      "overlapConflictMessageNamed": "{names} se solapa con el turno {slots}. Elija a otro miembro o cambie el horario del turno.",
+      "overlapConflictSwapMessage": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo: {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapMessageNamed": "{names} se solapa con el turno {slots}. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictSwapNoDetail": "El mismo miembro ya está asignado a otro turno que se solapa en el tiempo. Rechace la solicitud o quite primero la asignación del turno que se solapa.",
+      "overlapConflictName": "{name}",
+      "overlapConflictNameSeparator": ", "
+    },
+    "breakWarning": {
+      "title": "Hay turnos sin descanso suficiente ({count})",
+      "note": "Según la Ley de Normas Laborales, se requiere un descanso de al menos 45 minutos cuando la jornada supera las 6 horas, y de al menos 60 minutos cuando supera las 8 horas. Los huecos entre turnos del mismo día cuentan como descanso. Es solo un aviso; puedes guardar y publicar igualmente.",
+      "item": "{name}, {date}: trabajo {work}, descanso {rest} (se requieren al menos {required})",
+      "chip": "Descanso insuficiente: trabajo {work}, descanso {rest} (se requieren al menos {required})",
+      "loadError": "No se pudieron obtener los resultados de la comprobación de descansos",
+      "retry": "Reintentar",
+      "durationHours": "{hours} h",
+      "durationMinutes": "{minutes} min",
+      "durationHoursMinutes": "{hours} h {minutes} min"
     },
     "autoAssign": {
       "button": "Asignación automática",
@@ -31,17 +66,28 @@
       "slotsFilled": "{filled}/{total} turnos cubiertos",
       "warnings": "{count} advertencias",
       "disabledBadge": "Suspendido",
-      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente."
+      "disabledReason": "La asignación automática está suspendida. Cree el turno manualmente.",
+      "cspV1": "CSP (programación con restricciones)",
+      "comingSoon": "(próximamente)"
     },
     "visualReview": {
       "title": "Revisión visual",
-      "check1": "Todos los turnos tienen un miembro asignado",
+      "check1": "He comprobado los miembros y turnos propuestos",
       "check2": "Ningún miembro en días de descanso absoluto está asignado",
       "check3": "No se violan las restricciones de días consecutivos",
       "check4": "No se supera el límite mensual de horas",
       "check5": "Las preferencias de los miembros se consideraron en lo posible",
       "note": "Nota de revisión (opcional)",
-      "submit": "Completar revisión visual"
+      "submit": "Completar revisión visual",
+      "resume": "La revisión visual ha terminado. Puedes confirmar las propuestas restantes.",
+      "empty": "No hay propuestas de asignación que revisar.",
+      "proposals": "Propuestas de asignación",
+      "submitConfirm": "Revisar y confirmar",
+      "confirmRemaining": "Confirmar propuestas restantes",
+      "memberId": "ID de miembro {id}",
+      "slotId": "ID de turno {id}",
+      "changed": "Las propuestas de asignación han cambiado. Revisa la lista actualizada.",
+      "versionUnavailable": "No se ha podido obtener la versión del calendario. Intenta confirmar de nuevo."
     },
     "constraint": {
       "warning": "Advertencia de restricción laboral",
@@ -50,6 +96,8 @@
     },
     "changeRequest": {
       "title": "Solicitud de cambio",
+      "typeColumn": "Tipo de solicitud",
+      "empty": "Aún no hay solicitudes de cambio",
       "type": {
         "PRE_CONFIRM_EDIT": "Edición pre-confirmación",
         "INDIVIDUAL_SWAP": "Intercambio individual",
@@ -70,7 +118,16 @@
       "reject": "Rechazar",
       "reviewComment": "Comentario de revisión",
       "openCallLimit": "Las convocatorias abiertas están limitadas a 3 por mes",
-      "fetchError": "Error al obtener las solicitudes de cambio"
+      "fetchError": "Error al obtener las solicitudes de cambio",
+      "requester": "Solicitante",
+      "unknownRequester": "Usuario desconocido",
+      "createSuccess": "Solicitud de cambio enviada",
+      "approveSuccess": "Solicitud de cambio aprobada",
+      "rejectSuccess": "Solicitud de cambio rechazada",
+      "withdrawSuccess": "Solicitud de cambio retirada",
+      "closedForNew": "Este turno ya está publicado, por lo que ya no se aceptan nuevas solicitudes de cambio.",
+      "reviewedAt": "Revisado el",
+      "reviewConflict": "Otra persona actualizó la solicitud antes. Se recargó la lista; revise el estado más reciente"
     },
     "pdf": {
       "teamLayout": "PDF del horario del equipo",
@@ -83,7 +140,8 @@
       "empty": "No hay turnos",
       "fetchError": "Error al obtener la información de turnos",
       "description": "Solicitudes enviadas y su estado de aprobación",
-      "scheduleDeleted": "El cuadrante ha sido eliminado"
+      "scheduleDeleted": "El cuadrante ha sido eliminado",
+      "adminInput": "Introducido por el responsable"
     },
     "page": {
       "title": "Turno",
@@ -95,7 +153,14 @@
       "edit": "Editar",
       "requests": "Solicitudes",
       "workConstraints": "Restricciones de Trabajo",
-      "teamLoadFailed": "No se pudo obtener la información del equipo"
+      "teamLoadFailed": "No se pudo obtener la información del equipo",
+      "tabSchedules": "Planes de turnos",
+      "tabSwaps": "Cambios de turno",
+      "tabPositions": "Gestión de puestos",
+      "createDialogTitle": "Crear plan de turnos",
+      "createSuccess": "Plan de turnos creado",
+      "createFailed": "No se pudo crear",
+      "titlePlaceholder": "p. ej., Semana 1 de abril de 2026"
     },
     "status": {
       "all": "Todos",
@@ -111,6 +176,7 @@
       "createDialog": "Crear nuevo turno",
       "createSuccess": "Turno creado",
       "selectTeam": "Seleccionar equipo",
+      "statusFilterLabel": "Estado",
       "fromDate": "Desde",
       "toDate": "Hasta",
       "noSchedule": "No hay turnos",
@@ -121,18 +187,40 @@
       "formStart": "Fecha de inicio",
       "formEnd": "Fecha de fin",
       "formDeadline": "Plazo de solicitud",
+      "formDeadlineInvalid": "Introduzca una fecha y hora válidas para el plazo de solicitud, p. ej. 2026/12/31 23:59",
+      "formDateInvalid": "Introduce una fecha válida.",
       "formNote": "Nota",
       "formNotePlaceholder": "Opcional"
+    },
+    "publishError": {
+      "hourlyRateMissing": {
+        "title": "No se puede publicar: faltan tarifas por hora",
+        "description": "Hay personas asignadas sin una tarifa por hora válida en días laborables vinculados al presupuesto. Configure sus tarifas y vuelva a publicar.",
+        "unknownUser": "ID de usuario {id}",
+        "goSettings": "Abrir configuración de tarifa por hora"
+      },
+      "conflict": {
+        "title": "El turno ha cambiado",
+        "description": "El turno cambió mientras se comprobaba la publicación. Recargue la página, revise el contenido y publique de nuevo."
+      },
+      "close": "Cerrar"
     },
     "detail": {
       "tabOverview": "Resumen",
       "tabEdit": "Editar",
       "tabRequests": "Solicitudes",
       "tabConstraints": "Restricciones",
+      "changeRequestLink": "Solicitudes de cambio",
       "startCollecting": "Iniciar recopilación",
       "startAdjusting": "Iniciar ajuste",
       "publish": "Publicar",
       "archive": "Archivar",
+      "unpublish": "Anular publicación",
+      "unpublishConfirmHeader": "¿Anular la publicación de este cuadrante?",
+      "unpublishConfirmMessage": "El cuadrante volverá a «Ajustando». Los miembros dejarán de ver sus asignaciones y se cancelará el consumo previsto del presupuesto de turnos. Cuando vuelvas a publicarlo tras el ajuste, se notificará de nuevo a los miembros.",
+      "backToCollecting": "Volver a recopilación",
+      "backToCollectingConfirmHeader": "¿Volver a recopilar preferencias?",
+      "backToCollectingConfirmMessage": "El cuadrante volverá a «Recopilando». Las asignaciones en curso y las preferencias ya enviadas se conservarán. Los miembros podrán volver a enviar y modificar sus preferencias. La fecha límite de envío no cambia, así que si ya ha pasado, amplíala primero.",
       "transitionSuccess": "Estado cambiado",
       "saveSuccess": "Guardado",
       "deleteTitle": "Eliminar cuadrante",
@@ -143,7 +231,11 @@
       "colDate": "Fecha",
       "colSlots": "Franjas",
       "editDialogTitle": "Editar turno",
-      "accessDeniedRedirect": "No tienes permiso para ver esta página"
+      "accessDeniedRedirect": "No tienes permiso para ver esta página",
+      "tabBoard": "Tablero de turnos",
+      "tabChangeRequests": "Solicitudes de cambio",
+      "unarchive": "Desarchivar",
+      "unarchiveSuccess": "Cuadrante desarchivado"
     },
     "slot": {
       "createTitle": "Crear franja",
@@ -152,7 +244,7 @@
       "bulkCreateSuccess": "Se crearon {count} franjas",
       "noSlot": "No hay franjas",
       "noPosition": "Sin posición",
-      "assigned": "Asignado",
+      "assigned": "Personas asignadas",
       "date": "Fecha",
       "startTime": "Hora de inicio",
       "endTime": "Hora de fin",
@@ -162,10 +254,21 @@
       "notePlaceholder": "Opcional",
       "dayOfWeek": "Día de la semana",
       "dayOfWeekHint": "Las franjas se crean solo en los días seleccionados",
+      "moveDateTitle": "Confirmar cambio de fecha",
+      "moveDateMessage": "La fecha cambiará de {oldDate} a {newDate}. Si hay solicitudes ya enviadas para este turno, también se moverán a la nueva fecha.",
+      "moveDateAccept": "Mover turno y preferencias",
       "saveSuccess": "Franja guardada",
       "deleteSuccess": "Franja eliminada",
-      "assignmentMasked": "En ajuste",
-      "assignmentMaskedHint": "Las asignaciones se ocultan hasta que se publique el turno"
+      "assignmentHidden": "Asignaciones ocultas",
+      "assignmentMaskedHint": "Las asignaciones se ocultan hasta que se publique el turno",
+      "deleteTitle": "Eliminar turno",
+      "deleteConfirmPlain": "¿Eliminar este turno? Las solicitudes enviadas para este turno antes de eliminarlo también se eliminarán. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmBoth": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno, cualquier otra solicitud enviada para este turno antes de eliminarlo y sus {assignments} asignación(es). No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmRequestsOnly": "¿Eliminar este turno? También se eliminarán las {requests} solicitud(es) enviadas para este turno y cualquier otra solicitud enviada para este turno antes de eliminarlo. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmAssignmentsOnly": "¿Eliminar este turno? También se eliminarán sus {assignments} asignación(es) y las solicitudes enviadas para este turno antes de eliminarlo. No se puede deshacer con las operaciones habituales.",
+      "deleteConfirmUnknown": "¿Eliminar este turno? Si hay solicitudes enviadas para este turno o asignaciones, también se eliminarán. No se puede deshacer con las operaciones habituales.",
+      "editAria": "Editar el turno del {date} {time}",
+      "deleteAria": "Eliminar el turno del {date} {time}"
     },
     "requests": {
       "submissionRate": "Tasa de envío",
@@ -173,7 +276,32 @@
       "matrixTitle": "Matriz de preferencias",
       "noRequests": "No hay solicitudes",
       "colUser": "Miembro",
-      "legend": "Leyenda"
+      "unknownMember": "Miembro desconocido",
+      "legend": "Leyenda",
+      "adminInputCount": "Introducido por el responsable",
+      "adminInputBadge": "Introducido por el responsable",
+      "allDay": "Todo el día",
+      "editHint": "Pulsa una celda para introducir, cambiar o eliminar la preferencia de un miembro (se marca como \"Introducido por el responsable\" y se notifica al miembro).",
+      "editUnavailable": "Las preferencias de los miembros solo se pueden introducir o cambiar mientras el cuadrante está en recogida o en ajuste.",
+      "cellLabel": "Preferencia de {member} para {column}",
+      "cellEmpty": "Sin introducir",
+      "editDialog": {
+        "titleCreate": "Introducir preferencia del miembro",
+        "titleEdit": "Cambiar preferencia del miembro",
+        "member": "Miembro",
+        "column": "Turno",
+        "note": "Nota",
+        "notePlaceholder": "Opcional (hasta 200 caracteres)",
+        "save": "Guardar",
+        "delete": "Eliminar",
+        "cancel": "Cancelar",
+        "deleteBack": "Volver",
+        "deleteConfirmTitle": "Eliminar preferencia",
+        "deleteConfirmMessage": "¿Eliminar la preferencia de {member} para \"{column}\"? Se notificará al miembro.",
+        "lastAdminInput": "Último registro de un responsable: {at}",
+        "saved": "Preferencia del miembro guardada",
+        "deleted": "Preferencia del miembro eliminada"
+      }
     },
     "preference": {
       "preferred": "Prefiero trabajar",
@@ -241,7 +369,14 @@
       "userId": "ID de usuario",
       "userIdPlaceholder": "Ingrese el ID de usuario",
       "saveSuccess": "Restricciones guardadas",
-      "deleteSuccess": "Restricciones eliminadas"
+      "deleteSuccess": "Restricciones eliminadas",
+      "unknownMember": "Usuario desconocido",
+      "selectMember": "Seleccionar un miembro",
+      "searchMember": "Buscar por nombre",
+      "noSelectableMembers": "No hay miembros que se puedan añadir",
+      "membersLoadError": "No se pudo cargar la lista de miembros",
+      "deleteTitle": "Eliminar restricción laboral",
+      "deleteConfirm": "¿Eliminar esta restricción laboral?"
     },
     "validation": {
       "atLeastOneConstraint": "Por favor especifique al menos una restricción"
@@ -342,7 +477,8 @@
       "errorLoad": "Error al cargar datos",
       "errorSubmit": "Error al enviar",
       "errorDelete": "Error al eliminar",
-      "errorUpdate": "Error al actualizar"
+      "errorUpdate": "Error al actualizar",
+      "errorSubmitPartial": "No se pudieron enviar {failed} de {total} preferencias. Tu información se conserva. Vuelve a enviar para mandar solo las pendientes."
     },
     "view": {
       "monthly": "Vista Mensual",
@@ -389,11 +525,14 @@
       }
     },
     "entry": {
+      "notStarted": "La recepción de preferencias aún no ha comenzado.",
       "sectionTitle": "Enviar preferencias / Tablero de turnos",
       "bulkRequest": "Enviar preferencias en bloque",
       "board": "Tablero de turnos",
+      "edit": "Editar turnos",
       "weeklyDefault": "Configurar valores por día de la semana",
-      "closed": "El plazo de preferencias ha terminado"
+      "closed": "El plazo de preferencias ha terminado",
+      "changeRequest": "Solicitud de cambio"
     },
     "submitConfirm": {
       "title": "¿Enviar con este contenido?",
@@ -417,7 +556,6 @@
       "loadFailed": "No se pudieron cargar las tarifas por hora",
       "historyLoadFailed": "No se pudo cargar el historial de tarifas por hora",
       "permissionLoadFailed": "No se pudieron cargar los permisos",
-      "forbidden": "No tienes permiso para ver esta página",
       "noMembers": "No hay miembros",
       "dialogTitle": "Tarifa por hora de {name}",
       "effectiveFromHint": "Se aplica a partir de la fecha indicada. Los ajustes anteriores se conservan como historial. Si se vuelve a registrar con la misma fecha, se corrige el ajuste de ese día.",
@@ -431,6 +569,79 @@
       "validation": {
         "rateRequired": "Introduce una tarifa por hora",
         "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY"
+      },
+      "readOnlyNotice": "Solo puedes ver los salarios por hora. Registrarlos o modificarlos requiere el permiso \"Gestionar turnos\"."
+    },
+    "permission": {
+      "noManagePermission": "Solo puedes ver los turnos porque no tienes el permiso \"Gestionar turnos\". Para crearlos o editarlos, pide a un administrador que te lo conceda mediante un grupo de permisos.",
+      "noManageRequestsPermission": "No tienes el permiso \"Gestionar turnos\", así que no puedes gestionar las solicitudes de cambio (aprobar, rechazar, etc.). Sí puedes enviar una solicitud de cambio. Para gestionarlas, pide a un administrador que te conceda \"Gestionar turnos\" mediante un grupo de permisos.",
+      "adminNotice": "Los administradores adjuntos no pueden gestionar los turnos si ningún grupo de permisos les concede \"Gestionar turnos\", y solo pueden verlos cuando la configuración de turnos lo permite. Crea un grupo de permisos con \"Rol de destino\" establecido en \"Administrador adjunto\", añádele \"Gestionar turnos\" y asígnalo a los adjuntos que lo necesiten.",
+      "adminNoticeLink": "Abrir grupos de permisos"
+    },
+    "positionManager": {
+      "add": "Añadir",
+      "displayOrder": "Orden de visualización: {order}",
+      "displayOrderLabel": "Orden de visualización",
+      "namePlaceholder": "p. ej., Cajero",
+      "empty": "Aún no hay puestos",
+      "editTitle": "Editar puesto",
+      "addTitle": "Añadir puesto",
+      "saved": "Puesto guardado",
+      "saveFailed": "No se pudo guardar",
+      "deleteConfirm": "¿Eliminar este puesto?"
+    },
+    "scheduleList": {
+      "fetchContext": "Carga de planes de turnos",
+      "publishContext": "Publicación de turnos",
+      "archived": "Archivado",
+      "tooltipPublish": "Publicar",
+      "tooltipArchive": "Archivar",
+      "archiveContext": "Archivado del cuadrante"
+    },
+    "runHistory": {
+      "strategy": "Estrategia",
+      "startedAt": "Fecha y hora de ejecución",
+      "fillRate": "Tasa de cobertura",
+      "detailTitle": "Detalles de la ejecución",
+      "assignmentsTitle": "Asignaciones ({count})",
+      "slotId": "ID de turno",
+      "userId": "ID de usuario",
+      "score": "Puntuación"
+    },
+    "requestWizard": {
+      "unsavedNotice": "Tienes cambios sin enviar. Tus preferencias no se guardan hasta que las envíes.",
+      "unsavedBadge": "Sin enviar",
+      "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.",
+      "noSlots": "Este horario no tiene turnos para enviar preferencias",
+      "adminInput": "Esta preferencia la introdujo un responsable de turnos"
+    },
+    "transitionConfirm": {
+      "slotsContext": "Carga de los turnos",
+      "impactContext": "Carga del número de afectados",
+      "publishHeader": "¿Publicar este cuadrante?",
+      "publishMessage": "Al publicarlo se notificará a todos los miembros y se crearán tareas para las personas asignadas. Las notificaciones enviadas y las tareas creadas no se deshacen, aunque anules la publicación después.",
+      "publishUnderstaffedWarning": "Hay {count} turno(s) con personal insuficiente. Confirma que quieres publicar así.",
+      "publishAccept": "Publicar",
+      "archiveHeader": "¿Archivar este cuadrante?",
+      "archiveMessage": "Este cuadrante se archivará.",
+      "archiveTodoCancel": "Se cancelarán {count} tarea(s) sin terminar de personas asignadas.",
+      "archiveTodoNone": "No se cancelará ninguna tarea.",
+      "archiveUndoNote": "Puedes desarchivarlo hasta 7 días después de que termine el periodo. Las tareas de los turnos cuyo periodo ya terminó no se reabrirán al desarchivar.",
+      "archiveAccept": "Archivar",
+      "unarchiveHeader": "¿Desarchivar este cuadrante?",
+      "unarchiveMessage": "Este cuadrante volverá al estado «Publicado».",
+      "unarchiveTodoReopen": "Se reabrirán {count} tarea(s) de personas asignadas canceladas por el archivado.",
+      "unarchiveTodoNone": "No se reabrirá ninguna tarea.",
+      "unarchiveBudget": "El presupuesto de turnos se volverá a registrar.",
+      "unarchiveNoNotice": "No se notificará a los miembros.",
+      "unarchiveAccept": "Desarchivar",
+      "unarchiveError": {
+        "periodExpired": "No se puede desarchivar un cuadrante cuyo periodo terminó hace más de 7 días",
+        "neverPublished": "Un cuadrante que nunca se publicó no se puede desarchivar para volver a publicarlo"
+      },
+      "unarchiveBlocked": {
+        "periodExpired": "No se puede desarchivar porque han pasado más de 7 días desde que terminó el periodo.",
+        "neverPublished": "No se puede desarchivar porque nunca se publicó."
       }
     }
   },
@@ -499,7 +710,7 @@
     },
     "create": {
       "title": "Crear un nuevo calendario de turnos",
-      "body": "Los administradores del equipo pueden crear un nuevo calendario de turnos. Empieza indicando un título y un período.",
+      "body": "Los administradores del equipo y los administradores adjuntos a quienes se haya concedido \"Gestionar turnos\" mediante un grupo de permisos pueden crear un nuevo calendario de turnos. Los demás adjuntos solo pueden verlos si un administrador lo permite en la configuración de turnos (ver la tarifa por hora de otros miembros es un interruptor aparte) y no pueden crear ni editar. Empieza indicando un título y un período.",
       "steps": {
         "step1": "Haz clic en el botón «Crear» de la esquina superior derecha",
         "step2": "Introduce el título, la fecha de inicio y la fecha de fin (obligatorios)",
@@ -520,9 +731,9 @@
     },
     "requests": {
       "title": "Recopilar y revisar las preferencias de turno de los miembros",
-      "body": "Cuando el estado pasa a «Recopilando», los miembros pueden enviar sus preferencias. En la pestaña «Lista de preferencias» de la página de detalles puedes ver el estado de todos en una matriz.",
+      "body": "Cuando el estado pasa a «Recopilando», los miembros pueden enviar sus preferencias. Los administradores pueden ver, en la pestaña «Lista de preferencias» de la página de detalles (solo administradores), el estado de todos en una matriz.",
       "steps": {
-        "step1": "Haz clic en la pestaña «Lista de preferencias» de la página de detalles",
+        "step1": "(Solo administradores) Haz clic en la pestaña «Lista de preferencias» de la página de detalles",
         "step2": "Consulta en las tarjetas de resumen la tasa de entrega y el número de miembros que no han enviado nada",
         "step3": "Consulta en la tabla matriz el nivel de preferencia de cada miembro para cada fecha",
         "step4": "Se muestra en cinco niveles: «Quiere trabajar / Sin preferencia / Podría trabajar / Prefiere descansar / Debe descansar»"

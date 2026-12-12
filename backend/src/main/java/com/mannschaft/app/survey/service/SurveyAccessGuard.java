@@ -3,6 +3,7 @@ package com.mannschaft.app.survey.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
@@ -45,11 +46,13 @@ public class SurveyAccessGuard {
 
     private final SurveyRepository surveyRepository;
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * アンケートを新規作成できるかを検証する。
      *
-     * <p>当該スコープの会員であること（{@link AccessControlService#checkMembership}）を要求し、
+     * <p>当該スコープの会員であること（{@link ScopeContentAccessGate#checkMembershipForWrite}）を要求し、
      * 応援者（SUPPORTER）は作成対象から除外する（設計書 F05.4「SUPPORTER は作成不可」）。</p>
      *
      * @param userId    操作ユーザー ID
@@ -58,7 +61,7 @@ public class SurveyAccessGuard {
      * @throws BusinessException 非会員または応援者の場合（COMMON_002 / 403）
      */
     public void checkCanCreate(Long userId, String scopeType, Long scopeId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType);
         if (accessControlService.isSupporter(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
@@ -82,6 +85,7 @@ public class SurveyAccessGuard {
     public void checkCanManage(Long userId, String scopeType, Long scopeId, Long surveyId) {
         SurveyEntity survey = surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        requireNotHiddenDraft(userId, survey);
         checkCreatorOrAdmin(userId, survey);
     }
 
@@ -99,7 +103,19 @@ public class SurveyAccessGuard {
     public void checkCanManage(Long userId, Long surveyId) {
         SurveyEntity survey = surveyRepository.findById(surveyId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
+        requireNotHiddenDraft(userId, survey);
         checkCreatorOrAdmin(userId, survey);
+    }
+
+    /**
+     * 他人の下書きは、作成者でも管理権限者でもない者には管理操作の対象としても「存在しない」扱いにする
+     * （CMP-261126-2258 / MC-261201-1917 (a)）。管理権限者（ADMIN / MANAGE_SURVEYS 保有 DEPUTY_ADMIN）は
+     * 他人の下書きも管理操作できる。
+     */
+    private void requireNotHiddenDraft(Long userId, SurveyEntity survey) {
+        if (SurveyDraftVisibility.isHidden(survey, userId, scopeContentAccessGate)) {
+            throw new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND);
+        }
     }
 
     /**

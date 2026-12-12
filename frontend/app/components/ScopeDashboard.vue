@@ -200,7 +200,6 @@ function linkTo(widgetKey: string): string | undefined {
     blog: `${base}/blog`,
     chat: `${base}/chat`,
     schedule: `${base}/schedule`,
-    members: `${base}/member-profiles`,
     activities: `${base}/activities`,
     gallery: `${base}/gallery`,
     circulation: `${base}/circulation`,
@@ -308,7 +307,12 @@ function onDragEnd() {
     <!-- 並び順確定後: 保存順で初描画（ここで初めてマウントするためジャンプしない） -->
     <!-- ウィジェットグリッド -->
     <DashboardErrorState v-else-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <DashboardScopeAccordion v-else :widgets="visibleWidgets" @configure="showConfig = true">
+    <DashboardScopeAccordion
+      v-else
+      :widgets="visibleWidgets"
+      :scope-type="scopeType"
+      :scope-id="scopeId"
+      @configure="showConfig = true">
       <template #default="{ widgets }">
         <TransitionGroup
           tag="div"
@@ -338,7 +342,7 @@ function onDragEnd() {
           >
             <!-- ドラッグハンドル（hover時に表示） -->
             <i
-              class="pi pi-grip-vertical absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
+              class="pi pi-ellipsis-v absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
             />
 
             <div
@@ -425,8 +429,10 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- Phase 2: F03.11 募集型予約ウィジェット -->
-                <WidgetRecruitmentFeed v-else-if="w.key === 'recruitment-feed'" />
-                <WidgetMyRecruitments v-else-if="w.key === 'my-recruitments'" />
+                <!-- 先行リリース 陣 A3-3: 範囲外の機能のウィジェットは DashboardExtendedScopeWidget（遅延読み込みの部品表）経由で描画する。
+                     BE のウィジェット一覧に載ったときだけ visibleWidgets に入るため、閉鎖中は描画も API 呼び出しも起きない。 -->
+                <DashboardExtendedScopeWidget v-else-if="w.key === 'recruitment-feed'" widget-key="recruitment-feed" />
+                <DashboardExtendedScopeWidget v-else-if="w.key === 'my-recruitments'" widget-key="my-recruitments" />
                 <!-- スケジュールカレンダー (team/organization スコープのみ) -->
                 <WidgetScheduleCalendar
                   v-else-if="w.key === 'schedule' && scopeId"
@@ -434,8 +440,9 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- F09.8.1 Phase 4: マイコルクボード -->
-                <WidgetMyCorkboard
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'my-corkboard' && scopeType === 'personal'"
+                  widget-key="my-corkboard"
                 />
                 <!-- F14.2: チームメンバー定期更新フォーム -->
                 <WidgetMemberInfo
@@ -444,29 +451,34 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- F17.1 §3.12.5: 井戸端ダイジェスト（個人ダッシュボードのみ） -->
-                <WidgetVillageLobbyDigest
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'village-lobby-digest' && scopeType === 'personal'"
+                  widget-key="village-lobby-digest"
                 />
                 <!-- F08.7.1: 自チーム成績（team スコープのみ） -->
-                <WidgetTeamTournamentRecord
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-standings-record' && scopeId && scopeType === 'team'"
+                  widget-key="team-standings-record"
                   :team-id="scopeId"
                 />
                 <!-- F08.7.1: 順位表（team スコープのみ） -->
-                <WidgetTeamDivisionStandings
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-division-standings' && scopeId && scopeType === 'team'"
+                  widget-key="team-division-standings"
                   :team-id="scopeId"
                 />
                 <!-- F08.7.1: 主催大会サマリ（organization スコープのみ） -->
-                <WidgetOrgTournamentSummary
+                <DashboardExtendedScopeWidget
                   v-else-if="
                     w.key === 'org-tournament-summary' && scopeId && scopeType === 'organization'
                   "
+                  widget-key="org-tournament-summary"
                   :org-id="scopeId"
                 />
                 <!-- F08.10: チーム試合サマリ（team スコープのみ） -->
-                <WidgetTeamMatchSummary
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-match-summary' && scopeId && scopeType === 'team'"
+                  widget-key="team-match-summary"
                   :team-id="scopeId"
                 />
               </div>

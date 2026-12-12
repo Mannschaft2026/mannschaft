@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
+import { classifyLoadError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
+  /** 紹介 API 用の数値スコープ ID。 */
+  profileScopeId?: number | null
   canChangeRole: boolean
   canRemove: boolean
-  /** チームの権限グループ割当（F01.2.1 8-D）の入口を操作列に出す。チーム ADMIN・管理レンズ ON のときだけ親が true にする。 */
+  /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
 }>()
 
@@ -14,7 +18,7 @@ const emit = defineEmits<{
   roleChanged: []
   memberRemoved: []
   /** 「権限グループ」ボタンが押された。ダイアログは親が開く。 */
-  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] }]
+  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }]
 }>()
 
 interface Member {
@@ -24,7 +28,7 @@ interface Member {
   roleName: string
   joinedAt: string
   calendarColor?: string | null
-  permissionGroups?: { id: number, name: string }[]
+  permissionGroups?: { id: number, name: string }[] | null
 }
 
 interface PagedMembers {
@@ -37,6 +41,84 @@ const notification = useNotification()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
 const members = ref<Member[]>([])
+const profileApi = useMemberProfileApi()
+const profileByUser = ref(new Map<number, MemberProfile>())
+const profileLoadError = ref(false)
+const profileDetail = ref<MemberProfile | null>(null)
+const profileDetailVisible = ref(false)
+let profileSequence = 0
+let profileDetailSequence = 0
+let profileFocus: HTMLElement | null = null
+function isMainPage(page: TeamPage, scopeId: number): boolean {
+  return page.pageType === 'MAIN' && page.status === 'PUBLISHED'
+    && (props.scopeType === 'team'
+      ? page.teamId === scopeId && page.organizationId === null
+      : page.organizationId === scopeId && page.teamId === null)
+}
+async function loadProfiles() {
+  const sequence = ++profileSequence
+  const scopeId = props.profileScopeId
+  profileByUser.value = new Map()
+  profileLoadError.value = false
+  if (scopeId == null) return
+  try {
+    const query = props.scopeType === 'team' ? { teamId: scopeId } : { organizationId: scopeId }
+    let pageIndex = 0
+    let pageCount = 1
+    let main: TeamPage | undefined
+    while (!main && pageIndex < pageCount) {
+      const result = await profileApi.listPages({ ...query, page: pageIndex, size: 100 })
+      main = result.data.find(page => isMainPage(page, scopeId))
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (!main) return
+    const page = await profileApi.getPage(main.id)
+    if (!isMainPage(page, scopeId)) return
+    const found = new Map<number, MemberProfile>()
+    pageIndex = 0
+    pageCount = 1
+    while (pageIndex < pageCount) {
+      const result = await profileApi.listMembers(page.id, pageIndex, 100)
+      for (const profile of result.data) {
+        if (profile.teamPageId === page.id && profile.isVisible === true && profile.userId != null) found.set(profile.userId, profile)
+      }
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (sequence === profileSequence) profileByUser.value = found
+  } catch (error) {
+    if (sequence === profileSequence) profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+  }
+}
+async function openProfile(userId: number) {
+  const item = profileByUser.value.get(userId)
+  const scopeId = props.profileScopeId
+  if (!item || scopeId == null) return
+  const sequence = profileSequence
+  const detailSequence = ++profileDetailSequence
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  try {
+    const page = await profileApi.getPage(item.teamPageId)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || !isMainPage(page, scopeId)) return
+    const profile = await profileApi.getMember(item.id)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || profile.teamPageId !== page.id || profile.userId !== userId || profile.isVisible !== true) return
+    profileFocus = focus
+    profileDetail.value = profile
+    profileDetailVisible.value = true
+  } catch (error) {
+    if (sequence === profileSequence && detailSequence === profileDetailSequence) {
+      profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+      profileByUser.value.delete(userId)
+    }
+  }
+}
+function setProfileDetailVisible(value: boolean) {
+  if (!value) profileDetailSequence++
+  profileDetailVisible.value = value
+}
+function restoreProfileFocus() { profileFocus?.focus({ preventScroll: true }) }
+
 const totalRecords = ref(0)
 const loading = ref(false)
 const removingMemberId = ref<number | null>(null)
@@ -104,7 +186,26 @@ async function loadMembers() {
   }
 }
 
+// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。
+// DEPUTY_ADMIN ⇔ MEMBER だけにする。SUPPORTER・GUEST への降格は、BE の RoleService#changeRole が
+// memberships.role_kind を書き換えない欠陥の修正まで UI に出さない（メンバー限定の 60d 契約もこの形で満たす）。
+const ROLE_CHOICES = [
+  { name: 'DEPUTY_ADMIN', id: 3 },
+  { name: 'MEMBER', id: 4 },
+] as const
+const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+/** ロール変更の Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN）にだけ出す。所属だけのサポーター等には出さない。 */
+function currentRoleId(roleName: string): number | null {
+  return ROLE_CHOICES.find(choice => choice.name === roleName)?.id ?? null
+}
+/** 変更中（PATCH〜一覧の再同期）の行。その行の Select は無効にする。 */
+const changingRoleUserIds = ref<number[]>([])
+/** 失敗時に Select を確定済みのロールへ戻すための再描画キー（PrimeVue の Select は内部値を持つため）。 */
+const roleSelectRevision = ref(0)
+
 async function onChangeRole(userId: number, roleId: number) {
+  if (changingRoleUserIds.value.includes(userId)) return
+  changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/role`, {
@@ -115,8 +216,14 @@ async function onChangeRole(userId: number, roleId: number) {
     await loadMembers()
     emit('roleChanged')
   }
-  catch {
-    notification.error('ロール変更に失敗しました')
+  catch (error) {
+    // 失敗したら Select を確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
+    roleSelectRevision.value++
+    const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+  }
+  finally {
+    changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
   }
 }
 
@@ -176,12 +283,13 @@ function formatMemberDate(dateStr: string): string {
   return formatDate(dateStr)
 }
 
-onMounted(() => loadMembers())
+onMounted(() => { loadMembers(); loadProfiles() })
+watch(() => [props.scopeType, props.scopeId, props.profileScopeId], () => { setProfileDetailVisible(false); profileDetail.value = null; loadProfiles() })
 watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
-onBeforeUnmount(() => memberController?.abort())
+onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 </script>
@@ -202,18 +310,38 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
       <template #body="{ data }">
         <div class="flex items-center gap-3">
           <Avatar
+            class="shrink-0"
             :image="data.avatarUrl"
             :label="data.avatarUrl ? undefined : data.displayName?.charAt(0)"
             shape="circle"
             size="normal"
           />
-          <span class="font-medium">{{ data.displayName }}</span>
+          <div class="flex min-w-28 flex-col items-start sm:min-w-0 sm:flex-row sm:items-center sm:gap-3">
+            <span class="break-words font-medium">{{ data.displayName }}</span>
+            <Button v-if="profileByUser.has(data.userId)" :data-testid="`member-profile-open-${data.userId}`" :label="t('memberProfile.detail.open')" text size="small" @click="openProfile(data.userId)" />
+          </div>
         </div>
       </template>
     </Column>
     <Column header="ロール" field="roleName" style="width: 160px">
       <template #body="{ data }">
-        <RoleBadge :role="data.roleName" />
+        <div class="flex flex-col gap-1">
+          <RoleBadge :role="data.roleName" />
+          <Select
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            :key="`${data.userId}-${roleSelectRevision}`"
+            :disabled="changingRoleUserIds.includes(data.userId)"
+            :model-value="currentRoleId(data.roleName)"
+            :options="roleChoices"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-full"
+            :aria-label="t('inviteToken.role')"
+            :data-testid="`member-role-select-${data.userId}`"
+            @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
+          />
+        </div>
       </template>
     </Column>
     <Column :header="t('schedule.memberColor.column')" style="width: 170px">
@@ -255,10 +383,10 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <Column v-if="scopeType === 'team'" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
       <template #body="{ data }">
-        <div v-if="returnStayLoading" class="text-xs text-surface-400">{{ $t('common.loading') }}</div>
+        <div v-if="returnStayLoading" class="text-xs text-surface-400">{{ $t('button.loading') }}</div>
         <div v-else-if="returnStayLoadError" class="flex items-center gap-1 text-xs text-surface-400">
           <span>{{ $t('returnStayPlan.memberPill.unavailable') }}</span>
-          <Button text size="small" :label="$t('common.retry')" @click="loadReturnStayPlans" />
+          <Button text size="small" :label="$t('loadErrorState.retry')" @click="loadReturnStayPlans" />
         </div>
         <div v-else class="flex flex-wrap gap-1">
           <button v-for="plan in returnStayPlans.get(data.userId) ?? []" :key="plan.id" type="button" class="rounded focus:outline-none focus:ring-2 focus:ring-primary" :aria-label="$t('returnStayPlan.memberPill.title')" @click="openReturnStayDetail(plan)">
@@ -303,6 +431,11 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
       </div>
     </template>
   </DataTable>
+  <div v-if="profileLoadError" data-testid="member-profile-load-error" class="flex items-center gap-2 text-sm text-surface-500">
+    <span>{{ t('memberProfile.loadFailed') }}</span>
+    <Button :label="t('memberProfile.detail.retry')" text size="small" @click="loadProfiles" />
+  </div>
+  <MemberProfileDetailDialog :visible="profileDetailVisible" :profile="profileDetail" @update:visible="setProfileDetailVisible" @hide="restoreProfileFocus" />
   <Dialog v-model:visible="returnStayDetailVisible" modal closable close-on-escape dismissable-mask class="return-stay-detail-dialog" :header="$t('returnStayPlan.dialog.title')" :style="{ width: 'min(34rem, calc(100vw - 2rem))' }" :breakpoints="{ '640px': '100vw' }" @show="focusReturnStayDetail">
     <dl v-if="selectedReturnStayPlan" class="grid gap-3">
       <div><dt class="text-sm text-surface-500">{{ $t('returnStayPlan.form.type') }}</dt><dd class="font-medium">{{ $t(`returnStayPlan.planType.${selectedReturnStayPlan.planType}`) }}</dd></div>

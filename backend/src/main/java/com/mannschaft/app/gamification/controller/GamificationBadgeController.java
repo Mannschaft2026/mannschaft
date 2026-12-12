@@ -1,8 +1,12 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.AwardBadgeRequest;
 import com.mannschaft.app.gamification.dto.BadgeResponse;
@@ -28,6 +32,7 @@ import java.util.List;
  * ゲーミフィケーション・バッジコントローラー。
  * チームスコープのバッジ管理・取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/badges")
 @RequiredArgsConstructor
@@ -36,6 +41,7 @@ public class GamificationBadgeController {
     private final GamificationBadgeService gamificationBadgeService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * バッジ一覧を取得する。
@@ -46,7 +52,7 @@ public class GamificationBadgeController {
     @GetMapping
     public ApiResponse<List<BadgeResponse>> list(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         List<BadgeResponse> responses = gamificationBadgeService
                 .getBadges("TEAM", teamId)
                 .getData()
@@ -69,7 +75,7 @@ public class GamificationBadgeController {
             @PathVariable Long teamId,
             @Valid @RequestBody CreateBadgeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         return ApiResponse.of(
                 gamificationMapper.toBadgeResponse(
                         gamificationBadgeService.createBadge(
@@ -100,7 +106,7 @@ public class GamificationBadgeController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateBadgeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         GamificationBadgeService.UpdateBadgeParams params = new GamificationBadgeService.UpdateBadgeParams(
                 request.name(),
                 null,
@@ -130,7 +136,7 @@ public class GamificationBadgeController {
             @PathVariable Long teamId,
             @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminWithinCap(userId, teamId, "TEAM");
         gamificationBadgeService.deleteBadge(id, "TEAM", teamId);
     }
 
@@ -148,7 +154,7 @@ public class GamificationBadgeController {
             @PathVariable Long id,
             @Valid @RequestBody AwardBadgeRequest request) {
         Long adminId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(adminId, teamId, "TEAM");
+        requireAdminWithinCap(adminId, teamId, "TEAM");
         gamificationBadgeService.awardBadgeManually(id, request.userId(), "TEAM", teamId, adminId);
     }
 
@@ -161,7 +167,7 @@ public class GamificationBadgeController {
     @GetMapping("/me")
     public ApiResponse<List<BadgeResponse>> getMyBadges(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         List<BadgeResponse> responses = gamificationBadgeService
                 .getUserBadges(userId, "TEAM", teamId)
                 .getData()
@@ -183,7 +189,7 @@ public class GamificationBadgeController {
             @PathVariable Long teamId,
             @PathVariable Long userId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, "TEAM");
         List<BadgeResponse> responses = gamificationBadgeService
                 .getUserBadges(userId, "TEAM", teamId)
                 .getData()
@@ -191,5 +197,17 @@ public class GamificationBadgeController {
                 .map(gamificationMapper::toBadgeResponse)
                 .toList();
         return ApiResponse.of(responses);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

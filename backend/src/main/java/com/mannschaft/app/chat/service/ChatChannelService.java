@@ -88,11 +88,15 @@ public class ChatChannelService {
      * N+1 を避けるため、メンバー行・メンバー数・DM 相手はいずれもチャンネル数に依存しない
      * 一括クエリで取得する（AC-B7）。</p>
      *
+     * <p>CMP-261124-0159（AC-0159-21 (a)）: メンバー行から直接引いたチャンネルのうち、所属チームが非公開チームで
+     * 閲覧者が正式メンバー以上でないチーム系チャンネルは出さない（チーム ID をまとめて共通の門で 1 回だけ判定する）。</p>
+     *
      * @param userId ユーザーID
      * @return チャンネルレスポンスリスト
      */
     public List<ChannelResponse> listMyChannels(Long userId) {
-        List<ChatChannelEntity> channels = channelRepository.findByMemberUserId(userId);
+        List<ChatChannelEntity> channels = channelAccessGuard.filterContentReadable(
+                channelRepository.findByMemberUserId(userId), userId);
         if (channels.isEmpty()) {
             return List.of();
         }
@@ -200,6 +204,19 @@ public class ChatChannelService {
     }
 
     /**
+     * 作成系（会話開始・Zimmer 招待・グループ変換）の応答に、一覧・詳細と同じ memberCount / viewer を付与する
+     * （CMP-261113-0110）。chat ドメインの表だけを読む。DM 相手（dmPartner）と GROUP_DM の導出名（derivedName）は
+     * ユーザー（auth ドメイン）の表示名が要るため、トランザクションの外で {@link ChatGroupDmDerivedNameResolver} 等が付ける。
+     */
+    private ChannelResponse enrichCreated(ChatChannelEntity entity, Long callerId) {
+        Long channelId = entity.getId();
+        ChatChannelMemberEntity myMember =
+                memberRepository.findByChannelIdAndUserId(channelId, callerId).orElse(null);
+        int memberCount = (int) memberRepository.countByChannelId(channelId);
+        return enrichChannel(entity, myMember, memberCount, null);
+    }
+
+    /**
      * 呼出ユーザーのメンバー行から viewer 状態を構築する。非メンバー（null）の場合は null。
      */
     private ChannelResponse.ViewerStateDto buildViewer(ChatChannelMemberEntity member) {
@@ -242,8 +259,18 @@ public class ChatChannelService {
         channelAccessGuard.requireChannelCreationScope(
                 channelType, request.getTeamId(), request.getOrganizationId(), isPrivate, createdBy);
 
-        requireScopeMembershipForRequestedMembers(
-                channelType, request.getTeamId(), request.getOrganizationId(), request.getMemberUserIds(), createdBy);
+        // CMP-261124-0159: 在籍で作成を認める種別（公開・自己参加型のスコープ連動チャンネル）は、作成者も指定メンバーと同じ集合で
+        // 在籍行をロックして再確認する（作成者を集合に入れ、除外対象の作成者を null にして渡す）
+        boolean creatorByMembership = channelType.isScopeChannel() && !isPrivate && channelType.isSelfJoinableScopeChannel();
+        List<Long> membershipChecked = new java.util.ArrayList<>();
+        if (request.getMemberUserIds() != null) {
+            membershipChecked.addAll(request.getMemberUserIds());
+        }
+        if (creatorByMembership) {
+            membershipChecked.add(createdBy);
+        }
+        requireScopeMembershipForRequestedMembers(channelType, request.getTeamId(), request.getOrganizationId(),
+                membershipChecked, creatorByMembership ? null : createdBy);
 
         validateChannelNameUniqueness(request, channelType);
 
@@ -291,24 +318,41 @@ public class ChatChannelService {
         return chatMapper.toChannelResponse(saved);
     }
 
-    /** スコープ連動チャネルへ追加する利用者が、同じスコープに在籍していることを確認する。 */
+    /**
+     * スコープ連動チャネルへ追加する利用者（と、在籍で作成を認める種別の作成者）が、同じスコープに在籍していることを、
+     * 離脱と同じ在籍行のロックの下で確認する。
+     *
+     * <p>CMP-261124-0159: 作成者も在籍行をロックして再確認する（在籍で作れる公開・自己参加型のチャンネルのみ。管理者に限る作成は
+     * 権限ロールで判定するので対象外）。在籍の確認の後に非公開化・退会が先にコミットすると、終了した在籍に基づく OWNER 行を
+     * 作れてしまう（非公開化は参加行を退出と同じトランザクションで消すため、後から作られた行は残る）。ロックは作成者と
+     * 指定メンバーを 1 つの集合にまとめ（作成者を確認する場合は呼び出し側が集合に入れ、除外対象の {@code createdBy} を null にする）、
+     * 重複を除いて利用者 ID の昇順で取る（互いを指定した同時作成でも循環待ちを作らない）。チーム系では在籍行より先にチーム行を
+     * {@code FOR SHARE} で取る（非公開化との循環待ちを作らない）。</p>
+     */
     private void requireScopeMembershipForRequestedMembers(ChannelType channelType, Long teamId,
                                                             Long organizationId, List<Long> userIds, Long createdBy) {
         if (userIds == null || userIds.isEmpty()) {
             return;
         }
+        ScopeType scopeType;
+        Long scopeId;
         if (channelType == ChannelType.TEAM_PUBLIC || channelType == ChannelType.TEAM_PRIVATE) {
-            for (Long userId : userIds) {
-                if (!userId.equals(createdBy)) {
-                    requireActiveMembershipForUpdate(userId, ScopeType.TEAM, teamId);
-                }
-            }
+            scopeType = ScopeType.TEAM;
+            scopeId = teamId;
         } else if (channelType == ChannelType.ORG_PUBLIC || channelType == ChannelType.ORG_PRIVATE) {
-            for (Long userId : userIds) {
-                if (!userId.equals(createdBy)) {
-                    requireActiveMembershipForUpdate(userId, ScopeType.ORGANIZATION, organizationId);
-                }
-            }
+            scopeType = ScopeType.ORGANIZATION;
+            scopeId = organizationId;
+        } else {
+            return;
+        }
+        java.util.SortedSet<Long> toLock = new java.util.TreeSet<>();
+        userIds.stream().filter(id -> id != null && !id.equals(createdBy)).forEach(toLock::add);
+        if (scopeType == ScopeType.TEAM && !toLock.isEmpty()) {
+            // 在籍行より先にチーム行を FOR SHARE で取り、非公開化（チーム行 FOR UPDATE → 在籍行）と直列化する
+            membershipService.lockTeamRowBeforeMembershipCheck(scopeId);
+        }
+        for (Long userId : toLock) {
+            requireActiveMembershipForUpdate(userId, scopeType, scopeId);
         }
     }
 
@@ -460,7 +504,7 @@ public class ChatChannelService {
 
         // 既存 DM を検索
         return channelRepository.findExistingDm(callerId, partnerId)
-                .map(existing -> new ConversationResult(chatMapper.toChannelResponse(existing), false))
+                .map(existing -> new ConversationResult(enrichCreated(existing, callerId), false))
                 .orElseGet(() -> {
                     // 新規 DM 作成
                     ChatChannelEntity channel = ChatChannelEntity.builder()
@@ -473,7 +517,7 @@ public class ChatChannelService {
                     memberRepository.save(ChatChannelMemberEntity.builder()
                             .channelId(saved.getId()).userId(partnerId).role(ChannelMemberRole.MEMBER).build());
                     log.info("Kabine作成: channelId={}, callerId={}, partnerId={}", saved.getId(), callerId, partnerId);
-                    return new ConversationResult(chatMapper.toChannelResponse(saved), true);
+                    return new ConversationResult(enrichCreated(saved, callerId), true);
                 });
     }
 
@@ -500,7 +544,7 @@ public class ChatChannelService {
         }
 
         log.info("Zimmer作成: channelId={}, callerId={}, members={}", saved.getId(), callerId, partnerIds.size() + 1);
-        return new ConversationResult(chatMapper.toChannelResponse(saved), true);
+        return new ConversationResult(enrichCreated(saved, callerId), true);
     }
 
     /**
@@ -586,7 +630,7 @@ public class ChatChannelService {
 
         log.info("Zimmer作成（Kabineから招待）: kabineId={}, zimmerId={}, callerId={}, shareHistory={}",
                 channelId, savedZimmer.getId(), callerId, request.isShareHistory());
-        return chatMapper.toChannelResponse(savedZimmer);
+        return enrichCreated(savedZimmer, callerId);
     }
 
     /**
@@ -612,7 +656,7 @@ public class ChatChannelService {
         channel.convertToGroupDm();
         ChatChannelEntity saved = channelRepository.save(channel);
         log.info("DMをグループDMに変換: channelId={}, callerId={}", channelId, callerId);
-        return chatMapper.toChannelResponse(saved);
+        return enrichCreated(saved, callerId);
     }
 
     /**

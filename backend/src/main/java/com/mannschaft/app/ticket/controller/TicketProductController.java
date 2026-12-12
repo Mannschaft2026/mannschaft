@@ -1,10 +1,12 @@
 package com.mannschaft.app.ticket.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.CreateTicketProductRequest;
 import com.mannschaft.app.ticket.dto.TicketProductResponse;
 import com.mannschaft.app.ticket.dto.UpdateTicketProductRequest;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.mannschaft.app.ticket.service.TicketProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 一覧は購入導線のため SUPPORTER を含むチームメンバーに開放するが、
  * 販売停止中を含む全件参照（{@code includeInactive=true}）は運用情報のため ADMIN に限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/ticket-products")
 @Tag(name = "回数券商品", description = "F08.5 回数券商品CRUD")
@@ -40,6 +43,8 @@ public class TicketProductController {
 
     private final TicketProductService productService;
     private final TicketAccessGuard ticketAccessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final TicketContentAccessGate contentGate;
 
 
     /**
@@ -55,9 +60,9 @@ public class TicketProductController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (includeInactive) {
             // 販売停止中の商品は運用情報のため ADMIN のみ
-            ticketAccessGuard.requireTeamAdmin(teamId, currentUserId);
+            contentGate.requireAdminReadable(teamId, currentUserId);
         } else {
-            ticketAccessGuard.requireTeamMember(teamId, currentUserId);
+            contentGate.requireReadable(teamId, currentUserId);
         }
         List<TicketProductResponse> products = productService.listProducts(teamId, includeInactive);
         return ResponseEntity.ok(ApiResponse.of(products));

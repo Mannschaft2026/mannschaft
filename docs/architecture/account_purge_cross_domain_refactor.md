@@ -847,6 +847,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `account_purge_completion_status` | `user_id` | 保持 | GDPR 完了監査。email_hash のみで本人を再特定できない |
 | `action_memo_tags` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `action_memos` | `user_id` | 弱消去 | 弱側 `UserAnonymizedEvent` 購読者で物理削除（発火経路は休眠中。正本 withdrawal_flow_immediate_anonymization_fix.md） |
+| `action_memo_daily_posts` | `user_id` | 弱消去 | 行動メモの日ごとの公開記録。弱側 `UserAnonymizedEvent` 購読者で物理削除し、30日後の `AccountPurgedEvent` 購読者・手動再試行でも残りを回収する（CMP-261123-1201） |
 | `activity_comments` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
 | `activity_participants` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `ad_announcement_deliveries` | `user_id` | 要裁可 | 広告の配信・計測ログ（個人の行動履歴か、広告主課金の根拠か） |
@@ -892,6 +893,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `coin_toss_results` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `committee_invitations` | `invitee_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `committee_members` | `user_id` | 保持 | membership・参加の共有契約（既決の除外対象。RolePurge が権限を除去） |
+| `confirmable_notification_drafts` | `user_id` | 強消去 | CMP-261126-1558（2026-11-26 御裁可済）。確認通知の作成フォームの本人の下書き（未送信の本文を含む）。退会30日後の強匿名化で所有列一括DELETE。notification.confirmable ドメイン `ConfirmableNotificationDraftPurgeEventListener`（購読・完了記録・再試行の配線済み） |
 | `confirmable_notification_recipients` | `user_id` | 保持 | 発信側が参照する既読・確認状況（共同業務の記録） |
 | `contact_invite_tokens` | `user_id` | 要裁可 | 外部連携・購読トークン（本人以外に用途がないが既存弱側の対象外） |
 | `contact_request_blocks` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
@@ -908,6 +910,9 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `direct_mail_recipients` | `user_id` | 要裁可 | 広告の配信・計測ログ（個人の行動履歴か、広告主課金の根拠か） |
 | `direct_mail_recipients_archive` | `user_id` | 要裁可 | 広告の配信・計測ログ（個人の行動履歴か、広告主課金の根拠か） |
 | `disclosure_exports` | `requester_user_id` | 保持 | 監査ログ（改ざん防止・説明責任） |
+| `effort_operation_receipts` | `actor_user_id` | 強消去 | `EffortRecordPurgeEventListener`（応答JSONに私的メモを含むため本人分をすべて物理削除） |
+| `effort_records` | `owner_user_id` | 強消去 | `EffortRecordPurgeEventListener`（未共有の原本は物理削除。共有許可を持つ原本は値・私的メモ・snapshotを消去した tombstone を保持） |
+| `effort_team_shares` | `owner_user_id` | 保持 | 共有本文・反応（チームへ共有した projection 本文は残し著者表示を「退会者」へ匿名化する既決。F06.4.1 データ設計 §5・§7〜7.1。退会だけでは共有を REVOKED にしない。AccountPurgedEvent では owner 側の private 値・私的メモ・definition snapshot・共有 mapping・receipt を消し、許可検証用の非本文 tombstone だけを残す。purge リスナーの実装は PR-3b） |
 | `electronic_seals` | `user_id` | 保持 | 印鑑・押印履歴（F05.3 の既決で保持） |
 | `email_change_tokens` | `user_id` | 強消去 | `AccountPurgeService` 本体TX（auth トークン・認証情報） |
 | `email_outbox` | `user_id` | 要裁可 | 送信待ち・一時データ（宛先PIIを含む） |
@@ -962,6 +967,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `mentions` | `mentioned_user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
 | `mfa_recovery_tokens` | `user_id` | 強消去 | `AccountPurgeService` 本体TX（auth トークン・認証情報） |
 | `moderation_appeals` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `module_event_resume_audits` | `actor_user_id` | 匿名化 | actor IDは保持し、強匿名化時にreasonのみ `[REDACTED]` に置換。UTCの暦年2年後に行を完全削除する方針。実装・C接続は未完了 |
+| `module_event_resume_actor_states` | `actor_user_id` | 保持 | M所有の理由再生防止状態。actorの匿名参照と不可逆なpurgedを監査の2年期限から独立して保持しTTLを設けない。本人id/purgedを既存audit_logsカテゴリ内の別JSONで取得する設計。骨格・先行試験段階、業務実装・C接続は未完了 |
 | `monitoring_committee_visits` | `subject_user_id` / `visitor_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `my_scope_folders` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_credit_purchases` | `purchased_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
@@ -1032,6 +1039,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `recruitment_cancellation_records` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `recruitment_listings` | `payee_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `recruitment_no_show_records` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
+| `recruitment_no_show_waivers` | `actor_user_id` / `target_user_id` | 保持 | 退会・物理削除後も免除の効果と監査原本を保つ。スコープ削除時の理由消去は閉鎖世代に基づいて行う |
 | `recruitment_participants` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `recruitment_user_penalties` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `reflection_entries` | `user_id` | 要裁可 | 本人専用の本文（既存方針は本文を対象外としたが、他者と共有しない私有本文の保持根拠は未裁定） |
@@ -1045,6 +1053,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `refresh_tokens` | `user_id` | 強消去 | `AccountPurgeService` 本体TX（auth トークン・認証情報） |
 | `refunds` | `refunded_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `registered_vehicles` | `user_id` | 要裁可 | 本人の車両情報・定期来客（区画契約の根拠か本人データか） |
+| `registration_pending_invites` | `user_id` | 要裁可 | 招待付き新規登録の保留（CMP-261107-1833）。招待トークンのハッシュ・招待先ID・状態のみで氏名等は持たない。users の物理削除で CASCADE 削除されるが、論理削除・強匿名化では残る。auth 側の強消去リスナーで消すか、invite_token_claims と同じく保持とするかは未裁定 |
 | `reservation_lines` | `default_staff_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `reservation_slot_templates` | `staff_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `reservation_slots` | `staff_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
@@ -1077,7 +1086,10 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `shared_folders` | `user_id` | 保持 | 共同コンテンツ（既決の除外対象） |
 | `shift_assignments` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `shift_budget_consumptions` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `shift_budget_closing_day_changes` | `actor_user_id` | 保持 | 会計設定の変更履歴（締め日の変更者・理由を追記専用で残す監査記録。会計・契約・決済記録に準ずる保存） |
+| `shift_budget_monthly_close_events` | `actor_user_id` | 保持 | 会計締めの実施記録（締めを起動した利用者。仕訳の根拠として保存。会計・契約・決済記録に準ずる） |
 | `shift_hourly_rates` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `shift_overlap_assignment_purges` | `user_id` | 保持 | 一回きりの移行（CMP-261125-2115 重なり割当の削除）の運用記録。外した（枠, 人）と件数・復元の手がかりで、`shift_assignments` と同じ業務記録の扱い。氏名・連絡先等は持たず、本人の物理削除後の `user_id` は誰も指さない（退会時に消さず残す） |
 | `shift_requests` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `shift_swap_requests` | `target_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `stripe_connect_accounts` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
@@ -1090,6 +1102,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `survey_result_viewers` | `user_id` | 要裁可 | 既知の境界案件: 結果閲覧者の指定（調査主催者側の権限設定か本人データか） |
 | `survey_targets` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `team_blocks` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `team_friend_follow_operations` | `actor_user_id` | 保持 | CMP-261021-1328 の取消・再送を調停する期限付き操作。裁可済みの方針に従い、発行15分後に失効し、期限から24時間を過ぎた行を物理削除する。同じ実効権限を再確認した操作者だけが利用できる。 |
 | `team_loyalty_accounts` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_award_requests` | `terminal_actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_transactions` | `actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |

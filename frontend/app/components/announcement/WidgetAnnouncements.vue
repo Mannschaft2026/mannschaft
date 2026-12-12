@@ -3,11 +3,19 @@ import type { AnnouncementFeedItem, AnnouncementScopeType } from '~/types/announ
 import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { runKeepingPinFocus } from '~/utils/announcementFocus'
 import { useApi } from '~/composables/useApi'
 import { useErrorHandler } from '~/composables/useErrorHandler'
 import { useAnnouncementFeed } from '~/composables/useAnnouncementFeed'
 import { useAnnouncementPreview } from '~/composables/useAnnouncementPreview'
 import { useRoleAccess } from '~/composables/useRoleAccess'
+import {
+  NO_PAYWALL_SCOPE_LINK,
+  paywallScopeLinkFor,
+  useAnnouncementPaywallGate,
+  type AnnouncementGateTarget,
+  type PaywallScopeLink,
+} from '~/composables/useAnnouncementPaywallGate'
 
 const props = defineProps<{
   scopeType: AnnouncementScopeType
@@ -52,6 +60,46 @@ const { isAdmin } = useRoleAccess(
   props.scopeSlug ?? props.scopeId,
 )
 
+/** 操作対象のスコープ（このウィジェットのチーム/組織）の項目か */
+function isInScope(item: AnnouncementFeedItem): boolean {
+  return item.scopeType === props.scopeType && String(item.scopeId) === props.scopeId
+}
+
+/**
+ * CMP-261205-0005: ロック表示の案内リンク。このウィジェットのスコープのお知らせで slug が分かるときだけ、
+ * そのチーム/組織のページを案内する（他スコープ・slug 不明は案内文のみ）。
+ */
+function resolvePaywallScopeLink(item: Pick<AnnouncementGateTarget, 'scopeType' | 'scopeId'>): PaywallScopeLink {
+  const numericId = Number(props.scopeId)
+  return paywallScopeLinkFor(item, {
+    scopeType: props.scopeType,
+    numericId: Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null,
+    slug: props.scopeSlug,
+  })
+}
+
+/** 一覧の LOCKED 項目（本文プレビュー対象外）のロック表示。gate-check の失敗は遷移させない（fail-closed）。 */
+const paywallGate = useAnnouncementPaywallGate({
+  resolveScopeLink: resolvePaywallScopeLink,
+  onUnavailable: item => {
+    removeFromFeedLocally(item.id)
+    emit('unavailable', item.id)
+  },
+  // チームのダッシュボードに出る組織の告知は、宛先チームの役割（委任資格）だけで出ていることがあり、gate-check は
+  // その資格を見ないので 404 でも実在しうる。一覧から外さない（ロック中で開けないことだけを知らせる）。
+  keepOnNotFound: item => props.scopeType === 'TEAM' && item.scopeType === 'ORGANIZATION',
+})
+const paywallModalVisible = computed({
+  get: () => paywallGate.visible.value,
+  set: (value: boolean) => { if (!value) paywallGate.close() },
+})
+/** 本文プレビューの LOCKED に添える案内リンク。 */
+const previewScopeLink = computed<PaywallScopeLink>(() => {
+  const target = preview.item.value
+  if (preview.state.value !== 'LOCKED' || !target || !preview.paywall.value) return NO_PAYWALL_SCOPE_LINK
+  return resolvePaywallScopeLink(target)
+})
+
 const displayLimit = computed(() => props.limit ?? 5)
 
 /** ピン留めアイテムを先頭 + 残りを最大 displayLimit 件表示 */
@@ -84,11 +132,19 @@ onMounted(() => {
   if (props.initialItems === undefined) refresh()
 })
 
-/** アイテムクリック: 既読マーク → 元コンテンツへ遷移 */
+/**
+ * アイテムクリック（CMP-261205-0005 で順序を固定。チームのお知らせページと同じ）:
+ * ① 本文プレビュー対象ならプレビュー ② LOCKED なら gate-check してロックのモーダル
+ * ③ sourceUrl が無ければ何もしない ④ 既読にしてから元コンテンツへ遷移
+ */
 async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLElement) {
   if (item.contentPreviewAvailable) {
     await preview.open(item, trigger)
     return
+  }
+  if (item.accessState === 'LOCKED') {
+    const outcome = await paywallGate.check(item)
+    if (outcome !== 'ACCESSIBLE') return
   }
   if (!item.sourceUrl) return
   // #2495: 期限切れ・削除で既読 API が ANNOUNCE_001 を返した場合は遷移せず、
@@ -102,7 +158,7 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
 }
 
 async function onTogglePin(id: number) {
-  try { await togglePin(id) } catch (error) { handleApiError(error) }
+  try { await runKeepingPinFocus(id, () => togglePin(id)) } catch (error) { handleApiError(error) }
 }
 
 async function onDelete(id: number) {
@@ -203,7 +259,8 @@ async function onMarkAllRead() {
         v-for="item in displayItems"
         :key="item.id"
         :item="item"
-        :show-pin-control="isAdmin && item.scopeType === scopeType && String(item.scopeId) === scopeId"
+        :show-pin-control="isAdmin && isInScope(item)"
+        :can-remove="isAdmin && isInScope(item)"
         @click="onItemClick"
         @pin="onTogglePin"
         @delete="onDelete"
@@ -224,9 +281,29 @@ async function onMarkAllRead() {
       </NuxtLink>
     </div>
   </DashboardWidgetCard>
+  <!-- CMP-261205-0005: 本文プレビュー対象外の LOCKED 項目のロック表示 -->
+  <Dialog
+    v-model:visible="paywallModalVisible"
+    :header="t('payment.paywall.locked')"
+    :modal="true"
+    :closable="true"
+    :draggable="false"
+    class="w-full max-w-md"
+    data-testid="announcement-widget-paywall"
+  >
+    <PaywallLock
+      :loading="paywallGate.loading.value"
+      :gate-result="paywallGate.result.value"
+      :scope-link="paywallGate.scopeLink.value.link"
+      :scope-kind="paywallGate.scopeLink.value.kind"
+    />
+  </Dialog>
   <AnnouncementDetailModal
     :state="preview.state.value"
     :preview="preview.preview.value"
+    :paywall="preview.paywall.value"
+    :scope-link="previewScopeLink.link"
+    :scope-kind="previewScopeLink.kind"
     :item-title="preview.item.value?.title ?? ''"
     :error="preview.error.value"
     :trigger="preview.trigger.value"

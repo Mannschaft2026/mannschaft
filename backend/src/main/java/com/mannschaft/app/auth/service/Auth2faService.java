@@ -15,7 +15,6 @@ import com.mannschaft.app.auth.dto.RegenerateBackupCodesRequest;
 import com.mannschaft.app.auth.dto.TwoFactorStatusResponse;
 import com.mannschaft.app.auth.entity.MfaRecoveryTokenEntity;
 import com.mannschaft.app.auth.repository.MfaRecoveryTokenRepository;
-import com.mannschaft.app.auth.entity.RefreshTokenEntity;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
 import com.mannschaft.app.auth.entity.TwoFactorAuthEntity;
 import com.mannschaft.app.auth.repository.TwoFactorAuthRepository;
@@ -25,7 +24,6 @@ import com.mannschaft.app.auth.dto.BackupCodesResponse;
 import com.mannschaft.app.auth.dto.MessageResponse;
 import com.mannschaft.app.auth.dto.TokenResponse;
 import com.mannschaft.app.auth.dto.TotpSetupResponse;
-import com.mannschaft.app.auth.event.LoginSuccessEvent;
 import com.mannschaft.app.auth.event.MfaDisabledEvent;
 import com.mannschaft.app.auth.event.MfaEnabledEvent;
 import com.mannschaft.app.auth.event.MfaRecoveryRequestedEvent;
@@ -81,11 +79,12 @@ public class Auth2faService {
     private final DomainEventPublisher eventPublisher;
     private final EncryptionService encryptionService;
     private final RoleClaimResolver roleClaimResolver;
-    private final StatusClaimResolver statusClaimResolver;
     private final MfaSessionService mfaSessionService;
     private final MfaEmailOtpService mfaEmailOtpService;
     private final MfaFailureAuditRecorder mfaFailureAuditRecorder;
     private final MfaEmailTwoFactorService mfaEmailTwoFactorService;
+    /** 2FA 完了後のセッション発行（共通発行器。同パッケージの package-private 入口を使う）。 */
+    private final AuthService authService;
     /** LocalDateTime 列（revoked_at / used_at）と突き合わせる現在時刻の源（壁時計。datetime_policy_utc_instant_vs_wallclock.md）。 */
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -297,7 +296,7 @@ public class Auth2faService {
      * @return トークンレスポンス
      */
     @Transactional
-    public ApiResponse<TokenResponse> confirmMfaRecovery(String token) {
+    public ApiResponse<TokenResponse> confirmMfaRecovery(String token, String ipAddress, String userAgent) {
         if (token == null || token.isBlank()) {
             throw new BusinessException(AuthErrorCode.AUTH_023);
         }
@@ -345,8 +344,10 @@ public class Auth2faService {
         refreshTokenRepository.revokeAllActiveByUserId(userId, LocalDateTime.now(wallClock));
         authTokenService.setUserInvalidationTimestamp(userId);
 
-        // 4. Access Token + Refresh Token発行
-        TokenResponse tokenResponse = issueTokenPair(userId);
+        // 4. Access Token + Refresh Token発行。パスワード直経路・2FA ログインと共通の発行器へ委譲する
+        //    （CMP-261021-1345: 自前で発行すると ip/UA・端末指紋が欠け、セッション一覧で「不明なデバイス」になる）
+        TokenResponse tokenResponse = authService.completeMfaRecoveryLogin(
+                findUserOrThrow(userId), ipAddress, userAgent, roleClaimResolver.resolveRoles(userId));
 
         // 5. イベント発行（AC-52/AC-35/AC-37: 監査 MFA_DISABLED(reason=RECOVERY)・回復完了監査・本人宛通知）
         eventPublisher.publish(new MfaDisabledEvent(userId, disabledMethod, MfaDisabledEvent.REASON_RECOVERY));
@@ -387,6 +388,9 @@ public class Auth2faService {
      *       AUTH_074（5 回目は AUTH_075・セッション削除）</li>
      *   <li>成功: セッションキー DEL の戻り値で勝者を 1 人に決め（敗者は AUTH_073 で TX ロールバック）、トークン発行</li>
      * </ol>
+     *
+     * <p>発行は {@link AuthService#completeMfaLogin} へ委譲する（ip/UA・端末指紋・新端末検知・セッション上限・
+     * 最終ログイン・LOGIN_SUCCESS をパスワード直経路と揃える。roles はサーバ側で解決）。</p>
      *
      * <p>D-3T 番人: トークン発行（RoleClaimResolver → role.UserRoleRepository）を含むため本メソッドは
      * 他ドメイン Repository に到達する TX 入口である。旧 {@code validateTotp} の凍結行を本メソッドへ置き換えた
@@ -446,8 +450,11 @@ public class Auth2faService {
         }
         mfaSessionService.resetUserFailures(userId);
 
-        TokenResponse tokenResponse = issueTokenPair(userId);
-        eventPublisher.publish(new LoginSuccessEvent(userId, ipAddress, userAgent, method.name()));
+        // 発行は パスワード直経路・OAuth と共通の AuthService 発行器へ委譲する（CMP-261012-0911）。
+        // LOGIN_SUCCESS（method=入口方式・mfaFactor=使用要素・ip/UA・sessionHash）もそこで 1 件だけ出る。
+        TokenResponse tokenResponse = authService.completeMfaLogin(
+                findUserOrThrow(userId), ipAddress, userAgent, session.loginMethod(), method,
+                roleClaimResolver.resolveRoles(userId));
         if (backupCodesRemaining != null) {
             eventPublisher.publish(new MfaBackupCodeUsedEvent(userId, backupCodesRemaining, ipAddress, userAgent));
         }
@@ -872,30 +879,6 @@ public class Auth2faService {
     private UserEntity findUserOrThrow(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_015));
-    }
-
-    /**
-     * Access Token + Refresh Token のペアを発行する。
-     */
-    private TokenResponse issueTokenPair(Long userId) {
-        // 認可基盤完全根治 Phase 1（§3.2）: RoleClaimResolver で SYSTEM_ADMIN を判定して roles に載せる。
-        String accessToken = authTokenService.issueAccessToken(userId, roleClaimResolver.resolveRoles(userId),
-                statusClaimResolver.isPendingParentalConsent(userId));
-        String refreshToken = authTokenService.generateRefreshToken();
-        String refreshTokenHash = authTokenService.hashToken(refreshToken);
-        String refreshTokenJti = UUID.randomUUID().toString();
-
-        // Refresh Token を保存
-        RefreshTokenEntity refreshTokenEntity = RefreshTokenEntity.builder()
-                .userId(userId)
-                .tokenHash(refreshTokenHash)
-                .jti(refreshTokenJti)
-                .rememberMe(false)
-                .expiresAt(LocalDateTime.now().plusDays(7))
-                .build();
-        RefreshTokenEntity saved = refreshTokenRepository.save(refreshTokenEntity);
-
-        return new TokenResponse(accessToken, refreshToken, saved.getId(), 3600);
     }
 
     /**

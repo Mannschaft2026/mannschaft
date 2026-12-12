@@ -68,8 +68,8 @@ public enum ShiftErrorCode implements ErrorCode {
     /** 自動割当実行ログが見つからない */
     ASSIGNMENT_RUN_NOT_FOUND("SHIFT_024", "自動割当実行ログが見つかりません", Severity.WARN),
 
-    /** 目視確認が完了していない（公開ゲート） */
-    VISUAL_REVIEW_REQUIRED("SHIFT_025", "目視確認が完了していない割当提案があります。確認後に公開してください", Severity.WARN),
+    /** 目視確認・割当反映の前提が未完了 */
+    VISUAL_REVIEW_REQUIRED("SHIFT_025", "目視確認または割当反映が完了していない提案があります。", Severity.WARN),
 
     /** 自動割当実行ログのステータスが不正 */
     INVALID_ASSIGNMENT_RUN_STATUS("SHIFT_026", "この操作は現在の実行ステータスでは実行できません", Severity.WARN),
@@ -102,17 +102,18 @@ public enum ShiftErrorCode implements ErrorCode {
     INVALID_SLOT_GRANULARITY("SHIFT_041", "シフト枠は15分単位で、最小15分以上24時間未満である必要があります", Severity.WARN),
 
     /**
-     * 完全一致の重複割当（F03.5 §11.3.5・409）。
+     * 同じシフト表内で時間が重なる割当（F03.5 §11.3.5・409）。CMP-261125-2115 でマスター裁定により意味を拡張した。
      *
-     * <p>同一日・同一開始・同一終了の枠へ同じ人物を二重に入れる操作だけは拒否する。
-     * これ以外の「時間が重なる」割当は現場判断を潰さないため警告に留め保存を許す
-     *（警告は {@code ShiftAssignmentWarningDto#ASSIGNMENT_OVERLAP}）。</p>
+     * <p>同じシフト表の中で、同じ人物を時間の重なる別の枠へ入れる操作（完全一致・部分重なり・包含・日またぎを含む）を
+     * 拒否する。端点が接するだけ（半開区間）は重ならない。別のシフト表・別チームとは突き合わせない。
+     * 同じ枠にすでに入っている人の重複追加（交代の受諾者など）も同じコードで返す。
+     * 重なる相手の枠は {@code error.details.conflicts} で返す（{@code ShiftAssignmentOverlapException}）。</p>
      *
      * <p>状態競合なので 409。兄弟の {@code SHIFT_012}（INVALID_SCHEDULE_STATUS）と同様、
      * {@code GlobalExceptionHandler.ERROR_CODE_STATUS_MAP} への明示登録が要る
      *（{@code Severity.WARN} の既定は 400 のため）。</p>
      */
-    DUPLICATE_ASSIGNMENT("SHIFT_042", "同じ時間帯の枠に同じメンバーが既に割り当てられています", Severity.WARN),
+    DUPLICATE_ASSIGNMENT("SHIFT_042", "時間が重なる別の枠に同じメンバーが既に割り当てられています", Severity.WARN),
 
     /**
      * デフォルト勤務可能時間の {@code preference} が {@link com.mannschaft.app.shift.ShiftPreference}
@@ -142,7 +143,44 @@ public enum ShiftErrorCode implements ErrorCode {
      *
      * <p>画面の表示が古いまま操作した状態競合として 409 にする（version 不一致の SHIFT_018 と同じ扱い）。</p>
      */
-    MOVE_SOURCE_NOT_ASSIGNED("SHIFT_046", "移動元の枠にこのメンバーは割り当てられていません。最新の状態を読み込み直してください", Severity.WARN);
+    MOVE_SOURCE_NOT_ASSIGNED("SHIFT_046", "移動元の枠にこのメンバーは割り当てられていません。最新の状態を読み込み直してください", Severity.WARN),
+
+    /**
+     * 予算に連動する勤務日の割当者に有効な時給がなく、公開できない（CMP-261115-1821・400）。
+     *
+     * <p>公開後の予算計上は時給のない割当者を黙って外すため、公開前に対象者・勤務日を返して拒否する。</p>
+     */
+    HOURLY_RATE_MISSING_FOR_PUBLICATION("SHIFT_047",
+            "予算管理の対象日に、勤務時給が未設定の割当メンバーがいるため公開できません", Severity.WARN),
+
+    /** 希望のある枠の日付変更は、希望も移動する確認が必要（409）。 */
+    REQUEST_DATE_MOVE_CONFIRMATION_REQUIRED("SHIFT_048", "この枠には希望が提出されています。希望も新しい日付へ移動することを確認してください", Severity.WARN),
+
+    /**
+     * 割当の追加先が、枠のシフト表のチームの現役メンバーではない（CMP-261123-1821・400）。
+     *
+     * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない。</p>
+     */
+    ASSIGNEE_NOT_TEAM_MEMBER("SHIFT_049", "割り当てできないメンバーが含まれています", Severity.WARN),
+
+    /**
+     * 管理者が希望を入力する対象が、シフト表のチームの現役メンバーではない（CMP-261204-2259・400）。
+     *
+     * <p>他チーム・非所属・SUPPORTER・非 ACTIVE・存在しないユーザーはすべて同一の応答にし、存在オラクルにしない
+     * （{@link #ASSIGNEE_NOT_TEAM_MEMBER} と同じ扱い）。</p>
+     */
+    REQUEST_TARGET_NOT_TEAM_MEMBER("SHIFT_050", "希望を入力できないメンバーです", Severity.WARN),
+
+    /**
+     * アーカイブ解除の期限切れ（CMP-261203-1211 PR-2・409）。期間終了から
+     * {@link ShiftArchivePolicy#ARCHIVE_AFTER_DAYS} 日を過ぎたシフト表は解除できない。
+     */
+    UNARCHIVE_PERIOD_EXPIRED("SHIFT_051",
+            "期間の終了から7日を過ぎたシフト表は、アーカイブを解除できません", Severity.WARN),
+
+    /** 一度も公開されていないシフト表はアーカイブ解除で公開に戻せない（CMP-261203-1211 PR-2・409）。 */
+    NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE("SHIFT_052",
+            "一度も公開されていないシフト表は、アーカイブを解除して公開に戻せません", Severity.WARN);
 
     private final String code;
     private final String message;

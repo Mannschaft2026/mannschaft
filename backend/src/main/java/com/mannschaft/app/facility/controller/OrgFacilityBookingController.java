@@ -2,6 +2,7 @@ package com.mannschaft.app.facility.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.facility.dto.ApproveBookingRequest;
 import com.mannschaft.app.facility.dto.BookingDetailResponse;
 import com.mannschaft.app.facility.dto.BookingPaymentResponse;
@@ -40,6 +41,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織施設予約コントローラー。予約CRUD・承認・チェックイン・支払い・カレンダー・PDFを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/facilities/bookings")
 @Tag(name = "組織施設予約", description = "F09.5 組織施設予約CRUD・承認・チェックイン")
@@ -73,7 +75,7 @@ public class OrgFacilityBookingController {
     public ResponseEntity<ApiResponse<BookingResponse>> createBooking(
             @PathVariable Long organizationId,
             @Valid @RequestBody CreateBookingRequest request) {
-        accessGuard.requireFacilityMember(SCOPE_TYPE, organizationId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
+        accessGuard.requireFacilityMemberForWrite(SCOPE_TYPE, organizationId, request.getFacilityId(), SecurityUtils.getCurrentUserId());
         BookingResponse response = bookingService.createBooking(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

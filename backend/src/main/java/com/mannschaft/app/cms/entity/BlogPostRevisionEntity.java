@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -18,7 +19,8 @@ import java.time.LocalDateTime;
  * ブログ記事リビジョンエンティティ。
  */
 @Entity
-@Table(name = "blog_post_revisions")
+@Table(name = "blog_post_revisions", uniqueConstraints = @UniqueConstraint(
+        name = "uq_bpr_post_revision", columnNames = {"blog_post_id", "revision_number"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
@@ -37,7 +39,8 @@ public class BlogPostRevisionEntity {
     @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    /** 本文。入力上限 50000 字を和文（3 バイト/字）でも収めるため MEDIUMTEXT（CMP-261208-0559）。 */
+    @Column(nullable = false, columnDefinition = "MEDIUMTEXT")
     private String body;
 
     private Long editorId;

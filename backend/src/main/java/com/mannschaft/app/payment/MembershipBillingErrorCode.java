@@ -197,7 +197,10 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     /**
      * 継続課金（membership_subscriptions）が見つからない。404。
      *
-     * <p>存在しない／論理削除済み／IDOR（他人のサブスク）を秘匿して 404 で返す。</p>
+     * <p>存在しない／論理削除済み／IDOR（他人のサブスク）を秘匿して 404 で返す。解約・スキップ・再開の無権原
+     * （払い手本人でも受益者の後見保護者でもない。払い手でない受益者本人を含む）もこのコードで返し、
+     * status・{@code error.code}・{@code error.message} を不在と完全一致させる（CMP-261203-2305・
+     * {@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
      *
      * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4。</p>
      */
@@ -229,11 +232,17 @@ public enum MembershipBillingErrorCode implements ErrorCode {
             Severity.WARN),
 
     /**
-     * 継続課金の操作者がサブスクの所有者（払い手 / 後見保護者）でない。403。
+     * 【非推奨・未使用】継続課金の操作者がサブスクの所有者（払い手 / 後見保護者）でない。旧 403。
      *
-     * <p>解約/スキップ/再開は {@code payer_user_id} 本人または後見保護者のみ（03_security §1）。
-     * IDOR を秘匿して 403 で返す。</p>
+     * <p>CMP-261203-2305 で、解約・スキップ・再開の無権原は不在と完全一致の {@link #SUBSCRIPTION_NOT_FOUND}（404）へ
+     * 統一したため、本コードはどこからも投げられない。無権原と不在を別コードにすると、応答の差から契約 ID の実在が
+     * 判る存在オラクルになる（{@code docs/security/01_authorization_baseline.md} §3.3.2）。</p>
+     *
+     * <p>enum 定数は互換のため残している（GlobalExceptionHandler の写像・messages も同様）。新規に使ってはならない。</p>
+     *
+     * @deprecated 無権原は {@link #SUBSCRIPTION_NOT_FOUND} を使う（CMP-261203-2305）。
      */
+    @Deprecated
     SUBSCRIPTION_NOT_AUTHORIZED(
             "MEMBERSHIP_BILLING_018",
             "この継続課金を操作する権限がありません",
@@ -313,6 +322,39 @@ public enum MembershipBillingErrorCode implements ErrorCode {
     MEMBERSHIP_CHECKOUT_NOT_FOUND(
             "MEMBERSHIP_BILLING_025",
             "支払い状況が見つかりません",
+            Severity.WARN),
+
+    /**
+     * 継続課金が期末解約の予約中（所属終了などで {@code cancel_at_period_end=true}）のため、加入し直し・再開ができない。409。
+     *
+     * <p>CMP-261203-1520: 受益者が適格を失うと会費契約は「今の請求期間の終わり」で解約され、期末までは ACTIVE のまま残る。
+     * その間の新規加入（subscribe）は二重加入判定に当たるため、{@code SUBSCRIPTION_ALREADY_EXISTS} とは別の本コードで
+     * 返し、期末日（{@code {0}}）を文言に含めて「○月○日の終了後にあらためて加入してください」と案内する。
+     * スキップ解除（resume）も予約中の契約には行えず、同じコードで拒否する。</p>
+     */
+    SUBSCRIPTION_ENDING_AT_PERIOD_END(
+            "MEMBERSHIP_BILLING_026",
+            "この継続課金は{0}で終了する予定のため、現在は新たに加入・再開・スキップできません。終了後にあらためてお申し込みください",
+            Severity.WARN),
+
+    /**
+     * 利用者の期末解約を処理中（{@code user_cancel_intent_id} が残っている）のため、今月スキップ・再開ができない。409。
+     *
+     * <p>CMP-261203-2043（アリシゼーション欠陥1）: 利用者の解約は「意図の記録（tx1）→ Stripe の期末解約予約 → DB 確定（tx2）」
+     * の順で進み、tx2 が失敗すると Stripe は予約済み・DB は予約なしのまま意図だけが残る（5xx）。この間は一覧上は通常の
+     * 継続中に見えるが、後で {@code customer.subscription.updated}・再試行・日次整合が解約予定を確定させる。ここで
+     * スキップ・再開を受け付けると、利用者が「解約は失敗した」と考えて行った操作が無通知で解約に上書きされるため拒否する。</p>
+     *
+     * <p>{@link #SUBSCRIPTION_ENDING_AT_PERIOD_END}（026）と分けるのは、026 が「確定した期末日で終わる」ことを告げて
+     * 再加入を案内する文言なのに対し、処理中は期末解約が確定したかがまだ分からない（Stripe が一時的に失敗して意図だけが
+     * 残る場合もある）ためである。FE は「解約の手続き中。しばらくしてから一覧を確認」と案内する。</p>
+     *
+     * <p>無権原は先に不在と同一の 404 {@link #SUBSCRIPTION_NOT_FOUND} を返し、処理中の存在を漏らさない（判定順は
+     * 不在 → 権原 → 状態 → 本コード）。</p>
+     */
+    SUBSCRIPTION_CANCEL_IN_PROGRESS(
+            "MEMBERSHIP_BILLING_027",
+            "この継続課金は解約の手続き中のため、現在はスキップ・再開できません。しばらくしてから一覧をご確認ください",
             Severity.WARN);
 
     private final String code;

@@ -1,5 +1,6 @@
 package com.mannschaft.app.membership.repository;
 
+import com.mannschaft.app.membership.domain.EffortShareDisposition;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
@@ -8,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -57,6 +59,28 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("userId") Long userId,
             @Param("scopeTypes") Collection<ScopeType> scopeTypes,
             Pageable pageable);
+
+    /**
+     * F06.4.1: チーム共有資格の判定に使う加入期間の scalar 投影（データ設計 §8）。
+     * Entity を管理状態にせず、照会時点の committed 値だけを返す。
+     */
+    interface EffortShareMembershipRow {
+        Long getId();
+        Long getUserId();
+        ScopeType getScopeType();
+        Long getScopeId();
+        Boolean getActive();
+        EffortShareDisposition getDisposition();
+    }
+
+    /**
+     * F06.4.1: 加入期間 ID の集合を 1 回で照会する（件数 N に比例しない。データ設計 §8）。
+     * 在籍判定は {@code AccessControlService#isMember} と同じ {@code left_at IS NULL}（直接所属）に揃える。
+     */
+    @Query("SELECT m.id AS id, m.userId AS userId, m.scopeType AS scopeType, m.scopeId AS scopeId, "
+            + "CASE WHEN m.leftAt IS NULL THEN true ELSE false END AS active, "
+            + "m.effortShareDisposition AS disposition FROM MembershipEntity m WHERE m.id IN :ids")
+    List<EffortShareMembershipRow> findEffortShareRowsByIds(@Param("ids") Collection<Long> ids);
 
     /** 退会処理が user 行を先にロックするために、Entity を管理状態にせず userId だけを取得する。 */
     @Query("SELECT m.userId FROM MembershipEntity m WHERE m.id = :membershipId")
@@ -132,6 +156,32 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             Pageable pageable);
 
     /**
+     * 通常のメンバー一覧と同じ在籍条件で、GDPR マスキング済みを除いた対象者 ID を安定してページングする。
+     *
+     * <p>同一ユーザーの重複在籍行をページ境界の前に畳むため、候補一覧などで表示行と保存対象を
+     * 一対一に対応させる用途に使う。</p>
+     */
+    @Query(value = "SELECT DISTINCT m.userId FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL "
+            + "ORDER BY m.userId ASC",
+            countQuery = "SELECT COUNT(DISTINCT m.userId) FROM MembershipEntity m "
+                    + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+                    + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL")
+    Page<Long> findPageOfActiveDistinctUserIdsByScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            Pageable pageable);
+
+    /** {@link #findPageOfActiveDistinctUserIdsByScope} と同じ母集団の件数。巨大オフセット時に使用する。 */
+    @Query("SELECT COUNT(DISTINCT m.userId) FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.leftAt IS NULL AND m.archivedAt IS NULL AND m.userId IS NOT NULL")
+    long countActiveDistinctUserIdsByScope(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId);
+
+    /**
      * 指定ユーザー × 指定スコープの全履歴を joined_at 降順で取得する（再加入歴の表示用）。
      */
     @Query("SELECT m FROM MembershipEntity m " +
@@ -141,6 +191,16 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("userId") Long userId,
             @Param("scopeType") ScopeType scopeType,
             @Param("scopeId") Long scopeId);
+
+    /**
+     * CMP-261002-1602: 指定ユーザーが、指定時刻以降（{@code left_at >= :since}）に脱退したスコープ（種別・ID）を返す。
+     * 投影は {@code [scopeType, scopeId]}。重複は除く。
+     */
+    @Query("SELECT DISTINCT m.scopeType, m.scopeId FROM MembershipEntity m " +
+            "WHERE m.userId = :userId AND m.leftAt IS NOT NULL AND m.leftAt >= :since")
+    List<Object[]> findScopesLeftSince(
+            @Param("userId") Long userId,
+            @Param("since") LocalDateTime since);
 
     /**
      * 指定スコープ × 指定 {@link RoleKind} のアクティブメンバー数を返す（集計用）。
@@ -547,4 +607,82 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("scopeId") Long scopeId,
             @Param("includeSupporters") boolean includeSupporters,
             @Param("excludeUserId") Long excludeUserId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159・F01.2 03 手順 5）: 指定スコープ × {@link RoleKind} の在籍中の行を
+     * {@code FOR UPDATE} で読み、{@code [id, user_id]} を返す（1 本・人数に比例しない）。
+     *
+     * <p>呼び出し側はチーム行の排他ロックを先に取っている（ロック順の規則: teams → memberships）。
+     * 一括 UPDATE（{@link #endActiveByScopeAndRoleKind}）と同じ述語なので、同じ行集合を返す。</p>
+     */
+    @Query(value = "SELECT m.id, m.user_id FROM memberships m "
+            + "WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.role_kind = :roleKind "
+            + "AND m.left_at IS NULL ORDER BY m.id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockActiveIdAndUserIdByScopeAndRoleKind(
+            @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("roleKind") String roleKind);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定スコープ × {@link RoleKind} の在籍中の行を一括で終了する（UPDATE 1 本）。
+     *
+     * <p>{@link com.mannschaft.app.membership.service.MembershipService#leave} の 1 件ずつの終了と同じ列
+     * （{@code left_at}・{@code leave_reason}・{@code effort_share_disposition}）を同じ値で確定する。
+     * 在籍中（{@code left_at IS NULL}）だけを条件に持つため、再実行しても追加の変更は起きない（冪等）。</p>
+     *
+     * @return 終了させた行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MembershipEntity m SET m.leftAt = :now, m.leaveReason = :leaveReason, "
+            + "m.effortShareDisposition = :disposition, m.updatedAt = :now "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId AND m.roleKind = :roleKind "
+            + "AND m.leftAt IS NULL")
+    int endActiveByScopeAndRoleKind(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("roleKind") RoleKind roleKind,
+            @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
+            @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
+            @Param("now") LocalDateTime now);
+
+    /**
+     * 一括退出の後始末（CMP-261124-0159）: 指定ユーザー群のうち、指定スコープに今在籍している user_id（1 本）。
+     *
+     * <p>{@code FOR SHARE} で読むため、後始末のトランザクションが終わるまで同じ範囲への新しい在籍（再加入）の作成と直列化される。
+     * 退出から後始末までの間に再加入した利用者を後始末の対象から外し、再加入後の状態（チャットの参加行など）を消さないために使う。</p>
+     */
+    @Query(value = "SELECT m.user_id FROM memberships m WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId "
+            + "AND m.user_id IN (:userIds) AND m.left_at IS NULL FOR SHARE", nativeQuery = true)
+    List<Long> lockActiveUserIdsInScope(@Param("scopeType") String scopeType,
+                                        @Param("scopeId") Long scopeId,
+                                        @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定スコープで、指定ユーザー群の在籍中の行（区分を問わない）を {@code FOR UPDATE} で読み、
+     * {@code [id, user_id]} を返す（1 本）。GUEST の付与（{@code RoleService#changeRole} 等）が在籍を作った利用者を、
+     * GUEST の割当と一緒に外すために使う。
+     */
+    @Query(value = "SELECT m.id, m.user_id FROM memberships m "
+            + "WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.user_id IN (:userIds) "
+            + "AND m.left_at IS NULL ORDER BY m.id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockActiveIdAndUserIdByScopeAndUserIds(
+            @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 指定 ID の在籍中の行を一括で終了する（UPDATE 1 本）。
+     * {@link #endActiveByScopeAndRoleKind} と同じ列を同じ値で確定する。
+     *
+     * @return 終了させた行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MembershipEntity m SET m.leftAt = :now, m.leaveReason = :leaveReason, "
+            + "m.effortShareDisposition = :disposition, m.updatedAt = :now "
+            + "WHERE m.id IN :ids AND m.leftAt IS NULL")
+    int endActiveByIds(
+            @Param("ids") java.util.Collection<Long> ids,
+            @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
+            @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
+            @Param("now") LocalDateTime now);
 }

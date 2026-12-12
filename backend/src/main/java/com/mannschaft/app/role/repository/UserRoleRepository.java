@@ -503,6 +503,30 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     long existsSystemAdminByUserId(@Param("userId") Long userId);
 
     /**
+     * プラットフォームレベルの SYSTEM_ADMIN ロールを持つかを、アカウントの状態（停止・退会待ち等）を問わず数える。
+     * 運営アカウントのテナント所属禁止（戦役 Z-A PR2）の判定用。{@link #existsSystemAdminByUserId} は
+     * ACTIVE・未削除に限るため、停止中の運営アカウントを取りこぼす。
+     */
+    @Query(value = "SELECT COUNT(*) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "WHERE ur.user_id = :userId AND r.name = 'SYSTEM_ADMIN' " +
+            "AND ur.team_id IS NULL AND ur.organization_id IS NULL",
+            nativeQuery = true)
+    long existsPlatformAdminRoleByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定ユーザーのうち、プラットフォームレベルの SYSTEM_ADMIN ロールを持つ者の ID を1回の照会で返す
+     * （{@link #existsPlatformAdminRoleByUserId} の一括版。アカウントの状態は問わない）。
+     * 招集状・一括承認など、複数ユーザーをまとめて判定する入口が1件ずつ照会しないために使う。
+     */
+    @Query(value = "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "WHERE ur.user_id IN (:userIds) AND r.name = 'SYSTEM_ADMIN' " +
+            "AND ur.team_id IS NULL AND ur.organization_id IS NULL",
+            nativeQuery = true)
+    List<Long> findPlatformAdminUserIdsIn(@Param("userIds") Collection<Long> userIds);
+
+    /**
      * プラットフォームレベルの SYSTEM_ADMIN 総数を取得する（退会ブロック判定用）。
      */
     @Query(value = "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
@@ -881,6 +905,100 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     long countDeputyAdminWithPermissionInTeam(
             @Param("userId") Long userId,
             @Param("teamId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * 指定チームで、{@code excludedUserId} 以外の「ADMIN、または指定 Permission を持つ DEPUTY_ADMIN」の人数を数える
+     * （来場者予約の自己承認の制限。2026-12-09 マスター裁定・CMP-261209-0947）。
+     *
+     * <p>DEPUTY_ADMIN 経路の述語は {@link #countDeputyAdminWithPermissionInTeam(Long, Long, String)} と同一
+     * （{@code rp.is_default = 1}・権限グループは同じチームのもので論理削除されていないもの）。
+     * 「他の承認者がいるか」は許可を狭める方向の判定なので、実際に承認できる人だけを数える:
+     * 退会・非 ACTIVE の利用者とチームを脱退した者（ADMIN も含む）は数えない。
+     * SYSTEM_ADMIN の割当は {@code team_id} を持たないため入らない。</p>
+     */
+    @Query(value =
+            "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :scopeId " +
+            "  AND ur.user_id <> :excludedUserId " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'TEAM' " +
+            "      AND active_ms.scope_id = ur.team_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND ( " +
+            "    r.name = 'ADMIN' " +
+            "    OR ( r.name = 'DEPUTY_ADMIN' AND ( " +
+            "      EXISTS ( " +
+            "        SELECT 1 FROM role_permissions rp " +
+            "        JOIN permissions p ON p.id = rp.permission_id " +
+            "        WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "      ) OR EXISTS ( " +
+            "        SELECT 1 FROM user_permission_groups upg " +
+            "        JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "        JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "        JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "        WHERE upg.user_id = ur.user_id " +
+            "          AND pg.team_id = ur.team_id " +
+            "          AND pg.deleted_at IS NULL " +
+            "          AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "          AND p2.name = :permissionName " +
+            "      ) " +
+            "    ) ) " +
+            "  )",
+            nativeQuery = true)
+    long countOtherAdminOrPermissionHoldersInTeam(
+            @Param("excludedUserId") Long excludedUserId,
+            @Param("scopeId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * {@link #countOtherAdminOrPermissionHoldersInTeam(Long, Long, String)} の ORGANIZATION 版
+     * （配下チームの管理者は数えない。組織自身のロール・権限グループのみ）。
+     */
+    @Query(value =
+            "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :scopeId " +
+            "  AND ur.user_id <> :excludedUserId " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'ORGANIZATION' " +
+            "      AND active_ms.scope_id = ur.organization_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND ( " +
+            "    r.name = 'ADMIN' " +
+            "    OR ( r.name = 'DEPUTY_ADMIN' AND ( " +
+            "      EXISTS ( " +
+            "        SELECT 1 FROM role_permissions rp " +
+            "        JOIN permissions p ON p.id = rp.permission_id " +
+            "        WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "      ) OR EXISTS ( " +
+            "        SELECT 1 FROM user_permission_groups upg " +
+            "        JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "        JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "        JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "        WHERE upg.user_id = ur.user_id " +
+            "          AND pg.organization_id = ur.organization_id " +
+            "          AND pg.deleted_at IS NULL " +
+            "          AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "          AND p2.name = :permissionName " +
+            "      ) " +
+            "    ) ) " +
+            "  )",
+            nativeQuery = true)
+    long countOtherAdminOrPermissionHoldersInOrganization(
+            @Param("excludedUserId") Long excludedUserId,
+            @Param("scopeId") Long organizationId,
             @Param("permissionName") String permissionName);
 
     /**
@@ -2645,6 +2763,30 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findAdminUserIdsByTeamId(@Param("teamId") Long teamId);
 
     /**
+     * 指定チームの ADMIN のうち、チームに所属中（memberships.left_at IS NULL）のユーザー ID 一覧を取得する。
+     *
+     * <p>{@link #findAdminUserIdsByTeamId} は所属を見ず、ロールだけ残って退会済みの ADMIN も返す（既存の
+     * 呼び出し元の挙動は変えない）。通知の宛先のように「いま所属している管理者」だけが要る場合に使う。
+     * {@link #findDeputyAdminUserIdsByTeamIdAndPermission} の所属条件と同じ形に揃えている。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId " +
+            "AND r.name = 'ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'TEAM' " +
+            "    AND active_ms.scope_id = ur.team_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ")",
+            nativeQuery = true)
+    List<Long> findActiveAdminUserIdsByTeamId(@Param("teamId") Long teamId);
+
+    /**
      * 指定チームの DEPUTY_ADMIN ユーザー ID 一覧を全件取得する（F10.7 問い合わせ通知用）。
      */
     @Query(value =
@@ -2852,7 +2994,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "     AND m2.scope_id = t.id AND m2.left_at IS NULL AND m2.user_id <> :userId) AS otherMembersCount " +
             "FROM user_roles ur " +
             "JOIN roles r ON r.id = ur.role_id " +
-            "JOIN teams t ON t.id = ur.team_id " +
+            "JOIN teams t ON t.id = ur.team_id AND t.deleted_at IS NULL " +
             "WHERE ur.user_id = :userId AND r.name = 'ADMIN' AND ur.team_id IS NOT NULL " +
             "  AND (SELECT COUNT(*) FROM user_roles ur2 JOIN roles r2 ON r2.id = ur2.role_id " +
             "       WHERE r2.name = 'ADMIN' AND ur2.team_id = t.id) = 1 " +
@@ -2862,7 +3004,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "     AND m3.scope_id = o.id AND m3.left_at IS NULL AND m3.user_id <> :userId) AS otherMembersCount " +
             "FROM user_roles ur " +
             "JOIN roles r ON r.id = ur.role_id " +
-            "JOIN organizations o ON o.id = ur.organization_id " +
+            "JOIN organizations o ON o.id = ur.organization_id AND o.deleted_at IS NULL " +
             "WHERE ur.user_id = :userId AND r.name = 'ADMIN' AND ur.organization_id IS NOT NULL " +
             "  AND (SELECT COUNT(*) FROM user_roles ur3 JOIN roles r3 ON r3.id = ur3.role_id " +
             "       WHERE r3.name = 'ADMIN' AND ur3.organization_id = o.id) = 1",
@@ -3112,4 +3254,20 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findTeamIdsWithAdminOrGroupPermission(
             @Param("userId") Long userId,
             @Param("permissionName") String permissionName);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を持つ user_id（1 本）。
+     */
+    @Query("SELECT ur.userId FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId ORDER BY ur.userId")
+    List<Long> findUserIdsByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を一括で削除する（DELETE 1 本・人数に比例しない）。
+     * GUEST だけに使う（最後の ADMIN 保護の対象外。在籍を持たないので在籍系イベントは発行しない）。
+     *
+     * @return 削除した割当の件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId")
+    int deleteAllByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
 }

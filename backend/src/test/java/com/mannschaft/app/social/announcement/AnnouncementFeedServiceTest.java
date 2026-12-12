@@ -89,6 +89,10 @@ class AnnouncementFeedServiceTest {
     @Mock
     private CommitteeDistributionLogRepository committeeDistributionLogRepository;
 
+    /** 陣 A3-1: 範囲外（委員会）の閉鎖判定。モックは既定 false＝開（従来動作）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private AnnouncementSourceResolver announcementSourceResolver;
 
@@ -358,74 +362,120 @@ class AnnouncementFeedServiceTest {
             verify(feedRepository).save(any(AnnouncementFeedEntity.class));
         }
 
+        /**
+         * CMP-261202-1137（案B）: お知らせ化の拒否は、作成資格（著者本人 or スコープ ADMIN 以上）がある者の重複 409 を除き、
+         * すべて不在と同じ ANNOUNCE_006 にする。この Service を直接呼ぶ経路でも存在オラクルを作らない。
+         */
+        private void assertSameAsMissing(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+            assertThatThrownBy(call)
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> {
+                        BusinessException be = (BusinessException) ex;
+                        assertThat(be.getErrorCode().getCode()).as("error.code は不在と同一（ANNOUNCE_006）")
+                                .isEqualTo("ANNOUNCE_006");
+                        assertThat(be.getMessage()).as("message は不在と同一（拒否理由を出さない）")
+                                .isEqualTo(AnnouncementErrorCode.ANNOUNCE_006.getMessage());
+                    });
+        }
+
         @Test
-        @DisplayName("異常系: 同じコンテンツの重複登録 → ANNOUNCE_003")
-        void createAnnouncement_異常_重複登録_ANNOUNCE003() {
-            // Given: 既にお知らせフィードが存在する
+        @DisplayName("異常系: ADMIN が同じコンテンツを重複登録 → 409 ANNOUNCE_003（作成資格がある者だけが重複を知る）")
+        void createAnnouncement_異常_ADMINの重複登録_ANNOUNCE003() {
             BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, TEAM_ID, AUTHOR_USER_ID, PostPriority.NORMAL);
             AnnouncementFeedEntity existing = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
             given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .willReturn(Optional.of(existing));
+            lenient().when(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
 
-            // When / Then
             assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, ADMIN_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("ANNOUNCE_003"));
+            verify(feedRepository, never()).save(any(AnnouncementFeedEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 著者本人（非 ADMIN）が同じコンテンツを重複登録 → 409 ANNOUNCE_003")
+        void createAnnouncement_異常_著者の重複登録_ANNOUNCE003() {
+            BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, TEAM_ID, AUTHOR_USER_ID, PostPriority.NORMAL);
+            AnnouncementFeedEntity existing = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
+            given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
+            given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
+                    AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
+                    .willReturn(Optional.of(existing));
+            lenient().when(accessControlService.isAdminOrAbove(AUTHOR_USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
+
+            assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
+                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ANNOUNCE_003"));
         }
 
         @Test
-        @DisplayName("異常系: 個人ブログはお知らせ化不可 → ANNOUNCE_007")
-        void createAnnouncement_異常_個人ブログ_ANNOUNCE007() {
-            // Given: 個人ブログ記事（userId != null）
+        @DisplayName("異常系: 判定順は権限→重複。著者でも ADMIN でもない者がお知らせ化済みの記事を送ると不在と同一"
+                + "（ANNOUNCE_006。003 で存在を漏らさず、重複照会にも到達しない）")
+        void createAnnouncement_異常_非権限者の重複は不在と同一() {
+            BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, TEAM_ID, AUTHOR_USER_ID, PostPriority.NORMAL);
+            AnnouncementFeedEntity existing = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
+            given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
+            // 判定順が正しければ重複照会には到達しない（lenient: 到達しないことを下の verify で固定する）
+            lenient().when(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
+                    AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
+                    .thenReturn(Optional.of(existing));
+            lenient().when(accessControlService.isAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
+
+            assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
+                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, OTHER_USER_ID));
+            verify(feedRepository, never()).findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
+                    any(), anyLong(), any(), anyLong());
+            verify(feedRepository, never()).save(any(AnnouncementFeedEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 個人ブログは著者本人が送っても不在と同一（ANNOUNCE_006。旧 ANNOUNCE_007 は出さない）")
+        void createAnnouncement_異常_個人ブログは不在と同一() {
             BlogPostEntity personalPost = buildPersonalBlogPost(BLOG_POST_ID, AUTHOR_USER_ID);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(personalPost));
+            lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), any())).thenReturn(true);
 
-            // When / Then
-            assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
-                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ANNOUNCE_007"));
+            assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
+                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID));
+            verify(feedRepository, never()).save(any(AnnouncementFeedEntity.class));
         }
 
         @Test
-        @DisplayName("異常系: 権限なし（他人の投稿をMEMBERがお知らせ化）→ ANNOUNCE_002")
-        void createAnnouncement_異常_権限なし_ANNOUNCE002() {
-            // Given: ブログ記事の著者は OTHER_USER_ID、リクエストは ADMIN でも著者でもない
+        @DisplayName("異常系: 権限なし（他人の投稿を非著者 MEMBER がお知らせ化）→ 不在と同一（ANNOUNCE_006。旧 403 ANNOUNCE_002 は出さない）")
+        void createAnnouncement_異常_権限なしは不在と同一() {
             BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, TEAM_ID, OTHER_USER_ID, PostPriority.NORMAL);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
-            given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
+            lenient().when(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
-                    .willReturn(Optional.empty());
-            // AUTHOR_USER_ID != OTHER_USER_ID かつ isAdmin = false
+                    .thenReturn(Optional.empty());
             given(accessControlService.isAdminOrAbove(AUTHOR_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
-            // When / Then
-            assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
-                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ANNOUNCE_002"));
+            assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
+                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID));
+            verify(feedRepository, never()).save(any(AnnouncementFeedEntity.class));
         }
 
         @Test
-        @DisplayName("異常系: ソースのスコープ不一致 → ANNOUNCE_005")
-        void createAnnouncement_異常_スコープ不一致_ANNOUNCE005() {
-            // Given: ブログ記事は別のチーム（teamId=99）に属する
+        @DisplayName("異常系: ソースのスコープ不一致 → 著者本人・ADMIN でも不在と同一（ANNOUNCE_006。旧 ANNOUNCE_005 は出さない）")
+        void createAnnouncement_異常_スコープ不一致は不在と同一() {
+            // ブログ記事は別のチーム（teamId=99）に属する
             Long anotherTeamId = 99L;
             BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, anotherTeamId, AUTHOR_USER_ID, PostPriority.NORMAL);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
+            lenient().when(accessControlService.isAdminOrAbove(anyLong(), eq(TEAM_ID), eq("TEAM"))).thenReturn(true);
 
-            // When / Then: TEAM_ID=10 でリクエストするが、記事は teamId=99
-            assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
-                    AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, ADMIN_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ANNOUNCE_005"));
+            for (Long requester : List.of(ADMIN_USER_ID, AUTHOR_USER_ID)) {
+                assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
+                        AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, requester));
+            }
+            verify(feedRepository, never()).save(any(AnnouncementFeedEntity.class));
         }
     }
 

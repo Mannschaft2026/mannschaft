@@ -1,12 +1,23 @@
 <script setup lang="ts">
+import type { CirculationDocumentListItem } from '~/types/circulation'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, canManageConfirmable, loadPermissions } = useRoleAccess('organization', orgSlug)
 
 const loading = ref(true)
+const listRef = ref<{ refresh: () => void } | null>(null)
+const detailVisible = ref(false)
+const selectedDocumentId = ref<number | null>(null)
+const selectedScopeId = ref('')
+
+function onSelect(item: CirculationDocumentListItem) {
+  selectedDocumentId.value = item.id
+  selectedScopeId.value = String(item.scopeId)
+  detailVisible.value = true
+}
 
 onMounted(async () => {
   try {
@@ -24,10 +35,19 @@ onMounted(async () => {
       <PageHeader :title="t('confirmable.guide.circulation.title')" />
     </div>
     <ConfirmableCirculationGuide
-      v-if="isAdminOrDeputy"
+      v-if="canManageConfirmable"
       current-feature="circulation"
       :target-path="`/organizations/${orgSlug}/settings/confirmable-notifications`"
     />
-    <CirculationList scope-type="ORGANIZATION" :scope-id="orgSlug" :can-manage="isAdminOrDeputy" />
+    <CirculationList ref="listRef" scope-type="ORGANIZATION" :scope-id="orgSlug" :can-manage="isAdminOrDeputy" @select="onSelect" />
+    <CirculationDetailModal
+      v-model:visible="detailVisible"
+      :document-id="selectedDocumentId"
+      scope-type="organization"
+      :scope-id="selectedScopeId"
+      :scope-slug="orgSlug"
+      :can-manage="isAdminOrDeputy"
+      @stamped="listRef?.refresh()"
+    />
   </div>
 </template>

@@ -14,7 +14,9 @@ import {
   formatClockTime as fmtClockTime,
   formatInstantDate,
   formatInstantDateTime,
+  formatInstantDateTimeSeconds,
   formatInstantTime,
+  formatNumericLocalDateRange,
   parseInstantStrict,
   formatTimeRange as fmtTimeRange,
   toLocalDateString,
@@ -64,6 +66,16 @@ export function useDatetime() {
   }
 
   /**
+   * 日付と秒付きの時刻を表示する（同じ分に作成されたレコードの識別用）。
+   * @example formatDateTimeSeconds("2026-05-22T09:15:20+09:00") → "2026/05/22 09:15:20"
+   */
+  function formatDateTimeSeconds(iso: string | null | undefined): string {
+    const d = safeParse(iso)
+    if (!d) return ''
+    return formatInstantDateTimeSeconds(d.toDate(), currentLocale(), userTimezone.value)
+  }
+
+  /**
    * 時刻のみを表示する。
    * @example formatTime("2026-05-22T09:15:20+09:00") → "09:15"
    */
@@ -81,6 +93,11 @@ export function useDatetime() {
   /** 暦日の範囲を曜日付きで整形する（同日なら単日）。 */
   function formatCalendarDayRange(startYmd: string | null | undefined, endYmd: string | null | undefined): string {
     return fmtCalendarDayRange(startYmd, endYmd, currentLocale())
+  }
+
+  /** 暦日（'YYYY-MM-DD'）の範囲を年付きの数値日付で整形する（ja は YYYY/MM/DD〜YYYY/MM/DD）。TZ に投影しない。 */
+  function formatLocalDateRange(startYmd: string | null | undefined, endYmd: string | null | undefined): string {
+    return formatNumericLocalDateRange(startYmd, endYmd, currentLocale())
   }
 
   /** 時刻（'HH:mm' / 'H:mm'）を 24 時間表記で整形する。空・不正は ''。 */
@@ -287,9 +304,11 @@ export function useDatetime() {
     userTimezone,
     formatDate,
     formatDateTime,
+    formatDateTimeSeconds,
     formatTime,
     formatCalendarDay,
     formatCalendarDayRange,
+    formatLocalDateRange,
     formatTimeRange,
     formatClockTime,
     fromNow,

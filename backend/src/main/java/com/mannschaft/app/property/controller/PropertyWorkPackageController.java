@@ -1,9 +1,11 @@
 package com.mannschaft.app.property.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.visibility.MembershipBatchQueryService;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.common.visibility.UserScopeRoleSnapshot;
@@ -61,6 +63,7 @@ import java.util.Set;
  * 呼んで {@link UserScopeRoleSnapshot} を取得し、{@link PropertyWorkPackageMaskingService}
  * 経由で {@link MaskedView} を生成する。設計書 §5.5 マトリクス準拠。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/property-history")
 @RequiredArgsConstructor
@@ -76,6 +79,8 @@ public class PropertyWorkPackageController {
     private final MembershipBatchQueryService membershipBatchQueryService;
     /** 認可根治戦役 Wave3-B5: scope 認可（checkMembership/checkAdminOrAbove）用。 */
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================================
     // 一覧 / タイムライン / ガント
@@ -102,7 +107,7 @@ public class PropertyWorkPackageController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         Pageable pageable = PageRequest.of(page, size);
 
@@ -151,7 +156,7 @@ public class PropertyWorkPackageController {
             @RequestParam(value = "to", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         // タイムライン用の専用クエリは Repository に未実装のため、ガント用クエリで代替して時系列に整列。
         LocalDate effectiveFrom = from != null ? from : LocalDate.of(1970, 1, 1);
@@ -172,7 +177,7 @@ public class PropertyWorkPackageController {
             @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         List<PropertyWorkPackageEntity> entities =
                 packageRepository.findForGantt(scopeType, scopeId, from, to);
@@ -194,7 +199,7 @@ public class PropertyWorkPackageController {
         String scopeType = toScopeType(scope);
         // BOLA対策: entity由来scopeを path scope と照合（不一致は不在扱い＝存在秘匿）してから認可判定
         PropertyWorkPackageEntity entity = packageService.getByIdInScope(scopeType, scopeId, packageId);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         return ApiResponse.of(toDetail(entity, snapshot));
     }
@@ -318,7 +323,7 @@ public class PropertyWorkPackageController {
             @PathVariable("packageId") Long packageId,
             @RequestParam(value = "format", defaultValue = "pdf") String format) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
         return exportService.exportSinglePackage(scopeType, scopeId, packageId, format,
@@ -338,7 +343,7 @@ public class PropertyWorkPackageController {
             @RequestParam(value = "vendorId", required = false) Long vendorId,
             @RequestParam(value = "status", required = false) WorkPackageStatus status) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
         return exportService.exportList(scopeType, scopeId, from, to, workType, vendorId, status,
@@ -361,7 +366,7 @@ public class PropertyWorkPackageController {
             @PathVariable("scopeId") Long scopeId,
             @RequestParam(value = "since", defaultValue = "12") int sinceMonths) {
         String scopeType = toScopeType(scope);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         LocalDateTime since = LocalDateTime.now().minusMonths(Math.max(1, sinceMonths));
         List<Object[]> rows = packageRepository.aggregateCategoriesSince(scopeType, scopeId, since);
         List<CategorySuggestionResponse> body = rows.stream()

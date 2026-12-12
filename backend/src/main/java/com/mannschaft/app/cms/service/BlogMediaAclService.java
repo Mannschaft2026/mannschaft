@@ -8,6 +8,7 @@ import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogMediaUploadRepository;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.storage.StorageErrorCode;
@@ -29,6 +30,8 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
     private final BlogMediaUploadRepository mediaRepository;
     private final BlogPostRepository postRepository;
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final BlogBodyMediaResolver bodyMediaResolver;
 
     /** 記事があれば保存スコープを正本とし、未保存なら要求スコープの投稿権限を確認する。 */
@@ -47,10 +50,10 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
             if (!actual.equals(requested)) {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
             }
-            checkScopeMembership(actual, uploaderId);
+            checkScopeUploadAccess(actual, uploaderId);
             return actual;
         }
-        checkScopeMembership(requested, uploaderId);
+        checkScopeUploadAccess(requested, uploaderId);
         return requested;
     }
 
@@ -64,7 +67,7 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
             }
             BlogMediaScope scope = storedScope(media);
-            checkScopeMembership(scope, uploaderId);
+            checkScopeUploadAccess(scope, uploaderId);
             if (media.getBlogPostId() != null) {
                 BlogPostEntity post = findPost(media.getBlogPostId());
                 checkWriteAccess(post, uploaderId);
@@ -123,25 +126,29 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
                 .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
     }
 
+    /** 記事への書込可否は書込の門と同じ判定（個人記事は作者本人、チーム・組織の記事はスコープ管理者。CMP-261207-0832）。 */
     private void checkWriteAccess(BlogPostEntity post, Long actorId) {
-        if (Objects.equals(actorId, post.getAuthorId())) {
-            return;
-        }
-        BlogMediaScope scope = scopeOf(post);
-        if (scope.scopeType() == StorageScopeType.PERSONAL) {
+        if (!BlogPostViewAccessGuard.canWrite(accessControlService, post, actorId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        accessControlService.checkAdminOrAbove(actorId, scope.scopeId(), scope.scopeType().name());
     }
 
-    private void checkScopeMembership(BlogMediaScope scope, Long actorId) {
+    /**
+     * 保存スコープへのアップロード権限。個人スコープは本人だけ、チーム・組織のスコープはスコープ管理者（ADMIN、
+     * {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）だけ（F06.1。直接書けない者の画像をスコープに置かせない。
+     * CMP-261207-0832。旧来は所属確認だけだった）。照会は越境読み取り専用の認可境界を経由する（番人 D-3T）。
+     */
+    private void checkScopeUploadAccess(BlogMediaScope scope, Long actorId) {
         if (scope.scopeType() == StorageScopeType.PERSONAL) {
             if (!Objects.equals(actorId, scope.scopeId())) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }
         } else if (scope.scopeType() == StorageScopeType.TEAM
                 || scope.scopeType() == StorageScopeType.ORGANIZATION) {
-            accessControlService.checkMembership(actorId, scope.scopeId(), scope.scopeType().name());
+            if (actorId == null || !scopeContentAccessGate.hasScopeAdminOrPermission(actorId, scope.scopeId(),
+                    scope.scopeType().name(), BlogPostViewAccessGuard.MANAGE_CONTENT)) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
         } else {
             throw new BusinessException(StorageErrorCode.ACL_INVALID_REQUEST);
         }

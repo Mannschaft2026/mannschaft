@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-2155",
+  "scope": "app",
+  "implementation": {
+    "pr": 5276,
+    "sha": "e55ab7430661154494aea983a4752955dc2092b4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "連続勤務6時間超で45分・8時間超で60分の休憩が確保されていない枠をシフト作成画面で警告し、保存も公開も止めないこと",
+      "tests": [
+        {
+          "name": "ShiftBreakRequirementEvaluatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftBreakRequirementEvaluatorTest.java"
+        },
+        {
+          "name": "ShiftBreakWarningContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftBreakWarningContractIT.java"
+        },
+        {
+          "name": "ShiftBreakWarningPanel.spec.ts",
+          "evidence": "frontend/app/components/shift/ShiftBreakWarningPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47567451498
+    },
+    {
+      "runId": 47567451452
+    },
+    {
+      "runId": 47567451406
+    },
+    {
+      "runId": 47567451383
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5276"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

@@ -46,8 +46,9 @@ public class MemberDefaultPermissionService {
     /** 指定スコープの MEMBER 既定3権限を返す。 */
     public MemberPermissionsResponse get(String scopeType, Long scopeId, Long actorUserId) {
         validateScope(scopeType, scopeId);
-        RoleEntity memberRole = memberRole();
+        // 認可を先に行う（権限なしが seed 欠落等の別エラーに化けず、常に 403 になるように）。
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
+        RoleEntity memberRole = memberRole();
         return getAuthorized(scopeType, scopeId, memberRole);
     }
 
@@ -77,8 +78,8 @@ public class MemberDefaultPermissionService {
     public MemberPermissionsResponse update(String scopeType, Long scopeId, Long actorUserId,
                                             MemberPermissionUpdateRequest request) {
         validateScope(scopeType, scopeId);
-        RoleEntity memberRole = memberRole();
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
+        RoleEntity memberRole = memberRole();
         Map<String, Boolean> requested = validateCompleteRequest(request);
         List<PermissionEntity> permissions = defaultPermissions();
         memberCeilingDefaults(memberRole, permissions);

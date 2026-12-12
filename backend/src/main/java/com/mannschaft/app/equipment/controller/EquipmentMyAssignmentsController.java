@@ -1,6 +1,7 @@
 package com.mannschaft.app.equipment.controller;
 
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.equipment.dto.AssignmentResponse;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +20,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * 自分の貸出一覧コントローラー。全チーム・組織横断で自分が借りている備品を取得する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/equipment")
 @Tag(name = "備品（個人）", description = "F07.3 自分の備品貸出一覧")

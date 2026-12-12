@@ -47,6 +47,12 @@ public interface ContentVisibilityResolver<V> {
      */
     Set<Long> filterAccessible(Collection<Long> contentIds, Long viewerUserId);
 
+    /** 新規募集免除通知の配送用。通常の可視性だけでなく、ソースと保存した導線の一致を要求する。 */
+    default boolean canViewWaiverNotificationSource(Long contentId, Long viewerUserId,
+                                                    String scopeType, Long scopeId, String actionUrl) {
+        return false;
+    }
+
     /**
      * 詳細判定理由を返すデバッグ・監査用 API (任意実装)。
      *

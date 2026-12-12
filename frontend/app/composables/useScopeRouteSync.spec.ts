@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '~/stores/useAuthStore'
 import { useOrganizationStore } from '~/stores/useOrganizationStore'
 import { useScopeStore } from '~/stores/useScopeStore'
 import { useTeamStore } from '~/stores/useTeamStore'
@@ -55,6 +56,9 @@ describe('parseScopeRoute', () => {
     expect(parseScopeRoute('/teams')).toBeNull()
     expect(parseScopeRoute('/teams/search')).toBeNull()
     expect(parseScopeRoute('/organizations/search')).toBeNull()
+    // BE と共有の予約語（CMP-261010-1813）: 予約語 slug のチーム／組織は存在しない
+    expect(parseScopeRoute('/teams/new')).toBeNull()
+    expect(parseScopeRoute('/organizations/settings')).toBeNull()
     expect(parseScopeRoute('/admin/receipts')).toBeNull()
     expect(parseScopeRoute('/')).toBeNull()
   })
@@ -64,6 +68,47 @@ describe('useScopeRouteSync', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    // 所属スコープはログイン済みの利用者にだけある。既定はログイン済みで検証する。
+    useAuthStore().user = {
+      id: 1,
+      email: 'member@example.com',
+      fullName: 'メンバー',
+      profileImageUrl: null,
+    }
+  })
+
+  it('未ログインでは所属一覧を取りに行かず、現在スコープも変えない（CMP-261201-2347 A4-1 T5）', async () => {
+    // 未ログインで /teams/{slug}/** を開くと、認証必須の /me/teams が 401 になり、
+    // useApi の 401 処理が /login へ誘導してしまう（閉鎖表示・公開ページが上書きされる）。
+    useAuthStore().user = null
+    const teamStore = useTeamStore()
+    const orgStore = useOrganizationStore()
+    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeams').mockResolvedValue(undefined)
+    const orgFetch = vi.spyOn(orgStore, 'fetchMyOrganizations').mockResolvedValue(undefined)
+    const sync = useScopeRouteSync()
+
+    expect(await sync.syncFromPath('/teams/alpha/shifts')).toBe(false)
+    expect(await sync.syncFromPath('/organizations/beta')).toBe(false)
+
+    expect(teamFetch).not.toHaveBeenCalled()
+    expect(orgFetch).not.toHaveBeenCalled()
+    expect(useScopeStore().current.type).toBe('personal')
+  })
+
+  it('未ログインで踏んだ後にログインすれば、所属一覧を取りに行く', async () => {
+    const authStore = useAuthStore()
+    const user = authStore.user
+    authStore.user = null
+    const teamStore = useTeamStore()
+    const teamFetch = vi.spyOn(teamStore, 'fetchMyTeams').mockImplementation(async () => {
+      teamStore.myTeams = [team(12, 'alpha', '朝練チーム')]
+    })
+    const sync = useScopeRouteSync()
+    await sync.syncFromPath('/teams/alpha')
+
+    authStore.user = user
+    expect(await sync.syncFromPath('/teams/alpha')).toBe(true)
+    expect(teamFetch).toHaveBeenCalledTimes(1)
   })
 
   it('所属チームのページへ入ると team スコープへ切り替わる', async () => {

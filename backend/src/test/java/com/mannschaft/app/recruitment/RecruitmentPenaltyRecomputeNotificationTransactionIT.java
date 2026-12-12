@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +39,13 @@ class RecruitmentPenaltyRecomputeNotificationTransactionIT extends AbstractMySql
     private NotificationRepository notificationRepository;
 
     @Autowired
-    private TransactionTemplate transactionTemplate;
+    private PlatformTransactionManager transactionManager;
+
+    private TransactionTemplate readCommitted() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return transaction;
+    }
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -70,7 +78,7 @@ class RecruitmentPenaltyRecomputeNotificationTransactionIT extends AbstractMySql
         penaltyId = createActivePenaltyWithDisabledSetting(userId);
 
         RecruitmentPenaltyRecomputeBatch target = AopTestUtils.getUltimateTargetObject(batch);
-        transactionTemplate.executeWithoutResult(status -> target.recomputePenalties());
+        readCommitted().executeWithoutResult(status -> target.recomputePenalties());
 
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(notificationRepository.countBySourceTypeAndSourceId(SOURCE_TYPE, penaltyId)).isEqualTo(1));
@@ -78,7 +86,7 @@ class RecruitmentPenaltyRecomputeNotificationTransactionIT extends AbstractMySql
         assertThat(penalty.getLiftReason()).isEqualTo(PenaltyLiftReason.DISPUTE_REVOKED);
         assertThat(penalty.getLiftedAt()).isNotNull();
 
-        transactionTemplate.executeWithoutResult(status -> target.recomputePenalties());
+        readCommitted().executeWithoutResult(status -> target.recomputePenalties());
         assertThat(notificationRepository.countBySourceTypeAndSourceId(SOURCE_TYPE, penaltyId)).isEqualTo(1);
     }
 
@@ -88,7 +96,7 @@ class RecruitmentPenaltyRecomputeNotificationTransactionIT extends AbstractMySql
         penaltyId = createActivePenaltyWithDisabledSetting(userId);
 
         RecruitmentPenaltyRecomputeBatch target = AopTestUtils.getUltimateTargetObject(batch);
-        transactionTemplate.executeWithoutResult(status -> {
+        readCommitted().executeWithoutResult(status -> {
             target.recomputePenalties();
             status.setRollbackOnly();
         });

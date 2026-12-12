@@ -1,6 +1,7 @@
 package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.matching.dto.CreateTemplateRequest;
 import com.mannschaft.app.matching.dto.TemplateCreateResponse;
 import com.mannschaft.app.matching.dto.TemplateResponse;
@@ -26,6 +27,7 @@ import java.util.List;
 /**
  * 募集テンプレートコントローラー。テンプレートのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/matching/templates")
 @Tag(name = "募集テンプレート", description = "F08.1 募集テンプレートCRUD")
@@ -40,7 +42,7 @@ public class MatchTemplateController {
     @GetMapping
     @Operation(summary = "テンプレート一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<List<TemplateResponse>>> listTemplates(@PathVariable Long teamId) {
         List<TemplateResponse> response = templateService.listTemplates(teamId);
         return ResponseEntity.ok(ApiResponse.of(response));

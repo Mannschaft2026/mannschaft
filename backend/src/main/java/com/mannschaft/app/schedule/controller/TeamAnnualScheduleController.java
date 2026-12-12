@@ -1,6 +1,7 @@
 package com.mannschaft.app.schedule.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
@@ -49,6 +50,8 @@ public class TeamAnnualScheduleController {
     private final ScheduleEventCategoryService categoryService;
     private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * チーム年間行事ビューを取得する。
@@ -70,7 +73,7 @@ public class TeamAnnualScheduleController {
             @RequestParam(name = "term_end_date", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate termEndDate) {
 
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
 
         ScheduleAnnualViewService.AnnualViewData viewData = annualViewService.getAnnualView(
                 teamId, true, academicYear, categoryIds, eventType, termStartDate, termEndDate);
@@ -100,7 +103,7 @@ public class TeamAnnualScheduleController {
             @RequestParam(name = "date_shift_mode", defaultValue = "SAME_WEEKDAY") String dateShiftMode,
             @RequestParam(name = "category_id", required = false) List<Long> categoryIds) {
 
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
 
         DateShiftMode mode = DateShiftMode.valueOf(dateShiftMode);
         ScheduleAnnualCopyService.PreviewResult previewResult =
@@ -158,7 +161,13 @@ public class TeamAnnualScheduleController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<CopyLogResponse>>> getCopyLogs(
             @PathVariable Long teamId) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍を失ってロールだけ残った元管理者に運用管理情報を返さない
+        // （checkAdminOrAbove と同一の 403 COMMON_002。SYSTEM_ADMIN の兼任は上限の対象外）
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(currentUserId, teamId, "TEAM")) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         List<ScheduleAnnualCopyLogEntity> logs = annualCopyService.getCopyLogs(teamId, true);
         List<CopyLogResponse> responses = logs.stream()
                 .map(this::toCopyLogResponse)

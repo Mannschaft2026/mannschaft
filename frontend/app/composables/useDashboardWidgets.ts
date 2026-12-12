@@ -1,4 +1,6 @@
 import { getCurrentScope, onScopeDispose } from 'vue'
+import { usePersonalDashboardWidgetSettings } from '~/composables/usePersonalDashboardWidgetSettings'
+import { isExtendedScopeWidget } from '~/utils/extendedScopeWidgets'
 import type { MaybeRefOrGetter, Ref } from 'vue'
 import type { MinRole, ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
 import type { components } from '~/types/generated'
@@ -88,6 +90,8 @@ export const WidgetKeyMap: Record<
   projects: { team: 'TEAM_PROJECT_PROGRESS', organization: 'ORG_PROJECT_PROGRESS' },
   // --- personal スコープ（対象3-B / #1849 で確定した BE WidgetKey） ---
   'dinosaur-ranch': { personal: 'PERSONAL_DINOSAUR_RANCH' },
+  // F06.4.1 個人の頑張り記録
+  'personal-effort': { personal: 'PERSONAL_EFFORT' },
   'event-dismissal-reminder': { personal: 'PERSONAL_EVENT_DISMISSAL_REMINDER' },
   notices: { personal: 'NOTICES' },
   'my-calendar': { personal: 'PERSONAL_CALENDAR' },
@@ -294,7 +298,7 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     label: 'チームのお知らせ',
     labelKey: 'dashboard.widget_labels.team-announcements',
     icon: 'pi pi-users',
-    description: '所属チームからの掲示板・お知らせ',
+    description: '所属チームからのお知らせ',
     descriptionKey: 'dashboard.widget_descriptions.team-announcements',
     scope: ['personal'],
   },
@@ -402,6 +406,16 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     descriptionKey: 'dashboard.widget_descriptions.my-corkboard',
     scope: ['personal'],
   },
+  // F06.4.1: 個人の頑張り記録（WidgetPersonalEffort）
+  {
+    key: 'personal-effort',
+    label: '頑張り記録',
+    labelKey: 'dashboard.widget_labels.personal-effort',
+    icon: 'pi pi-chart-line',
+    description: '今日の記録件数と最近の記録',
+    descriptionKey: 'dashboard.widget_descriptions.personal-effort',
+    scope: ['personal'],
+  },
   // F17.1 §3.12.5: 井戸端ダイジェストウィジェット
   {
     key: 'village-lobby-digest',
@@ -470,15 +484,6 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     scope: ['team', 'organization'],
   },
   {
-    key: 'members',
-    label: 'メンバー',
-    labelKey: 'dashboard.widget_labels.members',
-    icon: 'pi pi-users',
-    description: 'メンバー一覧',
-    descriptionKey: 'dashboard.widget_descriptions.members',
-    scope: ['team', 'organization'],
-  },
-  {
     key: 'activities',
     label: '活動記録',
     labelKey: 'dashboard.widget_labels.activities',
@@ -527,7 +532,7 @@ const ALL_WIDGETS: WidgetDefinition[] = [
     key: 'attendance-results',
     label: '出席確認状況',
     labelKey: 'dashboard.widget_labels.attendance-results',
-    icon: 'pi pi-calendar-check',
+    icon: 'pi pi-calendar',
     description: 'イベントごとの出欠状況と個人別回答',
     descriptionKey: 'dashboard.widget_descriptions.attendance-results',
     scope: ['team', 'organization'],
@@ -624,7 +629,27 @@ export function useDashboardWidgets(
 ) {
   const resolvedId = typeof scopeId === 'string' ? scopeId : scopeId?.value
 
-  const availableWidgets = computed(() => ALL_WIDGETS.filter((w) => w.scope.includes(scopeType)))
+  /**
+   * BE がウィジェット一覧（GET /api/v1/dashboard/widgets）に載せた BE キー。取得が確定するまで（未取得・失敗）は null。
+   * 先行リリース 陣 A3-3: 範囲外が閉じている間、BE は範囲外ウィジェットを一覧から外す。FE は BE の一覧に従い、
+   * 一覧に無い範囲外ウィジェットを候補から外す（描画・設定ダイアログ・保存のいずれにも出さない）。
+   */
+  const serverWidgetKeys = ref<Set<string> | null>(null)
+
+  /**
+   * 候補に残すか。範囲外の機能のウィジェット（utils/extendedScopeWidgets.ts の部品表）は、BE の一覧に載ったときだけ残す
+   * （一覧の取得が未確定・失敗のときも出さない＝閉鎖中に範囲外 API を叩かない）。範囲内のウィジェットは従来どおり。
+   */
+  function isListedByServer(widget: WidgetDefinition): boolean {
+    if (!isExtendedScopeWidget(widget.key)) return true
+    const bk = backendKey(widget.key, scopeType)
+    const listed = serverWidgetKeys.value
+    return bk !== undefined && listed !== null && listed.has(bk)
+  }
+
+  const availableWidgets = computed(() =>
+    ALL_WIDGETS.filter((w) => w.scope.includes(scopeType) && isListedByServer(w)),
+  )
 
   const hiddenKeys = ref<Set<string>>(new Set())
   const orderedKeys = ref<string[]>([])
@@ -728,7 +753,9 @@ export function useDashboardWidgets(
     // personal スコープの場合は scopeId=undefined（scope_id=0 相当として BE が識別）。
     const effectiveScopeId = apiScopeType === 'personal' ? undefined : resolvedId
     const dataKey = `dashboard-widgets:${settingsAuth.user?.id ?? 'anonymous'}:${apiScopeType}:${effectiveScopeId ?? '0'}`
-    const { data: serverSettings, status } = useAsyncData(
+    const { data: serverSettings, status } = apiScopeType === 'personal'
+      ? usePersonalDashboardWidgetSettings()
+      : useAsyncData(
       dataKey,
       async () => {
         const res = await api<{ data: WidgetSettingResponse[] }>('/api/v1/dashboard/widgets', {
@@ -743,6 +770,17 @@ export function useDashboardWidgets(
       serverSettings,
       (val) => {
         if (val) applyServerSettings(val)
+      },
+      { immediate: true },
+    )
+
+    // 先行リリース 陣 A3-3: 取得が成功した一覧だけを「BE が載せたキー」として採る（未取得・失敗は null＝未確定）。
+    watch(
+      [serverSettings, status],
+      ([val, st]) => {
+        serverWidgetKeys.value = st === 'success' && val
+          ? new Set(val.map((s) => s.widgetKey).filter((k): k is string => typeof k === 'string'))
+          : null
       },
       { immediate: true },
     )

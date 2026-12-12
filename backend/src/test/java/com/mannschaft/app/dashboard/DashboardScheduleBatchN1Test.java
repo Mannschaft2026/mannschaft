@@ -169,6 +169,7 @@ class DashboardScheduleBatchN1Test {
                 scheduleScopeQueryService,
                 bulletinUnreadQueryService,
                 reservationRepository,
+                extendedScopeGateOpen(),
                 scopeActionRequiredFacade,
                 organizationService,
                 teamService,
@@ -367,13 +368,20 @@ class DashboardScheduleBatchN1Test {
         given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
         given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of());
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
-        given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
+        given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                 .willReturn(List.of());
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), anyLong(), any()))
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
         given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                 .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
+    }
+
+    /** 先行リリース 陣 A3-3: 範囲外（シフト・予約）は開いている前提（本テストは従来の統合本数を測る）。 */
+    private static com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGateOpen() {
+        com.mannschaft.app.common.featuregate.ExtendedScopeGate gate =
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class);
+        org.mockito.Mockito.lenient().when(gate.isOpen()).thenReturn(true);
+        return gate;
     }
 }

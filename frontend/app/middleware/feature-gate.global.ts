@@ -1,7 +1,20 @@
+import type { RouteLocationNormalized } from 'vue-router'
 import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
 
 /**
- * 未公開機能の route 層隔離（Gate 基盤工事②）。
+ * 未公開機能の route 層隔離（Gate 基盤工事②）と、先行リリースの範囲外ルートの閉鎖（A4-1。CMP-261201-2347）。
+ *
+ * ## 範囲外ルートの閉鎖（A4-1）
+ * 閉鎖表（`~/constants/extendedScopeRoutes.generated` の `EXTENDED_SCOPE_CLOSED_ROUTES`）に当たるパスは、
+ * 閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` が閉なら **SSR・未ログイン・保護者同意待ち・SYSTEM_ADMIN を問わず**
+ * `createError({ statusCode: 404, fatal: true, data: { reason: 'FEATURE_DISABLED' } })` で全画面の閉鎖表示
+ * （`error.vue`）にする。閉鎖状態は匿名で読める公開 API から取り（`loadClosureState`）、pinia の SSR state で
+ * クライアントへ引き継ぐ。
+ * - 実行順: Nuxt はグローバル middleware をすべて実行してからページの named middleware（`auth` 等）を実行する。
+ *   よって本 middleware の閉鎖は `auth` の /login 誘導より先に効き、未ログインでもログインさせずに閉鎖表示になる。
+ * - 取得失敗: SSR では判定をクライアントへ持ち越し（サーバーログに残す。クライアントの初回ナビゲーションで
+ *   本 middleware が再実行される）、クライアントでは 503（閉鎖にも素通しにも誤変換しない）。
+ * - 閉鎖表に当たらないパスでは閉鎖状態に触れない。閉鎖が開なら、以下の機能別キーの判定は従来どおり。
  *
  * 設計: Gate 基盤の4層（ナビ／route／API／バックグラウンド）のうち **route 層**を担う。
  * 対応表は `~/constants/featureGates` の `GATE_ROUTE_MAP`（gate_key の発行元は棚卸し台帳）。
@@ -26,8 +39,8 @@ import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
  * `navigateTo` で {@link GATE_FALLBACK_PATH} へ戻し、`$toast` でエラーを伝える。
  * **404 による存在秘匿はしない**（`admin-console.ts` に明文化済みのプロジェクト慣習）。
  *
- * ## 未認証は判定せず auth に委ねる
- * 公開フラグ API は認証必須のため、未ログインで取得を試みると 401 → 503 フルページになり、
+ * ## 未認証は（機能別キーについては）判定せず auth に委ねる
+ * 機能別キーの公開フラグ API は認証必須のため、未ログインで取得を試みると 401 → 503 フルページになり、
  * 「/login へ誘導して復帰」という既存導線を壊す。未認証時は `pass` して named `auth` に任せる。
  *
  * ## 取得失敗は拒否に誤変換しない
@@ -43,9 +56,9 @@ import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
  *
  * <b>ただし SSR 出力の抑止は全域には掛かっていない。</b>
  * `buildGateRouteRules()` が `ssr: false` を出せるのは<b>動的セグメントを含まない
- * 静的プレフィクスのみ</b>（実測 94 中 47 件）。残る 47 件（`/teams/{slug}/…`・
+ * 静的プレフィクスのみ</b>（実測 97 中 48 件）。残る 49 件（`/teams/{slug}/…`・
  * `/organizations/{slug}/…` 系）は Nitro が `[slug]` を解さないため routeRules に出しておらず、
- * <b>SSR 抑止の対象外</b>である。この 47 経路は
+ * <b>SSR 抑止の対象外</b>である。この 49 経路は
  * <b>routeRules による SSR 抑止も middleware 判定も掛からず、
  * ハイドレーション後のクライアント側判定だけに依存する。</b>
  *
@@ -61,28 +74,79 @@ import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
  * 出荷済みの契約を壊す代償の方が、枠の露出より大きいと判断した（判断であり、防げているという
  * 主張ではない）。
  */
-export default defineNuxtRouteMiddleware(async (to) => {
+/**
+ * 本体。`import.meta.server` をテストから切り替えられないため、SSR かどうかを引数で受ける
+ * （default export はこれに `import.meta.server` を渡すだけ）。
+ */
+export async function runFeatureGate(
+  to: Pick<RouteLocationNormalized, 'path'>,
+  env: { isServer: boolean },
+): Promise<Awaited<ReturnType<typeof navigateTo>> | undefined> {
   const store = useFeatureFlagStore()
   const authStore = useAuthStore()
 
-  // `import.meta.server` は Nuxt の型定義上 `boolean | undefined`（省略可）なので、
-  // 純関数の boolean 契約へ渡す前にここで確定させる（undefined は「サーバーではない」）。
-  const evaluate = () => decideGate({
-    path: to.path,
-    isServer: import.meta.server === true,
-    isAuthenticated: authStore.isAuthenticated === true,
-    publicLoaded: store.publicLoaded === true,
-    enabled: (gateKey: string) => store.isEnabled(gateKey),
-  })
+  const evaluate = () =>
+    decideGate({
+      path: to.path,
+      closure: store.closureState,
+      isServer: env.isServer,
+      isAuthenticated: authStore.isAuthenticated === true,
+      publicLoaded: store.publicLoaded === true,
+      enabled: (gateKey: string) => store.isEnabled(gateKey),
+    })
 
   let decision = evaluate()
 
-  // ガード対象外パス・SSR・未認証は即通過
-  // （対象外パスではフラグ取得関数を一度も呼ばない = happy-path 非干渉）。
-  if (decision.action === 'pass' || decision.action === 'ssr-defer') return
+  // 閉鎖表・機能別キーのどちらにも当たらないパスは即通過（ストアに触れない = happy-path 非干渉）。
+  if (decision.action === 'pass') return
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
+
+  // 範囲外ルートの閉鎖状態が未取得: 匿名で読める公開 API から取得する（SSR・未ログインでも）。
+  if (decision.action === 'ensure-closure') {
+    try {
+      await store.loadClosureState()
+    } catch (error) {
+      if (env.isServer) {
+        // SSR では判定をクライアントへ持ち越す（ハイドレーション時に本 middleware が再実行され、そこで取り直す）。
+        // 握りつぶさずサーバーログに残す。
+        console.error(
+          '[feature-gate] 先行リリースの閉鎖状態を SSR で取得できなかったため、判定をクライアントへ持ち越します',
+          error,
+        )
+        return
+      }
+      // クライアントでは取得失敗を閉鎖にも素通しにも倒さず、503 で正直に伝播する。
+      throw createError({
+        statusCode: 503,
+        statusMessage: t('featureGate.error.fetchFailedTitle'),
+        data: { body: t('featureGate.error.fetchFailedBody') },
+        cause: error,
+        fatal: true,
+      })
+    }
+    decision = evaluate()
+    // 取得が解決したのに閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）で扱う。
+    if (decision.action === 'ensure-closure') decision = { action: 'deny-closed' }
+  }
+
+  // 閉鎖中: ロールの抜け道なく全画面の閉鎖表示（HTTP 404）。reason 以外の情報は載せない。
+  if (decision.action === 'deny-closed') {
+    throw createError({
+      statusCode: 404,
+      fatal: true,
+      data: { reason: 'FEATURE_DISABLED' },
+    })
+  }
+
+  // ここから先は機能別キーの判定（従来どおり）。
+  // 保護者同意待ちは公開フラグ API（BE ゲートで AUTH_070）を叩かず、未公開扱いの戻し・トーストもしない。
+  // 遷移の制御は auth ミドルウェアが担う。
+  if (authStore.isPendingParentalConsent) return
+
+  // 閉鎖が開で機能別キーに当たらない・SSR・未認証は即通過。
+  if (decision.action === 'pass' || decision.action === 'ssr-defer') return
 
   // 公開フラグ未取得（unknown）: ここで遅延取得する。素通りさせない（fail-open 禁止）。
   if (decision.action === 'ensure') {
@@ -105,9 +169,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   // 未公開: プロジェクト慣習に従い戻り先へ戻す（404 にしない）＋エラートースト。
-  const toast = nuxtApp.$toast as
-    | { add: (opts: Record<string, unknown>) => void }
-    | undefined
+  const toast = nuxtApp.$toast as { add: (opts: Record<string, unknown>) => void } | undefined
   if (toast) {
     toast.add({
       severity: 'error',
@@ -117,4 +179,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
   return navigateTo(GATE_FALLBACK_PATH, { replace: true })
-})
+}
+
+// `import.meta.server` は Nuxt の型定義上 `boolean | undefined`（省略可）なので、
+// 純関数の boolean 契約へ渡す前にここで確定させる（undefined は「サーバーではない」）。
+export default defineNuxtRouteMiddleware((to) =>
+  runFeatureGate(to, { isServer: import.meta.server === true }),
+)

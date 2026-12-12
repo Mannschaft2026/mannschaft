@@ -2,8 +2,10 @@ package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderDetailResponse;
+import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,6 +35,7 @@ import java.util.List;
  * 認可根治 Wave7 で {@code SharedFolderService} 側も同一ポリシーへ整合済み）。未認証は
  * {@link SecurityUtils#getCurrentUserId()} が COMMON_000（401）を投げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files/folders")
 @Tag(name = "ファイル共有 - フォルダ", description = "F05.5 フォルダ詳細・一覧・作成")
@@ -40,6 +43,8 @@ import java.util.List;
 public class SharedFolderController {
 
     private final SharedFolderQueryService folderQueryService;
+    /** 大会スコープの存在秘匿つき投稿認可（Controller 前段・tx なし。CMP-261116-0726）。 */
+    private final FolderScopeAccessGuard folderScopeAccessGuard;
 
     /**
      * フォルダ詳細（サブフォルダ・ファイル・パンくず込み）を取得する。
@@ -93,7 +98,9 @@ public class SharedFolderController {
     @Operation(summary = "フォルダ削除（カスケード）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deleteFolder(@PathVariable Long folderId) {
-        folderQueryService.deleteFolder(folderId, SecurityUtils.getCurrentUserId());
+        Long actorId = SecurityUtils.getCurrentUserId();
+        folderScopeAccessGuard.requirePostConcealedByFolderId(folderId, actorId);
+        folderQueryService.deleteFolder(folderId, actorId);
         return ResponseEntity.noContent().build();
     }
 }

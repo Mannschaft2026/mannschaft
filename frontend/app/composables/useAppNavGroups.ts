@@ -14,6 +14,11 @@ import { NAV_GROUP_LABEL_KEYS, NAV_GROUP_ORDER, resolveNavGroup } from '~/consta
  * fetchSummary() をポーリング済み）を 'inbox' キーの項目に結線する。追加のポーリングは発生しない。
  * チャット未読・TODO残数は、全ページ共通で参照できるグローバルなカウント源が現状存在しない
  * （chatStore/todoStore とも特定ページ限定のフェッチのみ）ため、Phase2 では未結線のまま据え置く。
+ *
+ * 機能ゲート（CMP-261014-1425）・範囲外の閉鎖（先行リリース A4-2。CMP-261201-2347）: リンク先が route 層の
+ * feature-gate ミドルウェアに弾かれる項目（機能別キーが OFF・未取得、閉鎖表に当たり閉鎖中・閉鎖状態が未取得）は出さない。
+ * 押すと理由も分からず戻される・閉鎖表示になる導線を作らない（SYSTEM_ADMIN も同様に弾かれるので例外にしない）。
+ * 判定は共通部品 `useRouteAvailability().isRouteAvailable` に一本化している（gate_key をここに手書きしない）。
  */
 export function useAppNavGroups() {
   const navSettingsStore = useNavSettingsStore()
@@ -22,6 +27,7 @@ export function useAppNavGroups() {
   const authStore = useAuthStore()
   const syncStore = useSyncStore()
   const inboxStore = useInboxStore()
+  const { filterAvailable } = useRouteAvailability()
 
   /** NEIGHBORHOOD/CONDO テンプレートかつ DEPUTY_ADMIN 以上のチームが1つでもあれば表示 */
   const showProxyDeskNav = computed(
@@ -58,6 +64,8 @@ export function useAppNavGroups() {
     })
     list.push({ key: 'member-qr', labelKey: 'loyalty.memberQr.title', icon: 'pi pi-qrcode', path: '/my/member-qr' })
     list.push({ key: 'team-point-requests', labelKey: 'loyalty.requests.title', icon: 'pi pi-ticket', path: '/my/team-point-requests' })
+    // F06.4.1 個人の頑張り記録（PR-4 で導線を有効化）。
+    list.push({ key: 'effort-records', labelKey: 'effort.title', icon: 'pi pi-chart-line', path: '/my/effort-records' })
 
     // ナビ設定ストアの表示項目（BE 側で表示順ソート済み。配列順をそのまま尊重する）
     for (const feature of navSettingsStore.visibleFeatures) {
@@ -121,7 +129,7 @@ export function useAppNavGroups() {
       })
     }
 
-    return list
+    return filterAvailable(list, item => item.path)
   })
 
   /** グループ見出し順に振り分け。空グループは出力から除外する */

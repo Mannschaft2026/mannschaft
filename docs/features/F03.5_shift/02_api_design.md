@@ -13,17 +13,21 @@
 | GET | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール詳細取得 |
 | PATCH | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール更新（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/schedules/{id}` | 必要 | シフトスケジュール削除（論理削除） |
-| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED）。リクエストボディの `target_status` で遷移先を指定（旧 PATCH `/status` + PATCH `/publish` を統合） |
+| POST | `/api/v1/shifts/schedules/{id}/transition` | 必要 | ステータス遷移統合（DRAFT→COLLECTING→ADJUSTING→PUBLISHED→ARCHIVED。後戻りは公開取消 PUBLISHED→ADJUSTING と希望収集への差し戻し ADJUSTING→COLLECTING の2つだけ。表に無い遷移は 409 `SHIFT_012`。正本は §5「ステータス遷移表」）。遷移先はクエリパラメータ `status` で指定（旧 PATCH `/status` + PATCH `/publish` を統合。リクエストボディの `target_status` は使わない）。**ARCHIVED → PUBLISHED は本 API では行えず（409 `SHIFT_012`）、専用の `POST /schedules/{id}/unarchive` で行う**（期限・公開履歴の検査を迂回させないため） |
+| POST | `/api/v1/shifts/schedules/{id}/unarchive` | 必要 | アーカイブ解除（ARCHIVED → PUBLISHED。期間終了から7日以内・公開履歴ありのときだけ。ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN。他チームは 404 `SHIFT_001`、権限不足は 403、ARCHIVED でない 409 `SHIFT_012`、期限切れ 409 `SHIFT_051`、一度も公開されていない 409 `SHIFT_052`、時給の検証落ち 400 `SHIFT_047`。公開通知は出さない。正本は 03_business_logic.md「アーカイブ解除」）（CMP-261203-1211 PR-2） |
+| GET | `/api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE\|UNARCHIVE` | 必要 | アーカイブ／アーカイブ解除の影響件数（ToDo の取消件数・再開件数。実行時と同じ述語で数える。権限は解除と同じ。状態に合わない action は 409 `SHIFT_012`、不正な action は 400 `COMMON_001`）（CMP-261203-1211 PR-2） |
 | GET | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット一覧取得 |
 | POST | `/api/v1/shifts/schedules/{id}/slots` | 必要 | スロット作成 |
 | POST | `/api/v1/shifts/schedules/{id}/slots/bulk` | 必要 | スロット一括作成 |
 | PATCH | `/api/v1/shifts/slots/{id}` | 必要 | スロット更新（部分更新、PUT から PATCH へ変更） |
-| DELETE | `/api/v1/shifts/slots/{id}` | 必要 | スロット削除（物理削除） |
+| DELETE | `/api/v1/shifts/slots/{id}` | 必要 | スロット削除（論理削除） |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/requests` | 必要 | 希望一覧取得（管理者用、クエリパラメータ `scheduleId` でスケジュール絞り込み。旧 `GET /shifts/schedules/{id}/requests` を統合） |
 | GET | `/api/v1/shifts/requests/summary` | 必要 | 希望集計サマリー取得（管理者用） |
 | POST | `/api/v1/shifts/requests` | 必要 | 希望提出 |
+| POST | `/api/v1/shifts/requests/admin-input` | 必要 | **【CMP-261204-2259】シフト管理者がメンバーの希望を新規入力（「管理者入力」）** |
 | PATCH | `/api/v1/shifts/requests/{id}` | 必要 | 希望編集（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/requests/{id}` | 必要 | 希望取り下げ |
 | GET | `/api/v1/shifts/my/requests` | 必要 | 自分の希望提出一覧取得（旧 `GET /shifts/my` を改名） |
@@ -52,6 +56,7 @@
 | GET | `/api/v1/shifts/assignment-runs/{runId}` | 必要 | **【v2】自動割当実行の詳細（スコアリング内訳・警告）** |
 | PATCH | `/api/v1/shifts/slots/{id}/assignments` | 必要 | **【v2】D&D UI 用の差分割当 API（個別ユーザー追加・削除）** |
 | POST | `/api/v1/shifts/slots/{id}/assignments/move` | 必要 | **【CMP-261010-1432】枠間移動（1 トランザクションで移動元から外し移動先へ入れる）** |
+| GET | `/api/v1/shifts/schedules/{id}/break-warnings` | 必要 | **【CMP-260909-2155】労基法34条の休憩不足の警告**（メンバー・勤務日ごと。管理者の形の閲覧に限る。警告のみで保存・公開は止めない。判定は [`06_manual_authoring.md`](06_manual_authoring.md) §11.3.6） |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints` | 必要 | **【v2】チームの勤務制約一覧（デフォルト + 個別、チームスコープ化）** |
 | GET | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を取得** |
 | PUT | `/api/v1/shifts/teams/{teamId}/work-constraints/default` | 必要 | **【v2】チームデフォルト勤務制約を作成・更新（upsert）** |
@@ -69,6 +74,20 @@
 
 ### リクエスト／レスポンス仕様
 
+#### 入力検証の共通規則（CMP-260910-1607）
+
+シフト系の更新 API は、契約にない入力を黙って無視せず、利用者の入力エラーとして **400 `COMMON_001`** で拒否する。拒否した場合はデータを一切変更しない。認可（401/403/404 の隠蔽）の判定は常にこれらの検証より先に行うため、権限のない呼び出し元には従来どおりの拒否が返る。
+
+| 条件 | 対象 | 応答 |
+|---|---|---|
+| 不正な `status`（定義外の値・空・空白・小文字） | `POST /schedules/{id}/transition?status=`、`GET /swap-requests?status=` | 400 `COMMON_001`、`fieldErrors[0].field = "status"` |
+| 不正な `action`（`APPROVE` / `REJECT` 以外・小文字・空） | `POST /swap-requests/{id}/resolve` | 400 `COMMON_001`、`fieldErrors[0].field = "action"`（旧: 409 `SHIFT_013`） |
+| 未知のリクエストフィールド | 更新系 11 DTO（差分割当 PATCH・割当移動・枠更新・スケジュール更新・希望更新・ポジション更新・勤務制約・勤務可能時間の一括／要素・交代処理・変更依頼審査） | 400 `COMMON_001`（フィールド名の大小違いも未知として拒否） |
+| `PATCH /slots/{id}/assignments` で `addUserIds` と `removeUserIds` が両方 null／空 | 差分割当 | 400 `COMMON_001`、`fieldErrors` に「割り当てる人か外す人を1人以上指定してください」（6 言語） |
+
+- `PATCH /schedules/{id}` のリクエストから `status` フィールドを削除した。ステータスの変更は `POST /schedules/{id}/transition` のみで行う（`status` を送ると未知フィールドとして 400）。
+- 未知フィールドの拒否はサーバ側の共通部品 `StrictShiftRequest`（`@JsonAnySetter`）で実装する。
+
 #### `GET /api/v1/shifts/schedules`
 
 チーム内のシフトスケジュール一覧を取得する。
@@ -81,8 +100,8 @@
 
 | 呼び出し元 | 判定 |
 |---|---|
-| SYSTEM_ADMIN | 許可（短絡）|
-| 当該チームの ADMIN / DEPUTY_ADMIN / MEMBER | 許可 |
+| SYSTEM_ADMIN（チームロール無し） | `COMMON_002`（403）。CMP-261125-2114 で短絡を廃止（[ロール・権限モデル §3.6](../../security/03_role_authority_model.md#36-system_admin-とテナント業務情報の分離2026-11-15-マスター判断)） |
+| 当該チームの ADMIN / DEPUTY_ADMIN / MEMBER | 許可（ADMIN／`MANAGE_SHIFTS` 付き DEPUTY_ADMIN〔閲覧切替 ON なら DEPUTY_ADMIN〕は未公開も含む全件、それ以外は公開済みのみ） |
 | 当該チームの SUPPORTER | `COMMON_002`（403）|
 | 他チームのユーザー（ADMIN 含む）・無所属ユーザー | `COMMON_002`（403）|
 
@@ -159,6 +178,8 @@
 
 シフトスケジュールを新規作成する。初期状態は `DRAFT`。
 
+対象は必須query `teamId` で指定する。在籍中の対象チーム ADMIN または MANAGE_SHIFTS を持つ DEPUTY_ADMIN の認可後に、未削除チームの存在を確認する。権限不足・不在・論理削除済みはいずれも `403 COMMON_002` とし、スケジュールを保存しない。ACTIVE限定などの新条件は設けない。query欠落/空文字は `400 COMMON_001`、文字列 `null` は既存teamId解決の `404 COMMON_005`。
+
 **リクエストボディ**
 ```json
 {
@@ -208,8 +229,8 @@
 | ステータス | 条件 |
 |-----------|------|
 | 400 | バリデーションエラー（期間不正等） |
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | `copy_from_schedule_id` に指定されたスケジュールが存在しない / 同一チームではない |
+| 403 | 作成権限がない、または対象チームが不在・論理削除済み（COMMON_002） |
+| 404 | 非数値teamIdの解決失敗（COMMON_005）、または `copy_from_schedule_id` に指定されたスケジュールが存在しない / 同一チームではない |
 
 ---
 
@@ -271,7 +292,7 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 }
 ```
 
-- `version`: 楽観的ロックバージョン。PUT / PATCH リクエスト時にこの値を送信する
+- `version`（`integer` / `int64`）はスケジュールの行バージョン。PUT / PATCH で使用し、ボードは自動割当の確定要求の `scheduleVersion` にもこの値を送信する。
 - `slots[].request_summary`: スロット別の希望集計（ADMIN/DEPUTY_ADMIN のみ表示。MEMBER には非表示）
 - `slots[].assigned_users`: `PUBLISHED` 状態の場合のみ割り当て済みユーザーを返却。それ以外は `null`（ADMIN は `ADJUSTING` 以降で閲覧可能）
 - `request_stats`: 希望提出の進捗（ADMIN/DEPUTY_ADMIN のみ表示）
@@ -341,7 +362,72 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 #### `POST /api/v1/shifts/schedules/{id}/transition`
 
-> ※ 旧設計は `PATCH /status` + `PATCH /publish` の 2 本。Phase 2 で `POST /transition` 1 本に統合し、リクエストボディの `target_status` で遷移先を指定する方式に変更。以降のサブセクションは旧設計の参考情報として残す。
+クエリパラメータ `status` で遷移先を指定する。公開は `POST /api/v1/shifts/schedules/{id}/transition?status=PUBLISHED` を使用する。
+
+**公開時の自動割当ガード（CMP-261202-1610）**
+
+`SUCCEEDED`・`CONFIRMED`・`REVOKED` の実行履歴から開始日時が最新の実行を選ぶ。同時刻は ID が大きい実行を選ぶ。目視未確認の `SUCCEEDED`、または割当が未反映の `PROPOSED` を持つ `CONFIRMED` では、`409 SHIFT_025`（`VISUAL_REVIEW_REQUIRED`）を返す。この場合は枠・公開状態を変更せず、公開イベントも発行しない。
+
+最新の実行が `REVOKED`、または `PROPOSED` が残っていない `CONFIRMED` であれば、このガードを通過する。該当する実行がない場合も通過する。失敗した `FAILED` と実行中の `RUNNING` は選択の対象外とする。
+
+> ※ 旧設計は `PATCH /status` + `PATCH /publish` の 2 本。Phase 2 で `POST /transition` 1 本に統合し、クエリパラメータ `status`（`POST /schedules/{id}/transition?status=PUBLISHED` 等）で遷移先を指定する方式に変更した（`target_status` というボディ項目は存在しない）。以降のサブセクションの `PATCH /status` 等の記述は旧設計の参考情報として残す。なお ARCHIVED → PUBLISHED（アーカイブ解除）はこの API では行えず、専用の `POST /schedules/{id}/unarchive` を使う（下記）。
+
+**公開時の時給必須ガード（CMP-261115-1821）**
+
+`ADJUSTING → PUBLISHED` の遷移では、予算連動の勤務日に割り当てられた全メンバーに、勤務日時点で有効な**正数の時給**があることを検証する。予算連動とは、勤務日が有効な予算割当（チーム個別優先・組織共通フォールバック）の期間に入り、かつ予算機能が有効な日を指す。予算連動の勤務日が1日もない、または割当者がいないシフト表は従来どおり公開できる。一般参加者には時給を要求しない。
+
+| ステータス | エラーコード | 条件 |
+|-----------|-------------|------|
+| 400 | `SHIFT_047`（`HOURLY_RATE_MISSING_FOR_PUBLICATION`） | 予算連動の勤務日の割当者に、有効な正数時給（null・0・負数は不可）が無い。公開は全体がロールバックされ、公開イベントも発行されない |
+| 409 | `COMMON_003` | 公開の検証後から確定までの間に、勤務日が検証範囲の外へ出た、または空だった割当が非空へ変わった。更新・イベントとも0件で拒否する。画面を読み込み直してから再操作する |
+
+400 の応答は、時給を確認できなかった（userId, 勤務日）を重複なしで昇順に全件返す。金額は載せない。
+
+```json
+{
+  "error": {
+    "code": "SHIFT_047",
+    "message": "...",
+    "fieldErrors": [],
+    "details": {
+      "missingHourlyRates": [
+        { "userId": 7, "slotDate": "2026-11-20" }
+      ]
+    }
+  }
+}
+```
+
+応答スキーマは OpenAPI の `ShiftHourlyRateMissingErrorResponse`。公開時と、公開後の予算消化額の実計上（非同期）との間の原子性は保証しない。計上側も正数時給を必須とし、時給が無い場合は計上せず失敗として記録する。
+
+FE は公開操作（シフト表一覧の公開ボタン、シフト詳細の「確定公開」）で 400 を受けると、対象者名と勤務日の一覧を表示し、ADMIN には時給設定画面（`/teams/{slug}/settings/hourly-rate`）への導線を出す。409 では読み込み直してから再操作するよう案内する。
+
+#### `POST /api/v1/shifts/schedules/{id}/unarchive`（CMP-261203-1211 PR-2）
+
+ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし。ARCHIVED → PUBLISHED は `POST /transition` では行えない（`SHIFT_012`）。
+
+| ステータス | エラーコード | 条件 |
+|-----------|-------------|------|
+| 400 | `SHIFT_047` | 予算連動の勤務日の割当者に有効な正数時給が無い（公開時と同じ検証・同じ応答 `ShiftHourlyRateMissingErrorResponse`）。シフト表は ARCHIVED のまま |
+| 403 | `COMMON_002` | 同チームの管理者でない |
+| 404 | `SHIFT_001` | 不在・他チーム |
+| 409 | `SHIFT_012` | ARCHIVED でない |
+| 409 | `SHIFT_052` | 一度も公開されていない（`published_at` が NULL） |
+| 409 | `SHIFT_051` | 期間終了（`end_date`）から7日を過ぎている（`end_date < today(JST) - 7`。自動アーカイブと同じ定数 `ShiftArchivePolicy`） |
+
+成功すると 200 で `ShiftScheduleResponse`（`status.status = PUBLISHED`）を返し、`publication_generation` が +1 される。ToDo の再開・予算の再計上は AFTER_COMMIT の非同期処理で、応答の時点では完了していない。公開通知は出さず、アーカイブで取り下げた変更依頼は復元しない。
+
+#### `GET /api/v1/shifts/schedules/{id}/status-impact?action=ARCHIVE|UNARCHIVE`（CMP-261203-1211 PR-2）
+
+アーカイブ／アーカイブ解除を実行したときの ToDo への影響件数を返す確認画面向けの API（実行までに割当や枠の終了が変われば実行結果とずれうる見込み値）。
+
+```json
+{ "data": { "action": "UNARCHIVE", "todoCancelCount": 0, "todoReopenCount": 3 } }
+```
+
+- `ARCHIVE`（PUBLISHED のシフト表）: `todoCancelCount` = アーカイブで取り消される ToDo（未完了・未削除のシフト連動 ToDo）の件数。
+- `UNARCHIVE`（ARCHIVED のシフト表）: `todoReopenCount` = 解除で OPEN に戻る ToDo の件数（理由 `SHIFT_ARCHIVED`・いまも担当・枠が終わっていない）。期限（`SHIFT_051`）は判定しない。
+- シフト表の状態に合わない action は 409 `SHIFT_012`。予算の影響は返さない。
 
 #### 【旧】`PATCH /api/v1/shifts/schedules/{id}/status`
 
@@ -433,11 +519,6 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 - `notified_count`: 通知を送信したメンバー数
 - `warnings`: 公開はブロックしないが注意が必要な事項。複数チーム兼務メンバーの時間帯重複チェック結果。重複がない場合は空配列
-
-**【v2.1】目視確認ゲート**
-- 対象スケジュールで自動割当（`POST /auto-assign`）を**1回でも実行した履歴**がある場合、最新成功 run の `visual_review_confirmed_at IS NOT NULL` を必須チェック
-- 条件を満たさない場合は **409 Conflict** を返し、`error.code = "VISUAL_REVIEW_REQUIRED"` でクライアントに目視確認 API (`POST /assignment-runs/{runId}/confirm-visual-review`) を案内
-- 自動割当を使わず完全手動で組んだスケジュール（`shift_assignment_runs` が 0 件）は本チェックをスキップ。ただし UI は常に「目視で確認しましたか？」の確認ダイアログを表示（`visual_review_acknowledged=true` の送信は常に必須）
 
 **エラーレスポンス**
 | ステータス | 条件 |
@@ -606,13 +687,13 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 | 400 | バリデーションエラー / `assigned_user_ids` にチームメンバー以外が含まれる |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
-| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） |
+| 409 | `PUBLISHED` 状態で時間帯・ポジション・必要人数を変更しようとした / 楽観的ロック競合（version 不一致） / **【CMP-261125-2115】** `assigned_user_ids` の置換で新しく入る人、または日付・時刻の変更後に枠にいる人が、同じシフト表の別の枠と時間が重なる（`SHIFT_042`。`error.details.conflicts` に相手の枠。何も保存しない） |
 
 ---
 
 #### `DELETE /api/v1/shifts/slots/{id}`
 
-スロットを物理削除する。`PUBLISHED` / `ARCHIVED` 状態では削除不可。
+スロットを論理削除し、枠指定希望・割当へ削除日時を連鎖する。希望の行は保持するが、`SLOT_DELETED` の希望は通常一覧・本人履歴には返さない。日単位希望は対象外。枠編集画面は確認ダイアログを開く際に希望一覧APIで対象枠の希望件数を取得し、件数（希望・割当）と通常操作で復元できないことを警告して、明示的な承諾後に本APIを呼ぶ（件数0なら素の確認のみ）（CMP-260909-2153）。`PUBLISHED` / `ARCHIVED` 状態では削除不可。
 
 **レスポンス（204 No Content）**
 
@@ -750,9 +831,39 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 ---
 
+#### `POST /api/v1/shifts/requests/admin-input` 【CMP-261204-2259】
+
+シフト管理者（チーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）がメンバーの希望を新規入力する。入力した希望には「管理者入力」の印（`inputSource=ADMIN`）が付き、操作は監査ログ（`SHIFT_REQUEST_ADMIN_CREATED`）に残り、対象メンバーへ通知（`SHIFT_REQUEST_ADMIN_INPUT`、遷移先 `/my/shifts`）が届く。
+
+- 受け付ける状態: `COLLECTING`（受付中）・`ADJUSTING`（調整中）。希望提出期限（`request_deadline`）を過ぎていても入力できる
+- 枠ごとの希望は `slotId` を渡す（同じ日に枠が複数あっても枠ごとに別の希望）。日単位の希望は `slotId` を省略する
+- 自動割当は管理者入力を本人の希望と同じに扱う
+
+**リクエストボディ**
+```json
+{ "scheduleId": 1, "userId": 23, "slotId": 301, "slotDate": "2026-12-10", "preference": "ABSOLUTE_REST", "note": "電話で確認" }
+```
+
+**レスポンス（201 Created）**: 希望単体（`inputSource: "ADMIN"`, `adminInputBy`, `adminInputAt` 付き）
+
+**エラーレスポンス**
+| ステータス | コード | 条件 |
+|-----------|------|------|
+| 400 | `COMMON_001` | バリデーションエラー（`note` 200 文字超など） |
+| 400 | `SHIFT_050` | 対象が希望を出せるメンバーでない（SUPPORTER・GUEST・非所属・凍結/退会） |
+| 401 | — | 未認証 |
+| 403 | `COMMON_002` | 同じチームだがシフト管理権限が無い（MEMBER・SUPPORTER・閲覧だけの DEPUTY_ADMIN） |
+| 404 | `SHIFT_001` | シフト表が無い、または他チームの利用者（存在を明かさない） |
+| 409 | `SHIFT_012` | `DRAFT` / `PUBLISHED` / `ARCHIVED` |
+| 409 | `SHIFT_015` | 同じ枠（日単位なら同じ日）に有効な希望が既にある（変更は PATCH を使う） |
+
+---
+
 #### `PATCH /api/v1/shifts/requests/{id}`
 
 > ※ 旧設計は PUT。実装は PATCH に統一。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」になる。** `COLLECTING` / `ADJUSTING` で受け付け（期限切れでも可）、`inputSource=ADMIN` を記録し、監査ログ（`SHIFT_REQUEST_ADMIN_UPDATED`）と本人への通知を残す。本人が呼んだときは従来どおり（`COLLECTING` かつ期限内のみ）で、`inputSource` は `SELF` に戻る。
 
 提出済みの希望を編集する。`COLLECTING` 状態のみ可能。`slot_id` / `slot_date` は変更不可（変更する場合は DELETE + 再提出で対応）。
 
@@ -779,6 +890,8 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 #### `DELETE /api/v1/shifts/requests/{id}`
 
 希望を取り下げる（物理削除）。`COLLECTING` 状態のみ可能。
+
+> **【CMP-261204-2259】持ち主でないシフト管理者が呼ぶと「管理者入力」の削除になる。** `COLLECTING` / `ADJUSTING` だけ受け付け（それ以外は 409 `SHIFT_012`）、`delete_reason=ADMIN_DELETED` の論理削除とし、監査ログ（`SHIFT_REQUEST_ADMIN_DELETED`）と本人への通知を残す。
 
 **レスポンス（204 No Content）**
 
@@ -1067,7 +1180,7 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 
 | 閲覧者 | 見える範囲 |
 |---|---|
-| SYSTEM_ADMIN / 当該チームの ADMIN・DEPUTY_ADMIN | 当該チームの**全件** |
+| 当該チームの管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・閲覧切替 ON の DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない） | 当該チームの**全件** |
 | 当該チームの一般メンバー（SUPPORTER を除く） | **自分に関係する依頼のみ**（① `recipient_mode=SPECIFIC` かつ `target_user_ids` に自分が含まれる ② `recipient_mode=OPEN_CALL`（指名なし。誰でも承諾できる） ③ 自分が申請した ④ 自分が承諾済み） |
 | SUPPORTER / チーム外 | 403 |
 
@@ -1215,7 +1328,7 @@ scope は**パス変数でなくスケジュール実体の `team_id` から解�
 |-----------|------|
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | 交代リクエストが存在しない |
-| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 |
+| 409 | `ACCEPTED` 以外のステータス / 楽観的ロック競合 / **【CMP-261125-2115】** 承認時に、受諾者が同じシフト表の時間が重なる別の枠、またはその枠にすでにいる（`SHIFT_042`。`error.details.conflicts` に相手の枠。交代依頼・枠・履歴のどれも変えない）。交代は承認時にだけ判定する |
 
 ---
 
@@ -1380,14 +1493,15 @@ status を既定の `PENDING` のままにしており、`OPEN_CALL` へ遷移�
 - `current_rate`: `effective_from <= TODAY` の最新レコード。未設定の場合は `null`
 - `history`: 時給改定履歴（新しい順）
 
-**認可**（認可根治 Wave6 追加戦 / 実装は `ShiftHourlyRateService#checkHourlyRateAccess`）
+**認可**（認可根治 Wave6 追加戦 / CMP-261125-2114 で `ShiftHourlyRateFacade`（tx の外）＋ `ShiftHourlyRateAuthorizer#checkHourlyRateAccess` へ移設。時給閲覧切替を読むため tx の中では行わない）
 
 `01_db_design.md` の「時給の閲覧権限: 本人 + ADMIN / DEPUTY_ADMIN のみ」に準拠する。
 
 | 呼び出し元 | `user_id` が本人 | `user_id` が他メンバー |
 |---|---|---|
-| SYSTEM_ADMIN | 許可 | 許可 |
-| 当該チームの ADMIN / DEPUTY_ADMIN | 許可 | 許可（対象も当該チームのメンバーである場合のみ）|
+| SYSTEM_ADMIN（チームロール無し） | **403**（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない） | **403** |
+| 当該チームの ADMIN / `MANAGE_SHIFTS` 付き DEPUTY_ADMIN | 許可 | 許可（対象も当該チームのメンバーである場合のみ）|
+| `MANAGE_SHIFTS` 無しの DEPUTY_ADMIN | 許可 | 時給閲覧切替（`deputyHourlyRateViewEnabled`）が ON のときだけ許可（既定 OFF は **403**） |
 | 当該チームの一般メンバー | 許可 | **403** |
 | 当該チームの非メンバー（別チーム ADMIN 含む）| **403** | **403** |
 
@@ -1421,9 +1535,9 @@ status を既定の `PENDING` のままにしており、`OPEN_CALL` へ遷移�
 
 **認可**（CMP-261021-0659 / 実装は `ShiftHourlyRateAuthorizer#checkHourlyRateWriteAccess`）
 
-登録・同日訂正は、対象が本人か他人かにかかわらず、呼び出し元が当該チームの ADMIN / DEPUTY_ADMIN であり、
+登録・同日訂正は、対象が本人か他人かにかかわらず、呼び出し元が当該チームの ADMIN または `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN であり、
 かつ**対象ユーザーも当該チームのメンバーである**ことを要求する（対象側 BOLA 封鎖）。
-SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理者の判定は既存の `checkAdminOrAbove` を使い、新しい permission 条件を加えない。
+CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を廃止した（判定は `ShiftManageAccessGate#requireManage`）。時給閲覧切替が ON でも登録・訂正・削除は許可しない。
 拒否は upsert より前に行い、時給・履歴を変更しない。参照は従来の本人 + 管理者という判定を維持する。
 
 **エラーレスポンス**
@@ -1469,7 +1583,7 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
 
 1. **誰が呼べるか（ロールの検査）**: 返す内容に他メンバーの時給（金銭情報）が必ず含まれるため、
    単数 EP の「本人 + 当該チームの ADMIN/DEPUTY_ADMIN」のうち
-   **ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）だけ**を許可する。
+   **ADMIN／`MANAGE_SHIFTS` 付き DEPUTY_ADMIN（時給閲覧切替 ON の DEPUTY_ADMIN を含む）だけ**を許可する（SYSTEM_ADMIN は特別扱いしない）。
    一般メンバーは自分の時給を単数 EP で従来どおり読めるため、本 EP を一律拒否しても機能は失われない。
 2. **誰の時給を返すか（対象の絞り込み）**: **在籍中のメンバーに限る**
    （`AccessControlService#listActiveMemberIds` が `memberships.left_at IS NULL` で 1 クエリ取得し、
@@ -1490,7 +1604,7 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 403 | 当該チームの ADMIN / DEPUTY_ADMIN ではない |
+| 403 | 当該チームの ADMIN でも `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN でもない（時給閲覧切替 ON の DEPUTY_ADMIN は閲覧のみ可） |
 
 ---
 
@@ -1522,7 +1636,7 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
 
 #### `POST /api/v1/shifts/schedules/{id}/auto-assign`【v2 新規】
 
-自動割当を実行する。`ADJUSTING` 状態のみ実行可能。戦略（`strategy`）を指定し、結果を `shift_assignments` に `PROPOSED` 状態で書き込む。**既存の `PROPOSED` レコードがあれば REVOKED に遷移させてから新規提案を書き込む**（1実行 = 1提案セット）。
+自動割当は `ADJUSTING` のシフト表で実行する。新しい実行が成功すると、新規提案の保存と同じトランザクションで旧実行の未反映提案を `REVOKED` にする。新規提案が0件の場合も同様。失敗した実行や実行中の処理が既存の有効な提案セットを置換することはない。確定済みの割当と手動の担当は保持する。
 
 **リクエストボディ**
 ```json
@@ -1546,7 +1660,7 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
   - `respect_work_constraints`: true = ハード制約として扱う（デフォルト true）。false = ソフト制約（警告のみ）
   - `overwrite_existing`: true = 既存の `CONFIRMED` 割当も提案対象に含める（上書き）。false = 空きスロットのみ対象（デフォルト）
 
-**レスポンス（200 OK / 同期完了時）**
+**レスポンス（201 Created / 同期完了時）**
 ```json
 {
   "data": {
@@ -1577,7 +1691,7 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
 }
 ```
 
-- 実行は同期処理（MVP）。100スロット×100名規模なら3秒以内で `200 OK` を返却。詳細な割当結果は `GET /shifts/assignment-runs/{runId}` で取得
+- 実行は同期処理（MVP）。100スロット×100名規模なら3秒以内で `201 Created` を返却。詳細な割当結果は `GET /shifts/assignment-runs/{runId}` で取得
 - 将来 CSP ソルバ等で処理が長引く場合は `202 Accepted` を返して非同期化。クライアントは `status` フィールドで分岐（`SUCCEEDED` / `RUNNING`）
 
 **エラーレスポンス**
@@ -1593,171 +1707,109 @@ SYSTEM_ADMIN は従来どおり所属判定を短絡して許可する。管理�
 
 #### `POST /api/v1/shifts/schedules/{id}/auto-assign/confirm`【v2 新規】
 
-自動割当の提案を確定する。`shift_assignments` の `PROPOSED` レコードを `CONFIRMED` に遷移させ、同時に `shift_slots.assigned_user_ids` を一括更新する。
+目視確認済みの実行（`CONFIRMED`）について、指定された `PROPOSED` の提案を `CONFIRMED` に変更し、対象枠の現在の担当に追加する。確定はスケジュール単位のロック内で行い、手動の担当と既存の確定済み割当を保持する。
 
 **リクエストボディ**
 ```json
 {
-  "run_id": 1024,
-  "assignment_ids": null,
-  "schedule_version": 3
+  "runId": 1024,
+  "assignmentIds": [50001],
+  "scheduleVersion": 3
 }
 ```
 
-- `run_id`: 必須。確定対象の実行 ID
-- `assignment_ids`: 任意。特定の `shift_assignments.id` 配列を指定すると部分確定（例: 一部のみ採用）。NULL / 空配列の場合は run_id 配下の全 PROPOSED を確定
-- `schedule_version`: 必須。スケジュールの楽観的ロック
+3項目とも必須。対象実行の詳細 GET から確定する提案 ID を選び、1件以上を `assignmentIds` に指定する。ボードはスケジュール詳細 GET の `version` を `scheduleVersion` として送る。確定対象が0件ならボードはこの要求を送らない。
 
 **レスポンス（200 OK）**
-```json
-{
-  "data": {
-    "run_id": 1024,
-    "confirmed_count": 85,
-    "skipped_count": 5,
-    "affected_slots": 90,
-    "schedule_version": 4
-  }
-}
-```
 
-- `skipped_count`: 既に CONFIRMED 状態の割当により上書きが必要だがスキップされた件数（将来の競合チェック用）
-- 確定後、影響スロットの `shift_slots.version` もインクリメント
-- **楽観的ロックの範囲**: 本 API は `schedule_version` のみ検証する（複数スロットを一括更新するため、スロット個別の version チェックは行わない）。複数管理者が同時に confirm しないよう、**スケジュール単位のロック**で競合検出。個別スロットの手動編集と衝突した場合は、confirm 実行直前に `shift_slots.version` の最新値を取得して更新するため、手動編集は失われない（自動割当確定 → 手動微調整の順序が前提）
+ボディなし。既に確定した提案を再送しても担当の追加は行わない。確定後に手動で外した担当もそのままとする。
 
 **エラーレスポンス**
+
 | ステータス | 条件 |
 |-----------|------|
-| 400 | バリデーションエラー |
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | 実行 ID が存在しない / 他スケジュールの run_id |
-| 409 | 楽観的ロック競合 / run_id の status が SUCCEEDED ではない |
+| 400 | 必須項目の欠落、空の `assignmentIds` などのバリデーションエラー |
+| 404 | 対象実行が存在しない、パスのシフト表と一致しない、または対象の管理権限がない |
+| 409 | 実行が目視確認済みの `CONFIRMED` 状態にない（`SHIFT_025`）。今回確定する提案が同じシフト表の既存割当や他の確定対象提案と時間帯で重なる場合は `SHIFT_042` と `error.details.conflicts` を返し、提案の状態と枠の割当を保持する |
 
 ---
 
 #### `DELETE /api/v1/shifts/schedules/{id}/auto-assign`【v2 新規】
 
-未確定の自動割当提案を破棄する。`PROPOSED` 状態の全 `shift_assignments` を `REVOKED` に遷移させる（物理削除しない = 監査証跡）。
+対象実行を明示的に破棄し、その実行に残る `PROPOSED` の提案を `REVOKED` にする。確定済みの割当と手動の担当は保持し、以前の実行の提案は復活しない。
 
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|---|------|------|
-| `run_id` | Long | — | 特定の実行のみ破棄。省略時はスケジュール内の全 PROPOSED を破棄 |
+**リクエストボディ**
 
-**レスポンス（200 OK）**
+実行 ID を JSON の数値で指定する。
+
 ```json
-{
-  "data": {
-    "revoked_count": 90
-  }
-}
+1024
 ```
 
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | シフトスケジュールが存在しない |
+**レスポンス（204 No Content）**
+
+対象実行が存在しない、パスのシフト表と一致しない、または対象の管理権限がない場合は 404。
 
 ---
 
 #### `GET /api/v1/shifts/schedules/{id}/assignment-runs`【v2 新規】
 
-自動割当の実行履歴を取得する。
-
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|---|------|------|
-| `limit` | Integer | — | 取得件数（デフォルト 20、最大 50） |
+自動割当の実行履歴を開始日時と ID の降順で取得する。割当明細は対象の実行を選んだ時点で詳細 GET から取得する。
 
 **レスポンス（200 OK）**
+
 ```json
 {
   "data": [
     {
       "id": 1024,
+      "scheduleId": 1,
       "strategy": "GREEDY_V1",
       "status": "SUCCEEDED",
-      "triggered_by": { "id": 10, "display_name": "田中太郎" },
-      "started_at": "2026-04-23T10:00:00+09:00",
-      "finished_at": "2026-04-23T10:00:02+09:00",
-      "duration_ms": 2150,
-      "slots_total": 100,
-      "slots_filled": 95,
-      "warnings_summary": { "vacancy": 5, "constraint_violations": 2 }
+      "triggeredBy": 10,
+      "startedAt": "2026-04-23T10:00:00",
+      "completedAt": "2026-04-23T10:00:02",
+      "slotsTotal": 100,
+      "slotsFilled": 95
     }
   ]
 }
 ```
 
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | シフトスケジュールが存在しない |
+対象シフト表が存在しない、または対象の管理権限がない場合は 404。
 
 ---
 
 #### `GET /api/v1/shifts/assignment-runs/{runId}`【v2 新規】
 
-自動割当実行の詳細（スコアリング内訳・警告・提案の全リスト）を取得する。
+対象実行の詳細を取得する。`assignments` は `PROPOSED`・`CONFIRMED`・`REVOKED` の明細を含む。ボードはこの明細で担当者と枠の目視確認を行い、確定時には `PROPOSED` の提案 ID だけを送る。途中から再開する場合は目視確認日時も参照する。
 
 **レスポンス（200 OK）**
+
 ```json
 {
   "data": {
     "id": 1024,
-    "schedule_id": 1,
+    "scheduleId": 1,
     "strategy": "GREEDY_V1",
-    "status": "SUCCEEDED",
-    "parameters": {
-      "preference_weight": 1.0,
-      "fairness_weight": 0.5,
-      "consecutive_penalty_weight": 0.8,
-      "respect_work_constraints": true,
-      "overwrite_existing": false
-    },
+    "status": "CONFIRMED",
+    "visualReviewConfirmedBy": 10,
+    "visualReviewConfirmedAt": "2026-04-23T10:15:00",
+    "visualReviewNote": "担当者の配置を確認",
     "assignments": [
       {
         "id": 50001,
-        "slot_id": 101,
-        "user": { "id": 10, "display_name": "田中太郎" },
+        "slotId": 101,
+        "userId": 10,
         "status": "PROPOSED",
-        "score": 45,
-        "score_breakdown": {
-          "preference": 50,
-          "fairness": -5,
-          "consecutive": 0
-        }
-      }
-    ],
-    "warnings": [
-      {
-        "type": "VACANCY",
-        "slot_id": 102,
-        "required": 3,
-        "assigned": 2
-      },
-      {
-        "type": "CONSTRAINT_VIOLATION",
-        "user": { "id": 11, "display_name": "佐藤花子" },
-        "constraint": "MAX_CONSECUTIVE_DAYS",
-        "expected": 5,
-        "actual": 6
+        "score": 45
       }
     ]
   }
 }
 ```
 
-- `score_breakdown`: 各スコア成分の値。デバッグ用に内訳を公開
-- `assignments` は `PROPOSED` / `CONFIRMED` / `REVOKED` 全て含む
-
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | 実行 ID が存在しない |
+対象実行が存在しない、または対象の管理権限がない場合は 404。
 
 ---
 
@@ -1805,9 +1857,25 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 400 | バリデーションエラー（add/remove 両方空、無効な user_id 等） |
+| 400 | バリデーションエラー（add/remove 両方空、無効な user_id 等）/ **【CMP-261123-1821】** 新たに入る者に、枠のシフト表のチームの現役メンバーでない者（他チーム所属・非所属・SUPPORTER・存在しない・非 ACTIVE・論理削除済み）が含まれる（`SHIFT_049`。`PATCH /slots/{id}` の `assignedUserIds` 置換と `/move` も同じ） |
 | 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
 | 404 | スロットが存在しない |
+| 409 | 楽観ロック（`SHIFT_018`）/ 必要人数超過（`SHIFT_017`）/ **【CMP-261125-2115】** 追加する人が、同じシフト表の時間が重なる別の枠、またはこの枠にすでにいる（`SHIFT_042`）。`error.details.conflicts` に相手の枠（`userId`・`slotId`・`slotDate`・`startTime`・`endTime`・`endsNextDay`、`slotId` 昇順）を返し、何も保存しない。部分重なり・包含・日またぎを含む。端点が接するだけ・別のシフト表は重ならない |
+
+**【CMP-261125-2115】重なりの扱い**: 旧仕様の `warnings[].code = "ASSIGNMENT_OVERLAP"`（200＋警告）は廃止した。規則の詳細は [06_manual_authoring.md §11.3.5](06_manual_authoring.md)。解除した人の予算消化（PLANNED）と個人 ToDo は、コミット後に Listener が取消す（§03）。
+
+**【CMP-261123-1821】追加先の所属検証**: 枠の割当に**新たに入る**ユーザーは、**枠が属するシフト表のチーム**の現役メンバー（`isRegularMemberOrAbove`＝MEMBER 以上・SUPPORTER でない、かつ `users.status = ACTIVE` で論理削除されていない）でなければならない。1人でも満たさなければ全体を 400 `SHIFT_049` で拒否し、何も保存しない。操作者の権限（当該チームの ADMIN/DEPUTY_ADMIN）とは別の検査で、操作者自身のチームに属する者でも、枠のチームに属さなければ拒否する。**存在オラクル防止**: 存在しないユーザーと他チームのユーザーは同一の応答（status・code・message）にする。検査は version 照合・人数超過の判定より前に行う。
+
+塞いだ経路（すべて枠起点の管理操作で、認可の後に検査する）:
+1. `PATCH /slots/{id}/assignments` の `addUserIds`（`addUserIds` / `removeUserIds` は各 200 件まで。超過は 400）。
+2. `PATCH /slots/{id}` の `assignedUserIds`（割当の丸ごと置換）。**親・枠のロック取得後の現在の割当に無い人（差分）だけ**を、書き込みと同じトランザクションの中で検査する（並行する `removeUserIds` で外れたばかりの不適格者が、古い一覧との比較で「既存」扱いになるのを防ぐ。検査本体は Facade が関数として渡し、Service は `AccessControlService` に依存しない）。既に入っている人は、その後に脱退・凍結していても置換で残せる（外す操作を妨げない）。
+3. `POST /slots/{id}/assignments/move` の `userId`（移動先に新たに入る人。移動元で適格だった人が、その後に不適格になっていても持ち込めない）。
+- `PATCH /slots/{id}` の `assignedUserIds` は 200 件まで（超過は 400）。
+- 枠の作成・一括作成（`POST /schedules/{id}/slots` ほか）は初期割当を受け取らない（`assignedUserIds` を持たない）ため対象外。
+
+範囲外（意図的）:
+- 自動割当の確定（`/confirm`）時の再検査は行わない。候補は希望の提出者に限られ、提出時に所属を検証している。提出後に脱退した人が候補に残りうる件は別件（越境ではない）。
+- 検査（`ShiftSlotFacade`）と書き込み（`ShiftSlotService` の tx）は別トランザクション。検査後・書き込み前に脱退・資格変更があった場合の窓は許容する（シフト表の親ロックは所属を保護しない。`ShiftSwapFacade` の受諾者再検査と同じ割り切り）。
 
 **【CMP-261010-1432】version の返却**: 枠の応答（`GET /schedules/{id}/slots` の各要素・`PATCH /slots/{id}`・本 API）はトップレベルに `version`（`shift_slots.version` の更新後の値）を返す。クライアントは次の操作でその値を `slotVersion` に送る（`0` 固定送信は 2 回目以降の操作で 409 `SHIFT_018` になる）。
 
@@ -1828,9 +1896,9 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 - パスの `{id}` が移動元の枠。`targetSlotId` は**同じシフト表**の別の枠であること
 - `sourceSlotVersion` / `targetSlotVersion`: 必須。両枠の楽観的ロック（現行値と一致しなければ 409）
 
-**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の時間帯が同じメンバーの他の枠と重なる場合は `target.warnings` に警告を入れる（`PATCH /assignments` と同じ規則）
+**レスポンス（200 OK）**: `{ "source": <ShiftSlotResponse>, "target": <ShiftSlotResponse> }`。両枠とも更新後の `version` を含む。移動先の枠が、同じシフト表の別の枠（移動元は除く）と時間が重なる場合は 409 `SHIFT_042` で拒否する（【CMP-261125-2115】旧: `target.warnings` に警告）
 
-**認可・存在秘匿**: `PATCH /slots/{id}/assignments` と同じ（SYSTEM_ADMIN、または当該チームの ADMIN/DEPUTY_ADMIN）。移動先の検査は認可の後に行い、別シフト表（同チーム）・別チームの枠・不在の枠は**いずれも不在と同一の 404 `SHIFT_002`**（status・code・message まで一致）
+**認可・存在秘匿**: `PATCH /slots/{id}/assignments` と同じ（当該チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない）。移動先の検査は認可の後に行い、別シフト表（同チーム）・別チームの枠・不在の枠は**いずれも不在と同一の 404 `SHIFT_002`**（status・code・message まで一致）
 
 **エラーレスポンス**（いずれの拒否でも両枠とも変更しない）
 | ステータス | 条件 |
@@ -1838,7 +1906,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 | 400 | バリデーションエラー / 移動元と移動先が同じ枠（`COMMON_001`）/ 移動先が満員（`SHIFT_017`） |
 | 403 | 同チームの一般メンバー・SUPPORTER（`COMMON_002`） |
 | 404 | 移動元・移動先の枠が不在、越境、移動先が別シフト表（`SHIFT_002`） |
-| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同一時間帯の別枠に割当済み（`SHIFT_042`） |
+| 409 | version 不一致（`SHIFT_018`）/ 移動元に当該メンバーが割り当てられていない（`SHIFT_046`）/ 移動先に既に割り当て済み・同じシフト表の時間が重なる別枠に割当済み（`SHIFT_042`。`error.details.conflicts` に相手の枠。【CMP-261125-2115】部分重なり・包含・日またぎも拒否） |
 | 409 | 楽観的ロック競合 / 追加対象ユーザーが ABSOLUTE_REST を提出している / PUBLISHED 状態で時間帯・必要人数変更に該当する操作 |
 
 ---
@@ -1996,6 +2064,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 - 管理者全員（ADMIN + `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN）にプッシュ + アプリ内通知（「田中さんから変更依頼が届いています」）
 - ApplicationEvent: `ShiftChangeRequestCreatedEvent`
+- 依頼者本人（管理者が自分で出した依頼）には送らない（自己通知なし）。宛先・遷移先・文言の確定事項は `01_db_design.md` の `shift_change_requests`「通知」を参照
 - 監査ログ: `SHIFT_CHANGE_REQUEST_CREATED`
 
 **権限モデル（IDOR 防止）**
@@ -2102,7 +2171,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 **レスポンス（200 OK）**: 更新後の change_request を返却
 
 - **重要（ACCEPTED の運用）**: 本 API は `status` フラグの更新のみで、**実スロットの変更は別途管理者が D&D UI や `PATCH /slots/{id}/assignments` で実施する**。本ボタンは「その作業が終わった」宣言として使う設計。理由: 依頼内容が多岐にわたる（単純な交代 / 別日移動 / スロット削除等）ため、画面上で自由に編集してから「この依頼を受諾した」と記録する方が柔軟
-- 依頼者にプッシュ + アプリ内通知（「変更依頼が受諾されました」「変更依頼が却下されました: {admin_note}」）
+- 依頼者にプッシュ + アプリ内通知（「変更依頼が承認されました」「変更依頼が却下されました: {admin_note}」）
 - ApplicationEvent: `ShiftChangeRequestReviewedEvent`
 - 監査ログ: `SHIFT_CHANGE_REQUEST_REVIEWED`（`action`, `reviewed_by`, `admin_note` を記録）
 
@@ -2130,7 +2199,8 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 **レスポンス（200 OK）**: 更新後の change_request を返却（`status: "WITHDRAWN"`）
 
-- 管理者にプッシュ通知（未処理一覧から消える旨）
+- 管理者全員（ADMIN + `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN。依頼者本人が管理者でも本人は除く）にプッシュ + アプリ内通知（未処理一覧から消える旨）
+- ApplicationEvent: `ShiftChangeRequestWithdrawnEvent`
 - 監査ログ: `SHIFT_CHANGE_REQUEST_WITHDRAWN`
 
 **エラーレスポンス**
@@ -2144,41 +2214,29 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 #### `POST /api/v1/shifts/assignment-runs/{runId}/confirm-visual-review`【v2.1 新規】
 
-自動割当結果の**目視確認**を記録する。`shift_assignment_runs.visual_review_confirmed_by` / `visual_review_confirmed_at` を更新し、以降の `PATCH /publish` を可能にする。
+対象実行の目視確認を記録する。`SUCCEEDED` の実行を `CONFIRMED` にし、確認者・確認日時・任意のメモを保存する。枠への反映は後続の確定操作で行う。
 
 **リクエストボディ**
+
+ボディは任意。メモを残すときは最大500文字の `note` を指定する。
+
 ```json
 {
-  "visual_review_note": "有資格者が17時台に不在だったため2名を手動差替済。繁忙対応も目視確認OK"
+  "note": "17時台の有資格者の配置と繁忙時の担当を確認"
 }
 ```
-
-- `visual_review_note`: 任意・最大500文字。目視で気づいた調整内容や外部文脈（`§1 概要` の注意喚起に挙げた「人間関係・季節要因・スキルバランス等」）をメモとして残せる
 
 **レスポンス（200 OK）**
-```json
-{
-  "data": {
-    "run_id": 1024,
-    "schedule_id": 1,
-    "visual_review_confirmed_by": { "id": 10, "display_name": "田中太郎" },
-    "visual_review_confirmed_at": "2026-04-23T11:00:00+09:00",
-    "visual_review_note": "…"
-  }
-}
-```
 
-- **ApplicationEvent**: `ShiftAssignmentVisualReviewConfirmedEvent`
-- **監査ログ**: `SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED`（`run_id`, `schedule_id`, `visual_review_confirmed_by`, `visual_review_note` を記録）
-- **運用ルール**: 目視確認は冪等に再実行可能（`visual_review_confirmed_at` は直近実行時刻で上書き）。自動割当の再実行（`POST /auto-assign`）を行うと新 run が作成されるため、再度の目視確認が必要になる
-- **PUBLISHED 遷移との連動**: 自動割当を 1 回でも実行したスケジュールは、`PATCH /publish` 実行時に「**最新成功 run** の `visual_review_confirmed_at IS NOT NULL`」を必須チェック（§5 ビジネスロジック参照）
+ボディなし。成功の応答を受け取れなかった場合や画面を再読込した場合は、対象実行の詳細で目視確認の状態を確認する。既に目視確認済みなら、残存する `PROPOSED` の確定から再開する。
 
 **エラーレスポンス**
+
 | ステータス | 条件 |
 |-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | run_id が存在しない |
-| 409 | run の `status != 'SUCCEEDED'`（FAILED / CANCELLED は目視確認不要・拒否） |
+| 400 | メモが500文字を超えるなどのバリデーションエラー |
+| 404 | 対象実行が存在しない、または対象の管理権限がない |
+| 409 | 対象実行の状態が `SUCCEEDED` 以外（`SHIFT_026`） |
 
 #### `GET /api/v1/shifts/schedules/{id}/pdf`【v2.2 新規】
 
@@ -2270,3 +2328,37 @@ Authorization: Bearer ...
 ---
 
 *前: [01_db_design.md](01_db_design.md) | 次: [03_business_logic.md](03_business_logic.md)*
+
+---
+
+### チームシフト設定（副管理者への閲覧許可の切替・CMP-261125-2114）
+
+#### `GET /api/v1/teams/{slug}/shift-settings`
+
+チームのシフト設定を取得する（チームの在籍メンバー）。設定行が無ければ既定値で自動作成する。
+
+**レスポンス**
+```json
+{
+  "teamId": 5,
+  "reminder48hEnabled": true,
+  "reminder24hEnabled": true,
+  "reminder12hEnabled": false,
+  "deputyShiftViewEnabled": false,
+  "deputyHourlyRateViewEnabled": false
+}
+```
+
+#### `PATCH /api/v1/teams/{slug}/shift-settings`
+
+チームのシフト設定を更新する。**当該チームに在籍中の** ADMIN と `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN だけ（それ以外は 403 `COMMON_002`。退会＝チーム離脱済みでロール（user_roles）だけ残った ADMIN も不可）。**ただし `deputyHourlyRateViewEnabled`（時給を見せる切替）は在籍中のチーム ADMIN だけが変更できる**（マスター裁定 2026-11-25）。
+
+| 項目 | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `reminder48hEnabled` / `reminder24hEnabled` / `reminder12hEnabled` | Boolean | — | リマインド。省略（null）なら変更しない（部分更新）。**保存後の状態で**少なくとも 1 つは true（満たさない更新は 400 `COMMON_001`・保存しない） |
+| `deputyShiftViewEnabled` | Boolean | — | `MANAGE_SHIFTS` を持たない DEPUTY_ADMIN にシフトの閲覧（未公開シフト表・割当の非マスク・他人の交代/変更依頼・希望一覧/サマリー・PDF の管理者出力・ダッシュボードのシフト希望）を許すか。**既定 false**。省略（null）なら変更しない |
+| `deputyHourlyRateViewEnabled` | Boolean | — | 同じく他メンバーの時給の閲覧を許すか。**既定 false**。省略（null）なら変更しない。**null 以外を送ると、MANAGE_SHIFTS を持つ DEPUTY_ADMIN でも 403 `COMMON_002`（現在値と同じ値の再送でも拒否。リマインド等の他項目も保存しない）**。金額の開示範囲を決める設定のため ADMIN だけに限る |
+
+全項目が任意の部分更新。切替だけを送ってもリマインド 3 項目は現在値のまま維持される（CMP-261125-2114: 以前はリマインド 3 項目が必須の primitive で、切替だけの送信が 400 になる・省略項目が false で上書きされる不具合があった）。
+
+切替が ON でも許されるのは閲覧だけで、操作（作成・更新・削除・承認・時給の登録削除など）は常に `MANAGE_SHIFTS` が必要。DB 列は `team_shift_settings.deputy_shift_view_enabled` / `deputy_hourly_rate_view_enabled`（BOOLEAN NOT NULL DEFAULT FALSE。Flyway V269）。

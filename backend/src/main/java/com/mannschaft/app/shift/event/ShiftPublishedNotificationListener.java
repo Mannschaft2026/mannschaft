@@ -63,7 +63,7 @@ public class ShiftPublishedNotificationListener {
                     new String[0],
                     NotificationPriority.NORMAL,
                     SOURCE_TYPE, event.getScheduleId(),
-                    "/shifts/schedules/" + event.getScheduleId(),
+                    ShiftNotificationLinks.myShift(),
                     event.getTriggeredByUserId());
 
             log.info("シフト公開通知を enqueue: scheduleId={}, teamId={}（受信者展開はワーカーへ移譲）",

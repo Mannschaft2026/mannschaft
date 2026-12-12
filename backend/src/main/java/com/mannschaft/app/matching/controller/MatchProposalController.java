@@ -37,6 +37,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 応募コントローラー。応募のCRUD・承諾・拒否・取り下げ・キャンセルAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "マッチング応募", description = "F08.1 マッチング応募CRUD・ステータス管理")
 @RequiredArgsConstructor
@@ -164,7 +165,7 @@ public class MatchProposalController {
     @GetMapping("/api/v1/teams/{teamId}/matching/proposals")
     @Operation(summary = "自チームの応募一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     @RequireFeature("FEATURE_MATCHING_ENABLED")
     public ResponseEntity<PagedResponse<ProposalResponse>> listTeamProposals(
             @PathVariable Long teamId,
@@ -183,7 +184,7 @@ public class MatchProposalController {
     @GetMapping("/api/v1/teams/{teamId}/matching/cancellations")
     @Operation(summary = "チームのキャンセル履歴一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<CancellationSummaryResponse>> getCancellationHistory(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "0") int page,

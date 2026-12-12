@@ -1,3 +1,5 @@
+import { isReservedSlug } from '~/utils/reservedSlug'
+
 /**
  * ルート（URL）を正本として {@code useScopeStore} の現在スコープを同期する。
  *
@@ -21,6 +23,12 @@
  * <p>所属していないスコープ（自分の一覧に無い slug ＝ 公開ページの閲覧など）では
  * 何もしない。権限の無いスコープを現在スコープに据えると、以後の管理画面が
  * 403 を返し続けるだけで利用者の役に立たないため。</p>
+ *
+ * <p>未ログインでは何もしない（所属一覧を取りに行かない）。所属スコープはログイン済みの利用者にだけあり、
+ * 認証必須の {@code /api/v1/me/teams} を未ログインで叩くと 401 になって {@code useApi} の 401 処理が
+ * {@code /login} へ誘導してしまう。未ログインで開ける {@code /teams/{slug}/**} の画面（公開ページ、
+ * 先行リリースで閉鎖した範囲外ページの閉鎖表示。CMP-261201-2347 A4-1）がログイン画面に上書きされるため。
+ * 取得済みの番人（1 度だけ試みる）も立てないので、ログイン後に踏めば取りに行く。</p>
  */
 
 /** ルートから解決したスコープ種別と slug。 */
@@ -34,22 +42,21 @@ export interface ParsedScopeRoute {
  * スコープ種別と slug を返す。それ以外は null。
  *
  * <p>{@code /teams}（ハブ）や {@code /teams/search}（検索ページ）は
- * 個別スコープではないので null を返す。</p>
+ * 個別スコープではないので null を返す。予約語の判定は BE と共有の isReservedSlug（utils/reservedSlug.ts）。</p>
  */
-const RESERVED_SLUGS = new Set(['search', 'new'])
-
 export function parseScopeRoute(path: string): ParsedScopeRoute | null {
   const pathname = path.split('?')[0]?.split('#')[0] ?? ''
   const segments = pathname.split('/').filter(Boolean)
   const head = segments[0]
   const slug = segments[1]
-  if (!slug || RESERVED_SLUGS.has(slug)) return null
+  if (!slug || isReservedSlug(slug)) return null
   if (head === 'teams') return { scopeType: 'team', slug }
   if (head === 'organizations') return { scopeType: 'organization', slug }
   return null
 }
 
 export function useScopeRouteSync() {
+  const authStore = useAuthStore()
   const scopeStore = useScopeStore()
   const teamStore = useTeamStore()
   const orgStore = useOrganizationStore()
@@ -77,6 +84,7 @@ export function useScopeRouteSync() {
   async function syncFromPath(path: string): Promise<boolean> {
     const parsed = parseScopeRoute(path)
     if (!parsed) return false
+    if (!authStore.isAuthenticated) return false
 
     if (parsed.scopeType === 'team') {
       await ensureMyTeams()

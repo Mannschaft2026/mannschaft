@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver;
 import com.mannschaft.app.common.visibility.ContentStatus;
 import com.mannschaft.app.common.visibility.FollowBatchService;
@@ -23,6 +24,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
+import com.mannschaft.app.payment.spi.ClosedPaywallAudience;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 
 /**
@@ -48,6 +50,8 @@ public class BlogPostVisibilityResolver
 
     private final BlogPostRepository blogPostRepository;
     private final PaymentGateService paymentGateService;
+    /** 範囲外（決済を含む）の閉鎖判定。閉鎖中の CUSTOM は所属者だけに無料で見せる（陣 A3-2）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** preview だけが事前に評価した strict 課金結果。通常の F00 context と混同しない。 */
     private record PreviewGateContext(Long contentId, GateCheckResponse gate) {
@@ -108,6 +112,13 @@ public class BlogPostVisibilityResolver
     @Override
     protected boolean evaluateCustom(BlogPostVisibilityProjection row, Long viewerUserId,
                                      UserScopeRoleSnapshot snapshot, Object additionalAxisContext) {
+        // 決済無効（範囲外の閉鎖中）は課金ゲートが無料扱い（誰でも閲覧可）を返すため、CUSTOM の可否をゲートだけで決めると
+        // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
+        if (extendedScopeGate.isClosed()) {
+            return viewerUserId != null && row != null
+                    && ClosedPaywallAudience.canViewFree(
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
+        }
         if (additionalAxisContext instanceof PreviewGatesContext context) {
             GateCheckResponse gate = row == null ? null : context.gates().get(row.id());
             // 結果にない記事は評価不能として fail-closed。CUSTOM の購入条件は本文可否（preview と同じ基準）
@@ -126,6 +137,7 @@ public class BlogPostVisibilityResolver
     public BlogPostVisibilityResolver(
             BlogPostRepository blogPostRepository,
             PaymentGateService paymentGateService,
+            ExtendedScopeGate extendedScopeGate,
             MembershipBatchQueryService membershipBatchQueryService,
             VisibilityTemplateEvaluator templateEvaluator,
             VisibilityMetrics visibilityMetrics,
@@ -135,6 +147,7 @@ public class BlogPostVisibilityResolver
                 followBatchService, auditLogService);
         this.blogPostRepository = blogPostRepository;
         this.paymentGateService = paymentGateService;
+        this.extendedScopeGate = extendedScopeGate;
     }
 
     @Override
@@ -179,6 +192,12 @@ public class BlogPostVisibilityResolver
         if (viewerUserId == null || row == null || row.id() == null) {
             // 未認証またはデータ不整合 → fail-closed（漏洩より過剰遮断・03_security §4）
             return false;
+        }
+        // 決済無効（範囲外の閉鎖中）は課金ゲートが無料扱い（誰でも閲覧可）を返すため、CUSTOM の可否をゲートだけで決めると
+        // 他テナント・非所属にも本文が見える。閉鎖中の無料扱いは所属者だけ（陣 A3-2・マスター裁可 2026-12-06）。
+        if (extendedScopeGate.isClosed()) {
+            return ClosedPaywallAudience.canViewFree(
+                    snapshot, viewerUserId, row.authorUserId(), row.scopeType(), row.scopeId());
         }
         return paymentGateService.checkAccess(CONTENT_TYPE_BLOG_POST, row.id(), viewerUserId,
                 targetOf(row))
@@ -273,6 +292,8 @@ public class BlogPostVisibilityResolver
      *   <li>{@code ARCHIVED} → {@link ContentStatus#ARCHIVED}</li>
      *   <li>{@code DRAFT} / {@code PENDING_REVIEW} / {@code PENDING_SELF_REVIEW} / {@code REJECTED}
      *       → {@link ContentStatus#DRAFT}（公開前 / 取り下げ → 作成者と SystemAdmin のみ可視）</li>
+     *   <li>{@code UNPUBLISHED}（公開後に下げた非公開・CMP-261202-1047）→ {@link ContentStatus#DRAFT}。
+     *       スコープ ADMIN/DEPUTY_ADMIN の一覧には {@code BlogPostService} が別途含める（F00 は変えない）</li>
      * </ul>
      *
      * <p>論理削除 ({@code deleted_at IS NOT NULL}) は射影段階の WHERE 句で除外されるため、
@@ -286,7 +307,7 @@ public class BlogPostVisibilityResolver
         return switch (status) {
             case PUBLISHED -> ContentStatus.PUBLISHED;
             case ARCHIVED -> ContentStatus.ARCHIVED;
-            case DRAFT, PENDING_REVIEW, PENDING_SELF_REVIEW, REJECTED -> ContentStatus.DRAFT;
+            case DRAFT, PENDING_REVIEW, PENDING_SELF_REVIEW, REJECTED, UNPUBLISHED -> ContentStatus.DRAFT;
         };
     }
 }

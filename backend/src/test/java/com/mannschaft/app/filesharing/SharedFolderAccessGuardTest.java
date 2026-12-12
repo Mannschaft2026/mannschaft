@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
@@ -48,6 +49,9 @@ class SharedFolderAccessGuardTest {
     private AccessControlService accessControlService;
 
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
     private FolderScopeAccessGuard folderScopeAccessGuard;
 
     @InjectMocks
@@ -60,6 +64,15 @@ class SharedFolderAccessGuardTest {
     private static final Long TEAM_ID = 5L;
     private static final Long ORG_ID = 7L;
     private static final Long TOURNAMENT_REF_ID = 42L;
+
+    /** ファイル ID 経路のテストは、既定ではスコープ内容の閲覧が許可される状態から始める（拒否は個別テストで上書き）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void allowScopeContentByDefault() {
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION"))
+                .thenReturn(true);
+    }
 
     private SharedFolderEntity personalFolder(Long ownerId) {
         return SharedFolderEntity.builder()
@@ -116,7 +129,7 @@ class SharedFolderAccessGuardTest {
         void PERSONAL本人_通過() {
             guard.authorizeView(personalFolder(USER_ID), USER_ID);
             // 例外が出なければ OK（個人スコープでは外部サービス呼び出しなし）
-            verify(accessControlService, never()).checkMembership(anyLong(), anyLong(), any());
+            verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -135,7 +148,7 @@ class SharedFolderAccessGuardTest {
         void TEAMメンバー_通過() {
             guard.authorizeView(teamFolder(), USER_ID);
 
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         }
 
         @Test
@@ -143,7 +156,7 @@ class SharedFolderAccessGuardTest {
         void TEAM非メンバー_403() {
             SharedFolderEntity folder = teamFolder();
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                    .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
             assertThatThrownBy(() -> guard.authorizeView(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -156,7 +169,7 @@ class SharedFolderAccessGuardTest {
         void ORGANIZATION_メンバーシップ検証() {
             guard.authorizeView(orgFolder(), USER_ID);
 
-            verify(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, ORG_ID, "ORGANIZATION");
         }
 
         @Test
@@ -172,7 +185,7 @@ class SharedFolderAccessGuardTest {
         void authorizeBaseView_minRole評価なし() {
             guard.authorizeBaseView(teamFolder(FileVisibilityRole.ADMINS_AND_ABOVE), USER_ID);
 
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
             verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
         }
     }
@@ -234,7 +247,7 @@ class SharedFolderAccessGuardTest {
 
             // 削除権限の関門は checkAdminOrAbove（メンバーシップ判定では弱すぎる）。
             verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-            verify(accessControlService, never()).checkMembership(anyLong(), anyLong(), any());
+            verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -245,7 +258,7 @@ class SharedFolderAccessGuardTest {
             assertThatCode(() -> guard.authorizeDelete(orgFolder(), USER_ID)).doesNotThrowAnyException();
 
             verify(accessControlService).checkAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
-            verify(accessControlService, never()).checkMembership(anyLong(), anyLong(), any());
+            verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -313,7 +326,7 @@ class SharedFolderAccessGuardTest {
         void ACB6_NULL_非回帰() {
             guard.authorizeView(teamFolder(null), USER_ID);
 
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
             verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
             verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
@@ -332,6 +345,49 @@ class SharedFolderAccessGuardTest {
     @Nested
     @DisplayName("B: 最低可視ロール — ファイル経路（authorizeFileView・ファイル値優先→フォルダ継承）")
     class MinVisibleRoleFile {
+
+        @Test
+        @DisplayName("越境（TEAM 所属なし・親チーム上限超過を含む）はファイル不在と同一の FILE_NOT_FOUND（FILE_SHARING_002）")
+        void 越境はファイル不在と同一() {
+            SharedFolderEntity folder = teamFolder(null);
+            SharedFileEntity file = fileIn(folder, null, false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+            // DL 認可も同じ入口を通るため同一応答
+            assertThatThrownBy(() -> guard.authorizeDownload(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("越境（ORGANIZATION 所属なし）もファイル不在と同一の FILE_NOT_FOUND")
+        void 組織越境はファイル不在と同一() {
+            SharedFolderEntity folder = orgFolder();
+            SharedFileEntity file = fileIn(folder, null, false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("他人の PERSONAL フォルダのファイルはファイル不在と同一の FILE_NOT_FOUND（FOLDER_NOT_FOUND にしない）")
+        void 他人のPERSONALはファイル不在と同一() {
+            SharedFolderEntity folder = personalFolder(OTHER_USER_ID);
+            SharedFileEntity file = fileIn(folder, null, false);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
 
         @Test
         @DisplayName("AC-B4: フォルダ=MEMBERS_AND_ABOVE・ファイル=NULL→フォルダ継承で MEMBER 可視")
@@ -527,7 +583,7 @@ class SharedFolderAccessGuardTest {
             SharedFileEntity file = fileIn(folder, null, false);
 
             assertThatCode(() -> guard.requireDownloadEnabled(folder, file)).doesNotThrowAnyException();
-            verify(accessControlService, never()).checkMembership(anyLong(), anyLong(), any());
+            verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
     }
 
@@ -725,6 +781,61 @@ class SharedFolderAccessGuardTest {
             assertThatCode(() ->
                     guard.requireParentWithinScope(parent, FileScopeType.TOURNAMENT, TOURNAMENT_REF_ID))
                     .doesNotThrowAnyException();
+        }
+    }
+
+    // ============================================================
+    // CMP-261116-0726: 大会系のファイル ID 経路は FILE_SHARING_002 に寄せる
+    // ============================================================
+
+    @Nested
+    @DisplayName("大会スコープのファイル ID 経路（存在オラクル是正）")
+    class TournamentFileRoute {
+
+        @Test
+        @DisplayName("authorizeFileView: 大会フォルダはファイル ID 経路（checkFolderViewByFileId）で判定し、フォルダ ID 経路は使わない")
+        void ファイル閲覧はファイルID経路() {
+            SharedFolderEntity folder = tournamentFolder();
+            SharedFileEntity file = fileIn(folder, null, false);
+
+            guard.authorizeFileView(folder, file, USER_ID);
+
+            verify(folderScopeAccessGuard).checkFolderViewByFileId(FILE_ID, USER_ID);
+            verify(folderScopeAccessGuard, never()).checkFolderViewByFolderId(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("authorizeFileView: ファイル ID 経路の不在応答（FILE_NOT_FOUND）がそのまま伝播する")
+        void ファイル閲覧の不在応答が伝播() {
+            SharedFolderEntity folder = tournamentFolder();
+            SharedFileEntity file = fileIn(folder, null, false);
+            willThrow(new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND))
+                    .given(folderScopeAccessGuard).checkFolderViewByFileId(FILE_ID, USER_ID);
+
+            assertThatThrownBy(() -> guard.authorizeFileView(folder, file, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("authorizeDownload: 大会フォルダもファイル ID 経路で閲覧認可を通す")
+        void ダウンロードもファイルID経路() {
+            SharedFolderEntity folder = tournamentFolder();
+            SharedFileEntity file = fileIn(folder, null, false);
+
+            guard.authorizeDownload(folder, file, USER_ID);
+
+            verify(folderScopeAccessGuard).checkFolderViewByFileId(FILE_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("authorizeTournamentFilePost: ファイル ID 経路の投稿認可（checkFolderPostByFileId）へ委譲し、フォルダ ID 経路は使わない")
+        void 大会ファイル投稿認可はファイルID経路() {
+            guard.authorizeTournamentFilePost(FILE_ID, USER_ID);
+
+            verify(folderScopeAccessGuard).checkFolderPostByFileId(FILE_ID, USER_ID);
+            verify(folderScopeAccessGuard, never()).checkFolderPostByFolderId(anyLong(), any());
         }
     }
 }
