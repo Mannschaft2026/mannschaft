@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { defineComponent, h, ref, Suspense, type Component } from 'vue'
+import { defineComponent, h, ref, Suspense, watch, type Component } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import PublicOrganizationPage from '~/pages/public/organizations/[slug]/index.vue'
 import PublicTeamPage from '~/pages/public/teams/[slug]/index.vue'
@@ -10,11 +11,11 @@ import PublicTeamPage from '~/pages/public/teams/[slug]/index.vue'
  * 先行リリース A4-2（CMP-261201-2347）公開チーム・組織ページの閉鎖中の出し分け。
  *
  *   PP-1 閉鎖中（closed）: 公開イベントのタブ・FAQ 節・FAQPage JSON-LD を出さず、公開 events / faqs API を呼ばない（AC-5/7）
- *   PP-2 未取得・取得失敗（unknown）: 閉鎖中と同じく隠す（fail-closed。AC-4）
+ *   PP-2 未取得・取得失敗（unknown）: 閉鎖中と同じく隠す（fail-closed。AC-4）。実 store の closureState を使う
+ *   PP-4 unknown → open に変わったら取り直して表示する（watch の配線）
  *   PP-3 開放中（open）: 従来どおりイベントのタブ・FAQ 節・FAQPage JSON-LD を出し、API を呼ぶ（AC-2）
  */
 const mocks = vi.hoisted(() => ({
-  open: null as unknown as { value: boolean },
   events: vi.fn(),
   faqs: vi.fn(),
   jsonLd: { value: undefined as unknown },
@@ -23,7 +24,6 @@ const mocks = vi.hoisted(() => ({
 
 mockNuxtImport('useRoute', () => () => ({ params: mocks.params, query: {}, path: '/public' }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, locale: { value: 'ja' } }))
-mockNuxtImport('useExtendedScopeOpen', () => () => mocks.open)
 mockNuxtImport('useSeoMeta', () => () => undefined)
 mockNuxtImport('useSeoPublicPage', () => (opts: { jsonLd: (ctx: unknown) => unknown }) => {
   mocks.jsonLd.value = opts.jsonLd({ canonicalUrl: 'https://example.test/x', baseUrl: 'https://example.test' })
@@ -53,9 +53,11 @@ mockNuxtImport('useFaqApi', () => () => ({
   fetchPublicOrgFaqs: mocks.faqs,
   fetchPublicTeamFaqs: mocks.faqs,
 }))
-mockNuxtImport('useAsyncData', () => async (_key: string, fn: () => Promise<unknown>, opts?: { default?: () => unknown }) => {
+mockNuxtImport('useAsyncData', () => async (_key: string, fn: () => Promise<unknown>, opts?: { default?: () => unknown, watch?: unknown[] }) => {
   const data = ref(opts?.default ? opts.default() : null)
   data.value = await fn()
+  // watch に積まれた ref が変わったら取り直す（本物の useAsyncData と同じ。unknown→open の配線の回帰検出用）
+  if (opts?.watch?.length) watch(opts.watch as never, async () => { data.value = await fn() })
   return { data, error: ref(null), refresh: vi.fn() }
 })
 
@@ -92,8 +94,7 @@ const pages: Array<[string, Component]> = [
 
 describe('公開ページの閉鎖中の出し分け（先行リリース A4-2）', () => {
   beforeEach(() => {
-    // テンプレートで自動展開されるよう実 ref にする（plain object だと真偽判定が常に true になる）
-    mocks.open = ref(false)
+    setActivePinia(createPinia())
     mocks.events.mockReset()
     mocks.faqs.mockReset()
     mocks.events.mockResolvedValue({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 20 })
@@ -102,9 +103,9 @@ describe('公開ページの閉鎖中の出し分け（先行リリース A4-2�
   })
 
   describe.each(pages)('%s', (_name, page) => {
-    // 閉鎖中と未取得（unknown）はどちらも useExtendedScopeOpen が false になる（fail-closed）
-    it.each(['PP-1 閉鎖中', 'PP-2 未取得・取得失敗'])('%s: イベントのタブ・FAQ 節・FAQPage を出さず API を呼ばない', async () => {
-      mocks.open.value = false
+    // 実 store の closureState を使う（composable を mock しない）。閉鎖中も未取得も `open` 以外は隠す（fail-closed）
+    it.each([['PP-1 閉鎖中', 'closed'], ['PP-2 未取得・取得失敗', 'unknown']] as const)('%s: イベントのタブ・FAQ 節・FAQPage を出さず API を呼ばない', async (_l, state) => {
+      useFeatureFlagStore().closureState = state
       const w = await render(page)
       expect(w.find('[data-tab="events"]').exists()).toBe(false)
       expect(w.find('[data-testid="public-events-section"]').exists()).toBe(false)
@@ -116,8 +117,21 @@ describe('公開ページの閉鎖中の出し分け（先行リリース A4-2�
       expect(w.find('[data-tab="posts"]').exists()).toBe(true)
     })
 
+    it('PP-4 unknown から open に変わったら取り直して表示する', async () => {
+      const store = useFeatureFlagStore()
+      store.closureState = 'unknown'
+      const w = await render(page)
+      expect(mocks.faqs).not.toHaveBeenCalled()
+      store.closureState = 'open'
+      await flushPromises()
+      expect(mocks.faqs).toHaveBeenCalled()
+      expect(mocks.events).toHaveBeenCalled()
+      expect(w.find('[data-tab="events"]').exists()).toBe(true)
+      expect(w.find('[data-testid="public-faq-section"]').exists()).toBe(true)
+    })
+
     it('PP-3 開放中: 従来どおり出し、API を呼ぶ', async () => {
-      mocks.open.value = true
+      useFeatureFlagStore().closureState = 'open'
       const w = await render(page)
       expect(w.find('[data-tab="events"]').exists()).toBe(true)
       expect(w.find('[data-testid="public-events-section"]').exists()).toBe(true)
