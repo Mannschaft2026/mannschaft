@@ -8,6 +8,8 @@ const props = defineProps<{
   teamId: string
   studentUserId: number
   submitting?: boolean
+  initialDate?: string
+  allowedNoticeTypes?: readonly FamilyNoticeType[]
 }>()
 
 const emit = defineEmits<{
@@ -19,8 +21,8 @@ const { userTimezone } = useDatetime()
 
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
 
-const attendanceDate = ref(today)
-const noticeType = ref<FamilyNoticeType>('ABSENCE')
+const attendanceDate = ref(props.initialDate ?? today)
+const noticeType = ref<FamilyNoticeType>(props.allowedNoticeTypes?.[0] ?? 'ABSENCE')
 const reason = ref<FamilyNoticeReason | undefined>(undefined)
 const reasonDetail = ref('')
 const expectedArrivalTime = ref('')
@@ -32,6 +34,9 @@ const NOTICE_TYPE_OPTIONS: { value: FamilyNoticeType; label: () => string }[] = 
   { value: 'EARLY_LEAVE', label: () => t('school.familyNotice.noticeType.EARLY_LEAVE') },
   { value: 'OTHER', label: () => t('school.familyNotice.noticeType.OTHER') },
 ]
+const availableNoticeTypes = computed(() => NOTICE_TYPE_OPTIONS.filter(
+  ({ value }) => props.allowedNoticeTypes?.includes(value) ?? true,
+))
 
 const REASON_OPTIONS = computed(() =>
   ABSENCE_REASONS.map((value) => ({
@@ -87,7 +92,7 @@ function onSubmit(): void {
         </label>
         <div class="flex gap-2 flex-wrap" data-testid="family-notice-type">
           <button
-            v-for="opt in NOTICE_TYPE_OPTIONS"
+            v-for="opt in availableNoticeTypes"
             :key="opt.value"
             type="button"
             class="px-3 py-2 rounded-lg text-sm font-medium transition-colors"

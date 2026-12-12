@@ -232,6 +232,11 @@ public class SchoolAttendanceAccessPolicy {
     // 生徒単位の閲覧（本人・保護者・教職員）
     // ========================================
 
+    /** 保護者専用の閲覧・連絡送信では、本人や教職員の経路に広げず ACTIVE なケアリンクを要求する。 */
+    public void checkGuardianCareLink(Long guardianId, Long studentUserId) {
+        accessControlService.checkCareLink(guardianId, studentUserId);
+    }
+
     /**
      * 閲覧者が対象生徒本人、または対象生徒への ACTIVE な careLink を持つ保護者かを返す。
      *

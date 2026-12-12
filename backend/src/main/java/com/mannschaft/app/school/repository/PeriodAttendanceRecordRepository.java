@@ -5,6 +5,7 @@ import com.mannschaft.app.school.entity.PeriodAttendanceRecordEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,11 +18,15 @@ public interface PeriodAttendanceRecordRepository extends JpaRepository<PeriodAt
 
     /** 開始候補のページに含まれる生徒の指定時限記録を一括取得する。 */
     List<PeriodAttendanceRecordEntity> findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
-            Long teamId, LocalDate attendanceDate, Integer periodNumber, java.util.Collection<Long> studentUserIds);
+            Long teamId, LocalDate attendanceDate, Integer periodNumber, Collection<Long> studentUserIds);
 
     /** 生徒の特定日の全時限出欠を取得する（タイムライン表示用）。 */
     List<PeriodAttendanceRecordEntity> findByStudentUserIdAndAttendanceDateOrderByPeriodNumberAsc(
             Long studentUserId, LocalDate attendanceDate);
+
+    /** 保護者に閲覧が許可された現役クラスの同日記録だけを一括で取得する。 */
+    List<PeriodAttendanceRecordEntity> findByStudentUserIdAndAttendanceDateAndTeamIdInOrderByPeriodNumberAscTeamIdAsc(
+            Long studentUserId, LocalDate attendanceDate, Collection<Long> teamIds);
 
     /** 生徒の直前時限の出欠を取得する（移動検知用）。 */
     Optional<PeriodAttendanceRecordEntity> findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber(

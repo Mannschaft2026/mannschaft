@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.dto.AttendancePermissionsResponse;
 import com.mannschaft.app.school.entity.ClassHomeroomEntity;
 import com.mannschaft.app.school.repository.ClassHomeroomRepository;
@@ -27,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +61,17 @@ class SchoolAttendanceAccessPolicyTest {
         when(classHomeroomRepository.findActiveByTeamId(anyLong(), any())).thenReturn(List.of());
         // 既定では全員がチームの有効なメンバー。退会者は個別テストで false にする。
         when(scopeContentAccessGate.canAccessScopeContent(anyLong(), anyLong(), eq("TEAM"))).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("保護者専用経路は認証中の保護者から児童への ACTIVE なケアリンクを要求する")
+    void requiresActiveGuardianCareLink() {
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                .when(accessControlService).checkCareLink(MAIN, OTHER);
+
+        assertThatThrownBy(() -> policy.checkGuardianCareLink(MAIN, OTHER))
+                .isInstanceOf(BusinessException.class);
+        verify(accessControlService).checkCareLink(MAIN, OTHER);
     }
 
     private static ClassHomeroomEntity row(Long main, String assistants) {

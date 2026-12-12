@@ -83618,7 +83618,7 @@
           "学校出欠管理"
         ],
         "summary": "保護者連絡送信",
-        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。",
+        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。",
         "operationId": "submitNotice",
         "requestBody": {
           "content": {
@@ -149561,6 +149561,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListAttendanceHistoryItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "ケア対象児童の学校出欠タイムライン",
+        "description": "保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。",
+        "operationId": "getChildTimeline",
+        "parameters": [
+          {
+            "name": "studentUserId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseGuardianSchoolAttendanceTimelineResponse"
                 }
               }
             }
@@ -257113,6 +257155,80 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ApiResponseGuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GuardianSchoolAttendanceTimelineResponse"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceClass": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          }
+        }
+      },
+      "GuardianSchoolAttendancePeriod": {
+        "type": "object",
+        "properties": {
+          "lateMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periodNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ATTENDING",
+              "PARTIAL",
+              "ABSENT",
+              "UNDECIDED"
+            ]
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "attendanceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendanceClass"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendancePeriod"
+            }
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

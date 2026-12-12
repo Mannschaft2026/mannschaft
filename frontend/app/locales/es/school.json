@@ -152,6 +152,13 @@
       "exportCsv": "Exportar CSV",
       "noData": "Sin datos disponibles"
     },
+    "guardianAttendance": {
+      "title": "Asistencia escolar de tus hijos",
+      "cardDescription": "Consulta la asistencia por hora de clase y notifica una ausencia o un retraso",
+      "writeNotice": "Notificar ausencia o retraso",
+      "selectClass": "Selecciona la clase a la que deseas avisar",
+      "noClasses": "No hay clases en las que esté inscrito el menor a las que puedas avisar."
+    },
     "timeline": {
       "title": "Línea de tiempo de asistencia diaria",
       "date": "Fecha",

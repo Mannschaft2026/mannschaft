@@ -12,9 +12,14 @@ import org.springframework.stereotype.Component;
 public class PrivateSelfAccessGuard {
     public Long requireSelfAccess(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        if (request.getAttribute("originalAdminId") != null) {
+        if (isAdminImpersonation(request)) {
             throw new BusinessException(UserOperationErrorCode.NOT_ALLOWED);
         }
         return SecurityUtils.getCurrentUserId();
+    }
+
+    /** 変身フィルターだけが設定する属性で、元の管理者がいるか判定する。 */
+    public boolean isAdminImpersonation(HttpServletRequest request) {
+        return request.getAttribute("originalAdminId") != null;
     }
 }

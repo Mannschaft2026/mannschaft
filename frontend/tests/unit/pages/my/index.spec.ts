@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import MyPageHub from '~/pages/my/index.vue'
 import { matchGateKey } from '~/constants/featureGates'
+import type { CareLinkResponse } from '~/types/careLink'
 
 /**
  * マイページハブ `pages/my/index.vue` の機能フラグ連動のユニットテスト。
@@ -37,6 +39,10 @@ mockNuxtImport('useOnboardingApi', () => () => ({
   listMyProgresses: mockListMyProgresses,
 }))
 
+type CareRecipient = Pick<CareLinkResponse, 'careRecipientUserId' | 'careRecipientDisplayName' | 'careCategory' | 'status'>
+const mockGetMyRecipients = vi.fn<() => Promise<{ data: CareRecipient[] }>>()
+mockNuxtImport('useCareLinkApi', () => () => ({ getMyRecipients: mockGetMyRecipients }))
+
 const mockCaptureQuiet = vi.fn()
 mockNuxtImport('useErrorReport', () => () => ({
   captureQuiet: mockCaptureQuiet,
@@ -67,7 +73,10 @@ const SHIFT_AVAILABILITY = '/my/shift-availability'
 /** 描画されたカードの遷移先パス一覧を取る（文言に依存しないのでロケール非依存）。 */
 async function renderedLinks(): Promise<string[]> {
   const wrapper = await mountSuspended(MyPageHub)
-  return wrapper.findAll('a[href]').map((a) => a.attributes('href') ?? '')
+  await flushPromises()
+  const links = wrapper.findAll('a[href]').map((a) => a.attributes('href') ?? '')
+  wrapper.unmount()
+  return links
 }
 
 /**
@@ -82,6 +91,7 @@ async function renderedLinks(): Promise<string[]> {
  */
 beforeAll(async () => {
   disabledKeys = new Set()
+  mockGetMyRecipients.mockResolvedValue({ data: [] })
   const warmup = await mountSuspended(MyPageHub)
   warmup.unmount()
 })
@@ -90,6 +100,7 @@ describe('pages/my/index.vue — カードの機能フラグ連動', () => {
   beforeEach(() => {
     disabledKeys = new Set()
     mockListMyProgresses.mockClear()
+    mockGetMyRecipients.mockReset().mockResolvedValue({ data: [] })
   })
 
   it('MY-005: ゲート対応表の前提（金銭3画面の gate_key）', () => {
@@ -163,5 +174,47 @@ describe('pages/my/index.vue — カードの機能フラグ連動', () => {
     expect(links).toContain(RECEIPTS)
     expect(links).toContain(BULK_PAYMENT)
     expect(links).toContain(TOURNAMENT_FEES)
+  })
+
+  it('有効な児童のケアリンクだけから子ども別カードを1人1枚表示する', async () => {
+    const first = { careRecipientUserId: 101, careRecipientDisplayName: 'Child A', careCategory: 'MINOR', status: 'ACTIVE' } as const
+    mockGetMyRecipients.mockResolvedValue({ data: [
+      first,
+      first,
+      { ...first, careRecipientUserId: 202, careRecipientDisplayName: 'Child B' },
+      { ...first, careRecipientUserId: 303, status: 'PENDING' },
+      { ...first, careRecipientUserId: 404, status: 'REVOKED' },
+      { ...first, careRecipientUserId: 505, careCategory: 'ELDERLY' },
+    ] })
+
+    const links = await renderedLinks()
+
+    expect(links.filter((href) => href.startsWith('/my/school-attendance/'))).toEqual([
+      '/my/school-attendance/101', '/my/school-attendance/202',
+    ])
+    expect(links).toContain(MY_SHIFT)
+  })
+
+  it.each(['FEATURE_FAMILY_CARE_ENABLED', 'FEATURE_EXTENDED_SCOPE_ENABLED'])('%s が無効ならケア対象取得を行わず、既存カードを表示する', async (key) => {
+    disabledKeys = new Set([key])
+
+    const links = await renderedLinks()
+
+    expect(matchGateKey('/my/school-attendance/101')).toBe('FEATURE_FAMILY_CARE_ENABLED')
+    expect(mockGetMyRecipients).not.toHaveBeenCalled()
+    expect(links.some((href) => href.startsWith('/my/school-attendance/'))).toBe(false)
+    expect(links).toContain(MY_SHIFT)
+  })
+
+  it('ケア対象を取得できない場合はエラーを表示し、既存カードを維持する', async () => {
+    mockGetMyRecipients.mockRejectedValue(new Error('unavailable'))
+
+    const wrapper = await mountSuspended(MyPageHub)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="guardian-school-attendance-error"]').exists()).toBe(true)
+    expect(wrapper.findAll('a[href^="/my/school-attendance/"]')).toHaveLength(0)
+    expect(wrapper.find(`a[href="${MY_SHIFT}"]`).exists()).toBe(true)
+    wrapper.unmount()
   })
 })
