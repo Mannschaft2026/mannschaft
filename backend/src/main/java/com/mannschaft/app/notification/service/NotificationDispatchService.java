@@ -4,6 +4,7 @@ import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.NotificationSourceTypeMapper;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.notification.NotificationMapper;
+import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.NotificationType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -69,6 +71,13 @@ public class NotificationDispatchService {
     private final com.mannschaft.app.moduleevent.api.ModuleEventNoticeOutboxApi moduleEventNotices;
 
     /**
+     * CMP-261124-0159 PR-N（F00 §20.3.1・§20.5.5 の {@code /user/queue/notifications}）: 送り元が非公開チームで、受信者が
+     * そのチームの正式メンバー以上でない通知は、WebSocket・Web Push のどちらへも送出しない。受信者（本人以外の宛先）の
+     * 資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。一覧からも同じ条件で外れる（{@code NotificationRepository#TEAM_CONTENT_CAP}）。
+     */
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    /**
      * 通知を配信する。ユーザーの設定を確認し、有効なチャネルに送信する。
      * 確認通知（CONFIRMABLE_NOTIFICATION*）は opt-out 設定を無視して強制配信する。
      *
@@ -98,6 +107,13 @@ public class NotificationDispatchService {
             log.warn("通知配信スキップ (visibility deny): userId={}, type={}, sourceType={}, sourceId={}",
                     userId, notification.getNotificationType(),
                     notification.getSourceType(), notification.getSourceId());
+            return;
+        }
+
+        // 送り元が非公開チームで受信者が正式メンバー未満なら送出しない（確認通知の強制配信より先に判定する）
+        if (isBeyondTeamContentCap(notification)) {
+            log.info("通知配信スキップ (親チーム上限): userId={}, type={}, teamId={}",
+                    userId, notification.getNotificationType(), notification.getScopeId());
             return;
         }
 
@@ -182,6 +198,11 @@ public class NotificationDispatchService {
         }
         Map<Long, List<PushSubscriptionEntity>> subsMap = pushSubscriptionRepository.findByUserIdIn(userIds).stream()
                 .collect(Collectors.groupingBy(PushSubscriptionEntity::getUserId));
+        // CMP-261124-0159 PR-N: 送り元が非公開チームなら、正式メンバー以上でない受信者をチャンク単位で一括判定して外す
+        // （区分 (b)。問い合わせは人数に比例しない。公開側のチーム・TEAM 以外は空集合）
+        Set<Long> beyondCap = sample.getScopeType() == NotificationScopeType.TEAM
+                ? scopeContentAccessGate.findUserIdsBeyondTeamContentCap(scopeId, userIds)
+                : Set.of();
 
         // 行が無い受信者の種別既定値（DAILY_DIGEST のみ false 等）。isTypeEnabled と同一の既定。
         boolean typeDefaultEnabled = NotificationType.fromValue(type)
@@ -191,6 +212,11 @@ public class NotificationDispatchService {
         int delivered = 0;
         for (NotificationEntity n : chunk) {
             try {
+                if (isOutsideChunkTeamCap(n, sample, beyondCap)) {
+                    log.info("チャンク配信スキップ (親チーム上限): userId={}, type={}, teamId={}",
+                            n.getUserId(), n.getNotificationType(), n.getScopeId());
+                    continue;
+                }
                 if (dispatchFromPrefetched(n, scopeEnabledMap, typeEnabledMap, subsMap, typeDefaultEnabled)) {
                     delivered++;
                 }
@@ -298,6 +324,32 @@ public class NotificationDispatchService {
             return true;
         }
         return visibilityChecker.canView(refType.get(), sourceId, notification.getUserId());
+    }
+
+    /**
+     * 送り元が非公開チームで、受信者がそのチームの正式メンバー以上でないか（CMP-261124-0159 PR-N。区分 (b)）。
+     * 公開側のチーム・TEAM 以外のスコープは false（従来どおり送る）。
+     */
+    private boolean isBeyondTeamContentCap(NotificationEntity notification) {
+        if (notification.getScopeType() != NotificationScopeType.TEAM || notification.getScopeId() == null) {
+            return false;
+        }
+        return scopeContentAccessGate.isBeyondTeamContentCap(notification.getUserId(), notification.getScopeId(), "TEAM");
+    }
+
+    /**
+     * チャンク配信で、受信者が親チーム上限の外か（CMP-261124-0159 PR-N）。チャンクは送り元スコープが一様という契約で、
+     * 判定はチャンク先頭の送り元で一括に済ませてある。契約に反して先頭と異なるチームの行が混ざっていたら、
+     * 一括判定の対象外なので送らない側に倒す（fail-closed）。
+     */
+    private static boolean isOutsideChunkTeamCap(NotificationEntity n, NotificationEntity sample, Set<Long> beyondCap) {
+        if (n.getScopeType() != NotificationScopeType.TEAM) {
+            return false;
+        }
+        if (sample.getScopeType() != NotificationScopeType.TEAM || !Objects.equals(n.getScopeId(), sample.getScopeId())) {
+            return true;
+        }
+        return beyondCap.contains(n.getUserId());
     }
 
     /**

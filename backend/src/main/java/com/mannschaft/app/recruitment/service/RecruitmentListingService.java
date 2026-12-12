@@ -1070,7 +1070,9 @@ public class RecruitmentListingService {
             }
             notifiedUserIds.addAll(userIds);
         }
-        return new ArrayList<>(notifiedUserIds);
+        // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームの募集は、メンバー・サポーター・フォロワーのどの配信対象でも
+        // 正式メンバー以上にだけ知らせる（サポーター宛ては空集合になる）。公開側・組織は従来どおり。
+        return new ArrayList<>(roleService.restrictToTeamContentAudience(scopeTypeName, scopeId, notifiedUserIds));
     }
 
     // ===========================================

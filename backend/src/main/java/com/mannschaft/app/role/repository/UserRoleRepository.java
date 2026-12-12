@@ -568,6 +568,19 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p>本メソッドはロール名による限定を持たない「在籍者全員」の照会である。
      * 管理者宛の通知は {@code findAdminUserIdsByOrganizationId} など
      * {@code roles.name} で限定する別系統のクエリを使うこと（一般メンバーを混ぜてはならない）。</p>
+     *
+     * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: {@code scopeType = 'TEAM'} かつ
+     * そのチームが非公開（{@code teams.visibility = 'MEMBERS_AND_ABOVE'}）のときだけ、親チーム上限の内側（正式メンバー以上）で
+     * ない利用者を除く。公開側のチーム・組織スコープは従来どおり（挙動不変）。本メソッドの呼び出し元はすべてチームの中身を知らせる
+     * 宛先・母集団（出欠依頼・アンケート・コマメモ・公開範囲テンプレートのチーム枝・募集の配信対象）であるため、生の母集団を返す
+     * 版は残さない（絞り込みの付け忘れを構造的に無くす。呼び出し元の凍結署名も変えない）。「正式メンバー以上」は共通の門の
+     * 宛先判定 {@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（区分 (b)。SYSTEM_ADMIN の免除なし）と同じ規則:
+     * そのチームに在籍（{@code memberships.left_at IS NULL}）し、在籍が {@code role_kind = 'MEMBER'}、または在籍したうえで
+     * 明示の ADMIN / DEPUTY_ADMIN ロールを持つこと。ただし明示の GUEST ロールを持つ人は（GUEST の付与で MEMBER 種別の在籍が
+     * できても）管理者ロールが無い限り入らない（門より狭い側）。サポーター・ゲスト・在籍の無いロールだけの元管理者は入らない
+     * （不変条件「非公開チームにサポーター・ゲストが在籍しない」に頼らない）。門と結果が一致することは
+     * {@code TeamContentAudienceEquivalenceIT} が固定する。公開範囲はキャッシュせず毎回読む。COUNT 版
+     * {@link #countUserIdsByScope} も同じ条件。</p>
      */
     @Query(value =
             "SELECT DISTINCT uid FROM ( " +
@@ -590,7 +603,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
+            ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
+            "WHERE :scopeType <> 'TEAM' " +
+            "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
+            "   OR EXISTS ( SELECT 1 FROM memberships rm " +
+            "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
+            "         AND rm.left_at IS NULL " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
+            "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
+            "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
+            "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
     List<Long> findUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
@@ -626,7 +650,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
+            ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
+            "WHERE :scopeType <> 'TEAM' " +
+            "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
+            "   OR EXISTS ( SELECT 1 FROM memberships rm " +
+            "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
+            "         AND rm.left_at IS NULL " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
+            "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
+            "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
+            "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
     long countUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
@@ -1501,6 +1536,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
             "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeyset(
@@ -1609,6 +1647,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
             "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeysetSharded(
@@ -1635,10 +1676,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * 各枝を {@code ORDER BY ... LIMIT :chunk} で打ち切る（和集合の先頭 chunk 件は必ずいずれかの枝の先頭 chunk 件に含まれる）。
      * 単一シャード（{@code shardCount=1}）では {@code MOD(user_id, 1) = 0} が常に真になり、全件が対象になる。</p>
      *
+     * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: 宛先チームのうち公開範囲が非公開
+     * （{@code teams.visibility = 'MEMBERS_AND_ABOVE'}。CTE の {@code members_only = 1}）のチームからは、正式メンバー以上
+     * （在籍したうえで明示の ADMIN / DEPUTY_ADMIN ロールを持つか、在籍が {@code role_kind = 'MEMBER'} で明示の GUEST ロールを
+     * 持たない）利用者だけを母集団に入れる。{@code user_roles} の枝は
+     * 非公開チームの行を見ない（在籍の無いロールだけの元管理者・GUEST を入れない。管理者は在籍の枝から入る）。
+     * 応援者トグルが ON でも非公開チームのサポーターは入らない（不変条件に頼らない）。組織の直属メンバーは従来どおり。
+     * 総数版 {@link #countDistributionUserIdsForOrgTeamsAudience} も同じ条件。</p>
+     *
      * @param audienceId 宛先集合のキー（UUID 文字列。ハイフン付き）
      */
     @Query(value =
-            "WITH scope_teams (team_id) AS ( SELECT DISTINCT nfat.team_id FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
+            "WITH scope_teams (team_id, members_only) AS ( SELECT DISTINCT nfat.team_id, CASE WHEN t.visibility = 'MEMBERS_AND_ABOVE' THEN 1 ELSE 0 END FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
             "SELECT DISTINCT CAST(cand.user_id AS SIGNED) AS uid, cand.locale AS locale FROM ( " +
             "  ( SELECT DISTINCT ur.user_id AS user_id, u.locale AS locale FROM user_roles ur " +
             "      JOIN users u ON u.id = ur.user_id " +
@@ -1646,7 +1695,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        AND ur.user_id > :cursor " +
             "        AND MOD(ur.user_id, :shardCount) = :shardIndex " +
             "        AND ( ur.organization_id = :organizationId " +
-            "              OR ur.team_id IN (SELECT team_id FROM scope_teams) ) " +
+            "              OR ur.team_id IN (SELECT team_id FROM scope_teams WHERE members_only = 0) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sr1 WHERE sr1.user_id = ur.user_id " +
             "            AND sr1.left_at IS NULL AND sr1.role_kind = 'SUPPORTER' AND ( " +
@@ -1665,7 +1714,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        AND ms0.user_id > :cursor " +
             "        AND MOD(ms0.user_id, :shardCount) = :shardIndex " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
-            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN (SELECT team_id FROM scope_teams)) ) " +
+            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +
@@ -1678,7 +1732,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            "ORDER BY uid ASC",
+            // 和集合の先頭 chunk 件だけを返す（Pageable を持たないため明示する。各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
+            "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrgTeamsAudienceKeyset(
             @Param("organizationId") Long organizationId,
@@ -1694,13 +1750,13 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * （enqueue の自動シャード数算出用。配信と母集団の定義を厳密に一致させる）。
      */
     @Query(value =
-            "WITH scope_teams (team_id) AS ( SELECT DISTINCT nfat.team_id FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
+            "WITH scope_teams (team_id, members_only) AS ( SELECT DISTINCT nfat.team_id, CASE WHEN t.visibility = 'MEMBERS_AND_ABOVE' THEN 1 ELSE 0 END FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
             "SELECT COUNT(DISTINCT cand.user_id) FROM ( " +
             "  ( SELECT ur.user_id AS user_id FROM user_roles ur " +
             "      JOIN users u ON u.id = ur.user_id " +
             "      WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
             "        AND ( ur.organization_id = :organizationId " +
-            "              OR ur.team_id IN (SELECT team_id FROM scope_teams) ) " +
+            "              OR ur.team_id IN (SELECT team_id FROM scope_teams WHERE members_only = 0) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sr1 WHERE sr1.user_id = ur.user_id " +
             "            AND sr1.left_at IS NULL AND sr1.role_kind = 'SUPPORTER' AND ( " +
@@ -1717,7 +1773,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "      JOIN users u2 ON u2.id = ms0.user_id " +
             "      WHERE u2.deleted_at IS NULL AND u2.status = 'ACTIVE' AND ms0.left_at IS NULL " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
-            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN (SELECT team_id FROM scope_teams)) ) " +
+            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +

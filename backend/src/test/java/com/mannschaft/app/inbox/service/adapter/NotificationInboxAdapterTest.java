@@ -8,6 +8,7 @@ import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
+import com.mannschaft.app.notification.service.NotificationInboxQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,8 +49,8 @@ class NotificationInboxAdapterTest {
     private final InboxPriorityNormalizer normalizer = new InboxPriorityNormalizer();
 
     private final NotificationInboxAdapter adapter =
-            new NotificationInboxAdapter(notificationRepository, normalizer,
-                    new com.mannschaft.app.inbox.service.InboxDedupeKeyResolver());
+            new NotificationInboxAdapter(new NotificationInboxQueryService(notificationRepository),
+                    normalizer, new com.mannschaft.app.inbox.service.InboxDedupeKeyResolver());
 
     private NotificationEntity notification(Long id, String title) {
         return notification(id, title, NotificationPriority.NORMAL, LocalDateTime.now());
@@ -244,5 +245,18 @@ class NotificationInboxAdapterTest {
     void fetch_zeroWindowReturnsEmpty() {
         assertThat(adapter.fetch(USER_ID, 0)).isEmpty();
         org.mockito.Mockito.verifyNoInteractions(notificationRepository);
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 読み出し時の親チーム上限は取得の SQL 自体が掛ける
+    // （NotificationRepository#TEAM_CONTENT_CAP。実 DB で NotificationTeamContentCapIT が固定）
+    // ─────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-N: isVisibleTo は本人に見える通知の取得（親チーム上限つき）が空なら false（不在と同じ）")
+    void isVisibleTo_falseWhenHidden() {
+        given(notificationRepository.findByIdAndUserId(300L, USER_ID)).willReturn(java.util.Optional.empty());
+
+        assertThat(adapter.isVisibleTo(USER_ID, 300L)).isFalse();
     }
 }
