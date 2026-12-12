@@ -38,7 +38,7 @@ public class BillingEntitlementSummaryController {
     public ResponseEntity<ApiResponse<EntitlementSummaryResponse>> me() {
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(
-                entitlementQueryService.getSummary(EntitlementScopeKind.USER, userId)));
+                entitlementQueryService.getSummary(userId, EntitlementScopeKind.USER, userId)));
     }
 
     @GetMapping("/teams/{teamId}/entitlements")
@@ -46,7 +46,7 @@ public class BillingEntitlementSummaryController {
     @Operation(summary = "チームの権利サマリ", description = "当該チームのメンバー以上が閲覧可。")
     public ResponseEntity<ApiResponse<EntitlementSummaryResponse>> team(@PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(
-                entitlementQueryService.getSummary(EntitlementScopeKind.TEAM, teamId)));
+                entitlementQueryService.getSummary(SecurityUtils.getCurrentUserId(), EntitlementScopeKind.TEAM, teamId)));
     }
 
     @GetMapping("/organizations/{orgId}/entitlements")
@@ -54,6 +54,6 @@ public class BillingEntitlementSummaryController {
     @Operation(summary = "組織の権利サマリ", description = "当該組織のメンバー以上が閲覧可。")
     public ResponseEntity<ApiResponse<EntitlementSummaryResponse>> organization(@PathVariable Long orgId) {
         return ResponseEntity.ok(ApiResponse.of(
-                entitlementQueryService.getSummary(EntitlementScopeKind.ORG, orgId)));
+                entitlementQueryService.getSummary(SecurityUtils.getCurrentUserId(), EntitlementScopeKind.ORG, orgId)));
     }
 }

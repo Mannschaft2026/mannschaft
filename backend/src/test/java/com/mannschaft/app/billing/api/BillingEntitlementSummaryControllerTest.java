@@ -80,7 +80,7 @@ class BillingEntitlementSummaryControllerTest {
     @Test
     @DisplayName("AC: /me 200・USER スコープ（本人固定）")
     void me_200() throws Exception {
-        given(queryService.getSummary(eq(EntitlementScopeKind.USER), eq(9L)))
+        given(queryService.getSummary(eq(9L), eq(EntitlementScopeKind.USER), eq(9L)))
                 .willReturn(summary("USER", 9L));
         mockMvc.perform(get("/api/v1/me/entitlements"))
                 .andExpect(status().isOk())
@@ -93,7 +93,7 @@ class BillingEntitlementSummaryControllerTest {
     @Test
     @DisplayName("AC: /teams 200・TEAM スコープ")
     void team_200() throws Exception {
-        given(queryService.getSummary(eq(EntitlementScopeKind.TEAM), eq(123L)))
+        given(queryService.getSummary(eq(9L), eq(EntitlementScopeKind.TEAM), eq(123L)))
                 .willReturn(summary("TEAM", 123L));
         mockMvc.perform(get("/api/v1/teams/{teamId}/entitlements", 123L))
                 .andExpect(status().isOk())
@@ -104,7 +104,7 @@ class BillingEntitlementSummaryControllerTest {
     @Test
     @DisplayName("AC: /organizations 200・ORG スコープ")
     void org_200() throws Exception {
-        given(queryService.getSummary(eq(EntitlementScopeKind.ORG), eq(55L)))
+        given(queryService.getSummary(eq(9L), eq(EntitlementScopeKind.ORG), eq(55L)))
                 .willReturn(summary("ORG", 55L));
         mockMvc.perform(get("/api/v1/organizations/{orgId}/entitlements", 55L))
                 .andExpect(status().isOk())

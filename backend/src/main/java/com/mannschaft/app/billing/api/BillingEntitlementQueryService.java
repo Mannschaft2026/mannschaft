@@ -6,6 +6,9 @@ import com.mannschaft.app.billing.BillingContractChangeRepository;
 import com.mannschaft.app.billing.BillingContractChangeStatus;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingContractOperationEntity;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
+import com.mannschaft.app.billing.BillingOperationKind;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementEntity;
@@ -24,6 +27,7 @@ import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.billing.api.dto.ActiveContract;
+import com.mannschaft.app.billing.api.dto.BillingPlanChangeCancellationResponse;
 import com.mannschaft.app.billing.api.dto.EntitledFeature;
 import com.mannschaft.app.billing.api.dto.EntitlementCheckResponse;
 import com.mannschaft.app.billing.api.dto.EntitlementSummaryResponse;
@@ -67,10 +71,12 @@ public class BillingEntitlementQueryService {
     private final EntitlementRepository entitlementRepository;
     private final BillingContractRepository billingContractRepository;
     private final BillingContractChangeRepository billingContractChangeRepository;
+    private final BillingContractOperationRepository billingContractOperationRepository;
     private final FeatureCatalogRepository featureCatalogRepository;
     private final PlanFeatureRepository planFeatureRepository;
     private final PlanRepository planRepository;
     private final AccessControlService accessControlService;
+    private final BillingAccessGuard billingAccessGuard;
     private final BillingCurrentBandResolver currentBandResolver;
     private final ScopeMemberCountService scopeMemberCountService;
     private final Clock clock;
@@ -92,7 +98,7 @@ public class BillingEntitlementQueryService {
     // ============================================================
 
     /** スコープの権利サマリ（現在の契約と有効機能）を組み立てる。 */
-    public EntitlementSummaryResponse getSummary(EntitlementScopeKind scopeKind, Long scopeId) {
+    public EntitlementSummaryResponse getSummary(long actorId, EntitlementScopeKind scopeKind, Long scopeId) {
         // PAST_DUE も投影に載せる（支払失敗中でも期末まで利用でき、解約もできる・D4 / AC-65）。
         // 解約確認画面はこの投影だけを読むため、ここに出ない契約は FE から操作できない。
         List<BillingContractEntity> active = billingContractRepository
@@ -102,11 +108,18 @@ public class BillingEntitlementQueryService {
         // AC-134: 契約 N 件でも SQL は1本（契約ごとに問い合わせない）。
         Map<UUID, BillingContractChangeEntity> pendingChangeByContractId = loadPendingChanges(active);
 
+        boolean canManage = !active.isEmpty()
+                && billingAccessGuard.canManageByActorId(actorId, scopeKind, scopeId);
+
+        Map<UUID, BillingPlanChangeCancellationResponse> cancellations = canManage
+                ? loadCancellations(active) : Map.of();
+
         ActiveContract activePlan = null;
         ContractStatus activePlanStatus = null;
         List<ActiveContract> activeAddons = new ArrayList<>();
         for (BillingContractEntity c : active) {
-            ActiveContract dto = toActiveContract(c, pendingChangeByContractId.get(c.getId()));
+            ActiveContract dto = toActiveContract(c, pendingChangeByContractId.get(c.getId()),
+                    canManage, cancellations.get(c.getId()));
             if (c.getContractKind() == ContractKind.PLAN) {
                 // ACTIVE と PAST_DUE が同時に並ぶ異常時でも見え方を一意にする（ACTIVE を優先）。
                 if (activePlan == null || (activePlanStatus != ContractStatus.ACTIVE
@@ -135,7 +148,9 @@ public class BillingEntitlementQueryService {
      * DB の {@code status} / {@code cancelled_at} / {@code current_period_end} と注入 {@link Clock} だけから
      * {@link BillingCancelState} が導出する。解約 API の応答と同じ関数を使うので、両者が食い違わない。</p>
      */
-    private ActiveContract toActiveContract(BillingContractEntity c, BillingContractChangeEntity pendingChange) {
+    private ActiveContract toActiveContract(
+            BillingContractEntity c, BillingContractChangeEntity pendingChange, boolean canManage,
+            BillingPlanChangeCancellationResponse cancellation) {
         var now = LocalDateTime.now(clock);
         var endAt = c.getCurrentPeriodEnd();
         boolean scheduled = BillingCancelState.scheduled(c.getStatus(), c.getCancelledAt());
@@ -162,12 +177,15 @@ public class BillingEntitlementQueryService {
                         // AC-71: 別端末・再ログインから 3DS を再開するには変更 ID が要る。
                         .changeId(pendingChange.getId() == null ? null : pendingChange.getId().toString())
                         .status(pendingChange.getStatus().name())
+                        .toPlanKey(pendingChange.getToPlanKey())
+                        .canCancelPendingChange(canManage)
                         .effectiveAt(pendingChange.getEffectiveAt())
                         .paymentActionRequired(
                                 pendingChange.getStatus() == BillingContractChangeStatus.REQUIRES_ACTION)
                         // AC-105: 期限は pending_update の失効時刻。effectiveAt で代用しない。
                         .pendingUpdateExpiresAt(pendingChange.getPendingUpdateExpiresAt())
                         .build())
+                .pendingChangeCancellation(cancellation)
                 .changeablePlanKeys(resolveChangeablePlanKeys(c))
                 .build();
     }
@@ -226,6 +244,20 @@ public class BillingEntitlementQueryService {
                 .findByContractIdInAndStatusInAndDeletedAtIsNull(contractIds, IN_FLIGHT_CHANGE_STATUSES)) {
             // 契約1件につき進行中の変更は高々1件（PR6a 資産の pointer が同時 mutation を排他する）。
             byContractId.putIfAbsent(change.getContractId(), change);
+        }
+        return byContractId;
+    }
+
+    /** 同一スコープの契約に対する直近の取消操作を一括取得する。 */
+    private Map<UUID, BillingPlanChangeCancellationResponse> loadCancellations(
+            List<BillingContractEntity> contracts) {
+        List<UUID> contractIds = contracts.stream().map(BillingContractEntity::getId).toList();
+        Map<UUID, BillingPlanChangeCancellationResponse> byContractId = new LinkedHashMap<>();
+        for (BillingContractOperationEntity operation : billingContractOperationRepository
+                .findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        contractIds, BillingOperationKind.PLAN_CHANGE_VOID)) {
+            byContractId.putIfAbsent(operation.getContractId(), new BillingPlanChangeCancellationResponse(
+                    operation.getTargetChangeId(), operation.getId(), operation.getCancellationStatus()));
         }
         return byContractId;
     }

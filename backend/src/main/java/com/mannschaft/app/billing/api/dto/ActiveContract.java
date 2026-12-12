@@ -68,6 +68,9 @@ public class ActiveContract {
     @Schema(description = "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null", nullable = true)
     private final PendingChange pendingChange;
 
+    @Schema(description = "直近のプラン変更取消の状態。取消操作が無ければ null", nullable = true)
+    private final BillingPlanChangeCancellationResponse pendingChangeCancellation;
+
     /**
      * この契約が変更先として選べる PLAN の {@code plan_key} 一覧（PR6b-1 残務③）。
      *
@@ -122,6 +125,12 @@ public class ActiveContract {
         @Schema(description = "変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う",
                 example = "0198aaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
         private final String changeId;
+
+        @Schema(description = "変更先のプランキー")
+        private final String toPlanKey;
+
+        @Schema(description = "呼び出し元がこの変更を取り消せるか")
+        private final boolean canCancelPendingChange;
 
         @Schema(description = "変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）",
                 example = "REQUIRES_ACTION")

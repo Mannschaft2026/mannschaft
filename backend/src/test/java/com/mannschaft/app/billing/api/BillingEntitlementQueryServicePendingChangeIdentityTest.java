@@ -3,6 +3,10 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.BillingContractChangeEntity;
 import com.mannschaft.app.billing.BillingContractChangeKind;
 import com.mannschaft.app.billing.BillingContractChangeRepository;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
+import com.mannschaft.app.billing.BillingContractOperationEntity;
+import com.mannschaft.app.billing.BillingOperationKind;
+import com.mannschaft.app.billing.BillingPlanChangeCancellationStatus;
 import com.mannschaft.app.billing.BillingContractChangeStatus;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
@@ -72,10 +76,12 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
     @Mock private EntitlementRepository entitlementRepository;
     @Mock private BillingContractRepository billingContractRepository;
     @Mock private BillingContractChangeRepository billingContractChangeRepository;
+    @Mock private BillingContractOperationRepository billingContractOperationRepository;
     @Mock private FeatureCatalogRepository featureCatalogRepository;
     @Mock private PlanFeatureRepository planFeatureRepository;
     @Mock private PlanRepository planRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private BillingAccessGuard billingAccessGuard;
     @Mock private BillingCurrentBandResolver currentBandResolver;
     @Mock private ScopeMemberCountService scopeMemberCountService;
 
@@ -85,8 +91,8 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
     void setUp() {
         service = new BillingEntitlementQueryService(
                 entitlementQueryService, entitlementRepository, billingContractRepository,
-                billingContractChangeRepository, featureCatalogRepository, planFeatureRepository,
-                planRepository, accessControlService, currentBandResolver, scopeMemberCountService,
+                billingContractChangeRepository, billingContractOperationRepository, featureCatalogRepository, planFeatureRepository,
+                planRepository, accessControlService, billingAccessGuard, currentBandResolver, scopeMemberCountService,
                 Clock.fixed(EFFECTIVE_AT, ZoneId.of("Asia/Tokyo")));
     }
 
@@ -132,12 +138,51 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
         when(entitlementQueryService.entitledFeatureKeys(any(), any())).thenReturn(Set.of());
         when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());
 
-        EntitlementSummaryResponse res = service.getSummary(EntitlementScopeKind.USER, 1L);
+        EntitlementSummaryResponse res = service.getSummary(1L, EntitlementScopeKind.USER, 1L);
         ActiveContract plan = res.getActivePlan();
         assertThat(plan).isNotNull();
         ActiveContract.PendingChange pending = plan.getPendingChange();
         assertThat(pending).isNotNull();
         return pending;
+    }
+
+    @Test
+    @DisplayName("変更の決着後も直近の取消状態を再取得できる")
+    void projectsLatestCancellationAfterPendingChangeDisappears() {
+        UUID operationId = UUID.randomUUID();
+        BillingContractOperationEntity operation = BillingContractOperationEntity.builder()
+                .contractId(CONTRACT_ID).targetChangeId(CHANGE_ID)
+                .cancellationStatus(BillingPlanChangeCancellationStatus.CANCELLED).build();
+        operation.setId(operationId);
+        when(billingContractRepository.findByScopeKindAndScopeIdAndStatusInAndDeletedAtIsNull(
+                eq(EntitlementScopeKind.USER), eq(1L), anyList())).thenReturn(List.of(contract()));
+        when(billingAccessGuard.canManageByActorId(1L, EntitlementScopeKind.USER, 1L)).thenReturn(true);
+        when(billingContractOperationRepository
+                .findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        List.of(CONTRACT_ID), BillingOperationKind.PLAN_CHANGE_VOID)).thenReturn(List.of(operation));
+        when(entitlementQueryService.entitledFeatureKeys(any(), any())).thenReturn(Set.of());
+        when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());
+
+        ActiveContract plan = service.getSummary(1L, EntitlementScopeKind.USER, 1L).getActivePlan();
+        assertThat(plan.getPendingChange()).isNull();
+        assertThat(plan.getPendingChangeCancellation().changeId()).isEqualTo(CHANGE_ID);
+        assertThat(plan.getPendingChangeCancellation().operationId()).isEqualTo(operationId);
+        assertThat(plan.getPendingChangeCancellation().status()).isEqualTo(BillingPlanChangeCancellationStatus.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("変更先と現在の請求管理権限を投影する")
+    void projectsTargetAndCurrentActorPermission() {
+        when(billingAccessGuard.canManageByActorId(1L, EntitlementScopeKind.USER, 1L)).thenReturn(true);
+        ActiveContract.PendingChange pending = project(PENDING_UPDATE_EXPIRES_AT);
+        assertThat(pending.getToPlanKey()).isEqualTo("FULL");
+        assertThat(pending.isCanCancelPendingChange()).isTrue();
+    }
+
+    @Test
+    @DisplayName("管理権限がなければ取消を表示しない")
+    void deniesCancellationWithoutManagementPermission() {
+        assertThat(project(PENDING_UPDATE_EXPIRES_AT).isCanCancelPendingChange()).isFalse();
     }
 
     @Test
@@ -187,7 +232,7 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
         when(entitlementQueryService.entitledFeatureKeys(any(), any())).thenReturn(Set.of());
         when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());
 
-        EntitlementSummaryResponse res = service.getSummary(EntitlementScopeKind.USER, 1L);
+        EntitlementSummaryResponse res = service.getSummary(1L, EntitlementScopeKind.USER, 1L);
         ActiveContract plan = res.getActivePlan();
         assertThat(plan).isNotNull();
         return plan;
