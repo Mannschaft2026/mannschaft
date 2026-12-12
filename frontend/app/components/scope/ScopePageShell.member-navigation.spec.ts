@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import ScopePageShell from './ScopePageShell.vue'
 import type { ScopeTab } from '~/types/scopeShell'
@@ -20,6 +21,8 @@ function mountShell(memberTabs: ScopeTab[] = [
       memberNavigationLabelKey: 'teamShell.tab.members',
     },
     global: {
+      // タブの出し分け（先行リリース A4-2）が閉鎖状態のストアを読むため pinia を渡す。
+      plugins: [createPinia()],
       mocks: { $t: (key: string) => key },
       stubs: {
         Tabs: { template: '<div><slot /></div>' },
