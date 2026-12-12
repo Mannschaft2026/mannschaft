@@ -17,6 +17,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +43,15 @@ import java.util.Objects;
  * パス上の {@code campaignId} が「当該チームの広告主アカウントに帰属するか」を必ず検証する。
  * scope 解決を ORGANIZATION のまま流用すると越境を素通しするため、TEAM/teamId で account を解決し
  * campaign→account の帰属不一致は 403（存在有無を問わず COMMON_002）とする。</p>
+ *
+ * <p>CMP-261124-0159 PR-Z2: 読み取り（GET）には {@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")} で親チーム上限を重ねる。
+ * {@code checkAdminOrAbove} は {@code user_roles} のロールだけで判定するため、非公開チーム（{@code MEMBERS_AND_ABOVE}）の
+ * 在籍を失ってロールだけ残った元管理者も通していた。{@code AccessGuard#isScopeAdmin} は読み取りの要求で上限
+ * （{@code ScopeContentAccessGate#isBeyondTeamContentCapUnlessSystemAdmin}。閲覧者本人の読み取りなので SYSTEM_ADMIN は区分 (a) で免除）を
+ * AND し、拒否は部外者と同一の 403（COMMON_002）。従来の {@code checkAdminOrAbove} はそのまま残す（SYSTEM_ADMIN・公開チームの結果は不変）。
+ * 既存データを応答で返す書き込み（中身を返す書き込み。F00 §20.5.1。HTTP メソッドではなく応答の中身で分類する）には
+ * {@code @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(...)")} で同じ上限を重ねる（書き込みの要求では区分 (a) の
+ * 免除が効かないため、SYSTEM_ADMIN を従来どおり通す同メソッドを使う）。新規作成・削除など既存データを返さない書き込みは従来どおり。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -86,6 +96,7 @@ public class TeamAdvertiserAdCreativeController {
     /**
      * キャンペーンに紐づくクリエイティブ一覧を取得する。
      */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping
     public ApiResponse<List<AdCreativeResponse>> list(
             @PathVariable Long teamId,
@@ -97,6 +108,7 @@ public class TeamAdvertiserAdCreativeController {
     /**
      * クリエイティブを更新する。
      */
+    @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")
     @PutMapping("/{adId}")
     public ApiResponse<AdCreativeResponse> update(
             @PathVariable Long teamId,

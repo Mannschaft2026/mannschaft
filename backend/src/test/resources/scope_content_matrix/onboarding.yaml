@@ -1,0 +1,19 @@
+# CMP-261124-0159 PR-Z2（AC-0159-25 への寄与）チームのオンボーディングの読み取り 2 経路（管理者専用）。
+# 権限あり=既存の認可どおり（ADMIN・DEPUTY_ADMIN が ALLOW、MEMBER は従来どおり 403）。権限なし=部外者と同一応答。
+# 在籍なし・ロール残存の元管理者は OnboardingScopeContentAccessMatrixIT の個別検証。
+package: onboarding
+routes:
+  - id: R-onboarding-1
+    method: GET
+    path: /api/v1/teams/{teamId}/onboarding/progresses
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-onboarding-2
+    method: GET
+    path: /api/v1/teams/{teamId}/onboarding/templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

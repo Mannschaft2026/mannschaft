@@ -28,6 +28,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
@@ -61,6 +62,15 @@ import java.util.List;
  * accountId ベースの Service に委譲し、campaign 系（performance / creatives / breakdown / export）は
  * Service 内部の {@code findCampaignWithAuth(campaignId, TEAM, teamId)} で campaign→account→scope の
  * 帰属を検証する。他チームのリソースは存在有無を問わず 403。</p>
+ *
+ * <p>CMP-261124-0159 PR-Z2: 読み取り（GET）には {@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")} で親チーム上限を重ねる。
+ * {@code checkAdminOrAbove} は {@code user_roles} のロールだけで判定するため、非公開チーム（{@code MEMBERS_AND_ABOVE}）の
+ * 在籍を失ってロールだけ残った元管理者も通していた。{@code AccessGuard#isScopeAdmin} は読み取りの要求で上限
+ * （{@code ScopeContentAccessGate#isBeyondTeamContentCapUnlessSystemAdmin}。閲覧者本人の読み取りなので SYSTEM_ADMIN は区分 (a) で免除）を
+ * AND し、拒否は部外者と同一の 403（COMMON_002）。従来の {@code checkAdminOrAbove} はそのまま残す（SYSTEM_ADMIN・公開チームの結果は不変）。
+ * 既存データを応答で返す書き込み（中身を返す書き込み。F00 §20.5.1。HTTP メソッドではなく応答の中身で分類する）には
+ * {@code @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(...)")} で同じ上限を重ねる（書き込みの要求では区分 (a) の
+ * 免除が効かないため、SYSTEM_ADMIN を従来どおり通す同メソッドを使う）。新規作成・削除など既存データを返さない書き込みは従来どおり。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -88,6 +98,7 @@ public class TeamAdvertiserDashboardController {
     // ─────────────────────────────────────────────
 
     /** 自チームの広告主アカウント情報を取得する。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/account")
     public ApiResponse<AdvertiserAccountResponse> getAccount(@PathVariable Long teamId) {
         verifyTeamAccess(teamId);
@@ -95,6 +106,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 広告主アカウントのプロフィールを更新する。 */
+    @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")
     @PatchMapping("/account")
     public ApiResponse<AdvertiserAccountResponse> updateAccount(
             @PathVariable Long teamId,
@@ -104,6 +116,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 広告主ダッシュボード概要（scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/overview")
     public ApiResponse<AdvertiserOverviewResponse> overview(@PathVariable Long teamId) {
         verifyTeamAccess(teamId);
@@ -115,6 +128,7 @@ public class TeamAdvertiserDashboardController {
     // ─────────────────────────────────────────────
 
     /** 請求書一覧（org 版と同一の PagedResponse 形式 = data + meta）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/invoices")
     public PagedResponse<InvoiceSummaryResponse> listInvoices(
             @PathVariable Long teamId,
@@ -135,6 +149,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 請求書詳細（明細付き）。scope→account.id を解決し帰属検証済みの詳細を返す。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/invoices/{invoiceId}")
     public ApiResponse<InvoiceDetailResponse> getInvoice(
             @PathVariable Long teamId,
@@ -145,6 +160,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 請求書 PDF をダウンロードする。scope→account.id を解決し帰属検証済みで生成する。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/invoices/{invoiceId}/pdf")
     public ResponseEntity<byte[]> downloadInvoicePdf(
             @PathVariable Long teamId,
@@ -165,6 +181,7 @@ public class TeamAdvertiserDashboardController {
     // ─────────────────────────────────────────────
 
     /** 増額申請履歴。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/credit-limit-requests")
     public ApiResponse<List<CreditLimitRequestResponse>> listCreditLimitRequests(
             @PathVariable Long teamId) {
@@ -173,6 +190,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 増額申請を作成する（scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")
     @PostMapping("/credit-limit-requests")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<CreditLimitRequestResponse> createCreditLimitRequest(
@@ -187,6 +205,7 @@ public class TeamAdvertiserDashboardController {
     // ─────────────────────────────────────────────
 
     /** 定期レポートスケジュール一覧。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/report-schedules")
     public ApiResponse<List<ReportScheduleResponse>> listReportSchedules(
             @PathVariable Long teamId) {
@@ -220,6 +239,7 @@ public class TeamAdvertiserDashboardController {
     // ─────────────────────────────────────────────
 
     /** キャンペーン別パフォーマンス（scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/campaigns/{campaignId}/performance")
     public ApiResponse<CampaignPerformanceResponse> getCampaignPerformance(
             @PathVariable Long teamId,
@@ -232,6 +252,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** クリエイティブ別比較（A/B テスト支援・scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/campaigns/{campaignId}/creatives")
     public ApiResponse<CreativeComparisonResponse> getCreativeComparison(
             @PathVariable Long teamId,
@@ -244,6 +265,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 地域×テンプレート別内訳（scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/campaigns/{campaignId}/breakdown")
     public ApiResponse<BreakdownResponse> getBreakdown(
             @PathVariable Long teamId,
@@ -257,6 +279,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** パフォーマンスデータを CSV エクスポートする（scope=TEAM）。 */
+    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/campaigns/{campaignId}/export")
     public ResponseEntity<byte[]> exportCampaignPerformance(
             @PathVariable Long teamId,

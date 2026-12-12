@@ -1,0 +1,142 @@
+# CMP-261124-0159 PR-Z2（AC-0159-25 への寄与）チームの広告主ダッシュボード・備品ランキング・補充リンクの読み取り 18 経路（管理者専用）。
+# 権限あり=既存の認可どおり（ADMIN・DEPUTY_ADMIN が ALLOW、MEMBER は従来どおり 403）。権限なし=部外者と同一応答。
+# メッセージ型キャンペーン詳細のパス変数 {id} はハーネスがチーム ID で埋めるため、表では {campaignUuid} と書く。
+# 在籍なし・ロール残存の元管理者と、他チームの備品 ID（IDOR）は AdvertisingScopeContentAccessMatrixIT の個別検証。
+package: advertising
+routes:
+  - id: R-advertising-1
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/messaging/{campaignUuid}
+    params: { campaignUuid: "@messaging" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-2
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/messaging
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-3
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}/creatives
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-4
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}/pdf
+    params: { invoiceId: "@invoice" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-5
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/export?from=2026-01-01&to=2026-01-31
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-6
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/account
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-7
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/breakdown?from=2026-01-01&to=2026-01-31
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-8
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/performance?from=2026-01-01&to=2026-01-31
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-9
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/campaigns/{campaignId}/creatives?from=2026-01-01&to=2026-01-31
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-10
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/invoices/{invoiceId}
+    params: { invoiceId: "@invoice" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-11
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/credit-limit-requests
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-12
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/invoices
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-13
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/report-schedules
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-14
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/overview
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-15
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}
+    params: { campaignId: "@campaign" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-16
+    method: GET
+    path: /api/v1/teams/{teamId}/advertiser/ad-campaigns
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-17
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/trending
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-advertising-18
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/{equipmentItemId}/replenish-link
+    params: { equipmentItemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
