@@ -1,0 +1,229 @@
+# =============================================================================
+# E2E Real — 領収書の無効化（CMP-260902-1017）を Actions 専用 DB で実機検証する
+# =============================================================================
+# 概要:
+#   frontend/tests/e2e/real/cmp260902-1017-receipt-void.real.spec.ts は、作成 API の返却値と
+#   専用 MySQL の所有証明（GITHUB_ACTIONS・E2E_ISOLATED_DB・E2E_MYSQL_CONTAINER_ID の hostname 照合）が
+#   揃ったときだけ走る。共有の playwright.config.ts / playwright-real.config.ts からは除外され、
+#   専用設定 frontend/playwright-cmp-260902-1017.config.ts でだけ列挙される（PR #3605 再検分 P2）。
+#   このワークフローがその専用設定を、分離 DB の安全条件を保ったまま CI で実行する唯一の経路。
+#
+#   1. MySQL・Valkey のサービスコンテナを起動（この job 専用。共有 DB には繋がない）
+#   2. Spring Boot を ci プロファイルで起動（Flyway 適用）。CORS は実機 FE の 8081 だけを足す
+#   3. 範囲外 API の閉鎖キーを開く（領収書の管理 API は FEATURE_EXTENDED_SCOPE_ENABLED 配下）
+#   4. seed-e2e-data.js で e2e-dummy-1〜4・e2e-operator を投入
+#   5. FE を本番ビルドして 8081 で起動
+#   6. 専用設定で Playwright を実行（再試行なし）
+#
+# トリガー: 領収書の BE/FE・当該 spec・専用設定・本ファイルの変更（PR）と手動実行。
+# =============================================================================
+
+name: E2E Real — Receipt Void (CMP-260902-1017)
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/main/java/com/mannschaft/app/receipt/**'
+      - 'frontend/app/pages/admin/receipts.vue'
+      - 'frontend/app/composables/useReceiptApi.ts'
+      - 'frontend/app/composables/useReceiptManageAccess.ts'
+      - 'frontend/tests/e2e/real/cmp260902-1017-receipt-void.real.spec.ts'
+      - 'frontend/playwright-cmp-260902-1017.config.ts'
+      - 'backend/scripts/seed-e2e-data.js'
+      - '.github/workflows/e2e-real-receipt-void.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-real-receipt-void-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  receipt-void-real:
+    name: Receipt void real E2E (isolated DB)
+    # Playwright 1.60.0 は Ubuntu 26.04 非対応のため、対応済み OS に固定する（frontend-e2e-ci.yml と同じ）。
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: mannschaft
+          MYSQL_USER: mannschaft
+          MYSQL_PASSWORD: mannschaft
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u mannschaft -pmannschaft"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build backend JAR (テストスキップ)
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          ./gradlew bootJar -x test --no-daemon --build-cache
+
+      - name: Set up Node.js 22.23.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+
+      - name: Install seed script dependencies
+        working-directory: backend/scripts
+        run: npm ci
+
+      # Actions の MySQL 8.0 はバイナリログ有効のため、trigger/function の作成に必要（e2e-real-smoke.yml と同じ）。
+      - name: Configure MySQL for triggers/functions
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e \
+            "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      - name: Start backend (with Flyway migration)
+        env:
+          # 実機 FE の Origin だけを CI 専用に明示する（docs/security/03 §6、ワイルドカード禁止）。
+          MANNSCHAFT_ALLOWED_ORIGINS: 'http://localhost:8081,http://localhost:8080'
+        run: |
+          JAR=$(ls backend/build/libs/*.jar | grep -v plain | head -1)
+          java -jar "$JAR" --spring.profiles.active=ci > /tmp/backend.log 2>&1 &
+          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for backend health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/actuator/health > /dev/null 2>&1; then
+              echo "Backend is UP ($i/60)"
+              exit 0
+            fi
+            if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+              echo "::error::バックエンドが起動途中で終了しました"
+              tail -100 /tmp/backend.log || true
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "::error::バックエンドが 10 分以内に起動しませんでした"
+          tail -100 /tmp/backend.log || true
+          exit 1
+
+      - name: Run seed script
+        working-directory: backend/scripts
+        run: node seed-e2e-data.js
+
+      # 領収書の管理 API（ReceiptAdminController）は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED 配下で既定閉鎖。
+      # このワークフローは Valkey を持ち、ci プロファイルでは起動直後から予約バッチが isEnabled を呼んで
+      # OFF を Valkey キャッシュ（featureFlags・TTL 30分）に載せ得る。SQL で DB だけ開くとキャッシュが残り
+      # API が閉じたままになるため、キャッシュも無効化する管理 API（FeatureFlagService.updateFlag の
+      # @CacheEvict。docs/features/F12.2_feature_flag.md §7）で開く。運営アカウントはシードが作るのでシードの後に置く。
+      # 確認はキャッシュ経由で isEnabled を読む匿名公開 API で行う（DB だけでなく実際の判定が開いたことを見る）。
+      - name: Open extended-scope closure key via admin API (キャッシュも無効化)
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sf -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"e2e-operator@test.mannschaft.local","password":"TestPass2026!"}' | jq -er '.data.accessToken')
+          curl -sf -X PUT http://localhost:8080/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
+            -d '{"isEnabled":true}' | jq -e '.data.isEnabled == true' > /dev/null \
+            || { echo "::error::管理 API で閉鎖キーを ON にできませんでした"; exit 1; }
+          curl -sf http://localhost:8080/api/v1/public/feature-flags | tee /tmp/closure-key.json \
+            | jq -e '.data[] | select(.flagKey == "FEATURE_EXTENDED_SCOPE_ENABLED") | .enabled == true' | grep -q true \
+            || { echo "::error::閉鎖キーの判定（キャッシュ経由）が ON になっていません"; exit 1; }
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        env:
+          HUSKY: '0'
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+
+      - name: Start frontend on 8081
+        working-directory: frontend
+        env:
+          PORT: '8081'
+          NUXT_PUBLIC_API_BASE: http://localhost:8080
+          NUXT_INTERNAL_API_BASE: http://localhost:8080
+        run: |
+          node .output/server/index.mjs > /tmp/frontend.log 2>&1 &
+          echo "FRONTEND_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8081/ -o /dev/null; then
+              echo "Frontend is UP ($i/60)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::FE が 8081 で応答しませんでした"
+          tail -100 /tmp/frontend.log || true
+          exit 1
+
+      - name: Install Playwright Chromium (with system deps)
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run receipt void real E2E (dedicated config)
+        working-directory: frontend
+        env:
+          BASE_URL: http://localhost:8081
+          API_BASE_URL: http://localhost:8080
+          E2E_ISOLATED_DB: 'true'
+          E2E_DB_HOST: '127.0.0.1'
+          E2E_DB_PORT: '3306'
+          E2E_DB_NAME: mannschaft
+          E2E_DB_USER: mannschaft
+          E2E_DB_PASSWORD: mannschaft
+          E2E_MYSQL_CONTAINER_ID: ${{ job.services.mysql.id }}
+        run: npx playwright test -c playwright-cmp-260902-1017.config.ts --retries=0
+
+      # storageState・Cookie・トークンを含む .auth は成果物へ含めない。
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: receipt-void-real-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload server logs (失敗時)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: receipt-void-real-server-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/backend.log
+            /tmp/frontend.log
+          retention-days: 3
+
+      - name: Stop servers
+        if: always()
+        run: |
+          kill "$FRONTEND_PID" 2>/dev/null || true
+          kill "$BACKEND_PID" 2>/dev/null || true

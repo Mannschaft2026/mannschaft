@@ -1,0 +1,6 @@
+import { defineConfig, devices } from '@playwright/test'
+export default defineConfig({
+  testDir: './tests/e2e/real', testMatch: ['zz-jikki-3605.spec.ts'], fullyParallel: false, workers: 1, retries: 0,
+  reporter: [['list']], timeout: 900_000, expect: { timeout: 15_000 },
+  use: { screenshot: 'only-on-failure', trace: 'off', ...devices['Desktop Chrome'], baseURL: 'http://localhost:3002', locale: 'ja-JP', timezoneId: 'Asia/Tokyo' },
+})

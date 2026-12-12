@@ -6,7 +6,7 @@
  * 現在スコープが確定するまで API を叩かない（空の scopeId を Long へ送ると 400 になる。
  * 発行者設定画面 `receipt-settings.vue` と同じ作法）。
  */
-import type { ReceiptResponse } from '~/types/receipt'
+import type { ReceiptSummary } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
 import { formatLocalDateOnly } from '~/utils/localDate'
@@ -23,11 +23,12 @@ const {
   downloadPdf,
   sendReceiptEmail,
 } = useReceiptApi()
-const { success } = useNotification()
+const { success, warn } = useNotification()
 const { handleApiError } = useErrorHandler()
 const { formatDate } = useDatetime()
 
 const scopeStore = useScopeStore()
+const authStore = useAuthStore()
 // 領収書 API はクエリ scopeId に数値 ID のみ受ける（slug は 400）。ストアの識別子を数値へ解決して渡す（CMP-261126-1100）
 const { resolveScopeNumericId } = useScopeNumericId()
 const scopeId = computed(() => scopeStore.current.id ?? '')
@@ -41,16 +42,49 @@ const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 useAdminScopeGuard('DEPUTY_ADMIN', undefined, { silentLoadError: true })
 // CMP-261208-1107: 領収書の管理は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（BE の ReceiptManageAccessGuard と同じ判定）。
 // 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」だけを出す（案内先は置かない。マスター裁定 2026-12-11）。
+// 無効化はさらに所属スコープ ADMIN に限る（下の canVoid。CMP-260902-1017）。
 const manageAccess = useReceiptManageAccess(computed(() => scopeStore.current.type), scopeId)
 const manageState = manageAccess.state
 const canManage = computed(() => manageState.value === 'allowed')
-const scopeReady = computed(() => !isPersonalScope.value && !!scopeId.value)
+const scopeReady = computed(() =>
+  ['team', 'organization'].includes(scopeStore.current.type) && !!scopeId.value,
+)
+const scopeKey = computed(() => scopeReady.value ? `${scopeType.value}:${scopeId.value}` : null)
 
-const receipts = ref<ReceiptResponse[]>([])
+const receipts = ref<ReceiptSummary[]>([])
 const loading = ref(false)
 const totalRecords = ref(0)
 const page = ref(0)
 const rows = ref(20)
+const loadedScopeKey = ref<string | null>(null)
+// 一覧取得の失敗。空一覧（該当なし）と区別して DashboardErrorState（再試行付き）を出す（FRONTEND_CODING_CONVENTION
+// 「取得失敗を空状態へフォールバックさせてはならない」）。旧ページの行は出さないので、その行の操作もできない。
+const loadFailure = ref<{ error: unknown } | null>(null)
+// 権限情報（所属一覧・/me/permissions）の取得失敗。「権限がない（forbidden）」とは区別し、再試行付きで出す。
+// 一覧エラーの再試行中に権限取得も失敗したとき、再試行の手段を失わせない（PR #3605 4回目検分 P2）。
+const permissionFailure = ref<{ error: unknown } | null>(null)
+let loadRequestSequence = 0
+// 権限確認からやり直す refresh() の通し番号。スコープ切替で前スコープの確認が後から終わっても、
+// その結果でエラーを記録したり（切替先の）一覧を取り直したりしない（PR #3605 5回目検分 P2）。
+let refreshSequence = 0
+// 承認の送信中の行 ID。応答前の連打で同じ下書きへ承認を二重送信しない（BE も行ロックで採番を 1 回に限る）。
+const approvingIds = ref<ReadonlySet<number>>(new Set())
+
+// 同じスコープの一覧取得が成功して表示中のときだけ true（取得中・失敗・別スコープの一覧では操作を出さない）。
+// SYS の兼任も UI では対象外（BE は兼任 ADMIN の無効化を許可するが、新 UI では出さない。F08.4 §2）。
+const listReady = computed(() =>
+  !!authStore.user && !authStore.isSystemAdmin && !loading.value
+  && !!scopeKey.value && loadedScopeKey.value === scopeKey.value,
+)
+
+// 無効化は管理権限（CMP-261208-1107）に加えてスコープ ADMIN 限定（CMP-260902-1017。
+// BE voidReceipt / bulkVoidReceipts の isAdmin 判定と同じ。RECEIPT_MANAGE を委譲された DEPUTY_ADMIN にも出さない）。
+// 判定は一覧の閲覧を許可したのと同じ /me/permissions の応答（scopeAdmin）で行う。所属一覧にキャッシュされたロールは
+// 別セッションでの降格を反映せず、古い ADMIN で無効化ボタンを出して 403 になるため使わない。
+const canVoid = computed(() => canManage.value && manageAccess.scopeAdmin.value && listReady.value)
+// 承認は BE approveReceipt の ReceiptManageAccessGuard（ADMIN、または RECEIPT_MANAGE 付き DEPUTY_ADMIN）と同じ。
+// 管理権限（allowed）がその判定そのものなので、一覧が表示中なら下書きの行にだけ出す。
+const canApprove = computed(() => canManage.value && listReady.value)
 
 // 新規発行ダイアログ
 const showIssueDialog = ref(false)
@@ -66,6 +100,7 @@ const issueSubmitting = ref(false)
 // 無効化ダイアログ（BE `VoidReceiptRequest.reason` は @NotBlank なので理由を必ず取る）
 const showVoidDialog = ref(false)
 const voidTargetId = ref<number | null>(null)
+const voidScopeKey = ref<string | null>(null)
 const voidReason = ref('')
 const voidReasonError = ref<string | null>(null)
 const voidSubmitting = ref(false)
@@ -80,7 +115,16 @@ function currentScopeKey() {
 }
 
 async function load() {
-  if (!scopeReady.value || !canManage.value) return
+  const requestSequence = ++loadRequestSequence
+  const requestScopeKey = scopeKey.value
+  loadedScopeKey.value = null
+  loadFailure.value = null
+  receipts.value = []
+  totalRecords.value = 0
+  if (!requestScopeKey || !canManage.value) {
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
     // BE は 0 起点の `page` と `size` を受ける（1 起点の page / per_page ではない）。
@@ -88,20 +132,24 @@ async function load() {
       page: page.value,
       size: rows.value,
     })
+    if (requestSequence !== loadRequestSequence || requestScopeKey !== scopeKey.value) return
     receipts.value = res.data
     totalRecords.value = res.meta?.total ?? res.data.length
+    loadedScopeKey.value = requestScopeKey
   } catch (err) {
+    if (requestSequence !== loadRequestSequence || requestScopeKey !== scopeKey.value) return
     // 握りつぶさない: 原因はコンソールへ、利用者にはサーバーが返した理由・エラーコードを見せる。
     console.error('[receipts] 領収書一覧の取得に失敗しました', err)
     handleApiError(err, 'receipts.load')
+    loadFailure.value = { error: err }
   } finally {
-    loading.value = false
+    if (requestSequence === loadRequestSequence) loading.value = false
   }
 }
 
 // スコープが確定してから初回発火する（空の scopeId を Long へ送ると 400 になるため）。
 watch(
-  [scopeId, scopeType, isPersonalScope],
+  [() => scopeStore.current.type, scopeId],
   () => {
     // スコープ切替後に前スコープの遅いプレビューを表示しない。
     reissueRequestSerial += 1
@@ -109,24 +157,39 @@ watch(
     reissuePreview.value = null
     showReissuePreview.value = false
     page.value = 0
+    showVoidDialog.value = false
+    voidTargetId.value = null
+    voidScopeKey.value = null
+    // 権限確認の間に前スコープの一覧を残さない（前スコープの行で無効化ボタンを出さない）。
+    loadRequestSequence += 1
+    loadedScopeKey.value = null
+    loadFailure.value = null
     receipts.value = []
     totalRecords.value = 0
+    loading.value = false
     void refresh()
   },
   { immediate: true },
 )
 
-/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。 */
+/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。初回表示と一覧取得失敗の再試行の両方がこれを通す。 */
 async function refresh() {
+  const sequence = ++refreshSequence
   let access
+  permissionFailure.value = null
   try {
     access = await manageAccess.check()
   } catch (err) {
-    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由を利用者に見せる。
+    // 後発の refresh が始まっていれば、古い確認の失敗で切替先の表示（一覧・権限エラー）を上書きしない。
+    if (sequence !== refreshSequence) return
+    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由と再試行（同じ refresh）を利用者に見せる。
     console.error('[receipts] 権限の取得に失敗しました', err)
     handleApiError(err, 'receipts.permission')
+    permissionFailure.value = { error: err }
     return
   }
+  // 古い check() は切替先の状態（allowed）を返し得るので、最新の呼び出しだけが一覧を読む。
+  if (sequence !== refreshSequence) return
   if (access === 'allowed') await load()
 }
 
@@ -137,6 +200,8 @@ function onPage(event: { page: number; rows: number }) {
 }
 
 async function handleApprove(id: number) {
+  if (!canApprove.value || approvingIds.value.has(id) || !receipts.value.some(receipt => receipt.id === id)) return
+  approvingIds.value = new Set([...approvingIds.value, id])
   try {
     await approveReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.approved'))
@@ -144,11 +209,46 @@ async function handleApprove(id: number) {
   } catch (err) {
     console.error('[receipts] 承認に失敗しました', err)
     handleApiError(err, 'receipts.approve')
+  } finally {
+    const next = new Set(approvingIds.value)
+    next.delete(id)
+    approvingIds.value = next
   }
 }
 
+// 無効化ダイアログの対象行が、表示中の同スコープ一覧にまだあるか。送信ボタンの活性と submitVoid() は
+// この同じ判定を使う（PR #3605 6回目検分 P3）。別の行の承認などで一覧を取り直し、対象行が別ページへ
+// 押し出されると false になる（承認で発行日時が更新され、一覧は発行日時の降順のため）。
+const voidTargetAvailable = computed(() => {
+  const id = voidTargetId.value
+  return id !== null && canVoid.value && voidScopeKey.value === scopeKey.value
+    && receipts.value.some(receipt => receipt.id === id)
+})
+// 同じスコープの一覧の取得が終わって表示中なのに、開いているダイアログの対象行がその一覧に無い状態。
+// 取得中・取得失敗・権限の喪失では立てない（その間は送信ボタンを無効にするだけで、ダイアログは残す）。
+const voidTargetGone = computed(() => {
+  const id = voidTargetId.value
+  return showVoidDialog.value && id !== null && canVoid.value && voidScopeKey.value === scopeKey.value
+    && !receipts.value.some(receipt => receipt.id === id)
+})
+
+/** 対象行が一覧から外れた無効化ダイアログを閉じ、黙って押せないボタンを残さず理由を伝える。 */
+function dismissVoidDialogForGoneTarget() {
+  showVoidDialog.value = false
+  voidTargetId.value = null
+  voidScopeKey.value = null
+  voidReasonError.value = null
+  warn(t('receipt.list.toast.voidTargetGone'))
+}
+
+watch(voidTargetGone, (gone) => {
+  if (gone && !voidSubmitting.value) dismissVoidDialogForGoneTarget()
+})
+
 function openVoidDialog(id: number) {
+  if (!canVoid.value || !receipts.value.some(receipt => receipt.id === id)) return
   voidTargetId.value = id
+  voidScopeKey.value = scopeKey.value
   voidReason.value = ''
   voidReasonError.value = null
   showVoidDialog.value = true
@@ -157,7 +257,11 @@ function openVoidDialog(id: number) {
 async function submitVoid() {
   const id = voidTargetId.value
   const reason = voidReason.value.trim()
-  if (id === null) return
+  if (voidSubmitting.value) return
+  if (id === null || !voidTargetAvailable.value) {
+    if (voidTargetGone.value) dismissVoidDialogForGoneTarget()
+    return
+  }
   if (!reason) {
     voidReasonError.value = t('receipt.list.validation.voidReasonRequired')
     return
@@ -269,27 +373,32 @@ async function submitIssue() {
     issueSubmitting.value = false
   }
 }
+// 一覧 API は status を返さない。領収書番号は承認時にだけ採番される（DRAFT は null）ため、
+// 無効化済み → VOIDED、番号あり → ISSUED、番号なし → DRAFT と、実在フィールドから導く。
+type ReceiptRowState = 'VOIDED' | 'ISSUED' | 'DRAFT'
 
-function statusSeverity(status: string): string {
-  switch (status) {
+function rowState(row: ReceiptSummary): ReceiptRowState {
+  if (row.isVoided) return 'VOIDED'
+  return row.receiptNumber ? 'ISSUED' : 'DRAFT'
+}
+
+function isDraft(row: ReceiptSummary): boolean {
+  return rowState(row) === 'DRAFT'
+}
+
+function statusSeverity(row: ReceiptSummary): string {
+  switch (rowState(row)) {
     case 'DRAFT':
       return 'warning'
     case 'ISSUED':
       return 'success'
     default:
-      return 'secondary'
+      return 'danger'
   }
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'DRAFT':
-      return t('receipt.list.status.DRAFT')
-    case 'ISSUED':
-      return t('receipt.list.status.ISSUED')
-    default:
-      return status
-  }
+function statusLabel(row: ReceiptSummary): string {
+  return t(`receipt.list.status.${rowState(row)}`)
 }
 </script>
 
@@ -346,14 +455,15 @@ function statusLabel(status: string): string {
       </p>
     </div>
 
-    <div
+    <!-- 権限情報を取得できなかった（権限なしとは別）。初回表示・一覧の再試行と同じ refresh で取り直せるようにする。 -->
+    <DashboardErrorState
       v-else-if="manageState === 'error'"
-      data-testid="receipt-permission-error"
-      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
-    >
-      <i class="pi pi-exclamation-triangle mr-1" />
-      {{ t('receipt.list.notice.permissionLoadFailed') }}
-    </div>
+      :error="permissionFailure?.error"
+      :message="t('receipt.list.notice.permissionLoadFailed')"
+      :show-retry="true"
+      testid="receipt-permission-error"
+      @retry="refresh"
+    />
 
     <div
       v-else-if="manageState !== 'allowed'"
@@ -362,6 +472,14 @@ function statusLabel(status: string): string {
       <i class="pi pi-spin pi-spinner mr-1" />
       {{ t('receipt.list.notice.checkingPermission') }}
     </div>
+
+    <DashboardErrorState
+      v-else-if="loadFailure"
+      :error="loadFailure.error"
+      :show-retry="true"
+      testid="receipt-list-error"
+      @retry="refresh"
+    />
 
     <DataTable
       v-else
@@ -398,7 +516,7 @@ function statusLabel(status: string): string {
       <Column field="recipientName" :header="t('receipt.list.column.recipientName')" />
 
       <Column :header="t('receipt.list.column.amount')" style="width: 120px">
-        <template #body="{ data }: { data: ReceiptResponse }">
+        <template #body="{ data }: { data: ReceiptSummary }">
           <span class="font-medium">{{
             t('receipt.list.amountWithUnit', { amount: data.amount.toLocaleString('ja-JP') })
           }}</span>
@@ -406,8 +524,9 @@ function statusLabel(status: string): string {
       </Column>
 
       <Column :header="t('receipt.list.column.status')" style="width: 100px">
-        <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+        <template #body="{ data }: { data: ReceiptSummary }">
+          <!-- 一覧 API (ReceiptSummaryResponse) は status を返さない。isVoided と receiptNumber（承認時に採番）から導く。 -->
+          <Tag :value="statusLabel(data)" :severity="statusSeverity(data)" />
         </template>
       </Column>
 
@@ -415,13 +534,16 @@ function statusLabel(status: string): string {
         <template #body="{ data }">
           <div class="flex flex-wrap gap-1">
             <Button
-              v-if="data.status === 'DRAFT'"
+              v-if="canApprove && isDraft(data)"
               :label="t('receipt.list.action.approve')"
               size="small"
               severity="success"
+              :loading="approvingIds.has(data.id)"
+              :disabled="approvingIds.has(data.id)"
               @click="handleApprove(data.id)"
             />
             <Button
+              v-if="canVoid && !data.isVoided"
               :label="t('receipt.list.action.void')"
               size="small"
               severity="danger"
@@ -551,7 +673,7 @@ function statusLabel(status: string): string {
           icon="pi pi-ban"
           severity="danger"
           :loading="voidSubmitting"
-          :disabled="!voidReason.trim()"
+          :disabled="!voidTargetAvailable || !voidReason.trim()"
           @click="submitVoid"
         />
       </template>

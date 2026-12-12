@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Draft",
-        "ISSUED": "Issued"
+        "ISSUED": "Issued",
+        "VOIDED": "Voided"
       },
       "action": {
         "approve": "Approve",
@@ -67,6 +68,7 @@
         "approveFailed": "Failed to approve",
         "voided": "Voided",
         "voidFailed": "Failed to void",
+        "voidTargetGone": "The receipt to void is no longer in the current list, so the dialog was closed. Please select it again from the list.",
         "reissued": "Reissued",
         "reissueFailed": "Failed to reissue",
         "pdfDownloaded": "PDF saving has started",
