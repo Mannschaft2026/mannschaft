@@ -175,9 +175,9 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **89 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 85
+範囲内画面→範囲外 API: **88 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 84
 
-パッケージ別: `event` 10、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`advertising` 5、`organization` 5、`team` 5、`match` 4、`billing` 3、`favorite` 3、`filesharing` 3、`returnstayplan` 3、`faq` 2、`line` 2、`matching` 2、`performance` 2、`publicview` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1、`onboarding` 1、`payment` 1、`school` 1
+パッケージ別: `event` 10、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`advertising` 5、`organization` 5、`team` 5、`match` 4、`billing` 3、`favorite` 3、`filesharing` 3、`returnstayplan` 3、`faq` 2、`line` 2、`matching` 2、`performance` 2、`publicview` 2、`jobmatching` 1、`moderation` 1、`onboarding` 1、`payment` 1、`school` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
@@ -219,7 +219,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | POST | `/api/v1/jobs/check-ins` | `jobmatching`（JobCheckInController） | 1 | `plugins/jobCheckInOnlineFlush.client.ts` | `composables/jobs/useJobCheckInApi.ts` |
 | A4 |  | DELETE | `/api/v1/users/me/line/link` | `line`（UserLineController） | 2 | `pages/settings/account.vue`, `pages/settings/linked-accounts.vue` | `composables/useUserSettingsApi.ts` |
 | A4 |  | GET | `/api/v1/users/me/line/status` | `line`（UserLineController） | 2 | `pages/settings/account.vue`, `pages/settings/linked-accounts.vue` | `composables/useUserSettingsApi.ts` |
-| A4 |  | POST | `/api/v1/loyalty/award-requests/{requestId}/cancel/me` | `loyalty`（LoyaltyController） | 2 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue` | `composables/useTeamLoyaltyApi.ts` |
 | A4 |  | GET | `/api/v1/organizations/{orgId}/teams/{teamId}/matches` | `match`（MatchRecordController） | 4 | `pages/calendar.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/schedule.vue` ほか | `composables/match/useMatchApi.ts` |
 | A4 |  | POST | `/api/v1/organizations/{orgId}/teams/{teamId}/matches` | `match`（MatchRecordController） | 4 | `pages/calendar.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/schedule.vue` ほか | `composables/match/useMatchApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{teamId}/matches` | `match`（MatchRecordController） | 4 | `pages/calendar.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/schedule.vue` ほか | `composables/match/useMatchApi.ts` |
@@ -259,9 +258,9 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | POST | `/api/v1/users/{userId}/stamps` | `seal`（SealStampController） | 2 | `pages/organizations/[slug]/circulation.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
 | A4 |  | DELETE | `/api/v1/teams/{slug}/follow` | `team`（TeamController） | 1 | `pages/teams/[slug].vue` | `composables/team/useTeamSupporters.ts` |
 | A4 |  | POST | `/api/v1/teams/{slug}/follow` | `team`（TeamController） | 2 | `pages/teams/[slug].vue`, `pages/teams/search.vue` | `composables/team/useTeamSupporters.ts` |
-| A4 |  | GET | `/api/v1/teams/{slug}/follow/status` | `team`（TeamController） | 2 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue` | `composables/team/useTeamSupporters.ts` |
-| A4 |  | GET | `/api/v1/teams/{slug}/supporter-applications` | `team`（TeamController） | 55 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
-| A4 |  | GET | `/api/v1/teams/{slug}/supporters` | `team`（TeamController） | 55 | `layouts/organization.vue`, `layouts/team.vue`, `pages/activities/[id].vue` ほか | `composables/team/useTeamSupporters.ts` |
+| A4 |  | GET | `/api/v1/teams/{slug}/follow/status` | `team`（TeamController） | 1 | `pages/teams/[slug].vue` | `composables/team/useTeamSupporters.ts` |
+| A4 |  | GET | `/api/v1/teams/{slug}/supporter-applications` | `team`（TeamController） | 52 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/team/useTeamSupporters.ts` |
+| A4 |  | GET | `/api/v1/teams/{slug}/supporters` | `team`（TeamController） | 52 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/team/useTeamSupporters.ts` |
 | A4 |  | POST | `/api/v1/{scopeType}/{scopeId}/workflow-requests` | `workflow`（WorkflowRequestController） | 14 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
 | A4 |  | DELETE | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 9 | `pages/admin/bulletin-categories.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/bulletin.vue` ほか | `composables/bulletin/useBulletinAttachments.ts`, `composables/bulletin/useBulletinReplies.ts` ほか |
 | A4 |  | GET | `/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}` | `workflow`（WorkflowRequestController） | 9 | `pages/admin/bulletin-categories.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/bulletin.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |

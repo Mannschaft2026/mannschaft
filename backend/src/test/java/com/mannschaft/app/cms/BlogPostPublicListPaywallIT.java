@@ -143,8 +143,9 @@ class BlogPostPublicListPaywallIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("L2: 課金済みの閲覧者と SYSTEM_ADMIN には titleHidden 記事も出る（公開詳細と同じ範囲）。件数も含めて数える。チーム・組織とも公開詳細も 200")
-    void l2_課金済みとシステム管理者には出る() throws Exception {
+    @DisplayName("L2: 課金済みの閲覧者には titleHidden 記事も出る（公開詳細と同じ範囲）。件数も含めて数える。チーム・組織とも公開詳細も 200。"
+            + "非所属の SYSTEM_ADMIN は迂回せず未課金の非所属者と同一（戦役 Z-A PR4・§3.6）")
+    void l2_課金済みには出て非所属のシステム管理者には出ない() throws Exception {
         Fixture team = seed(teamId, null);
         Fixture org = seed(null, orgId);
         Long systemAdminId = tx.execute(status -> {
@@ -154,7 +155,11 @@ class BlogPostPublicListPaywallIT extends AbstractMySqlIntegrationTest {
             return id;
         });
 
-        for (Long viewer : List.of(team.payerId(), systemAdminId)) {
+        // §3.6: 非所属の運営アカウントは有料ゲートを迂回せず、未課金の非所属者と同じ一覧・件数・詳細 404 になる
+        assertListExcludesHidden(TEAM_LIST, teamId, systemAdminId, team, "L2 team SYSTEM_ADMIN");
+        assertListExcludesHidden(ORG_LIST, orgSlug, systemAdminId, org, "L2 org SYSTEM_ADMIN");
+
+        for (Long viewer : List.of(team.payerId())) {
             JsonNode body = publicList(TEAM_LIST, teamId, viewer, 0, 20);
             assertThat(sourceIds(body)).as("L2 team viewer=" + viewer)
                     .containsExactlyInAnyOrder(team.openId(), team.lockedId(), team.hiddenId());
@@ -163,7 +168,7 @@ class BlogPostPublicListPaywallIT extends AbstractMySqlIntegrationTest {
             assertThat(detailStatus(TEAM_LIST, teamId, team.hiddenId(), viewer))
                     .as("L2 team detail viewer=" + viewer).isEqualTo(200);
         }
-        for (Long viewer : List.of(org.payerId(), systemAdminId)) {
+        for (Long viewer : List.of(org.payerId())) {
             JsonNode body = publicList(ORG_LIST, orgSlug, viewer, 0, 20);
             assertThat(sourceIds(body)).as("L2 org viewer=" + viewer)
                     .containsExactlyInAnyOrder(org.openId(), org.lockedId(), org.hiddenId());

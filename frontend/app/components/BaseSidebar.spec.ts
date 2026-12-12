@@ -232,23 +232,42 @@ describe('BaseSidebar の取得状態', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
   })
 
-  it('未所属のSYSTEM_ADMINは所属限定モジュールAPIを取得せずメニューリンクを表示する', async () => {
+  it.each([null, 'SUPPORTER', 'GUEST', 'SYSTEM_ADMIN'])('メンバーでない roleName=%s はモジュールAPIを呼ばず、メニューもエラー面も出さない（戦役Z-A PR5）', async (role) => {
     apiMock.mockImplementation((url: string) => url.endsWith('/me/permissions')
-      ? Promise.resolve(permissions('SYSTEM_ADMIN'))
+      ? Promise.resolve(permissions(role as unknown as string))
       : Promise.reject(Object.assign(new Error('membership required'), { statusCode: 403 })))
     const wrapper = await mountSidebar()
     await flushPromises()
 
-    expect(wrapper.find('a[href="/teams/team-a/admin"]').exists()).toBe(true)
-    expect(wrapper.get('a[href="/teams/team-a/admin"]').isVisible()).toBe(true)
+    expect(wrapper.find('a[href="/teams/team-a/admin"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(false)
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/teams/team-a/modules')
   })
 
-  it('SYSTEM_ADMINもメンバーレンズ中のモジュール取得失敗をエラーとして表示する', async () => {
+  it('メンバー（MEMBER）のモジュール取得失敗はエラー面を表示する（回帰）', async () => {
     apiMock.mockImplementation((url: string) => url.endsWith('/me/permissions')
-      ? Promise.resolve(permissions('SYSTEM_ADMIN'))
+      ? Promise.resolve(permissions('MEMBER'))
+      : Promise.reject(Object.assign(new Error('boom'), { statusCode: 500 })))
+    const wrapper = await mountSidebar()
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(true)
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/modules')
+  })
+
+  it.each(['SYSTEM_ADMIN', 'GUEST', 'UNKNOWN_ROLE'])('列挙外・非メンバーの roleName=%s はメンバー扱いにせず、メニューを描画しない（fail-closed）', async (role) => {
+    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions') ? permissions(role) : { data: [] }))
+    const wrapper = await mountSidebar()
+    await flushPromises()
+
+    expect(wrapper.find('nav').exists()).toBe(false)
+    expect(wrapper.find('a[href="/teams/team-a/admin"]').exists()).toBe(false)
+  })
+
+  it('ADMINもメンバーレンズ中のモジュール取得失敗をエラーとして表示する', async () => {
+    apiMock.mockImplementation((url: string) => url.endsWith('/me/permissions')
+      ? Promise.resolve(permissions('ADMIN'))
       : Promise.reject(Object.assign(new Error('membership required'), { statusCode: 403 })))
     const wrapper = await mountSuspended(BaseSidebar, {
       props: { scopeType: 'team', scopeId: 'team-a', categories, memberLensActive: true },
@@ -278,7 +297,9 @@ describe('BaseSidebar の取得状態', () => {
     { role: 'ADMIN', enabled: false, visible: false },
     { role: 'MEMBER', enabled: false, visible: false },
     { role: 'SUPPORTER', enabled: true, visible: false },
-    { role: 'SYSTEM_ADMIN', enabled: false, visible: true },
+    // 戦役Z-A PR5: 旧応答 roleName=SYSTEM_ADMIN はメンバーでない人として扱う（SUPPORTER と同じく出さず、モジュールも取らない）
+    { role: 'SYSTEM_ADMIN', enabled: false, visible: false },
+    { role: 'SYSTEM_ADMIN', enabled: true, visible: false },
   ])('回覧導線: $role、circular=$enabled の表示は $visible', async ({ role, enabled, visible }) => {
     apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
       ? permissions(role)

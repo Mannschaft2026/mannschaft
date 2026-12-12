@@ -40,11 +40,12 @@ import java.util.Objects;
  *
  * <p><strong>回覧板ドメインの閲覧定義との関係（CMP-261206-0222）</strong>: 回覧板の一覧・詳細・受信者・コメント・添付が
  * 使う「読めるか」の唯一の定義は {@code CirculationReadAccess#canRead} で、本 Resolver はそのうち
- * 「作成者・あて先・SystemAdmin」の部分を担う。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は
+ * 「作成者・あて先」の部分を担う（SYSTEM_ADMIN の素通しは戦役 Z-A PR4 で撤去。所属の無い SYSTEM_ADMIN は
+ * docs/security/03 §3.6 により非あて先と同一に扱う）。スコープの管理権限者（ADMIN / DEPUTY_ADMIN）は
  * {@code CirculationReadAccess} が {@code AccessControlService#isAdminOrAbove}（共通の門経由）で先に許可する
  * （本 Resolver は D-14 により {@code AccessControlService} に触れない）。</p>
  *
- * <p>SystemAdmin 高速パス（§15 D-13）／親 ORG 連鎖ガード（§11.6）／status 軸ガード（§7.5）／監査ログ
+ * <p>親 ORG 連鎖ガード（§11.6）／status 軸ガード（§7.5）／監査ログ
  * （§11.4）／メトリクス（§9.4）はすべて {@link AbstractContentVisibilityResolver} に委譲される。</p>
  *
  * <p>機能側 visibility enum を持たないため、総称型 {@code <V>} には {@link StandardVisibility} 自体を
@@ -127,7 +128,7 @@ public class CirculationDocumentVisibilityResolver
      * {@link CirculationStatus} → {@link ContentStatus} の写像。
      *
      * <ul>
-     *   <li>{@code DRAFT} → {@link ContentStatus#DRAFT}（作成者と SystemAdmin のみ可視）</li>
+     *   <li>{@code DRAFT} → {@link ContentStatus#DRAFT}（作成者本人のみ可視）</li>
      *   <li>{@code ACTIVE} / {@code COMPLETED} / {@code CANCELLED} → {@link ContentStatus#PUBLISHED}（visibility 評価へ）</li>
      * </ul>
      *
@@ -141,7 +142,7 @@ public class CirculationDocumentVisibilityResolver
      */
     private static ContentStatus mapStatus(CirculationStatus status) {
         if (status == null) {
-            // fail-closed: status 不明は DRAFT 扱い（基底側で SystemAdmin/作成者のみ可視）
+            // fail-closed: status 不明は DRAFT 扱い（基底側で作成者のみ可視）
             return ContentStatus.DRAFT;
         }
         return switch (status) {

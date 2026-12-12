@@ -97,7 +97,7 @@ if (team.getVisibility() == TeamEntity.Visibility.PRIVATE && !isMember) {
 > - `ScheduleQueryService.listTeamSchedules` / `listOrgSchedules`（チーム/組織一覧。Controller から閲覧者 userId を引き回し）
 >
 > 個人（PERSONAL）スケジュールは所有者本人の `userId` で取得しており本人のみ取得される設計のため、フィルタ対象外とした。
-> SystemAdmin の全件可視は Resolver 側（§15 D-13）が担保するため呼び出し側で特別扱いしない。
+> SystemAdmin の全件可視（旧 §15 D-13）は戦役 Z-A PR4 で撤去した。運営アカウントも一般利用者と同じく所属・ロールだけで判定される。
 
 ---
 
@@ -187,7 +187,7 @@ F09.8.1 §4.3 の 11 種を起点に、本基盤としては以下 17 種を Pha
 - **`BULLETIN_THREAD`**: visibility 概念なし。`toStandard` は常に `SCOPE_AFFILIATED`（直接所属者全員）を返す最小実装。`scopeType/scopeId` 取得 + AbstractContentVisibilityResolver 標準フローで判定。Phase C では UI/DDL 追加なし、Phase 2 以降で visibility 概念追加時に別軍議。
 - **`CIRCULATION_DOCUMENT`**: visibility 概念なし。`toStandard` は `CUSTOM` を返し、`evaluateCustom` で `circulation_recipients` テーブルに `(document_id, user_id)` レコードがあるかを判定する **ACL 固定戦略**。
   - 採用案: **案 A（recipients のみ）**。`circulation_recipients` に viewerUserId が登録されていれば可視。親 ORG/TEAM 所属チェックは **行わない**（recipients に登録された時点で配信対象として確定済の前提）。
-  - 例外: SystemAdmin 高速パス（D-13）は変わらず適用。
+  - SystemAdmin 高速パス（D-13）は撤去済み（戦役 Z-A PR4）。
   - Projection には `scopeType/scopeId` を載せて将来拡張に備える。recipients は別 SQL で都度取得する（バルク N+1 回避は `MembershipBatchQueryService` 拡張で後日対応＝**Phase C スコープ外**、Phase D 以降の課題）。
 - **`COMMENT`**: Phase C は **CirculationComment 限定**で実装する（CirculationDocument の comment ACL ＝親文書の recipients に従属）。既存の他 Comment 実体（ActivityComment / IncidentComment / TodoComment / WorkflowRequestComment / ProxyVoteMotionComment / SharedFileComment）は **Phase C スコープ外**。汎用化は Phase D 以降の親 Resolver 整備（PHOTO_ALBUM / FILE_ATTACHMENT 等）と一括で別軍議。
 
@@ -464,7 +464,7 @@ public class BlogPostVisibilityResolver
         if (rows.isEmpty()) return Set.of();
 
         // 2) status × visibility の合成 (§7.5)
-        //    DELETED/ARCHIVED は SystemAdmin 以外不可視
+        //    DELETED は誰も不可視。ARCHIVED は著者本人（PERSONAL か所属中）か DEPUTY_ADMIN 以上のみ（2026-11-27 マスター決定）
         //    DRAFT/SCHEDULED は author のみ可視
         boolean isSysAdmin = accessControlService.isSystemAdmin(viewerUserId);
 
@@ -495,9 +495,9 @@ public class BlogPostVisibilityResolver
         ContentStatus s = BlogPostStatusMapper.toStandard(row.status());
         return switch (s) {
             case DELETED -> false;                 // 誰でも不可視
-            case ARCHIVED -> isSysAdmin;           // SystemAdmin のみ
+            case ARCHIVED -> archivedVisible(row, viewerUserId); // 著者（所属中）か DEPUTY_ADMIN 以上
             case DRAFT, SCHEDULED ->
-                Objects.equals(viewerUserId, row.authorUserId()) || isSysAdmin;
+                Objects.equals(viewerUserId, row.authorUserId());
             case PUBLISHED -> true;                // visibility 評価へ進む
         };
     }
@@ -619,9 +619,9 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         ContentStatus s = toContentStatus(row);
         return switch (s) {
             case DELETED -> false;
-            case ARCHIVED -> snapshot.isSystemAdmin();
-            case DRAFT, SCHEDULED -> snapshot.isSystemAdmin()
-                || Objects.equals(viewerUserId, row.authorUserId());
+            // ARCHIVED: 著者本人（PERSONAL か、スコープに今も所属）またはスコープの DEPUTY_ADMIN 以上（2026-11-27 マスター決定）
+            case ARCHIVED -> visibleArchived(row, viewerUserId, snapshot);
+            case DRAFT, SCHEDULED -> Objects.equals(viewerUserId, row.authorUserId());
             case PUBLISHED -> true;
         };
     }
@@ -1425,9 +1425,9 @@ private boolean visibleByStatus(
         ContentMetadata meta, Long viewerUserId, boolean isSysAdmin) {
     return switch (meta.status()) {
         case DELETED -> false;
-        case ARCHIVED -> isSysAdmin;
+        case ARCHIVED -> archivedVisible(meta, viewerUserId); // 著者（所属中）か DEPUTY_ADMIN 以上
         case DRAFT, SCHEDULED ->
-            isSysAdmin || Objects.equals(viewerUserId, meta.authorUserId());
+            Objects.equals(viewerUserId, meta.authorUserId());
         case PUBLISHED -> true; // visibility 評価に進む
     };
 }
@@ -1926,7 +1926,7 @@ log.warn("Visibility denied: refType={}, contentId={}, userId={}, reason={}, "
 通常は記録しない（性能・ログ量）。ただし以下のセンシティブ visibility への成功アクセスは INFO ログ:
 - `PRIVATE` への閲覧成功（作成者本人以外が見えた場合は異常 → これは事実上発生しないはずなので記録）
 - `CUSTOM_TEMPLATE` 経由の閲覧成功（マッパー誤りや評価ロジック誤りの事後トリアージ用）
-- `ARCHIVED`/`DELETED` への SystemAdmin 閲覧
+- `ARCHIVED` への閲覧成功（著者・スコープ管理者）
 
 実装は Resolver 側の `auditAllow` フラグで opt-in:
 
@@ -2843,8 +2843,8 @@ if (viewerUserId == null) {
 
 **v0.2 確定**: `ContentStatus { DRAFT, SCHEDULED, PUBLISHED, ARCHIVED, DELETED }` を共通基盤で標準化。各 Resolver は `visibleByStatus()` を `evaluate()` の前段ガードとして必ず実行 (§7.5)。判定ルール:
 - `DELETED`: 誰でも不可視（fail-closed）
-- `ARCHIVED`: SystemAdmin のみ可視
-- `DRAFT/SCHEDULED`: SystemAdmin or author のみ可視
+- `ARCHIVED`: 著者本人（PERSONAL か、そのスコープに今も所属）またはスコープの DEPUTY_ADMIN 以上のみ可視（2026-11-27 マスター決定、戦役 Z-A PR4 で変更。スコープを抜けた著者は自分の記事も見られない。SystemAdmin に特権は無い。拒否理由は NOT_OWNER で不在と同じ応答）
+- `DRAFT/SCHEDULED`: author のみ可視（SystemAdmin に特権は無い）
 - `PUBLISHED`: visibility 評価へ進む
 
 **決着**: ✅ 確定（v0.2）。§7.5、§15 D-15 参照。
@@ -3283,7 +3283,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `disclosure` | 6 | DisclosureExportService(2)、DisclosureFormDraftService(2)、DisclosureFormTemplateService(2) | 門 | 情報開示フォームの読み取り・出力 **移行済み（PR-W8）**: ORGANIZATION スコープ専用のため親チーム上限は掛からず、判定は従来の `checkMembership` と同一（門 `checkScopeContentAccess` へ置換）。`DisclosureExportService` のコンストラクタ署名は凍結ストアの照合キーのため、出力履歴の入口は協力クラス `DisclosureFormDraftService#checkScopeContentAccess` 経由（`DisclosureFormDraftServiceTest`・`DisclosureFormTemplateServiceTest`） |
 | `effortrecord` | 1 | EffortTeamAccessGuard(1) | 門 | 頑張り記録のチーム共有投影 **移行済み（PR-D4）**: `EffortTeamAccessGuard` を読み取り（共有投影の一覧・詳細・定義候補、定義 snapshot を返す登録・preview）の `requireContentAccess`（門）と、中身を返さない書き込みの `requireMember`（`checkMembershipForWrite`）に書き分け。Matrix: `effortrecord.yaml`・`EffortrecordScopeContentAccessMatrixIT` |
 | `equipment` | 13 | EquipmentAssignmentService(4)、EquipmentAssignmentViewAccessGuard(1)、EquipmentItemService(8) | 門 | 備品・貸出の読み取り。**PR-W2 移行済み**: 備品・貸出の一覧・詳細・カテゴリ・QR・履歴・遅延は `checkScopeContentAccess` / `canAccessScopeContent`（貸出記録の閲覧資格 `EquipmentAssignmentViewAccessGuard` も同じ。経路台帳 R-equipment-1〜6。`EquipmentFacilityScopeContentAccessMatrixIT`） |
-| `event` | 2 | EventScopeAccessGuard(2) | 門 | イベント（チケット含む）の読み取り。公開 EP は §20.5.2 **移行済み（PR-W9）**: `EventScopeAccessGuard#assertMember`（詳細・出欠・解散状態ほか入口の在籍判定）と `#isEventScopeMember`（チャット連携）は門（`canAccessScopeContent`）。URL のチームの閲覧判定をイベントの存在確認より先に行い、拒否は実在・不在で同一（403 COMMON_002）。管理者向けの閲覧（点呼候補・点呼履歴・事前通知一覧）は、ガードが @Transactional クラスで入口を増やせない（D-3T）ため Controller（`EventRollCallController`・`EventRsvpController`）が従来の管理者判定の前に上限を AND（ロールだけ残った元管理者を弾く）。チームのイベント一覧の `@PreAuthorize` は `AccessGuard#canAccessScopeContentOrSystemAdmin`。**SYSTEM_ADMIN は従来どおり通す**（結果を変えない。一元化は PR-SA）。Matrix: `event.yaml` |
+| `event` | 2 | EventScopeAccessGuard(2) | 門 | イベント（チケット含む）の読み取り。公開 EP は §20.5.2 **移行済み（PR-W9）**: `EventScopeAccessGuard#assertMember`（詳細・出欠・解散状態ほか入口の在籍判定）と `#isEventScopeMember`（チャット連携）は門（`canAccessScopeContent`）。URL のチームの閲覧判定をイベントの存在確認より先に行い、拒否は実在・不在で同一（403 COMMON_002）。管理者向けの閲覧（点呼候補・点呼履歴・事前通知一覧）は、ガードが @Transactional クラスで入口を増やせない（D-3T）ため Controller（`EventRollCallController`・`EventRsvpController`）が従来の管理者判定の前に上限を AND（ロールだけ残った元管理者を弾く）。チームのイベント一覧の `@PreAuthorize` は `AccessGuard#canAccessScopeContent`（PR-W9 時点では SYSTEM_ADMIN を通す `canAccessScopeContentOrSystemAdmin` だったが、戦役 Z-A PR3 で SYSTEM_ADMIN の短絡を撤去して一本化。非所属の SYSTEM_ADMIN は部外者と同一応答。点呼・出欠の管理者向け閲覧の SYSTEM_ADMIN の上限免除は Z-C 第1陣で撤去）。Matrix: `event.yaml` |
 | `facility` | 3 | FacilityAccessGuard(3) | 門 | 施設予約の読み取り。**PR-W2 移行済み**: 施設・予約の読み取りは `checkScopeContentAccess`（Guard 3 メソッド）、予約者本人・管理者の高速パス（支払い・統計）にも上限を AND、予約作成（チーム側）は応答が施設の料金設定由来の値（usageFee・totalFee）を含むため中身を返す書き込みとして読み取り用の門を通す（殿裁定。組織側は `checkMembershipForWrite`）（経路台帳 R-facility-1〜13。`EquipmentFacilityScopeContentAccessMatrixIT`） |
 | `family` | 30 | AnniversaryService(5)、CoinTossService(3)、DutyRotationService(2)、PresenceIconService(1)、PresenceService(4)、RoleAliasService(1)、ShoppingListService(13)、WallpaperService(1) | 門 | 家族チーム（記念日・当番・買い物リスト等）。TEAM スコープのため同じ規則。**PR-W3 移行済み**: 読み取り（一覧・履歴・状態・買い物アイテム・壁紙）は `checkScopeContentAccess`、既存の中身を返す更新・共有・チェック切替・リスト複製も `checkScopeContentAccess`、作成・削除・件数だけを返す一括操作・プレゼンス送信は `checkMembershipForWrite`、管理者専用のプレゼンス統計は `checkScopeAdminOrAboveContentAccess`（`FamilyScopeContentAccessMatrixIT`）。ケア通知上書き（R-family-13）は当事者本人の設定でチームの中身ではないため対象外 |
 | `filesharing` | 10 | SharedFolderAccessGuard(2)、SharedFolderQueryService(2)、SharedFolderService(6) | 門 | ファイル共有（F05.5）。公開リンクは §20.5.2。**移行済み（PR-D1）**: `SharedFolderAccessGuard#authorizeBaseView`（フォルダ・ファイル・版・コメント等の閲覧、ダウンロード URL 発行の入口）・`SharedFolderQueryService#authorizeScopeView`・`SharedFolderService`（ルート一覧・フォルダ閲覧は門、作成は `checkMembershipForWrite`）。Matrix: `filesharing.yaml`・`_filesharing_files.yaml` |
@@ -3296,7 +3296,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `knowledgebase` | 22 | KbFavoriteController(3)、KbPageController(10)、KbRevisionController(3)、KbSearchController(2)、KbTemplateController(4) | 門 | KB（F06.5）。**移行済み（PR-D3）**: 一覧・詳細・版・検索・お気に入り一覧・テンプレート一覧と、既存ページの中身を返す更新系（更新・公開・アーカイブ・版の復元・テンプレート更新）は `checkScopeContentAccess`、中身を返さない書き込み（作成・削除・移動・お気に入りの追加削除・アップロード URL・テンプレート作成削除）は `checkMembershipForWrite`。Matrix: `scope_content_matrix/knowledgebase.yaml` |
 | `line` | 2 | SnsFeedConfigService(2) | 門 | SNS フィード設定（管理者向け読み取り） **移行済み（PR-W7）**: 一覧・プレビューは門（TEAM のプレビューは存在確認より先に判定し、不在 ID と同一応答。ORGANIZATION は従来の判定順を維持）。BOT 設定・送受信ログ（`LineBotConfigService#getConfig`・`#getMessageLogs`）は管理者専用の読み取りで、在籍を失い user_roles だけに ADMIN が残る者を通さないよう `isBeyondTeamContentCap` で上限を重ねた。Matrix: `line.yaml`・`LineScopeContentAccessMatrixIT` |
 | `match` | 7 | MatchStatsController(3)、MatchAccessService(1)、MatchVisibilityResolver(3) | 門 | 試合統計。MatchVisibilityResolver は Resolver 上限で自動 **移行済み（PR-D4。1 件残置）**: `MatchVisibilityResolver` は在籍から `findTeamIdsBeyondContentCap` を除いて一括判定（試合ごとの所属照会を廃止）、`MatchAccessService#canListTeamMatches` は門、一覧・入口の解決・チーム統計の `@PreAuthorize` は `AccessGuard#canAccessScopeContent`（在籍サポーター等は部外者と同じく 403 COMMON_002。**SYSTEM_ADMIN を特別扱いしない**: 従来も下流の所属確認で非所属の SYSTEM_ADMIN は拒否していた）。チーム統計はメソッド内でも門で再判定。`MatchVisibilityResolver` は記録主体チームの上限を関係スコープ（相手チーム・主催組織）の判定全体に AND（主催組織だけの所属者・親組織の管理者に非公開チームの試合を見せない）。試合統計・個人統計・個人タイムライン（`MatchStatsAggregationService`）も、対戦相手側として取得した試合のうち記録主体チームが上限を越えるものを集計・件数・ページングの前に一括で除く（詳細と判定を一致させる）。一覧・予定／対戦カードからの解決は記録主体チーム＝パスのチームに限るため門の判定で足りる。他者のチーム内統計は公開設定時の閲覧者の所属確認を門（`MatchStatsAggregationService#canViewTeamMatchContent`→`MatchService`→`MatchAccessService`）に置き換え、拒否は公開範囲によらず従来の MATCH_010。`MatchStatsController#assertCanViewOtherUserStats` に残る対象者の所属確認の直呼びは、コンストラクタ署名が凍結ストア（D-5）の照合キーのため門を注入できず未移行リストに残す（閲覧者側は門で判定済み。締め PR-Z で扱う）。Matrix: `match.yaml`・`MatchScopeContentAccessMatrixIT` |
-| `matching` | 3 | MatchProposalService(3) | 門 | チーム間マッチングの自チーム側の読み取り **移行済み（PR-W9）**: 自チーム側 7 経路（推薦通知設定・キャンセル履歴・応募一覧・募集一覧・テンプレート・NG チーム）の `@PreAuthorize` を `AccessGuard#canAccessScopeContentOrSystemAdmin` へ（SYSTEM_ADMIN は従来どおり）。チームのレビュー一覧は従来「全認証ユーザーに公開」の設計のため、公開側のチームでは従来どおり、非公開チームでは正式メンバー未満を 403 COMMON_002（SYSTEM_ADMIN は従来どおり）。`MatchProposalService#listProposals`（応募者一覧＝中身を返す読み取り）は門、`#checkProposalReadAccess`（キャンセル・合意承認・承諾・拒否・取り下げ・レビュー投稿の前段＝中身を返さない書き込み）は在籍の判定だけ門を通し、管理者ロールには上限を AND しない（書き込みの結果は変えない。F00 §20.5.1）。Matrix: `matching.yaml` |
+| `matching` | 3 | MatchProposalService(3) | 門 | チーム間マッチングの自チーム側の読み取り **移行済み（PR-W9）**: 自チーム側 7 経路（推薦通知設定・キャンセル履歴・応募一覧・募集一覧・テンプレート・NG チーム）の `@PreAuthorize` を `AccessGuard#canAccessScopeContent` へ（PR-W9 時点では SYSTEM_ADMIN を通す `canAccessScopeContentOrSystemAdmin` だったが、戦役 Z-A PR3 で SYSTEM_ADMIN の短絡を撤去して一本化。非所属の SYSTEM_ADMIN は部外者と同一応答）。チームのレビュー一覧は従来「全認証ユーザーに公開」の設計のため、公開側のチームでは従来どおり、非公開チームでは正式メンバー未満を 403 COMMON_002（SYSTEM_ADMIN は従来どおり）。`MatchProposalService#listProposals`（応募者一覧＝中身を返す読み取り）は門、`#checkProposalReadAccess`（キャンセル・合意承認・承諾・拒否・取り下げ・レビュー投稿の前段＝中身を返さない書き込み）は在籍の判定だけ門を通し、管理者ロールには上限を AND しない（書き込みの結果は変えない。F00 §20.5.1）。Matrix: `matching.yaml` |
 | `member` | 10 | MemberProfileFieldService(2)、MemberSubtabVisibilityService(2)、TeamPageService(6) | 門 | メンバープロフィール・サブタブ・TeamPageService。**PR-W3 移行済み**: ページ一覧・項目定義一覧は `checkScopeContentAccess`、ページ詳細・セクション・プロフィールの閲覧判定（`checkPageViewableOrNotFound`・`checkPageMembershipOrNotFound`）は `canAccessScopeContent`＋管理者の高速パスにも `isBeyondTeamContentCap` を AND（存在秘匿の 404 は従来どおり）、サブタブ設定の更新は `checkMembershipForWrite`（SYSTEM_ADMIN の短絡は従来どおり。`MemberScopeContentAccessMatrixIT`） |
 | `memberinfo` | 3 | MemberInfoFieldService(1)、MemberInfoResponseService(2) | 門 | メンバー情報フォーム・回答。**PR-W3 移行済み**: 項目一覧・自分の回答は `checkScopeContentAccess`、回答の保存は `checkMembershipForWrite`、回答状況（管理者専用）は `checkScopeAdminOrAboveContentAccess`（`MemberinfoScopeContentAccessMatrixIT`） |
 | `membership` | 2 | CheckinLocationService(1)、MemberCardService(1) | 門 | 会員証・チェックイン地点。**PR-W3 移行済み**: 拠点一覧は `checkScopeContentAccess`、拠点 QR・チェックイン統計/履歴・会員証一覧（管理者専用）は `checkScopeAdminOrAboveContentAccess`、会員証の管理操作の存在秘匿（`requireMemberOrConceal`）は `canAccessScopeContent`（`MembershipScopeContentAccessMatrixIT`） |
