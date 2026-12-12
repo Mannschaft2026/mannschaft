@@ -27,8 +27,10 @@ const {
   canRecordPeriod,
   loadPermissions: loadAttendancePermissions,
 } = useAttendancePermissions(teamSlug)
+// 学校の出欠（範囲外）は、閉鎖中・閉鎖状態が未取得のときは導線を出さず、権限 API も呼ばない（先行リリース A4-2）
+const extendedScopeOpen = useExtendedScopeOpen()
 const showSchoolAttendance = computed(
-  () => familyCareEnabled.value && attendancePermissionsReady.value
+  () => extendedScopeOpen.value && familyCareEnabled.value && attendancePermissionsReady.value
     && (canRecordDaily.value || canRecordPeriod.value),
 )
 
@@ -47,8 +49,8 @@ const teamScopeNumericId = computed(() =>
   team.value?.numericId != null ? String(team.value.numericId) : undefined,
 )
 
-watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState], ([, , enabled, gate]) => {
-  if (enabled && gate === 'ok') void loadAttendancePermissions()
+watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScopeOpen], ([, , enabled, gate, open]) => {
+  if (open && enabled && gate === 'ok') void loadAttendancePermissions()
 }, { immediate: true })
 </script>
 
@@ -66,12 +68,12 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState], ([, , enabl
         {{ t('school.attendance.navigation.title') }}
       </h2>
       <div class="mt-3 flex flex-wrap gap-3">
-        <NuxtLink v-if="canRecordDaily" :to="`/teams/${teamSlug}/school-attendance/daily-roll-call`" class="text-primary hover:underline" data-testid="school-attendance-daily-roll-call-link">
+        <GuardedLink v-if="canRecordDaily" :to="`/teams/${teamSlug}/school-attendance/daily-roll-call`" class="text-primary hover:underline" data-testid="school-attendance-daily-roll-call-link">
           {{ t('school.attendance.navigation.dailyRollCall') }}
-        </NuxtLink>
-        <NuxtLink v-if="canRecordPeriod" :to="`/teams/${teamSlug}/school-attendance/period-attendance`" class="text-primary hover:underline" data-testid="school-attendance-period-attendance-link">
+        </GuardedLink>
+        <GuardedLink v-if="canRecordPeriod" :to="`/teams/${teamSlug}/school-attendance/period-attendance`" class="text-primary hover:underline" data-testid="school-attendance-period-attendance-link">
           {{ t('school.attendance.navigation.periodAttendance') }}
-        </NuxtLink>
+        </GuardedLink>
       </div>
     </section>
     <ScopeDashboard

@@ -104,6 +104,8 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    ("pages/teams/[slug]/index.vue", "GET", "/api/v1/teams/{teamId}/attendance/permissions"):
+        "閉鎖中は学校出欠の導線を出さず権限 API を呼ばない（index-school-attendance-closure.spec.ts）",
     ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/events"):
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/faqs"):

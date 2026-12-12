@@ -50,7 +50,7 @@
 | `moderation` | 9 | 9 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_MODERATION_INCIDENT_ENABLED` → `moderation-incident` |
 | `onboarding` | 9 | 9 | 0 | 1 | 1 | 5 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `parking` | 14 | 14 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `payment` | 32 | 32 | 0 | 7 | 7 | 20 | 2 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `payment` | 32 | 32 | 0 | 7 | 7 | 21 | 2 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `performance` | 5 | 5 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `pointcard` | 9 | 9 | 0 | 1 | 1 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `promotion` | 8 | 8 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -85,7 +85,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（67 パッケージ）** | **501** | **501** | **0** | **93** | **93** | **151** | **33** | |
+| **合計（67 パッケージ）** | **501** | **501** | **0** | **93** | **93** | **152** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -168,16 +168,16 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 
 抽出: [`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)（本節は `extract_inventory.py` が呼んで出す）。画面（`pages/**/*.vue` と共通シェル＝`app.vue`・`layouts/`・`plugins/`・グローバル `middleware/`）→ コンポーネント（タグ名。`pathPrefix: false` の自動 import。`<LazyFoo>` は `Foo`）→ composable / utils / stores（識別子の自動 import と明示 import。関数単位で、画面側が使う名前の関数とその関数が同じファイル内で呼ぶ関数だけ）→ API パス（`/api/v1/` の文字列・テンプレート文字列。先頭の `${base}` はファイル内の三項束縛（`const base = c ? 'teams' : 'organizations'`）で、途中の `${base}` は同じ関数内の三項の文字列（`c ? `team/${slug}` : `organization/${slug}``）で候補ごとに展開）→ BE の Controller（クラスとメソッドの `*Mapping` の連結、HTTP メソッド込み）→ パッケージ（[`scope-in.txt`](scope-in.txt)）。
 
-- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 259。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 336、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
-- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: `GET /api/v1/notification-credits/packages`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/checkout`（`pages/organizations/[slug]/settings/notification-credits.vue`）。
-- 照合: FE 2350 ファイル、BE エンドポイント 3825。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
+- 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 264。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 336、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
+- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: `GET /api/v1/notification-credits/packages`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/checkout`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`GET /api/v1/public/organizations/{slug}/events`（`pages/public/organizations/[slug]/index.vue`）、`GET /api/v1/public/organizations/{slug}/faqs`（`pages/public/organizations/[slug]/index.vue`）、`GET /api/v1/public/teams/{teamId}/events`（`pages/public/teams/[slug]/index.vue`）、`GET /api/v1/public/teams/{teamId}/faqs`（`pages/public/teams/[slug]/index.vue`）、`GET /api/v1/teams/{teamId}/attendance/permissions`（`pages/teams/[slug]/index.vue`）。
+- 照合: FE 2369 ファイル、BE エンドポイント 3838。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
 - 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（陣 A3-6 で `scope-in.txt` へ反映済みのため、本節には出ない）、それ以外 → A4（画面側の導線・要素の非表示）。
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **89 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 85
+範囲内画面→範囲外 API: **84 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 80
 
-パッケージ別: `event` 10、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`advertising` 5、`organization` 5、`team` 5、`match` 4、`billing` 3、`favorite` 3、`filesharing` 3、`returnstayplan` 3、`faq` 2、`line` 2、`matching` 2、`performance` 2、`publicview` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1、`onboarding` 1、`payment` 1、`school` 1
+パッケージ別: `event` 10、`forms` 8、`property` 8、`seal` 8、`workflow` 8、`advertising` 5、`organization` 5、`team` 5、`match` 4、`billing` 3、`favorite` 3、`filesharing` 3、`returnstayplan` 3、`line` 2、`matching` 2、`performance` 2、`jobmatching` 1、`loyalty` 1、`moderation` 1、`onboarding` 1、`payment` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
@@ -200,8 +200,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | POST | `/api/v1/events/{eventId}/registrations/{registrationId}/reject` | `event`（EventRegistrationController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | GET | `/api/v1/events/{eventId}/tickets` | `event`（EventTicketController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
 | A4 |  | POST | `/api/v1/events/{eventId}/timetable` | `event`（EventTimetableController） | 1 | `pages/calendar.vue` | `composables/useEventApi.ts` |
-| A4 |  | GET | `/api/v1/public/organizations/{slug}/faqs` | `faq`（PublicFaqController） | 1 | `pages/public/organizations/[slug]/index.vue` | `composables/useFaqApi.ts` |
-| A4 |  | GET | `/api/v1/public/teams/{teamId}/faqs` | `faq`（PublicFaqController） | 1 | `pages/public/teams/[slug]/index.vue` | `composables/useFaqApi.ts` |
 | A4 |  | POST | `/api/v1/me/favorites` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
 | A4 |  | GET | `/api/v1/me/favorites/check` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
 | A4 |  | DELETE | `/api/v1/me/favorites/{favoriteId}` | `favorite`（FavoriteController） | 3 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue`, `pages/users/[userId]/blog/index.vue` | `composables/useFavoritesApi.ts` |
@@ -231,8 +229,8 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | DELETE | `/api/v1/organizations/{slug}/follow` | `organization`（OrganizationController） | 1 | `pages/organizations/[slug].vue` | `composables/useOrganizationApi.ts` |
 | A4 |  | POST | `/api/v1/organizations/{slug}/follow` | `organization`（OrganizationController） | 2 | `pages/organizations/[slug].vue`, `pages/organizations/search.vue` | `composables/useOrganizationApi.ts` |
 | A4 |  | GET | `/api/v1/organizations/{slug}/follow/status` | `organization`（OrganizationController） | 2 | `pages/organizations/[slug].vue`, `pages/teams/[slug].vue` | `composables/useOrganizationApi.ts` |
-| A4 |  | GET | `/api/v1/organizations/{slug}/supporter-applications` | `organization`（OrganizationController） | 37 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/useOrganizationApi.ts` |
-| A4 |  | GET | `/api/v1/organizations/{slug}/supporters` | `organization`（OrganizationController） | 37 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/useOrganizationApi.ts` |
+| A4 |  | GET | `/api/v1/organizations/{slug}/supporter-applications` | `organization`（OrganizationController） | 36 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/useOrganizationApi.ts` |
+| A4 |  | GET | `/api/v1/organizations/{slug}/supporters` | `organization`（OrganizationController） | 36 | `pages/activities/[id].vue`, `pages/chat/index.vue`, `pages/dashboard.vue` ほか | `composables/useOrganizationApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{teamId}/schedules/{scheduleId}/performance` | `performance`（PerformanceStatsController） | 11 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/dashboard.vue` ほか | `composables/schedule/useScheduleAnalytics.ts` |
 | A4 |  | POST | `/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk` | `performance`（PerformanceScheduleController） | 11 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/dashboard.vue` ほか | `composables/schedule/useScheduleAnalytics.ts` |
 | A4 |  | POST | `/api/v1/{scope}/{scopeId}/property-history` | `property`（PropertyWorkPackageController） | 14 | `pages/admin/schedule-settings.vue`, `pages/calendar.vue`, `pages/care-links/invitations/[token].vue` ほか | `composables/schedule/useSchedulePersonal.ts`, `composables/useCareLinkApi.ts` ほか |
@@ -243,12 +241,9 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | DELETE | `/api/v1/{scope}/{scopeId}/vendors/{vendorId}` | `property`（VendorController） | 9 | `pages/admin/bulletin-categories.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/bulletin.vue` ほか | `composables/bulletin/useBulletinAttachments.ts`, `composables/bulletin/useBulletinReplies.ts` ほか |
 | A4 |  | GET | `/api/v1/{scope}/{scopeId}/vendors/{vendorId}` | `property`（VendorController） | 9 | `pages/admin/bulletin-categories.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/bulletin.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
 | A4 |  | PUT | `/api/v1/{scope}/{scopeId}/vendors/{vendorId}` | `property`（VendorController） | 9 | `pages/admin/bulletin-categories.vue`, `pages/dashboard.vue`, `pages/organizations/[slug]/bulletin.vue` ほか | `composables/bulletin/useBulletinReplies.ts`, `composables/useTimelineApi.ts` |
-| A4 |  | GET | `/api/v1/public/organizations/{slug}/events` | `publicview`（PublicEventController） | 1 | `pages/public/organizations/[slug]/index.vue` | `composables/usePublicApi.ts` |
-| A4 |  | GET | `/api/v1/public/teams/{teamId}/events` | `publicview`（PublicEventController） | 1 | `pages/public/teams/[slug]/index.vue` | `composables/usePublicApi.ts` |
 | A4 |  | DELETE | `/api/v1/me/return-stay-plans/{planId}` | `returnstayplan`（ReturnStayPlanController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanApi.ts` |
 | A4 |  | PUT | `/api/v1/me/return-stay-plans/{planId}` | `returnstayplan`（ReturnStayPlanController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{slug}/members/return-stay-plans` | `returnstayplan`（ReturnStayPlanTeamController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanTeamApi.ts` |
-| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/permissions` | `school`（AttendancePermissionController） | 1 | `pages/teams/[slug]/index.vue` | `composables/useAttendancePermissionsApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/seals` | `seal`（SealController） | 4 | `pages/dashboard.vue`, `pages/organizations/[slug]/circulation.vue`, `pages/settings/account.vue` ほか | `composables/useSealApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/seals/regenerate` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
 | A4 |  | GET | `/api/v1/users/{userId}/seals/scope-defaults` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
@@ -309,18 +304,18 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 
 | 区分 | 範囲内 | 範囲外 | 要判断 | 計 |
 |---|---:|---:|---:|---:|
-| 全ページ | 232 | 337 | 0 | 569 |
-| うちチーム・組織配下（`teams/`・`organizations/`） | 99 | 169 | 0 | 268 |
-| うちその他 | 133 | 168 | 0 | 301 |
-| ルートパターン | 230 | 337 | 0 | 567 |
+| 全ページ | 235 | 337 | 0 | 572 |
+| うちチーム・組織配下（`teams/`・`organizations/`） | 101 | 169 | 0 | 270 |
+| うちその他 | 134 | 168 | 0 | 302 |
+| ルートパターン | 233 | 337 | 0 | 570 |
 
-判定の出どころ（ページ数）: 機械判定 331、人手判定 238。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
+判定の出どころ（ページ数）: 機械判定 333、人手判定 239。範囲外にはこのほか、範囲内の動的ページのうち特定の値だけ閉じる「具体値の閉鎖」9 件（`/features/*` の shift・billing・matching・forms、`/use-cases/*` の範囲外事例）を載せる。
 
 ### (e) の判定保留 12 件の確定
 
 | ディレクトリ | 範囲内 | 範囲外 | 要判断 | 確定内容 |
 |---|---:|---:|---:|---|
-| `pages/blog/` | 3 | 0 | 0 | ブログ（cms）。範囲内 |
+| `pages/blog/` | 4 | 0 | 0 | ブログ（cms）。範囲内 |
 | `pages/care-links/` | 1 | 0 | 0 | CareLink 招待の受諾。裁可5 で範囲内 |
 | `pages/confirmations/` | 1 | 0 | 0 | 確認通知（notification）。範囲内 |
 | `pages/discover/` | 2 | 0 | 0 | チーム・組織の公開検索（publicview・team）。範囲内 |
@@ -350,10 +345,10 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | 範囲外パッケージ数 | 67 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
 | (a) 範囲外 `@RestController` ファイル数 | 501 | クラス単位 `@RequireFeature` 済 501、メソッド単位のみ 0、未付与 0 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 93 | `@BackgroundFeaturePolicy` 済 93（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 31（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 151 | |
-| (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 52 は除く。手動判定 4、照合不能 0 |
+| (c) 範囲外 EventListener 数 | 152 | |
+| (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 54 は除く。手動判定 4、照合不能 0 |
 | (e) 範囲外ページディレクトリ | 19 | 判定保留 12 は件数に含めない。範囲内ページ 26 |
-| (g) ページ棚卸し（ページ数） | 569 | 範囲内 232・範囲外 337・要判断 0（チーム・組織配下 268: 範囲内 99・範囲外 169・要判断 0） |
+| (g) ページ棚卸し（ページ数） | 572 | 範囲内 235・範囲外 337・要判断 0（チーム・組織配下 270: 範囲内 101・範囲外 169・要判断 0） |
 
 ### 注意事項
 

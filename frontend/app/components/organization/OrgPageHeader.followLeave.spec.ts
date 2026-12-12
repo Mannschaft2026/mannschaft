@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { OrgDetail } from '~/composables/useOrgDetail'
 import type { FollowUiStatus } from '~/composables/useFollowSelfStatus'
 import OrgPageHeader from './OrgPageHeader.vue'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+// 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は tests/unit/components/scope-admin-closed-links.spec.ts 等で検証）。
+beforeEach(() => {
+  const store = useFeatureFlagStore()
+  store.closureState = 'open'
+  store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
+})
 
 /**
  * フォロー解除・退出表示の受け入れ条件テスト（組織ヘッダー・CMP-261001-0835）。

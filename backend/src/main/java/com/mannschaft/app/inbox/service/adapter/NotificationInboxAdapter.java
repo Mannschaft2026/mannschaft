@@ -10,10 +10,9 @@ import com.mannschaft.app.inbox.service.InboxDedupeKeyResolver;
 import com.mannschaft.app.inbox.service.InboxSourceAdapter;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks;
-import com.mannschaft.app.notification.entity.NotificationEntity;
-import com.mannschaft.app.notification.repository.NotificationRepository;
+import com.mannschaft.app.notification.dto.NotificationInboxItemView;
+import com.mannschaft.app.notification.service.NotificationInboxQueryService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -30,12 +29,16 @@ import java.util.List;
  * 一致させるため、created_at 降順のみの旧クエリではなく
  * {@code findInboxByUserIdOrderByPriorityThenCreatedAtDesc}（priority 第一順）を使う。これにより
  * 「古いが高 priority の通知」が window 外へ脱落する欠落を根絶する。</p>
+ *
+ * <p><b>読み出し時の親チーム上限（CMP-261124-0159 PR-N・F00 §20.3.1）</b>: 通知は通知ドメインの読み取り窓口
+ * {@link NotificationInboxQueryService} 経由で読む（Repository・Entity を直接読まない）。送り元が非公開チームで本人が
+ * 正式メンバー以上でない通知は、通知一覧と同じ述語で受信箱にも出さない。</p>
  */
 @Component
 @RequiredArgsConstructor
 public class NotificationInboxAdapter implements InboxSourceAdapter {
 
-    private final NotificationRepository notificationRepository;
+    private final NotificationInboxQueryService notificationInboxQueryService;
     private final InboxPriorityNormalizer priorityNormalizer;
     private final InboxDedupeKeyResolver dedupeKeyResolver;
 
@@ -54,10 +57,8 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
         // Phase3 ③：境界付きウィンドウ＝ window 件まで（無制限 fetch を根絶）。さらに取得順を
         // priority 第一（URGENT→HIGH→NORMAL→LOW）→ created_at 降順にし、集約のグローバル全順序と
         // 一致させる。これで「古いが高 priority」の通知が window 外へ脱落する取りこぼしを根絶する。
-        return notificationRepository
-                .findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
-                        userId, InboxNotificationTypes.INBOX_SNOOZE_REVIVAL,
-                        PageRequest.of(0, window))
+        return notificationInboxQueryService
+                .findInboxWindow(userId, InboxNotificationTypes.INBOX_SNOOZE_REVIVAL, window)
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -65,7 +66,7 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
 
     @Override
     public boolean isVisibleTo(Long userId, Long sourceId) {
-        return notificationRepository.findByIdAndUserId(sourceId, userId).isPresent();
+        return notificationInboxQueryService.isVisibleTo(userId, sourceId);
     }
 
     /**
@@ -80,41 +81,33 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
         return ConfirmableNotificationLinks.inboxActionUrl(actionUrl, sourceType, sourceId, notificationType);
     }
 
-    private InboxItemDto toDto(NotificationEntity n) {
-        InboxPriority priority = priorityNormalizer.normalize(
-                InboxSourceType.NOTIFICATION,
-                n.getPriority() != null ? n.getPriority().name() : null);
+    private InboxItemDto toDto(NotificationInboxItemView n) {
+        InboxPriority priority = priorityNormalizer.normalize(InboxSourceType.NOTIFICATION, n.priority());
 
-        InboxState sourceState = n.isAlreadyRead() ? InboxState.READ : InboxState.UNREAD;
+        InboxState sourceState = n.read() ? InboxState.READ : InboxState.UNREAD;
 
-        InboxItemDto.ScopeDto scope = new InboxItemDto.ScopeDto(
-                n.getScopeType() != null ? n.getScopeType().name() : null,
-                n.getScopeId(),
-                null);
+        InboxItemDto.ScopeDto scope = new InboxItemDto.ScopeDto(n.scopeType(), n.scopeId(), null);
 
         // 名寄せ（Phase 3 ①）：通知の終端 sourceType + sourceId を正規化。不能なら自分自身キーで畳まない。
-        String selfKey = InboxSourceType.NOTIFICATION.name() + ":" + n.getId();
-        String sourceType = n.getSourceType();
-        Long sourceId = n.getSourceId();
-        String canonicalRef = dedupeKeyResolver.canonicalRefOrSelf(sourceType, sourceId, selfKey);
-        // 行き先の補完は通知の種別を見るため、通知エンティティの読み取りは notification ドメイン側で行う（D-1）。
-        String actionUrl = ConfirmableNotificationLinks.inboxActionUrl(n);
+        String selfKey = InboxSourceType.NOTIFICATION.name() + ":" + n.id();
+        String canonicalRef = dedupeKeyResolver.canonicalRefOrSelf(n.sourceType(), n.sourceId(), selfKey);
+        // 行き先の補完（確認通知の受信者向け）は通知ドメインの窓口で済ませてある（D-1）。
 
         return new InboxItemDto(
                 selfKey,
                 InboxSourceType.NOTIFICATION,
-                n.getId(),
-                n.getTitle(),
-                n.getBody(),
+                n.id(),
+                n.title(),
+                n.body(),
                 priority,
                 scope,
-                actionUrl,
-                n.getCreatedAt(),
+                n.actionUrl(),
+                n.createdAt() != null ? java.time.LocalDateTime.ofInstant(n.createdAt(), java.time.ZoneOffset.UTC) : null,
                 sourceState,
                 null,
                 List.of(),
                 canonicalRef,
                 1,
-                List.of(new InboxItemRef(InboxSourceType.NOTIFICATION, n.getId())));
+                List.of(new InboxItemRef(InboxSourceType.NOTIFICATION, n.id())));
     }
 }

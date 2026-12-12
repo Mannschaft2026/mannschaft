@@ -587,7 +587,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-0159-53: ロール変更 API で GUEST にした利用者（GUEST の割当が在籍を伴う）も、非公開化で在籍が終わり非公開チームを閲覧できない")
+    @DisplayName("AC-0159-53 / PR-RC: ロール変更 API で GUEST にした利用者は変更の直後から在籍が無く、非公開化で GUEST の割当も外れ非公開チームを閲覧できない")
     void ロール変更で作ったゲストも在籍ごと外れる() throws Exception {
         // ロール変更 API は既存のロール割当を要するので、DEPUTY_ADMIN の割当と在籍を持つ利用者を用意して GUEST へ変える
         Long changed = tx.execute(t -> {
@@ -601,7 +601,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
                 fixture.user(Actor.ADMIN));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, changed, fixture.teamId))
-                .as("前提: GUEST への変更でも在籍（MEMBER）が残る").isEqualTo(1);
+                .as("GUEST への変更の直後から在籍は無い（GUEST は在籍を持たない。PR-RC）").isZero();
 
         Resp resp = perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
                 Actor.ADMIN);
@@ -609,9 +609,6 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         assertThat(resp.status()).as("%s", resp).isEqualTo(200);
         assertThat(resp.data().path("visibilityTransition").path("removedGuests").asInt())
                 .as("フィクスチャの GUEST とロール変更で作ったゲスト").isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
-                + "AND scope_id = ? AND left_at IS NULL", Long.class, changed, fixture.teamId))
-                .as("GUEST 由来の在籍も終わる").isZero();
         assertThat(guestRows()).isZero();
         Resp asChanged = performAs(get("/api/v1/teams/{slug}", fixture.teamSlug), changed);
         Resp asOutsider = perform(get("/api/v1/teams/{slug}", fixture.teamSlug), Actor.OUTSIDER);
@@ -621,6 +618,37 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
                 + "AND scope_id = ? AND left_at IS NULL", Long.class, fixture.user(Actor.DEPUTY_ADMIN), fixture.teamId))
                 .as("正式メンバー（DEPUTY_ADMIN）の在籍は外さない").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC-0159-53（回帰）: PR-RC より前のロール変更が残した在籍付きの GUEST（GUEST の割当＋MEMBER の在籍）も、非公開化で在籍ごと外れ閲覧できない")
+    void 在籍付きの旧GUESTも非公開化で在籍ごと外れる() throws Exception {
+        // 旧状態（GUEST への変更で MEMBER の在籍が残っていた）をフィクスチャで直接作る
+        Long legacyGuest = tx.execute(t -> {
+            Long id = newUser();
+            MembershipTestHelper.insertUserRole(em, id, "GUEST", fixture.teamId, null);
+            MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, fixture.teamId, RoleKind.MEMBER);
+            return id;
+        });
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, legacyGuest, fixture.teamId))
+                .as("前提: 在籍付きの旧 GUEST").isEqualTo(1);
+
+        Resp resp = perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true, teamVersion(fixture.teamId))),
+                Actor.ADMIN);
+
+        assertThat(resp.status()).as("%s", resp).isEqualTo(200);
+        assertThat(resp.data().path("visibilityTransition").path("removedGuests").asInt())
+                .as("フィクスチャの GUEST と在籍付きの旧 GUEST").isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ? AND left_at IS NULL", Long.class, legacyGuest, fixture.teamId))
+                .as("GUEST 由来の在籍も終わる").isZero();
+        assertThat(guestRows()).isZero();
+        Resp asLegacy = performAs(get("/api/v1/teams/{slug}", fixture.teamSlug), legacyGuest);
+        Resp asOutsider = perform(get("/api/v1/teams/{slug}", fixture.teamSlug), Actor.OUTSIDER);
+        assertThat(asLegacy.status()).as("非公開チームを閲覧できない（部外者と同一）").isEqualTo(asOutsider.status())
+                .isEqualTo(403);
+        assertThat(asLegacy.code()).isEqualTo(asOutsider.code());
     }
 
     private List<Long> chatMemberships(Long channelId) {

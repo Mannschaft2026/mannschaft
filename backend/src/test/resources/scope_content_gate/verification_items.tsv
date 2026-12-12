@@ -34,6 +34,28 @@ V-0159-17-1	AC-0159-17	回覧（一覧・詳細・集計）の閲覧上限: 受�
 V-0159-19-1	AC-0159-19	ナレッジベース（ページ一覧・詳細・版・検索・お気に入り・テンプレート）の閲覧上限	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-20-1	AC-0159-20	TODO・プロジェクト（一覧・詳細・コメント・メモ・引き継ぎ履歴・ゲート）の閲覧上限	PR-D3	TodoScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-22-1	AC-0159-22	フォーム（テンプレート一覧・提出一覧・提出詳細・CSV・PDF）の閲覧上限	PR-D3	FormsScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
+V-0159-35-1	AC-0159-35	送り元が非公開チームで受信者が正式メンバー未満なら WebSocket（/user/queue/notifications）・Push とも送出しない（確認通知の強制配信でも）	PR-N	NotificationDispatchTeamContentCapTest#上限を越える受信者には送出しない	実装済み
+V-0159-35-2	AC-0159-35	正式メンバー以上・TEAM 以外のスコープには従来どおり送出する	PR-N	NotificationDispatchTeamContentCapTest#権限ありとTEAM以外は従来どおり送る	実装済み
+V-0159-35-3	AC-0159-35	チャンク配信は上限を越える受信者だけを一括判定（チャンクにつき 1 回）で外す	PR-N	NotificationDispatchTeamContentCapTest#チャンク配信は上限を越える受信者だけを外す	実装済み
+V-0159-35-4	AC-0159-35	チャンクに先頭と異なるチームの行が混ざったら送らない（fail-closed）	PR-N	NotificationDispatchTeamContentCapTest#異なるチームの行は送らない	実装済み
+V-0159-36-1	AC-0159-36	非公開化の後に通知一覧を再取得すると旧通知は消え、外したことを知らせる通知は残る（(c)）	PR-N	NotificationTeamContentCapIT#非公開化の後の再取得で旧通知が消える	実装済み
+V-0159-38-1	AC-0159-38	非公開チームの宛先 SQL（findUserIdsByScope・COUNT 版）は門の宛先判定（区分 (b)）から明示の GUEST を外したものと一致（サポーター・ゲスト・在籍行付きの GUEST・在籍の無いロールを入れない）	PR-N	TeamContentAudienceEquivalenceIT#非公開チームの宛先は門の宛先判定と一致する	実装済み
+V-0159-38-2	AC-0159-38	公開チーム・組織では宛先 SQL は従来どおり（サポーター・ゲストも入る）	PR-N	TeamContentAudienceEquivalenceIT#公開チームでは従来の母集団と同一	実装済み
+V-0159-38-3	AC-0159-38	複数の配信対象（メンバー・サポーター・フォロワー）の和を非公開チームでは正式メンバー以上に絞る（募集のサポーター宛ては空）	PR-N	TeamContentAudienceEquivalenceIT#配信対象の和を非公開チームで絞る	実装済み
+V-0159-38-4	AC-0159-38	組織の告知の宛先チームが非公開なら、応援者トグル ON でもサポーター・ゲスト・在籍行付きの GUEST を返さず、サポーター在籍＋明示の ADMIN は返す（総数も一致）	PR-N	OrgTeamsFanoutRecipientSourceIT#非公開の宛先チームはサポーターとゲストを返さない	実装済み
+V-0159-38-5	AC-0159-38	チームの fan-out は非公開チームで宛先 SQL と同じ母集団（サポーター在籍＋明示の管理者は入れ、サポーター・在籍行付きの GUEST は入れない）。公開チームは従来どおり	PR-N	TeamContentAudienceEquivalenceIT#チームのfanoutは非公開チームでサポーターを入れない	実装済み
+V-0159-38-6	AC-0159-38	生の宛先の母集団を呼ぶメソッドは同じメソッドで絞り込むか理由付き許可リストに載る（ArchUnit）	PR-N	TeamContentAudienceCoverageTest#生の母集団は絞り込みか許可リストを経る	実装済み
+V-0159-38-7	AC-0159-38	宛先の許可リストに余剰が無い	PR-N	TeamContentAudienceCoverageTest#許可リストに余剰が無い	実装済み
+V-0159-38-8	AC-0159-38	宛先の番人の自己検査（未絞り込みで赤・許可で緑・余剰と空の理由で赤）	PR-N	TeamContentAudienceCoverageTest#番人の自己検査	実装済み
+V-0159-39-1	AC-0159-39	通知一覧・未読件数で非公開チームの通知を権限なし（在籍しない SYSTEM_ADMIN・在籍行付きの GUEST を含む）に出さず数えない。判定は門の区分 (b) と一致	PR-N	NotificationTeamContentCapIT#一覧と未読件数は権限なしに非公開チームの通知を出さない	実装済み
+V-0159-39-2	AC-0159-39	通知の個別操作（詳細相当）は権限なしに不在と同一応答（status・code・message）	PR-N	NotificationTeamContentCapIT#個別操作は権限なしに不在と同一応答	実装済み
+V-0159-39-3	AC-0159-39	HTTP の一覧・未読件数でも権限なしに出さず、非公開チームに在籍しない SYSTEM_ADMIN にも出さない	PR-N	NotificationTeamContentCapIT#HTTPの一覧と未読件数	実装済み
+V-0159-39-4	AC-0159-39	外したことを知らせる通知（PERSONAL）は外された本人に見え、行き先はチームのトップ	PR-N	NotificationTeamContentCapIT#外したことを知らせる通知は本人に見える	実装済み
+V-0159-39-5	AC-0159-39	通知 100 件の一覧取得でも問い合わせ本数は 1 件のときと同じで、従来の取得に対して追加は 1 本以内（判定は取得の SQL に入る）	PR-N	NotificationTeamContentCapIT#問い合わせ本数は通知件数に比例しない	実装済み
+V-0159-39-6	AC-0159-39	個人ダッシュボードのお知らせ欄・統合インボックスも同じ述語	PR-N	NotificationTeamContentCapIT#ダッシュボードとインボックスも同じ述語	実装済み
+V-0159-39-7	AC-0159-39	確認通知の未確認一覧で非公開チームの確認通知を権限なし（在籍しない SYSTEM_ADMIN を含む）に出さない	PR-N	ConfirmablePendingTeamContentCapIT#未確認一覧は非公開チームの確認通知を権限なしに出さない	実装済み
+V-0159-39-8	AC-0159-39	確認通知の未確認一覧は親の件数を増やしても問い合わせ本数が増えない	PR-N	ConfirmablePendingTeamContentCapIT#親の件数を増やしても問い合わせ本数は増えない	実装済み
+V-0159-39-9	AC-0159-39	保留中一覧 API はトランザクションの外でも 200 で、正式メンバーには非公開・公開両方の受信者行、サポーターには公開側の受信者行だけを返す（受信者 user を遅延ロードしない）	PR-N	ConfirmablePendingTeamContentCapIT#保留中一覧APIはトランザクションの外で200を返す	実装済み
 V-0159-97-1	AC-0159-97	告知範囲テンプレートの TEAM 一覧（R-social-3）が Matrix 表に載り、非公開チームの権限なし・他テナントは部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-97-2	AC-0159-97	TEAM・ORGANIZATION とも共通の門で判定し、ORGANIZATION のテンプレート一覧は本戦役前と同一（門は組織で checkMembership と同一判定）	PR-W10	AnnouncementRangeTemplateServiceScopeGateTest#チームも組織も共通の門で判定する	実装済み
 V-0159-97-3	AC-0159-97	ロールだけ残った元管理者・非在籍の親組織 ADMIN も告知範囲テンプレート一覧で部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み
