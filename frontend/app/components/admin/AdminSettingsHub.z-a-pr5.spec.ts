@@ -36,6 +36,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: state.permissions,
 }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  // 閉鎖状態は取得済み・開いている（main #5688 以後、設定リンクの案内は閉鎖判定の共通部品 isRouteAvailable を通る）
+  closureState: 'open',
   publicLoaded: true,
   isEnabled: () => true,
   loadPublicFlags: state.loadFlags,
