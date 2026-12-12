@@ -71,10 +71,10 @@ public class AdminPermissionGroupController {
             @RequestParam Long scopeId,
             @Valid @RequestBody PermissionGroupRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN/DEPUTY_ADMIN のみ作成可。
+        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ作成可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        accessControlService.checkScopeAdminOnly(userId, scopeId, scopeType);
         ApiResponse<PermissionGroupResponse> response =
                 permissionGroupService.createPermissionGroup(scopeId, scopeType, request, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -131,10 +131,10 @@ public class AdminPermissionGroupController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN/DEPUTY_ADMIN のみ割当可。
+        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ割当可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
+        accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
         var request = new UserPermissionGroupAssignRequest(List.of(id));
         permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);
         return ResponseEntity.ok(ApiResponse.of(null));
@@ -152,10 +152,10 @@ public class AdminPermissionGroupController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN/DEPUTY_ADMIN のみ解除可。
+        // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ解除可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
+        accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
         // 空リストで割当を解除（既存の割当を全削除して空に）
         var request = new UserPermissionGroupAssignRequest(List.of());
         permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);

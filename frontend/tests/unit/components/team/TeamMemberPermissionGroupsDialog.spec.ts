@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
@@ -21,9 +23,11 @@ import { primeStubs } from '../organization/member-teams/stubs'
  *   PD-09 既存割当を外すと差分に削除が出て、PUT から除かれる（全部外すと空配列）
  *   PD-10 現在の割当が分からない（permissionGroups 未提供）ときは保存させない
  *   PD-11 別メンバーを開き直したら、そのメンバーの割当で初期化される
- *   PD-12 ADMIN 専用権限を含むグループを付与できない操作者（SYSTEM_ADMIN 兼任など）には、そのグループを選べなくし理由を出す
- *   PD-13 ADMIN 専用権限を含むグループが既に割り当て済みのメンバーは、付与できない操作者には一切変更させない（外す操作も BE は 403）
- *   PD-14 付与できる操作者（チーム ADMIN）は ADMIN 専用権限のグループも選べる
+ *   PD-12 CMP-261211-1354: 割当できない操作者（副管理者・SYSTEM_ADMIN 兼任者）には、権限名に依らず全グループを読み取り専用で出し、
+ *         理由を出し、保存させない（BE は割当の追加・外し・差し替えをスコープの ADMIN 本人だけに許す）
+ *   PD-13 CMP-261211-1354: 割当できない操作者には、割当済みのグループも外させない（読み取り専用）
+ *   PD-14 割当できる操作者（チーム ADMIN）は、権限名に依らず（RECEIPT_MANAGE 等を含むグループも）選べる
+ *   PD-17 CMP-261211-1354: 権限名の直書きリストを持たない（新しい権限で判定が漏れない）
  *   PD-16 割当済みで targetRole が不一致になったグループは「解除のみ可」: 外せる・再チェック不可・外さずには保存不可（外すよう案内）。外せば保存でき、PUT から除かれる
  *   PD-15 対象メンバーのロールと targetRole が一致するグループだけ選べる（BE は不一致を 404 にし保存全体が失敗する）。不一致は理由つきで無効
  */
@@ -161,39 +165,48 @@ describe('TeamMemberPermissionGroupsDialog', () => {
   const adminOnlyGroups = [
     { id: 1, name: '加盟担当', targetRole: 'MEMBER', permissions: ['MANAGE_ORG_AFFILIATION'], containsAdminOnlyPermission: true },
     { id: 2, name: '予定担当', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'], containsAdminOnlyPermission: false },
+    { id: 3, name: '領収書担当', targetRole: 'MEMBER', permissions: ['RECEIPT_MANAGE'] },
   ]
 
-  it('PD-12: 付与できない操作者には ADMIN 専用権限のグループを選べなくし、理由を出す', async () => {
+  it('PD-12: 割当できない操作者には全グループを読み取り専用で出し、理由を出し、保存させない', async () => {
     getPermissionGroups.mockResolvedValue({ data: adminOnlyGroups })
     const w = await mountDialog({ canGrantAdminOnly: false })
-    expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).disabled).toBe(true)
-    expect((w.find('[data-testid="pg-check-2"]').element as HTMLInputElement).disabled).toBe(false)
-    expect(w.find('[data-testid="pg-admin-only-reason"]').exists()).toBe(true)
-  })
-
-  it('PD-13: ADMIN 専用権限のグループが割り当て済みなら、付与できない操作者には一切変更させない', async () => {
-    getPermissionGroups.mockResolvedValue({ data: adminOnlyGroups })
-    const w = await mountDialog({
-      canGrantAdminOnly: false,
-      member: { ...member, permissionGroups: [{ id: 1, name: '加盟担当' }] },
-    })
-    expect((w.find('[data-testid="pg-check-2"]').element as HTMLInputElement).disabled).toBe(true)
-    expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).disabled).toBe(true)
+    for (const id of [1, 2, 3]) {
+      expect((w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).disabled, `group ${id}`).toBe(true)
+    }
     expect(w.find('[data-testid="pg-admin-only-locked"]').exists()).toBe(true)
     expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
     expect(assignPermissionGroups).not.toHaveBeenCalled()
   })
 
-  it('PD-14: 付与できる操作者（チーム ADMIN）は ADMIN 専用権限のグループも選べる', async () => {
+  it('PD-13: 割当できない操作者には、割当済みのグループも外させない', async () => {
+    getPermissionGroups.mockResolvedValue({ data: adminOnlyGroups })
+    const w = await mountDialog({ canGrantAdminOnly: false })
+    expect(checked(w, 2)).toBe(true)
+    expect((w.find('[data-testid="pg-check-2"]').element as HTMLInputElement).disabled).toBe(true)
+    expect(w.find('[data-testid="pg-admin-only-locked"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+  })
+
+  it('PD-14: 割当できる操作者（チーム ADMIN）は RECEIPT_MANAGE 等を含むグループも選べる', async () => {
     getPermissionGroups.mockResolvedValue({ data: adminOnlyGroups })
     assignPermissionGroups.mockResolvedValue(undefined)
     const w = await mountDialog({ canGrantAdminOnly: true })
     expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).disabled).toBe(false)
-    expect(w.find('[data-testid="pg-admin-only-reason"]').exists()).toBe(false)
-    await w.find('[data-testid="pg-check-1"]').setValue(true)
+    expect((w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pg-admin-only-locked"]').exists()).toBe(false)
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [1, 2])
+    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [2, 3])
+  })
+
+  it('PD-17: 権限名の直書きリストを持たない', () => {
+    const source = readFileSync(resolve(process.cwd(), 'app/components/team/TeamMemberPermissionGroupsDialog.vue'), 'utf-8')
+    for (const name of ['MANAGE_RECRUITMENT_PENALTIES', 'SEND_PAID_TIMELINE', 'VIEW_TIMELINE_COST', 'RECEIPT_MANAGE']) {
+      expect(source, name).not.toContain(`'${name}'`)
+    }
+    expect(source).not.toMatch(/containsAdminOnlyPermission/)
   })
 
   it('PD-15: メンバーのロールと targetRole が不一致のグループは選べず、理由を出す', async () => {

@@ -14,14 +14,17 @@ import { expectedPermissionLabel, expectedTargetRoleLabel } from '../../helpers/
  *   TPG-05 「グループを作成」で作成ダイアログが開き、保存後に一覧を取り直す（AC-P03/P04 の作成の入口）
  *   TPG-06 一覧の編集ボタンで、そのグループの編集ダイアログが開く
  *   TPG-07 作成後にメンバー一覧（割当の入口）へのリンクがある（作成→割当の導線）
- *   TPG-08 ADMIN 専用権限を付与できない操作者には理由の案内を出し、作成ダイアログへ canGrantAdminOnly=false を渡す
+ *   TPG-08 CMP-261211-1354: 権限グループを操作できない管理者（副管理者・SYSTEM_ADMIN 兼任者）には、一覧を読み取り専用で出し、
+ *          作成・編集の操作を出さず、理由の注記を出す（BE は作成・更新・複製・削除・割当をスコープの ADMIN 本人だけに許す）
+ *   TPG-09 CMP-261211-1354: 副管理者（canViewPermissionGroups のみ）は一覧を閲覧できる（BE の一覧 API は ADMIN・DEPUTY_ADMIN に 200）
  */
 
-const state = { canGroups: true, canGrant: true }
+const state = { canView: true, canGroups: true, canGrant: true }
 const getPermissionGroups = vi.fn()
 
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
+    canViewPermissionGroups: computed(() => state.canView),
     canManagePermissionGroups: computed(() => state.canGroups),
     canGrantAdminOnlyPermissions: computed(() => state.canGrant),
     displayName: computed(() => 'チームA'),
@@ -39,7 +42,7 @@ const stubs = {
   OrgPermissionGroupList: {
     props: ['groups', 'editable'],
     emits: ['edit'],
-    template: '<ul data-testid="group-list"><li v-for="g in groups" :key="g.id">{{ g.name }}<button :data-testid="`group-edit-${g.id}`" @click="$emit(\'edit\', g)" /></li></ul>',
+    template: '<ul data-testid="group-list" :data-editable="String(!!editable)"><li v-for="g in groups" :key="g.id">{{ g.name }}<button :data-testid="`group-edit-${g.id}`" @click="$emit(\'edit\', g)" /></li></ul>',
   },
   TeamPermissionGroupFormDialog: {
     props: ['visible', 'teamSlug', 'teamId', 'group', 'canGrantAdminOnly'],
@@ -63,6 +66,7 @@ beforeAll(async () => {
 
 describe('pages/teams/[slug]/permission-groups.vue', () => {
   beforeEach(() => {
+    state.canView = true
     state.canGroups = true
     state.canGrant = true
     getPermissionGroups.mockReset()
@@ -70,7 +74,9 @@ describe('pages/teams/[slug]/permission-groups.vue', () => {
   })
 
   it('TPG-01: 許可されていなければ出さず、API も呼ばない', async () => {
+    state.canView = false
     state.canGroups = false
+    state.canGrant = false
     const w = await mountPage()
     expect(w.find('[data-testid="group-list"]').exists()).toBe(false)
     expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
@@ -111,12 +117,31 @@ describe('pages/teams/[slug]/permission-groups.vue', () => {
     expect(w.find('[data-testid="group-form"]').attributes('data-group-id')).toBe('1')
   })
 
-  it('TPG-08: 付与できない操作者には理由を出し、ダイアログへ false を渡す', async () => {
+  it('TPG-08: 操作できない管理者（SYSTEM_ADMIN 兼任）には一覧を読み取り専用で出し、作成・編集を出さず理由を出す', async () => {
     state.canGrant = false
     const w = await mountPage()
+    expect(w.find('[data-testid="group-list"]').exists()).toBe(true)
     expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
-    await w.find('[data-testid="permission-group-create"]').trigger('click')
-    expect(w.find('[data-testid="group-form"]').attributes('data-can-grant')).toBe('false')
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    expect(w.find('[data-testid="group-list"]').attributes('data-editable')).toBe('false')
+  })
+
+  it('TPG-09: 副管理者は一覧を閲覧でき、作成・編集の操作は出ず、理由の注記が出る', async () => {
+    state.canGroups = false
+    state.canGrant = false
+    const w = await mountPage()
+    expect(getPermissionGroups).toHaveBeenCalledWith('team-1')
+    expect(w.find('[data-testid="group-list"]').text()).toContain('加盟担当')
+    expect(w.find('[data-testid="group-list"]').attributes('data-editable')).toBe('false')
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    expect(w.find('[data-testid="group-form"]').exists()).toBe(false)
+  })
+
+  it('TPG-10: 操作できる ADMIN には注記を出さず、一覧は編集可能', async () => {
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(false)
+    expect(w.find('[data-testid="group-list"]').attributes('data-editable')).toBe('true')
   })
 
   it('TPG-07: メンバー一覧（割当の入口）へのリンクがある', async () => {
@@ -149,6 +174,7 @@ describe('pages/teams/[slug]/permission-groups.vue — 権限名の表示（ALIC
   const realListStubs = { NuxtLink: stubs.NuxtLink, TeamPermissionGroupFormDialog: stubs.TeamPermissionGroupFormDialog }
 
   beforeEach(() => {
+    state.canView = true
     state.canGroups = true
     state.canGrant = true
     getPermissionGroups.mockReset()

@@ -134,7 +134,7 @@
 | `name` | String | 権限名（コード。例: `MANAGE_ORG_AFFILIATION`）|
 | `displayName` | String | 表示名 |
 | `scope` | String | 権限の対象スコープ（`TEAM` / `ORGANIZATION`）|
-| `adminOnlyGrantable` | Boolean | スコープの ADMIN だけが権限グループへ含められる権限か（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`。DEPUTY_ADMIN が含めると作成・更新・割当が 403）|
+| `adminOnlyGrantable` | Boolean | 委譲権限か（DEPUTY_ADMIN の既定付与〔`role_permissions.is_default=1`〕に無い権限。`DelegatedPermissionPolicy`）。CMP-261211-1354 以降、権限グループの作成・更新・複製・削除・割当は権限名にかかわらずスコープの ADMIN だけができる（DEPUTY_ADMIN は 403）ため、この値は表示上の目印と、ロール変更・除名で「委譲権限を含むグループを外すことになるか」の判定に使う |
 | `assignableTargetRoles` | String[] | この権限を含められる権限グループの対象ロール（`DEPUTY_ADMIN` / `MEMBER`）。通常の権限は両方、**課金権限（`MANAGE_TEAM_BILLING` / `MANAGE_ORGANIZATION_BILLING`）は `DEPUTY_ADMIN` のみ**（`BillingPermissionGroupGuard` は課金権限の割当先を DEPUTY_ADMIN に限定するため、MEMBER 向けに含めると誰にも割り当てられないグループになる）。定義は `BillingPermissionGroupGuard.assignableTargetRoles` の 1 箇所で、カタログと作成・更新の検証が共用する |
 
 #### メンバー一覧の `permissionGroups`（`GET /api/v1/teams/{slug}/members` と `/members/all`）
@@ -1536,10 +1536,10 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 | フィールド | 型 | 説明 |
 |---|---|---|
 | `scopeAdmin` | Boolean | 対象スコープの ADMIN 割当があるか（SYSTEM_ADMIN の有無とは独立）|
-| `canGrantAdminOnlyPermissions` | Boolean | ADMIN 専用権限（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`）を含む権限グループの作成・更新・割当（付与・剥奪とも）ができるか。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
+| `canGrantAdminOnlyPermissions` | Boolean | 権限グループの作成・更新・複製・削除・割当（付与・剥奪とも）ができるか（CMP-261211-1354 以降は権限名にかかわらず全操作。名前は互換のため維持）。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
 | `scopeAdminOrDeputy` | Boolean | 対象スコープの ADMIN または DEPUTY_ADMIN か（`AccessControlService.isAdminOrAbove` の結果。CMP-261124-0159 PR-R）。SYSTEM_ADMIN 単独（対象スコープの割当なし）は `false`、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は `true`、MEMBER 以下は `false`。FE の `useRoleAccess().canManageScope` が管理者 UI の出し分けに使う（旧 BE が返さない間は roleName が ADMIN/DEPUTY_ADMIN のときだけ true）|
 
-権限グループ一覧の各要素には `containsAdminOnlyPermission`（そのグループが ADMIN 専用権限を含むか）を載せる。含むグループの更新・削除・割当（外す操作も）は `canGrantAdminOnlyPermissions=true` の操作者だけができる。
+権限グループ一覧の各要素には `containsAdminOnlyPermission`（そのグループが委譲権限＝DEPUTY_ADMIN の既定付与に無い権限を含むか）を載せる。グループの作成・更新・複製・削除・割当（外す操作も）は、含むかどうかにかかわらず `canGrantAdminOnlyPermissions=true` の操作者（スコープの ADMIN 本人）だけができる（CMP-261211-1354）。委譲権限を含むグループを持つメンバーのロール変更（降格）・除名も同じ操作者だけができる。
 
 ---
 

@@ -7,8 +7,10 @@
  * `MANAGE_ORG_AFFILIATION` を含むグループには印が付く。グループの割当は、メンバー一覧
  * （/teams/{slug}/members）の各メンバーの操作メニュー「権限グループ」から行う。
  *
- * 画面を出すのはチーム ADMIN・管理レンズ ON のときだけ。それ以外が直打ちした場合は親シェルの
+ * 画面（一覧）を出すのはチーム ADMIN・DEPUTY_ADMIN・管理レンズ ON のとき。それ以外が直打ちした場合は親シェルの
  * 滞在ガードが `/teams/{slug}` へ戻し（AC-K03）、ガードが効く前も一覧 API は呼ばない。
+ * 作成・編集（と割当）はチーム ADMIN 本人だけ（CMP-261211-1354。BE は権限名を問わず checkScopeAdminOnly）。
+ * 副管理者・SYSTEM_ADMIN 兼任者には一覧を読み取り専用で出し、理由を注記する。
  */
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
@@ -22,7 +24,10 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 
-const { canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
+const { canViewPermissionGroups, canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
+
+/** 作成・編集を出してよいか（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者・副管理者は読み取り専用）。 */
+const editable = computed(() => canManagePermissionGroups.value && canGrantAdminOnlyPermissions.value)
 const { getPermissionGroups } = useTeamMembers()
 
 const groups = ref<TeamPermissionGroup[]>([])
@@ -30,11 +35,13 @@ const showForm = ref(false)
 const editingGroup = ref<TeamPermissionGroup | null>(null)
 
 function openCreate() {
+  if (!editable.value) return
   editingGroup.value = null
   showForm.value = true
 }
 
 function openEdit(group: { id: number }) {
+  if (!editable.value) return
   editingGroup.value = groups.value.find(g => g.id === group.id) ?? null
   showForm.value = true
 }
@@ -45,7 +52,7 @@ const loadFailed = ref(false)
 let requestSeq = 0
 
 async function load() {
-  if (!canManagePermissionGroups.value) return
+  if (!canViewPermissionGroups.value) return
   const seq = ++requestSeq
   loading.value = true
   loadFailed.value = false
@@ -64,14 +71,14 @@ async function load() {
 }
 
 onMounted(() => void load())
-watch([canManagePermissionGroups, teamSlug], () => void load())
+watch([canViewPermissionGroups, teamSlug], () => void load())
 onBeforeUnmount(() => {
   requestSeq++
 })
 </script>
 
 <template>
-  <div v-if="canManagePermissionGroups" class="mt-4 space-y-4">
+  <div v-if="canViewPermissionGroups" class="mt-4 space-y-4">
     <PageHeader
       :title="t('teamAffiliations.permission_groups.title')"
       size="sm"
@@ -82,7 +89,7 @@ onBeforeUnmount(() => {
         {{ t('teamAffiliations.permission_groups.hint') }}
       </p>
       <Message
-        v-if="!canGrantAdminOnlyPermissions"
+        v-if="!editable"
         severity="info"
         class="mb-2"
         data-testid="permission-groups-admin-only-notice"
@@ -98,6 +105,7 @@ onBeforeUnmount(() => {
           {{ t('teamAffiliations.permission_groups.go_members') }}
         </NuxtLink>
         <Button
+          v-if="editable"
           :label="t('teamAffiliations.permission_groups.create')"
           icon="pi pi-plus"
           size="small"
@@ -121,9 +129,10 @@ onBeforeUnmount(() => {
           @click="load"
         />
       </div>
-      <OrgPermissionGroupList v-else :groups="groups" editable @edit="openEdit" />
+      <OrgPermissionGroupList v-else :groups="groups" :editable="editable" @edit="openEdit" />
     </SectionCard>
     <TeamPermissionGroupFormDialog
+      v-if="editable"
       v-model:visible="showForm"
       :team-slug="teamSlug"
       :team-id="team?.numericId ?? null"

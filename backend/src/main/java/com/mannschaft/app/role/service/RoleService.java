@@ -215,8 +215,17 @@ public class RoleService {
      */
     private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
                                                               RoleEntity requestedRole, Long changedBy) {
+        requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole.getName(), changedBy);
+    }
+
+    /**
+     * {@code requestedRoleName} が null のときは除名（スコープ内の全割当が外れる）として判定する（CMP-261211-1354）。
+     * 委譲権限は DEPUTY_ADMIN の既定付与に無い権限（{@link DelegatedPermissionPolicy}）。
+     */
+    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
+                                                              String requestedRoleName, Long changedBy) {
         if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                targetUserId, scopeId, scopeType, requestedRole.getName())) {
+                targetUserId, scopeId, scopeType, requestedRoleName)) {
             requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
         }
     }
@@ -504,6 +513,11 @@ public class RoleService {
 
         UserRoleEntity current = findUserRole(targetUserId, scopeId, scopeType)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
+
+        // CMP-261211-1354（マスター裁定 2026-12-12）: 委譲権限を含むグループを持つメンバーの除名は、ロール変更で
+        // その割当が外れる場合と同じ条件で ADMIN だけに許す（DEPUTY_ADMIN が ADMIN の委譲を除名で剥がせないように）。
+        // 除名一般は従来どおり ADMIN/DEPUTY_ADMIN。副作用（delete / 割当除去）より前に判定する。
+        requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, (String) null, operatorUserId);
 
         // 最後のADMIN保護
         checkLastAdmin(scopeId, scopeType, current);

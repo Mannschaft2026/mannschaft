@@ -53,6 +53,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>正本は {@code docs/features/F01.2.1_org_team_groups.md} §3.2 と §16「P. チーム側の加盟操作権限」。
  * 本クラスは実装より前に書かれており、DEPUTY_ADMIN 系のテストは<b>意図的に red</b> である。</p>
  *
+ * <p><b>CMP-261211-1354（2026-12-12）以降</b>は、権限グループの作成・更新・複製・削除・割当は
+ * 含む権限にかかわらずスコープの ADMIN だけに許す（{@code ADMIN_ONLY_GRANTABLE_PERMISSIONS} は廃止）。
+ * 以下の「red の理由」は本クラス作成時の記録である。</p>
+ *
  * <h2>red の理由（実装前の既知の欠陥）</h2>
  * <p>{@code PermissionGroupService#requireMutationAuthority} は ADMIN 専用権限の一覧
  * {@code ADMIN_ONLY_GRANTABLE_PERMISSIONS}（SEND_PAID_TIMELINE / VIEW_TIMELINE_COST）に
@@ -330,45 +334,46 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // AC-P12 後半: 同権限を含まないグループは従来どおり DEPUTY_ADMIN にも許す（回帰防止）
+    // AC-P12 後半（CMP-261211-1354 で改定）: 同権限を含まないグループも DEPUTY_ADMIN は操作できない。
+    // 旧仕様（含まないグループは TD にも許す）はマスター裁定 2026-12-12 で廃止した。
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("AC-P12 回帰: 同権限を含まないグループは TD も操作できる")
-    class DeputyPlainGroupStillAllowed {
+    @DisplayName("AC-P12 改定（CMP-261211-1354）: 同権限を含まないグループも TD は操作できない")
+    class DeputyPlainGroupForbidden {
 
         @Test
-        @DisplayName("TD は同権限を含まないグループを作成できる（201）")
-        void deputyCreatePlain_created() throws Exception {
-            mockMvc.perform(post("/api/v1/teams/{slug}/permission-groups", teamSlug)
-                            .with(user(TD.toString()))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(groupBody("TD 作成の通常グループ", "MEMBER", List.of(schedulesPermId))))
-                    .andExpect(status().isCreated());
+        @DisplayName("TD は同権限を含まないグループも作成できない（403・グループは増えない）")
+        void deputyCreatePlain_forbidden() throws Exception {
+            long before = countGroupsInTeam();
+            forbidden(mockMvc.perform(post("/api/v1/teams/{slug}/permission-groups", teamSlug)
+                    .with(user(TD.toString()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(groupBody("TD 作成の通常グループ", "MEMBER", List.of(schedulesPermId)))));
+
+            assertThat(countGroupsInTeam()).isEqualTo(before);
         }
 
         @Test
-        @DisplayName("TD は同権限を含まないグループを更新できる（200）")
-        void deputyUpdatePlain_ok() throws Exception {
-            mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, plainMemberGroupId)
-                            .with(user(TD.toString()))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(groupBody("通常(メンバー)改", "MEMBER", List.of(schedulesPermId))))
-                    .andExpect(status().isOk());
+        @DisplayName("TD は同権限を含まないグループも更新できない（403・名前は変わらない）")
+        void deputyUpdatePlain_forbidden() throws Exception {
+            forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, plainMemberGroupId)
+                    .with(user(TD.toString()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(groupBody("通常(メンバー)改", "MEMBER", List.of(schedulesPermId)))));
 
-            assertThat(groupName(plainMemberGroupId)).isEqualTo("通常(メンバー)改");
+            assertThat(groupName(plainMemberGroupId)).isEqualTo("通常(メンバー)");
         }
 
         @Test
-        @DisplayName("TD は同権限を含まないグループを TM に割り当てられる（200）")
-        void deputyAssignPlain_ok() throws Exception {
-            mockMvc.perform(put("/api/v1/teams/{slug}/members/{userId}/permission-groups", teamSlug, TM)
-                            .with(user(TD.toString()))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(assignBody(List.of(plainMemberGroupId))))
-                    .andExpect(status().isOk());
+        @DisplayName("TD は同権限を含まないグループも TM に割り当てられない（403・割当は増えない）")
+        void deputyAssignPlain_forbidden() throws Exception {
+            forbidden(mockMvc.perform(put("/api/v1/teams/{slug}/members/{userId}/permission-groups", teamSlug, TM)
+                    .with(user(TD.toString()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(assignBody(List.of(plainMemberGroupId)))));
 
-            assertThat(assignedGroupIds(TM)).containsExactly(plainMemberGroupId);
+            assertThat(assignedGroupIds(TM)).isEmpty();
         }
     }
 
@@ -681,8 +686,25 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         }
 
         @Test
-        @DisplayName("AC-P11(c): 加盟権限を含まない割当なら TD でも従来どおり 200 で割当が外れる")
-        void deputyChangeRoleRemovingPlainAssignment_ok() throws Exception {
+        @DisplayName("AC-P11(c)（CMP-261211-1354 で改定）: DEPUTY_ADMIN の既定に無い権限（MANAGE_SCHEDULES）だけの割当でも委譲権限なので TD は 403、割当は残る")
+        void deputyChangeRoleRemovingPlainAssignment_forbidden() throws Exception {
+            Long memberRoleId = seedDeputyHolding(plainDeputyGroupId);
+
+            forbidden(changeRoleToMember(TD, memberRoleId));
+
+            assertThat(assignedGroupIds(TX)).contains(plainDeputyGroupId);
+        }
+
+        @Test
+        @DisplayName("AC-P11(c') 回帰: DEPUTY_ADMIN の既定付与にある権限だけの割当なら TD でも 200 で割当が外れる")
+        void deputyChangeRoleRemovingDeputyDefaultAssignment_ok() throws Exception {
+            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                            + "SELECT r.id, :pid, 1, NOW() FROM roles r WHERE r.name = 'DEPUTY_ADMIN' AND NOT EXISTS ("
+                            + "SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = :pid)")
+                    .setParameter("pid", schedulesPermId).executeUpdate();
+            em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id SET rp.is_default = 1 "
+                            + "WHERE r.name = 'DEPUTY_ADMIN' AND rp.permission_id = :pid")
+                    .setParameter("pid", schedulesPermId).executeUpdate();
             Long memberRoleId = seedDeputyHolding(plainDeputyGroupId);
 
             changeRoleToMember(TD, memberRoleId).andExpect(status().isOk());
