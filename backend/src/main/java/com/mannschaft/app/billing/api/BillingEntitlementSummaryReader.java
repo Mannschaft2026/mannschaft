@@ -13,12 +13,8 @@ import com.mannschaft.app.billing.BillingOperationKind;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementEntity;
-import com.mannschaft.app.billing.EntitlementErrorCode;
-import com.mannschaft.app.billing.EntitlementQueryService;
 import com.mannschaft.app.billing.EntitlementRepository;
 import com.mannschaft.app.billing.EntitlementScopeKind;
-import com.mannschaft.app.billing.FeatureCatalogEntity;
-import com.mannschaft.app.billing.FeatureCatalogRepository;
 import com.mannschaft.app.billing.FeatureKeys;
 import com.mannschaft.app.billing.PlanEntity;
 import com.mannschaft.app.billing.PlanFeatureEntity;
@@ -26,14 +22,10 @@ import com.mannschaft.app.billing.PlanFeatureRepository;
 import com.mannschaft.app.billing.PlanRepository;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingProductKind;
-import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.billing.api.dto.ActiveContract;
 import com.mannschaft.app.billing.api.dto.BillingPlanChangeCancellationResponse;
 import com.mannschaft.app.billing.api.dto.EntitledFeature;
-import com.mannschaft.app.billing.api.dto.EntitlementCheckResponse;
 import com.mannschaft.app.billing.api.dto.EntitlementSummaryResponse;
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -93,7 +85,7 @@ public class BillingEntitlementSummaryReader {
         // AC-134: 契約 N 件でも SQL は1本（契約ごとに問い合わせない）。
         Map<UUID, BillingContractChangeEntity> pendingChangeByContractId = loadPendingChanges(active);
 
-        Map<UUID, BillingPlanChangeCancellationResponse> cancellations = canManage
+        Map<UUID, BillingPlanChangeCancellationResponse> cancellations = canManage && !active.isEmpty()
                 ? loadCancellations(active) : Map.of();
 
         ActiveContract activePlan = null;

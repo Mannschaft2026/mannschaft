@@ -1,21 +1,7 @@
 package com.mannschaft.app.billing.api;
 
-import com.mannschaft.app.billing.BillingCancelState;
-import com.mannschaft.app.billing.BillingContractChangeEntity;
-import com.mannschaft.app.billing.BillingContractChangeKind;
-import com.mannschaft.app.billing.BillingContractChangeRepository;
-import com.mannschaft.app.billing.BillingContractChangeStatus;
-import com.mannschaft.app.billing.BillingContractEntity;
-import com.mannschaft.app.billing.BillingContractRepository;
-import com.mannschaft.app.billing.BillingContractOperationEntity;
-import com.mannschaft.app.billing.BillingContractOperationRepository;
-import com.mannschaft.app.billing.BillingOperationKind;
-import com.mannschaft.app.billing.ContractKind;
-import com.mannschaft.app.billing.ContractStatus;
-import com.mannschaft.app.billing.EntitlementEntity;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementQueryService;
-import com.mannschaft.app.billing.EntitlementRepository;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.FeatureCatalogEntity;
 import com.mannschaft.app.billing.FeatureCatalogRepository;
@@ -24,12 +10,7 @@ import com.mannschaft.app.billing.PlanEntity;
 import com.mannschaft.app.billing.PlanFeatureEntity;
 import com.mannschaft.app.billing.PlanFeatureRepository;
 import com.mannschaft.app.billing.PlanRepository;
-import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
-import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.ScopeMemberCountService;
-import com.mannschaft.app.billing.api.dto.ActiveContract;
-import com.mannschaft.app.billing.api.dto.BillingPlanChangeCancellationResponse;
-import com.mannschaft.app.billing.api.dto.EntitledFeature;
 import com.mannschaft.app.billing.api.dto.EntitlementCheckResponse;
 import com.mannschaft.app.billing.api.dto.EntitlementSummaryResponse;
 import com.mannschaft.app.common.AccessControlService;
@@ -38,18 +19,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * F20.1: 権利サマリ・単一判定 API の読み取りサービス（設計書 02 §2.2 / §2.3 / 03 §2.2）。
