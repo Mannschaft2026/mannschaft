@@ -62,7 +62,8 @@
       "snsSettings": "SNS-Einstellungen",
       "scheduleSettings": "Terminplan-Einstellungen",
       "bulletinCategories": "Pinnwand-Kategorien",
-      "signage": "Digitale Beschilderung"
+      "signage": "Digitale Beschilderung",
+      "blogSettings": "Blog-Einstellungen"
     }
   }
 }
