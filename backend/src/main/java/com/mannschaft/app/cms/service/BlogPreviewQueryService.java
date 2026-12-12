@@ -8,6 +8,7 @@ import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
 import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
@@ -37,6 +38,10 @@ import java.util.regex.Pattern;
  *   <li>期限 &gt; 現在時刻（ちょうど期限なら失効）</li>
  *   <li>状態が DRAFT または PENDING_REVIEW</li>
  *   <li>スコープが論理削除済み・PROVISIONED でない</li>
+ *   <li>親チーム上限（CMP-261124-0159 PR-Z・F00 §20.5.3）: 記事の所属チームが非公開（{@code MEMBERS_AND_ABOVE}）なら、
+ *       そのチームの正式メンバー以上（MEMBER / DEPUTY_ADMIN / ADMIN の在籍）でログインしている閲覧者だけに見せる。未ログイン・
+ *       サポーター・ゲスト・部外者・ロールだけ残った元管理者は不在のトークンと同一の 404。トークン経路なので SYSTEM_ADMIN も免除しない
+ *       （区分 (b)。非公開化で共有ファイルリンク・サイネージのトークンを無効にしたのと同じ考え方）</li>
  *   <li>ペイウォール（公開閲覧と同等。未認証閲覧者として評価し、評価不能・存在秘匿は 404）</li>
  * </ol>
  * <p>トークンの平文はログに出さない。</p>
@@ -62,6 +67,8 @@ public class BlogPreviewQueryService {
     /** 業務ローカル時刻の壁時計。期限は発行時に同じ時計で書く。 */
     @Qualifier("wallClock")
     private final Clock wallClock;
+    /** 親チーム上限（非公開チームの下書きは正式メンバー以上の閲覧者だけ。CMP-261124-0159 PR-Z）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 平文トークンから下書きの内容を引く。
@@ -71,7 +78,17 @@ public class BlogPreviewQueryService {
      * @throws BusinessException 無効なトークンはすべて {@code CMS_001}（404）
      */
     public BlogPreviewResponse getPreview(String token) {
-        return getPreview(token, LocalDateTime.now(wallClock));
+        return getPreview(token, null, LocalDateTime.now(wallClock));
+    }
+
+    /**
+     * 閲覧者を指定して平文トークンから下書きの内容を引く（ログインしていれば閲覧者 ID、未ログインは null）。
+     *
+     * @param token        平文トークン
+     * @param viewerUserId 閲覧者（未ログインは null）。所属チームが非公開のときの親チーム上限の判定に使う
+     */
+    public BlogPreviewResponse getPreview(String token, Long viewerUserId) {
+        return getPreview(token, viewerUserId, LocalDateTime.now(wallClock));
     }
 
     /**
@@ -81,6 +98,10 @@ public class BlogPreviewQueryService {
      * @param now   期限の判定基準時刻
      */
     public BlogPreviewResponse getPreview(String token, LocalDateTime now) {
+        return getPreview(token, null, now);
+    }
+
+    private BlogPreviewResponse getPreview(String token, Long viewerUserId, LocalDateTime now) {
         if (token == null || !TOKEN_FORMAT.matcher(token).matches()) {
             throw notFound();
         }
@@ -95,6 +116,11 @@ public class BlogPreviewQueryService {
             throw notFound();
         }
         assertScopeUsable(post);
+        // 所属チームが非公開なら、正式メンバー以上でログインしている閲覧者だけ（それ以外は不在と同一の 404。F00 §20.5.3）
+        if (post.getTeamId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCap(viewerUserId, post.getTeamId(), "TEAM")) {
+            throw notFound();
+        }
         String body = resolveBodyMedia(post, applyPaywall(post));
         return new BlogPreviewResponse(post.getTitle(), body, expiresAt.atZone(wallClock.getZone()).toOffsetDateTime());
     }
