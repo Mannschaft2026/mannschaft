@@ -83373,6 +83373,67 @@
         }
       }
     },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+      "post": {
+        "tags": [
+          "billing-plan-change-cancel-controller"
+        ],
+        "summary": "未確定の上位プラン変更を取り消す",
+        "operationId": "cancelPendingBillingPlanChange",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPlanChangeCancellationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
       "post": {
         "tags": [
@@ -214805,6 +214866,52 @@
           }
         }
       },
+      "BillingCancelRequest": {
+        "type": "object",
+        "description": "解約・解約撤回リクエスト",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "契約の version（楽観ロックの期待値）",
+            "example": 0
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "ApiResponseBillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse"
+          }
+        }
+      },
+      "BillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROCESSING",
+              "CANCELLED",
+              "PAID",
+              "EXPIRED",
+              "RETRY_REQUIRED"
+            ]
+          }
+        }
+      },
       "BillingChangePreviewRequest": {
         "type": "object",
         "properties": {
@@ -214863,21 +214970,6 @@
             "format": "uuid"
           }
         }
-      },
-      "BillingCancelRequest": {
-        "type": "object",
-        "description": "解約・解約撤回リクエスト",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "契約の version（楽観ロックの期待値）",
-            "example": 0
-          }
-        },
-        "required": [
-          "version"
-        ]
       },
       "ApiResponseBillingContractCancelResponse": {
         "type": "object",
@@ -238126,6 +238218,10 @@
             "$ref": "#/components/schemas/BillingPendingChange",
             "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
           },
+          "pendingChangeCancellation": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
+            "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+          },
           "planKey": {
             "type": "string",
             "description": "プランキー（PLAN 契約時）。ADDON 時は null",
@@ -238209,6 +238305,10 @@
         "type": "object",
         "description": "F20.1 進行中のプラン変更（upgrade）の内容",
         "properties": {
+          "canCancelPendingChange": {
+            "type": "boolean",
+            "description": "呼び出し元がこの変更を取り消せるか"
+          },
           "changeId": {
             "type": "string",
             "description": "変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う",
@@ -238232,6 +238332,10 @@
             "type": "string",
             "description": "変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）",
             "example": "REQUIRES_ACTION"
+          },
+          "toPlanKey": {
+            "type": "string",
+            "description": "変更先のプランキー"
           }
         }
       },

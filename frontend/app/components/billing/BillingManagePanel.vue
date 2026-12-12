@@ -13,7 +13,6 @@
 import type {
   BillingActiveContract,
   BillingContractChangeResponse,
-  BillingContractWithChangeCancellation,
   BillingEntitledFeature,
   BillingPendingChange,
   BillingScopeKind,
@@ -47,7 +46,7 @@ const billingApi = useBillingApi()
 const { formatDate } = useDatetime()
 
 const loading = ref(true)
-const activePlan = ref<BillingContractWithChangeCancellation | null>(null)
+const activePlan = ref<BillingActiveContract | null>(null)
 const activeAddons = ref<BillingActiveContract[]>([])
 const entitledFeatures = ref<BillingEntitledFeature[]>([])
 

@@ -22295,6 +22295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 未確定の上位プラン変更を取り消す */
+        post: operations["cancelPendingBillingPlanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
         parameters: {
             query?: never;
@@ -70994,6 +71011,26 @@ export interface components {
             /** @enum {string} */
             status?: "PENDING_PAYMENT" | "REQUIRES_ACTION" | "CREATING_SCHEDULE" | "SCHEDULED" | "APPLIED" | "FAILED" | "CANCELLED";
         };
+        /** @description 解約・解約撤回リクエスト */
+        BillingCancelRequest: {
+            /**
+             * Format: int64
+             * @description 契約の version（楽観ロックの期待値）
+             * @example 0
+             */
+            version: number;
+        };
+        ApiResponseBillingPlanChangeCancellationResponse: {
+            data?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+        };
+        BillingPlanChangeCancellationResponse: {
+            /** Format: uuid */
+            changeId?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
+        };
         BillingChangePreviewRequest: {
             toProductKey?: string;
             /** @enum {string} */
@@ -71014,15 +71051,6 @@ export interface components {
             kind?: "UPGRADE" | "DOWNGRADE";
             /** Format: uuid */
             previewId?: string;
-        };
-        /** @description 解約・解約撤回リクエスト */
-        BillingCancelRequest: {
-            /**
-             * Format: int64
-             * @description 契約の version（楽観ロックの期待値）
-             * @example 0
-             */
-            version: number;
         };
         ApiResponseBillingContractCancelResponse: {
             data?: components["schemas"]["BillingContractCancelResponse"];
@@ -79424,6 +79452,8 @@ export interface components {
             featureKey?: string;
             /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
             pendingChange?: components["schemas"]["BillingPendingChange"];
+            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
@@ -79486,6 +79516,8 @@ export interface components {
         };
         /** @description F20.1 進行中のプラン変更（upgrade）の内容 */
         BillingPendingChange: {
+            /** @description 呼び出し元がこの変更を取り消せるか */
+            canCancelPendingChange?: boolean;
             /**
              * @description 変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う
              * @example 0198aaaa-bbbb-cccc-dddd-eeeeeeeeeeee
@@ -79508,6 +79540,8 @@ export interface components {
              * @example REQUIRES_ACTION
              */
             status?: string;
+            /** @description 変更先のプランキー */
+            toPlanKey?: string;
         };
         /** @description F20.1 解約予約の内容 */
         BillingScheduledCancel: {
@@ -137923,6 +137957,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBillingContractChangeResponse"];
+                };
+            };
+        };
+    };
+    cancelPendingBillingPlanChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                contractId: string;
+                changeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPlanChangeCancellationResponse"];
                 };
             };
         };
