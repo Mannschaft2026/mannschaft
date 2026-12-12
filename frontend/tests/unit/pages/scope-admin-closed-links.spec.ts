@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import ScopeGuideContent from '~/components/ScopeGuideContent.vue'
+import AdminDashboardPage from '~/pages/admin/dashboard.vue'
+import SystemAdminIndexPage from '~/pages/system-admin/index.vue'
+import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+/**
+ * 先行リリース A4-2 T4（CMP-261201-2347）: 管理系の画面にある範囲外（閉鎖先）への導線は、
+ * 閉鎖中・閉鎖状態が未取得のときは出さず、閉鎖が開のときだけ従来どおり出す（AC-1/2/4）。
+ */
+function setClosure(state: ClosureState) {
+  const store = useFeatureFlagStore()
+  store.closureState = state
+  store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
+}
+
+// --- ScopeGuideContent（課金プランへの導線） ---
+mockNuxtImport('useAdminDashboardApi', () => () => ({
+  getModuleCatalog: vi.fn().mockResolvedValue({ modules: [], planLimit: 3, enabledCount: 1 }),
+  getDashboard: vi.fn().mockResolvedValue({}),
+  listModules: vi.fn().mockResolvedValue([]),
+  toggleModule: vi.fn(),
+}))
+mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: vi.fn().mockResolvedValue([]) }))
+
+// --- admin/dashboard ---
+mockNuxtImport('useAdminScopeGuard', () => () => ({ ready: ref(true) }))
+mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'team', id: 't1' } }))
+
+// --- system-admin/index ---
+const empty = { data: [] }
+mockNuxtImport('useSystemAdminApi', () => () => ({
+  getModerationDashboard: vi.fn().mockResolvedValue({ data: null }),
+  getErrorReportStats: vi.fn().mockResolvedValue({ data: null }),
+  getBatchLogs: vi.fn().mockResolvedValue(empty),
+  getWarningReReviews: vi.fn().mockResolvedValue(empty),
+  getUnflagRequests: vi.fn().mockResolvedValue(empty),
+}))
+
+const PLANS = 'a[href^="/billing/plans"]'
+
+describe('ScopeGuideContent（プランを見るリンク）', () => {
+  beforeEach(() => setClosure('unknown'))
+
+  async function mountGuide() {
+    const wrapper = await mountSuspended(ScopeGuideContent, { props: { scopeType: 'team', slug: 'fc' } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では課金プランへのリンクを描かない', async (state) => {
+    setClosure(state)
+    const wrapper = await mountGuide()
+    expect(wrapper.find('[data-testid="scope-guide"]').exists()).toBe(true)
+    expect(wrapper.find(PLANS).exists()).toBe(false)
+  })
+
+  it('閉鎖が開なら課金プランへのリンクを出す', async () => {
+    setClosure('open')
+    const wrapper = await mountGuide()
+    expect(wrapper.find(PLANS).exists()).toBe(true)
+  })
+})
+
+describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では通報管理タブを出さない', async (state) => {
+    setClosure(state)
+    const wrapper = await mountSuspended(AdminDashboardPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('モジュール管理')
+    expect(wrapper.text()).not.toContain('通報管理')
+  })
+
+  it('閉鎖が開なら通報管理タブを出す', async () => {
+    setClosure('open')
+    const wrapper = await mountSuspended(AdminDashboardPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('通報管理')
+  })
+})
+
+describe('pages/system-admin/index.vue（モデレーションの「すべて表示」）', () => {
+  const MODERATION = 'a[href="/admin/moderation"]'
+
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s ではモデレーションへのリンクを出さず、パネルは残す', async (state) => {
+    setClosure(state)
+    const wrapper = await mountSuspended(SystemAdminIndexPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('再審査待ち')
+    expect(wrapper.find(MODERATION).exists()).toBe(false)
+  })
+
+  it('閉鎖が開ならモデレーションへのリンクを出す', async () => {
+    setClosure('open')
+    const wrapper = await mountSuspended(SystemAdminIndexPage)
+    await flushPromises()
+    expect(wrapper.find(MODERATION).exists()).toBe(true)
+  })
+})

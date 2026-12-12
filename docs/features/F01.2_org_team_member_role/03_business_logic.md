@@ -493,7 +493,28 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
    user_roles WHERE team_id = X AND role_id = ADMIN の件数を確認
    → 1件（対象ユーザーのみ）であれば 422（「最後の管理者は降格できません」）
 6. 変更先ロールが現在のロールと同一の場合: DB 更新・audit_logs 記録をスキップし 200 OK を返す（冪等処理）
-7. user_roles を UPDATE（role_id を変更）
+7. user_roles を付け替える（既存行を DELETE → flush → 新しい行を INSERT）。変更先が SUPPORTER のときは user_roles 行を作らない
+   （SUPPORTER は memberships だけの所属ロール。V60.010）。対象は「user_roles 行がある」か「在籍中の memberships がある」利用者で、
+   どちらも無い（当該スコープの範囲外の）利用者は従来どおり ROLE_001
+7a. 【所属の区分の整合（CMP-261124-0159 PR-RC）】memberships.role_kind を変更先ロールにそろえる:
+   ADMIN / DEPUTY_ADMIN / MEMBER → MEMBER、SUPPORTER → SUPPORTER、GUEST → 在籍なし。区分が変わるときは旧在籍を
+   leave_reason=TRANSFER で終え（MembershipService#endForRoleKindChange）、新しい区分の在籍行を作る（関所 MembershipService#join。
+   F00.5 EC-10「新行 INSERT」）。これにより降格した人が所属側の MEMBER（実効ロールの解決で優先。F00.5 §8.3）で
+   メンバー限定の閲覧権限を持ち続けない。所属だけのサポーター（user_roles 行なし）も昇格できる（MEMBER 行の作成＋在籍の付け替え）。
+   - 終了側（endForRoleKindChange）: TEAM の加入期間は REVOKED（明示終了）。現役役職の離任は membership ドメインの同一 TX リスナー
+     （MembershipRoleKindTransferredEvent）。降格・GUEST への変更（変更後が MEMBER 以外）は退出と同じく MembershipChangedEvent（REMOVED）・
+     MembershipEndedEvent・監査（MEMBER 区分の REMOVED）を発行し、チャット参加行・個人時間割のリンク等の後始末を退出と同じにする。
+     昇格（SUPPORTER → MEMBER）はスコープを離れないので REMOVED・MembershipEndedEvent を発行しない（後始末で昇格した人の状態を消さない）
+   - 開始側（join）: ASSIGNED・監査（MEMBER 区分の JOINED）。認可キャッシュの世代は REMOVED / ASSIGNED / CHANGED の各イベントで進み、
+     member_count は REMOVED / ASSIGNED で在籍実勢から再集計される
+   - 原子性: すべて changeRole の 1 トランザクション。同期の購読者は同じトランザクションで動く（個人時間割のリンク解除も PR-RC で
+     REQUIRES_NEW から MANDATORY に変更。途中で失敗すればロール・在籍・リンクごと巻き戻る。解除は所有者とリンク先チームが今も一致する行への
+     条件付きの UPDATE で行い、発行元の古いスナップショットに依らず並行して確定したリンクも解除する）
+   - D-3T: changeRole から届く他ドメインの Repository は従来どおり（auth の UserRepository・membership の MembershipRepository）。
+     役職の Repository へ届く退出の窓口（MembershipService#leave）は使わない
+   - ロック順: users → teams（TEAM はロール行・在籍行に触れる前に常に FOR SHARE）→ user_roles・memberships。在籍の読み取りは、
+     在籍が無いときに挿入先のギャップをロックしない（スナップショットで行が見えたときだけ主キーで FOR UPDATE して最新行を読む。
+     在籍行を作る経路はすべて users 行をロックするので、在籍が無いことはスナップショットで確定できる）。在籍の無い GUEST の同時昇格で循環待ちにならない
 8. 権限グループのクリーンアップ:
    - 変更前ロールが DEPUTY_ADMIN かつ変更後ロールが MEMBER の場合:
      `user_permission_groups` のうち `target_role = 'DEPUTY_ADMIN'` のグループ割り当てを削除（MEMBER 用グループは存在しないためクリア後は割り当てなし）
@@ -1251,7 +1272,7 @@ WHERE o.archived_at IS NULL
 | 関所 | 判定 |
 |---|---|
 | `MembershipService#join` / 在籍の `role_kind` 変更（SUPPORTER を作る・MEMBER→SUPPORTER へ変える） | scope=TEAM かつチームが非公開なら 403 `TEAM_073`（チーム行を FOR SHARE で先に読む） |
-| `RoleService#assignRole` / `#changeRole`（GUEST・SUPPORTER の付与・降格） | 同上 |
+| `RoleService#assignRole` / `#changeRole`（GUEST・SUPPORTER の付与・降格） | 同上。`#changeRole` は在籍の区分も変更先ロールにそろえる（MEMBER→SUPPORTER は在籍の付け替え、→GUEST は在籍の終了。PR-RC。上記「ロール変更フロー」7a） |
 | `archived_membership_grants` の復元 | 非公開チームへの SUPPORTER / GUEST 行は復元対象から外す（例外にしない）。**2026-11-27 時点で復元処理（F14.3 §9.4）は未実装**（退避表と Entity だけがある）。復元を実装する PR が本規則と AC-0159-49 を同時に満たすこと |
 
 - ArchUnit `MembersOnlyTeamEntryChokePointTest`（F00 §20.6）で、関所以外から `memberships` の SUPPORTER 在籍・`user_roles` の GUEST 行を作れないことを固定する（入口の網羅の番人）。実装（PR-E）: `MembershipEntity` を組み立てられるのは `MembershipService#join` だけ、`UserRoleEntity` を組み立てられるのは関所（`RoleService#assignRole` / `#changeRole`）と理由付きの許可リスト（ADMIN / MEMBER 固定の付与・招待ポリシーで GUEST を作れない付与）だけ、関所と入口表の全経路が判定部品 `MembersOnlyTeamEntryGuard` を呼ぶこと、を固定し、迂回する見本で赤になることを自己検査する。
@@ -1300,6 +1321,8 @@ WHERE o.archived_at IS NULL
 - **AC-0159-59**: 事前問い合わせの後にサポーターが 1 人増えてから了承しても、その人も外れ、`visibilityTransition.removedSupporters` は増えた後の実数。
 - **AC-0159-60**: `/teams/{slug}/info` で ADMIN・DEPUTY_ADMIN・SYSTEM_ADMIN と ADMIN の兼任者・SYSTEM_ADMIN と DEPUTY_ADMIN の兼任者には `team-visibility-select` と `team-visibility-save` が出て、MEMBER・サポーター・チームのロール割当の無い SYSTEM_ADMIN には出ない（5 区分を別々に検証し、`me/permissions` の `scopeAdminOrDeputy` が BE の `PATCH` の可否と一致すること）。「メンバー限定」を選んで保存すると `team-visibility-confirm-dialog` が人数つき（`team-visibility-confirm-counts`）で出る。キャンセルで `PATCH` が送られない（ネットワーク記録）。了承で `PATCH` が `confirmSupporterRemoval: true` と事前問い合わせの `version` で送られ、応答の `TeamResponse` で画面の公開範囲表示が再取得なしに「メンバー限定」へ変わり、トーストに実数が出る。選択肢の表示が 6 言語とも「メンバー限定」相当の訳になっている。
 - **AC-0159-60c**: 別タブで先にチーム名を更新してから保存すると 409（楽観ロック）になり、`conflictReload` のトーストが出て、事前問い合わせからやり直せる（古い version で再送しない）。`TEAM_074` の応答を模した場合は `confirmRequired` のトースト。
-- **AC-0159-60d**: 非公開チームの `/teams/{slug}/invites` のロール選択に SUPPORTER が出ない。`/teams/{slug}/members` のロール変更の選択肢に SUPPORTER・GUEST が出ない。API を直接叩いた場合は 403 `TEAM_073` がトーストに出る。公開チームでは従来どおり出る。
+- **AC-0159-60d**: 非公開チームの `/teams/{slug}/invites` のロール選択に SUPPORTER が出ない。`/teams/{slug}/members` のロール変更の選択肢に SUPPORTER・GUEST が出ない。API を直接叩いた場合は 403 `TEAM_073` がトーストに出る。公開チームの招待では従来どおり出る。
+  - 現状（2026-12-12）: `/teams/{slug}/members` のロール変更の候補は、F4（#5673）で公開・非公開を問わず DEPUTY_ADMIN ⇔ MEMBER だけに絞ってある（降格が在籍の区分を変えない欠陥があったため）。BE の降格・昇格は PR-RC で在籍の区分とそろうよう直した（「ロール変更フロー」7a）。公開チームで SUPPORTER・GUEST への降格を UI に出し直すのは別の FE の変更で扱う（それまで公開チームでも出ない）。
+- **AC-0159-RC**（PR-RC）: 公開チームで MEMBER・DEPUTY_ADMIN を SUPPORTER に降格すると、在籍が SUPPORTER に付け替わり（旧在籍は TRANSFER で終了・user_roles 行なし）実効ロールが SUPPORTER になり、チームを非公開にすると中身を読めない。GUEST への降格は在籍を終え（user_roles は GUEST 行だけ）同様に読めない。非公開チームでは SUPPORTER・GUEST への変更が 403 `TEAM_073`（AC-0159-48）。所属だけのサポーターを MEMBER に昇格できる（MEMBER 行の作成・在籍の付け替え）。ロール行も在籍も無い利用者は ROLE_001 で何も作られない。いずれも認可キャッシュの世代が進み、`member_count` は在籍実勢と一致する。昇格は REMOVED を出さない。降格の途中で失敗すると、ロール・在籍・個人時間割のリンクがすべて元のまま残る。在籍の無い GUEST を同じチームで同時に昇格してもデッドロックしない（`RoleChangeMembershipKindIT`・`RoleServiceTest$ChangeRoleMembershipKind`・`MembershipServiceRoleKindTransferTest`）。ロール変更で作った GUEST は変更の直後から在籍が無い（`TeamVisibilityTransitionIT`）。
 - **AC-0159-60b**: 人数がすべて 0 の事前問い合わせ結果では確認ダイアログが「外れる人はいません」（`bodyNone`）になり、了承しないと `PATCH` は送られない。非公開の間、サポーター設定のスイッチは操作不可で `supporterSettingInactive` が出る。
 - **AC-0159-61**: 外されたサポーターがチーム画面・配下画面を URL 直打ちすると「見つかりません」（F00 §20.8。403 の理由表示は2026-11-27 マスター裁定で取り下げ）。「自分のチーム」一覧・フォロー中一覧にそのチームが出ない。サポーター数の表示が 0 になる（キャッシュ無効化）。
