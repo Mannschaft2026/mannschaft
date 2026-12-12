@@ -329,7 +329,7 @@ public class RoleService {
         // 対象の状態を読む前・副作用の前に判定する。許可リスト外（SYSTEM_ADMIN・登録外ロール）は存在しない roleId と
         // 同じ ROLE_001 に畳む（変更できないロールの存在を教えない）。
         RoleEntity requestedRole = roleRepository.findById(req.getRoleId())
-                .filter(role -> CHANGE_ROLE_TARGET_NAMES.contains(role.getName()))
+                .filter(role -> role.getName() != null && CHANGE_ROLE_TARGET_NAMES.contains(role.getName()))
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
         boolean requestedAdmin = "ADMIN".equals(requestedRole.getName());
         if (requestedAdmin) {
