@@ -142,6 +142,7 @@ export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-settings-8', file: 'settings/public-settings.vue', system: 2, handling: 'gate' },
   { id: 'F-settings-9', file: 'settings/shift.vue', system: 2, handling: 'gate' },
   { id: 'F-settings-10', file: 'settings/todo-status-labels.vue', system: 2, handling: 'gate' },
+  { id: 'F-settings-11', file: 'settings/blog.vue', system: 2, handling: 'pending:PR-F2d' },
   { id: 'F-shifts-1', file: 'shifts.vue', system: 2, handling: 'gate' },
   { id: 'F-shifts-2', file: 'shifts/[scheduleId]/board.vue', system: 2, handling: 'gate' },
   { id: 'F-shifts-3', file: 'shifts/[scheduleId]/change-requests.vue', system: 2, handling: 'gate' },

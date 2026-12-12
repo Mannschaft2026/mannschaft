@@ -1018,6 +1018,17 @@
       "deleteFailed": "Failed to delete"
     },
     "pageTitle": "Blog & Announcements",
+    "scopeSettings": {
+      "title": "Blog Settings",
+      "description": "Choose how publication requests are handled when members submit posts from their personal blogs to this blog.",
+      "autoApprove": "Publish requests without approval",
+      "autoApproveHint": "When on, requested posts are published immediately without waiting for approval, and administrators are notified. Administrators can still take them down later. When off (default), administrator approval is required.",
+      "saved": "Blog settings saved",
+      "loadError": "Could not load blog settings",
+      "saveError": "Could not save blog settings",
+      "conflict": "Another administrator changed the blog settings. The latest settings have been reloaded; please make your change again.",
+      "retry": "Reload"
+    },
     "duplicate": {
       "button": "Duplicate",
       "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
