@@ -111,6 +111,7 @@
       "attendanceDate": "対象日",
       "expectedArrivalTime": "登校予定時刻",
       "expectedLeaveTime": "早退予定時刻",
+      "lateReasonLabel": "遅刻理由",
       "reasonDetail": "詳細（任意）",
       "unacknowledged": "未確認 {count}件",
       "noNotices": "連絡はありません",

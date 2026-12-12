@@ -741,6 +741,7 @@ const teamMutators = {
   updateTeamTimezone: (timezone: string) => {
     if (team.value) team.value.timezone = timezone
   },
+  replaceTeam: (next: TeamResponse) => { team.value = next },
 }
 
 provideTeamShellContext({
@@ -751,6 +752,7 @@ provideTeamShellContext({
   roleLoadFailed,
   isAdmin,
   isAdminOrDeputy,
+  canManageScope,
   canManageOrgAffiliation,
   canManagePermissionGroups,
   canGrantAdminOnlyPermissions,

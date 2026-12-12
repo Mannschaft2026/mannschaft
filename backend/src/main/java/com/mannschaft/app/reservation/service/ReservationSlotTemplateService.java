@@ -1,11 +1,11 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ratelimit.RateLimitResult;
 import com.mannschaft.app.common.ratelimit.ValkeyRateLimiter;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
@@ -63,7 +63,8 @@ public class ReservationSlotTemplateService {
     private final ReservationLineRepository lineRepository;
     private final ReservationSlotRepository slotRepository;
     private final ReservationSlotGenerationService generationService;
-    private final AccessControlService accessControlService;
+    /** 担当スタッフの所属確認は共通の門で行う（CMP-261124-0159・F00 §20.5.1。isMember の直呼び禁止）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final ValkeyRateLimiter rateLimiter;
@@ -363,12 +364,19 @@ public class ReservationSlotTemplateService {
         return line;
     }
 
-    /** staffUserId のチーム所属チェック（親 §3 の所属チェックと同じ・任意項目のため null は素通し）。 */
+    /**
+     * staffUserId のチーム所属チェック（親 §3 の所属チェックと同じ・任意項目のため null は素通し）。
+     *
+     * <p>閲覧者の認可ではなく指定された担当者の在籍確認（入力検証）。{@link ScopeContentAccessGate#checkMembershipForWrite}
+     * は拒否を COMMON_002 で投げ、{@code @Transactional} 内で捕捉すると tx が rollback-only になるため、
+     * 拒否を従来の COMMON_001（staffUserId の FieldError）で返せるよう、例外を投げない書き込み用の
+     * {@link ScopeContentAccessGate#isMemberForWrite} で判定する。従来の判定（在籍の有無）を変えない。</p>
+     */
     private void validateStaffMembership(Long teamId, Long staffUserId) {
         if (staffUserId == null) {
             return;
         }
-        if (!accessControlService.isMember(staffUserId, teamId, "TEAM")) {
+        if (!scopeContentAccessGate.isMemberForWrite(staffUserId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_001, List.of(new ErrorResponse.FieldError(
                     "staffUserId", "指定された担当スタッフはこのチームに所属していません")));
         }
