@@ -34,6 +34,14 @@ public interface BillingContractOperationRepository
     /** 主キーで取得する（deleted_at 除外）。 */
     Optional<BillingContractOperationEntity> findByIdAndDeletedAtIsNull(UUID id);
 
+    /** 全表示契約の取消履歴を一括取得する。契約ごとの先頭が直近の取消。 */
+    List<BillingContractOperationEntity> findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+            List<UUID> contractIds, BillingOperationKind kind);
+
+    /** 対象変更の取消は一度だけ作成する（DB の一意制約も併用）。 */
+    Optional<BillingContractOperationEntity> findByTargetChangeIdAndKindAndDeletedAtIsNull(
+            UUID changeId, BillingOperationKind kind);
+
     /** 複数の主キーで<b>1本のクエリ</b>として取得する（PR6a AC-72b の一括終端化）。 */
     List<BillingContractOperationEntity> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
 
