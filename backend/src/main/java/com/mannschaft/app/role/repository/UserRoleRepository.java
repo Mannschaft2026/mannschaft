@@ -1442,9 +1442,10 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
-            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
-            "ORDER BY uid ASC LIMIT :chunk",
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
+            "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeyset(
             @Param("organizationId") Long organizationId,
@@ -1552,9 +1553,10 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
-            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
-            "ORDER BY uid ASC LIMIT :chunk",
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
+            "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeysetSharded(
             @Param("organizationId") Long organizationId,
@@ -1636,7 +1638,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            // 和集合の先頭 chunk 件だけを返す（各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 和集合の先頭 chunk 件だけを返す（Pageable を持たないため明示する。各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
             // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
             "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)

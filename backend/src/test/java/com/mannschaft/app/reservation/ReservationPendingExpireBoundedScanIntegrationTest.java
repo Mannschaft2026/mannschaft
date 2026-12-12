@@ -761,6 +761,10 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
             // （TZ 一括など区間外の teams 読取は従来どおり抽出予算に数える）。
             if (slugSqlRanges.stream().anyMatch(range -> index >= range[0] && index < range[1])) continue;
             String sql = measuredSql.get(i).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+            // 通知の配送（受信者資格の判定）が引くチームの公開範囲（親チーム上限。CMP-261124-0159 PR-N）は候補抽出ではない。
+            // 配送は別スレッドで走り区間で切り出せないため、門の照会（MembersOnlyTeamQuery の 1 本）の形だけを外す
+            // （TZ・slug など teams を引く抽出段の一括読取は従来どおり予算に数える）。
+            if (sql.startsWith("select id from teams where id in (") && sql.contains("visibility = 'members_and_above'")) continue;
             if (sql.matches("(?s).*\\bgroup_id\\s+in\\s*\\(.*")
                     || (sql.matches("(?s).*\\bid\\s+in\\s*\\(.*")
                     && (sql.contains(" from teams ") || sql.contains(" from reservation_slots ")))) {
