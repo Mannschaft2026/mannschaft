@@ -385,6 +385,55 @@ class BillingLegacyContractHandoffIT extends AbstractMySqlIntegrationTest {
         assertThat(pspCreates()).isZero();
     }
 
+    /**
+     * 手動付与の人数帯は旧表 plan_price_bands ではなく新価格表の選択結果から焼き付ける。
+     * 旧表は「1人以上=帯1」だけ、新表は 21人以上=帯10 と境界をずらしてあり、旧表を読めば1になる。
+     */
+    @ParameterizedTest(name = "{displayName} [{index}] {arguments}")
+    @CsvSource({"TEAM,21,10", "TEAM,20,1", "ORG,21,10", "ORG,20,1"})
+    void SYSTEM_ADMIN手動付与のTEAMとORGは新価格表の帯を焼き付ける(
+            EntitlementScopeKind scope, int memberCount, short expectedBand) {
+        prepareMemberScope(scope, memberCount);
+        BillingContractService.ContractResult result = contracts.createContractBySystemAdmin(scope, ownedScopeId,
+                organizationId, ContractKind.PLAN, planKey, null, actor);
+
+        transactions.executeWithoutResult(tx -> {
+            BillingContractEntity saved = contractRepository.findById(result.contractId()).orElseThrow();
+            assertThat(saved.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+            assertThat(saved.getMemberCountSnapshot()).isEqualTo(memberCount);
+            assertThat(saved.getBandNoSnapshot()).isEqualTo(expectedBand);
+            assertThat(saved.getPriceJpySnapshot()).isNull();
+            assertThat(entitlements.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
+                    EntitlementSourceKind.PLAN, saved.getId())).extracting(EntitlementEntity::getFeatureKey)
+                    .containsExactly(featureKey);
+        });
+        assertThat(pspCreates()).isZero();
+    }
+
+    /** 公開済みで販売不能なら帯は null。付与自体は止めず、無料へも戻さない（額 null・権利あり）。 */
+    @ParameterizedTest(name = "{displayName} [{index}] {arguments}")
+    @EnumSource(value = EntitlementScopeKind.class, names = {"TEAM", "ORG"})
+    void SYSTEM_ADMIN手動付与は販売不能なら帯nullで付与自体は成功する(EntitlementScopeKind scope) {
+        prepareMemberScope(scope, 3);
+        transactions.executeWithoutResult(tx -> {
+            bands.deleteAllById(bandIds);
+            bands.flush();
+        });
+        BillingContractService.ContractResult result = contracts.createContractBySystemAdmin(scope, ownedScopeId,
+                organizationId, ContractKind.PLAN, planKey, null, actor);
+
+        transactions.executeWithoutResult(tx -> {
+            BillingContractEntity saved = contractRepository.findById(result.contractId()).orElseThrow();
+            assertThat(saved.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+            assertThat(saved.getMemberCountSnapshot()).isEqualTo(3);
+            assertThat(saved.getBandNoSnapshot()).isNull();
+            assertThat(saved.getPriceJpySnapshot()).isNull();
+            assertThat(entitlements.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
+                    EntitlementSourceKind.PLAN, saved.getId())).extracting(EntitlementEntity::getFeatureKey)
+                    .containsExactly(featureKey);
+        });
+    }
+
     private void prepareMemberScope(EntitlementScopeKind scope, int count) {
         ownedScope = scope;
         transactions.executeWithoutResult(tx -> {

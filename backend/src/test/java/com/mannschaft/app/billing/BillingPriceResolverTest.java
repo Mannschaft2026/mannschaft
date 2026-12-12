@@ -158,4 +158,74 @@ class BillingPriceResolverTest {
         assertThat(resolver.resolveMonthlyPriceJpy(
                 EntitlementScopeKind.USER, 9L, ContractKind.ADDON, null, "free.feature")).isNull();
     }
+
+    // ============================================================
+    // resolveGrantBand（手動付与の人数帯・例外を投げず帯番号だけ返す）
+    // ============================================================
+
+    private void notSellable(String key, EntitlementScopeKind scope) {
+        var pair = new BillingPriceSelector.PlanScopeKey(key, scope);
+        given(billingPriceSelector.selectLegacyPlans(Set.of(pair))).willReturn(Map.of(pair,
+                new BillingPriceSelector.LegacyPlanSelection(
+                        BillingPriceSelector.LegacyPlanSelectionState.NOT_SELLABLE, null,
+                        new BillingPriceSelector.LegacyPlanOldPriceSnapshot(2000, List.of(
+                                new BillingPriceSelector.LegacyPlanOldBandSnapshot(
+                                        PlanPriceBandScopeKind.TEAM, (short) 1, 1, null, 2000))))));
+    }
+
+    @Test
+    @DisplayName("手動付与の帯: SELECTED は新価格 snapshot の人数該当帯の bandNo を返す（旧表ではない）")
+    void grantBand_selected_usesNewSnapshotBand() {
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.TEAM, 5L)).willReturn(30);
+        selected("FULL", EntitlementScopeKind.TEAM, List.of(
+                new BillingPriceSelector.LegacyPlanBandSnapshot(UUID.randomUUID(), 1, 1, 20, 1500L),
+                new BillingPriceSelector.LegacyPlanBandSnapshot(UUID.randomUUID(), 4, 21, null, 3000L)));
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.TEAM, 5L))
+                .isEqualTo((short) 4);
+    }
+
+    @Test
+    @DisplayName("手動付与の帯: NO_PUBLISHED_PRICE は旧価格の帯から決め、価格は検査しない（有料の旧帯でも例外にしない）")
+    void grantBand_noPublished_usesOldBandWithoutPriceCheck() {
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.ORG, 7L)).willReturn(10);
+        noPublished("FULL", EntitlementScopeKind.ORG, 2000, List.of(
+                new BillingPriceSelector.LegacyPlanOldBandSnapshot(PlanPriceBandScopeKind.ORG, (short) 2, 1, null, 5000)));
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.ORG, 7L))
+                .isEqualTo((short) 2);
+    }
+
+    @Test
+    @DisplayName("手動付与の帯: FREE は旧帯のまま")
+    void grantBand_free_usesOldBand() {
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.TEAM, 5L)).willReturn(3);
+        noPublished("FREE", EntitlementScopeKind.TEAM, 0, List.of(
+                new BillingPriceSelector.LegacyPlanOldBandSnapshot(PlanPriceBandScopeKind.TEAM, (short) 1, 1, 5, 0)));
+        assertThat(resolver.resolveGrantBand(plan("FREE", 0), EntitlementScopeKind.TEAM, 5L))
+                .isEqualTo((short) 1);
+    }
+
+    @Test
+    @DisplayName("手動付与の帯: NOT_SELLABLE は null（例外にせず付与自体は止めない）")
+    void grantBand_notSellable_isNull() {
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.TEAM, 5L)).willReturn(3);
+        notSellable("FULL", EntitlementScopeKind.TEAM);
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.TEAM, 5L)).isNull();
+    }
+
+    @Test
+    @DisplayName("手動付与の帯: 該当なし・複数該当・USER は null")
+    void grantBand_noneOrMultipleOrUser_isNull() {
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.TEAM, 5L)).willReturn(10);
+        selected("FULL", EntitlementScopeKind.TEAM, List.of(
+                new BillingPriceSelector.LegacyPlanBandSnapshot(UUID.randomUUID(), 1, 20, null, 1500L)));
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.TEAM, 5L)).isNull();
+
+        given(scopeMemberCountService.countActiveMembers(EntitlementScopeKind.ORG, 6L)).willReturn(10);
+        selected("FULL", EntitlementScopeKind.ORG, List.of(
+                new BillingPriceSelector.LegacyPlanBandSnapshot(UUID.randomUUID(), 1, 1, 20, 1500L),
+                new BillingPriceSelector.LegacyPlanBandSnapshot(UUID.randomUUID(), 2, 5, null, 1600L)));
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.ORG, 6L)).isNull();
+
+        assertThat(resolver.resolveGrantBand(plan("FULL", 2000), EntitlementScopeKind.USER, 9L)).isNull();
+    }
 }

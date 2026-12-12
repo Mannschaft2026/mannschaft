@@ -84,23 +84,77 @@ public class BillingPriceResolver {
         Integer price = oldPrice.baseMonthlyPriceJpy();
         Short bandNo = null;
         if (members != null) {
-            PlanPriceBandScopeKind bandScope = scopeKind == EntitlementScopeKind.TEAM
-                    ? PlanPriceBandScopeKind.TEAM : PlanPriceBandScopeKind.ORG;
-            for (BillingPriceSelector.LegacyPlanOldBandSnapshot band : oldPrice.bands().stream()
-                    .filter(candidate -> candidate.scopeKind() == bandScope)
-                    .sorted(java.util.Comparator.comparing(BillingPriceSelector.LegacyPlanOldBandSnapshot::bandNo)).toList()) {
-                if (band.minMembers() != null && members >= band.minMembers()
-                        && (band.maxMembers() == null || members <= band.maxMembers())) {
-                    price = band.monthlyPriceJpy() == null ? price : band.monthlyPriceJpy();
-                    bandNo = band.bandNo();
-                    break;
-                }
+            BillingPriceSelector.LegacyPlanOldBandSnapshot match = matchOldBand(oldPrice, scopeKind, members);
+            if (match != null) {
+                price = match.monthlyPriceJpy() == null ? price : match.monthlyPriceJpy();
+                bandNo = match.bandNo();
             }
         }
         if (price == null || price < 0 || (explicitFreeOnly && price != 0)) {
             throw notConfigured();
         }
         return new ResolvedPlanPrice(price, members, bandNo);
+    }
+
+    /** 旧価格の帯から人数に該当する先頭1件を返す（価格は検査しない）。 */
+    private static BillingPriceSelector.LegacyPlanOldBandSnapshot matchOldBand(
+            BillingPriceSelector.LegacyPlanOldPriceSnapshot oldPrice, EntitlementScopeKind scopeKind, int members) {
+        PlanPriceBandScopeKind bandScope = scopeKind == EntitlementScopeKind.TEAM
+                ? PlanPriceBandScopeKind.TEAM : PlanPriceBandScopeKind.ORG;
+        for (BillingPriceSelector.LegacyPlanOldBandSnapshot band : oldPrice.bands().stream()
+                .filter(candidate -> candidate.scopeKind() == bandScope)
+                .sorted(java.util.Comparator.comparing(BillingPriceSelector.LegacyPlanOldBandSnapshot::bandNo)).toList()) {
+            if (band.minMembers() != null && members >= band.minMembers()
+                    && (band.maxMembers() == null || members <= band.maxMembers())) {
+                return band;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 手動付与（SYSTEM_ADMIN）が契約へ焼き付ける人数帯番号だけを解決する。例外は投げない。
+     *
+     * <p>手動付与は額を持たず権利だけを付与する（販売不能でも無料へ戻さず付与は成功させる）ため、
+     * {@link #resolvePlanPrice} と同じ選択結果を使いつつ価格の適否は検査しない。
+     * SELECTED は新価格 snapshot の帯、NO_PUBLISHED_PRICE と FREE は旧価格の帯、
+     * NOT_SELLABLE・該当なし・複数該当・USER は {@code null}。</p>
+     */
+    Short resolveGrantBand(PlanEntity plan, EntitlementScopeKind scopeKind, Long scopeId) {
+        if (scopeKind == EntitlementScopeKind.USER) {
+            return null;
+        }
+        int members = scopeMemberCountService.countActiveMembers(scopeKind, scopeId);
+        BillingPriceSelector.PlanScopeKey key = new BillingPriceSelector.PlanScopeKey(plan.getPlanKey(), scopeKind);
+        BillingPriceSelector.LegacyPlanSelection selection = billingPriceSelector.selectLegacyPlans(Set.of(key)).get(key);
+        if (selection == null) {
+            return null;
+        }
+        if ("FREE".equals(plan.getPlanKey())
+                || selection.state() == BillingPriceSelector.LegacyPlanSelectionState.NO_PUBLISHED_PRICE) {
+            return oldBandNo(selection.oldPrice(), scopeKind, members);
+        }
+        if (selection.state() != BillingPriceSelector.LegacyPlanSelectionState.SELECTED) {
+            return null;
+        }
+        List<BillingPriceSelector.LegacyPlanBandSnapshot> bands = selection.snapshot().bands().stream()
+                .filter(band -> band.minMembers() != null && members >= band.minMembers()
+                        && (band.maxMembers() == null || members <= band.maxMembers()))
+                .toList();
+        if (bands.size() != 1) {
+            return null;
+        }
+        Integer bandNo = bands.getFirst().bandNo();
+        return bandNo == null || bandNo < 1 || bandNo > Short.MAX_VALUE ? null : bandNo.shortValue();
+    }
+
+    private static Short oldBandNo(
+            BillingPriceSelector.LegacyPlanOldPriceSnapshot oldPrice, EntitlementScopeKind scopeKind, int members) {
+        if (oldPrice == null) {
+            return null;
+        }
+        BillingPriceSelector.LegacyPlanOldBandSnapshot match = matchOldBand(oldPrice, scopeKind, members);
+        return match == null ? null : match.bandNo();
     }
 
     private BusinessException notConfigured() {
