@@ -20,6 +20,8 @@ const {
   org,
   displayName,
   effectiveViewerRole,
+  roleResolved,
+  roleLoadFailed,
   adminLens,
   isAdminOrDeputy,
   widgetVisibilitySettings,
@@ -42,6 +44,7 @@ const orgScopeNumericId = computed(() =>
       :scope-name="displayName"
       :scope-template="org?.hierarchy?.orgType"
       :viewer-role="effectiveViewerRole"
+      :public-scope="org?.visibility?.visibility === 'PUBLIC' && roleResolved && !roleLoadFailed"
       :is-admin-or-deputy="adminLens && isAdminOrDeputy"
       :visibility-map="widgetVisibilitySettings"
     />

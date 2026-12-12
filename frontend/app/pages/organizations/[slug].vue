@@ -41,6 +41,7 @@ const orgSlug = computed(() => String(route.params.slug))
 const {
   roleName,
   roleResolved,
+  roleLoadFailed,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
@@ -608,6 +609,8 @@ provideOrgShellContext({
   org: computed(() => org.value),
   displayName,
   roleName,
+  roleResolved,
+  roleLoadFailed,
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissions,

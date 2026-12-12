@@ -18,6 +18,8 @@ const props = withDefaults(
     scopeName?: string
     scopeTemplate?: string
     viewerRole?: ViewerRole
+    /** The parent confirmed public visibility and finished resolving the viewer role. */
+    publicScope?: boolean
     isAdminOrDeputy?: boolean
     visibilityMap?: WidgetVisibilitySetting[]
   }>(),
@@ -27,6 +29,7 @@ const props = withDefaults(
     scopeName: undefined,
     scopeTemplate: undefined,
     viewerRole: undefined,
+    publicScope: false,
     isAdminOrDeputy: false,
     visibilityMap: () => [],
   },
@@ -298,6 +301,16 @@ function onDragEnd() {
         )
       }}
     </Message>
+
+    <GuardedLink
+      v-if="publicScope && viewerRole === 'PUBLIC' && basePath"
+      :to="`${basePath}/activities`"
+      class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
+      data-testid="public-activity-access-guide"
+    >
+      <i class="pi pi-info-circle" aria-hidden="true" />
+      {{ $t('activity.accessGuideLink') }}
+    </GuardedLink>
 
     <!-- ウィジェット設定ボタン -->
     <div class="flex justify-end">
