@@ -6,6 +6,17 @@ import com.mannschaft.app.activity.ActivityVisibility;
 import com.mannschaft.app.activity.entity.ActivityResultEntity;
 import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.entity.EventEntity;
+import com.mannschaft.app.event.entity.EventVisibility;
+import com.mannschaft.app.event.repository.EventRepository;
+import com.mannschaft.app.faq.ScopeType;
+import com.mannschaft.app.faq.entity.FaqEntity;
+import com.mannschaft.app.faq.repository.FaqRepository;
+import com.mannschaft.app.timeline.PostScopeType;
+import com.mannschaft.app.timeline.entity.TimelinePostEntity;
+import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.cms.PostPriority;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
@@ -68,6 +79,9 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
 
     @Autowired private BlogPostRepository postRepository;
     @Autowired private ActivityResultRepository activityRepository;
+    @Autowired private EventRepository eventRepository;
+    @Autowired private TimelinePostRepository timelinePostRepository;
+    @Autowired private FaqRepository faqRepository;
     @Autowired private RecruitmentCategoryRepository categoryRepository;
     @Autowired private RecruitmentListingRepository listingRepository;
     @Autowired private RecruitmentListingRegionRepository regionRepository;
@@ -92,6 +106,12 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     private String teamName;
     private String teamKeyword;
     private Long activityId;
+    private Long eventId;
+    private Long timelinePostId;
+    private java.util.UUID faqId;
+    private String eventMarker;
+    private String timelineMarker;
+    private String faqMarker;
     private String activityTitle;
     /** 開始前のフラグ値（行なしは Map に載らない）。 */
     private final Map<String, Boolean> flagsBefore = new LinkedHashMap<>();
@@ -115,6 +135,9 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             case "@teamKeyword" -> teamKeyword;
             case "@activity" -> String.valueOf(activityId);
             case "@activityTitle" -> activityTitle;
+            case "@eventMarker" -> eventMarker;
+            case "@timelineMarker" -> timelineMarker;
+            case "@faqMarker" -> faqMarker;
             case "@postTitle" -> postTitle;
             case "@token" -> token;
             case "@screenName" -> screenName;
@@ -167,6 +190,22 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
                 .scopeType(ActivityScopeType.TEAM).scopeId(fx.teamId).title(activityTitle)
                 .activityDate(LocalDate.now()).visibility(ActivityVisibility.PUBLIC)
                 .status(ActivityStatus.PUBLISHED).createdBy(admin).build()).getId();
+
+        // 公開イベント・公開タイムライン投稿・公開 FAQ（表示対象のデータ。公開中は目印が見え、非公開化後は出ない）
+        eventMarker = marker + "-event";
+        timelineMarker = marker + "-timeline";
+        faqMarker = marker + "-faq";
+        eventId = eventRepository.save(EventEntity.builder()
+                .scopeType(EventScopeType.TEAM).scopeId(fx.teamId).slug("c59evt-" + UUID.randomUUID())
+                .subtitle(eventMarker).summary(eventMarker).status(EventStatus.PUBLISHED)
+                .visibility(EventVisibility.PUBLIC).publicVisible(true).createdBy(admin).build()).getId();
+        timelinePostId = timelinePostRepository.save(TimelinePostEntity.builder()
+                .scopeType(PostScopeType.TEAM).scopeId(fx.teamId).userId(authorId).content(timelineMarker)
+                .status(com.mannschaft.app.timeline.PostStatus.PUBLISHED).publicVisible(true).build()).getId();
+        faqId = faqRepository.save(FaqEntity.builder()
+                .scopeType(ScopeType.TEAM).scopeId(fx.teamId).questionText(faqMarker).answerText(faqMarker)
+                .displayOrder(1).createdBy(admin).build()).getId();
+        em.flush();
 
         // 募集（一覧・詳細・集計。集計の目印は専用の市コード）
         categoryId = categoryRepository.save(RecruitmentCategoryEntity.builder()
@@ -243,6 +282,11 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             em.createNativeQuery("DELETE FROM signage_screens WHERE id = :id")
                     .setParameter("id", screenId).executeUpdate();
             em.createNativeQuery("DELETE FROM blog_posts WHERE id = :id").setParameter("id", postId).executeUpdate();
+            em.createNativeQuery("DELETE FROM events WHERE id = :id").setParameter("id", eventId).executeUpdate();
+            em.createNativeQuery("DELETE FROM timeline_posts WHERE id = :id").setParameter("id", timelinePostId)
+                    .executeUpdate();
+            em.createNativeQuery("DELETE FROM public_faqs WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM activity_results WHERE id = :id").setParameter("id", activityId)
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM recruitment_listings WHERE id IN (:ids)")

@@ -59,10 +59,12 @@ routes:
   - id: R-public-18
     method: GET
     path: /api/v1/public/teams/{teamId}/events
+    hides: "@eventMarker"
     absent: /api/v1/public/teams/9223372036854775807/events
   - id: R-public-28
     method: GET
     path: /api/v1/public/teams/{teamId}/timeline-posts
+    hides: "@timelineMarker"
     absent: /api/v1/public/teams/9223372036854775807/timeline-posts
   - id: R-public-5
     method: GET
@@ -84,6 +86,7 @@ routes:
   - id: R-public-8
     method: GET
     path: /api/v1/public/teams/{teamId}/faqs
+    hides: "@faqMarker"
     absent: /api/v1/public/teams/9223372036854775807/faqs
   - id: R-public-16
     method: GET
