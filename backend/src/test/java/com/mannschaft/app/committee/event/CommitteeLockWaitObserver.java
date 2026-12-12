@@ -1,6 +1,7 @@
 package com.mannschaft.app.committee.event;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.testcontainers.containers.MySQLContainer;
 
 import java.sql.DriverManager;
@@ -68,6 +69,9 @@ final class CommitteeLockWaitObserver {
             query.setString(2, table);
             query.setString(3, id.toString());
             while (System.nanoTime() < deadline) {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, table, id);
                 try (var rows = query.executeQuery()) {
                     if (rows.next() && rows.getLong(1) > 0) {
                         return;

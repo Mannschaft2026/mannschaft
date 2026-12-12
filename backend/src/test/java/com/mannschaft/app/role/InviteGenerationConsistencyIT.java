@@ -8,6 +8,7 @@ import com.mannschaft.app.role.service.InviteAcceptanceFacade;
 import com.mannschaft.app.role.service.InviteService;
 import com.mannschaft.app.role.service.InviteTokenClosureCleanupRunner;
 import com.mannschaft.app.role.service.MembershipInviteTokenIssuer;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -293,6 +294,9 @@ class InviteGenerationConsistencyIT extends InviteGenerationItSupport {
             query.setString(3, rowId.toString());
             query.setLong(4, blockerConnection);
             while (System.nanoTime() < deadline) {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, table, rowId);
                 try (var rows = query.executeQuery()) {
                     if (rows.next() && rows.getLong(1) > 0) {
                         return;

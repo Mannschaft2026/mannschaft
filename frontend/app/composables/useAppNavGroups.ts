@@ -27,7 +27,7 @@ export function useAppNavGroups() {
   const authStore = useAuthStore()
   const syncStore = useSyncStore()
   const inboxStore = useInboxStore()
-  const { filterAvailable } = useRouteAvailability()
+  const { filterAvailable, isRouteAvailable } = useRouteAvailability()
 
   /** NEIGHBORHOOD/CONDO テンプレートかつ DEPUTY_ADMIN 以上のチームが1つでもあれば表示 */
   const showProxyDeskNav = computed(
@@ -63,7 +63,9 @@ export function useAppNavGroups() {
       path: '/dashboard',
     })
     list.push({ key: 'member-qr', labelKey: 'loyalty.memberQr.title', icon: 'pi pi-qrcode', path: '/my/member-qr' })
-    list.push({ key: 'team-point-requests', labelKey: 'loyalty.requests.title', icon: 'pi pi-ticket', path: '/my/team-point-requests' })
+    if (isRouteAvailable('/my/team-point-requests')) {
+      list.push({ key: 'team-point-requests', labelKey: 'loyalty.requests.title', icon: 'pi pi-ticket', path: '/my/team-point-requests' })
+    }
     // F06.4.1 個人の頑張り記録（PR-4 で導線を有効化）。
     list.push({ key: 'effort-records', labelKey: 'effort.title', icon: 'pi pi-chart-line', path: '/my/effort-records' })
 
@@ -119,7 +121,7 @@ export function useAppNavGroups() {
     }
 
     // 同期（未解決コンフリクトがある場合のみ・件数バッジ付き）
-    if (showSyncNav.value) {
+    if (showSyncNav.value && isRouteAvailable('/sync/conflicts')) {
       list.push({
         key: 'sync',
         labelKey: 'sync.nav_label',

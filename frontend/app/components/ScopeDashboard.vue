@@ -40,8 +40,78 @@ const featureVisibility = useScopeFeatureVisibility(
   () => props.scopeType === 'personal' ? undefined : props.scopeId,
   () => props.viewerRole,
 )
-const sortedWidgets = computed(() => allSortedWidgets.value.filter(widget => featureVisibility.isVisible(featureForWidget(widget.key))))
-const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget => featureVisibility.isVisible(featureForWidget(widget.key))))
+const basePath = computed(() => {
+  if (props.scopeType === 'personal' || !props.scopeId) return undefined
+  return props.scopeType === 'team' ? `/teams/${props.scopeId}` : `/organizations/${props.scopeId}`
+})
+
+const { filterAvailable } = useRouteAvailability()
+
+/** ウィジェットキー → 遷移先の対応表（閉鎖中の範囲外ページは下の filterAvailable で落とす）。 */
+const widgetLinkEntries = computed<Array<[string, string]>>(() => {
+  if (props.scopeType === 'personal') {
+    return [
+      ['upcoming-events', '/calendar'],
+      ['todos', '/todos'],
+      ['timeline', '/timeline'],
+      ['chat', '/chat'],
+      ['notifications', '/notifications'],
+      ['blog', '/my/blog'],
+      ['recruitment-feed', '/me/recruitment-feed'],
+      ['my-recruitments', '/me/recruitment-listings'],
+      // F09.8.1 Phase 4: 専用ページは Phase 5 で実装。先行してリンクのみ整える。
+      ['my-corkboard', '/my/corkboard'],
+    ]
+  }
+  const base = basePath.value!
+  return [
+    ['upcoming-events', `${base}/schedule`],
+    ['todos', `${base}/todos`],
+    ['timeline', `${base}/timeline`],
+    ['bulletin', `${base}/bulletin`],
+    ['blog', `${base}/blog`],
+    ['chat', `${base}/chat`],
+    ['schedule', `${base}/schedule`],
+    ['activities', `${base}/activities`],
+    ['gallery', `${base}/gallery`],
+    ['circulation', `${base}/circulation`],
+    ['surveys', `${base}/surveys`],
+    ['survey-results', `${base}/surveys`],
+    ['attendance-results', `${base}/schedule-attendance`],
+    // F14.2: チームメンバー定期更新フォーム
+    ['member-info', `${base}/member-info`],
+    // F08.7.1: 成績ウィジェットの遷移先
+    ['team-standings-record', `${base}/tournaments`],
+    ['team-division-standings', `${base}/tournaments`],
+    ['org-tournament-summary', `${base}/tournaments`],
+    // F08.10: チーム試合サマリ → チーム分析ページ
+    ['team-match-summary', `${base}/match-analytics`],
+    // F02.3: プロジェクト
+    ['projects', `${base}/projects`],
+  ]
+})
+
+/** 遷移先が出せる（閉鎖中の範囲外ではない）ウィジェットだけの対応表。 */
+const widgetLinks = computed(
+  () => new Map(filterAvailable(widgetLinkEntries.value, ([, path]) => path)),
+)
+
+function linkTo(widgetKey: string): string | undefined {
+  return widgetLinks.value.get(widgetKey)
+}
+
+/** 遷移先が閉鎖先（範囲外）で出せないナビ型ウィジェットか。押しても何も起きないカードにしないため一覧から外す。 */
+const closedLinkWidgetKeys = computed(() => {
+  const open = widgetLinks.value
+  return new Set(widgetLinkEntries.value.map(([key]) => key).filter((key) => !open.has(key)))
+})
+
+const sortedWidgets = computed(() => allSortedWidgets.value.filter(widget =>
+  featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
+))
+const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget =>
+  featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
+))
 const ready = computed(() => widgetsReady.value && featureVisibility.ready.value)
 function reorder(from: number, to: number) {
   const source = sortedWidgets.value[from]
@@ -170,56 +240,6 @@ function isDataWidget(key: string): boolean {
   return DATA_WIDGET_KEYS.has(key)
 }
 
-const basePath = computed(() => {
-  if (props.scopeType === 'personal' || !props.scopeId) return undefined
-  return props.scopeType === 'team' ? `/teams/${props.scopeId}` : `/organizations/${props.scopeId}`
-})
-
-function linkTo(widgetKey: string): string | undefined {
-  if (props.scopeType === 'personal') {
-    const personalLinks: Record<string, string> = {
-      'upcoming-events': '/calendar',
-      todos: '/todos',
-      timeline: '/timeline',
-      chat: '/chat',
-      notifications: '/notifications',
-      blog: '/my/blog',
-      'recruitment-feed': '/me/recruitment-feed',
-      'my-recruitments': '/me/recruitment-listings',
-      // F09.8.1 Phase 4: 専用ページは Phase 5 で実装。先行してリンクのみ整える。
-      'my-corkboard': '/my/corkboard',
-    }
-    return personalLinks[widgetKey]
-  }
-  const base = basePath.value!
-  const scopeLinks: Record<string, string> = {
-    'upcoming-events': `${base}/schedule`,
-    todos: `${base}/todos`,
-    timeline: `${base}/timeline`,
-    bulletin: `${base}/bulletin`,
-    blog: `${base}/blog`,
-    chat: `${base}/chat`,
-    schedule: `${base}/schedule`,
-    activities: `${base}/activities`,
-    gallery: `${base}/gallery`,
-    circulation: `${base}/circulation`,
-    surveys: `${base}/surveys`,
-    'survey-results': `${base}/surveys`,
-    'attendance-results': `${base}/schedule-attendance`,
-    // F14.2: チームメンバー定期更新フォーム
-    'member-info': `${base}/member-info`,
-    // F08.7.1: 成績ウィジェットの遷移先
-    'team-standings-record': `${base}/tournaments`,
-    'team-division-standings': `${base}/tournaments`,
-    'org-tournament-summary': `${base}/tournaments`,
-    // F08.10: チーム試合サマリ → チーム分析ページ
-    'team-match-summary': `${base}/match-analytics`,
-    // F02.3: プロジェクト
-    projects: `${base}/projects`,
-  }
-  return scopeLinks[widgetKey]
-}
-
 function widgetIndex(key: string): number {
   return visibleWidgets.value.findIndex((widget) => widget.key === key)
 }
@@ -338,7 +358,7 @@ function onDragEnd() {
             @dragleave="onDragLeave($event)"
             @drop.prevent="onDrop(w.key)"
             @dragend="onDragEnd"
-            @click="!isDataWidget(w.key) && dragIndex === null && navigateTo(linkTo(w.key) ?? '#')"
+            @click="!isDataWidget(w.key) && dragIndex === null && linkTo(w.key) && navigateTo(linkTo(w.key)!)"
           >
             <!-- ドラッグハンドル（hover時に表示） -->
             <i
@@ -390,7 +410,7 @@ function onDragEnd() {
               />
               <!-- データウィジェット: ページリンク -->
               <NuxtLink
-                v-else
+                v-else-if="linkTo(w.key)"
                 :to="linkTo(w.key)"
                 class="shrink-0 text-xs text-surface-400 hover:text-primary"
                 :class="w.key === 'attendance-results' ? 'flex min-h-11 min-w-11 items-center justify-center' : ''"

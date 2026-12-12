@@ -10,6 +10,14 @@ import type {
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 const systemAdminApi = useSystemAdminApi()
+const { isRouteAvailable } = useRouteAvailability()
+// モデレーション（先行リリースの範囲外）への「すべて表示」リンクは、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）。パネルのデータ表示は従来どおり
+const moderationLink = computed<string | null>(() => {
+  if (isRouteAvailable('/admin/moderation')) {
+    return '/admin/moderation'
+  }
+  return null
+})
 const notification = useNotification()
 
 const moderationStats = ref<ModerationDashboardResponse | null>(null)
@@ -137,7 +145,7 @@ onMounted(load)
           title="再審査待ち"
           :items="pendingReReviews"
           empty-message="対応待ちの再審査はありません"
-          link-to="/admin/moderation"
+          :link-to="moderationLink"
         />
         <div v-if="unflagError" class="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" role="alert">
           {{ $t('error.section_load_failed') }}
@@ -147,7 +155,7 @@ onMounted(load)
           title="フラグ解除申請"
           :items="pendingUnflagRequests"
           empty-message="対応待ちの申請はありません"
-          link-to="/admin/moderation"
+          :link-to="moderationLink"
         />
         <div v-if="batchError" class="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" role="alert">
           {{ $t('error.section_load_failed') }}
