@@ -131,4 +131,26 @@ class FamilyScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             assertThat(sameAsOutsider(r, nonParty)).as("%s（当事者ではない）は当事者以外と同一応答: %s", other, r).isTrue();
         }
     }
+
+    @Test
+    @DisplayName("PR-Z: 管理者ロールを兼ねる SYSTEM_ADMIN（在籍なし）は、プレゼンス統計を本戦役前どおり読める（区分 (a)。ロールだけの元管理者は部外者と同一応答のまま）")
+    void 管理者ロールを兼ねるSYSTEM_ADMINは本戦役前どおり読める() throws Exception {
+        Long sysAdmin = new TransactionTemplate(tm).execute(t -> RoleOnlyAdminSupport.createSystemAdmin(em, fixture.teamId));
+        Long roleOnly = new TransactionTemplate(tm).execute(t -> RoleOnlyAdminSupport.create(em, fixture.teamId));
+        try {
+            for (String path : List.of("/api/v1/teams/" + fixture.teamId + "/presence/stats")) {
+                Response actual = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, sysAdmin);
+                assertThat(actual.status()).as("%s SYSTEM_ADMIN は本戦役前どおり読める: %s", path, actual).isBetween(200, 299);
+                Response stale = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, roleOnly);
+                Response outsider = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+                assertThat(sameAsOutsider(stale, outsider)).as("%s ロールだけの元管理者は部外者と同一応答: actual=%s outsider=%s",
+                        path, stale, outsider).isTrue();
+            }
+        } finally {
+            new TransactionTemplate(tm).executeWithoutResult(t -> {
+                RoleOnlyAdminSupport.delete(em, sysAdmin);
+                RoleOnlyAdminSupport.delete(em, roleOnly);
+            });
+        }
+    }
 }

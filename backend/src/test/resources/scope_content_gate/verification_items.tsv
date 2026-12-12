@@ -78,3 +78,6 @@ V-0159-95-13	AC-0159-95	印の書き込みの結果が分からないときも�
 V-0159-95-14	AC-0159-95	印の書き込みが実行されずに失敗したら巻き戻し、後始末・再送の対象にしない	PR-WS	StompAccessInvalidationListenerTest#書き込みが実行されなければ再送しない	実装済み
 V-0159-95-15	AC-0159-95	ロールバック分の印の再送は有効期限で打ち切り、復旧時の再認可・配信はコミット済みに限る。再送待ちは上限付き	PR-WS	StompAccessInvalidationListenerTest#ロールバック分の再送は期限で打ち切る	実装済み
 V-0159-95-16	AC-0159-95	後続の失効処理が来ないキーの期限切れの印を定期の回収が取り除き、有効な印は残す	PR-WS	WebSocketRelayMultiNodeIntegrationTest#期限切れの印を回収する	実装済み
+V-0159-90-1	AC-0159-90	filterAccessible は対象件数（10 件と 1,000 件）・チーム数（1 と 100）で問い合わせ本数が変わらず、非公開チームの判定は各 1 本で teams を索引で引く（EXPLAIN）	PR-Z	MembersOnlyTeamCapPerformanceIT#filterAccessibleの本数は件数とチーム数に比例しない	実装済み
+V-0159-90-2	AC-0159-90	filterAccessibleTeamIds はチーム数 1 と 100 で問い合わせ本数が変わらず、非公開チームの判定は 1 本で teams を PRIMARY / idx_teams_visibility で引く（EXPLAIN）	PR-Z	MembersOnlyTeamCapPerformanceIT#filterAccessibleTeamIdsの本数はチーム数に比例しない	実装済み
+V-0159-90-3	AC-0159-90	補助: 1,000 チーム × 100 コンテンツで filterAccessible の p95 を記録する（閾値なし・回帰比較用）	PR-Z	MembersOnlyTeamCapPerformanceIT#p95を記録する	実装済み

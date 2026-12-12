@@ -1,0 +1,19 @@
+# CMP-261124-0159 PR-Z（締め）: チームタグ一覧（quickmemo）と下書きのプレビュートークン（公開経路。殿の裁定で親チーム上限を掛ける）。
+# 権限あり=既存の認可どおり、権限なし=部外者と同一応答（タグは 403 COMMON_002、プレビューは不在のトークンと同一の 404 CMS_001）。
+package: closing
+routes:
+  - id: R-quickmemo-1
+    method: GET
+    path: /api/v1/teams/{teamId}/tags
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-public-41
+    method: GET
+    path: /api/v1/public/blog-posts/preview/{token}
+    params: { token: "@token" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
