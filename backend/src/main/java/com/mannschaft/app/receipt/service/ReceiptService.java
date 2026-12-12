@@ -47,6 +47,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -278,10 +279,15 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse voidReceipt(ReceiptScopeType scopeType, Long scopeId,
                                        Long receiptId, Long userId, VoidReceiptRequest request) {
-        ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        if (!accessControlService.isAdmin(userId, receipt.getScopeId(), receipt.getScopeType().name())) {
+        // 入力スコープの ADMIN 判定を先に行い、通過後に ID とスコープを束縛して領収書行を排他ロックで読む
+        // （権限のない者が正当な処理のロック待ちに並ばない・不在 ID でも実在 ID と同じ 403 にする）。
+        // 承認と同じ行ロック規約にし、ロック取得後の状態で再判定する。ロックなしで読むと、並行する承認が採番した
+        // 領収書番号を、承認前の状態で読んだエンティティの保存が上書きし得る（PR #3605 3回目検分 P1）。
+        if (!accessControlService.isAdmin(userId, scopeId, scopeType.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(receiptId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ReceiptErrorCode.RECEIPT_NOT_FOUND));
 
         if (receipt.isVoided()) {
             throw new BusinessException(ReceiptErrorCode.ALREADY_VOIDED);
@@ -300,7 +306,7 @@ public class ReceiptService {
     /**
      * 領収書を一括無効化する。
      * 認可: 指定スコープの ADMIN のみ無効化可能（SYSTEM_ADMIN 資格だけでは許可しない）。
-     * 個々の領収書は {@code findByIdAndScopeTypeAndScopeId} でスコープ一致するもののみ対象となるため、
+     * 個々の領収書は {@code findByIdAndScopeTypeAndScopeIdForUpdate}（ID 昇順に行ロック）でスコープ一致するもののみ対象となるため、
      * 別スコープの領収書IDを紛れ込ませても無効化されない（BOLA遮断）。
      *
      * @param scopeType スコープ種別
@@ -323,9 +329,14 @@ public class ReceiptService {
         int voidedCount = 0;
         int skippedCount = 0;
 
-        for (Long id : request.getReceiptIds()) {
-            ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeId(id, scopeType, scopeId)
-                    .orElse(null);
+        // 単発無効化・承認と同じく領収書行を排他ロックしてから状態を再判定する。複数行を握るため、
+        // ロック順を ID 昇順に固定してデッドロックを避ける（重複 ID は 2 件目が無効化済みとして skip される）。
+        List<Long> lockOrder = request.getReceiptIds().stream()
+                .sorted(Comparator.nullsLast(Comparator.naturalOrder()))
+                .toList();
+        for (Long id : lockOrder) {
+            ReceiptEntity receipt = id == null ? null
+                    : receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(id, scopeType, scopeId).orElse(null);
             if (receipt == null || receipt.isVoided()) {
                 skippedCount++;
                 continue;
@@ -358,10 +369,16 @@ public class ReceiptService {
         // ロックなしで読むと、同じ下書きへの並行承認が両方とも DRAFT と判定し、発行者設定のロック待ちの後に
         // 2 回採番して、先に返した領収書番号を後続が上書きする（PR #3605 再検分 P1）。
         // ロック順は 領収書行 → 発行者設定行（findByScopeTypeAndScopeIdForUpdate）で固定する。
+        // 認可は入力スコープで先に行い、通過後に ID とスコープを束縛して行ロックを取る（権限のない要求が
+        // 正当な処理のロック待ちに並ばない・不在 ID でも実在 ID と同じ 403。PR #3605 3回目検分 P2）。
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
         ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(receiptId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(ReceiptErrorCode.RECEIPT_NOT_FOUND));
-        ReceiptManageAccessGuard.requireManage(accessControlService, userId, receipt.getScopeType(), receipt.getScopeId());
 
+        // ロック取得後の状態で再判定する。並行する無効化が先に確定した下書きは承認・採番しない。
+        if (receipt.isVoided()) {
+            throw new BusinessException(ReceiptErrorCode.ALREADY_VOIDED);
+        }
         if (receipt.getStatus() != ReceiptStatus.DRAFT) {
             throw new BusinessException(ReceiptErrorCode.NOT_DRAFT);
         }

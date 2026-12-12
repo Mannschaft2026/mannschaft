@@ -15,6 +15,7 @@
  * ReceiptVoidAccess.spec.ts とモック E2E の RECEIPT-005b で検証する。
  */
 import { execFileSync } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { test, expect, type APIResponse, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
@@ -299,11 +300,15 @@ test.describe('CMP1017 無効化のみの実 API/UI 契約', () => {
   })
 
   test.afterEach(async ({ browser: _browser }, info) => {
-    await info.attach('HTTP-status-path-only', { body: observations.join('\n'), contentType: 'text/plain' })
-    await info.attach('owned-fixture-manifest', {
-      body: JSON.stringify({ scopes: scopes.map(scope => ({ ...scope, ownerId: actors[scope.owner].id })), receipts: createdReceipts }),
-      contentType: 'application/json',
-    })
+    // list レポーターは body 添付をファイルに残さないため、CI がアップロードする test-results/ 配下
+    // （info.outputPath()）へ実ファイルとして書き出し、その path を添付する（PR #3605 3回目検分 P3）。
+    await mkdir(info.outputDir, { recursive: true })
+    const httpPath = info.outputPath('HTTP-status-path-only.txt')
+    await writeFile(httpPath, observations.join('\n'), 'utf8')
+    await info.attach('HTTP-status-path-only', { path: httpPath, contentType: 'text/plain' })
+    const manifestPath = info.outputPath('owned-fixture-manifest.json')
+    await writeFile(manifestPath, JSON.stringify({ scopes: scopes.map(scope => ({ ...scope, ownerId: actors[scope.owner].id })), receipts: createdReceipts }, null, 2), 'utf8')
+    await info.attach('owned-fixture-manifest', { path: manifestPath, contentType: 'application/json' })
     if (info.status !== info.expectedStatus) {
       for (const key of ['owner', 'deputy', 'system'] as const) {
         if (actors[key] && !actors[key].page.isClosed()) await screenshot(actors[key].page, info, `failure-${key}`)

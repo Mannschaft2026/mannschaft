@@ -466,19 +466,24 @@ class ReceiptAuthzContractTest extends AbstractMySqlIntegrationTest {
         assertThat(unchanged.getVoidedReason()).isEqualTo("以前の取り消し");
     }
 
+    /**
+     * 単発voidは入力scopeで先にADMIN判定し、通過後に行ロックで引く（PR #3605 3回目検分 P2）。
+     * ADMINには不在IDが404、権限のない者には不在IDも実在IDと同じ403（voidReceipt_scopeAdminOnly）で、存在を漏らさない。
+     */
     @ParameterizedTest
     @CsvSource({
-            "TEAM,920100001", "ORGANIZATION,920100001",
-            "TEAM,920100004", "ORGANIZATION,920100004"
+            "TEAM,920100001,404,RECEIPT_002", "ORGANIZATION,920100001,404,RECEIPT_002",
+            "TEAM,920100004,403,COMMON_002", "ORGANIZATION,920100004,403,COMMON_002"
     })
-    @DisplayName("CMP1017: 存在しない領収書IDの単発voidは、ADMINでもDEPUTYでも同じ404(RECEIPT_002)で権限差を漏らさない")
-    void voidReceipt_nonexistentId_notFoundRegardlessOfRole(ReceiptScopeType scopeType, Long actor) throws Exception {
+    @DisplayName("CMP1017: 存在しない領収書IDの単発voidは、ADMINには404・権限のない者には実在IDと同じ403で存在を漏らさない")
+    void voidReceipt_nonexistentId_authorizesBeforeLookup(ReceiptScopeType scopeType, Long actor, int expectedStatus,
+                                                         String expectedCode) throws Exception {
         Long scopeId = prepareVoidScope(scopeType);
         mockMvc.perform(post("/api/v1/admin/receipts/9223372036854775807/void").with(user(actor.toString()))
                         .param("scopeType", scopeType.name()).param("scopeId", scopeId.toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"取り消し\"}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("RECEIPT_002"));
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.error.code").value(expectedCode));
     }
 
     @ParameterizedTest

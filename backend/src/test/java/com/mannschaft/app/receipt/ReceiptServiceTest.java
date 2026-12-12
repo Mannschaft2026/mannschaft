@@ -108,7 +108,7 @@ class ReceiptServiceTest {
                     .amount(new BigDecimal("10000")).build();
             // Simulate voided state
             setVoidedAt(receipt);
-            given(receiptRepository.findByIdAndScopeTypeAndScopeId(RECEIPT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(RECEIPT_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(receipt));
 
             VoidReceiptRequest request = new VoidReceiptRequest("テスト理由");
