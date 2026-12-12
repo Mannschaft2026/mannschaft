@@ -1,9 +1,16 @@
 package com.mannschaft.app.cspreport;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.mannschaft.app.cspreport.service.CspReportService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -16,6 +23,7 @@ import org.springframework.test.annotation.DirtiesContext;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,10 +41,31 @@ class CspReportPrivacyHttpIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
     private final String userAgent = "csp-privacy-" + UUID.randomUUID();
-    private final String path = "/privacy/" + UUID.randomUUID() + "/a%2Fb";
+    /**
+     * 実行ごとに一意な小文字のパス。UUID や長い hex は CMP-261212-1303 の保険で伏せられ一意性を失うため使わない。
+     */
+    private final String path = "/privacy/run-" + Long.toString(
+            ThreadLocalRandom.current().nextLong(Long.MAX_VALUE), Character.MAX_RADIX) + "/a%2Fb";
+    /** 伏せた後の値は実行間で同じになるため、集約先を自分の行に限るよう host を実行ごとに変える。 */
+    private final String host = "it-" + Long.toString(
+            ThreadLocalRandom.current().nextLong(Long.MAX_VALUE), Character.MAX_RADIX) + ".example.test";
+    private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(CspReportService.class);
+    private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    private Level originalLevel;
+
+    @BeforeEach
+    void ログを採取する() {
+        originalLevel = serviceLogger.getLevel();
+        serviceLogger.setLevel(Level.DEBUG);
+        logs.start();
+        serviceLogger.addAppender(logs);
+    }
 
     @AfterEach
     void 自分の受信行だけを削除する() {
+        serviceLogger.detachAppender(logs);
+        logs.stop();
+        serviceLogger.setLevel(originalLevel);
         jdbc.update("DELETE FROM csp_reports WHERE user_agent = ?", userAgent);
     }
 
@@ -65,5 +94,70 @@ class CspReportPrivacyHttpIT extends AbstractMySqlIntegrationTest {
         assertThat(saved.get("document_uri")).isEqualTo("https://example.test" + path);
         assertThat(saved.get("blocked_uri")).isEqualTo("https://cdn.example.test/script.js");
         assertThat(((Number) saved.get("occurrence_count")).intValue()).isEqualTo(2);
+    }
+
+    // ---- CMP-261212-1303: パス中の capability（トークン）を伏せる（AC-1/2/4） ----
+
+    private static final String TOKEN_1 = "nCD_cO9V0KmZ5MrMOBkwrpOHSR2BuVfEPmbOnWlDNnU";
+    private static final String TOKEN_2 = "BKGYkrtdmfmO6QSbTG0JG6llhjoTMQwikXafvMrRhO4";
+
+    @Test
+    void トークンだけが違うプレビューの違反を伏せた値で1行に集約しDBとログに平文トークンを残さない() {
+        for (String token : new String[]{TOKEN_1, TOKEN_2}) {
+            String body = """
+                    {"csp-report":{"document-uri":"http://%s/blog/preview/%s",
+                    "referrer":"","blocked-uri":"inline","violated-directive":"script-src-attr",
+                    "effective-directive":"script-src-attr","disposition":"enforce","status-code":200}}
+                    """.formatted(host, token);
+            post(body);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM csp_reports WHERE user_agent = ?",
+                Long.class, userAgent)).isEqualTo(1L);
+        Map<String, Object> saved = jdbc.queryForMap(
+                "SELECT document_uri, blocked_uri, occurrence_count FROM csp_reports WHERE user_agent = ?", userAgent);
+        assertThat(saved.get("document_uri")).isEqualTo("http://" + host + "/blog/preview/{token}");
+        assertThat(saved.get("blocked_uri")).isEqualTo("inline");
+        assertThat(((Number) saved.get("occurrence_count")).intValue()).isEqualTo(2);
+        assertNoTokenInDbOrLog();
+    }
+
+    @Test
+    void blockedUri側の共有リンクのトークンも伏せる() {
+        String body = """
+                {"csp-report":{"document-uri":"http://%s/teams/my-team",
+                "blocked-uri":"http://%s/shared/%s/","violated-directive":"frame-src","disposition":"enforce"}}
+                """.formatted(host, host, TOKEN_1);
+        post(body);
+
+        Map<String, Object> saved = jdbc.queryForMap(
+                "SELECT document_uri, blocked_uri FROM csp_reports WHERE user_agent = ?", userAgent);
+        assertThat(saved.get("document_uri")).isEqualTo("http://" + host + "/teams/my-team");
+        assertThat(saved.get("blocked_uri")).isEqualTo("http://" + host + "/shared/{token}/");
+        assertNoTokenInDbOrLog();
+    }
+
+    private void post(String body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Content-Type", "application/csp-report");
+        headers.set("User-Agent", userAgent);
+        ResponseEntity<String> response = http.postForEntity("/api/v1/security/csp-reports",
+                new HttpEntity<>(body, headers), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    private void assertNoTokenInDbOrLog() {
+        for (String token : new String[]{TOKEN_1, TOKEN_2}) {
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM csp_reports
+                    WHERE document_uri LIKE ? OR blocked_uri LIKE ? OR original_policy LIKE ?
+                       OR script_sample LIKE ? OR violated_directive LIKE ?
+                    """, Long.class, "%" + token + "%", "%" + token + "%", "%" + token + "%",
+                    "%" + token + "%", "%" + token + "%")).as("csp_reports に平文トークン").isZero();
+        }
+        String logText = logs.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
+        assertThat(logs.list).as("新規記録の INFO ログが採取できている")
+                .anySatisfy(e -> assertThat(e.getLevel()).isEqualTo(Level.INFO));
+        assertThat(logText).doesNotContain(TOKEN_1, TOKEN_2);
     }
 }
