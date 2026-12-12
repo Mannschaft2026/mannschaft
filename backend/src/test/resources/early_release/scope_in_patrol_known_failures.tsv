@@ -2,15 +2,11 @@
 # 実測の失敗集合とこの台帳の完全一致を求める（台帳に無い失敗＝退行で赤、台帳にあるのに通った・入力から消えた行も赤）。
 # 直した陣はその行を消す（消すと以後は green が必須になる）。@Disabled にはしない。
 # 列: method / path（BE の Mapping の連結） / outcome（5xx か FEATURE_GATE_001） / camp（直す陣 A3-1〜A3-6・A4。閉鎖と無関係な試験環境の制約は ENV＝5xx に限る） / reason
-GET	/api/v1/public/organizations/{slug}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。公開イベント一覧（event は範囲外）は陣 A3-4 で BE をメソッド単位で閉鎖済み。範囲内の公開ページ pages/public/organizations/[slug]/index.vue が叩く（publicview）
-GET	/api/v1/public/teams/{teamId}/events	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）。公開イベント一覧（event は範囲外）は陣 A3-4 で BE をメソッド単位で閉鎖済み。範囲内の公開ページ pages/public/teams/[slug]/index.vue が叩く（publicview）
 GET	/api/v1/spotlight/content	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（advertising）
 GET	/api/v1/events/{eventId}/channel	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/checkins	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/delegations	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/tickets	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
-GET	/api/v1/public/organizations/{slug}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）
-GET	/api/v1/public/teams/{teamId}/faqs	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（faq）
 GET	/api/v1/me/favorites/check	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（favorite）
 GET	/api/v1/files/{fileId}/download-url	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（filesharing）
 GET	/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（forms）

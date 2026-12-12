@@ -105,6 +105,32 @@ describe('BaseSidebar の取得状態', () => {
     expect(wrapper.find('a[href="/teams/team-shift/settings/shift"]').exists()).toBe(visible)
   })
 
+  // CMP-261207-0833: ブログ設定の導線は ADMIN と MANAGE_CONTENT 付き DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。
+  it.each([
+    { label: 'ADMIN', scopeType: 'team' as const, response: { roleName: 'ADMIN', scopeAdmin: true, permissions: [] }, visible: true },
+    { label: 'MANAGE_CONTENT 付き DEPUTY_ADMIN', scopeType: 'team' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: true },
+    { label: 'MANAGE_CONTENT 無しの DEPUTY_ADMIN', scopeType: 'team' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: 'MEMBER', scopeType: 'team' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: 'MANAGE_CONTENT が権限グループで付いた MEMBER（BE は 403）', scopeType: 'team' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: false },
+    { label: 'ロール無しの SYSTEM_ADMIN', scopeType: 'team' as const, response: { roleName: 'SYSTEM_ADMIN', scopeAdmin: false, permissions: [] }, visible: false },
+    { label: '組織の MANAGE_CONTENT 付き DEPUTY_ADMIN', scopeType: 'organization' as const, response: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, visible: true },
+    { label: '組織の MEMBER', scopeType: 'organization' as const, response: { roleName: 'MEMBER', scopeAdmin: false, permissions: [] }, visible: false },
+  ])('ブログ設定の導線: $label は $visible', async ({ scopeType, response, visible }) => {
+    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions') ? { data: response } : { data: [] }))
+    const wrapper = await mountSuspended(BaseSidebar, {
+      props: {
+        scopeType,
+        scopeId: 'scope-blog',
+        categories: [{ key: 'settings', labelKey: 'common.menu', icon: '', items: [
+          { labelKey: 'common.menu', icon: '', path: 'settings/blog', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' as const, access: 'content-manage' as const },
+        ] }],
+      },
+    })
+    await flushPromises()
+    const base = scopeType === 'team' ? '/teams' : '/organizations'
+    expect(wrapper.find(`a[href="${base}/scope-blog/settings/blog"]`).exists()).toBe(visible)
+  })
+
   // CMP-261125-2114: 時給設定の導線は ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替 ON の副管理者だけ（OFF の副管理者は行き止まりになるので出さない）。
   it.each([
     { label: 'ADMIN', response: { roleName: 'ADMIN', scopeAdmin: true, permissions: [] }, toggle: false, visible: true },

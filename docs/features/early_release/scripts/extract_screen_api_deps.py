@@ -106,6 +106,14 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
     ("pages/teams/[slug]/index.vue", "GET", "/api/v1/teams/{teamId}/attendance/permissions"):
         "閉鎖中は学校出欠の導線を出さず権限 API を呼ばない（index-school-attendance-closure.spec.ts）",
+    ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/events"):
+        "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/faqs"):
+        "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/events"):
+        "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
+        "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
