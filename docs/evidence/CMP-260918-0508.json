@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260918-0508",
+  "scope": "app",
+  "implementation": { "pr": 5644, "sha": "ca94741e54989d55a23093f8d47db5a495490c4c" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "在籍中の本人は、管理者が許可したページと項目だけを編集でき、認可された写真を閲覧できる。",
+      "tests": [{
+        "name": "実機ブラウザで本人編集、許可のない年度、写真の読み込みを確認",
+        "evidence": "docs/evidence/CMP-260918-0508/playwright.txt"
+      }]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム離脱・退会時は掲載選択を求めず、歴代紹介と公開範囲を維持する。完全削除時はアカウント紐付けだけを解除する。",
+      "tests": [
+        { "name": "退会確認・限定公開・退出後の保持", "evidence": "docs/evidence/CMP-260918-0508/playwright.txt" },
+        { "name": "隔離アプリでのアカウント完全削除と限定公開写真の前後比較", "evidence": "docs/evidence/CMP-260918-0508/purge.txt" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個別紹介を削除できるのは対象チームの管理者と紹介管理を委任された副管理者だけ。",
+      "tests": [{
+        "name": "実機の委任と取消・個別削除、および統合検分の認可確認",
+        "evidence": "docs/evidence/CMP-260918-0508/verification.md"
+      }]
+    }
+  ],
+  "ci": [{ "runId": 48830226730 }, { "runId": 48830226731 }, { "runId": 48830226784 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-260918-0508/verification.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260918-0508/verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260918-0508/verification.md" }
+  },
+  "regressions": []
+}

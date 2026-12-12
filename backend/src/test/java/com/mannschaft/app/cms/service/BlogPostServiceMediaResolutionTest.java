@@ -48,7 +48,7 @@ import static org.mockito.Mockito.verify;
  *   <caption>解決の可否</caption>
  *   <tr><th>メソッド</th><th>用途</th><th>解決するか</th></tr>
  *   <tr><td>{@code getBySlug}</td><td>他人が読む記事詳細</td><td>解決する</td></tr>
- *   <tr><td>{@code getBySlugWithPreviewToken}</td><td>下書きプレビュー</td><td>解決する</td></tr>
+ *   <tr><td>{@code PublicPostQueryService#buildPreview}</td><td>下書きプレビュー（CMP-261202-1736。旧 getBySlugWithPreviewToken は廃止）</td><td>解決する</td></tr>
  *   <tr><td>{@code getMyPostById}</td><td><b>編集専用</b></td><td><b>解決してはならない</b></td></tr>
  * </table>
  *
@@ -170,21 +170,6 @@ class BlogPostServiceMediaResolutionTest {
                     eq(RAW_BODY), eq(StorageScopeType.TEAM), eq(TEAM_ID), any());
             assertThat(result.getContent().body())
                     .as("表示経路では署名URLへ解決済みの本文が返ること")
-                    .isEqualTo(RESOLVED_BODY);
-        }
-
-        @Test
-        @DisplayName("WIRE-2: getBySlugWithPreviewToken（下書きプレビュー）も解決する")
-        void プレビュートークン経路も解決する() {
-            stubBySlug();
-
-            BlogPostResponse result = service.getBySlugWithPreviewToken(
-                    TEAM_ID, null, null, SLUG, "preview-token-xyz");
-
-            verify(blogBodyMediaResolver).resolveBody(
-                    eq(RAW_BODY), eq(StorageScopeType.TEAM), eq(TEAM_ID), any());
-            assertThat(result.getContent().body())
-                    .as("下書きプレビューでも画像が表示できること")
                     .isEqualTo(RESOLVED_BODY);
         }
 
