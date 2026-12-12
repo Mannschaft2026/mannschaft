@@ -756,18 +756,8 @@ public class MembershipService {
      * {@code FOR UPDATE} し、永続化コンテキストの古い値を DB の最新行で上書きしてから在籍中かを判定する。
      */
     private Optional<MembershipEntity> lockActiveWithoutGapLock(Long userId, ScopeType scopeType, Long scopeId) {
-        Optional<Long> id = membershipRepository.findActiveByUserAndScope(userId, scopeType, scopeId)
-                .map(MembershipEntity::getId);
-        if (id.isEmpty()) {
-            return Optional.empty();
-        }
-        Optional<MembershipEntity> locked = membershipRepository.findByIdForUpdate(id.get());
-        if (locked.isEmpty()) {
-            return Optional.empty();
-        }
-        MembershipEntity entity = locked.get();
-        entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
-        return entity.isActive() ? Optional.of(entity) : Optional.empty();
+        // 赤の確認用（PR-RC）: 旧来の、在籍が無いときに挿入先のギャップをロックする読み取りに戻す
+        return membershipRepository.findActiveByUserAndScopeForUpdate(userId, scopeType, scopeId);
     }
 
     /** authz統合用にactive direct membershipのrole_kindだけを返す。 */
