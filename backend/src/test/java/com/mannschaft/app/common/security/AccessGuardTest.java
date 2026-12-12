@@ -168,6 +168,26 @@ class AccessGuardTest {
     // ========================================
 
     @Nested
+    @DisplayName("withinTeamContentCap（CMP-261124-0159 PR-Z4）")
+    class WithinTeamContentCap {
+
+        @Test
+        @DisplayName("上限の内側（公開側のチーム・正式メンバー以上）なら true、越えれば false（門の区分 (a) に委譲）")
+        void delegatesToGate() {
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            assertThat(accessGuard.withinTeamContentCap(authedAs(USER_ID), SCOPE_ID)).isTrue();
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            assertThat(accessGuard.withinTeamContentCap(authedAs(USER_ID), SCOPE_ID)).isFalse();
+        }
+
+        @Test
+        @DisplayName("未認証は false")
+        void unauthenticatedDenied() {
+            assertThat(accessGuard.withinTeamContentCap(null, SCOPE_ID)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("isScopeMember")
     class IsScopeMember {
 

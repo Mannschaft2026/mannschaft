@@ -36,6 +36,9 @@ public class AdminModuleController {
      * @param teamId チームID
      * @return モジュール一覧
      */
+    // CMP-261124-0159 PR-Z4: 非公開チームでは正式メンバー以上の閲覧者だけ（ロールだけ残った元管理者・サポーター等は部外者と同一の 403）。
+    // 既存の認可（管理者・所属の判定）はこの後に従来どおり効く。構築子の署名が凍結されている Service に門を足さずに上限を AND する
+    @org.springframework.security.access.prepost.PreAuthorize("@accessGuard.withinTeamContentCap(authentication, #teamId)")
     @GetMapping("/api/v1/teams/{teamId}/admin/modules")
     @Operation(summary = "チームモジュール一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")

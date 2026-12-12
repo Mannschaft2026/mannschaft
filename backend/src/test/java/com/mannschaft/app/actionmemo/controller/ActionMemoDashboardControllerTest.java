@@ -78,6 +78,19 @@ class ActionMemoDashboardControllerTest {
     void setUp() {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(ADMIN_USER_ID, null, List.of()));
+        // CMP-261124-0159 PR-Z4: 親チーム上限の入口（@PreAuthorize）は通す前提。上限そのものは Matrix IT が固定する
+        given(accessGuard.withinTeamContentCap(any(), eq(TEAM_ID))).willReturn(true);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-Z4: 親チーム上限を越える閲覧者は Service を呼ばずに 403")
+    void listMemberMemos_beyondContentCap_forbidden() throws Exception {
+        given(accessGuard.withinTeamContentCap(any(), eq(TEAM_ID))).willReturn(false);
+
+        mockMvc.perform(get("/api/v1/teams/{teamId}/members/{memberId}/action-memos",
+                        TEAM_ID, MEMBER_ID))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(actionMemoAdminService);
     }
 
     @Test

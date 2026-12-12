@@ -3455,6 +3455,20 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 3. 置き換え後、ArchUnit `ScopeContentAccessGateCoverageTest` が全パッケージで緑（直呼び 0・許可リストは理由付き）であることを確認する。
 4. `ScopeContentAccessMatrixIT` は本節の表（門・Resolver の行）から読み取りエンドポイントを表駆動で生成し、§20.6 の検証を行う。
 
+**PR-Z4（締めで残った経路の判定。origin/main 2026-12-12）**: 管理者・権限の判定が `user_roles` だけを見る読み取りは、在籍を失ってロールだけが残った元管理者に非公開チームの中身を読ませていたため、上限を AND した（区分 (a)。従来の判定を通過する SYSTEM_ADMIN は免除）。構築子の署名が D-5 凍結ストアの照合キーになっている Service（`ActionMemoAdminService`・`ContactableMemberService`）と、テストへの波及が大きい `AuditLogQueryService` は、コントローラに `@PreAuthorize("@accessGuard.withinTeamContentCap(authentication, #teamId)")`（新設。公開側のチームでは常に真）を付けて AND した。固定は `ClosingZ4ScopeContentAccessMatrixIT`（`closing_z4.yaml`）。
+
+| 経路 | 判定 | 実装 |
+|---|---|---|
+| 行動メモ（メンバーの WORK メモ・R-actionmemo-1）・管理モジュール一覧（R-admin-1）・監査ログ（R-auth-1）・連絡先申請可能メンバー（R-contact-1） | 門（区分 (a)） | コントローラの `withinTeamContentCap` |
+| ポイントのスタッフ向け読み取り（受付操作・設定・承認申請の一覧と詳細。R-loyalty-2〜5） | 門（区分 (a)） | `LoyaltyAccessPolicy#requireWithinContentCapForRead`（書き込みの `requireOperator`・`requireSettingsAdmin` は従来どおり） |
+| 帰省予定（チームに共有された他メンバーの予定。R-returnstayplan-1・2） | 門（区分 (a)） | `ReturnStayPlanAccessGuard#requireAuthorizedTeamId`（在籍だけを見ていた。非公開チームでは在籍サポーターも非在籍と同一の TEAM_ACCESS_DENIED） |
+| 資格（カテゴリ・自分の資格・資格詳細・証明書 URL・マトリクス・検索・CSV。R-skill-1〜7） | 門 | カテゴリ・自分の資格は既存の `checkRegularMemberOrAbove`（在籍必須）、詳細・証明書は既存の秘匿ゲート（AC-0159-94）、マトリクス・検索・CSV は `SkillViewerAccessGuard` に上限を AND |
+| 本人のポイント残高・履歴（R-loyalty-1・6） | 対象外 | 本人資産（本人が顧客として得たポイント。殿裁定の「本人資産は上限対象外」） |
+| 課金の権利サマリ・ベータ特典・運営の親組織候補（R-billing-1〜3） | 対象外 | 契約・運営の情報でチームの中身ではない |
+| ブログ設定（R-cms-1）・公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
+| 参加申請（R-joinrequest-1・2）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 対象外 | 入口・権限管理（`exempt_direct_calls.txt` の既決どおり） |
+| FAQ 編集画面（R-faq-1） | 対象外（殿の裁定待ち） | 公開ページに載せる FAQ の編集。入口は `@accessGuard.isScopeAdmin`（PR-SA で読み取りの在籍の無いロールを拒否済み） |
+
 ### 20.6 番人（ガードテスト）
 
 - `ScopeContentAccessMatrixIT`（新設）: §20.5.2 の棚卸し表（門・Resolver の行）と §20.5.3 の公開 EP 表から読み取りエンドポイントを**表駆動**で生成し、非公開チームに対して、**期待値を「既存の認可 AND 親チーム上限」**とする（MEMBER 一律 200 とはしない）。各エンドポイントの行に既存の許可ロール・所有者条件・ACL（例: `ShiftHourlyRateAuthorizer` の他人の時給は管理者のみ、回覧の受信者 ACL、チャンネルメンバー行）を記載し、権限あり側は「本戦役前に 200 だった閲覧者は 200 のまま」、権限なし側（在籍サポーター（是正前データを模したフィクスチャ）・GUEST・部外者・他チームのメンバー・他組織のメンバー）は**部外者と同一応答**を表駆動で検証する。期待値表は本戦役前の実挙動を記録して作り（スナップショット）、上限の追加で変わるのは権限なし側だけであることを確かめる。公開チーム（`SUPPORTERS_AND_ABOVE`）では従来の結果を回帰固定する。
