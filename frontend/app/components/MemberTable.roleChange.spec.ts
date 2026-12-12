@@ -62,11 +62,12 @@ async function mountTable(over: Record<string, unknown> = {}) {
 describe('メンバー表のロール変更（AC-0159-60d）', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('user_roles を持つ行（MEMBER / DEPUTY_ADMIN）にだけ出し、ADMIN・所属だけのサポーター・ゲストの行には出さない', async () => {
+  it('現ロールが MEMBER / DEPUTY_ADMIN / GUEST の行にだけ出し、ADMIN・所属だけのサポーターの行には出さない', async () => {
     const wrapper = await mountTable()
     expect(wrapper.find('[data-testid="member-role-select-7"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="member-role-select-8"]').exists()).toBe(true)
-    for (const id of [1, 9, 10]) expect(wrapper.find(`[data-testid="member-role-select-${id}"]`).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="member-role-select-10"]').exists()).toBe(true)
+    for (const id of [1, 9]) expect(wrapper.find(`[data-testid="member-role-select-${id}"]`).exists()).toBe(false)
   })
 
   it('権限なしには出ない', async () => {
@@ -107,5 +108,58 @@ describe('メンバー表のロール変更（AC-0159-60d）', () => {
     release()
     await flushPromises()
     expect(wrapper.find('[data-testid="member-role-select-7"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('GUEST は正式メンバーへ昇格できる（候補は降格先を含まない DEPUTY_ADMIN / MEMBER のまま）', async () => {
+    const wrapper = await mountTable()
+    const labels = wrapper.find('[data-testid="member-role-select-10"]').findAll('option').map(o => o.text())
+    expect(labels).toEqual([t('role.DEPUTY_ADMIN'), t('role.MEMBER')])
+    await wrapper.find('[data-testid="member-role-select-10"]').setValue('4')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/teams/team-a/members/10/role', { method: 'PATCH', body: { roleId: 4 } })
+  })
+
+  it('失敗時の再描画は失敗した行だけで、他の行の Select は作り直さない', async () => {
+    const wrapper = await mountTable()
+    const other = wrapper.find('[data-testid="member-role-select-8"]').element
+    const failed = wrapper.find('[data-testid="member-role-select-7"]').element
+    mocks.api.mockRejectedValueOnce({ statusCode: 500, data: { error: { code: 'X' } } })
+    await wrapper.find('[data-testid="member-role-select-7"]').setValue('3')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="member-role-select-8"]').element).toBe(other)
+    expect(wrapper.find('[data-testid="member-role-select-7"]').element).not.toBe(failed)
+  })
+
+  it('別々の行の PATCH が続けて成功し、後の再取得が先の取得を中断しても、最後の再取得が終わるまで両方の行をロックする', async () => {
+    const wrapper = await mountTable()
+    const patches: Array<() => void> = []
+    const gets: Array<() => void> = []
+    const list = { data: [{ userId: 7, displayName: 'A', avatarUrl: null, roleName: 'DEPUTY_ADMIN', joinedAt: '2026-01-01' }, { userId: 8, displayName: 'Dep', avatarUrl: null, roleName: 'MEMBER', joinedAt: '2026-01-01' }], meta: { page: 0, size: 20, total: 2, totalPages: 1 } }
+    mocks.api.mockImplementation((url: string, opts?: { method?: string, signal?: AbortSignal }) => {
+      if (opts?.method === 'PATCH') return new Promise<void>((resolve) => { patches.push(resolve) })
+      if (url.includes('/members?')) {
+        return new Promise((resolve, reject) => {
+          opts?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+          gets.push(() => resolve(list))
+        })
+      }
+      return Promise.resolve({ data: [] })
+    })
+    await wrapper.find('[data-testid="member-role-select-7"]').setValue('3')
+    await wrapper.find('[data-testid="member-role-select-8"]').setValue('4')
+    await flushPromises()
+    patches[0]!()
+    await flushPromises()
+    expect(gets).toHaveLength(1)
+    patches[1]!()
+    await flushPromises()
+    expect(gets).toHaveLength(2)
+    // 先の取得は中断された。最後の取得が終わるまで両方の行は無効のまま。
+    expect(wrapper.find('[data-testid="member-role-select-7"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="member-role-select-8"]').attributes('disabled')).toBeDefined()
+    gets[1]!()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="member-role-select-7"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="member-role-select-8"]').attributes('disabled')).toBeUndefined()
   })
 })

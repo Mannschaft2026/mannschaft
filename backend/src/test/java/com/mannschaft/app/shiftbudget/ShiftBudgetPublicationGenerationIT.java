@@ -21,6 +21,7 @@ import com.mannschaft.app.shiftbudget.listener.ShiftBudgetConsumptionCancelListe
 import com.mannschaft.app.shiftbudget.listener.ShiftBudgetConsumptionRecordListener;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -655,6 +656,9 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                     new BigDecimal("8.00"), ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE,
                     publication.getPublicationGeneration()));
             await().atMost(LIMIT).pollInterval(Duration.ofMillis(50)).untilAsserted(() -> {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に親行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, "shift_schedules", scheduleId);
                 try (var query = observer.prepareStatement("SELECT COUNT(*) FROM performance_schema.data_lock_waits w "
                         + "JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE "
                         + "AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "

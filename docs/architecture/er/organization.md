@@ -83,6 +83,7 @@ erDiagram
 | [cms](cms.md) | `blog_post_series` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_post_shares` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_posts` | `organization_id` | ID参照 | `organizations` |
+| [cms](cms.md) | `blog_scope_settings` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_tags` | `organization_id` | ID参照 | `organizations` |
 | [committee](committee.md) | `committees` | `organization_id` | ID参照 | `organizations` |
 | [equipment](equipment.md) | `equipment_items` | `organization_id` | ID参照 | `organizations` |

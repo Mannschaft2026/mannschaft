@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +72,9 @@ class CspReportContentTypeContractIT extends AbstractMySqlIntegrationTest {
     @MethodSource("有効レポートの形式")
     @DisplayName("未認証で3種のMIME型とcharsetを受理し有効レポートを保存する")
     void 未認証の有効レポートは204で実DBへ保存される(String contentType, boolean wrapper) throws Exception {
-        String documentUri = "https://cmp2610010839.example.test/" + UUID.randomUUID();
+        // UUID は CMP-261212-1303 の保険で {redacted} に伏せられるため、保険に掛からない小文字の一意値にする
+        String documentUri = "https://cmp2610010839.example.test/run-" + Long.toString(
+                ThreadLocalRandom.current().nextLong(Long.MAX_VALUE), Character.MAX_RADIX);
         String report = """
                 {"document-uri":"%s","blocked-uri":"https://blocked.example.test/script.js",
                  "violated-directive":"script-src","effective-directive":"script-src-elem",
