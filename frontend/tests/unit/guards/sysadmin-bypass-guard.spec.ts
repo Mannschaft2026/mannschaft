@@ -55,14 +55,15 @@ const NOT_FUNCTION_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 
 /** `{` の直前の見出しから「ブロックの名前」を決める。関数・メソッド・関数代入の const → 名前、それ以外は空文字（外側を引き継ぐ）。 */
 export function blockName(code: string, braceIdx: number): string {
   let j = braceIdx
-  while (j > 0 && !';{}'.includes(code.charAt(j - 1))) j--
+  while (j > 0 && !';{}'.includes(code[j - 1] ?? '')) j--
   const hdr = code.slice(Math.max(j, braceIdx - 400), braceIdx).trim()
   const fn = hdr.match(/\bfunction\s*\*?\s*(\w+)\s*[(<][^]*$/)
   if (fn) return fn[1] ?? ''
   const assigned = hdr.match(/\b(?:const|let|var)\s+(\w+)\b[^]*?(?:=>|\bfunction\b)[^]*$/)
   if (assigned) return assigned[1] ?? ''
   const method = hdr.match(/(?:^|[\s.])(?:async\s+)?(\w+)\s*(?:<[^>()]*>)?\s*\([^]*\)\s*(?::\s*[^{}]+)?$/)
-  if (method && !NOT_FUNCTION_KEYWORDS.has(method[1] ?? '')) return method[1] ?? ''
+  const methodName = method?.[1]
+  if (methodName && !NOT_FUNCTION_KEYWORDS.has(methodName)) return methodName
   return ''
 }
 

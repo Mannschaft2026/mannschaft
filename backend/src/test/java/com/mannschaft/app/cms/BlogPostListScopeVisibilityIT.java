@@ -1048,7 +1048,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "team {0}")
         @ValueSource(strings = {"ARCHIVED", "DELETED", "PROVISIONED"})
-        @DisplayName("R3/R5: チームがアーカイブ済み・論理削除済み・PROVISIONED（記事は未削除）なら 作者本人を含め POST/DELETE は不存在 ID と同一。ただしアーカイブ済みは SYSTEM_ADMIN のみ 201（DELETED・PROVISIONED は SYSTEM_ADMIN でも不存在と同一）")
+        @DisplayName("R3/R5: チームがアーカイブ済み・論理削除済み・PROVISIONED（記事は未削除）なら 作者本人・非所属の SYSTEM_ADMIN を含め POST/DELETE は不存在 ID と同一（アーカイブ済みの SYSTEM_ADMIN 例外は戦役 Z-A PR4・§3.6 で撤去）")
         void r3_使えないチームの記事へのみたよは作者も不存在と同一(String state) throws Exception {
             BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
             em.flush();
@@ -1068,17 +1068,12 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
             for (Long viewer : List.of(authorId, memberId, outsiderId)) {
                 assertReactionHidden(viewer, target.getId(), "R3 team " + state + " viewer=" + viewer);
             }
-            // docs（F06.1・security/01 §3.3.2）: アーカイブ済みは SYSTEM_ADMIN のみ。削除済み・PROVISIONED は SYSTEM_ADMIN でも不在と同一。
-            if ("ARCHIVED".equals(state)) {
-                assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), systemAdminId))
-                        .as("R3 team ARCHIVED SYSTEM_ADMIN").isEqualTo(201);
-            } else {
-                assertReactionHidden(systemAdminId, target.getId(), "R3 team " + state + " SYSTEM_ADMIN");
-            }
+            // §3.6（戦役 Z-A PR4）: 非所属の SYSTEM_ADMIN はアーカイブ済みを含めどの状態でも不在と同一（旧: アーカイブ済みは SYSTEM_ADMIN のみ 201）。
+            assertReactionHidden(systemAdminId, target.getId(), "R3 team " + state + " SYSTEM_ADMIN");
         }
 
         @Test
-        @DisplayName("R4/R5: titleHidden の有料ゲートで未課金なら POST/DELETE は不存在 ID と同一。課金済みは 201、titleHidden=false でロック中は 201（現状維持）、SYSTEM_ADMIN は 201")
+        @DisplayName("R4/R5: titleHidden の有料ゲートで未課金なら POST/DELETE は不存在 ID と同一。課金済みは 201、titleHidden=false でロック中は 201（現状維持）、非所属の SYSTEM_ADMIN は不存在と同一（戦役 Z-A PR4・§3.6）")
         void r4_タイトル秘匿の未課金記事へのみたよは不存在と同一() throws Exception {
             BlogPostEntity hidden = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
             BlogPostEntity paidHidden = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
@@ -1098,12 +1093,11 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
                     .as("R4 titleHidden paid").isEqualTo(201);
             assertThat(reactionStatus(post(LIST + "/{postId}/reactions", locked.getId()), outsiderId))
                     .as("R4 titleHidden=false locked").isEqualTo(201);
-            assertThat(reactionStatus(post(LIST + "/{postId}/reactions", hidden.getId()), systemAdminId))
-                    .as("R4 SYSTEM_ADMIN").isEqualTo(201);
+            assertReactionHidden(systemAdminId, hidden.getId(), "R4 SYSTEM_ADMIN");
         }
 
         @Test
-        @DisplayName("ロール横断（チーム可視性 MEMBERS_AND_ABOVE の PUBLIC 記事）: 未ログインは不存在 ID と同一の未認証応答／非所属・他テナントは 404 CMS_001／MEMBER・作者・スコープ ADMIN・SYSTEM_ADMIN は 201")
+        @DisplayName("ロール横断（チーム可視性 MEMBERS_AND_ABOVE の PUBLIC 記事）: 未ログインは不存在 ID と同一の未認証応答／非所属・他テナント・非所属の SYSTEM_ADMIN は 404 CMS_001（§3.6）／MEMBER・作者・スコープ ADMIN は 201")
         void ロール横断の許可拒否表() throws Exception {
             BlogPostEntity target = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
             Long scopeAdminId = saveUser("scope-admin-rt");
@@ -1122,14 +1116,14 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
             assertThat(anonymousActual.status()).as("未ログイン").isIn(401, 403);
             assertThat(anonymousActual).as("未ログイン").isEqualTo(anonymousMissing);
 
-            for (Long viewer : List.of(outsiderId, foreignId)) {
+            // §3.6（戦役 Z-A PR4）: 非所属の SYSTEM_ADMIN は非所属者と同じく不存在と同一（応答・本文とも）
+            for (Long viewer : List.of(outsiderId, foreignId, systemAdminId)) {
                 assertReactionHidden(viewer, target.getId(), "role table viewer=" + viewer);
             }
             Map<String, Long> allowed = new LinkedHashMap<>();
             allowed.put("MEMBER", memberId);
             allowed.put("作者", authorId);
             allowed.put("スコープ ADMIN", scopeAdminId);
-            allowed.put("SYSTEM_ADMIN", systemAdminId);
             for (Map.Entry<String, Long> e : allowed.entrySet()) {
                 assertThat(reactionStatus(post(LIST + "/{postId}/reactions", target.getId()), e.getValue()))
                         .as("role table " + e.getKey()).isEqualTo(201);

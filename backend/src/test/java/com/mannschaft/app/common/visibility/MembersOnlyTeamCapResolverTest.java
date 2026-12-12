@@ -55,7 +55,7 @@ class MembersOnlyTeamCapResolverTest {
     enum TeamLevel { PUBLIC, GUESTS_AND_ABOVE, SUPPORTERS_AND_ABOVE, MEMBERS_AND_ABOVE }
 
     private static final Set<Viewer> MEMBER_OR_ABOVE =
-            EnumSet.of(Viewer.ADMIN, Viewer.DEPUTY_ADMIN, Viewer.MEMBER, Viewer.SYSTEM_ADMIN);
+            EnumSet.of(Viewer.ADMIN, Viewer.DEPUTY_ADMIN, Viewer.MEMBER);
 
     @Mock private MembershipBatchQueryService membershipBatchQueryService;
     @Mock private VisibilityTemplateEvaluator templateEvaluator;
@@ -77,9 +77,6 @@ class MembersOnlyTeamCapResolverTest {
     /** 閲覧者区分から、MembershipBatchQueryService が組み立てるのと同じ形のスナップショットを作る。 */
     private static UserScopeRoleSnapshot snapshotOf(Viewer viewer, TeamLevel level) {
         Set<Long> membersOnly = level == TeamLevel.MEMBERS_AND_ABOVE ? Set.of(TEAM_ID) : Set.of();
-        if (viewer == Viewer.SYSTEM_ADMIN) {
-            return UserScopeRoleSnapshot.forSystemAdmin();
-        }
         Map<ScopeKey, String> roles = new HashMap<>();
         Map<ScopeKey, String> orgRoles = new HashMap<>();
         Set<ScopeKey> orgMemberOf = Set.of();
@@ -89,13 +86,14 @@ class MembersOnlyTeamCapResolverTest {
             case MEMBER -> roles.put(TEAM_SCOPE, "MEMBER");
             case SUPPORTER -> roles.put(TEAM_SCOPE, "SUPPORTER");
             case GUEST -> roles.put(TEAM_SCOPE, "GUEST");
+            // SYSTEM_ADMIN は所属・ロールを持たない限り部外者と同じ（戦役 Z-A PR4: 上限も短絡で外れない）。
             case PARENT_ORG_ADMIN -> {
                 orgRoles.put(ORG_SCOPE, "ADMIN");
                 orgMemberOf = Set.of(ORG_SCOPE);
             }
             default -> { }
         }
-        return new UserScopeRoleSnapshot(false, Map.copyOf(roles), Map.of(TEAM_SCOPE, Set.of(ORG_ID)),
+        return new UserScopeRoleSnapshot(viewer == Viewer.SYSTEM_ADMIN, Map.copyOf(roles), Map.of(TEAM_SCOPE, Set.of(ORG_ID)),
                 orgMemberOf, Set.of(), Set.of(), Map.copyOf(orgRoles), Map.of(), membersOnly);
     }
 
@@ -116,7 +114,7 @@ class MembersOnlyTeamCapResolverTest {
 
     @ParameterizedTest(name = "{0} × {1}")
     @MethodSource("allCombinations")
-    @DisplayName("AC-0159-01/02/07/09: PUBLIC のコンテンツは、非公開チームでは MEMBER 以上と SystemAdmin だけ、公開側は全員に見える")
+    @DisplayName("AC-0159-01/02/07/09: PUBLIC のコンテンツは、非公開チームでは MEMBER 以上だけ（SystemAdmin も所属が無ければ見えない）、公開側は全員に見える")
     void 自身がPUBLICのコンテンツ(TeamLevel level, Viewer viewer) {
         resolver.projections = List.of(new Row(1L, TEAM_ID, AUTHOR, CapVisibility.PUBLIC));
         viewerIs(viewer, level);
