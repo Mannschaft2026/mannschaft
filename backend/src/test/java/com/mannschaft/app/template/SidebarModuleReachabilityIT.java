@@ -198,7 +198,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     /**
-     * 領収書の access（CMP-261208-1107）の契約: 機能ゲートの後・SYSTEM_ADMIN の素通しより前で判定し
+     * 領収書の access（CMP-261208-1107）の契約: 機能ゲートの後・メンバー判定（戦役 Z-A PR5 で撤去した SYSTEM_ADMIN の素通しの旧位置）より前で判定し
      * （スコープの管理者でない SYSTEM_ADMIN に出さない）、分岐内でメンバーレンズとモジュール有効を見て、
      * ADMIN か RECEIPT_MANAGE を持つ DEPUTY_ADMIN かを BE と同じ権限名で判定する。
      */
@@ -206,8 +206,12 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String marker = "item.access === '" + RECEIPT_MANAGE_ACCESS + "'";
         int branch = body.indexOf(marker);
         assertThat(branch).as("領収書の access 分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
-        assertThat(branch).as("領収書の access 分岐は SYSTEM_ADMIN の素通しより前")
-                .isLessThan(body.indexOf("roleName.value === 'SYSTEM_ADMIN'"));
+        // 戦役 Z-A PR5 で SYSTEM_ADMIN の素通し枝は撤去済み（不在は verifyVisibilityContract の doesNotContain で固定）。
+        // 旧素通し枝の位置（メンバー判定の直前）より前で判定する順序を固定する（スコープの管理者でない者に出さない）。
+        int memberBranch = body.indexOf("if (!isMember.value) return false");
+        assertThat(memberBranch).as("メンバー判定の分岐が存在する").isGreaterThanOrEqualTo(0);
+        assertThat(branch).as("領収書の access 分岐はメンバー判定（旧 SYSTEM_ADMIN の素通し位置）より前")
+                .isLessThan(memberBranch);
         String block = body.substring(branch, body.indexOf("\n  }", branch)).replaceAll("\\s+", " ");
         assertThat(block).contains("if (props.memberLensActive) return false",
                 "if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false",
