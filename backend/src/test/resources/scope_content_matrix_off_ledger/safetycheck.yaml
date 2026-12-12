@@ -1,0 +1,57 @@
+# CMP-261124-0159 PR-W2 safetycheck（安否確認の一覧・履歴・詳細・結果集計・未回答者・テンプレート一覧と詳細）。
+# 権限あり=既存の認可どおり。権限なし=部外者と同一応答。結果集計・未回答者は管理者専用（MEMBER は既存どおり 403）。
+package: safetycheck
+routes:
+  - id: W2-safetycheck-1
+    method: GET
+    path: /api/v1/safety-checks?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-safetycheck-2
+    method: GET
+    path: /api/v1/safety-checks/history?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-safetycheck-3
+    method: GET
+    path: /api/v1/safety-checks/{checkId}
+    params: { checkId: "@check" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-safetycheck-4
+    method: GET
+    path: /api/v1/safety-checks/{checkId}/results
+    params: { checkId: "@check" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: W2-safetycheck-5
+    method: GET
+    path: /api/v1/safety-checks/{checkId}/unresponded
+    params: { checkId: "@check" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: W2-safetycheck-6
+    method: GET
+    path: /api/v1/safety-checks/templates?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-safetycheck-7
+    method: GET
+    path: /api/v1/safety-checks/templates/{templateId}
+    params: { templateId: "@template" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

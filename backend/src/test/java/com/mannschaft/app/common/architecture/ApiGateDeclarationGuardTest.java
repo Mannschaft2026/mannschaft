@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3822);   // 3822 = 3810 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3823);   // 3823 = 3811 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3811 = 3810 (main) + CMP-261124-0159 PR-T 公開範囲変更の事前問い合わせ GET /api/v1/teams/{slug}/visibility-change-preview 1本
+                                    //   （TeamController。メソッドの @AlwaysReachable(CORE) で宣言済みのため未宣言増加0。29|39 → 29|40）。
                                     // 3810 = 3806 (main) + CMP-260918-0508: 本文 PATCH・写真 GET/POST・本人編集設定 PATCH の4本。既存の紹介APIと同じ feature gate 方針。
                                     // 3806 = 3805 (main) + 先行リリース A4-1 匿名公開フラグ GET /api/v1/public/feature-flags 1本
                                     //   （PublicFeatureFlagController。@AlwaysReachable(GATE_CONTROL_PLANE) で宣言済み、未宣言増加0。新規 0|1）。

@@ -3185,4 +3185,20 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findTeamIdsWithAdminOrGroupPermission(
             @Param("userId") Long userId,
             @Param("permissionName") String permissionName);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を持つ user_id（1 本）。
+     */
+    @Query("SELECT ur.userId FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId ORDER BY ur.userId")
+    List<Long> findUserIdsByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を一括で削除する（DELETE 1 本・人数に比例しない）。
+     * GUEST だけに使う（最後の ADMIN 保護の対象外。在籍を持たないので在籍系イベントは発行しない）。
+     *
+     * @return 削除した割当の件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId")
+    int deleteAllByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
 }

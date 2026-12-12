@@ -60,6 +60,7 @@ public class TeamFacilityBookingController {
     private final FacilityPaymentService paymentService;
     private final PdfGeneratorService pdfGeneratorService;
     private final FacilityAccessGuard accessGuard;
+    private final com.mannschaft.app.common.NameResolverService nameResolverService;
 
     /**
      * 予約一覧を取得する。
@@ -204,7 +205,7 @@ public class TeamFacilityBookingController {
     public ResponseEntity<ApiResponse<BookingPaymentResponse>> getPayment(
             @PathVariable Long teamId,
             @PathVariable Long bookingId) {
-        accessGuard.requireBookingOwnerOrAdmin(SCOPE_TYPE, teamId, bookingId, SecurityUtils.getCurrentUserId());
+        accessGuard.requireBookingOwnerOrAdminForRead(SCOPE_TYPE, teamId, bookingId, SecurityUtils.getCurrentUserId());
         BookingPaymentResponse response = paymentService.getPayment(bookingId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -252,8 +253,22 @@ public class TeamFacilityBookingController {
         accessGuard.requireBookingMember(SCOPE_TYPE, teamId, bookingId, SecurityUtils.getCurrentUserId());
         BookingDetailResponse booking = bookingService.getBookingForPdf(bookingId);
 
+        // テンプレートは平らな項目（facilityName・bookedByName・bookingDate・startTime・endTime・purpose・status・equipment）を
+        // 参照する。BookingDetailResponse は入れ子（facility・schedule・usage）で名前も持たないため、ここで平らな Map に写す
+        // （そのまま渡すと存在しないプロパティの参照で描画が失敗し 500 になる）。
+        Map<String, Object> bookingView = new HashMap<>();
+        bookingView.put("facilityName", booking.getFacility() != null ? booking.getFacility().facilityName() : null);
+        bookingView.put("bookedByName", booking.getFacility() != null && booking.getFacility().bookedBy() != null
+                ? nameResolverService.resolveUserDisplayName(booking.getFacility().bookedBy()) : null);
+        bookingView.put("bookingDate", booking.getSchedule() != null ? booking.getSchedule().bookingDate() : null);
+        bookingView.put("startTime", booking.getSchedule() != null ? booking.getSchedule().timeFrom() : null);
+        bookingView.put("endTime", booking.getSchedule() != null ? booking.getSchedule().timeTo() : null);
+        bookingView.put("purpose", booking.getUsage() != null ? booking.getUsage().purpose() : null);
+        bookingView.put("status", booking.getStatus());
+        bookingView.put("equipment", booking.getEquipment());
+
         Map<String, Object> variables = new HashMap<>();
-        variables.put("booking", booking);
+        variables.put("booking", bookingView);
         variables.put("title", "施設予約確認書");
 
         byte[] pdfBytes = pdfGeneratorService.generateFromTemplate("pdf/facility-booking", variables);

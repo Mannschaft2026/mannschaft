@@ -110,6 +110,9 @@ function syntheticResult(text: string): DiagnosisResult {
 
 beforeEach(async () => {
  setActivePinia(useNuxtApp().$pinia)
+ // 範囲外ルートは feature-gate が閉鎖する。本スペックは閉鎖ではなく対象の振る舞いを検証するので、
+ // route 指定の遷移で閉鎖表示（404）に落ちないよう閉鎖状態を「開」に固定する（閉鎖自体は feature-gate.closure.spec.ts が検証）。
+ useFeatureFlagStore().closureState = 'open'
  const auth = useAuthStore()
  vi.spyOn(auth, 'clearUserCaches').mockResolvedValue()
  // 各caseで本人世代を作り直して前ケースのstateを持ち越さない。

@@ -236,7 +236,9 @@ describe('A4-1 error.vue の閉鎖表示', () => {
     'AC-15: 閉鎖表示の「ホームへ戻る」で遷移が失敗（NavigationFailure）したらエラーを消さない',
     async () => {
       const wrapper = await mountError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
-      const failure = Object.assign(new Error('aborted'), { type: 4 })
+      const failure = Object.assign(new Error('aborted'), { type: 4 }) as unknown as Awaited<
+        ReturnType<ReturnType<typeof useNuxtApp>['$router']['replace']>
+      >
       const replace = vi.spyOn(useNuxtApp().$router, 'replace').mockResolvedValue(failure)
       clearErrorMock.mockClear()
       showErrorMock.mockClear()

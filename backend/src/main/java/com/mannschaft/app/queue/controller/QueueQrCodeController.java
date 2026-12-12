@@ -7,6 +7,7 @@ import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CreateQrCodeRequest;
 import com.mannschaft.app.queue.dto.QrCodeResponse;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueQrCodeService;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,6 +45,8 @@ public class QueueQrCodeController {
 
     private final QueueQrCodeService qrCodeService;
     private final QueueAccessGuard accessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final QueueContentAccessGate contentGate;
 
     /**
      * QRコードを発行する。
@@ -73,7 +76,7 @@ public class QueueQrCodeController {
     public ResponseEntity<ApiResponse<QrCodeResponse>> getByToken(
             @PathVariable Long teamId,
             @PathVariable String qrToken) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         QrCodeResponse qrCode = qrCodeService.getByToken(qrToken);
         accessGuard.requireQrTargetInScope(
                 qrCode.getCategoryId(), qrCode.getCounterId(), QueueScopeType.TEAM, teamId);
@@ -90,7 +93,7 @@ public class QueueQrCodeController {
             @PathVariable Long teamId,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long counterId) {
-        accessGuard.requireScopeAdmin(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireQrTargetInScope(categoryId, counterId, QueueScopeType.TEAM, teamId);
         List<QrCodeResponse> qrCodes = qrCodeService.listQrCodes(categoryId, counterId);
         return ResponseEntity.ok(ApiResponse.of(qrCodes));
