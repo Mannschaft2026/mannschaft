@@ -81,7 +81,8 @@ onGateOk(() => {
 const base = computed(() => `/teams/${teamSlug.value}`)
 
 // 01 §2.3 表示カードと導線（team）。リンク先は実在ルートに合わせる（P2a）。
-const cards = computed<AdminConsoleCard[]>(() => [
+const { filterAvailable } = useRouteAvailability()
+const allCards = computed<AdminConsoleCard[]>(() => [
   {
     key: 'reservations',
     titleKey: 'adminConsole.cards.reservations.title',
@@ -134,6 +135,11 @@ const cards = computed<AdminConsoleCard[]>(() => [
     to: `${base.value}/admin/settings`,
   },
 ])
+
+// 先行リリースの範囲外（予算・支払いなど）のカードは、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）。to が null のカードは対象外
+const cards = computed<AdminConsoleCard[]>(() =>
+  filterAvailable(allCards.value, (card) => card.to ?? '/'),
+)
 
 /**
  * カードを何で描画するか。

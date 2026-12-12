@@ -3,7 +3,8 @@ defineProps<{
   title: string
   items: Array<{ id: number; userId: number; createdAt: string; reason: string }>
   emptyMessage: string
-  linkTo: string
+  /** 「すべて表示」の遷移先。null のときはリンクを出さない。 */
+  linkTo: string | null
 }>()
 
 const { relativeTime } = useRelativeTime()
@@ -17,7 +18,7 @@ const { relativeTime } = useRelativeTime()
       class="flex items-center justify-between border-b border-surface-100 px-4 py-3 dark:border-surface-600"
     >
       <span class="text-sm font-semibold">{{ title }}</span>
-      <NuxtLink :to="linkTo" class="text-xs text-primary hover:underline">すべて表示</NuxtLink>
+      <NuxtLink v-if="linkTo" :to="linkTo" class="text-xs text-primary hover:underline">すべて表示</NuxtLink>
     </div>
     <div v-if="items.length > 0" class="divide-y divide-surface-100 dark:divide-surface-700">
       <div v-for="r in items" :key="r.id" class="px-4 py-3">
