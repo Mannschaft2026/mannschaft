@@ -585,6 +585,7 @@ PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
+GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
 GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
@@ -644,8 +645,6 @@ POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	E
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1
 GET	/api/v1/events/{eventId}/tickets	out	event	EventTicketController	A4	1
 POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
-GET	/api/v1/public/organizations/{slug}/faqs	out	faq	PublicFaqController	A4	1
-GET	/api/v1/public/teams/{teamId}/faqs	out	faq	PublicFaqController	A4	1
 POST	/api/v1/me/favorites	out	favorite	FavoriteController	A4	3
 GET	/api/v1/me/favorites/check	out	favorite	FavoriteController	A4	3
 DELETE	/api/v1/me/favorites/{favoriteId}	out	favorite	FavoriteController	A4	3
@@ -688,8 +687,6 @@ POST	/api/v1/{scope}/{scopeId}/vendors	out	property	VendorController	A4	14
 DELETE	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
-GET	/api/v1/public/organizations/{slug}/events	out	publicview	PublicEventController	A4	1
-GET	/api/v1/public/teams/{teamId}/events	out	publicview	PublicEventController	A4	1
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
