@@ -1,13 +1,19 @@
-/** `/api/v1/me/teams` の所属チーム1件（slug → 数値 teamId 解決に必要な最小フィールド）。 */
-interface MyTeamItem {
+/** 所属スコープの slug → 数値 ID 解決に必要な最小フィールド。 */
+interface MembershipItem {
   id: number
   slug: string
 }
 
-/** `/api/v1/me/organizations` の所属組織1件（slug → 数値 orgId 解決に必要な最小フィールド）。 */
-interface MyOrganizationItem {
-  id: number
-  slug: string
+function isMembershipItem(item: unknown): item is MembershipItem {
+  if (typeof item !== 'object' || item === null) return false
+  const { id, slug } = item as Partial<MembershipItem>
+  return (
+    typeof id === 'number' &&
+    Number.isSafeInteger(id) &&
+    id > 0 &&
+    typeof slug === 'string' &&
+    slug.length > 0
+  )
 }
 
 /**
@@ -27,20 +33,20 @@ export function useActivityScopeId() {
   async function resolveScopeId(
     scopeType: 'TEAM' | 'ORGANIZATION',
     scopeRef: string,
+    { requireMembershipList = false }: { requireMembershipList?: boolean } = {},
   ): Promise<number | null> {
     const numeric = Number(scopeRef)
     if (Number.isInteger(numeric) && numeric > 0 && String(numeric) === scopeRef) {
       return numeric
     }
-    // 取得に失敗したら例外をそのまま投げる（未所属の null と区別するため、ここで握りつぶさない）
-    if (scopeType === 'TEAM') {
-      const res = await api<{ data: MyTeamItem[] }>('/api/v1/me/teams')
-      const team = (res.data ?? []).find((tm) => tm.slug === scopeRef)
-      return team ? team.id : null
+    const endpoint = scopeType === 'TEAM' ? '/api/v1/me/teams' : '/api/v1/me/organizations'
+    const res = await api<{ data: MembershipItem[] }>(endpoint)
+    // 一覧表示では形式不正を対象スコープへの未所属と見なさない。既存呼び出し元は従来契約のまま。
+    if (requireMembershipList && (!Array.isArray(res?.data) || !res.data.every(isMembershipItem))) {
+      throw new Error('所属一覧の応答形式が不正です')
     }
-    const res = await api<{ data: MyOrganizationItem[] }>('/api/v1/me/organizations')
-    const org = (res.data ?? []).find((o) => o.slug === scopeRef)
-    return org ? org.id : null
+    const item = (res.data ?? []).find(({ slug }) => slug === scopeRef)
+    return item ? item.id : null
   }
 
   return { resolveScopeId }

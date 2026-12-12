@@ -550,7 +550,7 @@ class ParkingVisitorReservationServiceTest {
             given(parkingMapper.toVisitorReservationResponse(any())).willReturn(null);
 
             // When
-            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true);
+            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true, false);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CONFIRMED);
@@ -567,10 +567,56 @@ class ParkingVisitorReservationServiceTest {
                     .willReturn(Optional.of(createSpaceInScope()));
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true))
+            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true, false))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_023"));
+        }
+
+        @Test
+        @DisplayName("異常系: 予約者本人の承認で他の承認権限者がいれば PARKING_036・状態は変わらない（CMP-261209-0947）")
+        void approve_本人かつ他の権限者あり_PARKING036例外() {
+            ParkingVisitorReservationEntity entity = createPendingReservation();
+            given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(createSpaceInScope()));
+
+            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, true, true))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("PARKING_036"));
+            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.PENDING_APPROVAL);
+            verify(reservationRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("正常系: 予約者本人でも他の承認権限者がいなければ承認できる（CMP-261209-0947）")
+        void approve_本人かつ唯一の権限者_承認される() {
+            ParkingVisitorReservationEntity entity = createPendingReservation();
+            given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(createSpaceInScope()));
+            given(reservationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+
+            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, USER_ID, true, false);
+
+            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CONFIRMED);
+            assertThat(entity.getApprovedBy()).isEqualTo(USER_ID);
+        }
+
+        @Test
+        @DisplayName("正常系: 他の権限者がいても、予約者本人以外による承認は従来どおり（CMP-261209-0947）")
+        void approve_本人以外は他の権限者がいても承認される() {
+            ParkingVisitorReservationEntity entity = createPendingReservation();
+            given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findByIdAndScopeTypeAndScopeId(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(createSpaceInScope()));
+            given(reservationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+
+            parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true, true);
+
+            assertThat(entity.getStatus()).isEqualTo(VisitorReservationStatus.CONFIRMED);
+            assertThat(entity.getApprovedBy()).isEqualTo(APPROVER_ID);
         }
 
         @Test
@@ -580,7 +626,7 @@ class ParkingVisitorReservationServiceTest {
             given(reservationRepository.findById(RESERVATION_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true))
+            assertThatThrownBy(() -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, true, false))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("PARKING_006"));
@@ -729,7 +775,7 @@ class ParkingVisitorReservationServiceTest {
         @DisplayName("異常系: canManage=false なら承認・却下は予約を引く前に COMMON_002 で拒否し、状態を変えない")
         void canManageなしは承認却下COMMON002() {
             List<org.junit.jupiter.api.function.Executable> calls = List.of(
-                    () -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, false),
+                    () -> parkingVisitorReservationService.approve(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, false, false),
                     () -> parkingVisitorReservationService.reject(SCOPE_TYPE, SCOPE_ID, RESERVATION_ID, APPROVER_ID, "理由", false));
 
             for (org.junit.jupiter.api.function.Executable call : calls) {

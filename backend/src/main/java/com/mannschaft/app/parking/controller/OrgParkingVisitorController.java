@@ -101,9 +101,11 @@ public class OrgParkingVisitorController {
             @PathVariable Long organizationId, @PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, userId);
-        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）
-        VisitorReservationResponse result = reservationService.approve(SCOPE_TYPE, organizationId, id, userId,
-                accessPolicy.canManage(SCOPE_TYPE, organizationId, userId));
+        // 操作は ADMIN / MANAGE_PARKING 保有者のみ（CMP-261209-0439。判定は D-3T 回避のため入口）。
+        // 他の承認権限者がいれば自分の予約は承認できない（CMP-261209-0947。本人性は Service が予約から判定）
+        boolean canManage = accessPolicy.canManage(SCOPE_TYPE, organizationId, userId);
+        VisitorReservationResponse result = reservationService.approve(SCOPE_TYPE, organizationId, id, userId, canManage,
+                canManage && accessPolicy.hasOtherManager(SCOPE_TYPE, organizationId, userId));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
