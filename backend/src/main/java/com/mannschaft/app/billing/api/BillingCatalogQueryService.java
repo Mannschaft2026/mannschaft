@@ -17,6 +17,7 @@ import com.mannschaft.app.billing.api.dto.PlanItem;
 import com.mannschaft.app.billing.api.dto.PriceBand;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -42,7 +43,16 @@ public class BillingCatalogQueryService {
     private final LegacyPlanPriceMapper priceMapper;
     private final FeatureCatalogRepository featureCatalogRepository;
 
-    /** プランカタログを組み立てて返す（sort_order 昇順・enabled のみ）。 */
+    /**
+     * プランカタログを組み立てて返す（sort_order 昇順・enabled のみ）。
+     *
+     * <p>{@code NOT_SUPPORTED}（クラス既定の readOnly TX から外す理由）: 価格選択
+     * （{@link BillingPriceSelector#selectLegacyPlans}）は PRIMARY を別 TX（REQUIRES_NEW）で読むため、
+     * ここで外側 TX を持つと 1 リクエストが接続を 2 本同時に握りプール枯渇で詰まる。
+     * 外側 readOnly TX は replica へ振られるため、PRIMARY を読む設計意図とも矛盾する。
+     * プラン・機能の読み取りは各 repository の短い TX で行う（返すのはスカラ値のみ）。</p>
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PlanCatalogResponse getCatalog() {
         List<PlanEntity> plans = planRepository.findByEnabledTrueOrderBySortOrderAsc();
         Set<BillingPriceSelector.PlanScopeKey> keys = plans.stream().flatMap(plan ->

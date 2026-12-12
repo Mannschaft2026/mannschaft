@@ -206,7 +206,13 @@ public class SystemAdminBillingService {
     // 手動付与
     // ============================================================
 
-    /** 手動付与（契約行を作って発行・§3.1 と同一処理・created_by=シスアド・REVENUE イベント非発火）。 */
+    /**
+     * 手動付与（契約行を作って発行・§3.1 と同一処理・created_by=シスアド・REVENUE イベント非発火）。
+     *
+     * <p>{@code NOT_SUPPORTED}（クラス既定の TX から外す理由）: 人数帯の解決が PRIMARY を別 TX で読むため、
+     * 外側 TX を持つと接続を 2 本同時に握る。書き込みは {@code createContractBySystemAdmin} が自前の TX で行う。</p>
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ContractResponse grant(ManualGrantRequest req, Long sysAdminUserId) {
         EntitlementScopeKind scopeKind = BillingApiSupport.parseScopeKind(req.scopeKind());
         ContractKind contractKind = BillingApiSupport.parseContractKind(req.contractKind());

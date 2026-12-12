@@ -46,7 +46,7 @@ class BillingContractServiceTest {
     @Mock private PlanRepository planRepository;
     @Mock private PlanFeatureRepository planFeatureRepository;
     @Mock private FeatureCatalogRepository featureCatalogRepository;
-    @Mock private PlanPriceBandRepository planPriceBandRepository;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Mock private ScopeMemberCountService scopeMemberCountService;
     @Mock private EntitlementCacheEvictor cacheEvictor;
     @Mock private BillingPaymentGateway billingPaymentGateway;
@@ -65,10 +65,10 @@ class BillingContractServiceTest {
                 new EntitlementIssuanceService(entitlementRepository, FIXED_CLOCK);
         service = new BillingContractService(
                 billingContractRepository, activeContractPointerRepository, entitlementRepository,
-                planRepository, planFeatureRepository, featureCatalogRepository, planPriceBandRepository,
+                planRepository, planFeatureRepository, featureCatalogRepository,
                 scopeMemberCountService, cacheEvictor, FIXED_CLOCK, billingPaymentGateway,
                 billingPriceResolver, issuanceService, billingOperationAuthorizer,
-                billingContractOperationSagaService);
+                billingContractOperationSagaService, transactionManager);
     }
 
     private PlanEntity plan(String key, boolean enabled) {
