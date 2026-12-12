@@ -1,6 +1,9 @@
 package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.chat.dto.ChatChannelEventPayload;
+import com.mannschaft.app.common.websocket.StompAccessInvalidatedEvent;
+import com.mannschaft.app.common.websocket.StompAccessKeys;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,9 +23,12 @@ public class ChatChannelEventPublisher {
     private static final String DESTINATION_FORMAT = "/topic/channels/%d/events";
 
     private final SimpMessagingTemplate messagingTemplate;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
-    public ChatChannelEventPublisher(SimpMessagingTemplate messagingTemplate) {
+    public ChatChannelEventPublisher(SimpMessagingTemplate messagingTemplate,
+                                     ApplicationEventPublisher applicationEventPublisher) {
         this.messagingTemplate = messagingTemplate;
+        this.applicationEventPublisher = applicationEventPublisher;
     }
 
     /**
@@ -33,6 +39,10 @@ public class ChatChannelEventPublisher {
      */
     public void publishMemberKicked(Long channelId, Long kickedUserId) {
         send(channelId, ChatChannelEventPayload.memberKicked(kickedUserId));
+        // CMP-261124-0159 PR-WS: メンバー行を削除した直後から、成立済みの本文購読にも届けない（F00 §20.5.5 失効契機 (3)）。
+        // 発行元のトランザクションの中で発行し、コミット前後に世代を上げ、コミット後に既存購読を再認可させる
+        applicationEventPublisher.publishEvent(
+                new StompAccessInvalidatedEvent(java.util.Set.of(StompAccessKeys.channel(channelId))));
     }
 
     /**
