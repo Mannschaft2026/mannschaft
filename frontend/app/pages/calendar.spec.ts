@@ -11,12 +11,14 @@ mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
 
 // 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
 mockNuxtImport('useRouteAvailability', () => () => ({
-  isRouteAvailable: () => true,
+  isRouteAvailable: () => state.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 
 // ページ・取得失敗表示は実物。カレンダー取得 composable と通信境界だけ差し替える。
 const state = vi.hoisted(() => ({
+  push: vi.fn(),
+  available: true,
   refresh: vi.fn(),
   getMyGantt: vi.fn(),
   getPersonalGantt: vi.fn(),
@@ -63,7 +65,7 @@ vi.mock('~/utils/calendarWeek', async (importOriginal) => ({
 mockNuxtImport('definePageMeta', () => () => undefined)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
-mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), replace: vi.fn() }))
+mockNuxtImport('useRouter', () => () => ({ push: state.push, replace: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ query: { tab: 'calendar' }, params: {} }))
 mockNuxtImport('useScheduleApi', () => () => ({}))
 mockNuxtImport('useTodoGantt', () => () => ({
@@ -74,6 +76,7 @@ mockNuxtImport('useTodoGantt', () => () => ({
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: vi.fn() }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: state.captureQuiet }))
 
+const reflectionKind = ref('REFLECTION_RECALL')
 let wrapper: VueWrapper | undefined
 function renderPage(): VueWrapper {
   wrapper = mount(Page, {
@@ -90,7 +93,11 @@ function renderPage(): VueWrapper {
         },
         CalendarGrid: true,
         CalendarWeekGrid: true,
-        ScheduleMobileListView: true,
+        ScheduleMobileListView: {
+          emits: ['open'],
+          template: `<button data-testid="open-reflection" @click="$emit('open', { isReflection: true, referenceUuid: 'u-1', referenceKind: kind })">open</button>`,
+          data: () => ({ kind: reflectionKind.value }),
+        },
         ScheduleEventForm: true,
         CalendarGuideModal: true,
         EventDetailPanel: true,
@@ -112,6 +119,8 @@ beforeEach(() => {
   loadError.value = false
   loading.value = false
   calendarLoading.value = false
+  state.available = true
+  reflectionKind.value = 'REFLECTION_RECALL'
 })
 afterEach(() => {
   wrapper?.unmount()
@@ -162,5 +171,32 @@ describe('マイカレンダー: 予定の取得失敗', () => {
     await flushPromises()
 
     expect(wrapper!.find('[data-testid="calendar-load-error-state"]').exists()).toBe(false)
+  })
+})
+
+// 先行リリース A4-2: 振り返りの印は遷移先が出せるときだけ遷移する（範囲外）。ページは月移動の `navigateTo` を
+// composable から受けているので、Nuxt の navigateTo と取り違えず router.push で遷移することも固める。
+describe('マイカレンダー: 振り返りの印のクリック', () => {
+  const cases = [
+    ['REFLECTION_RECALL', '/reflections/recall?entry=u-1'],
+    ['REFLECTION_PRE_EXAM', '/reflections/themes/u-1'],
+    ['REFLECTION_ENTRY', '/reflections/entries/u-1'],
+  ] as const
+
+  it.each(cases)('%s: 遷移先が出せるなら router.push で遷移する', async (kind, to) => {
+    reflectionKind.value = kind
+    renderPage()
+    await flushPromises()
+    await wrapper!.get('[data-testid="open-reflection"]').trigger('click')
+    expect(state.push).toHaveBeenCalledWith(to)
+  })
+
+  it.each(cases)('%s: 遷移先が出せない（閉鎖中）なら遷移しない', async (kind) => {
+    reflectionKind.value = kind
+    state.available = false
+    renderPage()
+    await flushPromises()
+    await wrapper!.get('[data-testid="open-reflection"]').trigger('click')
+    expect(state.push).not.toHaveBeenCalled()
   })
 })

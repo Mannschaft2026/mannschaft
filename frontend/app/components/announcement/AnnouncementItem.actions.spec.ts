@@ -108,11 +108,13 @@ describe('管理者・著者アクション（D-2/D-3）', () => {
 })
 
 describe('広告メニューの広告設定（先行リリース A4-2）', () => {
-  const adItem = {
-    id: 1, scopeType: 'TEAM', scopeId: '2', sourceType: 'BLOG_POST', sourceId: 3,
-    title: '広告', excerpt: null, priority: 'NORMAL', isPinned: false, isRead: false,
-    createdAt: '2026-10-05T12:00:00', isAdvertisement: true, messagingCampaignId: 9,
-  } as AnnouncementFeedItem
+  const adItem: AnnouncementFeedItem = {
+    id: 1, scopeType: 'TEAM', scopeId: '2', sourceType: 'BLOG_POST', sourceId: 3, sourceUrl: null,
+    title: '広告', excerpt: null, priority: 'NORMAL', isPinned: false, pinnedAt: null,
+    visibility: 'PUBLIC', author: null, sourceMeta: null, isRead: false, startsAt: null, expiresAt: null,
+    createdAt: '2026-10-05T12:00:00', isAdvertisement: true,
+    messagingCampaignId: '00000000-0000-7000-8000-000000000009',
+  }
   const MenuStub = defineComponent({
     props: { model: { type: Array, default: () => [] } },
     template: '<ul><li v-for="m in model" :key="m.label" :data-label="m.label" /></ul>',

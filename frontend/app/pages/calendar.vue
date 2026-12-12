@@ -225,16 +225,16 @@ async function onReflectionClick(referenceUuid: string, referenceKind: string) {
   // 遷移先（振り返り）は範囲外。閉鎖中は遷移しない（A4-2）
   if (referenceKind === 'REFLECTION_RECALL') {
     if (isRouteAvailable(`/reflections/recall?entry=${referenceUuid}`)) {
-      await navigateTo(`/reflections/recall?entry=${referenceUuid}`)
+      await router.push(`/reflections/recall?entry=${referenceUuid}`)
     }
   }
   else if (referenceKind === 'REFLECTION_PRE_EXAM') {
     if (isRouteAvailable(`/reflections/themes/${referenceUuid}`)) {
-      await navigateTo(`/reflections/themes/${referenceUuid}`)
+      await router.push(`/reflections/themes/${referenceUuid}`)
     }
   }
   else if (isRouteAvailable(`/reflections/entries/${referenceUuid}`)) {
-    await navigateTo(`/reflections/entries/${referenceUuid}`)
+    await router.push(`/reflections/entries/${referenceUuid}`)
   }
 }
 
