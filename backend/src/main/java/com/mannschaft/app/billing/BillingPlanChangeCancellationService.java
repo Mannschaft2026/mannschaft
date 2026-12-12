@@ -83,12 +83,12 @@ public class BillingPlanChangeCancellationService {
             long actorId, UUID contractId, UUID changeId, long version, String requestHash) {
         authorize(actorId, contractId, changeId);
         UUID operationId = transaction.execute(tx -> prepare(actorId, contractId, changeId, version, requestHash));
-        return process(Objects.requireNonNull(operationId));
+        return process(Objects.requireNonNull(operationId)).response();
     }
 
     /** 停止窓の回収。HTTP の開始者・冪等キーによらず永続した取消を再開する。 */
-    public void recover(UUID operationId) {
-        process(operationId);
+    public BillingPlanChangeCancellationStatus recover(UUID operationId) {
+        return process(operationId).settledStatus();
     }
 
     private UUID prepare(long actorId, UUID contractId, UUID changeId, long version, String requestHash) {
@@ -134,21 +134,22 @@ public class BillingPlanChangeCancellationService {
         return operation.getId();
     }
 
-    private BillingPlanChangeCancellationResponse process(UUID operationId) {
+    private ProcessResult process(UUID operationId) {
+        BillingPlanChangeCancellationStatus settledStatus = null;
         Inspection inspection = transaction.execute(tx -> inspection(operationId));
         if (inspection == null || inspection.finished()) {
-            return response(operationId);
+            return new ProcessResult(response(operationId), null);
         }
         if (blank(inspection.invoiceRef()) || blank(inspection.subscriptionRef()) || blank(inspection.customerRef())) {
             retryRequired(operationId);
-            return response(operationId);
+            return new ProcessResult(response(operationId), null);
         }
         PlanChangeInvoiceSnapshot snapshot;
         try {
             snapshot = gateway.inspectCancellation(inspection.subscriptionRef(), inspection.invoiceRef());
         } catch (RuntimeException e) {
             retryRequired(operationId);
-            return response(operationId);
+            return new ProcessResult(response(operationId), null);
         }
         if (!matches(inspection, snapshot)) {
             retryRequired(operationId);
@@ -163,10 +164,10 @@ public class BillingPlanChangeCancellationService {
             } catch (RuntimeException e) {
                 // 外部応答喪失だけを回収へ委ねる。DB・監査失敗を成功応答へ変換しない。
                 retryRequired(operationId);
-                return response(operationId);
+                return new ProcessResult(response(operationId), null);
             }
             if (matches(inspection, result) && "void".equals(result.status()) && result.userVoidConfirmed()) {
-                transaction.executeWithoutResult(tx -> finishVoid(operationId, true));
+                settledStatus = transaction.execute(tx -> finishVoid(operationId, true));
             } else if (matches(inspection, result) && "paid".equals(result.status())) {
                 observePaid(operationId);
             } else {
@@ -176,7 +177,7 @@ public class BillingPlanChangeCancellationService {
             // 既に void でも誰の操作かは推測しない。invoice.voided の request の帰属を待つ。
             retryRequired(operationId);
         }
-        return response(operationId);
+        return new ProcessResult(response(operationId), settledStatus);
     }
 
     private Inspection inspection(UUID operationId) {
@@ -237,26 +238,27 @@ public class BillingPlanChangeCancellationService {
         return cancellation(changeId) != null;
     }
 
-    private void finishVoid(UUID operationId, boolean ownRequest) {
+    private BillingPlanChangeCancellationStatus finishVoid(UUID operationId, boolean ownRequest) {
         BillingContractOperationEntity initial = operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow();
         BillingContractChangeEntity change = changes.findByIdAndDeletedAtIsNull(initial.getTargetChangeId()).orElseThrow();
         BillingContractOperationEntity original = lockOperation(change.getOperationId());
         entityManager.find(BillingContractEntity.class, change.getContractId(), LockModeType.PESSIMISTIC_WRITE);
-        finishVoidLocked(original, lockChange(change.getId()), operations.findById(operationId).orElseThrow(), ownRequest);
+        return finishVoidLocked(original, lockChange(change.getId()), operations.findById(operationId).orElseThrow(), ownRequest);
     }
 
-    private void finishVoidLocked(BillingContractOperationEntity original, BillingContractChangeEntity change,
+    private BillingPlanChangeCancellationStatus finishVoidLocked(
+                                  BillingContractOperationEntity original, BillingContractChangeEntity change,
                                   BillingContractOperationEntity operation, boolean ownRequest) {
         if (BillingOperationTransitions.isTerminal(operation.getStatus())) {
-            return;
+            return null;
         }
         if (change.getStatus() == BillingContractChangeStatus.APPLIED
                 || original.getStatus() == BillingOperationStatus.APPLIED) {
             paid(change);
-            return;
+            return null;
         }
         if (!PENDING.contains(change.getStatus()) || original.getStatus() != BillingOperationStatus.CALLING_STRIPE) {
-            return;
+            return null;
         }
         String reason = ownRequest ? USER_VOID : PROVIDER_VOID;
         change.setStatus(ownRequest ? BillingContractChangeStatus.CANCELLED : BillingContractChangeStatus.FAILED);
@@ -268,6 +270,7 @@ public class BillingPlanChangeCancellationService {
         pointers.hardDeleteByContractIdAndOperationId(change.getContractId(), original.getId());
         audit(AuditEventType.BILLING_PLAN_CHANGE_CANCEL_SETTLED, contracts.findById(change.getContractId()).orElseThrow(),
                 change, operation, reason);
+        return operation.getCancellationStatus();
     }
 
     private void observePaid(UUID operationId) {
@@ -354,4 +357,7 @@ public class BillingPlanChangeCancellationService {
     }
 
     private record Inspection(String invoiceRef, String subscriptionRef, String customerRef, boolean finished) {}
+
+    private record ProcessResult(BillingPlanChangeCancellationResponse response,
+                                 BillingPlanChangeCancellationStatus settledStatus) {}
 }

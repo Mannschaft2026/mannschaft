@@ -382,12 +382,10 @@ public class BillingContractOperationRecoveryService {
             return Optional.empty();
         }
         if (operation.getKind() == BillingOperationKind.PLAN_CHANGE_VOID && cancellationService != null) {
-            cancellationService.recover(operationId);
-            BillingContractOperationEntity recovered = operationRepository.findByIdAndDeletedAtIsNull(operationId)
-                    .orElseThrow();
-            return recovered.getCancellationStatus() == BillingPlanChangeCancellationStatus.CANCELLED
+            BillingPlanChangeCancellationStatus settled = cancellationService.recover(operationId);
+            return settled == BillingPlanChangeCancellationStatus.CANCELLED
                     ? Optional.of(RecoveryWindow.E_PLAN_CHANGE_CANCELLED)
-                    : recovered.getCancellationStatus() == BillingPlanChangeCancellationStatus.EXPIRED
+                    : settled == BillingPlanChangeCancellationStatus.EXPIRED
                             ? Optional.of(RecoveryWindow.F_PLAN_CHANGE_EXPIRED) : Optional.empty();
         }
         if (hasCancellation(operation)) {

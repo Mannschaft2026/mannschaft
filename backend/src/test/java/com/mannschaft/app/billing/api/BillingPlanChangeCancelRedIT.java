@@ -303,6 +303,31 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
                 List.of(contractId), BillingOperationKind.PLAN_CHANGE_VOID);
     }
 
+    @Test
+    @DisplayName("同じsubscriptionの別invoiceのpaid/voidedは、取消対象とポインタを変えない")
+    void unrelatedInvoiceCannotSettleCancellation() throws Exception {
+        startChange("open", true);
+        UUID changeId = requireSingleChange().getId();
+        UUID originalId = requireSingleChange().getOperationId();
+        org.mockito.BDDMockito.given(billingPaymentGateway.findOperationIdOnSubscription(subscriptionRef))
+                .willReturn(Optional.of(originalId));
+        org.mockito.BDDMockito.given(planChangeGateway.voidPendingChange(
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .willThrow(new IllegalStateException("外部Stripeの応答喪失"));
+        cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+        for (String invoiceStatus : List.of("paid", "void")) {
+            String invoice = StripeWebhookPayloadFixture.invoiceObject("in_other_" + userId + invoiceStatus,
+                    "cus_pr6b1_" + teamId, subscriptionRef, invoiceStatus, "jpy", 777L, 0L, 0L, 777L, "");
+            postWebhook(invoiceStatus.equals("paid") ? "invoice.paid" : "invoice.voided", invoice, null);
+            assertThat(cancellationOperations().getFirst().getCancellationStatus())
+                    .isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
+            assertThat(requireSingleChange().getStripeInvoiceRef()).isEqualTo("in_cancel_" + userId);
+            assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
+            assertThat(pointerCount()).isEqualTo(1L);
+        }
+    }
+
     private void postWebhook(String type, String object, String requestKey) throws Exception {
         String payload = StripeWebhookPayloadFixture.event("evt_cancel_" + UUID.randomUUID(), type, object);
         var root = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(payload);
