@@ -92,7 +92,9 @@ class StompDestinationPolicyGuardTest {
             "signage/websocket/SignageSocketDestination.java", "掲示の宛先解析（配信しない）",
             "websocket/relay/WebSocketRelayPublisher.java", "ノード間中継の捕捉（宛先は元の配信をそのまま運ぶ）",
             "websocket/relay/WebSocketRelaySubscriber.java", "ノード間中継の再注入（宛先は元の配信をそのまま運ぶ）",
-            "websocket/relay/WebSocketRelayConfig.java", "ノード間中継の Bean 組み立て（配信部品を受け渡すだけで配信しない）");
+            "websocket/relay/WebSocketRelayConfig.java", "ノード間中継の Bean 組み立て（配信部品を受け渡すだけで配信しない）",
+            "websocket/access/StompAccessRevocationRelay.java",
+            "受信資格の失効通知の Valkey Pub/Sub（STOMP の宛先へは配信しない。CMP-261124-0159 PR-WS）");
 
     @Test
     @DisplayName("(a) 宛先リテラル・convertAndSend を持つ main のファイルはすべて配信元表か除外表に載っている")
