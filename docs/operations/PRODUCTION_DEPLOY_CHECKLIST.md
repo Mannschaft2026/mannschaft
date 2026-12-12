@@ -167,9 +167,9 @@ V9.091 が `org_type='FEDERATION'` を想定外として ALTER に失敗した�
 
 ---
 
-### V293 — 非公開チームのサポーター・ゲスト在籍の是正 (CMP-261124-0159)
+### V294 — 非公開チームのサポーター・ゲスト在籍の是正 (CMP-261124-0159)
 
-`V293.*__enforce_members_only_team_without_supporters.sql` は、公開範囲が「メンバー限定」（MEMBERS_AND_ABOVE）のチームに残るサポーター・ゲストの在籍・資格を集合演算で外す（冪等）。
+`V294.*__enforce_members_only_team_without_supporters.sql` は、公開範囲が「メンバー限定」（MEMBERS_AND_ABOVE）のチームに残るサポーター・ゲストの在籍・資格を集合演算で外す（冪等）。
 
 - [ ] migration 適用後、Valkey のキャッシュ `team-detail`（チーム詳細。`social.supporterCount` を含む）の全キーを削除する（`SCAN` で `team-detail::*` を列挙して `DEL`。`FLUSHALL` は使わない）。サポーター数が TTL まで古いまま残るのを防ぐ（CMP-261004-1942）
 - [ ] 認可キャッシュ世代はこの migration が進める（手動の削除は不要）

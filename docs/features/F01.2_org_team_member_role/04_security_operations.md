@@ -309,7 +309,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
 
 > **ステータス**: 🟢 設計完了。業務仕様は [03_business_logic.md](03_business_logic.md)「非公開化フロー（CMP-261124-0159）」。
 
-- **ファイル名**: `V{major}.{yyyyMMddHHmmss}__enforce_members_only_team_without_supporters.sql`。major は**マージ時に origin/main 全体の最大 major＋1 で確定**する（設計時点の origin/main 最大は 267。並行 PR と衝突しうるため設計書では確定しない。実装時点では V293）。minor は `date -u '+%Y%m%d%H%M%S'`。
+- **ファイル名**: `V{major}.{yyyyMMddHHmmss}__enforce_members_only_team_without_supporters.sql`。major は**マージ時に origin/main 全体の最大 major＋1 で確定**する（設計時点の origin/main 最大は 267。並行 PR と衝突しうるため設計書では確定しない。実装時点では V294）。minor は `date -u '+%Y%m%d%H%M%S'`。
 - **対象チーム**: `teams.visibility = 'MEMBERS_AND_ABOVE'`（論理削除・アーカイブ済みも含める。復元時に不変条件を崩さないため）。
 - **処理（すべて集合演算・冪等）**:
   1. 在籍サポーターの退出: `UPDATE memberships SET left_at = UTC_TIMESTAMP(), leave_reason = 'REMOVED', updated_at = UTC_TIMESTAMP() WHERE scope_type = 'TEAM' AND role_kind = 'SUPPORTER' AND left_at IS NULL AND scope_id IN (対象チーム)`（`chk_memberships_left_reason` を満たす）。
@@ -323,7 +323,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
 - **件数監査**: migration には件数出力を置かない。番人 IT がフィクスチャを置いて適用前後の件数（6 種）を検証する。本番に実データが無いため監査表は作らない。
 - **冪等**: 条件に「在籍中」「PENDING」「未失効」「GUEST 行が存在」「リンク・トークンが有効」を含むため、2 回目以降は 0 件更新。
 - **通知**: migration では通知しない（本番に実データが無い。実データ投入後に同種の是正が要る場合は業務フロー側で通知する）。
-- **キャッシュ**: 認可キャッシュ世代は migration が進める。サポーター数（CMP-261004-1942）を含むチーム詳細キャッシュ `team-detail` は、デプロイ手順（[PRODUCTION_DEPLOY_CHECKLIST.md](../../operations/PRODUCTION_DEPLOY_CHECKLIST.md)「V293」）で全キーを削除する。
+- **キャッシュ**: 認可キャッシュ世代は migration が進める。サポーター数（CMP-261004-1942）を含むチーム詳細キャッシュ `team-detail` は、デプロイ手順（[PRODUCTION_DEPLOY_CHECKLIST.md](../../operations/PRODUCTION_DEPLOY_CHECKLIST.md)「V294」）で全キーを削除する。
 - **予約語・照合順序**: 新規列なし。文字列リテラルを隣接させない（COMMENT の分割連結禁止）。
 - **番人テスト** `MembersOnlyTeamSupporterCleanupMigrationIT`（Testcontainers MySQL・実 migration）:
   - **AC-0159-65**: 非公開チームと公開チーム（SUPPORTERS_AND_ABOVE）それぞれに、在籍サポーター 2・退出済みサポーター 1・GUEST 1・MEMBER 2・ADMIN 1・PENDING 申請 2・APPROVED 申請 1・SUPPORTER トークン（有効 1・失効済み 1）・MEMBER トークン 1 を置いて migration を適用すると、非公開チームだけが是正され（在籍サポーター 0・GUEST 0・PENDING 0・有効 SUPPORTER トークン 0）、MEMBER/ADMIN・退出済み行・APPROVED 申請・失効済み/MEMBER トークン・公開チームの全行は不変。非公開チームのファイルの共有リンク（有効 2）は無効になり、公開チームのリンクは不変。
