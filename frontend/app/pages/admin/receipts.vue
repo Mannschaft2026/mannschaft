@@ -60,6 +60,9 @@ const loadedScopeKey = ref<string | null>(null)
 // 一覧取得の失敗。空一覧（該当なし）と区別して DashboardErrorState（再試行付き）を出す（FRONTEND_CODING_CONVENTION
 // 「取得失敗を空状態へフォールバックさせてはならない」）。旧ページの行は出さないので、その行の操作もできない。
 const loadFailure = ref<{ error: unknown } | null>(null)
+// 権限情報（所属一覧・/me/permissions）の取得失敗。「権限がない（forbidden）」とは区別し、再試行付きで出す。
+// 一覧エラーの再試行中に権限取得も失敗したとき、再試行の手段を失わせない（PR #3605 4回目検分 P2）。
+const permissionFailure = ref<{ error: unknown } | null>(null)
 let loadRequestSequence = 0
 // 承認の送信中の行 ID。応答前の連打で同じ下書きへ承認を二重送信しない（BE も行ロックで採番を 1 回に限る）。
 const approvingIds = ref<ReadonlySet<number>>(new Set())
@@ -169,12 +172,14 @@ watch(
 /** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。初回表示と一覧取得失敗の再試行の両方がこれを通す。 */
 async function refresh() {
   let access
+  permissionFailure.value = null
   try {
     access = await manageAccess.check()
   } catch (err) {
-    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由を利用者に見せる。
+    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由と再試行（同じ refresh）を利用者に見せる。
     console.error('[receipts] 権限の取得に失敗しました', err)
     handleApiError(err, 'receipts.permission')
+    permissionFailure.value = { error: err }
     return
   }
   if (access === 'allowed') await load()
@@ -410,14 +415,15 @@ function statusLabel(row: ReceiptSummary): string {
       </p>
     </div>
 
-    <div
+    <!-- 権限情報を取得できなかった（権限なしとは別）。初回表示・一覧の再試行と同じ refresh で取り直せるようにする。 -->
+    <DashboardErrorState
       v-else-if="manageState === 'error'"
-      data-testid="receipt-permission-error"
-      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
-    >
-      <i class="pi pi-exclamation-triangle mr-1" />
-      {{ t('receipt.list.notice.permissionLoadFailed') }}
-    </div>
+      :error="permissionFailure?.error"
+      :message="t('receipt.list.notice.permissionLoadFailed')"
+      :show-retry="true"
+      testid="receipt-permission-error"
+      @retry="refresh"
+    />
 
     <div
       v-else-if="manageState !== 'allowed'"

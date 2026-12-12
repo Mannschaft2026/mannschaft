@@ -32,6 +32,8 @@ let summaryTotal: number | null = null
 // 権限 API の応答を所属一覧のロールと切り離して差し替える（別セッションでの降格を表す）。
 let permissionOverride: { roleName: string | null; permissions: string[]; scopeAdmin: boolean } | null = null
 let pendingPermission: Promise<void> | null = null
+// 権限 API を一時的に失敗させる（通信障害）。
+let failPermission = false
 // 承認 API の応答を保留する（連打の間に応答が返らない状況を作る）。
 let pendingApprove: Promise<void> | null = null
 const api = vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
@@ -57,6 +59,7 @@ const api = vi.fn(async (path: string, options?: { method?: string; body?: unkno
   const permissions = path.match(/^\/api\/v1\/(teams|organizations)\/([^/]+)\/me\/permissions$/)
   if (permissions) {
     if (pendingPermission) await pendingPermission
+    if (failPermission) throw { statusCode: 503 }
     if (permissionOverride) return { data: permissionOverride }
     const affiliations = permissions[1] === 'teams' ? useTeamStore().myTeams : useOrganizationStore().myOrganizations
     const role = affiliations.find(item => item.slug === permissions[2])?.role ?? null
@@ -104,6 +107,7 @@ beforeEach(() => {
   summaryRows = null
   permissionOverride = null
   pendingPermission = null
+  failPermission = false
   pendingApprove = null
   summaryTotal = null
   useScopeStore().clear()
@@ -368,6 +372,33 @@ describe('PR #3605 再検分: 承認の二重送信防止と一覧取得失敗�
     const retried = listCalls().slice(before)
     expect(retried).toHaveLength(1)
     expect(new URL(retried[0]![0], 'https://example.invalid').searchParams.get('page')).toBe('1')
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('宛名下書き')
+    wrapper.unmount()
+  })
+
+  it('一覧エラーの再試行で権限取得も失敗したら再試行付きの権限エラーを出し、復旧後の再試行で一覧を出す（PR #3605 4回目検分 P2）', async () => {
+    summaryRows = [draftRow]
+    selectScope('team', 'ADMIN')
+    failList = true
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(true)
+
+    failPermission = true
+    await wrapper.get('[data-testid="receipt-list-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="receipt-permission-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="receipt-permission-error-retry"]').exists()).toBe(true)
+    // 権限がない扱いにはしない
+    expect(wrapper.find('[data-testid="receipt-forbidden"]').exists()).toBe(false)
+
+    failPermission = false
+    failList = false
+    const before = listCalls().length
+    await wrapper.get('[data-testid="receipt-permission-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(listCalls().slice(before)).toHaveLength(1)
+    expect(wrapper.find('[data-testid="receipt-permission-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('宛名下書き')
     wrapper.unmount()

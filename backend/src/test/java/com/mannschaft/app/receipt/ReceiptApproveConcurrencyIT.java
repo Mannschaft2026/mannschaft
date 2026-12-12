@@ -25,6 +25,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * PR #3605 再検分 P1: 同じ下書き領収書への並行承認で、採番が 1 回だけ確定すること（実 MySQL・2 スレッド同時実行）。
@@ -48,8 +55,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 領収書番号を後続が別の番号で上書きする。</p>
  *
  * <p>偶然の通過で非原子実装を見逃さないよう、発行者設定行を別トランザクションで先に排他ロックしておき、
- * 承認 2 本がともにロック待ち（{@code information_schema.innodb_trx} の {@code LOCK WAIT}）に入ったのを
- * 観測してから解放する。非原子実装では 2 本とも DRAFT を読んだ状態で発行者設定を待つため両方成功し、
+ * 承認 2 本がともに対象行（この試験の領収書行・発行者設定行）のロック待ちに入ったのを
+ * {@code performance_schema.data_lock_waits} で観測してから解放する（観測方法は {@link #awaitRowLockWaits}）。非原子実装では 2 本とも DRAFT を読んだ状態で発行者設定を待つため両方成功し、
  * 原子実装では 1 本目が領収書行を握ったまま発行者設定を待ち、2 本目は領収書行で待つ。</p>
  *
  * <p>PR #3605 3回目検分 P1: 承認と無効化も同じ行ロック規約で直列化する。無効化がロックなしで読んだ（承認前の）
@@ -159,7 +166,7 @@ class ReceiptApproveConcurrencyIT extends AbstractMySqlIntegrationTest {
                 approvals.add(pool.submit(() -> receiptService.approveReceipt(
                         ReceiptScopeType.TEAM, scopeId, f.receiptId(), issuerUserId)));
             }
-            awaitLockWaits(2);
+            awaitRowLockWaits(f, 2, approvals);
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
 
@@ -205,12 +212,12 @@ class ReceiptApproveConcurrencyIT extends AbstractMySqlIntegrationTest {
             // 承認を先に走らせ、領収書行を握ったまま発行者設定で待たせる。
             Future<?> approval = pool.submit(() -> receiptService.approveReceipt(
                     ReceiptScopeType.TEAM, f.scopeId(), f.receiptId(), f.adminUserId()));
-            awaitLockWaits(1);
+            awaitRowLockWaits(f, 1, List.of(approval));
             // 無効化は承認前の状態を読めない（行ロック待ち）。ロックなしで読む実装なら承認前の下書きを読み、
             // 承認の確定後にその古いエンティティを保存して番号・ISSUED を消す。
             Future<?> voiding = pool.submit(() -> receiptService.voidReceipt(
                     ReceiptScopeType.TEAM, f.scopeId(), f.receiptId(), f.adminUserId(), new VoidReceiptRequest(reason)));
-            awaitLockWaits(2);
+            awaitRowLockWaits(f, 2, List.of(approval, voiding));
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
             approval.get(60, TimeUnit.SECONDS);
@@ -249,15 +256,44 @@ class ReceiptApproveConcurrencyIT extends AbstractMySqlIntegrationTest {
                 f.receiptId())).isNull();
     }
 
-    /** 自分以外のトランザクションが n 本ロック待ちに入るまで待つ（固定時間の待機で順序を仮定しない）。 */
-    private void awaitLockWaits(int n) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (System.nanoTime() < deadline) {
-            Integer waits = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'", Integer.class);
-            if (waits != null && waits >= n) return;
-            Thread.sleep(50);
+    /**
+     * この試験の領収書行・発行者設定行のロックを待つトランザクションが n 本になるまで待つ（固定時間の待機で順序を仮定しない）。
+     *
+     * <p>{@code information_schema.innodb_trx} は使わない。{@code innodb_trx} は InnoDB の内部キャッシュから返り、
+     * そのキャッシュはサーバー全体で直前の読み取りから 0.1 秒以上空いたときにしか更新されない
+     * （{@code trx0i_s.cc} の {@code CACHE_MIN_REFRESH_TIME}）。短い間隔で読み続けると 1 本目だけが待っている時点の内容の
+     * まま固まり、2 本目が実際に待っていても観測できずに時間切れになる。常に現在の状態を返す
+     * {@code performance_schema}（{@code data_lock_waits}・{@code data_locks}）だけで照合する
+     * （{@code ActionMemoWeeklySummaryRegenerateIT} と同じ方式。アプリ用ユーザーには権限が無いため root で参照する）。</p>
+     *
+     * <p>待たれているロックの行は主キー（{@code LOCK_DATA} が主キー値）または二次索引（末尾が主キー値）で表れるため、
+     * どちらでも対象行に限って数える。待つ側が観測前に終わったら（競合を再現できていない）その時点で失敗させる。</p>
+     */
+    private void awaitRowLockWaits(Fixture f, int n, List<? extends Future<?>> contenders) throws SQLException {
+        String sql = "SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID) FROM performance_schema.data_lock_waits w "
+                + "JOIN performance_schema.data_locks l "
+                + "ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+                + "WHERE l.OBJECT_SCHEMA = DATABASE() AND l.LOCK_TYPE = 'RECORD' AND ("
+                + "(l.OBJECT_NAME = 'receipts' AND (l.LOCK_DATA = ? OR l.LOCK_DATA LIKE CONCAT('%, ', ?))) OR "
+                + "(l.OBJECT_NAME = 'receipt_issuer_settings' AND (l.LOCK_DATA = ? OR l.LOCK_DATA LIKE CONCAT('%, ', ?))))";
+        String receiptId = String.valueOf(f.receiptId());
+        String settingsId = String.valueOf(f.settingsId());
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             PreparedStatement statement = root.prepareStatement(sql)) {
+            statement.setString(1, receiptId);
+            statement.setString(2, receiptId);
+            statement.setString(3, settingsId);
+            statement.setString(4, settingsId);
+            await("対象行のロック待ちが " + n + " 本になる")
+                    .atMost(Duration.ofSeconds(30))
+                    .pollInterval(Duration.ofMillis(50))
+                    .failFast("ロック待ちに入る前に処理が終わった（競合を再現できていない）",
+                            () -> contenders.stream().anyMatch(Future::isDone))
+                    .until(() -> {
+                        try (ResultSet rs = statement.executeQuery()) {
+                            return rs.next() && rs.getInt(1) >= n;
+                        }
+                    });
         }
-        throw new AssertionError("承認 " + n + " 本がロック待ちに入らなかった");
     }
 }
