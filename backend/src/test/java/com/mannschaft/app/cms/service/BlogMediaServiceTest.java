@@ -8,6 +8,7 @@ import com.mannschaft.app.cms.repository.BlogMediaUploadRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.quota.StorageFeatureType;
 import com.mannschaft.app.common.storage.quota.StorageQuotaExceededException;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,6 +43,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link BlogMediaService} の単体テスト。
@@ -88,6 +92,20 @@ class BlogMediaServiceTest {
 
     /** テスト用記事 ID */
     private static final Long BLOG_POST_ID = 100L;
+
+    @ParameterizedTest
+    @CsvSource({"IMAGE, image/png", "VIDEO, video/mp4"})
+    void URL発行の認可拒否では容量照会やストレージ操作をしない(String mediaType, String contentType) {
+        var request = new BlogMediaUploadUrlRequest(mediaType, contentType, 1024L, "TEAM", 10L, BLOG_POST_ID);
+        given(mediaAclService.resolveUploadScope(UPLOADER_ID, request))
+                .willThrow(new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
+
+        assertThatThrownBy(() -> blogMediaService.generateUploadUrl(UPLOADER_ID, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isSameAs(StorageErrorCode.ACL_NOT_FOUND));
+        verifyNoInteractions(storageQuotaService, r2StorageService, multipartUploadService,
+                blogMediaUploadRepository, storageAclService);
+    }
 
     // ==================== generateUploadUrl (IMAGE) ====================
 
