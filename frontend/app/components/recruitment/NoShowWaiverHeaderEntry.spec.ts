@@ -29,7 +29,9 @@ mockNuxtImport('useRoleAccess', () => (type: string, id: string | Ref<string>) =
 })
 mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: reactiveState.getTeamModules }))
 mockNuxtImport('useOrganizationModuleApi', () => () => ({ getOrganizationModules: reactiveState.getOrganizationModules }))
+// 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は tests/unit/components/scope-admin-closed-links.spec.ts で検証）。
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  closureState: 'open',
   get publicLoaded() { return reactiveState.publicLoaded }, isEnabled: (key: string) => key === 'FEATURE_RECRUITMENT_ENABLED' && reactiveState.recruitment,
   loadPublicFlags: vi.fn().mockResolvedValue(undefined),
 }))

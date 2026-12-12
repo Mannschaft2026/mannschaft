@@ -8,8 +8,10 @@ GET	/api/v1/activities	in	activity	ActivityController		2
 POST	/api/v1/activities	in	activity	ActivityController		2
 POST	/api/v1/activities/draft	in	activity	ActivityController		2
 POST	/api/v1/activities/draft-from-schedule	in	activity	ActivityController		4
-GET	/api/v1/activities/export	in	activity	ActivityStatsController		1
+GET	/api/v1/activities/export	in	activity	ActivityStatsController		2
 GET	/api/v1/activities/stats	in	activity	ActivityStatsController		2
+GET	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
+PUT	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
 GET	/api/v1/activities/{id}	in	activity	ActivityController		1
 PUT	/api/v1/activities/{id}	in	activity	ActivityController		1
 POST	/api/v1/activities/{id}/publish	in	activity	ActivityController		1
@@ -365,11 +367,11 @@ POST	/api/v1/notifications/{notificationId}/unread	in	notification	NotificationC
 GET	/api/v1/organizations/{orgId}/notification-credits/balance	in	notification	NotificationCreditController		2
 GET	/api/v1/organizations/{orgId}/notification-credits/purchases	in	notification	NotificationCreditController		1
 GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibilityController		2
-POST	/api/v1/organizations	in	organization	OrganizationController		5
-GET	/api/v1/organizations/search	in	organization	OrganizationController		35
-GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		41
+POST	/api/v1/organizations	in	organization	OrganizationController		7
+GET	/api/v1/organizations/search	in	organization	OrganizationController		34
+GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		40
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		34
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		33
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		2
@@ -381,7 +383,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		68
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		69
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -543,7 +545,7 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/publish	in	survey	SurveyCo
 POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	SurveyQuestionController		6
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
-POST	/api/v1/teams	in	team	TeamController		5
+POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		59
 GET	/api/v1/teams/slug-available	in	team	TeamController		61
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		16
@@ -558,7 +560,7 @@ GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		66
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		67
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		24
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
@@ -634,8 +636,6 @@ POST	/api/v1/events/{eventId}/registrations	out	event	EventRegistrationControlle
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1
 POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
-GET	/api/v1/public/organizations/{slug}/faqs	out	faq	PublicFaqController	A4	1
-GET	/api/v1/public/teams/{teamId}/faqs	out	faq	PublicFaqController	A4	1
 POST	/api/v1/me/favorites	out	favorite	FavoriteController	A4	3
 GET	/api/v1/me/favorites/check	out	favorite	FavoriteController	A4	3
 DELETE	/api/v1/me/favorites/{favoriteId}	out	favorite	FavoriteController	A4	3
@@ -670,13 +670,10 @@ POST	/api/v1/{scope}/{scopeId}/vendors	out	property	VendorController	A4	14
 DELETE	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
-GET	/api/v1/public/organizations/{slug}/events	out	publicview	PublicEventController	A4	1
-GET	/api/v1/public/teams/{teamId}/events	out	publicview	PublicEventController	A4	1
 POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4	2
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
-GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	1
 POST	/api/v1/users/{userId}/seals	out	seal	SealController	A4	4
 POST	/api/v1/users/{userId}/seals/regenerate	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1

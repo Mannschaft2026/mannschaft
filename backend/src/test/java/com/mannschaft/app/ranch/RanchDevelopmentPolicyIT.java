@@ -16,6 +16,7 @@ import com.mannschaft.app.ranch.reward.RanchRewardPolicySnapshot;
 import com.mannschaft.app.ranch.reward.RanchRewardSourceType;
 import com.mannschaft.app.ranch.service.RanchPolicyPublicationWriter;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -295,6 +296,9 @@ class RanchDevelopmentPolicyIT extends AbstractMySqlIntegrationTest {
                      + "AND l.INDEX_NAME='PRIMARY' AND l.LOCK_DATA='1'")) {
             query.setString(1, MYSQL.getDatabaseName());
             while (System.nanoTime() < deadline) {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(connection, "ranch_operational_controls", 1);
                 try (var rows = query.executeQuery()) {
                     if (rows.next() && rows.getLong(1) >= 2) return;
                 }
