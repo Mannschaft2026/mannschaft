@@ -439,12 +439,18 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
         }
 
+        /**
+         * CMP-260905-1630 で 403 から反転（意図した変更）。scheduleA は DRAFT（未公開）なので、閲覧権限の無い
+         * 同チームの一般メンバーには不在 ID と同じ 404 SHIFT_001 で存在を隠す。公開側の 403 は
+         * {@code ShiftUnpublishedReadConcealmentContractIT} が固定する。
+         */
         @Test
-        @DisplayName("非ADMINメンバーは403（管理者専用の運用情報）")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("非ADMINメンバーは未公開（DRAFT）なら不在と同じ404（CMP-260905-1630 で 403 から反転）")
+        void 非ADMINメンバーは未公開なら404() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(get("/api/v1/shifts/schedules/{id}/assignment-runs", scheduleAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
         }
 
         @Test

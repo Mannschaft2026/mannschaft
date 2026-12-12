@@ -450,6 +450,21 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("SHIFT_012"));
     }
 
+    @Test
+    @DisplayName("CMP-260905-1630: 一度も公開されていない ARCHIVED（未公開）の status-impact は、非管理者メンバーには action に依らず不在と同じ 404（SHIFT_001）。管理者は従来どおり")
+    void 未公開ARCHIVEDの影響件数は非管理者に404() throws Exception {
+        Long scheduleId = newSchedule(ShiftScheduleStatus.ARCHIVED, TODAY, false);
+
+        setAuth(memberId);
+        for (String action : new String[]{"UNARCHIVE", "ARCHIVE", "NOPE"}) {
+            mockMvc.perform(get(IMPACT, scheduleId).param("action", action))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
+        }
+        setAuth(adminId);
+        mockMvc.perform(get(IMPACT, scheduleId).param("action", "UNARCHIVE")).andExpect(status().isOk());
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // AC-13: 通知を出さない
     // ═════════════════════════════════════════════════════════════════════
