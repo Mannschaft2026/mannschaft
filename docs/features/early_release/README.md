@@ -263,7 +263,8 @@
 - **5 出口の一本化（T1）**: グローバルナビ（`useAppNavGroups`）・スコープサイドバー（`BaseSidebar` の `isItemVisible`。相対パスはスコープの絶対パスを組み立てて判定）・スコープのタブとメンバー導線（`ScopePageShell`）・マイページのカード（`pages/my/index.vue`）・設定ハブ（`AdminSettingsHub`）を `isRouteAvailable` / `filterAvailable` に寄せた。スコープサイドバーの項目に手書きしていた機能別キー（`SidebarItem.gateKey`）は廃止し、パスから解決する。番人 `frontend/tests/unit/composables/useRouteAvailability.single-entry.spec.ts` が、5 出口が共通部品を通ること・`matchGateKey` を定義元（`featureGates.ts`）の外で直接使わないこと・`isLinkTargetOpen` と `matchesExtendedScopeClosure` を許可したファイル（定義元・composable・サーバー側の 404 判定）でしか使わないことを検査する。
 - **モック E2E への影響**: 起動時プラグインがどの画面でも公開フラグ API（`/api/v1/public/feature-flags`）を呼ぶ。モック E2E で範囲外への導線を検証する spec は、A4-1 と同じく `mockExtendedScopeOpen(page)` で閉鎖を開にする（返さないと取得失敗で `unknown` となり、範囲外への導線が隠れる）。
 - **API 依存 TSV**: 抽出が拾う公開フラグ API の画面数が 1 → 2 に増えたため `scope-in-screen-apis.tsv` を再生成した（行の増減なし。巡回 IT の既知の失敗台帳は変えない）。
-- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
+- **スコープ・管理系の置き換え（T4）**: チーム・組織・管理（`/teams`・`/organizations`・`/admin`・`/system-admin` 配下）の画面の直書きを共通部品に寄せた。凍結台帳 `scope-in-closed-links.tsv` から該当行を除いた（86 行・90 件 → 36 行・36 件）。置き方の型: 配列は `filterAvailable`（`SystemAdminQuickLinks`・`ScopeDashboard` のウィジェット遷移表・管理コンソールのカード）、リンク 1 本は `GuardedLink`（`MemberProfileCard`・`ScopeGuideContent`・学校出欠）、リンクとボタンが混在する出口は `isRouteAvailable` を通した computed を `v-if` に使う（`TeamPageHeader`・`OrgPageHeader` の市・札・免除申請、`EventDetail` の点呼タブ、`system-admin/index` のモデレーション欄、`admin/dashboard` の通報タブ、監査ログの免除監査リンク、`TimelinePostCard` の村）。学校出欠（`pages/teams/[slug]/index.vue`）は閉鎖中に権限 API（`/attendance/permissions`）も呼ばない。テストは `tests/unit/components/scope-admin-closed-links.spec.ts`。
+- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの残り（個人系・公開ページ・LP・`pages/teams/[slug].vue`／`pages/organizations/[slug].vue` のタブ表）、フォロー・サポーター、静的番人、Playwright 巡回。
 
 ## 機械抽出について
 
