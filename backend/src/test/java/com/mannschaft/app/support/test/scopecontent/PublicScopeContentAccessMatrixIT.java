@@ -1,7 +1,22 @@
 package com.mannschaft.app.support.test.scopecontent;
 
-import com.mannschaft.app.admin.entity.FeatureFlagEntity;
+import com.mannschaft.app.activity.ActivityScopeType;
+import com.mannschaft.app.activity.ActivityStatus;
+import com.mannschaft.app.activity.ActivityVisibility;
+import com.mannschaft.app.activity.entity.ActivityResultEntity;
+import com.mannschaft.app.activity.repository.ActivityResultRepository;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.entity.EventEntity;
+import com.mannschaft.app.event.entity.EventVisibility;
+import com.mannschaft.app.event.repository.EventRepository;
+import com.mannschaft.app.faq.ScopeType;
+import com.mannschaft.app.faq.entity.FaqEntity;
+import com.mannschaft.app.faq.repository.FaqRepository;
+import com.mannschaft.app.timeline.PostScopeType;
+import com.mannschaft.app.timeline.entity.TimelinePostEntity;
+import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.cms.PostPriority;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
@@ -37,8 +52,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -55,8 +73,15 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     private static final String CITY_CODE = "99977";
     private static final String PREF_CODE = "99";
     private static final String FLAG = "FEATURE_MARKET_ENABLED";
+    /** 公開イベント・公開 FAQ は拡張スコープの閉鎖フラグ（@RequireFeature）の内側にある。開いた状態で試す。 */
+    private static final String EXTENDED_SCOPE_FLAG = "FEATURE_EXTENDED_SCOPE_ENABLED";
+    private static final List<String> FLAGS = List.of(FLAG, EXTENDED_SCOPE_FLAG);
 
     @Autowired private BlogPostRepository postRepository;
+    @Autowired private ActivityResultRepository activityRepository;
+    @Autowired private EventRepository eventRepository;
+    @Autowired private TimelinePostRepository timelinePostRepository;
+    @Autowired private FaqRepository faqRepository;
     @Autowired private RecruitmentCategoryRepository categoryRepository;
     @Autowired private RecruitmentListingRepository listingRepository;
     @Autowired private RecruitmentListingRegionRepository regionRepository;
@@ -78,8 +103,18 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
     private Long authorId;
     private Long categoryId;
     private Long screenId;
-    /** 開始前のフラグ値（null = 行なし）。 */
-    private Boolean flagBefore;
+    private String teamName;
+    private String teamKeyword;
+    private Long activityId;
+    private Long eventId;
+    private Long timelinePostId;
+    private java.util.UUID faqId;
+    private String eventMarker;
+    private String timelineMarker;
+    private String faqMarker;
+    private String activityTitle;
+    /** 開始前のフラグ値（行なしは Map に載らない）。 */
+    private final Map<String, Boolean> flagsBefore = new LinkedHashMap<>();
 
     @Override
     protected Path matrixFile() {
@@ -96,6 +131,13 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             case "@controlListing" -> String.valueOf(controlListingId);
             case "@post" -> String.valueOf(postId);
             case "@author" -> String.valueOf(authorId);
+            case "@teamName" -> teamName;
+            case "@teamKeyword" -> teamKeyword;
+            case "@activity" -> String.valueOf(activityId);
+            case "@activityTitle" -> activityTitle;
+            case "@eventMarker" -> eventMarker;
+            case "@timelineMarker" -> timelineMarker;
+            case "@faqMarker" -> faqMarker;
             case "@postTitle" -> postTitle;
             case "@token" -> token;
             case "@screenName" -> screenName;
@@ -112,15 +154,25 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
         authorId = fx.user(Actor.MEMBER);
         Long admin = fx.user(Actor.ADMIN);
 
-        // マーケット公開 API の機能フラグ（開始前の値を覚えて後で戻す）
+        // 機能フラグ（開始前の値を覚えて後で戻す）
         // is_enabled は BOOLEAN 列でドライバが Boolean を返し得るため、ネイティブ結果を数値へキャストせずエンティティで読む
-        flagBefore = featureFlagRepository.findByFlagKey(FLAG).map(e -> {
-            em.detach(e);
-            return e.getIsEnabled();
-        }).orElse(null);
-        em.createNativeQuery("INSERT INTO feature_flags (flag_key, is_enabled, description, created_at, updated_at) "
-                + "VALUES (:k, TRUE, 'market', UTC_TIMESTAMP(), UTC_TIMESTAMP()) "
-                + "ON DUPLICATE KEY UPDATE is_enabled = TRUE").setParameter("k", FLAG).executeUpdate();
+        flagsBefore.clear();
+        for (String flag : FLAGS) {
+            featureFlagRepository.findByFlagKey(flag).ifPresent(e -> {
+                em.detach(e);
+                flagsBefore.put(flag, e.getIsEnabled());
+            });
+            em.createNativeQuery("INSERT INTO feature_flags (flag_key, is_enabled, description, created_at, updated_at) "
+                    + "VALUES (:k, TRUE, 'public matrix', UTC_TIMESTAMP(), UTC_TIMESTAMP()) "
+                    + "ON DUPLICATE KEY UPDATE is_enabled = TRUE").setParameter("k", flag).executeUpdate();
+        }
+
+        // チームの名前（公開ページ・検索の目印）と、イベント・タイムラインの公開設定（公開中の対照で 2xx にするため）
+        teamName = (String) em.createNativeQuery("SELECT name FROM teams WHERE id = :id")
+                .setParameter("id", fx.teamId).getSingleResult();
+        teamKeyword = teamName.substring("上限試練チーム".length());
+        em.createNativeQuery("UPDATE teams SET public_events_enabled = TRUE, timeline_posts_public = TRUE WHERE id = :id")
+                .setParameter("id", fx.teamId).executeUpdate();
 
         // 記事・公開プロフィール
         em.createNativeQuery("UPDATE users SET public_profile_enabled = TRUE WHERE id = :id")
@@ -131,6 +183,29 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
                 .postType(PostType.BLOG).visibility(Visibility.PUBLIC).priority(PostPriority.NORMAL)
                 .status(PostStatus.PUBLISHED).publishedAt(LocalDateTime.now().minusHours(1))
                 .readingTimeMinutes((short) 1).build()).getId();
+
+        // 公開の活動記録（チーム配下の一覧・詳細・ID 直引き）
+        activityTitle = marker + "-activity";
+        activityId = activityRepository.save(ActivityResultEntity.builder()
+                .scopeType(ActivityScopeType.TEAM).scopeId(fx.teamId).title(activityTitle)
+                .activityDate(LocalDate.now()).visibility(ActivityVisibility.PUBLIC)
+                .status(ActivityStatus.PUBLISHED).createdBy(admin).build()).getId();
+
+        // 公開イベント・公開タイムライン投稿・公開 FAQ（表示対象のデータ。公開中は目印が見え、非公開化後は出ない）
+        eventMarker = marker + "-event";
+        timelineMarker = marker + "-timeline";
+        faqMarker = marker + "-faq";
+        eventId = eventRepository.save(EventEntity.builder()
+                .scopeType(EventScopeType.TEAM).scopeId(fx.teamId).slug("c59evt-" + UUID.randomUUID())
+                .subtitle(eventMarker).summary(eventMarker).status(EventStatus.PUBLISHED)
+                .visibility(EventVisibility.PUBLIC).publicVisible(true).createdBy(admin).build()).getId();
+        timelinePostId = timelinePostRepository.save(TimelinePostEntity.builder()
+                .scopeType(PostScopeType.TEAM).scopeId(fx.teamId).userId(authorId).content(timelineMarker)
+                .status(com.mannschaft.app.timeline.PostStatus.PUBLISHED).publicVisible(true).build()).getId();
+        faqId = faqRepository.save(FaqEntity.builder()
+                .scopeType(ScopeType.TEAM).scopeId(fx.teamId).questionText(faqMarker).answerText(faqMarker)
+                .displayOrder(1).createdBy(admin).build()).getId();
+        em.flush();
 
         // 募集（一覧・詳細・集計。集計の目印は専用の市コード）
         categoryId = categoryRepository.save(RecruitmentCategoryEntity.builder()
@@ -185,7 +260,7 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
         }
         Cache flags = manager.getCache("featureFlags");
         if (flags != null) {
-            flags.evict(FLAG);
+            FLAGS.forEach(flags::evict);
         }
         Cache publicList = manager.getCache("featureFlagsPublicList");
         if (publicList != null) {
@@ -207,16 +282,26 @@ class PublicScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixI
             em.createNativeQuery("DELETE FROM signage_screens WHERE id = :id")
                     .setParameter("id", screenId).executeUpdate();
             em.createNativeQuery("DELETE FROM blog_posts WHERE id = :id").setParameter("id", postId).executeUpdate();
+            em.createNativeQuery("DELETE FROM events WHERE id = :id").setParameter("id", eventId).executeUpdate();
+            em.createNativeQuery("DELETE FROM timeline_posts WHERE id = :id").setParameter("id", timelinePostId)
+                    .executeUpdate();
+            em.createNativeQuery("DELETE FROM public_faqs WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM activity_results WHERE id = :id").setParameter("id", activityId)
+                    .executeUpdate();
             em.createNativeQuery("DELETE FROM recruitment_listings WHERE id IN (:ids)")
                     .setParameter("ids", List.of(listingId, controlListingId)).executeUpdate();
             em.createNativeQuery("DELETE FROM recruitment_categories WHERE id = :id")
                     .setParameter("id", categoryId).executeUpdate();
-            if (flagBefore == null) {
-                em.createNativeQuery("DELETE FROM feature_flags WHERE flag_key = :k").setParameter("k", FLAG)
-                        .executeUpdate();
-            } else {
-                em.createNativeQuery("UPDATE feature_flags SET is_enabled = :v WHERE flag_key = :k")
-                        .setParameter("v", flagBefore).setParameter("k", FLAG).executeUpdate();
+            for (String flag : FLAGS) {
+                Boolean before = flagsBefore.get(flag);
+                if (before == null) {
+                    em.createNativeQuery("DELETE FROM feature_flags WHERE flag_key = :k").setParameter("k", flag)
+                            .executeUpdate();
+                } else {
+                    em.createNativeQuery("UPDATE feature_flags SET is_enabled = :v WHERE flag_key = :k")
+                            .setParameter("v", before).setParameter("k", flag).executeUpdate();
+                }
             }
         });
         evictFlagCache();

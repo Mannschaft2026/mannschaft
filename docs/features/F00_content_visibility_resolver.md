@@ -3375,6 +3375,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `GET /api/v1/public/teams/slug-resolve` | `PublicSlugResolveController` | 対象外（slug の実在は非機密。2026-08-04 確定） |
 | `GET /api/v1/organizations/*/teams/search` | `OrganizationTeamSearchController`（F15.4） | 対象外（チームの検索 2 クラスは PR-01 の `exempt_direct_calls.txt` で既決。チームの中身を返さない） |
 | `GET /api/v1/public/organizations/**`・`/api/v1/embed/organizations/**`・`/api/v1/tournaments/*/folders` | 組織・大会の公開ページ | 対象外（ORGANIZATION / TOURNAMENT スコープ。組織 PRIVATE は §20.10） |
+| `GET /api/v1/public/users/{userId}`・`/api/v1/public/stats`・`/api/v1/public/billing/plans`・`/api/v1/public/feature-flags`・`/api/v1/newsletter/public/{issueId}`・`/api/v1/public/organizations/*/tournaments/**` | 公開プロフィール（表示名・アバター・登録日のみ）・ランディング集計（件数のみ）・公開価格カタログ・匿名フラグ・村ニュースレター（ログイン必須・村スコープ）・組織の公開大会 | 対象外（チームの中身を返さない・TEAM スコープでない。PR-Z3 で台帳に確定） |
 
 実装時に `SecurityConfig` の permitAll と `@IntentionallyPublic` の全件を列挙して本表と突き合わせ、漏れがあれば本表に足す（§20.5.7）。
 
@@ -3386,6 +3387,11 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 - 公開プロフィールの投稿一覧: `BlogPostRepository#findPublicPostsByAuthorId` に同じ述語。公開記事コメント: `PublicPostCommentService#validatePublicPost` で不在の記事と同一の `PUBLIC_008`（一覧・投稿とも）。
 - 論理削除済みの親チーム: JPQL で `TeamEntity` を引くと `@SQLRestriction`（論理削除済みを隠す）がサブクエリにも掛かり、非公開チームを論理削除した瞬間に `NOT EXISTS` が真へ反転して募集・記事が公開経路へ戻る。このため公開プロフィールの投稿・公開マーケットの 6 クエリ・サイネージ WS の資格照合（`SignageAccessTokenRepository#findSocketAccessByTokenHash`・`#findSocketAccessById`）は、`teams` を直接引く SQL 断片（Hibernate の `sql()` 関数）で削除状態を問わず公開範囲だけで判定する（`MembersOnlyTeamQuery` と同じ意味）。削除の前後で非表示が保たれることを `PublicRoutesMembersOnlyTeamIT`・`MarketMembersOnlyTeamCeilingIT`・`SignageWebSocketAuthorizationIT` で固定した。
 - 試練: `PublicRoutesMembersOnlyTeamIT`・`MarketMembersOnlyTeamCeilingIT`・`SharedFileLinkMembersOnlyTeamIT`・`SignageMembersOnlyTeamCeilingIT`・`SignageWebSocketAuthorizationIT`。
+
+**実装状況（PR-Z3・2026-12-12）**: 経路台帳（`scope_content_gate/routes.tsv`）の PR-P 担当 32 行を「移行済み」にし、担当を PR-Z3 に改めた。
+- 門（10 行）: チーム向けの公開経路 9 本（`/teams/{slug}`・`/teams/{teamId}/posts`・`/posts/{postId}`・`/events`・`/timeline-posts`・`/activities`・`/activities/{id}`・`/api/v1/public/activities/{id}`・`/faqs`）と、チーム検索を `public.yaml`（Matrix 表）に載せ、`PublicScopeContentAccessMatrixIT` で「公開チームは見える・非公開チームは不在と同一応答（検索は 200 で目印が消える）」を 8 区分すべてで固定した。実装は従来から公開チームのみ（`findPublicTeamById`・`visibility = PUBLIC` 等）を通っていた。
+- 対象外（22 行）: 組織スコープ・大会・課金カタログ・集計・匿名フラグ・村ニュースレター・公開プロフィール・チーム slug 解決（slug の実在は非機密。`PublicRoutesMembersOnlyTeamIT#チームslug解決は実データを返さない`）。
+- 公開大会（`/api/v1/public/organizations/*/tournaments/**`）の順位表・対戦表に非公開チームの名前が出るのは許容する（チームの実在と名前は非機密と確定済みで、中身ではない。2026-12-12 殿裁定）。ブログプレビュートークンは PR-Z（#5726）が担当する。
 
 #### 20.5.4 一斉配信の宛先作成（精査 M-1）
 
