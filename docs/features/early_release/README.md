@@ -264,6 +264,14 @@
 - **モック E2E への影響**: 起動時プラグインがどの画面でも公開フラグ API（`/api/v1/public/feature-flags`）を呼ぶ。モック E2E で範囲外への導線を検証する spec は、A4-1 と同じく `mockExtendedScopeOpen(page)` で閉鎖を開にする（返さないと取得失敗で `unknown` となり、範囲外への導線が隠れる）。
 - **API 依存 TSV**: 抽出が拾う公開フラグ API の画面数が 1 → 2 に増えたため `scope-in-screen-apis.tsv` を再生成した（行の増減なし。巡回 IT の既知の失敗台帳は変えない）。
 - **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、LP、静的番人、Playwright 巡回。
+- **LP・/product・料金の導線と文言（T7。A4-3 兼務）**: 閉鎖中・閉鎖状態が未取得のあいだ、次を隠す（SSR でも起動時プラグインが閉鎖状態を入れるので同じ。開放中は従来どおり）。
+  - `LpFeatureChips`: 範囲外機能のチップ 7 件（shift・survey（/features/forms）・billing・matching・wallet・karte・village）。`/features/{slug}` を持つものは `isRouteAvailable`、slug の無いものは `useExtendedScopeOpen()` で判定する。
+  - `LpUseCaseRow`: 閉じた用途の行 5 件（clinic・salon・gym・restaurant・mansion。`/use-cases/{key}` の閉鎖で判定）。
+  - `LpFinalCta` の「料金プランを見る」、`pages/product.vue` の料金 CTA（/pricing）と範囲外の `/features/{slug}` カード、旧テーマ `LandingFeatures` の範囲外カード。
+  - 文言の差し替え（閉鎖中だけ。6 言語）: LP の料金注記（`landing.v2.features.pricing_note_closed_segments`）、v2 FAQ 0（`landing.v2.cta.faq.0.a_closed`）、旧テーマ FAQ の有料プラン 2 問（`landing.faq.items.{0,1}.a_closed`）を「現在は基本機能を無料で提供しており、有料プランは準備中」の趣旨にする。
+  - 実機 E2E `frontend/tests/e2e/real/pricing-public-page.spec.ts` は閉鎖キー ON の環境が前提（開始時に公開フラグ API で確認し、閉のときは理由つきで失敗）。閉鎖中の 404 は A4-1 の `cmp-261201-2347-route-closure.real.spec.ts` が検証する。
+  - 台帳 `scope-in-closed-links.tsv` から `LpFinalCta.vue`・`product.vue` の `/pricing` 2 行を消した（最新 main 基点で 86 → 84 行・90 → 88 件。他の T の分とはマージ時に `--write` で再生成する）。
+- **未着手（A4-2 の後続）**: 個別画面の直書きリンクの置き換え、フォロー・サポーター、公開ページ、静的番人、Playwright 巡回。
 
 ## 機械抽出について
 
