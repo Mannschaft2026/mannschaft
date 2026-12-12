@@ -21,18 +21,23 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 const state = vi.hoisted(() => ({
   myTeams: [] as Array<{ id: number; role: string }>,
   myOrganizations: [] as Array<{ id: number; role: string }>,
-  fetchMyTeams: vi.fn(),
-  fetchMyOrganizations: vi.fn(),
+  // 所属一覧の取得は main #5651 以後の共有取得（useMyAffiliationLookup が呼ぶ）を差し替える
+  fetchMyTeamsShared: vi.fn(),
+  fetchMyOrganizationsWithResult: vi.fn(),
   navigateTo: vi.fn(),
 }))
 
 mockNuxtImport('useTeamStore', () => () => ({
   get myTeams() { return state.myTeams },
-  fetchMyTeams: state.fetchMyTeams,
+  fetchMyTeamsShared: state.fetchMyTeamsShared,
+  fetchRequestId: 0,
+  loading: false,
 }))
 mockNuxtImport('useOrganizationStore', () => () => ({
   get myOrganizations() { return state.myOrganizations },
-  fetchMyOrganizations: state.fetchMyOrganizations,
+  fetchMyOrganizationsWithResult: state.fetchMyOrganizationsWithResult,
+  fetchRequestId: 0,
+  loading: false,
 }))
 mockNuxtImport('navigateTo', () => (...args: unknown[]) => state.navigateTo(...args))
 
@@ -53,8 +58,8 @@ describe('useAdminScopeGuard — 戦役Z-A PR5 実ロールのみで判定', () 
   beforeEach(() => {
     state.myTeams = []
     state.myOrganizations = []
-    state.fetchMyTeams.mockReset().mockResolvedValue(undefined)
-    state.fetchMyOrganizations.mockReset().mockResolvedValue(undefined)
+    state.fetchMyTeamsShared.mockReset().mockResolvedValue({ ok: true })
+    state.fetchMyOrganizationsWithResult.mockReset().mockResolvedValue({ ok: true })
     state.navigateTo.mockReset()
   })
 
@@ -75,7 +80,7 @@ describe('useAdminScopeGuard — 戦役Z-A PR5 実ロールのみで判定', () 
 
     it(`ZA5-GD-02: 所属の無い運営アカウントは ${scopeType} の所属一覧を取り直したうえで拒否する`, async () => {
       await runGuard(scopeType, 'DEPUTY_ADMIN')
-      const fetch = scopeType === 'team' ? state.fetchMyTeams : state.fetchMyOrganizations
+      const fetch = scopeType === 'team' ? state.fetchMyTeamsShared : state.fetchMyOrganizationsWithResult
       expect(fetch).toHaveBeenCalled()
       expect(denied()).toBe(true)
     })
