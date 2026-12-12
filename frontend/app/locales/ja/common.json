@@ -2368,6 +2368,7 @@
     "addRecord": "記録を追加",
     "participantCount": "参加者 {count}名",
     "noRecords": "活動記録がありません",
+    "membersOnly": "このチーム・組織の活動一覧は、所属している方のみ閲覧できます。",
     "loadError": "活動記録の取得に失敗しました",
     "create": {
       "dialogTitle": "活動記録を追加",
