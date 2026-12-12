@@ -23,7 +23,7 @@ const {
   downloadPdf,
   sendReceiptEmail,
 } = useReceiptApi()
-const { success } = useNotification()
+const { success, warn } = useNotification()
 const { handleApiError } = useErrorHandler()
 const { formatDate } = useDatetime()
 
@@ -216,6 +216,35 @@ async function handleApprove(id: number) {
   }
 }
 
+// 無効化ダイアログの対象行が、表示中の同スコープ一覧にまだあるか。送信ボタンの活性と submitVoid() は
+// この同じ判定を使う（PR #3605 6回目検分 P3）。別の行の承認などで一覧を取り直し、対象行が別ページへ
+// 押し出されると false になる（承認で発行日時が更新され、一覧は発行日時の降順のため）。
+const voidTargetAvailable = computed(() => {
+  const id = voidTargetId.value
+  return id !== null && canVoid.value && voidScopeKey.value === scopeKey.value
+    && receipts.value.some(receipt => receipt.id === id)
+})
+// 同じスコープの一覧の取得が終わって表示中なのに、開いているダイアログの対象行がその一覧に無い状態。
+// 取得中・取得失敗・権限の喪失では立てない（その間は送信ボタンを無効にするだけで、ダイアログは残す）。
+const voidTargetGone = computed(() => {
+  const id = voidTargetId.value
+  return showVoidDialog.value && id !== null && canVoid.value && voidScopeKey.value === scopeKey.value
+    && !receipts.value.some(receipt => receipt.id === id)
+})
+
+/** 対象行が一覧から外れた無効化ダイアログを閉じ、黙って押せないボタンを残さず理由を伝える。 */
+function dismissVoidDialogForGoneTarget() {
+  showVoidDialog.value = false
+  voidTargetId.value = null
+  voidScopeKey.value = null
+  voidReasonError.value = null
+  warn(t('receipt.list.toast.voidTargetGone'))
+}
+
+watch(voidTargetGone, (gone) => {
+  if (gone && !voidSubmitting.value) dismissVoidDialogForGoneTarget()
+})
+
 function openVoidDialog(id: number) {
   if (!canVoid.value || !receipts.value.some(receipt => receipt.id === id)) return
   voidTargetId.value = id
@@ -228,8 +257,11 @@ function openVoidDialog(id: number) {
 async function submitVoid() {
   const id = voidTargetId.value
   const reason = voidReason.value.trim()
-  if (id === null || !canVoid.value || voidScopeKey.value !== scopeKey.value
-    || !receipts.value.some(receipt => receipt.id === id) || voidSubmitting.value) return
+  if (voidSubmitting.value) return
+  if (id === null || !voidTargetAvailable.value) {
+    if (voidTargetGone.value) dismissVoidDialogForGoneTarget()
+    return
+  }
   if (!reason) {
     voidReasonError.value = t('receipt.list.validation.voidReasonRequired')
     return
@@ -641,7 +673,7 @@ function statusLabel(row: ReceiptSummary): string {
           icon="pi pi-ban"
           severity="danger"
           :loading="voidSubmitting"
-          :disabled="!canVoid || voidScopeKey !== scopeKey || !voidReason.trim()"
+          :disabled="!voidTargetAvailable || !voidReason.trim()"
           @click="submitVoid"
         />
       </template>

@@ -128,19 +128,29 @@ jobs:
           tail -100 /tmp/backend.log || true
           exit 1
 
-      # 領収書の管理 API（ReceiptAdminController）は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED 配下で既定閉鎖。
-      # 最初のリクエスト前に SQL で開く（フラグのキャッシュ未形成・e2e-real-smoke.yml と同じ作法）。
-      - name: Open extended-scope closure key
-        run: |
-          mysql -h 127.0.0.1 -P 3306 -u root -proot_password mannschaft -e \
-            "UPDATE feature_flags SET is_enabled = TRUE WHERE flag_key = 'FEATURE_EXTENDED_SCOPE_ENABLED'; \
-             SELECT flag_key, is_enabled FROM feature_flags WHERE flag_key = 'FEATURE_EXTENDED_SCOPE_ENABLED';" \
-            | tee /tmp/closure-key.txt
-          grep -q "FEATURE_EXTENDED_SCOPE_ENABLED.*1" /tmp/closure-key.txt || { echo "::error::閉鎖キーが ON になっていません"; exit 1; }
-
       - name: Run seed script
         working-directory: backend/scripts
         run: node seed-e2e-data.js
+
+      # 領収書の管理 API（ReceiptAdminController）は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED 配下で既定閉鎖。
+      # このワークフローは Valkey を持ち、ci プロファイルでは起動直後から予約バッチが isEnabled を呼んで
+      # OFF を Valkey キャッシュ（featureFlags・TTL 30分）に載せ得る。SQL で DB だけ開くとキャッシュが残り
+      # API が閉じたままになるため、キャッシュも無効化する管理 API（FeatureFlagService.updateFlag の
+      # @CacheEvict。docs/features/F12.2_feature_flag.md §7）で開く。運営アカウントはシードが作るのでシードの後に置く。
+      # 確認はキャッシュ経由で isEnabled を読む匿名公開 API で行う（DB だけでなく実際の判定が開いたことを見る）。
+      - name: Open extended-scope closure key via admin API (キャッシュも無効化)
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sf -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"e2e-operator@test.mannschaft.local","password":"TestPass2026!"}' | jq -er '.data.accessToken')
+          curl -sf -X PUT http://localhost:8080/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
+            -d '{"isEnabled":true}' | jq -e '.data.isEnabled == true' > /dev/null \
+            || { echo "::error::管理 API で閉鎖キーを ON にできませんでした"; exit 1; }
+          curl -sf http://localhost:8080/api/v1/public/feature-flags | tee /tmp/closure-key.json \
+            | jq -e '.data[] | select(.flagKey == "FEATURE_EXTENDED_SCOPE_ENABLED") | .enabled == true' | grep -q true \
+            || { echo "::error::閉鎖キーの判定（キャッシュ経由）が ON になっていません"; exit 1; }
 
       - name: Install frontend dependencies
         working-directory: frontend

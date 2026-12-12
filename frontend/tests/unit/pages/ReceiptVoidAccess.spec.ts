@@ -11,6 +11,10 @@ import { useOrganizationStore } from '~/stores/useOrganizationStore'
 import ReceiptsPage from '~/pages/admin/receipts.vue'
 import type { ReceiptResponse } from '~/types/receipt'
 
+// トーストの表示内容だけを観測する（通知の実体 useNotification はそのまま通す）。
+const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
+
 // 通信境界だけをモックする。ページ、表示部品、scope/所属/本人のストアは本物を使う。
 const receipt: ReceiptResponse = {
   id: 101, receiptNumber: 'R-101', status: 'ISSUED', recipientName: '受領者',
@@ -102,6 +106,7 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   api.mockClear()
+  toastAdd.mockClear()
   pendingList = null
   failList = false
   summaryRows = null
@@ -401,6 +406,36 @@ describe('PR #3605 再検分: 承認の二重送信防止と一覧取得失敗�
     expect(wrapper.find('[data-testid="receipt-permission-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('宛名下書き')
+    wrapper.unmount()
+  })
+})
+
+describe('PR #3605 6回目検分 P3: 無効化対象が一覧から外れたらダイアログに反映する', () => {
+  const row = (id: number, name: string) => ({ recipientName: name, description: '会費', amount: 1100, isQualifiedInvoice: false, paymentDate: '2026-10-03', issuedAt: '2026-10-03T10:00:00', sealStamped: false, id, receiptNumber: `R-${id}`, isVoided: false })
+
+  it('理由入力済みのダイアログの対象行が一覧の再取得で外れたら、送信できるまま黙らず、ダイアログを閉じて理由を出す', async () => {
+    summaryRows = [row(2, '宛名ページ境界')]
+    summaryTotal = 21
+    selectScope('team', 'ADMIN')
+    const wrapper = await mountPage()
+    await voidButtons(wrapper)[0]!.trigger('click')
+    await flushPromises()
+    await voidDialog(wrapper).get('textarea').setValue('金額誤記')
+    const submit = voidDialog(wrapper).findAllComponents(Button).find(button => button.props('label') === 'receipt.list.dialog.voidSubmit')
+    if (!submit) throw new Error('無効化送信ボタンが見つからない')
+    expect(submit.attributes()).not.toHaveProperty('disabled')
+
+    // 別の行の承認で発行日時が更新され、再取得した 1 ページ目から対象行が次ページへ押し出された
+    summaryRows = [row(9, '宛名承認済み')]
+    wrapper.getComponent(DataTable).vm.$emit('page', { page: 0, rows: 20 })
+    await flushPromises()
+
+    expect(voidDialog(wrapper).props('visible')).toBe(false)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'receipt.list.toast.voidTargetGone' }))
+    // 閉じる前に届いていた送信クリックも、同じ判定で弾いて API を呼ばない
+    submit.vm.$emit('click')
+    await flushPromises()
+    expect(api.mock.calls.some(([path]) => path.includes('/void?'))).toBe(false)
     wrapper.unmount()
   })
 })

@@ -68,6 +68,7 @@
         "approveFailed": "Genehmigung fehlgeschlagen",
         "voided": "Storniert",
         "voidFailed": "Stornierung fehlgeschlagen",
+        "voidTargetGone": "Die zu stornierende Quittung ist nicht mehr in der aktuellen Liste, daher wurde der Dialog geschlossen. Bitte wählen Sie sie erneut in der Liste aus.",
         "reissued": "Neu ausgestellt",
         "reissueFailed": "Neuausstellung fehlgeschlagen",
         "pdfDownloaded": "Das Speichern der PDF wurde gestartet",

@@ -68,6 +68,7 @@
         "approveFailed": "承認に失敗しました",
         "voided": "無効化しました",
         "voidFailed": "無効化に失敗しました",
+        "voidTargetGone": "無効化する領収書が一覧の表示範囲から外れたため、ダイアログを閉じました。一覧から選び直してください",
         "reissued": "再発行しました",
         "reissueFailed": "再発行に失敗しました",
         "pdfDownloaded": "PDFの保存を開始しました",

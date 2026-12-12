@@ -68,6 +68,7 @@
         "approveFailed": "승인에 실패했습니다",
         "voided": "무효화했습니다",
         "voidFailed": "무효화에 실패했습니다",
+        "voidTargetGone": "무효화할 영수증이 현재 목록에서 벗어나 대화 상자를 닫았습니다. 목록에서 다시 선택해 주세요.",
         "reissued": "재발행했습니다",
         "reissueFailed": "재발행에 실패했습니다",
         "pdfDownloaded": "PDF 저장을 시작했습니다",

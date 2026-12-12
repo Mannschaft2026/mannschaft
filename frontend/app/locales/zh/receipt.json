@@ -68,6 +68,7 @@
         "approveFailed": "批准失败",
         "voided": "已作废",
         "voidFailed": "作废失败",
+        "voidTargetGone": "要作废的收据已不在当前列表中，因此已关闭对话框。请从列表中重新选择。",
         "reissued": "已重新开具",
         "reissueFailed": "重新开具失败",
         "pdfDownloaded": "已开始保存 PDF",
