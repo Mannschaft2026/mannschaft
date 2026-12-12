@@ -505,6 +505,9 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 10. 200 OK を返す
 ```
 
+> **手順 3 の実装（CMP-261212-2146）**: 変更先ロールは名前の許可リスト **ADMIN・DEPUTY_ADMIN・MEMBER・SUPPORTER・GUEST** に限る（`RoleService#changeRole` の、操作者の認可〔手順 2〕と変更先ロールの存在確認の直後。完全一致で判定する）。SYSTEM_ADMIN・その他の登録外ロールを指定すると、存在しない roleId と同じ **404 `ROLE_001`** で拒否し、user_roles・memberships・権限グループは何も変えない。チーム（`PATCH /teams/{slug}/members/{userId}/role`）・組織（`PATCH /organizations/{slug}/members/{userId}/role`）・管理ダッシュボード（`PATCH /admin/dashboard/users/{userId}/role`）の 3 経路とも同じ `changeRole` を通る。権限のない利用者・他テナントの管理者には、この判定より前に従来どおり 403 `COMMON_002` を返す（変更先の可否を教えない）。ADMIN への昇格は当該スコープの ADMIN だけができる（DEPUTY_ADMIN は 403。手順 3 の「SYSTEM_ADMIN のみ」は旧記述で、実装は ADMIN 限定ガード）。
+> 修正前は ADMIN・DEPUTY_ADMIN が自分や部員を SYSTEM_ADMIN の roleId に変えられ、team_id / organization_id 付きの SYSTEM_ADMIN 行（スコープ付き SYSTEM_ADMIN）ができて、そのスコープで有効ロールが最強（`hasRoleOrAbove(ADMIN)` が真）になっていた。既にできた行は是正 migration `V295.20261212125109__fix_scoped_system_admin_user_roles.sql` が、同じスコープに MEMBER の在籍があれば暫定の MEMBER 行へ、無ければ行の削除へ直す（権限グループ割当の後始末と認可キャッシュ世代の更新を含む。冪等）。
+
 ### メンバー除名フロー
 
 ```
