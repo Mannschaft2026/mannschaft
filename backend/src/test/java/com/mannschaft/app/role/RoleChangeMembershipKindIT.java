@@ -369,9 +369,11 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
 
         int deadlocks = 0;
         ExecutorService pool = Executors.newFixedThreadPool(2);
-        ReflectionTestUtils.setField(target, "membershipService", gated);
-        List<String> createdIndexes = createProductionLookupIndexes();
+        // 作った索引を 1 本ずつ記録する（途中で失敗しても、作った分だけを finally で消す）
+        List<String[]> createdIndexes = new ArrayList<>();
         try {
+            createProductionIndexes(createdIndexes);
+            ReflectionTestUtils.setField(target, "membershipService", gated);
             for (int round = 0; round < 20; round++) {
                 // 2 人を在籍の索引上の同じギャップに置く（間に在籍の行を置かない）。ロールの索引では、片方のロール行の
                 // ロック読み取り（範囲の次の行まで取る）がもう片方の行に届いて直列化しないよう、間に在籍の無い利用者の
@@ -407,6 +409,7 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
                 }
             }
         } finally {
+            // 差し替えの成否に依らず本物へ戻す（本物を入れ直すだけなので無害）
             ReflectionTestUtils.setField(target, "membershipService", real);
             pool.shutdownNow();
             dropIndexes(createdIndexes);
@@ -464,33 +467,57 @@ class RoleChangeMembershipKindIT extends AbstractMySqlIntegrationTest {
     }
 
     /**
-     * 本番の検索用の索引（migration V60.004 の idx_memberships_user(user_id, left_at)・V2.006 の
-     * uq_user_roles_user_scope(user_id, scope_key) に相当する (user_id, team_id)）を、無ければ一時的に作る。
-     * 試験のスキーマは Entity から作る（ddl-auto=create）ため索引が無く、ロック読み取りが表全体を走査して直列化し、
-     * 本番のロックの形（利用者の範囲とその次のギャップ）を再現できない。作った索引の名前を返す（後で消す）。
+     * 本番の索引（{@code db/migration-baseline/B276.*__baseline.sql} の {@code CREATE TABLE} と同じ定義）を、試練の間だけ作る。
+     *
+     * <p>試験のスキーマは Entity から作る（ddl-auto=create）ため索引が無く、ロック読み取りが表全体を走査して直列化し、
+     * 本番のロックの形（索引の範囲とその次のギャップ）を再現できない。Spring の文脈ごと Flyway のスキーマへ切り替えることは
+     * できない（試験のプロファイルは Flyway を止めている）ので、本番の索引の定義をそのまま写す。名前・列・一意性は本番と同じ。
+     * {@code user_roles} の {@code uq_user_roles_user_scope(user_id, scope_key)} は生成列 {@code scope_key} が試験のスキーマに
+     * 無いため写せない（本番で同じ検索に使われうる {@code idx_user_roles_team_user_keyset} を写す）。</p>
+     *
+     * <p>作った索引は作った直後に {@code created} へ 1 本ずつ記録する（途中で失敗しても、記録した分を呼び出し側が消す）。
+     * 既にある索引は作らず記録もしない（消さない）。</p>
      */
-    private List<String> createProductionLookupIndexes() {
-        List<String> created = new ArrayList<>();
+    private void createProductionIndexes(List<String[]> created) {
         String[][] specs = {
-                {"memberships", "idx_prrc_memberships_user", "(user_id, left_at)"},
-                {"user_roles", "idx_prrc_user_roles_user_team", "(user_id, team_id)"}};
+                {"user_roles", "idx_user_roles_team_user_keyset", "INDEX", "(team_id, user_id)"},
+                {"memberships", "uq_memberships_history", "UNIQUE INDEX", "(user_id, scope_type, scope_id, joined_at)"},
+                {"memberships", "idx_memberships_scope", "INDEX", "(scope_type, scope_id, left_at)"},
+                {"memberships", "idx_memberships_user", "INDEX", "(user_id, left_at)"},
+                {"memberships", "idx_memberships_role_kind", "INDEX", "(scope_type, scope_id, role_kind, left_at)"},
+                {"memberships", "idx_memberships_invited_by", "INDEX", "(invited_by)"},
+                {"memberships", "idx_membership_fanout_keyset", "INDEX", "(scope_type, scope_id, left_at, user_id)"},
+                {"memberships", "idx_membership_keep_fanout", "INDEX", "(scope_type, scope_id, role_kind, left_at, user_id)"},
+                {"memberships", "idx_memberships_archive_expiry", "INDEX", "(archive_expires_at, left_at)"}};
         for (String[] spec : specs) {
             boolean exists = tx.execute(t -> ((Number) em.createNativeQuery("SELECT COUNT(*) FROM information_schema.statistics "
                             + "WHERE table_schema = DATABASE() AND table_name = :t AND index_name = :i")
                     .setParameter("t", spec[0]).setParameter("i", spec[1]).getSingleResult()).longValue() > 0);
-            if (!exists) {
-                tx.executeWithoutResult(t -> em.createNativeQuery("CREATE INDEX " + spec[1] + " ON " + spec[0] + " " + spec[2])
-                        .executeUpdate());
-                created.add(spec[0] + "." + spec[1]);
+            if (exists) {
+                continue;
             }
+            tx.executeWithoutResult(t -> em.createNativeQuery(
+                    "CREATE " + spec[2] + " " + spec[1] + " ON " + spec[0] + " " + spec[3]).executeUpdate());
+            created.add(new String[]{spec[0], spec[1]});
         }
-        return created;
     }
 
-    private void dropIndexes(List<String> tableDotIndex) {
-        for (String entry : tableDotIndex) {
-            String[] parts = entry.split("\\.");
-            tx.executeWithoutResult(t -> em.createNativeQuery("DROP INDEX " + parts[1] + " ON " + parts[0]).executeUpdate());
+    /** 記録した索引を 1 本ずつ消す。1 本の失敗で残りを止めず、最後にまとめて失敗として返す。 */
+    private void dropIndexes(List<String[]> created) {
+        IllegalStateException failure = null;
+        for (String[] index : created) {
+            try {
+                tx.executeWithoutResult(t -> em.createNativeQuery("DROP INDEX " + index[1] + " ON " + index[0])
+                        .executeUpdate());
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = new IllegalStateException("試練で作った索引を消せなかった（試験のスキーマに残っている）");
+                }
+                failure.addSuppressed(e);
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 
