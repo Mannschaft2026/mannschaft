@@ -669,6 +669,62 @@ def is_widget(path):
     return "/components/widgets/" in p or os.path.basename(p).startswith("Widget")
 
 
+def component_index(paths):
+    """コンポーネント名 → .vue の絶対パス（Nuxt の自動 import。nuxt.config.ts は `pathPrefix: false` なので
+    タグ名＝ファイル名。同名があれば列挙順で先に出たものを採る）。"""
+    comp_by_name = {}
+    for p in paths:
+        if p.endswith(".vue") and "/components/" in p.replace(os.sep, "/"):
+            comp_by_name.setdefault(os.path.basename(p)[:-4], p)
+    return comp_by_name
+
+
+def tag_component(tag, comp_by_name):
+    """テンプレートのタグ名 → コンポーネント名（ケバブはパスカルへ。解決できなければ None）。"""
+    pas = tag if "-" not in tag else "".join(x[:1].upper() + x[1:] for x in tag.split("-"))
+    # Nuxt の遅延読み込み接頭辞（<LazyFoo> は Foo と同じ部品。辿らないと Lazy 配下の依存が見えない）
+    if pas not in comp_by_name and pas.startswith("Lazy") and pas[4:] in comp_by_name:
+        pas = pas[4:]
+    return pas if pas in comp_by_name else None
+
+
+def walk_components(entry, info, comp_by_name, resolve, skip=None):
+    """entry（.vue）から静的に到達する .vue を辿る（タグ名による自動 import と、静的 import）。
+    動的 import（`import('~/x.vue')`）は辿らない（A3-3 の部品表はこれで範囲内画面から外れる）。
+
+    info(path) はファイルの tags / imports / idents を持つ物（未知のパスは None）、resolve(spec, path) は import の解決。
+    skip(path) が真の .vue は辿らない。戻り値は (到達した .vue の集合, 出てきた識別子の集合, import された .ts の集合)。
+    陣 A3-0 の画面→API 抽出（本モジュール）と陣 A4-2 の閉鎖先リンク番人（scope_in_closed_links.py）が共用する。"""
+    vue_seen, ts_seen = set(), set()
+    names = set()
+    stack = [entry]
+    while stack:
+        p = stack.pop()
+        if p in vue_seen:
+            continue
+        s = info(p)
+        if s is None:
+            continue
+        vue_seen.add(p)
+        names |= s.idents
+        for t in s.tags:
+            pas = tag_component(t, comp_by_name)
+            if pas is not None:
+                if skip and skip(comp_by_name[pas]):
+                    continue
+                stack.append(comp_by_name[pas])
+                names.add(pas)
+        for spec in s.imports:
+            r = resolve(spec, p)
+            if r and r.endswith(".vue"):
+                if skip and skip(r):
+                    continue
+                stack.append(r)
+            elif r:
+                ts_seen.add(r)
+    return vue_seen, names, ts_seen
+
+
 def page_scope_verdicts():
     """陣 A4-0 の正本（コミット済みの scope-in-routes.txt / scope-out-routes.txt）から、ルートパターン → 'in' / 'out'。
     要判断（`#?` 行）と「具体値の閉鎖」（範囲内の動的ページのうち特定の値だけ閉じるもの。ページ単位では範囲内）は入れない。"""
@@ -693,10 +749,7 @@ def analyze():
     for ep in eps:
         eps_by_len.setdefault(len(ep["segs"]), []).append(ep)
 
-    comp_by_name = {}
-    for p, s in files.items():
-        if p.endswith(".vue") and "/components/" in p.replace(os.sep, "/"):
-            comp_by_name.setdefault(os.path.basename(p)[:-4], p)
+    comp_by_name = component_index(files)
     auto_dirs = [os.path.join(FE, d) for d in ("composables", "composables/jobs", "composables/wallet-group-show",
                                                 "composables/match", "composables/returnStayPlan", "utils", "stores")]
     export_index = {}
@@ -762,34 +815,8 @@ def analyze():
         """entry から到達する API 呼び出し。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
         Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。
         seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。"""
-        vue_seen, ts_seen = set(), set()
-        names = set()
-        stack = [entry]
-        while stack:
-            p = stack.pop()
-            if p in vue_seen or p not in files:
-                continue
-            vue_seen.add(p)
-            s = files[p]
-            names |= s.idents
-            for t in s.tags:
-                pas = t if "-" not in t else "".join(x[:1].upper() + x[1:] for x in t.split("-"))
-                # Nuxt の遅延読み込み接頭辞（<LazyFoo> は Foo と同じ部品。辿らないと Lazy 配下の依存が見えない）
-                if pas not in comp_by_name and pas.startswith("Lazy") and pas[4:] in comp_by_name:
-                    pas = pas[4:]
-                if pas in comp_by_name:
-                    if skip_widgets and is_widget(comp_by_name[pas]):
-                        continue
-                    stack.append(comp_by_name[pas])
-                    names.add(pas)
-            for spec in s.imports:
-                r = resolve_import(spec, p)
-                if r and r.endswith(".vue"):
-                    if skip_widgets and is_widget(r):
-                        continue
-                    stack.append(r)
-                elif r:
-                    ts_seen.add(r)
+        vue_seen, names, ts_seen = walk_components(entry, files.get, comp_by_name, resolve_import,
+                                                   skip=is_widget if skip_widgets else None)
         # ts の到達（名前の集合が増えなくなるまで）
         included = {}  # ts path -> set(owner names included)
         changed = True

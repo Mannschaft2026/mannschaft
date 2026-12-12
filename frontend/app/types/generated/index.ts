@@ -28790,7 +28790,10 @@ export interface paths {
         delete: operations["deleteTeam"];
         options?: never;
         head?: never;
-        /** チーム更新（ADMIN/DEPUTY のみ） */
+        /**
+         * チーム更新（ADMIN/DEPUTY のみ）
+         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す
+         */
         patch: operations["updateTeam"];
         trace?: never;
     };
@@ -37938,6 +37941,26 @@ export interface paths {
         };
         /** 活動記録紐付きパフォーマンス一覧 */
         get: operations["getActivityPerformance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{slug}/visibility-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）
+         * @description 公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）
+         */
+        get: operations["getVisibilityChangePreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55343,6 +55366,8 @@ export interface components {
             /** @description チームのIANAタイムゾーン */
             timezone?: string;
             visibility?: components["schemas"]["TeamVisibilityDto"];
+            /** @description 公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null） */
+            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"];
         };
         TeamSocialDto: {
             /** Format: int64 */
@@ -55359,6 +55384,16 @@ export interface components {
         TeamVisibilityDto: {
             supporterEnabled?: boolean;
             visibility?: string;
+        };
+        TeamVisibilityTransitionDto: {
+            /** Format: int32 */
+            rejectedApplications: number;
+            /** Format: int32 */
+            removedGuests: number;
+            /** Format: int32 */
+            removedSupporters: number;
+            /** Format: int32 */
+            revokedSupporterInviteTokens: number;
         };
         OrderItem: {
             /** Format: int32 */
@@ -74789,6 +74824,8 @@ export interface components {
         UpdateTeamRequest: {
             city?: string;
             cityCode?: string;
+            /** @description 公開範囲をメンバー限定へ変えるときは true 必須（サポーター・ゲストが外れることの確認）。それ以外では無視 */
+            confirmSupporterRemoval?: boolean;
             mapEmbedUrl?: string;
             name?: string;
             nameKana?: string;
@@ -80402,6 +80439,43 @@ export interface components {
         };
         ApiResponseListAdminModuleItem: {
             data?: components["schemas"]["AdminModuleItem"][];
+        };
+        ApiResponseTeamVisibilityChangePreviewResponse: {
+            data?: components["schemas"]["TeamVisibilityChangePreviewResponse"];
+        };
+        /** @description 公開範囲変更の事前問い合わせ */
+        TeamVisibilityChangePreviewResponse: {
+            /** @description 現在の公開範囲 */
+            currentVisibility: string;
+            /**
+             * Format: int32
+             * @description 外れるゲスト数
+             */
+            guestsToRemove: number;
+            /**
+             * Format: int32
+             * @description 却下される PENDING のサポーター申請数
+             */
+            pendingApplicationsToReject: number;
+            /** @description 現在がメンバー限定以外で指定がメンバー限定のとき true（人数 0 でも true） */
+            requiresConfirmation: boolean;
+            /**
+             * Format: int32
+             * @description 無効化される未失効の SUPPORTER 招待トークン数
+             */
+            supporterInviteTokensToRevoke: number;
+            /**
+             * Format: int32
+             * @description 外れる在籍サポーター数
+             */
+            supportersToRemove: number;
+            /** @description 指定した公開範囲 */
+            targetVisibility: string;
+            /**
+             * Format: int64
+             * @description 判定時点のチームの楽観ロック版。PATCH の version にそのまま使う
+             */
+            version: number;
         };
         ApiResponseListTransferOwnershipOfferResponse: {
             data?: components["schemas"]["TransferOwnershipOfferResponse"][];
@@ -150086,6 +150160,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamResponse"];
                 };
             };
+            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamResponse"];
+                };
+            };
         };
     };
     unarchiveTeam: {
@@ -165642,6 +165725,57 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSchedulePerformanceResponse"];
+                };
+            };
+        };
+    };
+    getVisibilityChangePreview: {
+        parameters: {
+            query: {
+                visibility: string;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description visibility が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description 当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
+                };
+            };
+            /** @description チームが存在しない（TEAM_001） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamVisibilityChangePreviewResponse"];
                 };
             };
         };
