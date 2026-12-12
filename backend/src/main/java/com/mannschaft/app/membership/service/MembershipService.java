@@ -672,6 +672,19 @@ public class MembershipService {
                 .map(MembershipEntity::getId);
     }
 
+    /**
+     * user 行ロック後の変更処理向けに、現在の在籍の区分（{@code role_kind}）を悲観ロック読取で返す（CMP-261124-0159 PR-RC）。
+     *
+     * <p>ロール変更（{@code RoleService#changeRole}）が在籍の区分をロールにそろえるために使う。REPEATABLE READ の
+     * スナップショットではなく最新の行を読む（非公開化が先にサポーターの在籍を終えていれば空）。TEAM では呼び出し側が
+     * 先にチーム行を {@code FOR SHARE} で取る（ロック順 users → teams → memberships）。</p>
+     */
+    @Transactional
+    public Optional<RoleKind> findActiveRoleKindForUpdate(Long userId, ScopeType scopeType, Long scopeId) {
+        return membershipRepository.findActiveByUserAndScopeForUpdate(userId, scopeType, scopeId)
+                .map(MembershipEntity::getRoleKind);
+    }
+
     /** authz統合用にactive direct membershipのrole_kindだけを返す。 */
     public Optional<RoleKind> findActiveRoleKind(Long userId, ScopeType scopeType, Long scopeId) {
         return membershipRepository.findActiveByUserAndScope(userId, scopeType, scopeId)

@@ -411,6 +411,121 @@ class RoleServiceTest {
     }
 
     // ========================================
+    // changeRole: 所属の区分（memberships.role_kind）との整合（CMP-261124-0159 PR-RC）
+    // ========================================
+
+    @Nested
+    @DisplayName("changeRole_所属の区分の整合（PR-RC）")
+    class ChangeRoleMembershipKind {
+
+        private static final Long SUPPORTER_ROLE_ID = 105L;
+        private static final Long GUEST_ROLE_ID = 106L;
+
+        @BeforeEach
+        void stubActorAdminOnTeam() {
+            given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID))
+                    .willReturn(Optional.of(operatorAdminRole()));
+            lenient().when(roleRepository.findById(ADMIN_ROLE_ID)).thenReturn(Optional.of(createAdminRole()));
+            lenient().when(roleRepository.findById(MEMBER_ROLE_ID)).thenReturn(Optional.of(createMemberRole()));
+            lenient().when(roleRepository.findById(SUPPORTER_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(SUPPORTER_ROLE_ID).name("SUPPORTER").displayName("サポーター").priority(5).isSystem(true).build()));
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6).isSystem(true).build()));
+            lenient().when(userRoleRepository.isActiveUser(TARGET_USER_ID)).thenReturn(true);
+        }
+
+        private void stubTarget(Long roleId, RoleKind kind) {
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(roleId == null
+                    ? Optional.empty()
+                    : Optional.of(UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(roleId).teamId(SCOPE_ID)
+                            .build()));
+            given(membershipService.findActiveRoleKindForUpdate(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID))
+                    .willReturn(Optional.ofNullable(kind));
+        }
+
+        private MembershipCreateRequest capturedJoin() {
+            ArgumentCaptor<MembershipCreateRequest> captor = ArgumentCaptor.forClass(MembershipCreateRequest.class);
+            verify(membershipService).join(captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("MEMBER→SUPPORTER: 旧在籍を TRANSFER で終え、SUPPORTER の在籍を作る。user_roles 行は作らない")
+        void MEMBERからSUPPORTERへの降格は在籍を付け替える() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID);
+
+            InOrder order = inOrder(userRoleRepository, membershipService);
+            order.verify(userRoleRepository).delete(any(UserRoleEntity.class));
+            order.verify(membershipService).leaveByUserAndScope(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            order.verify(membershipService).join(any(MembershipCreateRequest.class));
+            assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.SUPPORTER);
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(SCOPE_ID);
+        }
+
+        @Test
+        @DisplayName("MEMBER→GUEST: 旧在籍を TRANSFER で終え、在籍は作らない（GUEST は user_roles 行だけ）")
+        void MEMBERからGUESTへの降格は在籍を終える() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(GUEST_ROLE_ID), USER_ID);
+
+            verify(membershipService).leaveByUserAndScope(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            ArgumentCaptor<UserRoleEntity> saved = ArgumentCaptor.forClass(UserRoleEntity.class);
+            verify(userRoleRepository).save(saved.capture());
+            assertThat(saved.getValue().getRoleId()).isEqualTo(GUEST_ROLE_ID);
+        }
+
+        @Test
+        @DisplayName("所属だけのサポーター→MEMBER: ROLE_001 にならず、MEMBER 行を作り、旧在籍を TRANSFER で終えて MEMBER の在籍を作る")
+        void 所属だけのサポーターをMEMBERへ昇格できる() {
+            stubTarget(null, RoleKind.SUPPORTER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(MEMBER_ROLE_ID), USER_ID);
+
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+            ArgumentCaptor<UserRoleEntity> saved = ArgumentCaptor.forClass(UserRoleEntity.class);
+            verify(userRoleRepository).save(saved.capture());
+            assertThat(saved.getValue().getRoleId()).isEqualTo(MEMBER_ROLE_ID);
+            assertThat(saved.getValue().getTeamId()).isEqualTo(SCOPE_ID);
+            verify(membershipService).leaveByUserAndScope(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, LeaveReason.TRANSFER, USER_ID);
+            assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.MEMBER);
+        }
+
+        @Test
+        @DisplayName("MEMBER→ADMIN（区分は MEMBER のまま）: 在籍は終えない")
+        void 区分が同じなら在籍は動かさない() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(ADMIN_ROLE_ID), USER_ID);
+
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(userRoleRepository).save(any(UserRoleEntity.class));
+        }
+
+        @Test
+        @DisplayName("ロール行も在籍も無い（範囲外の）利用者は ROLE_001 で、何も変えない")
+        void 範囲外はROLE_001() {
+            stubTarget(null, null);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(MEMBER_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("ROLE_001"));
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+        }
+    }
+
+    // ========================================
     // removeMember
     // ========================================
 
