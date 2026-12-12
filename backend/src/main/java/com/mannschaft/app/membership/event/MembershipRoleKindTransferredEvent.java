@@ -1,6 +1,6 @@
 package com.mannschaft.app.membership.event;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -12,9 +12,9 @@ import java.util.Objects;
  * 発行元は {@code MembershipService#endForRoleKindChange}。</p>
  *
  * @param membershipId 終えた在籍の ID
- * @param endedAt      在籍を終えた時刻（{@code memberships.left_at} と同じ値。サーバの壁時計）
+ * @param endedAt      在籍を終えた瞬間（{@code memberships.left_at} はこれをサーバの壁時計で表した値）
  */
-public record MembershipRoleKindTransferredEvent(Long membershipId, LocalDateTime endedAt) {
+public record MembershipRoleKindTransferredEvent(Long membershipId, Instant endedAt) {
 
     public MembershipRoleKindTransferredEvent {
         Objects.requireNonNull(membershipId, "membershipId must not be null");

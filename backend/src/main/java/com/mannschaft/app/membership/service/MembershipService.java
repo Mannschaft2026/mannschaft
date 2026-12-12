@@ -716,7 +716,8 @@ public class MembershipService {
             return false;
         }
         MembershipEntity entity = active.get();
-        LocalDateTime now = LocalDateTime.now();
+        // left_at はサーバの壁時計（leave と同じ値の意味）。引数なしの now() は使わない（時刻の番人 CMP-023）
+        LocalDateTime now = LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE);
         entity.setLeftAt(now);
         entity.setLeaveReason(LeaveReason.TRANSFER);
         EffortShareDisposition disposition = dispositionFor(entity, MembershipEndCause.EXPLICIT_MEMBERSHIP_END);
@@ -728,7 +729,8 @@ public class MembershipService {
         if (disposition == EffortShareDisposition.REVOKED) {
             publishTeamEffortRevoked(entity);
         }
-        eventPublisher.publishEvent(new MembershipRoleKindTransferredEvent(entity.getId(), now));
+        eventPublisher.publishEvent(new MembershipRoleKindTransferredEvent(
+                entity.getId(), now.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
 
         if (nextKind != RoleKind.MEMBER) {
             eventPublisher.publishEvent(new MembershipChangedEvent(
