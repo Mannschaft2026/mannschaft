@@ -80,12 +80,33 @@ public class ConfirmableNotificationMembershipEndedService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void handleMembershipEnded(Long userId, ScopeType scopeType, Long scopeId,
             Collection<Long> enclosingOrganizationIds) {
+        handleMembershipEnded(userId, scopeType, scopeId, enclosingOrganizationIds, null);
+    }
+
+    /**
+     * {@link #handleMembershipEnded(Long, ScopeType, Long, Collection)} の、脱退した瞬間で絞る版（CMP-261124-0159）。
+     *
+     * <p>抜けたスコープそのものの確認通知は、受信者行が届いた時刻（{@code created_at}）が {@code endedAt} 以前のものだけを
+     * 除外し、そのベルの行だけを消す。後始末が遅れて届く間に再加入して届いた通知は残す（読むときの守り
+     * {@code MyConfirmableNotificationReader} の「届いた時刻が最後の脱退時刻以前なら隠す」と同じ向き）。{@code endedAt} が
+     * null なら従来どおり絞らない。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void handleMembershipEnded(Long userId, ScopeType scopeType, Long scopeId,
+            Collection<Long> enclosingOrganizationIds, java.time.Instant endedAt) {
+        java.time.LocalDateTime deliveredUpTo = endedAt == null ? null
+                : java.time.LocalDateTime.ofInstant(endedAt,
+                        com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE);
         // 1. 判定（ロックを取らない）。除外の要る親とベルの行を消す親を、先にすべて決める（検分 中-1）。
         //    同じスコープ: 親 ACTIVE・未除外の受信者行は除外、状態を問わずベルの行を消す。
-        SortedSet<Long> toExclude = new TreeSet<>(
-                recipientRepository.findActiveNotificationIdsNotExcludedForUserInScope(scopeType, scopeId, userId));
-        Set<Long> bellIds = new LinkedHashSet<>(
-                recipientRepository.findNotificationIdsForUserInScope(scopeType, scopeId, userId));
+        SortedSet<Long> toExclude = new TreeSet<>(deliveredUpTo == null
+                ? recipientRepository.findActiveNotificationIdsNotExcludedForUserInScope(scopeType, scopeId, userId)
+                : recipientRepository.findActiveNotificationIdsNotExcludedForUserInScopeDeliveredUpTo(
+                        scopeType, scopeId, userId, deliveredUpTo));
+        Set<Long> bellIds = new LinkedHashSet<>(deliveredUpTo == null
+                ? recipientRepository.findNotificationIdsForUserInScope(scopeType, scopeId, userId)
+                : recipientRepository.findNotificationIdsForUserInScopeDeliveredUpTo(
+                        scopeType, scopeId, userId, deliveredUpTo));
 
         // 上位の組織スコープ: 候補は「親 ACTIVE・未除外の受信者行」か「ベルの行が残っている」もの（後始末で何かが
         // 変わり得るものだけ）。そのうち、抜けたスコープが宛先の経路にあり、今は宛先になれないものだけ扱う。
