@@ -96,6 +96,15 @@ public class RoleService {
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
+    /**
+     * ロール変更（{@link #changeRole}）の変更先として指定できるロール名（F01.2 03「ロール変更フロー」手順 3。
+     * CMP-261212-2146）。SYSTEM_ADMIN（スコープを持たないプラットフォームロール）や登録外の並行ロールを
+     * スコープ付きの user_roles 行にすると、有効ロールの算出がその名前と priority をそのまま採り、そのスコープで
+     * ADMIN 以上になるため、名前の完全一致で許可リストに限る。ADMIN への昇格は別途 ADMIN 限定ガードで絞る。
+     */
+    private static final Set<String> CHANGE_ROLE_TARGET_NAMES =
+            Set.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST");
+
     /** 指定スコープのロール割当を持つ利用者の ID を取得する。 */
     public List<Long> listScopeRoleHolderIds(String scopeType, Long scopeId) {
         return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
@@ -316,8 +325,11 @@ public class RoleService {
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, changedBy);
 
-        // 新ロール存在確認
+        // 新ロール存在確認＋変更先の許可リスト（CMP-261212-2146）。操作者の認可（上の requireActorAdmin）の後、
+        // 対象の状態を読む前・副作用の前に判定する。許可リスト外（SYSTEM_ADMIN・登録外ロール）は存在しない roleId と
+        // 同じ ROLE_001 に畳む（変更できないロールの存在を教えない）。
         RoleEntity requestedRole = roleRepository.findById(req.getRoleId())
+                .filter(role -> role.getName() != null && CHANGE_ROLE_TARGET_NAMES.contains(role.getName()))
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
         boolean requestedAdmin = "ADMIN".equals(requestedRole.getName());
         if (requestedAdmin) {
