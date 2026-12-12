@@ -32,7 +32,7 @@ import java.util.List;
  * <p><b>認可はここに置かない（CMP-260923-0954 W2）:</b> 権限の確認は非トランザクションの
  * {@link ShiftChangeRequestFacade} が行う。{@code AccessControlService} / {@code ScopeConcealingAccessGate}
  * への依存と認可用の private メソッドは持たない（D-3T 番人と {@code ShiftTxFacadeArchTest} が固定）。
- * Facade は認可の前に {@link #resolveHead} / {@link #resolveScheduleTeamId}（readOnly）で scope を解き、
+ * Facade は認可の前に {@link #resolveHead} / {@link #resolveScheduleScope}（readOnly）で scope を解き、
  * 書き込み tx（および一覧・詳細）では<b>同じ経路で読み直して</b>、不在・論理削除済みなら Facade の解決時と
  * 同じコードの 404 を投げる（認可の後・tx の前に親が消える競合）。</p>
  */
@@ -73,13 +73,12 @@ public class ShiftChangeRequestService {
         // 認可は Facade 済み。認可の後・tx の前にスケジュールが消えた競合を 404 にするため読み直す
         // （不在なら Facade の解決時と同じ SHIFT_SCHEDULE_NOT_FOUND・DB 不変）。
         ShiftScheduleEntity schedule = resolveSchedule(request.scheduleId());
-        ShiftScheduleStatus scheduleStatus = schedule.getStatus();
-        // CMP-261010-1432 J3a: 変更依頼の受付は公開（PUBLISHED）まで。仕様
-        // docs/features/F03.5_shift/01_db_design.md（shift_change_requests「受付対象ステータス」「提出可能期間」）は
-        // 「DRAFT / COLLECTING / ADJUSTING のみ新規作成可能。PUBLISHED / ARCHIVED は shift_swap_requests の
-        // 管轄のため受け付けない（Service 層で 409）」と定めるが、従来は状態を見ずに作成していた。
-        // 認可（Facade・非メンバーは不在と同一応答）の後に判定するので、状態の観測は所属者に限られる。
-        if (scheduleStatus == ShiftScheduleStatus.PUBLISHED || scheduleStatus == ShiftScheduleStatus.ARCHIVED) {
+        // 変更依頼の受付は COLLECTING・ADJUSTING だけ（docs/features/F03.5_shift/01_db_design.md
+        // shift_change_requests「受付対象ステータス」）。PUBLISHED / ARCHIVED は shift_swap_requests の管轄
+        // （CMP-261010-1432 J3a）。DRAFT は CMP-260905-1630 で受付対象から外した: 未公開のシフト表は一般メンバーに
+        // 存在ごと隠すので、そもそも依頼の対象にならない（閲覧権限の無い人は Facade が不在と同じ 404 で先に弾く。
+        // ここへ来る DRAFT は閲覧権限のある管理者の形だけで、409）。null は fail-closed で 409。
+        if (!isAcceptingChangeRequests(schedule.getStatus())) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
         checkSlotBelongsToSchedule(request.slotId(), request.scheduleId());
@@ -266,14 +265,25 @@ public class ShiftChangeRequestService {
     }
 
     /**
-     * スケジュール ID から所属チーム ID を解決する。不在・論理削除済みなら {@code SHIFT_SCHEDULE_NOT_FOUND}。
-     * tx 内の読み直しも同じ経路（{@link #resolveTeamId}）を通るので、コードは Facade の解決時と一致する。
+     * スケジュール ID から scope（所属チーム ID・公開状態）を解決する。不在・論理削除済みなら
+     * {@code SHIFT_SCHEDULE_NOT_FOUND}。tx 内の読み直しも同じ経路（{@link #resolveSchedule}）を通るので、
+     * コードは Facade の解決時と一致する。
+     *
+     * <p>CMP-260905-1630: 未公開の存在秘匿に公開状態が要るため {@link ShiftScheduleScope} を返す
+     * （Facade は 1 回だけ解決し、秘匿と認可の両方に使う）。</p>
      *
      * @param scheduleId スケジュール ID
-     * @return 所属チーム ID
+     * @return scope
      */
-    public Long resolveScheduleTeamId(Long scheduleId) {
-        return resolveTeamId(scheduleId);
+    public ShiftScheduleScope resolveScheduleScope(Long scheduleId) {
+        ShiftScheduleEntity schedule = resolveSchedule(scheduleId);
+        return new ShiftScheduleScope(schedule.getId(), schedule.getTeamId(), schedule.getStatus(),
+                schedule.getPublishedAt() != null);
+    }
+
+    /** 変更依頼を新規に受け付けるシフト表の状態か（COLLECTING・ADJUSTING のみ。null は受け付けない）。 */
+    private static boolean isAcceptingChangeRequests(ShiftScheduleStatus status) {
+        return status == ShiftScheduleStatus.COLLECTING || status == ShiftScheduleStatus.ADJUSTING;
     }
 
     /**

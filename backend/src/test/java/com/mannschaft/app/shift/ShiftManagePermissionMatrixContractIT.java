@@ -235,7 +235,11 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         CHANGE_REQUEST_LIST_ALL(404),
         CHANGE_REQUEST_GET_OTHERS(404),
         J_PDF_ADMIN_OUTPUT(404),
-        L_DASHBOARD_SHIFT_REQUEST(403);
+        L_DASHBOARD_SHIFT_REQUEST(403),
+        // CMP-260905-1630: 未公開（DRAFT）シフト表の参照。閲覧権限の無い一般メンバーには不在と同じ 404 SHIFT_001。
+        D_REQUEST_LIST_UNPUBLISHED(404),
+        D_REQUEST_SUMMARY_UNPUBLISHED(404),
+        CHANGE_REQUEST_LIST_UNPUBLISHED(404);
 
         final int outsiderDeny;
 
@@ -975,6 +979,11 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
             case D_REQUEST_LIST -> get(SHIFTS + "/requests").param("scheduleId", scheduleId.toString());
             case D_REQUEST_SUMMARY -> get(SHIFTS + "/requests/summary").param("scheduleId", scheduleId.toString());
             case SCHEDULE_SUMMARY -> get(SHIFTS + "/schedules/{id}/summary", scheduleId);
+            case D_REQUEST_LIST_UNPUBLISHED -> get(SHIFTS + "/requests").param("scheduleId", draftScheduleId.toString());
+            case D_REQUEST_SUMMARY_UNPUBLISHED -> get(SHIFTS + "/requests/summary")
+                    .param("scheduleId", draftScheduleId.toString());
+            case CHANGE_REQUEST_LIST_UNPUBLISHED -> get(SHIFTS + "/change-requests")
+                    .param("scheduleId", draftScheduleId.toString());
             case SWAP_LIST_ALL -> get(SHIFTS + "/swap-requests").param("teamId", teamId.toString());
             case CHANGE_REQUEST_LIST_ALL -> get(SHIFTS + "/change-requests").param("scheduleId", scheduleId.toString());
             case CHANGE_REQUEST_GET_OTHERS -> get(SHIFTS + "/change-requests/{id}", changeRequestId);
@@ -1031,6 +1040,9 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
                 assertThat(longs(r, "$.data[*].assignedUserIds[*]")).as(label).isEmpty();
             }
             case D_REQUEST_LIST, D_REQUEST_SUMMARY, SCHEDULE_SUMMARY -> assertError(r, 403, "COMMON_002", label);
+            // CMP-260905-1630: 未公開シフト表は不在と同じ 404（是正前は希望一覧・サマリーが 403、変更依頼一覧が 200）。
+            case D_REQUEST_LIST_UNPUBLISHED, D_REQUEST_SUMMARY_UNPUBLISHED, CHANGE_REQUEST_LIST_UNPUBLISHED ->
+                    assertError(r, 404, "SHIFT_001", label);
             case SWAP_LIST_ALL -> {
                 assertStatus(r, 200, label);
                 List<Long> ids = longs(r, "$.data[*].id");

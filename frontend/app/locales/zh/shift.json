@@ -126,6 +126,7 @@
       "rejectSuccess": "已驳回变更申请",
       "withdrawSuccess": "已撤回变更申请",
       "closedForNew": "该排班表已发布，不再接受新的变更申请",
+      "closedForNewUnpublished": "该排班表仍在准备中尚未开放，因此不接受变更申请。进入收集或调整阶段后即可申请。",
       "reviewedAt": "审核时间",
       "reviewConflict": "其他人已先行更新。列表已重新加载，请确认最新状态"
     },

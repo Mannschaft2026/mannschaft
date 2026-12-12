@@ -57,6 +57,29 @@ public class ShiftManageAccessGate {
 
     private static final String TEAM = "TEAM";
 
+    /**
+     * {@link #concealHiddenFromNonViewer} が評価した閲覧権限の結果（CMP-260905-1630）。後段のゲートへ渡し、
+     * 同じ判定（{@link #canView}・{@link #canManage}）を 1 リクエストで 2 回評価しないために使う。
+     *
+     * <ul>
+     *   <li>{@link #UNCHECKED}: 公開済みのため評価していない（後段は従来どおり評価する）</li>
+     *   <li>{@link #MANAGER}: 管理操作ができる（{@link #canManage} が真。閲覧も可）</li>
+     *   <li>{@link #VIEWER}: 閲覧だけできる（閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN）</li>
+     *   <li>{@link #NON_VIEWER}: 閲覧できない（ここまで来るのは呼び出し側の既存の拒否に任せる SUPPORTER）</li>
+     * </ul>
+     */
+    public enum ViewAccess {
+        UNCHECKED, MANAGER, VIEWER, NON_VIEWER;
+
+        boolean evaluated() {
+            return this != UNCHECKED;
+        }
+
+        boolean canView() {
+            return this == MANAGER || this == VIEWER;
+        }
+    }
+
     private final AccessControlService accessControlService;
     private final TeamShiftSettingsService teamShiftSettingsService;
 
@@ -86,6 +109,23 @@ public class ShiftManageAccessGate {
      */
     public void requireManageOrConceal(Long userId, Long teamId, ErrorCode notFoundCode) {
         if (canManage(userId, teamId)) {
+            return;
+        }
+        throw denial(userId, teamId, notFoundCode);
+    }
+
+    /**
+     * {@link #requireManageOrConceal(Long, Long, ErrorCode)} の、秘匿ゲートで評価済みの結果を使う版。
+     * {@code prior} が評価済みなら {@link #canManage} を再評価しない（拒否の作り分けは同じ {@code denial}）。
+     *
+     * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
+     */
+    public void requireManageOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
+        if (prior == null || !prior.evaluated()) {
+            requireManageOrConceal(userId, teamId, notFoundCode);
+            return;
+        }
+        if (prior == ViewAccess.MANAGER) {
             return;
         }
         throw denial(userId, teamId, notFoundCode);
@@ -135,16 +175,34 @@ public class ShiftManageAccessGate {
      * 当該チームの DEPUTY_ADMIN。
      */
     public boolean canView(Long userId, Long teamId) {
+        return evaluateViewAccess(userId, teamId).canView();
+    }
+
+    /**
+     * {@link #canView(Long, Long)} の、秘匿ゲートで評価済みの結果を使う版。{@code prior} が評価済みなら再評価しない。
+     *
+     * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
+     */
+    public boolean canView(Long userId, Long teamId, ViewAccess prior) {
+        if (prior == null || !prior.evaluated()) {
+            return canView(userId, teamId);
+        }
+        return prior.canView();
+    }
+
+    /** 閲覧権限を、管理操作の可否まで含めて 1 回で評価する（{@link #canView} の本体）。 */
+    private ViewAccess evaluateViewAccess(Long userId, Long teamId) {
         // MANAGE_SHIFTS 付き DEPUTY・ADMIN は必ず isAdminOrAbove を満たすので、先に非管理系ロールを弾いて
-        // 一般メンバーの閲覧経路のクエリを抑える。
+        // 一般メンバーの閲覧経路のクエリを抑える（ここで偽なら canManage も偽）。
         if (!isActiveAdminOrAbove(userId, teamId)) {
-            return false;
+            return ViewAccess.NON_VIEWER;
         }
         if (canManage(userId, teamId)) {
-            return true;
+            return ViewAccess.MANAGER;
         }
         // ここへ来るのは MANAGE_SHIFTS を持たない DEPUTY_ADMIN。切替が ON のときだけ許す。
-        return teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView();
+        return teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView()
+                ? ViewAccess.VIEWER : ViewAccess.NON_VIEWER;
     }
 
     /**
@@ -172,6 +230,63 @@ public class ShiftManageAccessGate {
             return;
         }
         throw denial(userId, teamId, notFoundCode);
+    }
+
+    /**
+     * {@link #requireViewOrConceal(Long, Long, ErrorCode)} の、秘匿ゲートで評価済みの結果を使う版。
+     * {@code prior} が評価済みなら {@link #canView} を再評価しない（拒否の作り分けは同じ {@code denial}）。
+     *
+     * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
+     */
+    public void requireViewOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
+        if (canView(userId, teamId, prior)) {
+            return;
+        }
+        throw denial(userId, teamId, notFoundCode);
+    }
+
+    /**
+     * 未公開のシフト表を、閲覧権限（{@link #canView}）の無い人から<b>不在と同じ応答で隠す</b>（CMP-260905-1630）。
+     * シフト表 ID を入力に取る参照系（とその派生）の共通の入口。公開済み、または閲覧権限がある人には何もしない。
+     *
+     * <p>隠す順序は詳細（{@code ShiftScheduleFacade#getSchedule}）と同じ。越境は {@code notFoundCode}、
+     * 在籍の無い所属者（user_roles のみの管理者）は所属者向けの 403 {@code COMMON_002}、在籍する一般メンバーは
+     * {@code notFoundCode}。SUPPORTER は公開状態に依らず呼び出し側の既存の拒否（403）に任せ、ここでは通す
+     * （D-2127-1: SUPPORTER に 403/404 の差で公開状態を読ませない）。判定は {@code scope.isHidden()} の 1 回だけで、
+     * scope の再解決はしない（呼び出し側が 1 回解決した scope を渡す）。</p>
+     *
+     * @param userId       操作者
+     * @param scope        呼び出し側が 1 回だけ解決したシフト表の scope
+     * @param notFoundCode 不在時に投げるコードと同一のコード
+     * @return 評価した閲覧権限。後段の {@code requireViewOrConceal} / {@code requireManageOrConceal} / {@code canView}
+     *         の {@code prior} 付きの版へ渡し、同じ判定を 2 回評価しない（公開済みなら {@link ViewAccess#UNCHECKED}）
+     */
+    public ViewAccess concealHiddenFromNonViewer(Long userId, ShiftScheduleScope scope, ErrorCode notFoundCode) {
+        return concealHiddenFromNonViewer(userId, scope, notFoundCode, true);
+    }
+
+    /**
+     * {@link #concealHiddenFromNonViewer(Long, ShiftScheduleScope, ErrorCode)} の SUPPORTER の扱いを選べる版。
+     *
+     * @param supporterDeniedDownstream SUPPORTER が呼び出し側で状態に依らず 403 になるなら true（ここでは通す）。
+     *                                  公開側で SUPPORTER にも中身を返す EP（変更依頼一覧）は false にし、
+     *                                  未公開では SUPPORTER も一般メンバーと同じ {@code notFoundCode} にする
+     */
+    public ViewAccess concealHiddenFromNonViewer(Long userId, ShiftScheduleScope scope, ErrorCode notFoundCode,
+                                                 boolean supporterDeniedDownstream) {
+        if (!scope.isHidden()) {
+            return ViewAccess.UNCHECKED;
+        }
+        ViewAccess access = evaluateViewAccess(userId, scope.teamId());
+        if (access.canView()) {
+            return access;
+        }
+        // 越境は不在と同じ、在籍の無い所属者（user_roles のみの管理者）は所属者向けの 403。
+        requireMemberOrConceal(userId, scope.teamId(), notFoundCode);
+        if (supporterDeniedDownstream && accessControlService.isSupporter(userId, scope.teamId(), TEAM)) {
+            return access;
+        }
+        throw new BusinessException(notFoundCode);
     }
 
     /**

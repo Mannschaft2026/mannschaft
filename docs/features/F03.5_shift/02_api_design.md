@@ -428,6 +428,7 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 - `ARCHIVE`（PUBLISHED のシフト表）: `todoCancelCount` = アーカイブで取り消される ToDo（未完了・未削除のシフト連動 ToDo）の件数。
 - `UNARCHIVE`（ARCHIVED のシフト表）: `todoReopenCount` = 解除で OPEN に戻る ToDo の件数（理由 `SHIFT_ARCHIVED`・いまも担当・枠が終わっていない）。期限（`SHIFT_051`）は判定しない。
 - シフト表の状態に合わない action は 409 `SHIFT_012`。予算の影響は返さない。
+- **【CMP-260905-1630】未公開のシフト表**（DRAFT・公開を経ずに ARCHIVED）: 閲覧権限（`canView`）の無い同チームの一般メンバーには、不在 ID と同じ 404 `SHIFT_001`（本文・Content-Type まで一致）を返す。この秘匿は action 不正の 400・状態不一致の 409 `SHIFT_012`・管理権限不足の 403 より**先**に行う（未公開×不正 action でも 404）。SUPPORTER・user_roles のみの ADMIN は従来どおり 403、閲覧切替 ON の DEPUTY_ADMIN（MANAGE_SHIFTS 無し）は 403。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)（EP 表は §3.7.1）
 
 #### 【旧】`PATCH /api/v1/shifts/schedules/{id}/status`
 
@@ -761,8 +762,11 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）ではない |
-| 404 | シフトスケジュールが存在しない |
+| 403 | ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS、または閲覧切替 ON）ではない同チームの所属者（公開済みのシフト表） |
+| 404 | シフトスケジュールが存在しない／越境 |
+| 404 `SHIFT_001` | 【CMP-260905-1630】未公開のシフト表（DRAFT・公開を経ずに ARCHIVED）を、閲覧権限の無い同チームの一般メンバーが指定した（不在 ID と同じ応答。SUPPORTER・user_roles のみの ADMIN は 403 のまま） |
+
+`GET /api/v1/shifts/requests/summary?scheduleId=` も同じ認可・同じ未公開の秘匿（404 `SHIFT_001`）。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)（EP 表は §3.7.1）
 
 ---
 
@@ -1776,7 +1780,9 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 }
 ```
 
-対象シフト表が存在しない、または対象の管理権限がない場合は 404。
+対象シフト表が存在しない、または越境の場合は 404。同チームの所属者で管理権限（MANAGE_SHIFTS）が無い場合は 403。
+
+**【CMP-260905-1630】未公開のシフト表**（DRAFT・公開を経ずに ARCHIVED）: 閲覧権限（`canView`）の無い同チームの一般メンバーには、不在 ID と同じ 404 `SHIFT_001` を返す（管理権限の 403 より先に秘匿）。閲覧切替 ON の DEPUTY_ADMIN（MANAGE_SHIFTS 無し）・SUPPORTER・user_roles のみの ADMIN は 403。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)（EP 表は §3.7.1）
 
 ---
 
@@ -2037,7 +2043,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 #### `POST /api/v1/shifts/change-requests`【v2.1 新規】
 
-確定前（`DRAFT / COLLECTING / ADJUSTING`）のスケジュールに対して、メンバーが変更依頼を作成する。
+確定前（`COLLECTING / ADJUSTING`）のスケジュールに対して、メンバーが変更依頼を作成する。`DRAFT`（未公開）は CMP-260905-1630 で受付対象から外した（閲覧権限の無いメンバーには不在と同じ 404 `SHIFT_001`、閲覧権限のある管理者の形には 409 `SHIFT_012`。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)）。
 
 **リクエストボディ**
 ```json
@@ -2052,7 +2058,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 }
 ```
 
-- `schedule_id`: 必須。`status ∈ {DRAFT, COLLECTING, ADJUSTING}` のスケジュールであること
+- `schedule_id`: 必須。`status ∈ {COLLECTING, ADJUSTING}` のスケジュールであること（CMP-260905-1630 で DRAFT を除外）
 - `slot_id`: 任意。特定スロットを対象にする場合のみ。NULL は日付/スケジュール全体に対する依頼
 - `request_type`: 必須。`SWAP_SELF / CHANGE_DATE / CHANGE_SLOT / CANCEL_SELF / OTHER` のいずれか
 - `target_user_id`: 任意（`SWAP_SELF` のヒント）
@@ -2130,8 +2136,9 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 403 | チームメンバーではない |
-| 404 | schedule_id が存在しない |
+| 403 | 在籍の無い所属者（user_roles のみの ADMIN） |
+| 404 `SHIFT_001` | schedule_id が存在しない／越境（チームに所属していない） |
+| 404 `SHIFT_001` | 【CMP-260905-1630】未公開のシフト表（DRAFT・公開を経ずに ARCHIVED）を、閲覧権限（`canView`）の無い人（一般メンバー・SUPPORTER。自分の依頼が残っていても）が指定した。不在 ID と同じ応答。詳細は [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)（EP 表は §3.7.1） |
 
 ---
 

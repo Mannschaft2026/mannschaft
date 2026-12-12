@@ -126,6 +126,7 @@
       "rejectSuccess": "Change request rejected",
       "withdrawSuccess": "Change request withdrawn",
       "closedForNew": "This schedule is already published, so new change requests are no longer accepted.",
+      "closedForNewUnpublished": "This schedule is still being prepared and has not been opened yet, so change requests are not accepted. They will be accepted once it moves to collecting or adjusting.",
       "reviewedAt": "Reviewed at",
       "reviewConflict": "This request was updated by someone else first. The list has been reloaded; please check the latest status"
     },
