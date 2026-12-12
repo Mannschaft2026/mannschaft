@@ -4,11 +4,14 @@ import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler;
 import com.mannschaft.app.config.websocket.ExtendedScopeStompClosureInterceptor;
+import com.mannschaft.app.corkboard.ws.CorkboardSubscriptionInterceptor;
 import com.mannschaft.app.match.live.MatchLiveSubscriptionInterceptor;
 import com.mannschaft.app.reservation.ws.EmergencyClosureSubscriptionInterceptor;
 import com.mannschaft.app.signage.websocket.SignageDeliveryInterceptor;
 import com.mannschaft.app.signage.websocket.SignageSubscriptionInterceptor;
 import com.mannschaft.app.signage.websocket.SignagePeerHandshakeInterceptor;
+import com.mannschaft.app.websocket.access.StompSubscriptionLedger;
+import com.mannschaft.app.websocket.access.TeamContentOutboundGuardInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -58,7 +61,12 @@ import java.util.Arrays;
  *
  * <p>先行リリースの範囲外機能の STOMP 閉鎖 {@link ExtendedScopeStompClosureInterceptor}（陣 A2）は、
  * inbound では<b>宛先ポリシーの直後・各業務の購読認可より前</b>、outbound では<b>先頭</b>に登録する
- * （順序の根拠は同クラスの Javadoc）。inbound の順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」。</p>
+ * （順序の根拠は同クラスの Javadoc）。inbound の順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可 → 購読台帳」。</p>
+ *
+ * <p><b>チームの公開範囲を中身の閲覧上限にする（CMP-261124-0159 PR-WS・F00 §20.5.5）</b>:
+ * {@link CorkboardSubscriptionInterceptor} でコルクボードの購読を認可し、inbound の最後段の {@link StompSubscriptionLedger} が
+ * 成立した購読を記録する。outbound の {@link TeamContentOutboundGuardInterceptor} は、チームに帰属しうる宛先への MESSAGE を
+ * 送る直前に購読者の受信資格を確かめ（メモ・世代番号つき）、非公開化・除名・退会・ロール変更・ACL 変更の後の配送を落とす。</p>
  */
 @Configuration
 @RequiredArgsConstructor
@@ -70,6 +78,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final MatchLiveSubscriptionInterceptor matchLiveSubscriptionInterceptor;
     private final EmergencyClosureSubscriptionInterceptor emergencyClosureSubscriptionInterceptor;
     private final ChatChannelSubscriptionInterceptor chatChannelSubscriptionInterceptor;
+    private final CorkboardSubscriptionInterceptor corkboardSubscriptionInterceptor;
+    private final StompSubscriptionLedger stompSubscriptionLedger;
+    private final TeamContentOutboundGuardInterceptor teamContentOutboundGuardInterceptor;
     private final SignageSubscriptionInterceptor signageSubscriptionInterceptor;
     private final SignageDeliveryInterceptor signageDeliveryInterceptor;
     private final SignagePeerHandshakeInterceptor signagePeerHandshakeInterceptor;
@@ -118,7 +129,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // 宛先ポリシーは各購読認可の前提（宛先が具体的な 1 つであること）を保証するため、それらより前に置く（§2.7）。
         // 範囲外機能の閉鎖（陣 A2）は宛先ポリシーの直後・各購読認可より前に置く。閉じた機能は誰が購読しても
         // FEATURE_DISABLED に揃え、業務側の FORBIDDEN 等で権限の有無・対象の存在を漏らさないため。
-        // 順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可」とする。
+        // 順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可 → 購読台帳」とする。
+        // 購読台帳（CMP-261124-0159 PR-WS）は全ての購読認可を通った SUBSCRIBE だけを記録するため最後段に置く。
         registration.interceptors(
                 authChannelInterceptor,
                 destinationPolicyInterceptor,
@@ -126,12 +138,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 matchLiveSubscriptionInterceptor,
                 emergencyClosureSubscriptionInterceptor,
                 chatChannelSubscriptionInterceptor,
-                signageSubscriptionInterceptor);
+                corkboardSubscriptionInterceptor,
+                signageSubscriptionInterceptor,
+                stompSubscriptionLedger);
     }
 
     @Override
     public void configureClientOutboundChannel(ChannelRegistration registration) {
         // 範囲外機能の閉鎖（陣 A2）を先頭に置き、閉鎖中の範囲外宛先への配信を後段の加工より前に捨てる。
-        registration.interceptors(extendedScopeStompClosureInterceptor.forOutbound(), signageDeliveryInterceptor);
+        // チームに帰属しうる宛先の送出ガード（CMP-261124-0159 PR-WS）は閉鎖の後に置く（閉鎖中の宛先は判定せずに捨てる）。
+        registration.interceptors(extendedScopeStompClosureInterceptor.forOutbound(), signageDeliveryInterceptor,
+                teamContentOutboundGuardInterceptor);
     }
 }

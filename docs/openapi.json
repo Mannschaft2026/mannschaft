@@ -103110,6 +103110,7 @@
           "チーム管理"
         ],
         "summary": "チーム更新（ADMIN/DEPUTY のみ）",
+        "description": "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval\u003dtrue が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す",
         "operationId": "updateTeam",
         "parameters": [
           {
@@ -103144,6 +103145,16 @@
           },
           "403": {
             "description": "当該チームの ADMIN/DEPUTY でない",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない",
             "content": {
               "*/*": {
                 "schema": {
@@ -129688,6 +129699,76 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSchedulePerformanceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{slug}/visibility-change-preview": {
+      "get": {
+        "tags": [
+          "チーム管理"
+        ],
+        "summary": "公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）",
+        "description": "公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）",
+        "operationId": "getVisibilityChangePreview",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "visibility が不正（COMMON_001）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "チームが存在しない（TEAM_001）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
                 }
               }
             }
@@ -171888,6 +171969,10 @@
           },
           "visibility": {
             "$ref": "#/components/schemas/TeamVisibilityDto"
+          },
+          "visibilityTransition": {
+            "$ref": "#/components/schemas/TeamVisibilityTransitionDto",
+            "description": "公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null）"
           }
         }
       },
@@ -171927,6 +172012,33 @@
             "type": "string"
           }
         }
+      },
+      "TeamVisibilityTransitionDto": {
+        "type": "object",
+        "properties": {
+          "rejectedApplications": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removedGuests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removedSupporters": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revokedSupporterInviteTokens": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "rejectedApplications",
+          "removedGuests",
+          "removedSupporters",
+          "revokedSupporterInviteTokens"
+        ]
       },
       "OrderItem": {
         "type": "object",
@@ -225386,6 +225498,10 @@
             "type": "string",
             "pattern": "\\d{5}"
           },
+          "confirmSupporterRemoval": {
+            "type": "boolean",
+            "description": "公開範囲をメンバー限定へ変えるときは true 必須（サポーター・ゲストが外れることの確認）。それ以外では無視"
+          },
           "mapEmbedUrl": {
             "type": "string",
             "pattern": "^https://www\\.google\\.com/maps/embed\\?.*$"
@@ -240630,6 +240746,67 @@
             }
           }
         }
+      },
+      "ApiResponseTeamVisibilityChangePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TeamVisibilityChangePreviewResponse"
+          }
+        }
+      },
+      "TeamVisibilityChangePreviewResponse": {
+        "type": "object",
+        "description": "公開範囲変更の事前問い合わせ",
+        "properties": {
+          "currentVisibility": {
+            "type": "string",
+            "description": "現在の公開範囲"
+          },
+          "guestsToRemove": {
+            "type": "integer",
+            "format": "int32",
+            "description": "外れるゲスト数"
+          },
+          "pendingApplicationsToReject": {
+            "type": "integer",
+            "format": "int32",
+            "description": "却下される PENDING のサポーター申請数"
+          },
+          "requiresConfirmation": {
+            "type": "boolean",
+            "description": "現在がメンバー限定以外で指定がメンバー限定のとき true（人数 0 でも true）"
+          },
+          "supporterInviteTokensToRevoke": {
+            "type": "integer",
+            "format": "int32",
+            "description": "無効化される未失効の SUPPORTER 招待トークン数"
+          },
+          "supportersToRemove": {
+            "type": "integer",
+            "format": "int32",
+            "description": "外れる在籍サポーター数"
+          },
+          "targetVisibility": {
+            "type": "string",
+            "description": "指定した公開範囲"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "判定時点のチームの楽観ロック版。PATCH の version にそのまま使う"
+          }
+        },
+        "required": [
+          "currentVisibility",
+          "guestsToRemove",
+          "pendingApplicationsToReject",
+          "requiresConfirmation",
+          "supporterInviteTokensToRevoke",
+          "supportersToRemove",
+          "targetVisibility",
+          "version"
+        ]
       },
       "ApiResponseListTransferOwnershipOfferResponse": {
         "type": "object",
