@@ -447,12 +447,19 @@ run 詳細（`/assignment-runs/{runId}`）は管理者以外に状態に依ら�
 scope の解決は 1 回（`ShiftRequestService#resolveScheduleScope`・`ShiftAutoAssignService#resolveScheduleScope`・
 `ShiftChangeRequestService#resolveScheduleScope` は `ShiftScheduleScope` を返す。2 回目の `resolveScope` を足さない）。
 追加の認可読取は未公開経路の定数回に限る。存在秘匿と管理者ゲートはトランザクションの外に置く。
+秘匿ゲート `ShiftManageAccessGate#concealHiddenFromNonViewer` は評価した閲覧権限（`ViewAccess`: MANAGER / VIEWER /
+NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOrConceal`・`requireManageOrConceal`・`canView` の
+`prior` 付きの版へ渡す。これで未公開×閲覧権限ありの経路でも `canView`・`canManage` を 1 リクエストで 2 回評価しない
+（閲覧扱いの EP は未公開と公開で SQL 本数が同じ。管理扱いの EP は秘匿の基準が canView なので、canView 固有の
+「在籍する管理者以上か」の判定ぶんだけ未公開で多い）。SQL 本数は `ShiftTxFacadeRaceAndQueryIT` AC-18b が固定する。
 
 - `ShiftUnpublishedReadConcealmentContractIT`: 実 JWT・実 Security・実 MySQL で、主体（ADMIN・権限付き/なし DEPUTY・一般メンバー・
   SUPPORTER・user_roles のみの ADMIN・他チーム ADMIN・無所属・SYSTEM_ADMIN）× 6 状態 × 上表の EP を閲覧切替 OFF/ON で網羅し、
   404 は不在 ID と本文・Content-Type の一致まで検査する。変更依頼の既存データの扱い（§3.7.2）も同 IT。
-- `ShiftUnpublishedReadConcealmentCoverageGuardTest`（番人）: Spring 文脈なしで shift の `@RestController` を走査し、全 GET と
-  `POST /change-requests` を「秘匿 IT の EP 表」か「理由付きの除外表」のどちらかに分類させる（未分類・陳腐化で失敗）。
+- `ShiftUnpublishedReadConcealmentCoverageGuardTest`（番人）: Spring 文脈なしで `com.mannschaft.app.shift.controller` の
+  `@RestController` を走査し、全 GET（HTTP メソッド未指定のハンドラも GET 扱い）と `POST /change-requests` を「秘匿 IT の EP 表」か
+  「理由付きの除外表」のどちらかに分類させる（未分類・陳腐化で失敗）。走査範囲は同パッケージに限り、他パッケージからシフトの
+  データを返す EP（ダッシュボードの要対応のシフト希望など）は対象外（各機能の IT が未公開の扱いを固定する）。
 - `ShiftScheduleSummaryVisibilitySecurityContractIT`（サマリ）、`ShiftScheduleFacadeTest`・`ShiftUnpublishedReadConcealmentFacadeTest`・
   `ShiftRequestFacadeTest`（status=null の fail-closed、scope 解決 1 回、拒否時に tx 本体へ入らない）。
 

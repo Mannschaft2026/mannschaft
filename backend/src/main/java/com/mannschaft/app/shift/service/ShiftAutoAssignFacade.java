@@ -95,8 +95,10 @@ public class ShiftAutoAssignFacade {
         ShiftScheduleScope scope = autoAssignService.resolveScheduleScope(scheduleId);
         // CMP-260905-1630: 管理者専用でも、未公開への 403 と不在の 404 が割れると実在を読める。閲覧権限の無い
         // 一般メンバーには未公開を不在と同じ 404 で隠してから管理者ゲートを掛ける（閲覧切替 ON の DEPUTY は 403 のまま）。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        // 秘匿ゲートで評価した結果（canManage を含む）を後段へ渡し、同じ判定を 2 回評価しない。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         return autoAssignService.getAssignmentRuns(scheduleId);
     }
 

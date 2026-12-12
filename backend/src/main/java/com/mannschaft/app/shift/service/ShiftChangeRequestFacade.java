@@ -97,10 +97,12 @@ public class ShiftChangeRequestFacade {
         ShiftScheduleScope scope = changeRequestService.resolveScheduleScope(scheduleId);
         // CMP-260905-1630: 未公開のシフト表は、閲覧権限の無い人には自分の依頼が残っていても不在と同じ 404。
         // 公開側の SUPPORTER は 200（自分の依頼）なので、未公開では SUPPORTER も 404 に揃える（false）。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, false);
+        ShiftManageAccessGate.ViewAccess access = manageGate.concealHiddenFromNonViewer(
+                userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, false);
         Long teamId = scope.teamId();
         // 管理者の形（閲覧扱い）か、そうでなければ同一チームの在籍者。拒否経路でのみ越境判定を行う。
-        boolean privileged = manageGate.canView(userId, teamId);
+        // 未公開では秘匿ゲートが評価済みなので、その結果を使い canView を 2 回評価しない。
+        boolean privileged = manageGate.canView(userId, teamId, access);
         if (!privileged) {
             manageGate.requireMemberOrConceal(userId, teamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         }
@@ -140,12 +142,13 @@ public class ShiftChangeRequestFacade {
         ShiftScheduleScope scope = owner
                 ? changeRequestService.resolveScheduleScope(head.scheduleId())
                 : resolveScopeOrConceal(head);
+        ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
         if (!owner) {
             // CMP-260905-1630: 親シフト表が未公開なら、閲覧権限の無い同チームの他メンバーには依頼の実在を
             // 不在の依頼と同じ 404 で隠す（審査の 403 との差で読ませない）。SUPPORTER は直後のゲートで状態に依らず 403。
-            manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+            access = manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
         }
-        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND, access);
         // CMP-261010-1432 B（マスター決裁 2026-10-12）: 依頼者本人による審査は禁止。SYSTEM_ADMIN も例外にしない。
         // 認可（越境の存在秘匿）の後に置き、部外者には依頼者が誰かを観測させない。
         // tx 本体の status・version 照合より先に判定する（version が古い自己審査も 403 SHIFT_045＝AC-B3）。

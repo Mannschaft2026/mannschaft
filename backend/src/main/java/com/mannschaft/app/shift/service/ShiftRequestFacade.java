@@ -97,8 +97,10 @@ public class ShiftRequestFacade {
     public List<ShiftRequestResponse> listRequests(Long scheduleId, Long userId) {
         ShiftScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
         // CMP-260905-1630: 閲覧権限の無い一般メンバーには、未公開シフト表を不在と同じ 404 で隠してから閲覧ゲートを掛ける。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        // 秘匿ゲートで評価した閲覧権限を後段へ渡し、canView を 2 回評価しない。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         return requestService.listRequests(scheduleId);
     }
 
@@ -222,8 +224,9 @@ public class ShiftRequestFacade {
     public ShiftRequestSummaryResponse getRequestSummary(Long scheduleId, Long userId) {
         ShiftScheduleScope scope = requestService.resolveScheduleScope(scheduleId);
         // CMP-260905-1630: 一覧と同じく、未公開の秘匿を閲覧ゲートより先に行う。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         // 提出対象メンバーの列挙は role ドメインの窓口（RoleService）から tx の外で取得し、tx 本体へ引数で渡す。
         List<Long> memberCandidateIds = roleService.getMemberCandidateUserIdsByTeamId(scope.teamId());
         return requestService.getRequestSummary(scheduleId, memberCandidateIds);

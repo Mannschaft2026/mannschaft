@@ -24,7 +24,13 @@ import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
+import com.mannschaft.app.shift.service.ShiftAutoAssignFacade;
+import com.mannschaft.app.shift.service.ShiftChangeRequestFacade;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
+import com.mannschaft.app.shift.service.ShiftRequestFacade;
+import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import com.mannschaft.app.shift.service.ShiftSwapFacade;
 import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -95,6 +101,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
+ *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
+ *       閲覧扱いの EP では秘匿で本数が増えない（canView を 2 回評価しない）こと。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -126,6 +134,14 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private ShiftSwapFacade swapFacade;
     @Autowired
     private ShiftSwapService swapService;
+    @Autowired
+    private ShiftRequestFacade requestFacade;
+    @Autowired
+    private ShiftAutoAssignFacade autoAssignFacade;
+    @Autowired
+    private ShiftScheduleFacade scheduleFacade;
+    @Autowired
+    private ShiftChangeRequestFacade changeRequestFacade;
 
     /** 認可の「後」に割り込むための spy（実処理は呼んだ上で、直後にフックを走らせる）。 */
     @MockitoSpyBean
@@ -260,8 +276,11 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                         ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/swap-requests/{id}", t.newSwap()))),
                 // --- change request ---
-                // CMP-260905-1630: 未公開（DRAFT）のシフト表は一般メンバーには不在と同じ 404 で伏せられ、
-                // 認可フックへ到達しない。親消失の競合を見るため、変更依頼を受け付ける COLLECTING に上げてから叩く。
+                // CMP-260905-1630: setUp の fixture は DRAFT。DRAFT のままだと一般メンバーの作成は認可フック
+                // （requireMemberOrConceal）より前に秘匿ゲートが不在と同じ 404 SHIFT_001 で止めるため、フックが走らず
+                // 「認可の後・tx の前に親が消えた」競合を検証できない（フック実行の確認で失敗する）。
+                // また DRAFT は変更依頼の受付外（409）になった。競合の検証という本来の目的を保つため、作成を受け付ける
+                // COLLECTING へ上げてから叩く（秘匿そのものは ShiftUnpublishedReadConcealmentContractIT が固定する）。
                 new ParentDeletedCase("change 作成", Hook.GATE_MEMBER, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> {
                             t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
@@ -338,8 +357,11 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         switch (hook) {
             case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireMemberOrConceal(any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireManageOrConceal(any(), any(), any());
+            case GATE_ADMIN -> {
+                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
+                // CMP-260905-1630: 未公開の秘匿ゲートが評価済みの結果を渡す版（評価済みなら 3 引数版を経由しない）。
+                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any(), any());
+            }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireOwnerOrManageOrConceal(any(), any(), any(), any());
             case GATE_PERMITTED -> Mockito.doAnswer(afterReal).when(manageGate)
@@ -503,6 +525,89 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         assertThat(bodyQueries).as("tx 本体のクエリ数").isEqualTo(scopeQueries + 1);
         // 合計 = scope 解決 + 認可 + tx 本体（Facade が余計なクエリを足していない）。
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // AC-18b（CMP-260905-1630）: 参照系の未公開秘匿のクエリ回数
+    // ═════════════════════════════════════════════════════════════════════
+
+    /** 秘匿を足した参照系 4 GET と変更依頼の一覧・作成。{@code run} は (操作者) → Facade 呼び出し。 */
+    private enum ConcealedRead {
+        REQUEST_LIST, REQUEST_SUMMARY, ASSIGNMENT_RUNS, STATUS_IMPACT, CHANGE_REQUEST_LIST, CHANGE_REQUEST_CREATE
+    }
+
+    private void callFacade(ConcealedRead ep, Long userId) {
+        switch (ep) {
+            case REQUEST_LIST -> requestFacade.listRequests(scheduleId, userId);
+            case REQUEST_SUMMARY -> requestFacade.getRequestSummary(scheduleId, userId);
+            case ASSIGNMENT_RUNS -> autoAssignFacade.getAssignmentRuns(scheduleId, userId);
+            // ARCHIVE は PUBLISHED にだけ許すので、DRAFT・COLLECTING とも認可の後は同じ 409（本体のクエリ無し）で揃う。
+            case STATUS_IMPACT -> scheduleFacade.getStatusImpact(scheduleId, "ARCHIVE", userId);
+            case CHANGE_REQUEST_LIST -> changeRequestFacade.list(scheduleId, userId);
+            case CHANGE_REQUEST_CREATE -> changeRequestFacade.create(new CreateChangeRequestRequest(
+                    scheduleId, null, ChangeRequestType.INDIVIDUAL_SWAP, "クエリ回数"), userId);
+        }
+    }
+
+    /** Facade 1 回分の SQL 本数。業務例外（403/404/409）で終わる経路も数える。 */
+    private long countFacadeStatements(ConcealedRead ep, Long userId) {
+        return countStatements(() -> {
+            try {
+                callFacade(ep, userId);
+            } catch (BusinessException expected) {
+                // 拒否・状態不一致の経路も本数を固定する対象（例外の種類は他の IT が固定する）
+            }
+        });
+    }
+
+    /**
+     * 期待本数（Hibernate の PrepareStatement 数）。[ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]。
+     *
+     * <ul>
+     *   <li>scope の解決は各 EP で 1 回（M2）。</li>
+     *   <li>閲覧扱いの EP（希望一覧・サマリー・変更依頼一覧）: 秘匿ゲートが評価した閲覧権限（{@code ViewAccess}）を
+     *       後段の {@code requireViewOrConceal} / {@code canView} へ渡すので canView を 2 回評価せず、ADMIN の本数は
+     *       未公開と公開で同じ（秘匿で 1 本も増えない）。</li>
+     *   <li>管理扱いの EP（自動割当履歴・影響件数）: 秘匿の基準は canManage ではなく canView（M3）なので、未公開では
+     *       canView 固有の「在籍する管理者以上か」（{@code isActiveAdminOrAbove}）の 5 本が足される。canManage は
+     *       秘匿ゲートの評価結果を後段の {@code requireManageOrConceal} へ渡して再評価しない。</li>
+     *   <li>変更依頼の作成: 未公開は秘匿ゲートの閲覧判定のあと本体が 409（INSERT しない）、公開は秘匿ゲートを通らず
+     *       INSERT するため本体の形が違う。</li>
+     * </ul>
+     */
+    private static final Map<ConcealedRead, long[]> EXPECTED_STATEMENTS = Map.of(
+            ConcealedRead.REQUEST_LIST, new long[]{13, 13, 6},
+            ConcealedRead.REQUEST_SUMMARY, new long[]{16, 16, 6},
+            ConcealedRead.ASSIGNMENT_RUNS, new long[]{13, 8, 6},
+            ConcealedRead.STATUS_IMPACT, new long[]{11, 6, 6},
+            ConcealedRead.CHANGE_REQUEST_LIST, new long[]{13, 13, 5},
+            ConcealedRead.CHANGE_REQUEST_CREATE, new long[]{15, 7, 6});
+
+    @ParameterizedTest(name = "AC-18b: {0}")
+    @EnumSource(ConcealedRead.class)
+    @DisplayName("AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系・変更依頼の SQL 本数を固定し、閲覧扱いの EP は秘匿で本数が増えない（canView を 2 回評価しない）")
+    void 参照系の未公開秘匿のクエリ回数(ConcealedRead ep) {
+        // JIT・キャッシュの初回コストを測定から外す（同じ呼び出しを 1 回流しておく）
+        countFacadeStatements(ep, adminId);
+        countFacadeStatements(ep, memberId);
+
+        long adminHidden = countFacadeStatements(ep, adminId);
+        long memberHidden = countFacadeStatements(ep, memberId);
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        countFacadeStatements(ep, adminId);
+        long adminVisible = countFacadeStatements(ep, adminId);
+        System.out.printf("[AC-18b] %s adminHidden=%d adminVisible=%d memberHidden=%d%n",
+                ep, adminHidden, adminVisible, memberHidden);
+
+        long[] expected = EXPECTED_STATEMENTS.get(ep);
+        assertThat(new long[]{adminHidden, adminVisible, memberHidden})
+                .as("%s の SQL 本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]", ep)
+                .containsExactly(expected);
+        if (ep == ConcealedRead.REQUEST_LIST || ep == ConcealedRead.REQUEST_SUMMARY
+                || ep == ConcealedRead.CHANGE_REQUEST_LIST) {
+            assertThat(adminHidden).as("%s: 閲覧権限ありの経路は未公開の秘匿で SQL が増えない", ep)
+                    .isEqualTo(adminVisible);
+        }
     }
 
     private long countStatements(Runnable action) {

@@ -282,7 +282,7 @@ INDEX idx_shift_change_requests_type (schedule_id, request_type, status)        
   - `CHECK (request_type IN ('SWAP_SELF','CHANGE_DATE','CHANGE_SLOT','CANCEL_SELF','OTHER'))`
   - `CHECK (status IN ('OPEN','ACCEPTED','REJECTED','WITHDRAWN'))`
 - **受付対象ステータス**: 対象スケジュールの `status` が `COLLECTING / ADJUSTING` のいずれかである場合のみ新規作成可能。`PUBLISHED / ARCHIVED` は `shift_swap_requests`（交代）の管轄となるため、本テーブルでは受け付けない（Service 層で 409 Conflict）。`DRAFT` は未公開のシフト表で一般メンバーには存在ごと隠すため受け付けない（CMP-260905-1630。閲覧権限の無い人には認可ファサードが不在と同じ 404 `SHIFT_001` を先に返し、閲覧権限のある管理者の形には 409）。既に未公開のシフト表に残っている依頼の扱いは [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)
-- **提出可能期間**: `shift_schedules.status` が `PUBLISHED` に遷移するまで提出可能。`request_deadline`（希望提出締切）とは別軸で、あくまで公開前ならいつでも変更依頼を出せる
+- **提出可能期間**: `shift_schedules.status` が `COLLECTING` または `ADJUSTING` の間だけ提出可能（`DRAFT` は CMP-260905-1630 で受付外、`PUBLISHED` 以降は交代の管轄）。`request_deadline`（希望提出締切）とは別軸で、この 2 状態の間なら締切後でも変更依頼を出せる
 - **ステータスライフサイクル**:
   - `OPEN` → `ACCEPTED`（管理者が実際にスロットを手動修正して受諾）
   - `OPEN` → `REJECTED`（管理者が理由付きで却下）

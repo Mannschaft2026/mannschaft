@@ -39,8 +39,9 @@ public class ShiftBreakWarningFacade {
     public List<ShiftBreakWarningResponse> listBreakWarnings(Long scheduleId, Long userId) {
         ShiftScheduleScope scope = slotService.resolveScheduleScope(scheduleId);
         // 越境は不在と同じ 404、在籍の無い user_roles のみの管理者は所属者向けの 403、未公開は一般メンバーに 404。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         return breakWarningService.listBreakWarnings(scheduleId);
     }
 }

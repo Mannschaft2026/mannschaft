@@ -30,6 +30,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * クラスパス走査し、クラスの {@code @RequestMapping} とメソッドのマッピングを連結した「METHOD path」を作る
  * （{@code ShiftPdfController} のようにクラス側だけに path を持つものも連結で拾う）。新しい GET を足したのに
  * どちらの表にも載せなければ失敗する。表に載っているのに Controller から消えた EP も失敗させる（表の陳腐化防止）。</p>
+ *
+ * <p>メソッド側の {@code @RequestMapping} で HTTP メソッドを指定しない（＝全メソッドを受ける）ハンドラは GET も
+ * 受けるので、GET として分類を強制する（指定漏れで番人をすり抜けさせない）。</p>
+ *
+ * <p><b>走査範囲は {@value #CONTROLLER_PACKAGE} パッケージに限る。</b>他パッケージからシフトのデータを返す EP
+ * （例: ダッシュボードの要対応のシフト希望など）は本番人の対象外で、それぞれの機能の IT が未公開の扱いを固定する。</p>
  */
 @DisplayName("CMP-260905-1630 番人: shift の参照系は未公開の存在秘匿の検査表か除外表に分類されている")
 class ShiftUnpublishedReadConcealmentCoverageGuardTest {
@@ -107,6 +113,31 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
                 "POST " + SHIFTS + "/change-requests");
     }
 
+    @Test
+    @DisplayName("HTTP メソッド未指定の @RequestMapping ハンドラは GET として拾い、分類を強制する")
+    void メソッド未指定のハンドラはGET扱い() {
+        assertThat(endpointsOf(MethodlessMappingController.class)).containsExactlyInAnyOrder(
+                "GET " + SHIFTS + "/guard-fixture/any",
+                "POST " + SHIFTS + "/guard-fixture/post");
+    }
+
+    /**
+     * 走査の分岐を確かめるための架空のマッピング。{@code @RestController} を付けない（付けると他の IT の
+     * コンポーネント走査で実在の EP として登録されてしまう。{@link #endpointsOf} は注釈の有無を見ない）。
+     */
+    @RequestMapping(SHIFTS + "/guard-fixture")
+    static class MethodlessMappingController {
+        @RequestMapping("/any")
+        public String any() {
+            return "";
+        }
+
+        @RequestMapping(path = "/post", method = RequestMethod.POST)
+        public String post() {
+            return "";
+        }
+    }
+
     private static Set<String> coveredByIt() {
         Set<String> covered = new HashSet<>();
         for (ShiftUnpublishedReadConcealmentContractIT.Ep ep : ShiftUnpublishedReadConcealmentContractIT.Ep.values()) {
@@ -122,26 +153,39 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         Set<String> endpoints = new TreeSet<>();
         for (BeanDefinition definition : scanner.findCandidateComponents(CONTROLLER_PACKAGE)) {
-            Class<?> controller = Class.forName(definition.getBeanClassName());
-            RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(controller, RequestMapping.class);
-            String[] prefixes = classMapping == null ? new String[]{""} : paths(classMapping);
-            for (Method method : controller.getDeclaredMethods()) {
-                RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
-                if (mapping == null) {
-                    continue;
-                }
-                for (RequestMethod httpMethod : mapping.method()) {
-                    for (String prefix : prefixes) {
-                        for (String suffix : paths(mapping)) {
-                            endpoints.add(httpMethod.name() + " " + prefix + suffix);
-                        }
-                    }
-                }
-            }
+            endpoints.addAll(endpointsOf(Class.forName(definition.getBeanClassName())));
         }
         return endpoints.stream()
                 .filter(e -> e.startsWith("GET ") || e.equals("POST " + SHIFTS + "/change-requests"))
                 .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /**
+     * 1 つの Controller が宣言する「METHOD path」。HTTP メソッド未指定のハンドラは全メソッドを受けるので GET として返す
+     * （クラス側の {@code @RequestMapping} に method があればそれに従う）。
+     */
+    static Set<String> endpointsOf(Class<?> controller) {
+        RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(controller, RequestMapping.class);
+        String[] prefixes = classMapping == null ? new String[]{""} : paths(classMapping);
+        RequestMethod[] classMethods = classMapping == null ? new RequestMethod[0] : classMapping.method();
+        Set<String> endpoints = new TreeSet<>();
+        for (Method method : controller.getDeclaredMethods()) {
+            RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
+            if (mapping == null) {
+                continue;
+            }
+            RequestMethod[] httpMethods = mapping.method().length > 0 ? mapping.method()
+                    : classMethods.length > 0 ? classMethods
+                    : new RequestMethod[]{RequestMethod.GET};
+            for (RequestMethod httpMethod : httpMethods) {
+                for (String prefix : prefixes) {
+                    for (String suffix : paths(mapping)) {
+                        endpoints.add(httpMethod.name() + " " + prefix + suffix);
+                    }
+                }
+            }
+        }
+        return endpoints;
     }
 
     private static String[] paths(RequestMapping mapping) {

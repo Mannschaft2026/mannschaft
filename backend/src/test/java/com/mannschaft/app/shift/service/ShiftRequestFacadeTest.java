@@ -74,6 +74,8 @@ class ShiftRequestFacadeTest {
     void 一覧とサマリー_scope解決1回と秘匿の順序() {
         given(requestService.resolveScheduleScope(SCHEDULE_ID)).willReturn(SCOPE);
         given(roleService.getMemberCandidateUserIdsByTeamId(TEAM_ID)).willReturn(List.of());
+        given(manageGate.concealHiddenFromNonViewer(USER_ID, SCOPE, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND))
+                .willReturn(ShiftManageAccessGate.ViewAccess.VIEWER);
 
         facade.listRequests(SCHEDULE_ID, USER_ID);
         facade.getRequestSummary(SCHEDULE_ID, USER_ID);
@@ -82,7 +84,9 @@ class ShiftRequestFacadeTest {
         for (int i = 0; i < 2; i++) {
             order.verify(requestService).resolveScheduleScope(SCHEDULE_ID);
             order.verify(manageGate).concealHiddenFromNonViewer(USER_ID, SCOPE, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-            order.verify(manageGate).requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            // 秘匿ゲートが評価した結果をそのまま閲覧認可へ渡す（canView を 2 回評価しない）。
+            order.verify(manageGate).requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
+                    ShiftManageAccessGate.ViewAccess.VIEWER);
         }
         // scope の解決は各 EP で 1 回だけ（2 EP で計 2 回）。スケジュールを別経路で読み直さない。
         verify(requestService, org.mockito.Mockito.times(2)).resolveScheduleScope(SCHEDULE_ID);
@@ -98,6 +102,7 @@ class ShiftRequestFacadeTest {
         assertThatThrownBy(() -> facade.listRequests(SCHEDULE_ID, USER_ID)).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> facade.getRequestSummary(SCHEDULE_ID, USER_ID)).isInstanceOf(BusinessException.class);
         verify(manageGate, never()).requireViewOrConceal(any(), any(), any());
+        verify(manageGate, never()).requireViewOrConceal(any(), any(), any(), any());
         verify(requestService, never()).listRequests(any());
         verify(requestService, never()).getRequestSummary(any(), any());
         verifyNoInteractions(roleService);
@@ -113,7 +118,8 @@ class ShiftRequestFacadeTest {
 
         InOrder order = inOrder(requestService, manageGate);
         order.verify(requestService).resolveScheduleScope(SCHEDULE_ID);
-        order.verify(manageGate).requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        order.verify(manageGate).requireViewOrConceal(eq(USER_ID), eq(TEAM_ID),
+                eq(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND), any());
         order.verify(requestService).listRequests(SCHEDULE_ID);
     }
 
@@ -123,7 +129,7 @@ class ShiftRequestFacadeTest {
         given(requestService.resolveScheduleScope(SCHEDULE_ID))
                 .willReturn(SCOPE);
         doThrow(new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND)).when(manageGate)
-                .requireViewOrConceal(any(), any(), any());
+                .requireViewOrConceal(any(), any(), any(), any());
 
         assertThatThrownBy(() -> facade.listRequests(SCHEDULE_ID, USER_ID)).isInstanceOf(BusinessException.class);
         verify(requestService, never()).listRequests(any());
@@ -142,7 +148,8 @@ class ShiftRequestFacadeTest {
 
         InOrder order = inOrder(requestService, manageGate, roleService);
         order.verify(requestService).resolveScheduleScope(SCHEDULE_ID);
-        order.verify(manageGate).requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        order.verify(manageGate).requireViewOrConceal(eq(USER_ID), eq(TEAM_ID),
+                eq(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND), any());
         order.verify(roleService).getMemberCandidateUserIdsByTeamId(TEAM_ID);
         order.verify(requestService).getRequestSummary(SCHEDULE_ID, candidates);
     }

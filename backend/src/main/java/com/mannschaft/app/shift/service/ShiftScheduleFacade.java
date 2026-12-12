@@ -261,8 +261,10 @@ public class ShiftScheduleFacade {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
         // CMP-260905-1630: 未公開の秘匿は action 不正（400）・状態不一致（409）・管理者ゲート（403）より先。
         // 一般メンバーに未公開シフト表の実在を 403/400/409 と不在 404 の差で読ませない。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        requireAdmin(scope, userId);
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        // 秘匿ゲートで評価した結果（canManage を含む）を渡し、管理者判定を 2 回評価しない。
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         ShiftStatusImpactAction parsed = EnumInputParser.parse(ShiftStatusImpactAction.class, action, "action");
         return switch (parsed) {
             case ARCHIVE -> {
@@ -305,9 +307,10 @@ public class ShiftScheduleFacade {
     public ShiftScheduleSummaryResponse getScheduleSummary(Long id, Long userId) {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
         // 管理者限定でも、未公開への403と不在404との差から存在が分かる。SUPPORTERの既存403は維持する。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        // サマリーは閲覧扱い（閲覧切替 ON の DEPUTY_ADMIN にも許す）。
-        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        // サマリーは閲覧扱い（閲覧切替 ON の DEPUTY_ADMIN にも許す）。評価済みの結果を渡し canView を 2 回評価しない。
+        manageGate.requireViewOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         return scheduleService.getScheduleSummary(id);
     }
 
