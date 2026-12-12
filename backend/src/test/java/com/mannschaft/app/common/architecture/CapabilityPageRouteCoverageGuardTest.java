@@ -48,6 +48,7 @@ class CapabilityPageRouteCoverageGuardTest {
     private static final Path PAGES_DIR = Paths.get("frontend", "app", "pages");
 
     private static final Pattern DYNAMIC_SEGMENT = Pattern.compile("^\\[{1,2}(?:\\.\\.\\.)?([A-Za-z0-9_]+)]{1,2}$");
+    private static final Pattern PARTIAL_PARAM = Pattern.compile("\\[{1,2}(?:\\.\\.\\.)?([A-Za-z0-9_]+)]{1,2}");
     private static final List<String> TOKEN_NAME_KEYWORDS =
             List.of("token", "secret", "code", "key", "hash", "signature");
     private static final Pattern PAGE_FILE = Pattern.compile(".*\\.(vue|ts|tsx|js|jsx|mjs)$");
@@ -85,7 +86,7 @@ class CapabilityPageRouteCoverageGuardTest {
     }
 
     @Test
-    @DisplayName("番人が効くこと: ディレクトリ型・catch-all・他の名前・途中の動的セグメントも拾う")
+    @DisplayName("番人が効くこと: ディレクトリ型・catch-all・他の名前・途中の動的セグメント・部分パラメータも拾う")
     void 色々な形のトークンページを拾う(@TempDir Path pagesDir) throws IOException {
         touch(pagesDir.resolve("teams/[slug]/preview/[previewToken]/index.vue"));
         touch(pagesDir.resolve("a/[...secretCode].vue"));
@@ -94,13 +95,16 @@ class CapabilityPageRouteCoverageGuardTest {
         touch(pagesDir.resolve("d/[TOKEN].vue"));
         touch(pagesDir.resolve("e/[token].spec.ts"));
         touch(pagesDir.resolve("f/[id].vue"));
+        touch(pagesDir.resolve("g/invite-[token].vue"));
+        touch(pagesDir.resolve("h/page-[id].vue"));
 
         assertThat(violations(pagesDir, List.of())).containsExactlyInAnyOrder(
                 "表に無い: /teams/*/preview/{token}（teams/[slug]/preview/[previewToken]/index.vue）",
                 "表に無い: /a/{token}（a/[...secretCode].vue）",
                 "表に無い: /b/{token}（b/[[apiKey]].vue）",
                 "表に無い: /c/{token}（c/[signature]/[id].vue）",
-                "表に無い: /d/{token}（d/[TOKEN].vue）");
+                "表に無い: /d/{token}（d/[TOKEN].vue）",
+                "部分パラメータのトークンは表で伏せられない（[token] だけのセグメントにする）: g/invite-[token].vue");
     }
 
     @Test
@@ -135,7 +139,19 @@ class CapabilityPageRouteCoverageGuardTest {
                 }
                 Matcher dynamic = DYNAMIC_SEGMENT.matcher(segment);
                 if (!dynamic.matches()) {
-                    template.append('/').append(segment.toLowerCase(Locale.ROOT));
+                    if (segment.indexOf('[') < 0) {
+                        template.append('/').append(segment.toLowerCase(Locale.ROOT));
+                        continue;
+                    }
+                    // abc-[token] のような部分パラメータは表（セグメント単位）で表せないので、トークン系なら赤にする
+                    Matcher partial = PARTIAL_PARAM.matcher(segment);
+                    while (partial.find()) {
+                        if (isTokenName(partial.group(1))) {
+                            violations.add("部分パラメータのトークンは表で伏せられない（[token] だけのセグメントにする）: "
+                                    + relative);
+                        }
+                    }
+                    template.append("/*");
                     continue;
                 }
                 if (!isTokenName(dynamic.group(1))) {
