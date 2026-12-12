@@ -995,6 +995,9 @@ class BlogPostServiceTest {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
             ReflectionTestUtils.setField(original, "socialProfileId", 77L);
+            // CMP-261202-1736: 複製元が発行済みのプレビュートークンを持っていても、複製へは引き継がない
+            ReflectionTestUtils.setField(original, "previewTokenHash", "a".repeat(64));
+            ReflectionTestUtils.setField(original, "previewTokenExpiresAt", java.time.LocalDateTime.of(2026, 12, 31, 0, 0));
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
             given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
@@ -1013,6 +1016,8 @@ class BlogPostServiceTest {
             assertThat(captor.getValue().getTitle()).isEqualTo("テスト記事（コピー）");
             assertThat(captor.getValue().getSocialProfileId()).as("名義を引き継ぐ").isEqualTo(77L);
             assertThat(captor.getValue().getStatus()).isEqualTo(PostStatus.DRAFT);
+            assertThat(captor.getValue().getPreviewTokenHash()).as("プレビュートークンは引き継がない").isNull();
+            assertThat(captor.getValue().getPreviewTokenExpiresAt()).isNull();
         }
     }
 
@@ -1058,10 +1063,11 @@ class BlogPostServiceTest {
         @Test
         @DisplayName("issuePreviewToken: shareService に委譲される")
         void プレビュートークン発行_委譲() {
-            BlogPostResponse expected = createPostResponse();
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse expected = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
             given(shareService.issuePreviewToken(POST_ID, USER_ID)).willReturn(expected);
 
-            BlogPostResponse result = service.issuePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
 
             assertThat(result).isSameAs(expected);
             verify(shareService).issuePreviewToken(POST_ID, USER_ID);
@@ -1460,24 +1466,6 @@ class BlogPostServiceTest {
             assertThat(result.getContent().get(0).getAccessState()).isEqualTo(ContentAccessState.LOCKED.name());
             // 一覧でも title / excerpt は残る
             assertThat(result.getContent().get(0).getContent().title()).isEqualTo("タイトル");
-        }
-
-        @Test
-        @DisplayName("AC-15: preview-token 経路 → ゲート適用（未課金で body=null）")
-        void AC15_プレビュートークン経路_ゲート適用() {
-            BlogPostEntity entity = postWithId();
-            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "slug")).willReturn(Optional.of(entity));
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(responseWithBody());
-            try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
-                su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
-                        .willReturn(new GateCheckResponse(false, false, List.of()));
-
-                BlogPostResponse result = service.getBySlugWithPreviewToken(
-                        TEAM_ID, null, null, "slug", "tok-123");
-
-                assertThat(result.getContent().body()).isEqualTo((String) null);
-            }
         }
 
         @Test

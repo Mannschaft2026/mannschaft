@@ -689,6 +689,32 @@ public class DefaultAccessControlService implements AccessControlService {
     }
 
     /**
+     * 当該スコープに、{@code excludedUserId} 以外の「ADMIN、または指定 Permission を持つ DEPUTY_ADMIN」が
+     * 1 人以上いるかを判定する（来場者予約の自己承認の制限。2026-12-09 マスター裁定・CMP-261209-0947）。
+     *
+     * <p>判定の意味論は {@link #hasAdminOrPermissionInScope} の DEPUTY_ADMIN 経路（{@code rp.is_default = 1}・
+     * 権限グループはそのスコープのもので論理削除されていないもの）に揃え、加えて次の者を数えない:
+     * 退会（{@code users.deleted_at}）・非 ACTIVE の利用者、そのスコープを脱退（{@code memberships.left_at}）した者、
+     * SYSTEM_ADMIN（{@code user_roles} にスコープ列が無いため構造的に入らない）、他スコープ・親子スコープの権限者。</p>
+     *
+     * @throws IllegalArgumentException scopeType が TEAM / ORGANIZATION 以外の場合
+     */
+    @Override
+    public boolean hasOtherAdminOrPermissionHolderInScope(
+            Long excludedUserId, Long scopeId, String scopeType, String permissionName) {
+        if ("TEAM".equals(scopeType)) {
+            return userRoleRepository.countOtherAdminOrPermissionHoldersInTeam(
+                    excludedUserId, scopeId, permissionName) > 0;
+        }
+        if ("ORGANIZATION".equals(scopeType)) {
+            return userRoleRepository.countOtherAdminOrPermissionHoldersInOrganization(
+                    excludedUserId, scopeId, permissionName) > 0;
+        }
+        throw new IllegalArgumentException(
+                "hasOtherAdminOrPermissionHolderInScope は TEAM / ORGANIZATION のみ対応します: " + scopeType);
+    }
+
+    /**
      * {@link #hasAdminOrPermissionInScope} の例外版。違反時は 403（COMMON_002）。
      *
      * @throws BusinessException        権限なしの場合（COMMON_002）

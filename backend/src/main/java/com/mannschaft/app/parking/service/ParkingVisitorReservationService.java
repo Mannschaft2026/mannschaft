@@ -182,13 +182,22 @@ public class ParkingVisitorReservationService {
     /**
      * 予約を承認する（ADMIN または MANAGE_PARKING 保有者のみ）。
      *
-     * @param canManage 操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
+     * <p>自己承認の制限（2026-12-09 マスター裁定・CMP-261209-0947）: 予約者本人による承認は、同じスコープに
+     * 本人以外の承認権限者がいれば 403（{@code PARKING_036}）。本人しかいなければ従来どおり承認できる。
+     * 判定順は 権限（403 {@code COMMON_002}）→ スコープ内の予約の存在（404 {@code PARKING_006}）→
+     * 自己承認（403 {@code PARKING_036}）→ 状態（409 {@code PARKING_023}）。</p>
+     *
+     * @param canManage           操作権限の有無（{@link ParkingApplicationAccessPolicy#canManage} の結果）
+     * @param otherManagerExists  本人以外の承認権限者の有無（{@link ParkingApplicationAccessPolicy#hasOtherManager} の結果）
      */
     @Transactional
     public VisitorReservationResponse approve(String scopeType, Long scopeId, Long id, Long approvedBy,
-                                              boolean canManage) {
+                                              boolean canManage, boolean otherManagerExists) {
         requireManage(canManage);
         ParkingVisitorReservationEntity entity = findScopeReservationOrThrow(scopeType, scopeId, id);
+        if (otherManagerExists && entity.getReservedBy().equals(approvedBy)) {
+            throw new BusinessException(ParkingErrorCode.VISITOR_SELF_APPROVAL_FORBIDDEN);
+        }
         if (entity.getStatus() != VisitorReservationStatus.PENDING_APPROVAL) {
             throw new BusinessException(ParkingErrorCode.INVALID_VISITOR_STATUS);
         }
