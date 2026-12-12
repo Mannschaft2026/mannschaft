@@ -571,7 +571,9 @@
       "title": "Mannschaft - Plataforma de gestión de equipos todo en uno",
       "description": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat, pagos y más.",
       "og_title": "Mannschaft - Maximiza el potencial de tu equipo",
-      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos."
+      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos.",
+      "description_closed": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat y más.",
+      "og_description_closed": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda y chat."
     },
     "era_themes": {
       "switcher": {
@@ -814,7 +816,7 @@
           "Las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad — elegir muchos puede requerir un plan de pago."
         ],
         "pricing_note_closed_segments": [
-          "Actualmente ofrecemos las funciones básicas de forma gratuita.",
+          "Actualmente ofrecemos las funciones básicas de forma gratuita. ",
           "Los planes de pago están en preparación."
         ],
         "growing_title": "Mannschaft sigue creciendo.",

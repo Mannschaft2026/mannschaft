@@ -16,6 +16,8 @@ const LpFeatureChips = (await import('~/components/landing/v2/LpFeatureChips.vue
 const LpUseCaseRow = (await import('~/components/landing/v2/LpUseCaseRow.vue')).default
 const LpFinalCta = (await import('~/components/landing/v2/LpFinalCta.vue')).default
 const LandingFaq = (await import('~/components/landing/LandingFaq.vue')).default
+const LandingFeatures = (await import('~/components/landing/LandingFeatures.vue')).default
+const IndexPage = (await import('~/pages/index.vue')).default
 const ProductPage = (await import('~/pages/product.vue')).default
 
 const CLOSED_FEATURES = ['shift', 'survey', 'billing', 'matching', 'wallet', 'village', 'karte']
@@ -131,6 +133,53 @@ describe('LP の範囲外導線（先行リリース A4-2 T7）', () => {
     })
   })
 
+  describe('LandingFeatures（旧テーマ）', () => {
+    it.each<ClosureState>(['closed', 'unknown'])('%s では範囲外の /features カードを出さない', async (state) => {
+      setClosure(state)
+      const hrefs = (await mountSuspended(LandingFeatures)).findAll('a').map((a) => a.attributes('href'))
+      expect(hrefs).toEqual(['/features/team', '/features/calendar', '/features/chat', '/features/gallery'])
+    })
+    it('開放中は 8 件', async () => {
+      setClosure('open')
+      expect((await mountSuspended(LandingFeatures)).findAll('a').length).toBe(8)
+    })
+  })
+
+  describe('英語で閉鎖中の料金注記', () => {
+    it('2 文が空白で区切られて連結表示にならない', async () => {
+      const i18n = useNuxtApp().$i18n
+      await i18n.setLocale('en')
+      try {
+        setClosure('closed')
+        const text = (await mountSuspended(LpFeatureChips)).text()
+        expect(text).toContain('currently free. Paid plans are in preparation.')
+      } finally {
+        await i18n.setLocale('ja')
+      }
+    })
+  })
+
+  describe('SEO（OGP は SSR で出る）', () => {
+    async function ogDescription(): Promise<string> {
+      const head = useNuxtApp().runWithContext(() => injectHead())
+      const tags = await head.resolveTags()
+      return String(tags.find((tag) => tag.tag === 'meta' && tag.props.property === 'og:description')?.props.content ?? '')
+    }
+    it.each<ClosureState>(['closed', 'unknown'])('%s では決済に触れない説明文', async (state) => {
+      setClosure(state)
+      await mountSuspended(IndexPage)
+      await nextTick()
+      expect(await ogDescription()).toContain('チャットまで')
+      expect(await ogDescription()).not.toContain('決済')
+    })
+    it('開放中は従来の説明文', async () => {
+      setClosure('open')
+      await mountSuspended(IndexPage)
+      await nextTick()
+      expect(await ogDescription()).toContain('決済まで')
+    })
+  })
+
   describe('/product', () => {
     it.each<ClosureState>(['closed', 'unknown'])('(AC-1/4) %s では /pricing と範囲外の /features を出さない', async (state) => {
       setClosure(state)
@@ -141,6 +190,8 @@ describe('LP の範囲外導線（先行リリース A4-2 T7）', () => {
         expect(hrefs, slug).not.toContain(`/features/${slug}`)
       }
       expect(hrefs).toContain('/features/team')
+      expect(wrapper.find('[data-testid="product-pricing-section"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('すべてのプランを無料')
     })
 
     it('(AC-2) 開放中は /pricing と全 8 件の /features が出る', async () => {

@@ -571,7 +571,9 @@
       "title": "Mannschaft - All-in-One Team Management Platform",
       "description": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, payments, and more.",
       "og_title": "Mannschaft - Maximize your team's potential",
-      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments."
+      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments.",
+      "description_closed": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, and more.",
+      "og_description_closed": "Everything for team management in one place. Members, schedules, and chat."
     },
     "era_themes": {
       "switcher": {
@@ -814,7 +816,7 @@
           "Core features are free. Add-on modules are opt-in — pick only what you need (picking many may require a paid plan)."
         ],
         "pricing_note_closed_segments": [
-          "Core features are currently free.",
+          "Core features are currently free. ",
           "Paid plans are in preparation."
         ],
         "growing_title": "Mannschaft is still growing.",

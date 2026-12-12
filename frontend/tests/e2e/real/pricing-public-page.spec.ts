@@ -11,7 +11,7 @@
  *
  * 先行リリース（CMP-261201-2347 A4-2 T7）: /pricing は範囲外ページで、閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED が
  * OFF（閉鎖中）のときは SSR で 404 になり、/product・LP の料金導線も出ない。この spec は閉鎖キーが ON（開放）の
- * 環境（範囲外 API を開いて回す e2e-real-smoke と同じ前提）で回す。閉鎖中の 404・導線の消去は、
+ * 環境で回す（playwright-real 設定の対象だが、CI の通常ジョブでは実 BE を立てて回していない。開放環境を手元で立てたときに実行する）。閉鎖中の 404・導線の消去は、
  * 閉鎖キーを管理 API で切り替える専用設定 playwright-cmp261201-2347-closure.config.ts の
  * cmp-261201-2347-route-closure.real.spec.ts が検証する。BE を共有する他 spec と並べて閉鎖キーを
  * 切り替えると互いの前提を壊すので、この spec は切り替えず、前提が閉のときは理由つきで失敗させる。

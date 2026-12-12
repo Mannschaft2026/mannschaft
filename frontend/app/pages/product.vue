@@ -28,6 +28,8 @@ const features = [
 
 // /pricing と範囲外の /features/{slug}（shift・forms・billing・matching）は先行リリースの閉鎖中・未取得のあいだ導線を隠す。
 const { isRouteAvailable, filterAvailable } = useRouteAvailability()
+// 料金節（ベータ期間中は全プラン無料の注記）は、閉鎖中の「有料プランは準備中」と食い違うため閉鎖中・未取得は節ごと隠す。
+const scopeOpen = useExtendedScopeOpen()
 const visibleFeatures = computed(() => filterAvailable(features, (f) => `/features/${f.slug}`))
 </script>
 
@@ -78,7 +80,7 @@ const visibleFeatures = computed(() => filterAvailable(features, (f) => `/featur
       </div>
 
       <!-- 料金プラン（F20.1 AC-41: 誠実表示。未確定価格は表示しない） -->
-      <div class="mb-16">
+      <div v-if="scopeOpen" class="mb-16" data-testid="product-pricing-section">
         <h2 class="mb-6 text-center text-2xl font-bold text-surface-900 dark:text-white">
           {{ t('billing.lp.heading') }}
         </h2>

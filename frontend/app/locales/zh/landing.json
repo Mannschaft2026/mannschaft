@@ -571,7 +571,9 @@
       "title": "Mannschaft - 一体化团队管理平台",
       "description": "Mannschaft 是面向体育团队、社区和企业的一体化管理平台——成员管理、日程、聊天、支付等一应俱全。",
       "og_title": "Mannschaft - 最大化团队潜力",
-      "og_description": "团队管理一站式解决。成员、日程、聊天、支付全覆盖。"
+      "og_description": "团队管理一站式解决。成员、日程、聊天、支付全覆盖。",
+      "description_closed": "Mannschaft 是面向体育团队、社区和企业的一体化管理平台——成员管理、日程、聊天等一应俱全。",
+      "og_description_closed": "团队管理一站式解决。成员、日程、聊天全覆盖。"
     },
     "era_themes": {
       "switcher": {
