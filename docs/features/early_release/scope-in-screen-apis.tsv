@@ -37,7 +37,7 @@ POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGrou
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
 GET	/api/v1/feedbacks/me	in	admin	FeedbackController		1
-GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		1
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		2
 GET	/api/v1/system-admin/feedbacks	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/respond	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/status	in	admin	SystemAdminFeedbackController		1
@@ -197,6 +197,8 @@ PUT	/api/v1/blog/posts/{id}	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/auto-save	in	cms	BlogPostController		1
 POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		4
 GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
+DELETE	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
+POST	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/public-visible	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
 DELETE	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
@@ -205,6 +207,7 @@ GET	/api/v1/blog/tags	in	cms	BlogTagController		4
 POST	/api/v1/blog/tags	in	cms	BlogTagController		9
 DELETE	/api/v1/blog/tags/{id}	in	cms	BlogTagController		4
 PUT	/api/v1/blog/tags/{id}	in	cms	BlogTagController		1
+GET	/api/v1/public/blog-posts/preview/{token}	in	cms	BlogPreviewController		1
 GET	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		3
 POST	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		2
 DELETE	/api/v1/users/me/blog/posts/{id}	in	cms	PersonalBlogController		2
@@ -367,7 +370,7 @@ POST	/api/v1/notifications/{notificationId}/unread	in	notification	NotificationC
 GET	/api/v1/organizations/{orgId}/notification-credits/balance	in	notification	NotificationCreditController		2
 GET	/api/v1/organizations/{orgId}/notification-credits/purchases	in	notification	NotificationCreditController		1
 GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibilityController		2
-POST	/api/v1/organizations	in	organization	OrganizationController		5
+POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		38
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		43
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
@@ -549,7 +552,7 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/publish	in	survey	SurveyCo
 POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	SurveyQuestionController		6
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
-POST	/api/v1/teams	in	team	TeamController		5
+POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		60
 GET	/api/v1/teams/slug-available	in	team	TeamController		61
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		17
@@ -582,6 +585,7 @@ PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1
 PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
+GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
 GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
@@ -641,8 +645,6 @@ POST	/api/v1/events/{eventId}/registrations/{registrationId}/approve	out	event	E
 POST	/api/v1/events/{eventId}/registrations/{registrationId}/reject	out	event	EventRegistrationController	A4	1
 GET	/api/v1/events/{eventId}/tickets	out	event	EventTicketController	A4	1
 POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
-GET	/api/v1/public/organizations/{slug}/faqs	out	faq	PublicFaqController	A4	1
-GET	/api/v1/public/teams/{teamId}/faqs	out	faq	PublicFaqController	A4	1
 POST	/api/v1/me/favorites	out	favorite	FavoriteController	A4	3
 GET	/api/v1/me/favorites/check	out	favorite	FavoriteController	A4	3
 DELETE	/api/v1/me/favorites/{favoriteId}	out	favorite	FavoriteController	A4	3
@@ -685,8 +687,6 @@ POST	/api/v1/{scope}/{scopeId}/vendors	out	property	VendorController	A4	14
 DELETE	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
 PUT	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	out	property	VendorController	A4	9
-GET	/api/v1/public/organizations/{slug}/events	out	publicview	PublicEventController	A4	1
-GET	/api/v1/public/teams/{teamId}/events	out	publicview	PublicEventController	A4	1
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2

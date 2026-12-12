@@ -101,7 +101,8 @@
       "unprocessable": "该车位目前无法申请，已刷新列表。",
       "visitorReservationNotFound": "未找到访客预约。已刷新列表",
       "visitorInvalidStatus": "该访客预约在当前状态下无法操作。已刷新列表",
-      "visitorSelfCheckInDisabled": "此停车场的访客签到和完成仅限前台和管理员操作"
+      "visitorSelfCheckInDisabled": "此停车场的访客签到和完成仅限前台和管理员操作",
+      "visitorSelfApprovalForbidden": "由于还有其他可以审批的管理员，您不能自行审批自己的访客预约。请让其他管理员审批"
     },
     "settings": {
       "title": "停车场设置",

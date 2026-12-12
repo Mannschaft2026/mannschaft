@@ -10,6 +10,8 @@ import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.websocket.StompErrorCode;
+import com.mannschaft.app.corkboard.entity.CorkboardEntity;
+import com.mannschaft.app.corkboard.repository.CorkboardRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -130,6 +132,8 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
     private ChatChannelRepository chatChannelRepository;
     @Autowired
     private ChatChannelMemberRepository chatChannelMemberRepository;
+    @Autowired
+    private CorkboardRepository corkboardRepository;
     @Autowired
     private VillageRepository villageRepository;
     @Autowired
@@ -334,7 +338,7 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
     // 補助
     // =====================================================================
 
-    private record Fixture(Long teamId, Long otherTeamId, Long channelId, UUID villageId, UUID matchId) {
+    private record Fixture(Long teamId, Long otherTeamId, Long channelId, UUID villageId, UUID matchId, Long boardId) {
     }
 
     private Fixture createFixture() {
@@ -369,12 +373,15 @@ class ExtendedScopeStompClosureIT extends AbstractMySqlIntegrationTest {
         villageMembershipRepository.save(VillageMembershipEntity.builder().villageId(village.getId())
                 .subjectType(VillageSubjectType.USER).subjectId(SCOPE_ADMIN).role(VillageRole.VILLAGER)
                 .joinedAt(LocalDateTime.now()).build());
-        return new Fixture(teamId, otherTeamId, channel.getId(), village.getId(), UUID.randomUUID());
+        // CMP-261124-0159 PR-WS: コルクボードにも購読認可が付いたため、権限ある ADMIN が閲覧できる実在のチームのボードを使う
+        CorkboardEntity board = corkboardRepository.save(CorkboardEntity.builder()
+                .scopeType("TEAM").scopeId(teamId).ownerId(SCOPE_ADMIN).name("A2閉鎖のボード").build());
+        return new Fixture(teamId, otherTeamId, channel.getId(), village.getId(), UUID.randomUUID(), board.getId());
     }
 
     private String destinationOf(OutOfScopeTopic topic) {
         return switch (topic) {
-            case CORKBOARD -> "/topic/corkboard/926120601";
+            case CORKBOARD -> "/topic/corkboard/" + fixture.boardId();
             case MATCH_LIVE -> "/topic/matches/" + fixture.matchId() + "/live";
             case EMERGENCY_CLOSURE -> "/topic/teams/" + fixture.teamId() + "/emergency-closures/1/confirmations";
             case SIGNAGE -> "/topic/signage/926120601/update";

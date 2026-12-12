@@ -62,7 +62,8 @@
       "snsSettings": "SNS設定",
       "scheduleSettings": "スケジュール設定",
       "bulletinCategories": "掲示板カテゴリ管理",
-      "signage": "デジタルサイネージ"
+      "signage": "デジタルサイネージ",
+      "blogSettings": "ブログ設定"
     }
   }
 }

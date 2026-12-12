@@ -111,6 +111,7 @@
       "attendanceDate": "Zieldatum",
       "expectedArrivalTime": "Voraussichtliche Ankunftszeit",
       "expectedLeaveTime": "Voraussichtliche Abgangszeit",
+      "lateReasonLabel": "Grund für die Verspätung",
       "reasonDetail": "Details (optional)",
       "unacknowledged": "{count} unbestätigt",
       "noNotices": "Keine Benachrichtigungen",

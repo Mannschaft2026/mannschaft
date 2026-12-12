@@ -101,7 +101,8 @@
       "unprocessable": "Dieser Stellplatz kann derzeit nicht beantragt werden. Die Liste wurde aktualisiert.",
       "visitorReservationNotFound": "Besucherreservierung nicht gefunden. Die Liste wurde aktualisiert",
       "visitorInvalidStatus": "Diese Besucherreservierung kann im aktuellen Status nicht bearbeitet werden. Die Liste wurde aktualisiert",
-      "visitorSelfCheckInDisabled": "Auf diesem Parkplatz können nur Empfang und Verwaltung Besucher einchecken oder Reservierungen abschließen"
+      "visitorSelfCheckInDisabled": "Auf diesem Parkplatz können nur Empfang und Verwaltung Besucher einchecken oder Reservierungen abschließen",
+      "visitorSelfApprovalForbidden": "Da andere Verwaltende genehmigen können, können Sie Ihre eigene Besucherreservierung nicht selbst genehmigen. Bitten Sie eine andere verwaltende Person um die Genehmigung"
     },
     "settings": {
       "title": "Parkplatzeinstellungen",

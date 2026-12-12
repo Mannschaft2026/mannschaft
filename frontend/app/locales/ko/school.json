@@ -111,6 +111,7 @@
       "attendanceDate": "대상 날짜",
       "expectedArrivalTime": "등교 예정 시각",
       "expectedLeaveTime": "조퇴 예정 시각",
+      "lateReasonLabel": "지각 사유",
       "reasonDetail": "상세 내용（선택）",
       "unacknowledged": "미확인 {count}건",
       "noNotices": "연락이 없습니다",

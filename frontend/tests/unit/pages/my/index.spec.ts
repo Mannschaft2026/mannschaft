@@ -51,7 +51,12 @@ mockNuxtImport('useErrorReport', () => () => ({
 
 // ── 機能フラグストアのスタブ（middleware 側のテストと同じ差し替え方） ──
 let disabledKeys: Set<string>
+// 先行リリースの閉鎖状態（A4-2）。既存の各ケースは開で検証し、閉鎖中・未取得は専用ケースで切り替える。
+let closureState: 'open' | 'closed' | 'unknown' = 'open'
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  get closureState() {
+    return closureState
+  },
   publicLoaded: true,
   isEnabled: (key: string) => !disabledKeys.has(key),
   loadPublicFlags: vi.fn(async () => {}),
@@ -99,6 +104,7 @@ beforeAll(async () => {
 describe('pages/my/index.vue — カードの機能フラグ連動', () => {
   beforeEach(() => {
     disabledKeys = new Set()
+    closureState = 'open'
     mockListMyProgresses.mockClear()
     mockGetMyRecipients.mockReset().mockResolvedValue({ data: [] })
   })
@@ -216,5 +222,34 @@ describe('pages/my/index.vue — カードの機能フラグ連動', () => {
     expect(wrapper.findAll('a[href^="/my/school-attendance/"]')).toHaveLength(0)
     expect(wrapper.find(`a[href="${MY_SHIFT}"]`).exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it.each(['closed', 'unknown'] as const)('閉鎖状態 %s ではケア対象の取得をしない', async (state) => {
+    closureState = state
+
+    const links = await renderedLinks()
+
+    expect(mockGetMyRecipients).not.toHaveBeenCalled()
+    expect(links.some((href) => href.startsWith('/my/school-attendance/'))).toBe(false)
+    expect(links).toContain('/my/join-requests')
+  })
+
+  // 先行リリース A4-2（CMP-261201-2347）: 範囲外（閉鎖表）のカードは閉鎖中・閉鎖状態が未取得なら出さない。
+  it.each(['closed', 'unknown'] as const)('MY-009: 閉鎖状態 %s では閉鎖先のカードが消え、範囲内カードは残る', async (state) => {
+    closureState = state
+    const links = await renderedLinks()
+    // 大会参加費・領収書は閉鎖表に当たる（機能別キーは全 ON のまま）。
+    expect(links).not.toContain(TOURNAMENT_FEES)
+    expect(links).not.toContain(RECEIPTS)
+    expect(links).not.toContain(MY_SHIFT)
+    // 範囲内（閉鎖表に無い）のカードは残る（全部消える退化を殺す対のアサーション）。
+    expect(links).toContain('/my/join-requests')
+  })
+
+  it('MY-010: 閉鎖が開なら閉鎖先のカードも従来どおり出る', async () => {
+    closureState = 'open'
+    const links = await renderedLinks()
+    expect(links).toContain(TOURNAMENT_FEES)
+    expect(links).toContain(RECEIPTS)
   })
 })

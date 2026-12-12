@@ -23,6 +23,7 @@ describe('parkingErrors', () => {
     expect(resolveParkingErrorKey(apiError(409, 'PARKING_014'))).toBe('parking.errors.alreadyApplied')
     expect(resolveParkingErrorKey(apiError(404, 'PARKING_006'))).toBe('parking.errors.visitorReservationNotFound')
     expect(resolveParkingErrorKey(apiError(409, 'PARKING_023'))).toBe('parking.errors.visitorInvalidStatus')
+    expect(resolveParkingErrorKey(apiError(403, 'PARKING_036'))).toBe('parking.errors.visitorSelfApprovalForbidden')
     expect(resolveParkingErrorKey(apiError(403, 'PARKING_037'))).toBe('parking.errors.visitorSelfCheckInDisabled')
   })
   it('未知コードは HTTP ステータスで解決する', () => {

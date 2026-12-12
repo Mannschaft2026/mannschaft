@@ -7,6 +7,7 @@ import com.mannschaft.app.queue.dto.CounterResponse;
 import com.mannschaft.app.queue.dto.CreateCounterRequest;
 import com.mannschaft.app.queue.dto.UpdateCounterRequest;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueCounterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,6 +43,8 @@ public class QueueCounterController {
 
     private final QueueCounterService counterService;
     private final QueueAccessGuard accessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final QueueContentAccessGate contentGate;
 
     /**
      * カテゴリ配下のカウンター一覧を取得する。
@@ -52,7 +55,7 @@ public class QueueCounterController {
     public ResponseEntity<ApiResponse<List<CounterResponse>>> listCounters(
             @PathVariable Long teamId,
             @RequestParam Long categoryId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireCategoryInScope(categoryId, QueueScopeType.TEAM, teamId);
         List<CounterResponse> counters = counterService.listCounters(categoryId);
         return ResponseEntity.ok(ApiResponse.of(counters));
@@ -67,7 +70,7 @@ public class QueueCounterController {
     public ResponseEntity<ApiResponse<CounterResponse>> getCounter(
             @PathVariable Long teamId,
             @PathVariable Long counterId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         accessGuard.requireCounterInScope(counterId, QueueScopeType.TEAM, teamId);
         CounterResponse counter = counterService.getCounter(counterId);
         return ResponseEntity.ok(ApiResponse.of(counter));

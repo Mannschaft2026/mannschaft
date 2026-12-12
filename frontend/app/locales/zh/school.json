@@ -111,6 +111,7 @@
       "attendanceDate": "对象日期",
       "expectedArrivalTime": "预计到校时间",
       "expectedLeaveTime": "预计早退时间",
+      "lateReasonLabel": "迟到原因",
       "reasonDetail": "详情（可选）",
       "unacknowledged": "未确认 {count} 件",
       "noNotices": "暂无联络",

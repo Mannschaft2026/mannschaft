@@ -57,6 +57,8 @@ function login(status = 'ACTIVE'): void {
 describe('公開フラグの読み込みとログイン経路', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    // シフト導線（/my/shift）は先行リリースの閉鎖表にも当たるため、閉鎖は開にして公開フラグの読み込みだけを検証する（A4-2）。
+    useFeatureFlagStore().closureState = 'open'
     getPublicFlags.mockReset()
     getPublicFlags.mockResolvedValue(SHIFT_ON)
     useNavSettingsStore().features = [navFeature('my-shift', '/my/shift'), navFeature('todo', '/todos')]
