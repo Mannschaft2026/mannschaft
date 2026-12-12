@@ -326,7 +326,8 @@ public class ChatChannelService {
      * 権限ロールで判定するので対象外）。在籍の確認の後に非公開化・退会が先にコミットすると、終了した在籍に基づく OWNER 行を
      * 作れてしまう（非公開化は参加行を退出と同じトランザクションで消すため、後から作られた行は残る）。ロックは作成者と
      * 指定メンバーを 1 つの集合にまとめ（作成者を確認する場合は呼び出し側が集合に入れ、除外対象の {@code createdBy} を null にする）、
-     * 重複を除いて利用者 ID の昇順で取る（互いを指定した同時作成でも循環待ちを作らない）。</p>
+     * 重複を除いて利用者 ID の昇順で取る（互いを指定した同時作成でも循環待ちを作らない）。チーム系では在籍行より先にチーム行を
+     * {@code FOR SHARE} で取る（非公開化との循環待ちを作らない）。</p>
      */
     private void requireScopeMembershipForRequestedMembers(ChannelType channelType, Long teamId,
                                                             Long organizationId, List<Long> userIds, Long createdBy) {
@@ -346,6 +347,10 @@ public class ChatChannelService {
         }
         java.util.SortedSet<Long> toLock = new java.util.TreeSet<>();
         userIds.stream().filter(id -> id != null && !id.equals(createdBy)).forEach(toLock::add);
+        if (scopeType == ScopeType.TEAM && !toLock.isEmpty()) {
+            // 在籍行より先にチーム行を FOR SHARE で取り、非公開化（チーム行 FOR UPDATE → 在籍行）と直列化する
+            membershipService.lockTeamRowBeforeMembershipCheck(scopeId);
+        }
         for (Long userId : toLock) {
             requireActiveMembershipForUpdate(userId, scopeType, scopeId);
         }

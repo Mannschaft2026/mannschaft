@@ -132,7 +132,8 @@ class TeamVisibilityTransitionFacadeTest {
         verify(sharedFileLinkService).deactivateLinksForTeam(TEAM_ID);
         verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(21L, 22L, 23L));
         verify(chatTransition).revokeTeamChannelMemberships(TEAM_ID, List.of(31L));
-        verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, java.util.Set.of(21L, 22L, 23L, 31L));
+        // role 側にはサポーターだけを渡す（在籍付き GUEST は role 側が GUEST の区分として掃除する。AC-0159-106）
+        verify(roleTransition).cleanUpForMembersOnlyTransition(TEAM_ID, List.of(21L, 22L, 23L));
         verify(teamRepository).setMemberCount(TEAM_ID, 5L);
         verify(signageAccessTokenService).deactivateTokensForTeam(TEAM_ID);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
@@ -142,6 +143,27 @@ class TeamVisibilityTransitionFacadeTest {
         assertThat(event.removedGuestUserIds()).containsExactly(31L);
         assertThat(event.teamSlug()).isEqualTo("shiren");
         assertThat(event.actorUserId()).isEqualTo(ACTOR);
+    }
+
+    @Test
+    @DisplayName("AC-0159-53: 応答の removedSupporters は通知の宛先の数ではなく、実際に終えたサポーター在籍の数（匿名化済みの行も含む）")
+    void 応答の外したサポーター数は終えた在籍数() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 3L)));
+        given(roleTransition.findGuestUserIds(TEAM_ID)).willReturn(List.of());
+        given(membershipTransition.endForMembersOnlyTransition(TEAM_ID, List.of()))
+                .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(21L), List.of(), 3));
+        given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
+                .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(), 0));
+        UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
+
+        TeamResponse body = facade.updateTeam(TEAM_ID, req, ACTOR).getData();
+
+        assertThat(body.getVisibilityTransition().removedSupporters()).isEqualTo(3);
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(events.capture());
+        assertThat(((TeamMembersOnlyTransitionedEvent) events.getValue()).removedSupporterUserIds()).containsExactly(21L);
     }
 
     @Test

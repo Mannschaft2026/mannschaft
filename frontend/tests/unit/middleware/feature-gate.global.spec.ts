@@ -29,6 +29,8 @@ interface StoreStub {
   publicLoaded: boolean
   isEnabled: (key: string) => boolean
   loadPublicFlags: () => Promise<void>
+  closureState: 'open' | 'closed' | 'unknown'
+  loadClosureState: () => Promise<void>
 }
 
 let storeStub: StoreStub
@@ -48,6 +50,9 @@ function makeStore(overrides: Partial<StoreStub> = {}): StoreStub {
     publicLoaded: true,
     isEnabled: vi.fn(() => true),
     loadPublicFlags: vi.fn(async () => {}),
+    // 範囲外ルートの閉鎖（A4-1）は「開」を前提に、従来の機能別キー判定を検証する。
+    closureState: 'open',
+    loadClosureState: vi.fn(async () => {}),
     ...overrides,
   }
 }

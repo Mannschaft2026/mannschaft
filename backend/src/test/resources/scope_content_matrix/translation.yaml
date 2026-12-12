@@ -1,0 +1,64 @@
+# CMP-261124-0159 PR-W10 translation（翻訳本文・一覧・ダッシュボード・担当・設定）。権限あり=既存の認可どおり、権限なし=部外者と同一応答。
+# 翻訳設定は機能フラグ FEATURE_TRANSLATION_SEARCH_ENABLED を IT の中で開ける（既存値へ復元）。
+package: translation
+routes:
+  - id: R-translation-1
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/{translationId}
+    params: { translationId: "@translation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-2
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/dashboard
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-translation-3
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/content?contentType=BLOG_POST&contentId={sourceId}&language=en
+    params: { sourceId: "@source" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-4
+    method: GET
+    path: /api/v1/teams/{teamId}/translations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-5
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/content/all?contentType=BLOG_POST&contentId={sourceId}
+    params: { sourceId: "@source" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-6
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/assignments/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-7
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/assignments?translationId={translationId}
+    params: { translationId: "@translation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-translation-8
+    method: GET
+    path: /api/v1/teams/{teamId}/translations/config
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

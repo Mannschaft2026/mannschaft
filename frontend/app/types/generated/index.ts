@@ -13802,6 +13802,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/team/members/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 紹介写真の署名URLを取得 */
+        get: operations["getMemberProfilePhoto"];
+        put?: never;
+        /** 本人の紹介写真をアップロード */
+        post: operations["uploadMemberProfilePhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/team/members/bulk": {
         parameters: {
             query?: never;
@@ -29013,6 +29031,23 @@ export interface paths {
         patch: operations["setVisibility"];
         trace?: never;
     };
+    "/api/v1/team/pages/{id}/self-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** チーム紹介ページの本人編集許可を変更 */
+        patch: operations["updateSelfEdit"];
+        trace?: never;
+    };
     "/api/v1/team/pages/{id}/publish": {
         parameters: {
             query?: never;
@@ -29028,6 +29063,23 @@ export interface paths {
         head?: never;
         /** 公開ステータス変更 */
         patch: operations["changeStatus_6"];
+        trace?: never;
+    };
+    "/api/v1/team/members/{id}/self": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 本人のメンバー紹介を更新 */
+        patch: operations["selfEditMember"];
         trace?: never;
     };
     "/api/v1/team/members/reorder": {
@@ -41549,6 +41601,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 匿名公開フィーチャーフラグ取得 */
+        get: operations["getAnonymousFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/billing/plans": {
         parameters: {
             query?: never;
@@ -53729,6 +53798,7 @@ export interface components {
             /** Format: int32 */
             visitorReservationMaxDaysAhead?: number;
             visitorReservationRequiresApproval?: boolean;
+            visitorSelfCheckInAllowed?: boolean;
         };
         UpdateListingRequest: {
             /** Format: date */
@@ -66092,6 +66162,12 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        ApiResponseMemberProfilePhotoResponse: {
+            data?: components["schemas"]["MemberProfilePhotoResponse"];
+        };
+        MemberProfilePhotoResponse: {
+            signedUrl?: string;
+        };
         BulkCreateMemberRequest: {
             members: components["schemas"]["BulkMemberItem"][];
             /** Format: int64 */
@@ -74830,6 +74906,13 @@ export interface components {
         };
         SetVisibilityRequest: {
             isPublic: boolean;
+        };
+        UpdatePageSelfEditRequest: {
+            allowSelfEdit: boolean;
+        };
+        SelfEditMemberProfileRequest: {
+            bio?: string;
+            customFieldValues?: string;
         };
         ApiResponseReorderResponse: {
             data?: components["schemas"]["ReorderResponse"];
@@ -83671,6 +83754,22 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponseListPublicFeatureFlagResponse: {
+            data?: components["schemas"]["PublicFeatureFlagResponse"][];
+        };
+        /** @description 公開フィーチャーフラグ */
+        PublicFeatureFlagResponse: {
+            /**
+             * @description 有効フラグ
+             * @example true
+             */
+            enabled?: boolean;
+            /**
+             * @description フラグキー
+             * @example FEATURE_NEW_UI
+             */
+            flagKey?: string;
+        };
         PagePublicPostCommentResponse: {
             content?: components["schemas"]["PublicPostCommentResponse"][];
             empty?: boolean;
@@ -86930,22 +87029,6 @@ export interface components {
         };
         ApiResponseListPermissionResponse: {
             data?: components["schemas"]["PermissionResponse"][];
-        };
-        ApiResponseListPublicFeatureFlagResponse: {
-            data?: components["schemas"]["PublicFeatureFlagResponse"][];
-        };
-        /** @description 公開フィーチャーフラグ */
-        PublicFeatureFlagResponse: {
-            /**
-             * @description 有効フラグ
-             * @example true
-             */
-            enabled?: boolean;
-            /**
-             * @description フラグキー
-             * @example FEATURE_NEW_UI
-             */
-            flagKey?: string;
         };
         ApiResponseListFamilyPersonalTimetableResponse: {
             data?: components["schemas"]["FamilyPersonalTimetableResponse"][];
@@ -121787,6 +121870,57 @@ export interface operations {
             };
         };
     };
+    getMemberProfilePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfilePhotoResponse"];
+                };
+            };
+        };
+    };
+    uploadMemberProfilePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfilePhotoResponse"];
+                };
+            };
+        };
+    };
     bulkCreateMembers: {
         parameters: {
             query?: never;
@@ -150502,6 +150636,32 @@ export interface operations {
             };
         };
     };
+    updateSelfEdit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePageSelfEditRequest"];
+            };
+        };
+        responses: {
+            /** @description 変更成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTeamPageResponse"];
+                };
+            };
+        };
+    };
     changeStatus_6: {
         parameters: {
             query?: never;
@@ -150524,6 +150684,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTeamPageResponse"];
+                };
+            };
+        };
+    };
+    selfEditMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfEditMemberProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMemberProfileResponse"];
                 };
             };
         };
@@ -170507,6 +170693,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRecruitmentCategoryResponse"];
+                };
+            };
+        };
+    };
+    getAnonymousFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicFeatureFlagResponse"];
                 };
             };
         };

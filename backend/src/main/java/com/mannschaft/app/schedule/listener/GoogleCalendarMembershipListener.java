@@ -44,12 +44,10 @@ public class GoogleCalendarMembershipListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMembershipEnded(MembershipEndedEvent event) {
-        if (rejoinedSinceEnded(event)) {
-            return;
-        }
         try {
-            googleCalendarService.handleMembershipEnded(
-                    event.userId(), event.scopeType().name(), event.scopeId());
+            // 同期設定の行を取ってから今の在籍を確かめる（再加入後の有効化と直列化。CMP-261124-0159）
+            googleCalendarService.handleMembershipEndedUnlessRejoined(
+                    event.userId(), event.scopeType().name(), event.scopeId(), () -> rejoinedSinceEnded(event));
         } catch (Exception ex) {
             // AFTER_COMMIT のベストエフォート掃除。失敗は記録するが他リスナーを巻き込まない
             // （症状は握り潰さずログに残す）。

@@ -3188,6 +3188,23 @@
       "title": "成员介绍",
       "retry": "重试",
       "fieldsError": "无法读取自定义字段"
+    },
+    "selfEdit": {
+      "setting": "允许本人编辑",
+      "open": "编辑我的介绍",
+      "bio": "个人介绍",
+      "loadFailed": "无法加载可编辑项目",
+      "saveSuccess": "介绍已保存",
+      "saveFailed": "无法保存介绍",
+      "settingOn": "本人编辑：允许",
+      "settingOff": "本人编辑：禁止",
+      "photo": "照片",
+      "photoUpload": "保存照片",
+      "photoAlt": "{name}的照片",
+      "photoLoadFailed": "无法加载照片",
+      "photoInvalid": "请选择不超过 5 MB 的 JPEG、PNG 或 WebP",
+      "photoSuccess": "照片已保存",
+      "photoFailed": "无法保存照片"
     }
   },
   "memberPermissions": {
