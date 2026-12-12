@@ -70,6 +70,12 @@ public class BillingPlanChangeConfirmationService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BillingPlanChangeCancellationService cancellationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPlanChangeGateway planChangeGateway;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPriceBandVersionRepository bandRepository;
+
     /**
      * invoice に対応する upgrade の change を解決する（AC-42）。
      *
@@ -99,13 +105,36 @@ public class BillingPlanChangeConfirmationService {
         }
         if (subscriptionRef != null && !subscriptionRef.isBlank()) {
             Optional<BillingContractChangeEntity> viaSubscription = resolveViaSubscription(subscriptionRef);
-            if (viaSubscription.filter(change -> change.getStripeInvoiceRef() == null
-                    || invoiceRef.equals(change.getStripeInvoiceRef())).isPresent()) {
-                return viaSubscription;
+            if (viaSubscription.isPresent()) {
+                BillingContractChangeEntity change = viaSubscription.get();
+                if (invoiceRef.equals(change.getStripeInvoiceRef())
+                        || change.getStripeInvoiceRef() == null && canBindInvoice(change, invoiceRef, subscriptionRef)) {
+                    return viaSubscription;
+                }
             }
         }
         return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
                 .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
+    }
+
+    private boolean canBindInvoice(BillingContractChangeEntity change, String invoiceRef, String subscriptionRef) {
+        if (planChangeGateway == null || bandRepository == null) {
+            return false;
+        }
+        var snapshot = planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef);
+        var contract = contractRepository.findByIdAndDeletedAtIsNull(change.getContractId()).orElse(null);
+        String targetPrice = bandRepository.findById(change.getToPriceBandVersionId())
+                .map(BillingPriceBandVersionEntity::getStripePriceRef).orElse(null);
+        if (snapshot == null || contract == null || targetPrice == null) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の差額請求書の照合材料が揃わないため再送を待ちます");
+        }
+        return invoiceRef.equals(snapshot.invoiceRef()) && invoiceRef.equals(snapshot.latestInvoiceRef())
+                && subscriptionRef.equals(snapshot.subscriptionRef())
+                && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.customerRef())
+                && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.subscriptionCustomerRef())
+                && "subscription_update".equals(snapshot.billingReason())
+                && snapshot.priceRefs() != null && snapshot.priceRefs().contains(targetPrice);
     }
 
     /**

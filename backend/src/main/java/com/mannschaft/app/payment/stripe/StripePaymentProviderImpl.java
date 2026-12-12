@@ -1868,16 +1868,24 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             Invoice voided = invoice.voidInvoice(
                     com.stripe.param.InvoiceVoidInvoiceParams.builder().build(),
                     RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
-            return new PlanChangeInvoiceSnapshot(voided.getId(), voided.getSubscription(), voided.getCustomer(),
-                    subscription.getCustomer(), subscription.getLatestInvoice(), voided.getStatus(), true);
+            return invoiceCancellationSnapshot(subscription, voided, true);
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
 
     private PlanChangeInvoiceSnapshot invoiceCancellationSnapshot(Subscription subscription, Invoice invoice) {
+        return invoiceCancellationSnapshot(subscription, invoice, false);
+    }
+
+    private PlanChangeInvoiceSnapshot invoiceCancellationSnapshot(
+            Subscription subscription, Invoice invoice, boolean userVoidConfirmed) {
+        List<String> priceRefs = invoice.getLines() == null ? List.of()
+                : invoice.getLines().getData().stream().filter(line -> line.getPrice() != null)
+                        .map(line -> line.getPrice().getId()).toList();
         return new PlanChangeInvoiceSnapshot(invoice.getId(), invoice.getSubscription(), invoice.getCustomer(),
-                subscription.getCustomer(), subscription.getLatestInvoice(), invoice.getStatus(), false);
+                subscription.getCustomer(), subscription.getLatestInvoice(), invoice.getStatus(), userVoidConfirmed,
+                invoice.getBillingReason(), priceRefs);
     }
 
     /**
