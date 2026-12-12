@@ -2,7 +2,6 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.common.UuidV7;
-import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
@@ -22,6 +21,7 @@ import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** シフト予約と予算確定を別々の所有TXで進める、公開処理の非TX段取り役。 */
@@ -78,7 +78,7 @@ public class ShiftBudgetPublicationCoordinator {
      * 始めたりシフトAPI・監査・通知へ入ったりしてはならない。
      */
     public Result execute(OperationKey key, Supplier<JsonNode> budgetWrite) {
-        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        assertNoActiveTransaction();
         Objects.requireNonNull(budgetWrite, "budgetWrite");
         Attempt attempt = journal.begin(key, UuidV7.generate());
         if (attempt.state().isTerminal()) {
@@ -162,7 +162,7 @@ public class ShiftBudgetPublicationCoordinator {
 
     /** 前ページの成功・失敗を問わず、走査した最後のキーから再開する。 */
     public RecoveryPage recoverPage(RecoveryCursor cursor, int limit) {
-        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        assertNoActiveTransaction();
         Objects.requireNonNull(cursor, "cursor");
         Set<UUID> releaseAttempted = new HashSet<>();
         List<RuntimeException> failures = new ArrayList<>();
@@ -186,6 +186,12 @@ public class ShiftBudgetPublicationCoordinator {
                 : new StaleCursor(stale.getLast().touchedAt(), stale.getLast().id());
         return new RecoveryPage(Optional.of(
                 new RecoveryCursor(cursor.cutoff, terminalAfter, staleAfter, terminalDone, staleDone)), failures);
+    }
+
+    private static void assertNoActiveTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("段取り役は TX 内から呼べません（越境 TX 禁止）");
+        }
     }
 
     private void recoverOne(UUID attemptId, Supplier<Attempt> readOrAbort, Set<UUID> releaseAttempted,
