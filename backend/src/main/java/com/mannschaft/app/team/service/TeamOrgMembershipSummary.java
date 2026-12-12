@@ -13,7 +13,7 @@ import java.util.UUID;
  * @param slug            組織の slug
  * @param name            組織名
  * @param visibility      組織の公開範囲
- * @param memberCount     組織の人数（{@code user_roles} の行数。従来の {@code memberCount} と同じ）
+ * @param memberCount     組織の現役利用者数（詳細の {@code memberCount} と同じ基準）
  * @param groupsEnabled   組織のチームグループ機能が有効か
  * @param groupId         加盟行の {@code group_id}（未分類・削除済みグループを指す行の判定は呼び出し側）
  */

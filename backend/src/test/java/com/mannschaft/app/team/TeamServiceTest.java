@@ -197,7 +197,6 @@ class TeamServiceTest {
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             given(teamFriendRepository.countFriendsByTeamId(any())).willReturn(0L);
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
-            given(userRoleRepository.countByTeamId(any())).willReturn(0L);
 
             // When
             TeamResponse res = service.getTeam(TEAM_SLUG).getData();
@@ -552,7 +551,6 @@ class TeamServiceTest {
         private void stubCommonCounts() {
             given(teamFriendRepository.countFriendsByTeamId(any())).willReturn(0L);
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
-            given(userRoleRepository.countByTeamId(any())).willReturn(0L);
         }
 
         @Test
@@ -564,6 +562,7 @@ class TeamServiceTest {
                     .visibility(TeamEntity.Visibility.PUBLIC)
                     .iconUrl(ICON_KEY).bannerUrl(BANNER_KEY).mapEmbedUrl(MAP_EMBED)
                     .build();
+            org.springframework.test.util.ReflectionTestUtils.setField(team, "id", TEAM_ID);
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             stubCommonCounts();
             given(mediaUrlResolver.resolve(ICON_KEY)).willReturn(SIGNED_ICON);
@@ -588,6 +587,7 @@ class TeamServiceTest {
                     .slug(TEAM_SLUG).name("画像なしチーム").template("sports")
                     .visibility(TeamEntity.Visibility.PUBLIC)
                     .build();
+            org.springframework.test.util.ReflectionTestUtils.setField(team, "id", TEAM_ID);
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             stubCommonCounts();
             // resolver はモック既定で null を返す（resolve(null)→null の縮退を模す）

@@ -10,6 +10,7 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipLeaveRequest;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.ScopeMemberCalendarSettingService;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.service.MembershipService;
@@ -155,10 +156,8 @@ public class OrganizationMembershipService {
         List<Long> teamIds = memberships.stream().map(TeamOrgMembershipEntity::getTeamId).toList();
         Map<Long, TeamEntity> teams = new HashMap<>();
         teamRepository.findAllById(teamIds).forEach(t -> teams.put(t.getId(), t));
-        Map<Long, Long> memberCounts = new HashMap<>();
-        for (Object[] row : userRoleRepository.countGroupByTeamIdIn(teamIds)) {
-            memberCounts.put((Long) row[0], (Long) row[1]);
-        }
+        Map<Long, Long> memberCounts = ScopeMemberCountSql.toCountMap(
+                organizationRepository.countLiveAffiliatedTeamMembersByScopeIds(teamIds));
 
         List<OrgTeamMembershipView> result = new ArrayList<>(memberships.size());
         for (TeamOrgMembershipEntity m : memberships) {

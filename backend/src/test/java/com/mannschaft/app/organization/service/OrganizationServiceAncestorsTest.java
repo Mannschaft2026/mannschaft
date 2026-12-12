@@ -403,8 +403,8 @@ class OrganizationServiceAncestorsTest {
 
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
             stubChildrenPage(List.of(child1, child2));
-            given(userRoleRepository.countByOrganizationId(11L)).willReturn(3L);
-            given(userRoleRepository.countByOrganizationId(12L)).willReturn(0L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(11L, 12L)))
+                    .willReturn(List.<Object[]>of(new Object[]{11L, 3L}));
 
             ChildrenResponse response = organizationService.getChildren(TARGET_ORG_ID, REQUESTER_ID, null, 50);
 
@@ -414,6 +414,8 @@ class OrganizationServiceAncestorsTest {
             assertThat(first.getName()).isEqualTo("子1");
             assertThat(first.getVisibility()).isEqualTo("PUBLIC");
             assertThat(first.getMemberCount()).isEqualTo(3);
+            assertThat(response.getData().get(1).getMemberCount()).isZero();
+            verify(organizationRepository).countLiveMembersByScopeIds(List.of(11L, 12L));
             assertThat(first.isArchived()).isFalse();
             assertThat(first.getIconUrl()).isEqualTo("c1.png");
             assertThat(response.getMeta().isHasNext()).isFalse();
@@ -431,7 +433,6 @@ class OrganizationServiceAncestorsTest {
 
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
             stubChildrenPage(List.of(child));
-            given(userRoleRepository.countByOrganizationId(11L)).willReturn(0L);
             // setUp の恒等変換を上書きし、生キーが署名付き表示 URL へ解決されることを検証する
             given(mediaUrlResolver.resolve("org/11/icon/raw.png"))
                     .willReturn("https://cdn.example.com/signed/org-icon.png");
@@ -470,7 +471,6 @@ class OrganizationServiceAncestorsTest {
             // 呼び出し者は組織 77L・88L に所属している想定
             given(membershipScopeQueryService.findActiveOrganizationIds(REQUESTER_ID)).willReturn(List.of(77L, 88L));
             stubChildrenPage(List.of(publicChild));
-            given(userRoleRepository.countByOrganizationId(11L)).willReturn(0L);
 
             organizationService.getChildren(TARGET_ORG_ID, REQUESTER_ID, null, 50);
 
@@ -492,7 +492,8 @@ class OrganizationServiceAncestorsTest {
 
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
             stubChildrenPage(List.of(archivedChild));
-            given(userRoleRepository.countByOrganizationId(11L)).willReturn(2L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(11L)))
+                    .willReturn(List.<Object[]>of(new Object[]{11L, 2L}));
 
             ChildrenResponse response = organizationService.getChildren(TARGET_ORG_ID, REQUESTER_ID, null, 50);
 
@@ -566,7 +567,6 @@ class OrganizationServiceAncestorsTest {
 
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
             stubChildrenPage(List.of(c1, c2, c3));
-            given(userRoleRepository.countByOrganizationId(anyLong())).willReturn(0L);
 
             ChildrenResponse response = organizationService.getChildren(TARGET_ORG_ID, REQUESTER_ID, null, 2);
 
@@ -585,7 +585,6 @@ class OrganizationServiceAncestorsTest {
             OrganizationEntity c3 = orgBuilder(13L, "子3").parentOrganizationId(TARGET_ORG_ID).build();
 
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
-            given(userRoleRepository.countByOrganizationId(anyLong())).willReturn(0L);
             // 1回目: cursor=null → DB は c1, c2, c3 を返す（pageSize=2 なので c3 が次ページ判定用）
             given(organizationRepository.findChildrenPage(eq(TARGET_ORG_ID), isNull(), any(), any(Pageable.class)))
                     .willReturn(List.of(c1, c2, c3));
@@ -625,7 +624,6 @@ class OrganizationServiceAncestorsTest {
             given(organizationRepository.findById(TARGET_ORG_ID)).willReturn(Optional.of(target));
             // 呼び出し者は所属組織0件（Mockito のデフォルト空リストをそのまま使う）
             given(membershipScopeQueryService.findActiveOrganizationIds(REQUESTER_ID)).willReturn(List.of());
-            given(userRoleRepository.countByOrganizationId(11L)).willReturn(0L);
             given(organizationRepository.findChildrenPage(
                     eq(TARGET_ORG_ID), any(), any(), any(Pageable.class)))
                     .willReturn(List.of(publicChild));

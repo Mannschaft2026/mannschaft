@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <ul>
  *   <li>AC-1: 検索ヒット数（1件／10件。ページサイズ20固定）を増やしても SQL 数が一定</li>
- *   <li>AC-2: 応答（DTO・件数・順序・ページ meta）が是正前と等価</li>
+ *   <li>AC-2: 応答（DTO・検索件数・順序・ページ meta）が是正前と等価。メンバー数だけは既存再集計と一致</li>
  *   <li>AC-3: 検索0件でも空 IN のエラーを出さない</li>
  *   <li>AC-7: 非公開・アーカイブ済みのチームは是正前と同じく検索に出ない</li>
  *   <li>AC-8: count に現れないチームは 0 として扱う</li>
@@ -69,8 +69,8 @@ class TeamSearchN1IT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-2/AC-7/AC-8: 件数・順序・各 count・ページ meta が是正前と同じ（非公開・アーカイブは出ない）")
-    void 応答が是正前と同じ() {
+    @DisplayName("AC-2/AC-7/AC-8: 件数・順序・ページ meta を維持し、人数のみ現役の直属利用者数になる")
+    void 応答の項目とページングを維持し人数を是正する() {
         String kw = keyword();
         Long t1 = insertTeam(kw + "-1", "PUBLIC", false);
         Long t2 = insertTeam(kw + "-2", "PUBLIC", false);
@@ -79,7 +79,7 @@ class TeamSearchN1IT extends AbstractMySqlIntegrationTest {
         Long archived = insertTeam(kw + "-a", "PUBLIC", true);       // 検索に出ない
         Long outsider = insertTeam("無関係" + kw.substring(3, 7), "PUBLIC", false);
 
-        // t1: user_roles 3 行・フレンド 2（t2 と outsider）・SUPPORTER 2（離脱済み・MEMBER は数えない）
+        // t1: 役職3人＋現役 memberships 3人、フレンド2（t2 と outsider）、SUPPORTER 2（離脱済み・MEMBER は対象外）
         for (int i = 0; i < 3; i++) {
             insertTeamRole(insertUser("t1m" + i), t1, i == 0 ? "ADMIN" : "MEMBER");
         }
@@ -102,7 +102,7 @@ class TeamSearchN1IT extends AbstractMySqlIntegrationTest {
         assertThat(res.getData()).extracting(r -> r.getSlug() + "|" + r.getName() + "|" + r.getVisibility()
                         + "|" + r.getMemberCount() + "|" + r.getTeamFriendCount() + "|" + r.getSupporterCount())
                 .containsExactly(
-                        slug(t1) + "|" + kw + "-1|PUBLIC|3|2|2",
+                        slug(t1) + "|" + kw + "-1|PUBLIC|6|2|2",
                         slug(t2) + "|" + kw + "-2|PUBLIC|1|2|0",
                         slug(t3) + "|" + kw + "-3|PUBLIC|0|0|0");
         assertThat(res.getData()).allSatisfy(r -> assertThat(r.getId()).isEqualTo(r.getSlug()));
