@@ -298,6 +298,12 @@ export function matchesExtendedScopeClosure(path: string): boolean {
 }
 
 /**
+ * Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が、ページ要求ごとの閉鎖状態を置く
+ * `event.context` のキー（先行リリース A4-2）。Vue 側の起動時プラグイン（`plugins/extended-scope-closure.ts`）が SSR でこれを読む。
+ */
+export const EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY = 'extendedScopeClosure'
+
+/**
  * 閉鎖キーの状態（三値）。`unknown` は未取得で、素通しにも閉鎖にも倒さず取得を促す。
  */
 export type ClosureState = 'open' | 'closed' | 'unknown'
@@ -357,4 +363,28 @@ export function decideGate(input: {
   if (!input.isAuthenticated) return { action: 'pass' }
   if (!input.publicLoaded) return { action: 'ensure' }
   return input.enabled(gateKey) ? { action: 'pass' } : { action: 'deny', gateKey }
+}
+
+/**
+ * 導線（リンク・タブ・カード・ナビ項目）を出してよいかの純関数（先行リリース A4-2。CMP-261201-2347）。
+ *
+ * ルートを開いたときに {@link decideGate} が通す（または通しうる）先にだけ導線を出す。見えるものは必ず踏める状態を保ち、
+ * 「押すと閉鎖表示・ダッシュボードへ戻される」導線を作らない。
+ *
+ * - 閉鎖表に当たるパスは、閉鎖キーが開（`open`）のときだけ出す。未取得（`unknown`・取得失敗を含む）と閉は隠す
+ *   （マスター御裁可 2026-12-11: 未取得・取得失敗のときは範囲外への導線を隠す = fail-closed）。
+ * - {@link GATE_ROUTE_MAP} に当たるパスは、その機能別キーが ON のときだけ出す（未取得は出さない = fail-closed）。
+ * - どちらにも当たらないパスは常に出す（閉鎖状態・フラグに依存しない）。
+ *
+ * 画面からは直接呼ばず、`useRouteAvailability().isRouteAvailable` を通す（判定の入口を 1 つに保つため。
+ * 番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。
+ */
+export function isLinkTargetOpen(input: {
+  path: string
+  closure: ClosureState
+  enabled: (gateKey: string) => boolean
+}): boolean {
+  if (matchesExtendedScopeClosure(input.path) && input.closure !== 'open') return false
+  const gateKey = matchGateKey(input.path)
+  return gateKey === null || input.enabled(gateKey)
 }

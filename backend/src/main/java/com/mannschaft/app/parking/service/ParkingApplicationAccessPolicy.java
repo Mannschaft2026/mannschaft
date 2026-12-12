@@ -44,6 +44,15 @@ public class ParkingApplicationAccessPolicy {
         return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, MANAGE_PARKING);
     }
 
+    /**
+     * 同じスコープに、操作者以外の承認権限者（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）がいるか。
+     * 来場者予約の自己承認の制限（2026-12-09 マスター裁定・CMP-261209-0947）に使う。結果は Service へ boolean で渡し、
+     * Service は予約者本人による承認のときだけこれを見る。SYSTEM_ADMIN・他スコープ・親子スコープ・退会/脱退済みの者は数えない。
+     */
+    public boolean hasOtherManager(String scopeType, Long scopeId, Long userId) {
+        return accessControlService.hasOtherAdminOrPermissionHolderInScope(userId, scopeId, scopeType, MANAGE_PARKING);
+    }
+
     /** 正式メンバー以上（SUPPORTER を除く）であることを要求する。非該当は 403（COMMON_002）。 */
     public void requireRegularMember(String scopeType, Long scopeId, Long userId) {
         accessControlService.checkRegularMemberOrAbove(userId, scopeId, scopeType);

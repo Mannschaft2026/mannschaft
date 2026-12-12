@@ -111,6 +111,7 @@
       "attendanceDate": "Fecha objetivo",
       "expectedArrivalTime": "Hora de llegada prevista",
       "expectedLeaveTime": "Hora de salida prevista",
+      "lateReasonLabel": "Motivo del retraso",
       "reasonDetail": "Detalles (opcional)",
       "unacknowledged": "{count} sin confirmar",
       "noNotices": "No hay avisos",

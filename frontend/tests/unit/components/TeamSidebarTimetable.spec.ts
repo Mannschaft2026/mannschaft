@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
 import { featureForSidebar } from '~/constants/featureDisplay'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * CMP-261105-1507 A6: チームサイドバーの「時間割」導線。
@@ -67,6 +68,8 @@ async function mountSidebar() {
 
 describe('TeamSidebar 時間割導線', () => {
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
     roleName.value = 'MEMBER'
     enabledModules.value = [{ moduleSlug: 'timetable', isEnabled: true }]

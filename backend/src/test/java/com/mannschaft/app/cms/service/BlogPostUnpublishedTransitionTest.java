@@ -53,7 +53,7 @@ class BlogPostUnpublishedTransitionTest {
                 .firstPublishedAt(FIRST_PUBLISHED_AT).firstPublishedAuthorUserId(10L)
                 .readingTimeMinutes((short) 1)
                 .build();
-        entity.setPreviewToken("token", BASE.plusHours(1));
+        entity.issuePreviewToken("token-hash", BASE.plusHours(1));
         return entity;
     }
 
@@ -76,7 +76,7 @@ class BlogPostUnpublishedTransitionTest {
         assertThat(entity.getStatus()).isEqualTo(unpublished());
         assertThat(entity.getPublishedAt()).isEqualTo(ORIGINAL_PUBLISHED_AT);
         assertThat(entity.getFirstPublishedAt()).isEqualTo(FIRST_PUBLISHED_AT);
-        assertThat(entity.getPreviewToken()).isNull();
+        assertThat(entity.getPreviewTokenHash()).isNull();
         assertThat(entity.getPreviewTokenExpiresAt()).isNull();
     }
 
@@ -92,7 +92,7 @@ class BlogPostUnpublishedTransitionTest {
                 .satisfies(e -> assertThat(code(e)).isEqualTo("CMS_008"));
         assertThat(entity.getStatus()).isEqualTo(fromStatus);
         assertThat(entity.getPublishedAt()).isEqualTo(ORIGINAL_PUBLISHED_AT);
-        assertThat(entity.getPreviewToken()).isEqualTo("token");
+        assertThat(entity.getPreviewTokenHash()).isEqualTo("token-hash");
     }
 
     @ParameterizedTest(name = "UNPUBLISHED → {0}")

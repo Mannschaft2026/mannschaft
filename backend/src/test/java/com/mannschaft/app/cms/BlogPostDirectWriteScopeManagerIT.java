@@ -614,7 +614,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
         em.flush();
         Object row = em.createNativeQuery(
                         "SELECT CONCAT_WS('|', p.title, p.body, p.status, IFNULL(p.deleted_at, '-'), "
-                                + "IFNULL(p.preview_token, '-'), p.version, IFNULL(p.rejection_reason, '-'), "
+                                + "IFNULL(p.preview_token_hash, '-'), IFNULL(p.preview_token_expires_at, '-'), p.version, IFNULL(p.rejection_reason, '-'), "
                                 + "(SELECT COUNT(*) FROM blog_post_revisions r WHERE r.blog_post_id = p.id), "
                                 + "(SELECT COUNT(*) FROM blog_posts)) "
                                 + "FROM blog_posts p WHERE p.id = :id")

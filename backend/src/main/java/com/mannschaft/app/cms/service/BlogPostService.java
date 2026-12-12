@@ -10,6 +10,7 @@ import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
@@ -671,7 +672,7 @@ public class BlogPostService {
      * プレビュートークンを発行する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
     @Transactional
-    public BlogPostResponse issuePreviewToken(Long id, Long userId) {
+    public BlogPreviewTokenResponse issuePreviewToken(Long id, Long userId) {
         return shareService.issuePreviewToken(id, userId);
     }
 
@@ -863,17 +864,6 @@ public class BlogPostService {
         postRepository.flush();
         log.info("セルフレビュー: postId={}, action={}", postId, request.getAction());
         return cmsMapper.toBlogPostResponse(saved);
-    }
-
-    /**
-     * slug でプレビュートークン付き記事を取得する。
-     */
-    public BlogPostResponse getBySlugWithPreviewToken(Long teamId, Long organizationId, Long userId,
-                                                       String slug, String previewToken) {
-        BlogPostResponse response = getBySlug(teamId, organizationId, userId, slug);
-        // プレビュートークン検証はgetBySlug内で将来実装
-        // 現時点ではパラメータを受け取るのみ
-        return response;
     }
 
     /**
