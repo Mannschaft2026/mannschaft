@@ -55,6 +55,18 @@
 | トースト通知 | `useNotification()` | `useToast()` の直接呼び出し |
 | ページネーション状態 | `usePagination()`（未実装なら作って共通化） | `page`, `rows`, `totalRecords` を各ページで個別管理 |
 
+### 範囲外・未公開機能への導線は共通部品を通す **【必須】**（CMP-261201-2347 A4-2）
+
+先行リリースの閉鎖表（`constants/extendedScopeRoutes.generated.ts`）や機能別キー（`GATE_ROUTE_MAP`）の対象へ向く可能性があるリンク・タブ・カード・ナビ項目は、次の共通部品を通して出し分ける。閉鎖中・閉鎖状態が未取得（取得失敗を含む）・機能別キーが OFF の先には導線を出さない（押すと閉鎖表示・ダッシュボードへ戻される導線を作らない）。
+
+| 用途 | 使う部品 | 禁止パターン |
+|---|---|---|
+| 単独のリンク | `<GuardedLink :to>`（`NuxtLink` のラッパ。不可ならリンクごと描かない） | 範囲外へ向く `<NuxtLink>` の直書き |
+| 配列で並べる導線・囲み要素ごと消す場合 | `useRouteAvailability().filterAvailable(items, getPath)` / `isRouteAvailable(to)` | `matchGateKey`・`matchesExtendedScopeClosure`・`useFeatureFlagStore().isEnabled` を画面で組み合わせる判定 |
+| リンク以外の範囲外要素（ボタン・取得処理） | `useExtendedScopeOpen()`（閉鎖状態が `open` のときだけ `true`） | `closureState` の直接参照 |
+
+`matchGateKey` を直接使ってよいのは定義元 `constants/featureGates.ts` だけ（番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。閉鎖状態は起動時プラグイン `plugins/extended-scope-closure.ts` が SSR・クライアントの両方で取る。詳細は `docs/features/early_release/README.md` の「A4-2」節。
+
 ### 判断基準
 - **同じコードが2箇所以上に出現したら共通化する**。コピペで済ませない。
 - 共通コンポーネントが要件に合わない場合は、直書きせずコンポーネント自体を拡張する（props を追加するなど）。
@@ -111,6 +123,7 @@
 ### 現状と未整備の点
 
 - `nuxt.config.ts` は SSR を全体で有効にしたままで、`ssr: false` を指定しているのは `/activities/**` と未公開機能のパスだけである。ログイン後の画面は、サーバが枠だけを返し、中身をブラウザ側で描いている。設定でページ種別ごとの描画方式を明示することは未実施（設計は `docs/refactoring/proposals/` の提案 P6 で行う。台帳 CMP-261117-1026）
+- 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
 
 ### チーム配下画面の 403 / 404 表示（CMP-261124-0159）

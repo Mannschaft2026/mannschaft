@@ -34,12 +34,23 @@ public class ParkingApplicationAccessPolicy {
     }
 
     /**
-     * 来場者予約の承認・却下と、他人の予約のチェックイン・完了ができるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
-     * F09.3 §2 権限表どおり、申請の承認・却下と同じ判定（CMP-261209-0439）。結果は Service へ boolean で渡す。
-     * 予約者本人によるチェックイン・完了（CMP-261209-0440）は Service が本人性とスコープ設定で判定する。
+     * 駐車場の管理操作ができるか（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）。
+     * F09.3 §2 権限表どおり、申請の承認・却下と同じ判定。結果は Service へ boolean で渡す。対象:
+     * 来場者予約の承認・却下と他人の予約のチェックイン・完了（CMP-261209-0439）、来場者予約の取消のうち他人の予約・
+     * 予約開始24時間以内・チェックイン済みのもの、サブリースの更新・削除・承認・終了、駐車場設定の更新（CMP-261209-0503）。
+     * 予約者本人によるチェックイン・完了（CMP-261209-0440）と取消は Service が本人性・設定・状態で判定する。
      */
     public boolean canManage(String scopeType, Long scopeId, Long userId) {
         return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, MANAGE_PARKING);
+    }
+
+    /**
+     * 同じスコープに、操作者以外の承認権限者（ADMIN、または MANAGE_PARKING を持つ DEPUTY_ADMIN）がいるか。
+     * 来場者予約の自己承認の制限（2026-12-09 マスター裁定・CMP-261209-0947）に使う。結果は Service へ boolean で渡し、
+     * Service は予約者本人による承認のときだけこれを見る。SYSTEM_ADMIN・他スコープ・親子スコープ・退会/脱退済みの者は数えない。
+     */
+    public boolean hasOtherManager(String scopeType, Long scopeId, Long userId) {
+        return accessControlService.hasOtherAdminOrPermissionHolderInScope(userId, scopeId, scopeType, MANAGE_PARKING);
     }
 
     /** 正式メンバー以上（SUPPORTER を除く）であることを要求する。非該当は 403（COMMON_002）。 */

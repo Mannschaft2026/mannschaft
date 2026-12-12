@@ -331,6 +331,10 @@
       "description": "F03.15 ユーザー定義カスタムメモ項目"
     },
     {
+      "name": "フィーチャーフラグ（匿名公開）",
+      "description": "未ログインでも読める公開フラグ（許可リストのキーのみ）"
+    },
+    {
       "name": "シフト枠管理",
       "description": "F03.5 シフト枠のCRUD・一括操作"
     },
@@ -973,6 +977,10 @@
     {
       "name": "予約設定管理",
       "description": "F03.4 営業時間・ブロック時間・設定管理"
+    },
+    {
+      "name": "メンバー紹介写真",
+      "description": "チーム紹介プロフィール写真の安全なアップロード・表示"
     },
     {
       "name": "領収書プリセット",
@@ -57266,6 +57274,86 @@
         }
       }
     },
+    "/api/v1/team/members/{id}/photo": {
+      "get": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "紹介写真の署名URLを取得",
+        "operationId": "getMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "メンバー紹介写真"
+        ],
+        "summary": "本人の紹介写真をアップロード",
+        "operationId": "uploadMemberProfilePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfilePhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/team/members/bulk": {
       "post": {
         "tags": [
@@ -90935,7 +91023,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewTokenResponse"
                 }
               }
             }
@@ -103022,6 +103110,7 @@
           "チーム管理"
         ],
         "summary": "チーム更新（ADMIN/DEPUTY のみ）",
+        "description": "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval\u003dtrue が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す",
         "operationId": "updateTeam",
         "parameters": [
           {
@@ -103056,6 +103145,16 @@
           },
           "403": {
             "description": "当該チームの ADMIN/DEPUTY でない",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない",
             "content": {
               "*/*": {
                 "schema": {
@@ -103867,6 +103966,48 @@
         }
       }
     },
+    "/api/v1/team/pages/{id}/self-edit": {
+      "patch": {
+        "tags": [
+          "メンバー紹介ページ"
+        ],
+        "summary": "チーム紹介ページの本人編集許可を変更",
+        "operationId": "updateSelfEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePageSelfEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "変更成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/team/pages/{id}/publish": {
       "patch": {
         "tags": [
@@ -103902,6 +104043,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTeamPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team/members/{id}/self": {
+      "patch": {
+        "tags": [
+          "メンバープロフィール"
+        ],
+        "summary": "本人のメンバー紹介を更新",
+        "operationId": "selfEditMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfEditMemberProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberProfileResponse"
                 }
               }
             }
@@ -129523,6 +129706,76 @@
         }
       }
     },
+    "/api/v1/teams/{slug}/visibility-change-preview": {
+      "get": {
+        "tags": [
+          "チーム管理"
+        ],
+        "summary": "公開範囲変更の事前問い合わせ（ADMIN/DEPUTY のみ・副作用なし）",
+        "description": "公開範囲を変えた場合に外れるサポーター・ゲストの人数、却下される申請数、無効化される SUPPORTER 招待トークン数と、PATCH に使う version を返す（CMP-261124-0159）",
+        "operationId": "getVisibilityChangePreview",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "visibility が不正（COMMON_001）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当該チームの ADMIN/DEPUTY でない（PATCH の拒否と同一）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "チームが存在しない（TEAM_001）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTeamVisibilityChangePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{slug}/transfer-ownership-offers/pending": {
       "get": {
         "tags": [
@@ -138361,6 +138614,59 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListRecruitmentCategoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/feature-flags": {
+      "get": {
+        "tags": [
+          "フィーチャーフラグ（匿名公開）"
+        ],
+        "summary": "匿名公開フィーチャーフラグ取得",
+        "operationId": "getAnonymousFlags",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/blog-posts/preview/{token}": {
+      "get": {
+        "tags": [
+          "ブログ プレビュー閲覧 API（ログイン不要）"
+        ],
+        "summary": "ブログ記事プレビュー取得（ログイン不要）",
+        "description": "プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。",
+        "operationId": "getBlogPostPreview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewResponse"
                 }
               }
             }
@@ -153586,14 +153892,6 @@
           },
           {
             "name": "userId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "previewToken",
             "in": "query",
             "required": false,
             "schema": {
@@ -171700,6 +171998,10 @@
           },
           "visibility": {
             "$ref": "#/components/schemas/TeamVisibilityDto"
+          },
+          "visibilityTransition": {
+            "$ref": "#/components/schemas/TeamVisibilityTransitionDto",
+            "description": "公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null）"
           }
         }
       },
@@ -171739,6 +172041,33 @@
             "type": "string"
           }
         }
+      },
+      "TeamVisibilityTransitionDto": {
+        "type": "object",
+        "properties": {
+          "rejectedApplications": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removedGuests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removedSupporters": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revokedSupporterInviteTokens": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "rejectedApplications",
+          "removedGuests",
+          "removedSupporters",
+          "revokedSupporterInviteTokens"
+        ]
       },
       "OrderItem": {
         "type": "object",
@@ -201271,6 +201600,22 @@
           "teamPageId"
         ]
       },
+      "ApiResponseMemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MemberProfilePhotoResponse"
+          }
+        }
+      },
+      "MemberProfilePhotoResponse": {
+        "type": "object",
+        "properties": {
+          "signedUrl": {
+            "type": "string"
+          }
+        }
+      },
       "BulkCreateMemberRequest": {
         "type": "object",
         "properties": {
@@ -219597,6 +219942,33 @@
           }
         }
       },
+      "ApiResponseBlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewTokenResponse"
+          }
+        }
+      },
+      "BlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "postId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "previewUrl": {
+            "type": "string"
+          }
+        }
+      },
       "BlogMediaUploadUrlRequest": {
         "type": "object",
         "properties": {
@@ -225182,6 +225554,10 @@
             "type": "string",
             "pattern": "\\d{5}"
           },
+          "confirmSupporterRemoval": {
+            "type": "boolean",
+            "description": "公開範囲をメンバー限定へ変えるときは true 必須（サポーター・ゲストが外れることの確認）。それ以外では無視"
+          },
           "mapEmbedUrl": {
             "type": "string",
             "pattern": "^https://www\\.google\\.com/maps/embed\\?.*$"
@@ -225474,6 +225850,30 @@
         "required": [
           "isPublic"
         ]
+      },
+      "UpdatePageSelfEditRequest": {
+        "type": "object",
+        "properties": {
+          "allowSelfEdit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowSelfEdit"
+        ]
+      },
+      "SelfEditMemberProfileRequest": {
+        "type": "object",
+        "properties": {
+          "bio": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "customFieldValues": {
+            "type": "string"
+          }
+        }
       },
       "ApiResponseReorderResponse": {
         "type": "object",
@@ -240404,6 +240804,67 @@
           }
         }
       },
+      "ApiResponseTeamVisibilityChangePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TeamVisibilityChangePreviewResponse"
+          }
+        }
+      },
+      "TeamVisibilityChangePreviewResponse": {
+        "type": "object",
+        "description": "公開範囲変更の事前問い合わせ",
+        "properties": {
+          "currentVisibility": {
+            "type": "string",
+            "description": "現在の公開範囲"
+          },
+          "guestsToRemove": {
+            "type": "integer",
+            "format": "int32",
+            "description": "外れるゲスト数"
+          },
+          "pendingApplicationsToReject": {
+            "type": "integer",
+            "format": "int32",
+            "description": "却下される PENDING のサポーター申請数"
+          },
+          "requiresConfirmation": {
+            "type": "boolean",
+            "description": "現在がメンバー限定以外で指定がメンバー限定のとき true（人数 0 でも true）"
+          },
+          "supporterInviteTokensToRevoke": {
+            "type": "integer",
+            "format": "int32",
+            "description": "無効化される未失効の SUPPORTER 招待トークン数"
+          },
+          "supportersToRemove": {
+            "type": "integer",
+            "format": "int32",
+            "description": "外れる在籍サポーター数"
+          },
+          "targetVisibility": {
+            "type": "string",
+            "description": "指定した公開範囲"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "判定時点のチームの楽観ロック版。PATCH の version にそのまま使う"
+          }
+        },
+        "required": [
+          "currentVisibility",
+          "guestsToRemove",
+          "pendingApplicationsToReject",
+          "requiresConfirmation",
+          "supporterInviteTokensToRevoke",
+          "supportersToRemove",
+          "targetVisibility",
+          "version"
+        ]
+      },
       "ApiResponseListTransferOwnershipOfferResponse": {
         "type": "object",
         "properties": {
@@ -249288,6 +249749,33 @@
           }
         }
       },
+      "ApiResponseListPublicFeatureFlagResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
+            }
+          }
+        }
+      },
+      "PublicFeatureFlagResponse": {
+        "type": "object",
+        "description": "公開フィーチャーフラグ",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "有効フラグ",
+            "example": true
+          },
+          "flagKey": {
+            "type": "string",
+            "description": "フラグキー",
+            "example": "FEATURE_NEW_UI"
+          }
+        }
+      },
       "PagePublicPostCommentResponse": {
         "type": "object",
         "properties": {
@@ -249331,6 +249819,29 @@
           "totalPages": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseBlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewResponse"
+          }
+        }
+      },
+      "BlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -257552,33 +258063,6 @@
             "items": {
               "$ref": "#/components/schemas/PermissionResponse"
             }
-          }
-        }
-      },
-      "ApiResponseListPublicFeatureFlagResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicFeatureFlagResponse"
-            }
-          }
-        }
-      },
-      "PublicFeatureFlagResponse": {
-        "type": "object",
-        "description": "公開フィーチャーフラグ",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "有効フラグ",
-            "example": true
-          },
-          "flagKey": {
-            "type": "string",
-            "description": "フラグキー",
-            "example": "FEATURE_NEW_UI"
           }
         }
       },

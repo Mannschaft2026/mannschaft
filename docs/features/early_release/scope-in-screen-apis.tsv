@@ -37,6 +37,7 @@ POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGrou
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
 GET	/api/v1/feedbacks/me	in	admin	FeedbackController		1
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		2
 GET	/api/v1/system-admin/feedbacks	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/respond	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/status	in	admin	SystemAdminFeedbackController		1
@@ -196,6 +197,8 @@ PUT	/api/v1/blog/posts/{id}	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/auto-save	in	cms	BlogPostController		1
 POST	/api/v1/blog/posts/{id}/duplicate	in	cms	BlogPostController		4
 GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
+DELETE	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
+POST	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/public-visible	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
 DELETE	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
@@ -204,6 +207,7 @@ GET	/api/v1/blog/tags	in	cms	BlogTagController		4
 POST	/api/v1/blog/tags	in	cms	BlogTagController		9
 DELETE	/api/v1/blog/tags/{id}	in	cms	BlogTagController		4
 PUT	/api/v1/blog/tags/{id}	in	cms	BlogTagController		1
+GET	/api/v1/public/blog-posts/preview/{token}	in	cms	BlogPreviewController		1
 GET	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		3
 POST	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		2
 DELETE	/api/v1/users/me/blog/posts/{id}	in	cms	PersonalBlogController		2
@@ -307,15 +311,19 @@ DELETE	/api/v1/team/member-fields/{id}	in	member	MemberProfileFieldController		1
 PUT	/api/v1/team/member-fields/{id}	in	member	MemberProfileFieldController		1
 GET	/api/v1/team/members	in	member	MemberProfileController		4
 POST	/api/v1/team/members	in	member	MemberProfileController		2
-POST	/api/v1/team/members/bulk	in	member	MemberProfileController		4
+POST	/api/v1/team/members/bulk	in	member	MemberProfileController		2
 GET	/api/v1/team/members/lookup	in	member	MemberProfileController		5
 DELETE	/api/v1/team/members/{id}	in	member	MemberProfileController		2
+GET	/api/v1/team/members/{id}	in	member	MemberProfileController		3
 PUT	/api/v1/team/members/{id}	in	member	MemberProfileController		2
+POST	/api/v1/team/members/{id}/photo	in	member	MemberProfilePhotoController		2
+PATCH	/api/v1/team/members/{id}/self	in	member	MemberProfileController		2
 POST	/api/v1/team/pages	in	member	TeamPageController		4
 DELETE	/api/v1/team/pages/{id}	in	member	TeamPageController		2
 PUT	/api/v1/team/pages/{id}	in	member	TeamPageController		2
 POST	/api/v1/team/pages/{id}/copy-members	in	member	MemberProfileController		2
 PATCH	/api/v1/team/pages/{id}/publish	in	member	TeamPageController		2
+PATCH	/api/v1/team/pages/{id}/self-edit	in	member	TeamPageController		1
 POST	/api/v1/teams/{teamId}/member-info/fields	in	memberinfo	TeamMemberInfoController		1
 PUT	/api/v1/teams/{teamId}/member-info/fields/reorder	in	memberinfo	TeamMemberInfoController		1
 DELETE	/api/v1/teams/{teamId}/member-info/fields/{fieldId}	in	memberinfo	TeamMemberInfoController		1

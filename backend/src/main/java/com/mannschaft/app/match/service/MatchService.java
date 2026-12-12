@@ -383,6 +383,7 @@ public class MatchService {
             match.setHomeAway(command.getHomeAway());
         }
         // opponentTeamId / opponentName は明示的に上書きする（null も意味を持つ＝相手未登録への切替）。
+        boolean opponentChanged = !java.util.Objects.equals(match.getOpponentTeamId(), command.getOpponentTeamId());
         match.setOpponentTeamId(command.getOpponentTeamId());
         match.setOpponentName(command.getOpponentName());
         match.setKickoffAt(command.getKickoffAt());
@@ -393,7 +394,13 @@ public class MatchService {
         match.setPeriodFormat(command.getPeriodFormat());
         match.setNotes(command.getNotes());
 
-        return matchRepository.save(match);
+        MatchEntity saved = matchRepository.save(match);
+        if (opponentChanged) {
+            // CMP-261124-0159 PR-WS: 対戦相手は試合速報の閲覧資格を決める。既存の速報購読を再判定させる（F00 §20.5.5）
+            eventPublisher.publishEvent(new com.mannschaft.app.common.websocket.StompAccessInvalidatedEvent(
+                    java.util.Set.of(com.mannschaft.app.common.websocket.StompAccessKeys.match(matchId))));
+        }
+        return saved;
     }
 
     // ─────────────────────────────────────────────

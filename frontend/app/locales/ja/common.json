@@ -1000,6 +1000,23 @@
       "failed": "自動保存に失敗しました。入力中の内容はこの画面に残っています。しばらくしてから「保存」してください。",
       "failedInvalid": "入力内容に保存できない箇所があるため、自動保存できませんでした（タイトルは200字、本文は50,000字まで）。入力中の内容はこの画面に残っています。"
     },
+    "preview": {
+      "pageTitle": "プレビュー",
+      "invalid": "リンクが無効か期限切れです",
+      "notice": "これは公開前の下書きのプレビューです。",
+      "expiresAt": "リンクの有効期限: {time}",
+      "title": "プレビュー用リンク",
+      "description": "アカウントを持たない人にも下書きを見せられるリンクを発行します。リンクは24時間で失効し、再発行すると以前のリンクは使えなくなります。",
+      "issue": "プレビュー用リンクを発行",
+      "copy": "リンクをコピー",
+      "revoke": "無効化",
+      "copied": "リンクをコピーしました",
+      "copyFailed": "リンクをコピーできませんでした",
+      "issueFailed": "プレビュー用リンクの発行に失敗しました",
+      "revokeFailed": "プレビュー用リンクの無効化に失敗しました",
+      "revoked": "プレビュー用リンクを無効化しました",
+      "onceNotice": "このリンクはいまだけ表示されます。画面を離れると再表示できないため、必要なときは再発行してください。"
+    },
     "pageTitle": "ブログ・お知らせ",
     "duplicate": {
       "button": "複製",
@@ -2351,6 +2368,7 @@
     "addRecord": "記録を追加",
     "participantCount": "参加者 {count}名",
     "noRecords": "活動記録がありません",
+    "membersOnly": "このチーム・組織の活動一覧は、所属している方のみ閲覧できます。",
     "loadError": "活動記録の取得に失敗しました",
     "create": {
       "dialogTitle": "活動記録を追加",
@@ -2693,7 +2711,23 @@
     "PUBLIC": "公開",
     "GUESTS_AND_ABOVE": "ゲスト以上",
     "SUPPORTERS_AND_ABOVE": "サポーター以上",
-    "MEMBERS_AND_ABOVE": "メンバー以上"
+    "MEMBERS_AND_ABOVE": "メンバー限定",
+    "label": "公開範囲",
+    "save": "公開範囲を保存",
+    "confirmRequired": "公開範囲を「メンバー限定」にするには確認が必要です。もう一度保存してください",
+    "conflictReload": "他の人がチームを更新しました。最新の状態で確認し直してください",
+    "transitionDone": "公開範囲を変更しました（サポーター {supporters} 人・ゲスト {guests} 人を外しました）",
+    "saved": "公開範囲を変更しました",
+    "supporterSettingInactive": "メンバー限定のチームではサポーターを受け付けません（設定は公開範囲を戻したときに使われます）",
+    "supporterInviteDisabled": "メンバー限定のチームではサポーター招待を発行できません",
+    "confirmMembersOnly": {
+      "title": "公開範囲を「メンバー限定」にします",
+      "body": "サポーター {supporters} 人とゲスト {guests} 人がチームから外れ、通知が届きます。承認待ちのサポーター申請 {applications} 件は却下され、サポーター招待 {tokens} 件は使えなくなります。元に戻しても自動では戻りません。",
+      "bodyNone": "外れる人はいません。承認待ちのサポーター申請とサポーター招待もありません。公開範囲を「メンバー限定」にしますか。",
+      "confirm": "外して変更する",
+      "cancel": "やめる",
+      "tokensNotice": "チームのファイル共有リンクとサイネージのアクセストークンも無効になります（人数にかかわらず）。"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "公開",
@@ -3173,6 +3207,23 @@
       "title": "メンバー紹介",
       "retry": "再試行",
       "fieldsError": "カスタム項目を読み込めませんでした"
+    },
+    "selfEdit": {
+      "setting": "本人による編集を許可",
+      "open": "紹介を編集",
+      "bio": "自己紹介",
+      "loadFailed": "編集項目を読み込めませんでした",
+      "saveSuccess": "紹介を保存しました",
+      "saveFailed": "紹介を保存できませんでした",
+      "settingOn": "本人編集：許可",
+      "settingOff": "本人編集：不許可",
+      "photo": "写真",
+      "photoUpload": "写真を保存",
+      "photoAlt": "{name}さんの写真",
+      "photoLoadFailed": "写真を読み込めませんでした",
+      "photoInvalid": "JPEG、PNG、WebP の 5MB 以下を選択してください",
+      "photoSuccess": "写真を保存しました",
+      "photoFailed": "写真を保存できませんでした"
     }
   },
   "memberPermissions": {
@@ -3260,7 +3311,7 @@
       "PUBLIC": "公開",
       "GUESTS_AND_ABOVE": "ゲスト以上",
       "SUPPORTERS_AND_ABOVE": "サポーター以上",
-      "MEMBERS_AND_ABOVE": "メンバー以上"
+      "MEMBERS_AND_ABOVE": "メンバー限定"
     }
   },
   "relativeTime": {

@@ -4,6 +4,7 @@ import com.mannschaft.app.analytics.PageViewScopeType;
 import com.mannschaft.app.analytics.TeamOrgAnalyticsErrorCode;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +35,7 @@ import static org.mockito.BDDMockito.given;
 class PageViewAnalyticsAccessGuardTest {
 
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private PageViewAnalyticsAccessGuard guard;
@@ -67,7 +69,7 @@ class PageViewAnalyticsAccessGuardTest {
     @DisplayName("TEAMスコープ: MEMBERは許可される（チームサイドバーMEMBER表示を維持）")
     void team_member_isAllowed() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
         assertThatCode(() -> guard.requireScopeMember(USER_ID, PageViewScopeType.TEAM, SCOPE_ID))
                 .doesNotThrowAnyException();
@@ -77,11 +79,26 @@ class PageViewAnalyticsAccessGuardTest {
     @DisplayName("TEAMスコープ: 非メンバーは404（TEAMANALYTICS_001）で拒否される")
     void team_nonMember_isForbidden() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
 
         assertThatThrownBy(() -> guard.requireScopeMember(USER_ID, PageViewScopeType.TEAM, SCOPE_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(TeamOrgAnalyticsErrorCode.TEAMANALYTICS_001);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159: TEAMスコープの判定は共通の門へ委ね、在籍確認を直接呼ばない（非公開チームの在籍サポーター等は非メンバーと同じ404）")
+    void team_delegatesToScopeContentGate() {
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+
+        assertThatThrownBy(() -> guard.requireScopeMember(USER_ID, PageViewScopeType.TEAM, SCOPE_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(TeamOrgAnalyticsErrorCode.TEAMANALYTICS_001);
+        org.mockito.Mockito.verify(accessControlService, org.mockito.Mockito.never())
+                .isMember(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
     }
 }

@@ -1,0 +1,168 @@
+# CMP-261124-0159 PR-W2（掃討 運営・備品）equipment / facility。権限あり=既存の認可どおり。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）=部外者と同一応答（表に書かない区分は OUTSIDER 扱い）。
+# 管理者限定の経路（統計）の MEMBER は既存の追加認可どおり 403 のまま。
+package: equipment_facility
+routes:
+  - id: R-equipment-1
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/categories
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-equipment-2
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/{itemId}
+    params: { itemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-equipment-3
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/{itemId}/history
+    params: { itemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-equipment-4
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/overdue
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-equipment-5
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment/qr-codes
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-equipment-6
+    method: GET
+    path: /api/v1/teams/{teamId}/equipment
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-1
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/bookings/{bookingId}
+    params: { bookingId: "@booking" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-2
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/bookings/calendar?dateFrom={date}&dateTo={date}
+    params: { date: "@date" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-3
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/confirmation-pdf
+    params: { bookingId: "@booking" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-4
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/bookings/{bookingId}/payment
+    params: { bookingId: "@booking" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-5
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/bookings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-6
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/{facilityId}/availability?date={date}
+    params: { facilityId: "@facility", date: "@date" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-7
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/{facilityId}
+    params: { facilityId: "@facility" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-8
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/{facilityId}/rates
+    params: { facilityId: "@facility" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-9
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/{facilityId}/rules
+    params: { facilityId: "@facility" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-10
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/{facilityId}/equipment
+    params: { facilityId: "@facility" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-11
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-12
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+
+  - id: R-facility-13
+    method: GET
+    path: /api/v1/teams/{teamId}/facilities/stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+
