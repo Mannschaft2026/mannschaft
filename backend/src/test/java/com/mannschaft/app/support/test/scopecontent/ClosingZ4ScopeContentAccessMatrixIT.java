@@ -1,0 +1,119 @@
+package com.mannschaft.app.support.test.scopecontent;
+
+import com.mannschaft.app.skill.entity.MemberSkillEntity;
+import com.mannschaft.app.skill.repository.MemberSkillRepository;
+import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * CMP-261124-0159 PR-Z4: 締めで残った経路の親チーム上限 Matrix IT（AC-0159-25・F00 §20.5.7）。
+ *
+ * <p>表: {@code scope_content_matrix/closing_z4.yaml}。管理者・権限の判定が user_roles だけを見ていた読み取り（行動メモ・管理モジュール・
+ * 監査ログ・連絡先・ポイントのスタッフ向け・資格の一覧）と、在籍だけを見ていた読み取り（帰省予定）に上限を AND した。非公開チームでは
+ * 正式メンバー以上だけが既存の認可どおり読め、在籍サポーター・ゲスト・部外者・他チーム・他組織・ロールだけ残った元管理者・非在籍の
+ * 親組織 ADMIN は部外者と同一応答。</p>
+ */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@DisplayName("CMP-261124-0159 PR-Z4 締めで残った経路の親チーム上限 Matrix IT")
+class ClosingZ4ScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixIT {
+
+    private static final Set<String> ROUTES = Set.of("R-actionmemo-1", "R-admin-1", "R-auth-1", "R-contact-1",
+            "R-loyalty-2", "R-loyalty-3", "R-loyalty-4", "R-loyalty-5", "R-returnstayplan-1", "R-returnstayplan-2",
+            "R-skill-1", "R-skill-2", "R-skill-3", "R-skill-4", "R-skill-5", "R-skill-6", "R-skill-7");
+
+    @Autowired private MemberSkillRepository memberSkillRepository;
+    @Autowired private PlatformTransactionManager tm;
+
+    private Long skillId;
+
+    @Override
+    protected Path matrixFile() {
+        return Paths.get("src", "test", "resources", "scope_content_matrix", "closing_z4.yaml");
+    }
+
+    @Override
+    protected String resolveParam(String name, String value) {
+        return switch (value) {
+            case "@member" -> String.valueOf(fixture.user(Actor.MEMBER));
+            case "@skill" -> String.valueOf(skillId);
+            default -> super.resolveParam(name, value);
+        };
+    }
+
+    @Override
+    protected void seed(ScopeContentFixture fx) {
+        // 資格の所有者は MEMBER（本人・管理者が読め、それ以外は秘匿の 404）
+        skillId = memberSkillRepository.saveAndFlush(MemberSkillEntity.builder()
+                .userId(fx.user(Actor.MEMBER)).scopeType("TEAM").scopeId(fx.teamId).name("上限試練の資格").build())
+                .getId();
+        seedRoleOnlyAdmin(fx);
+    }
+
+    @AfterEach
+    void deleteSeededRows() {
+        if (skillId != null) {
+            new TransactionTemplate(tm).executeWithoutResult(t -> memberSkillRepository.deleteById(skillId));
+        }
+    }
+
+    @Test
+    @DisplayName("PR-Z4 の経路（経路台帳の 17 行）が Matrix 表に載っている")
+    void 表に経路が載っている() {
+        assertThat(ScopeContentMatrixTable.load(matrixFile()).ids()).containsExactlyInAnyOrderElementsOf(ROUTES);
+    }
+
+    @TestFactory
+    @DisplayName("ロールだけ残った元管理者・非在籍の親組織 ADMIN は部外者と同一応答")
+    Stream<DynamicTest> ロールだけ残った元管理者と親組織ADMINは部外者と同一() {
+        return roleOnlyAdminAndParentOrgAdminAreOutsiders(ROUTES);
+    }
+
+    @Test
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの帰省予定の閲覧が本戦役前と同一（2xx）")
+    void 公開チームのサポーターは従来どおり() throws Exception {
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        String member = String.valueOf(fixture.user(Actor.MEMBER));
+        for (String path : List.of("/api/v1/teams/" + fixture.teamSlug + "/members/" + member + "/return-stay-plans",
+                "/api/v1/teams/" + fixture.teamSlug + "/members/return-stay-plans?memberIds=" + member)) {
+            Response r = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.SUPPORTER));
+            assertThat(r.status()).as("%s 公開チームのサポーター: %s", path, r).isBetween(200, 299);
+        }
+    }
+
+    @Test
+    @DisplayName("管理者ロールを兼ねる SYSTEM_ADMIN（在籍なし）は行動メモ・監査ログ・管理モジュールを本戦役前どおり読める（区分 (a)）")
+    void 管理者ロールを兼ねるSYSTEM_ADMINは本戦役前どおり() throws Exception {
+        Long sysAdmin = new TransactionTemplate(tm).execute(t -> {
+            Long id = RoleOnlyAdminSupport.create(em, fixture.teamId);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, id, "SYSTEM_ADMIN", null, null);
+            em.flush();
+            return id;
+        });
+        try {
+            String member = String.valueOf(fixture.user(Actor.MEMBER));
+            for (String path : List.of("/api/v1/teams/" + fixture.teamId + "/members/" + member + "/action-memos",
+                    "/api/v1/teams/" + fixture.teamId + "/audit-logs", "/api/v1/teams/" + fixture.teamId + "/admin/modules")) {
+                Response r = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, sysAdmin);
+                assertThat(r.status()).as("%s SYSTEM_ADMIN: %s", path, r).isBetween(200, 299);
+            }
+        } finally {
+            new TransactionTemplate(tm).executeWithoutResult(t -> RoleOnlyAdminSupport.delete(em, sysAdmin));
+        }
+    }
+}

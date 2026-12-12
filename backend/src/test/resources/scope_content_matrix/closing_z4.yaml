@@ -1,0 +1,110 @@
+# CMP-261124-0159 PR-Z4: 締めで残った経路（行動メモ・管理モジュール・監査ログ・連絡先・ポイント・帰省予定・資格）の親チーム上限。
+# 権限あり=既存の認可どおり（ALLOW / 既存の追加認可の拒否は STATUS）、権限なし=部外者と同一応答（既定）。
+package: closing_z4
+routes:
+  - id: R-actionmemo-1
+    method: GET
+    path: /api/v1/teams/{teamId}/members/{memberId}/action-memos
+    params: { memberId: "@member" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-admin-1
+    method: GET
+    path: /api/v1/teams/{teamId}/admin/modules
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+  - id: R-auth-1
+    method: GET
+    path: /api/v1/teams/{teamId}/audit-logs
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+  - id: R-contact-1
+    method: GET
+    path: /api/v1/teams/{teamId}/members/contactable
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-loyalty-2
+    method: GET
+    path: /api/v1/teams/{teamId}/loyalty/operation-catalog
+    expect:
+      ADMIN: ALLOW
+  - id: R-loyalty-3
+    method: GET
+    path: /api/v1/teams/{teamId}/loyalty/settings
+    expect:
+      ADMIN: ALLOW
+  - id: R-loyalty-4
+    method: GET
+    path: /api/v1/teams/{teamId}/loyalty/award-requests/{requestId}
+    params: { requestId: "00000000-0000-7000-8000-000000000000" }
+    expect:
+      ADMIN: STATUS:404
+  - id: R-loyalty-5
+    method: GET
+    path: /api/v1/teams/{teamId}/loyalty/award-requests
+    expect:
+      ADMIN: ALLOW
+  - id: R-returnstayplan-1
+    method: GET
+    path: /api/v1/teams/{slug}/members/{memberId}/return-stay-plans
+    params: { memberId: "@member" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-returnstayplan-2
+    method: GET
+    path: /api/v1/teams/{slug}/members/return-stay-plans?memberIds={memberId}
+    params: { memberId: "@member" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-skill-1
+    method: GET
+    path: /api/v1/teams/{teamId}/skill-categories
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  # 証明書の無い資格: 認可を通った閲覧者も SKILL_002（404）で、上限を越える閲覧者は秘匿ゲートで同じ 404（全員が同一応答）
+  - id: R-skill-2
+    method: GET
+    path: /api/v1/teams/{teamId}/skills/{skillId}/certificate-url
+    params: { skillId: "@skill" }
+  - id: R-skill-3
+    method: GET
+    path: /api/v1/teams/{teamId}/skills/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-skill-4
+    method: GET
+    path: /api/v1/teams/{teamId}/skills/{skillId}
+    params: { skillId: "@skill" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-skill-5
+    method: GET
+    path: /api/v1/teams/{teamId}/skill-matrix
+    expect:
+      ADMIN: ALLOW
+  - id: R-skill-6
+    method: GET
+    path: /api/v1/teams/{teamId}/skills/export
+    expect:
+      ADMIN: ALLOW
+  - id: R-skill-7
+    method: GET
+    path: /api/v1/teams/{teamId}/skills/search
+    expect:
+      ADMIN: ALLOW

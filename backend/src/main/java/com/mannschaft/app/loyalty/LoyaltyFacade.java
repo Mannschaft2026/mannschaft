@@ -85,10 +85,10 @@ public class LoyaltyFacade {
         policy.requireActiveActor(actor); return query.transactions(actor, team, cursor, limit);
     }
     public OperationCatalog operationCatalog(Long actor, Long team) {
-        operator(actor, team); policy.requireActiveTeam(team); return query.operationCatalog(team);
+        operatorRead(actor, team); policy.requireActiveTeam(team); return query.operationCatalog(team);
     }
     public ProgramSettings settings(Long actor, Long team) {
-        settingsAdmin(actor, team); return query.settings(team);
+        settingsAdmin(actor, team); policy.requireWithinContentCapForRead(actor, team); return query.settings(team);
     }
     public ProgramSettings updateSettings(Long actor, Long team, UpdateProgramRequest body) {
         settingsAdmin(actor, team); return settingsWriter.updateProgram(team, body);
@@ -207,10 +207,10 @@ public class LoyaltyFacade {
         });
     }
     public CursorPagedResponse<AwardRequestResponse> staffRequests(Long actor, Long team, RequestFilter status, String cursor, int limit) {
-        operator(actor, team); return query.staffRequests(actor, team, status, cursor, limit);
+        operatorRead(actor, team); return query.staffRequests(actor, team, status, cursor, limit);
     }
     public AwardRequestResponse staffRequest(Long actor, Long team, UUID request) {
-        operator(actor, team); return query.staffRequest(actor, team, request);
+        operatorRead(actor, team); return query.staffRequest(actor, team, request);
     }
     public TransactionResponse approve(Long actor, Long team, UUID request, ApproveRequest body, String idempotencyKey) {
         operator(actor, team);
@@ -232,6 +232,10 @@ public class LoyaltyFacade {
 
     private void operator(Long actor, Long team) {
         policy.requireActiveActor(actor); policy.requireOperator(actor, team);
+    }
+    /** スタッフ向けの読み取り: 受付権限に親チーム上限を AND する（CMP-261124-0159 PR-Z4。書き込みの operator は従来どおり）。 */
+    private void operatorRead(Long actor, Long team) {
+        operator(actor, team); policy.requireWithinContentCapForRead(actor, team);
     }
     private void settingsAdmin(Long actor, Long team) {
         policy.requireActiveActor(actor); policy.requireSettingsAdmin(actor, team); policy.requireActiveTeam(team);

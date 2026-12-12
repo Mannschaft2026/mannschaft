@@ -103,6 +103,27 @@ public class AccessGuard {
     }
 
     /**
+     * TEAM の親チーム上限の内側なら true（CMP-261124-0159 PR-Z4）。既存の認可（Service 内の管理者判定など）に AND する入口用。
+     *
+     * <p>公開側のチームでは常に true（挙動不変）。非公開チーム（{@code MEMBERS_AND_ABOVE}）では、閲覧者がそのチームの正式メンバー以上
+     * （在籍が MEMBER、または在籍したうえで ADMIN / DEPUTY_ADMIN）のときだけ true。在籍を失ってロールだけが残った元管理者・
+     * サポーター・ゲスト・部外者は false（{@code @PreAuthorize} で部外者と同一の 403 COMMON_002）。閲覧者本人の読み取り用（区分 (a)）で、
+     * 従来の判定を通過する SYSTEM_ADMIN には上限を課さない（書き込みの要求では免除しない。F00 §20.2 規則 6）。
+     * 構築子の署名が凍結ストアの照合キーになっていて門を注入できない Service の読み取り経路で、コントローラから上限を AND するために使う。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param teamId         チーム ID
+     * @return 上限の内側なら true
+     */
+    public boolean withinTeamContentCap(Authentication authentication, Long teamId) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, "TEAM");
+    }
+
+    /**
      * 当該スコープの中身を読める（共通の門 {@link ScopeContentAccessGate#canAccessScopeContent}）なら true（CMP-261124-0159）。
      *
      * <p>{@link #isScopeMember} の読み取り版。非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけが真

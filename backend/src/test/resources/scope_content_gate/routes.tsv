@@ -3,8 +3,8 @@
 # 分類: 門・Resolver・書き込み・中身を返す書き込み・対象外・宛先・WS・未分類（未分類は未移行の間だけ）
 # 行の追加・削除は SCOPE_ROUTES_REGENERATE=1 で再生成する（手書きしない）。各 PR は担当行の分類・テスト名・状態だけを更新する。
 補助ID	種別	対象	クラス#メソッド	分類	担当PR	テスト名	状態
-R-actionmemo-1	HTTP	GET /api/v1/teams/{teamId}/members/{memberId}/action-memos	com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController#listMemberMemos	未分類	PR-Z		未移行
-R-admin-1	HTTP	GET /api/v1/teams/{teamId}/admin/modules	com.mannschaft.app.admin.controller.AdminModuleController#listTeamModules	対象外	PR-Z		未移行
+R-actionmemo-1	HTTP	GET /api/v1/teams/{teamId}/members/{memberId}/action-memos	com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController#listMemberMemos	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-admin-1	HTTP	GET /api/v1/teams/{teamId}/admin/modules	com.mannschaft.app.admin.controller.AdminModuleController#listTeamModules	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-advertising-1	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging/{id}	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#get	未分類	PR-Z		未移行
 R-advertising-2	HTTP	GET /api/v1/teams/{teamId}/advertiser/campaigns/messaging	com.mannschaft.app.advertising.campaign.controller.TeamAdvertiserMessagingCampaignController#list	未分類	PR-Z		未移行
 R-advertising-3	HTTP	GET /api/v1/teams/{teamId}/advertiser/ad-campaigns/{campaignId}/creatives	com.mannschaft.app.advertising.controller.TeamAdvertiserAdCreativeController#list	未分類	PR-Z		未移行
@@ -40,10 +40,10 @@ R-aud-14	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRos
 R-aud-15	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	宛先	PR-N		未移行
 R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds	宛先	PR-N		未移行
 R-aud-17	AUD	listActiveMemberIds	com.mannschaft.app.corkboard.ws.CorkboardStompAccess#filterPermitted	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
-R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	対象外	PR-Z		未移行
-R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z		未移行
-R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z		未移行
-R-billing-3	HTTP	GET /api/v1/teams/{teamId}/beta-perks	com.mannschaft.app.billing.beta.api.BetaPerkController#getTeamBetaPerks	対象外	PR-Z		未移行
+R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z4	BillingApiRuntimeAuthorizationTest	移行済み
+R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z4	BillingAuthorizationAnnotationTest	移行済み
+R-billing-3	HTTP	GET /api/v1/teams/{teamId}/beta-perks	com.mannschaft.app.billing.beta.api.BetaPerkController#getTeamBetaPerks	対象外	PR-Z4	BetaPerkApiRuntimeAuthorizationTest	移行済み
 R-budget-1	HTTP	GET /api/v1/teams/{teamId}/budget/config	com.mannschaft.app.budget.controller.TeamBudgetConfigController#get	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
 R-budget-2	HTTP	GET /api/v1/teams/{teamId}/budget/fiscal-years	com.mannschaft.app.budget.controller.TeamBudgetFiscalYearController#list	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
 R-budget-3	HTTP	GET /api/v1/teams/{teamId}/budget/transactions	com.mannschaft.app.budget.controller.TeamBudgetTransactionController#list	門	PR-W4	BudgetScopeContentAccessMatrixIT	移行済み
@@ -69,8 +69,8 @@ R-chart-10	HTTP	GET /api/v1/teams/{teamId}/charts/settings/record-templates	com.
 R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getDocument	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-cms-1	HTTP	GET /api/v1/teams/{teamId}/blog/settings	com.mannschaft.app.cms.controller.BlogScopeSettingsController#getTeamBlogSettings	対象外	PR-Z		未移行
-R-contact-1	HTTP	GET /api/v1/teams/{teamId}/members/contactable	com.mannschaft.app.contact.controller.ContactableMemberController#getTeamContactableMembers	未分類	PR-Z		未移行
+R-cms-1	HTTP	GET /api/v1/teams/{teamId}/blog/settings	com.mannschaft.app.cms.controller.BlogScopeSettingsController#getTeamBlogSettings	対象外	PR-Z4	BlogScopeSettingsAccessGuardTest	移行済み
+R-contact-1	HTTP	GET /api/v1/teams/{teamId}/members/contactable	com.mannschaft.app.contact.controller.ContactableMemberController#getTeamContactableMembers	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-corkboard-1	HTTP	GET /api/v1/teams/{teamId}/corkboards/{id}	com.mannschaft.app.corkboard.controller.TeamCorkboardController#getBoard	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
 R-corkboard-2	HTTP	GET /api/v1/teams/{teamId}/corkboards	com.mannschaft.app.corkboard.controller.TeamCorkboardController#listBoards	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
 R-directmail-1	HTTP	GET /api/v1/teams/{teamId}/direct-mails/{id}	com.mannschaft.app.directmail.controller.TeamDirectMailController#getMail	門	PR-W7	DirectmailScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -123,7 +123,7 @@ R-family-11	HTTP	GET /api/v1/teams/{teamId}/shopping-lists/{id}/items	com.mannsc
 R-family-12	HTTP	GET /api/v1/teams/{teamId}/shopping-lists	com.mannschaft.app.family.controller.ShoppingListController#getLists	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-family-13	HTTP	GET /api/v1/teams/{teamId}/care-overrides/{careLinkId}	com.mannschaft.app.family.controller.TeamCareOverrideController#getTeamOverride	対象外	PR-W3	FamilyScopeContentAccessMatrixIT#ケア通知上書きは当事者本人の設定でチームの上限の対象外	移行済み
 R-family-14	HTTP	GET /api/v1/teams/{teamId}/wallpapers	com.mannschaft.app.family.controller.WallpaperController#getWallpapers	門	PR-W3	FamilyScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-faq-1	HTTP	GET /api/v1/admin/teams/{teamId}/faqs	com.mannschaft.app.faq.controller.AdminFaqController#getTeamFaqs	未分類	PR-Z		未移行
+R-faq-1	HTTP	GET /api/v1/admin/teams/{teamId}/faqs	com.mannschaft.app.faq.controller.AdminFaqController#getTeamFaqs	対象外	PR-Z4	AdminFaqControllerTest	移行済み
 R-filesharing-1	HTTP	GET /api/v1/teams/{teamId}/folders/{folderId}	com.mannschaft.app.filesharing.controller.TeamFolderController#getFolder	門	PR-D1	FilesharingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-filesharing-2	HTTP	GET /api/v1/teams/{teamId}/folders/{folderId}/children	com.mannschaft.app.filesharing.controller.TeamFolderController#listChildFolders	門	PR-D1	FilesharingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-filesharing-3	HTTP	GET /api/v1/teams/{teamId}/folders	com.mannschaft.app.filesharing.controller.TeamFolderController#listRootFolders	門	PR-D1	FilesharingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -144,8 +144,8 @@ R-gamification-6	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me	com.mann
 R-gamification-7	HTTP	GET /api/v1/teams/{teamId}/gamification/point-rules	com.mannschaft.app.gamification.controller.GamificationPointRuleController#list	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
 R-gamification-8	HTTP	GET /api/v1/teams/{teamId}/gamification/rankings	com.mannschaft.app.gamification.controller.GamificationRankingController#getRanking	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
 R-gamification-9	HTTP	GET /api/v1/teams/{teamId}/gamification/settings/me	com.mannschaft.app.gamification.controller.GamificationSettingController#getMySetting	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
-R-joinrequest-1	HTTP	GET /api/v1/teams/{teamId}/join-requests	com.mannschaft.app.joinrequest.controller.JoinRequestController#listForTeam	対象外	PR-Z		未移行
-R-joinrequest-2	HTTP	GET /api/v1/teams/{teamId}/join-requests/me	com.mannschaft.app.joinrequest.controller.JoinRequestController#listMineForTeam	対象外	PR-Z		未移行
+R-joinrequest-1	HTTP	GET /api/v1/teams/{teamId}/join-requests	com.mannschaft.app.joinrequest.controller.JoinRequestController#listForTeam	対象外	PR-Z4	JoinRequestReviewerScopeContractIT	移行済み
+R-joinrequest-2	HTTP	GET /api/v1/teams/{teamId}/join-requests/me	com.mannschaft.app.joinrequest.controller.JoinRequestController#listMineForTeam	対象外	PR-Z4	JoinRequestScopeContractIT	移行済み
 R-knowledgebase-1	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/favorites	com.mannschaft.app.knowledgebase.controller.KbFavoriteController#getFavorites	門	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-knowledgebase-2	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/pages/{pageId}	com.mannschaft.app.knowledgebase.controller.KbPageController#getPage	門	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-knowledgebase-3	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/pages	com.mannschaft.app.knowledgebase.controller.KbPageController#getPageTree	門	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -159,12 +159,12 @@ R-line-1	HTTP	GET /api/v1/teams/{teamId}/line/config	com.mannschaft.app.line.con
 R-line-2	HTTP	GET /api/v1/teams/{teamId}/line/logs	com.mannschaft.app.line.controller.LineBotConfigController#logsForTeam	門	PR-W7	LineScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-line-3	HTTP	GET /api/v1/teams/{teamId}/sns/feeds	com.mannschaft.app.line.controller.SnsFeedConfigController#listForTeam	門	PR-W7	LineScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-line-4	HTTP	GET /api/v1/teams/{teamId}/sns/feeds/{id}/preview	com.mannschaft.app.line.controller.SnsFeedConfigController#previewForTeam	門	PR-W7	LineScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-loyalty-1	HTTP	GET /api/v1/teams/{teamId}/loyalty/account/me	com.mannschaft.app.loyalty.LoyaltyController#account	未分類	PR-Z		未移行
-R-loyalty-2	HTTP	GET /api/v1/teams/{teamId}/loyalty/operation-catalog	com.mannschaft.app.loyalty.LoyaltyController#operationCatalog	未分類	PR-Z		未移行
-R-loyalty-3	HTTP	GET /api/v1/teams/{teamId}/loyalty/settings	com.mannschaft.app.loyalty.LoyaltyController#settings	未分類	PR-Z		未移行
-R-loyalty-4	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	com.mannschaft.app.loyalty.LoyaltyController#staffRequest	未分類	PR-Z		未移行
-R-loyalty-5	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests	com.mannschaft.app.loyalty.LoyaltyController#staffRequests	未分類	PR-Z		未移行
-R-loyalty-6	HTTP	GET /api/v1/teams/{teamId}/loyalty/transactions/me	com.mannschaft.app.loyalty.LoyaltyController#transactions	未分類	PR-Z		未移行
+R-loyalty-1	HTTP	GET /api/v1/teams/{teamId}/loyalty/account/me	com.mannschaft.app.loyalty.LoyaltyController#account	対象外	PR-Z4	LoyaltyScopeContractIT	移行済み
+R-loyalty-2	HTTP	GET /api/v1/teams/{teamId}/loyalty/operation-catalog	com.mannschaft.app.loyalty.LoyaltyController#operationCatalog	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-loyalty-3	HTTP	GET /api/v1/teams/{teamId}/loyalty/settings	com.mannschaft.app.loyalty.LoyaltyController#settings	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-loyalty-4	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	com.mannschaft.app.loyalty.LoyaltyController#staffRequest	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-loyalty-5	HTTP	GET /api/v1/teams/{teamId}/loyalty/award-requests	com.mannschaft.app.loyalty.LoyaltyController#staffRequests	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-loyalty-6	HTTP	GET /api/v1/teams/{teamId}/loyalty/transactions/me	com.mannschaft.app.loyalty.LoyaltyController#transactions	対象外	PR-Z4	LoyaltyScopeContractIT	移行済み
 R-match-1	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
 R-match-2	HTTP	GET /api/v1/teams/{teamId}/matches/{matchId}	com.mannschaft.app.match.controller.MatchRecordController#getMatch	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
 R-match-3	HTTP	GET /api/v1/organizations/{orgId}/teams/{teamId}/matches	com.mannschaft.app.match.controller.MatchRecordController#listMatches	門	PR-D4	MatchScopeContentAccessMatrixIT	移行済み
@@ -289,8 +289,8 @@ R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannsc
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	未分類	PR-P		未移行
 R-public-40	HTTP	GET /api/v1/public/feature-flags	com.mannschaft.app.admin.controller.PublicFeatureFlagController#getAnonymousFlags	未分類	PR-P		未移行
 R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	未分類	PR-P		未移行
-R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	未分類	PR-Z		未移行
-R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	未分類	PR-Z		未移行
+R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	対象外	PR-Z4	AdminPublicSettingsReadTest	移行済み
+R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	対象外	PR-Z4	SupporterNameDisclosureServiceAuthzTest	移行済み
 R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
 R-queue-2	HTTP	GET /api/v1/teams/{teamId}/queue/categories	com.mannschaft.app.queue.controller.QueueCategoryController#listCategories	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
 R-queue-3	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}	com.mannschaft.app.queue.controller.QueueCounterController#getCounter	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
@@ -368,10 +368,10 @@ R-resident-4	HTTP	GET /api/v1/teams/{teamId}/property-listings	com.mannschaft.ap
 R-resident-5	HTTP	GET /api/v1/teams/{teamId}/property-listings/{id}/inquiries	com.mannschaft.app.resident.controller.TeamPropertyListingController#listInquiries	門	PR-W1	ResidentScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-resident-6	HTTP	GET /api/v1/teams/{teamId}/dwelling-units/{unitId}/residents	com.mannschaft.app.resident.controller.TeamResidentController#listByUnit	門	PR-W1	ResidentScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-resident-7	HTTP	GET /api/v1/teams/{teamId}/residents/{residentId}/documents	com.mannschaft.app.resident.controller.TeamResidentDocumentController#list	門	PR-W1	ResidentScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-returnstayplan-1	HTTP	GET /api/v1/teams/{slug}/members/{memberId}/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMember	未分類	PR-Z		未移行
-R-returnstayplan-2	HTTP	GET /api/v1/teams/{slug}/members/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMembers	未分類	PR-Z		未移行
-R-role-1	HTTP	GET /api/v1/teams/{slug}/transfer-ownership-offers/pending	com.mannschaft.app.role.controller.OwnershipTransferOfferController#listPendingTeamOffers	対象外	PR-Z		未移行
-R-role-2	HTTP	GET /api/v1/teams/{slug}/invite-reissue-requests	com.mannschaft.app.role.controller.InviteReissueRequestController#listForTeam	対象外	PR-Z		未移行
+R-returnstayplan-1	HTTP	GET /api/v1/teams/{slug}/members/{memberId}/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMember	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-returnstayplan-2	HTTP	GET /api/v1/teams/{slug}/members/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMembers	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-role-1	HTTP	GET /api/v1/teams/{slug}/transfer-ownership-offers/pending	com.mannschaft.app.role.controller.OwnershipTransferOfferController#listPendingTeamOffers	対象外	PR-Z4	OwnershipTransferOfferScopeContractIT	移行済み
+R-role-2	HTTP	GET /api/v1/teams/{slug}/invite-reissue-requests	com.mannschaft.app.role.controller.InviteReissueRequestController#listForTeam	対象外	PR-Z4	InviteReissueRequestContractIT	移行済み
 R-schedule-1	HTTP	GET /api/v1/teams/{teamId}/attendance-stats/export	com.mannschaft.app.schedule.controller.ScheduleCommonController#exportTeamAttendanceStats	門	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-2	HTTP	GET /api/v1/teams/{teamId}/attendance-stats	com.mannschaft.app.schedule.controller.ScheduleCommonController#getTeamAttendanceStats	門	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-3	HTTP	GET /api/v1/teams/{teamId}/schedule-invitations	com.mannschaft.app.schedule.controller.ScheduleInvitationController#listTeamInvitations	門	PR-D2	ScheduleScopeContentAccessMatrixIT#受信招待一覧は上限を越える在籍者に返さない	移行済み
@@ -415,13 +415,13 @@ R-service-9	HTTP	GET /api/v1/teams/{teamId}/service-records/templates	com.mannsc
 R-shift-1	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/members/{userId}	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getConstraint	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
 R-shift-2	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints/default	com.mannschaft.app.shift.controller.MemberWorkConstraintController#getTeamDefault	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
 R-shift-3	HTTP	GET /api/v1/shifts/teams/{teamId}/work-constraints	com.mannschaft.app.shift.controller.MemberWorkConstraintController#listConstraints	門	PR-W5	ShiftScopeContentAccessMatrixIT	移行済み
-R-skill-1	HTTP	GET /api/v1/teams/{teamId}/skill-categories	com.mannschaft.app.skill.controller.SkillCategoryController#listCategories	未分類	PR-Z		未移行
-R-skill-2	HTTP	GET /api/v1/teams/{teamId}/skills/{id}/certificate-url	com.mannschaft.app.skill.controller.SkillController#getCertificateUrl	未分類	PR-Z		未移行
-R-skill-3	HTTP	GET /api/v1/teams/{teamId}/skills/me	com.mannschaft.app.skill.controller.SkillController#getMySkills	未分類	PR-Z		未移行
-R-skill-4	HTTP	GET /api/v1/teams/{teamId}/skills/{id}	com.mannschaft.app.skill.controller.SkillController#getSkill	未分類	PR-Z		未移行
-R-skill-5	HTTP	GET /api/v1/teams/{teamId}/skill-matrix	com.mannschaft.app.skill.controller.SkillMatrixController#getMatrix	未分類	PR-Z		未移行
-R-skill-6	HTTP	GET /api/v1/teams/{teamId}/skills/export	com.mannschaft.app.skill.controller.SkillSearchController#exportCsv	未分類	PR-Z		未移行
-R-skill-7	HTTP	GET /api/v1/teams/{teamId}/skills/search	com.mannschaft.app.skill.controller.SkillSearchController#searchSkills	未分類	PR-Z		未移行
+R-skill-1	HTTP	GET /api/v1/teams/{teamId}/skill-categories	com.mannschaft.app.skill.controller.SkillCategoryController#listCategories	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-2	HTTP	GET /api/v1/teams/{teamId}/skills/{id}/certificate-url	com.mannschaft.app.skill.controller.SkillController#getCertificateUrl	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-3	HTTP	GET /api/v1/teams/{teamId}/skills/me	com.mannschaft.app.skill.controller.SkillController#getMySkills	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-4	HTTP	GET /api/v1/teams/{teamId}/skills/{id}	com.mannschaft.app.skill.controller.SkillController#getSkill	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-5	HTTP	GET /api/v1/teams/{teamId}/skill-matrix	com.mannschaft.app.skill.controller.SkillMatrixController#getMatrix	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-6	HTTP	GET /api/v1/teams/{teamId}/skills/export	com.mannschaft.app.skill.controller.SkillSearchController#exportCsv	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
+R-skill-7	HTTP	GET /api/v1/teams/{teamId}/skills/search	com.mannschaft.app.skill.controller.SkillSearchController#searchSkills	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-social-1	HTTP	GET /api/v1/teams/{teamId}/announcements	com.mannschaft.app.social.announcement.controller.AnnouncementFeedController#getAnnouncementFeed	Resolver	PR-W10	SocialScopeContentAccessMatrixIT	移行済み
 R-social-2	HTTP	GET /api/v1/teams/{scopeId}/announcements/{feedId}/preview	com.mannschaft.app.social.announcement.controller.AnnouncementPreviewController#teamPreview	門	PR-W10	SocialScopeContentAccessMatrixIT	移行済み
 R-social-3	HTTP	GET /api/v1/teams/{teamId}/announcement-templates	com.mannschaft.app.social.announcement.controller.AnnouncementRangeTemplateController#listTeamTemplates	門	PR-W10	SocialScopeContentAccessMatrixIT	移行済み
