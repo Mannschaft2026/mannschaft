@@ -24,6 +24,14 @@ import java.util.UUID;
  */
 public interface BillingPlanChangeGateway {
 
+    /** 対象 invoice の読み取り。照合不能時は取消サービスがポインタを維持する。 */
+    com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot inspectCancellation(
+            String subscriptionRef, String invoiceRef);
+
+    /** 差額請求書だけを void する。SDK は payment Provider に閉じる。 */
+    com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot voidPendingChange(
+            String subscriptionRef, String invoiceRef, String customerRef, String stripeIdempotencyKey);
+
     /** AC-29: 差額を必ず即時請求する（Stripe の {@code proration_behavior}）。 */
     String PRORATION_BEHAVIOR_ALWAYS_INVOICE = "always_invoice";
 

@@ -97,6 +97,7 @@ HTTP|com.mannschaft.app.billing.api.BillingCustomerPortalController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingEntitlementSummaryController|0|3
 HTTP|com.mannschaft.app.billing.api.BillingInvoiceHistoryController|0|3
 HTTP|com.mannschaft.app.billing.api.BillingPayerHandoverController|0|6
+HTTP|com.mannschaft.app.billing.api.BillingPlanChangeCancelController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangePaymentActionController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanController|0|2

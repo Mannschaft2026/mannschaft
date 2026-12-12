@@ -75,11 +75,11 @@ class BillingEntitledFeaturesN1IT extends AbstractMySqlIntegrationTest {
         Set<String> large = seedFreeKeys("n1.large.", 25);
 
         long smallSql = countSql(small, () -> {
-            EntitlementSummaryResponse r = service.getSummary(KIND, SCOPE_ID);
+            EntitlementSummaryResponse r = service.getSummary(SCOPE_ID, KIND, SCOPE_ID);
             assertThat(r.getEntitledFeatures()).hasSize(1);
         });
         long largeSql = countSql(large, () -> {
-            EntitlementSummaryResponse r = service.getSummary(KIND, SCOPE_ID);
+            EntitlementSummaryResponse r = service.getSummary(SCOPE_ID, KIND, SCOPE_ID);
             assertThat(r.getEntitledFeatures()).hasSize(25);
             assertThat(r.getEntitledFeatures()).extracting(f -> f.getFeatureKey())
                     .containsExactlyElementsOf(large);
@@ -104,7 +104,7 @@ class BillingEntitledFeaturesN1IT extends AbstractMySqlIntegrationTest {
         doReturn(keys).when(entitlementQueryService).entitledFeatureKeys(KIND, SCOPE_ID);
         em.clear();
 
-        List<String> kinds = service.getSummary(KIND, SCOPE_ID).getEntitledFeatures().stream()
+        List<String> kinds = service.getSummary(SCOPE_ID, KIND, SCOPE_ID).getEntitledFeatures().stream()
                 .map(f -> f.getFeatureKey() + "=" + f.getSourceKind()).toList();
 
         assertThat(kinds).containsExactly(
@@ -117,6 +117,6 @@ class BillingEntitledFeaturesN1IT extends AbstractMySqlIntegrationTest {
     void emptyEntitledKeys() {
         doReturn(Set.of()).when(entitlementQueryService).entitledFeatureKeys(KIND, SCOPE_ID);
 
-        assertThat(service.getSummary(KIND, SCOPE_ID).getEntitledFeatures()).isEmpty();
+        assertThat(service.getSummary(SCOPE_ID, KIND, SCOPE_ID).getEntitledFeatures()).isEmpty();
     }
 }

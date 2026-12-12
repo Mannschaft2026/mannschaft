@@ -183,6 +183,18 @@
           "title": "Difference from beta perks",
           "body": "Features labeled \"Beta perk\" were granted by the operator. They're separate from plans/add-ons you contracted yourself and may have their own expiration date."
         }
+      },
+      "pendingCancellation": {
+        "target": "Changing to: {plan}",
+        "action": "Cancel this plan change",
+        "confirm": "Cancel the change to {plan}? Your current plan and benefits will continue.",
+        "status": {
+          "PROCESSING": "Cancellation is processing. Reload this page if the status does not change.",
+          "CANCELLED": "The plan change was cancelled.",
+          "PAID": "Payment succeeded. Check the contract for the latest status.",
+          "EXPIRED": "The plan change expired.",
+          "RETRY_REQUIRED": "Please retry the cancellation."
+        }
       }
     },
     "betaPerks": {

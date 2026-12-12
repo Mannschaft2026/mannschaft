@@ -64,6 +64,7 @@ erDiagram
         binary billing_customer_id FK
         bigint organization_id "ID参照"
         bigint created_by "ID参照"
+        binary target_change_id UK
     }
     billing_contracts {
         binary id PK
@@ -243,6 +244,7 @@ erDiagram
 | `billing_change_previews` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_change_previews` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_checkout_reconciliations` | `idempotency_id` | 参照先テーブルを特定できない |
+| `billing_contract_operations` | `target_change_id` | 参照先テーブルを特定できない |
 | `billing_contracts` | `handover_request_id` | 参照先テーブルを特定できない |
 | `billing_contracts` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_customers` | `scope_id` | 参照先テーブルを特定できない |
@@ -444,6 +446,8 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+| `target_change_id` | `binary(16)` | YES | NULL |  |
+| `cancellation_status` | `varchar(24)` | YES | NULL |  |
 
 ### `billing_contracts`
 

@@ -183,6 +183,18 @@
           "title": "Unterschied zu Beta-Vorteilen",
           "body": "Funktionen mit dem Badge „Beta-Vorteil“ wurden vom Betreiber gewährt. Unabhängig von Tarifen und Add-ons, die Sie selbst abgeschlossen haben, kann dafür ein eigenes Ablaufdatum gelten."
         }
+      },
+      "pendingCancellation": {
+        "target": "Wechsel zu: {plan}",
+        "action": "Diesen Planwechsel abbrechen",
+        "confirm": "Den Wechsel zu {plan} abbrechen? Dein aktueller Plan und deine Leistungen bleiben bestehen.",
+        "status": {
+          "PROCESSING": "Der Abbruch wird bearbeitet. Lade die Seite neu, falls sich der Status nicht ändert.",
+          "CANCELLED": "Der Planwechsel wurde abgebrochen.",
+          "PAID": "Die Zahlung war erfolgreich. Prüfe den aktuellen Vertragsstatus.",
+          "EXPIRED": "Der Planwechsel ist abgelaufen.",
+          "RETRY_REQUIRED": "Bitte versuche den Abbruch erneut."
+        }
       }
     },
     "betaPerks": {

@@ -654,6 +654,10 @@ public enum AuditEventType {
      * <b>例外メッセージ本文は含めない</b>（AC-139）。
      */
     BILLING_PLAN_CHANGE_FAILED(AuditEventCategory.BILLING),
+    /** 未確定アップグレードの取消受付（変更開始者と取消担当者を区別）。 */
+    BILLING_PLAN_CHANGE_CANCEL_REQUESTED(AuditEventCategory.BILLING),
+    /** 取消の決着。利用者 void・自然失効・支払い成立は metadata の理由で区別。 */
+    BILLING_PLAN_CHANGE_CANCEL_SETTLED(AuditEventCategory.BILLING),
 
     // ─── BILLING (価格改定 price-revisions・L群) ──────────────────────────────
     /**

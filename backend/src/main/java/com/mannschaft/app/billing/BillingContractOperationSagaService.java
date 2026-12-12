@@ -352,6 +352,11 @@ public class BillingContractOperationSagaService {
                 BillingContractOperationEntity locked = entityManager.find(
                         BillingContractOperationEntity.class, operationId,
                         LockModeType.PESSIMISTIC_WRITE);
+                if (locked != null && locked.getKind() == BillingOperationKind.PLAN_CHANGE
+                        && BillingOperationTransitions.isTerminal(locked.getStatus()) && convergedRead != null) {
+                    // 取消または別 webhook が先着した変更を反映し直さない。
+                    return convergedRead.get();
+                }
                 if (locked != null && locked.getDeletedAt() == null
                         && locked.getStatus() == BillingOperationStatus.APPLIED) {
                     // 回収が先着して同じ結末を確定済み。反映は実行しない（再適用の禁止）。

@@ -382,6 +382,18 @@ Checkout、SetupIntent、off-session subscription updateは専用 `payment_metho
 
 **固定するテスト**: `DevPlanPriceBandSeedIT`（seed 適用前は BASIC 契約の `changeablePlanKeys` が空、適用後は USER/TEAM/ORG とも `["FULL"]`。全人数帯で band が解決でき BASIC < FULL。再実行で増えない。既存 revision がある組には入れない）、`DevPlanPriceBandSeedFlywayIT`（Flyway 適用済みスキーマへ CHECK・FK・税マスタごと通ること）。
 
+### 5.3 未確定アップグレードの取消（CMP-260916-0336）
+
+`POST /api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel` は `Idempotency-Key` と本文 `{version}` を必須とする。現在の契約管理者は、変更開始者と異なっていても `PENDING_PAYMENT` / `REQUIRES_ACTION` の UPGRADE を取り消せる。他スコープは404、同一スコープの管理権限不足は403。保存済みの冪等応答を返す前にも現行の権限を確認し、予約トランザクションではユーザー行を先にロックして権限解除と直列化する。既存3DS再開の開始者限定は維持する。
+
+取消は `billing_contract_operations.kind=PLAN_CHANGE_VOID`、`target_change_id`、`cancellation_status` に永続化する。対象変更につき取消行は一つだけとし、元の `PLAN_CHANGE` operation の契約ポインタを決着まで維持する。READ COMMITTED の予約・決着ではユーザー（予約時のみ）→元operation→契約→対象changeの順でロックし、契約・対象change・元operation・pointerの結線と契約versionを照合する。`target_change_id` は既存change→operation参照との循環FKや削除順序の追加を避けた論理参照であり、この同一契約の照合と一意制約で担保する。取消予約で元operationのversionも進め、旧recoveryはStripe照会前に保存した不変のversion/statusと、ロック後の世代およびversion CASを照合する。
+
+Stripeの照合・書き込みはDBロックの外で行う。保存済みinvoice/subscription/customerがStripe実物と一致し、対象が最新の `open` な `subscription_update` invoiceでSubscriptionにpending updateがある場合だけ、その請求書を `billing-operation-{取消operationId}` でvoidする。参照なし・不一致・状態不明・外部応答喪失では元pointerと旧権利を保持する。支払済みはvoidせず、409（既存 `ENTITLEMENT_021`）を返し、元の支払確定Webhookを待つ。
+
+成功応答は202で `{changeId, operationId, status}` を返す。`status` は `PROCESSING` / `CANCELLED` / `PAID` / `EXPIRED` / `RETRY_REQUIRED`。summaryの `pendingChangeCancellation` にも直近の取消を残し、再読込後の決着を表示する。取消APIの同一キー再送は保存済みHTTP応答を返すため、最新状態はsummaryを再取得する。
+
+取消受付（`BILLING_PLAN_CHANGE_CANCEL_REQUESTED`）と決着（`BILLING_PLAN_CHANGE_CANCEL_SETTLED`）を分け、変更開始者と取消担当者を記録する。同期void応答が確認できた場合、または保存済み対象invoiceの `invoice.voided` の `request.idempotency_key` が取消operationのキーと一致した場合だけ `USER_PLAN_CHANGE_VOID` / `CANCELLED` にする。明示の `request:null` または別リクエストによるvoidは `PROVIDER_INVOICE_VOIDED` / `EXPIRED` とし、request欄欠落など帰属不明なら再照合待ちにする。取消中の `pending_update_expired` / `invoice.payment_failed` だけでは帰属を確定しない。別invoiceのpaid/voidedは取消対象を変更しない。支払成立は `PLAN_CHANGE_PAYMENT_WON` / `PAID` とし、権利切替は既存の `invoice.paid` と保存済み変更先の照合による確定に委ねる。
+
 ## 6. legacy Customer 移行 Saga
 
 TEAM/ORG の operator-owned subscription は Customer を付替えず、通常 Checkout `create_prorations` も使わない。

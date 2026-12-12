@@ -66,6 +66,16 @@ public class BillingPlanChangeConfirmationService {
     /** PR6b-1 第13隊 AC-137/AC-138: change の確定・失敗を監査する。 */
     private final AuditLogService auditLogService;
 
+    /** 既存の単体試練は従来の constructor を使用する。Spring 管理時は取消の排他決着を結線する。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPlanChangeCancellationService cancellationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPlanChangeGateway planChangeGateway;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingPriceBandVersionRepository bandRepository;
+
     /**
      * invoice に対応する upgrade の change を解決する（AC-42）。
      *
@@ -96,10 +106,50 @@ public class BillingPlanChangeConfirmationService {
         if (subscriptionRef != null && !subscriptionRef.isBlank()) {
             Optional<BillingContractChangeEntity> viaSubscription = resolveViaSubscription(subscriptionRef);
             if (viaSubscription.isPresent()) {
-                return viaSubscription;
+                BillingContractChangeEntity change = viaSubscription.get();
+                if (invoiceRef.equals(change.getStripeInvoiceRef())
+                        || change.getStripeInvoiceRef() == null && canBindInvoice(change, invoiceRef, subscriptionRef)) {
+                    return viaSubscription;
+                }
             }
         }
-        return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef);
+        return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
+                .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
+    }
+
+    private boolean canBindInvoice(BillingContractChangeEntity change, String invoiceRef, String subscriptionRef) {
+        if (planChangeGateway == null || bandRepository == null) {
+            return false;
+        }
+        com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot snapshot;
+        try {
+            snapshot = planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef);
+        } catch (RuntimeException e) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の差額請求書の外部照合に失敗したため再送を待ちます", e);
+        }
+        var contract = contractRepository.findByIdAndDeletedAtIsNull(change.getContractId()).orElse(null);
+        String targetPrice = bandRepository.findById(change.getToPriceBandVersionId())
+                .map(BillingPriceBandVersionEntity::getStripePriceRef).orElse(null);
+        if (snapshot == null || contract == null || targetPrice == null) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の差額請求書の照合材料が揃わないため再送を待ちます");
+        }
+        if (!"subscription_update".equals(snapshot.billingReason())) {
+            return false; // 更新差額ではない通常請求を、未保存changeへ結び付けない。
+        }
+        boolean matches = invoiceRef.equals(snapshot.invoiceRef()) && invoiceRef.equals(snapshot.latestInvoiceRef())
+                && subscriptionRef.equals(snapshot.subscriptionRef())
+                && subscriptionRef.equals(change.getStripeSubscriptionRef())
+                && subscriptionRef.equals(contract.getPspSubscriptionRef())
+                && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.customerRef())
+                && java.util.Objects.equals(contract.getPspCustomerRef(), snapshot.subscriptionCustomerRef())
+                && snapshot.priceRefs() != null && snapshot.priceRefs().contains(targetPrice);
+        if (!matches) {
+            throw new com.mannschaft.app.payment.service.StripeWebhookRetryableException(
+                    "未保存の更新差額請求書と保存済み変更先が一致しないため再照合を待ちます");
+        }
+        return true;
     }
 
     /**
@@ -156,7 +206,7 @@ public class BillingPlanChangeConfirmationService {
             return;
         }
         UUID operationId = change.getOperationId();
-        sagaService.applyAndFinalize(operationId, () -> {
+        Boolean applied = sagaService.applyAndFinalize(operationId, () -> {
             BillingContractChangeEntity locked = changeRepository
                     .findByOperationIdAndDeletedAtIsNull(operationId)
                     .orElseThrow(() -> new IllegalStateException("change が見つからない: " + operationId));
@@ -174,11 +224,16 @@ public class BillingPlanChangeConfirmationService {
             contract.setPriceBandVersionId(locked.getToPriceBandVersionId());
             contract.setPriceJpySnapshot(locked.getToAmountIncludingTax().intValue());
             contractRepository.save(contract);
-            return null;
-        });
+            if (cancellationService != null) {
+                cancellationService.paid(locked);
+            }
+            return Boolean.TRUE;
+        }, () -> Boolean.FALSE);
         // AC-137: 確定（invoice.paid）が commit された後に監査する（IN_FLIGHT だったときだけ
         // ここへ到達するため、二度目以降の冪等 no-op 再送は監査しない）。
-        audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null);
+        if (Boolean.TRUE.equals(applied)) {
+            audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null);
+        }
     }
 
     /**
@@ -225,8 +280,17 @@ public class BillingPlanChangeConfirmationService {
         if (!IN_FLIGHT.contains(change.getStatus())) {
             return;
         }
-        if (invoiceRef == null || invoiceRef.equals(change.getStripeInvoiceRef())) {
+        if (invoiceRef == null) {
             return;
+        }
+        if (invoiceRef.equals(change.getStripeInvoiceRef())) {
+            if (cancellationService != null) {
+                cancellationService.acknowledgePaid(change, invoiceRef);
+            }
+            return;
+        }
+        if (change.getStripeInvoiceRef() != null) {
+            return; // 保存済みの対象差額請求書を、同じsubscriptionの別請求書で置換しない。
         }
         BillingContractChangeEntity locked = changeRepository
                 .findByOperationIdAndDeletedAtIsNull(change.getOperationId())
@@ -234,6 +298,9 @@ public class BillingPlanChangeConfirmationService {
                         "change が見つからない: " + change.getOperationId()));
         locked.setStripeInvoiceRef(invoiceRef);
         changeRepository.saveAndFlush(locked);
+        if (cancellationService != null) {
+            cancellationService.acknowledgePaid(locked, invoiceRef);
+        }
     }
 
     /**
@@ -316,6 +383,14 @@ public class BillingPlanChangeConfirmationService {
      * @param errorCode operation に刻む error_code
      */
     void confirmFailed(BillingContractChangeEntity change, String errorCode) {
+        confirmFailed(change, errorCode, null, null);
+    }
+
+    /** invoice.voided の署名検証済み request key を取消の帰属判定に渡す。 */
+    void confirmFailed(BillingContractChangeEntity change, String errorCode, String requestKey, String invoiceRef) {
+        if (cancellationService != null && cancellationService.failed(change, errorCode, requestKey, invoiceRef)) {
+            return;
+        }
         if (!IN_FLIGHT.contains(change.getStatus())) {
             log.info("PR6b-1: 既に確定済みの change への失敗再送を無視する: changeId={}, status={}",
                     change.getId(), change.getStatus());

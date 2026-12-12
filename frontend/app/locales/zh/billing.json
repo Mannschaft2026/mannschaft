@@ -183,6 +183,18 @@
           "title": "与测试福利的区别",
           "body": "带有“测试福利”标识的功能由运营方授予。它与您自行签约的套餐、附加组件无关，可能设有单独的有效期限。"
         }
+      },
+      "pendingCancellation": {
+        "target": "变更目标：{plan}",
+        "action": "取消此套餐变更",
+        "confirm": "取消变更为 {plan}？当前套餐和权益将继续有效。",
+        "status": {
+          "PROCESSING": "正在处理取消。如果状态未改变，请刷新页面。",
+          "CANCELLED": "套餐变更已取消。",
+          "PAID": "付款已完成。请查看合同的最新状态。",
+          "EXPIRED": "套餐变更已过期。",
+          "RETRY_REQUIRED": "请重试取消操作。"
+        }
       }
     },
     "betaPerks": {

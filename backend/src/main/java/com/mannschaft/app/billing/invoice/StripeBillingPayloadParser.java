@@ -89,6 +89,19 @@ public class StripeBillingPayloadParser {
                 .map(this::toInvoice);
     }
 
+    /** 署名検証済みイベントの API リクエスト帰属。欠落時は自然イベントとして扱う。 */
+    public String eventRequestIdempotencyKey(String payload) {
+        JsonNode node = root(payload).orElse(null);
+        if (node == null) {
+            return "UNKNOWN_REQUEST";
+        }
+        JsonNode request = node.path("request");
+        if (request.isMissingNode() || !request.isNull() && !request.isObject()) {
+            return "UNKNOWN_REQUEST";
+        }
+        return text(request, "idempotency_key");
+    }
+
     /** {@code data.object} が charge のときだけ {@link ChargeView} を返す。 */
     public Optional<ChargeView> parseCharge(String payload) {
         return dataObject(payload, "charge").map(node -> {

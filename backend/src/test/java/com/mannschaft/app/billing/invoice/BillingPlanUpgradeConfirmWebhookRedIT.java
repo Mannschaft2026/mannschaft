@@ -75,6 +75,7 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
 
     /** 回収（{@code customer.subscription.updated}）が実 Stripe を触らないようにする。 */
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
+    @MockitoBean private com.mannschaft.app.billing.BillingPlanChangeGateway planChangeGateway;
 
     private UUID fromBandId;
     private UUID toBandId;
@@ -100,6 +101,12 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
 
         fromBandId = insertBand("BASIC", 1_200L);
         toBandId = insertBand(TO_PLAN_KEY, 3_300L);
+        // invoice先着時も、Stripe実物によるlatest/owner/変更先Priceの照合だけを外部境界でstubする。
+        given(planChangeGateway.inspectCancellation(BILLING_SUBSCRIPTION_REF, UPGRADE_INVOICE_REF))
+                .willReturn(new com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot(
+                        UPGRADE_INVOICE_REF, BILLING_SUBSCRIPTION_REF, BILLING_CUSTOMER_REF, BILLING_CUSTOMER_REF,
+                        UPGRADE_INVOICE_REF, "paid", false, "subscription_update",
+                        java.util.List.of("price_pr6b1_wh_" + TO_PLAN_KEY)));
 
         jdbcTemplate.update("UPDATE billing_contracts SET price_band_version_id = ? WHERE id = ?",
                 uuidBytes(fromBandId), uuidBytes(billingContractId));

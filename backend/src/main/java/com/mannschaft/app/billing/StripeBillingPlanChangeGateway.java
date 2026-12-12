@@ -65,6 +65,19 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    @Override
+    public StripePaymentProvider.PlanChangeInvoiceSnapshot inspectCancellation(
+            String subscriptionRef, String invoiceRef) {
+        return stripePaymentProvider.retrievePlanChangeInvoice(subscriptionRef, invoiceRef);
+    }
+
+    @Override
+    public StripePaymentProvider.PlanChangeInvoiceSnapshot voidPendingChange(
+            String subscriptionRef, String invoiceRef, String customerRef, String stripeIdempotencyKey) {
+        return stripePaymentProvider.voidPlanChangeInvoice(
+                subscriptionRef, invoiceRef, customerRef, stripeIdempotencyKey);
+    }
+
     /**
      * AC-1/AC-2: Stripe の見積り請求書をそのまま {@link PlanChangeQuote} へ写す。
      *

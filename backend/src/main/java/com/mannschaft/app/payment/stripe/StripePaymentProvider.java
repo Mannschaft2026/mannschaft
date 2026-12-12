@@ -996,6 +996,26 @@ public interface StripePaymentProvider {
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
 
+    /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
+    PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
+
+    /** 照合済みの差額請求書だけを永続 operation 由来のキーで void する。 */
+    PlanChangeInvoiceSnapshot voidPlanChangeInvoice(String subscriptionId, String invoiceId,
+                                                  String customerId, String idempotencyKey);
+
+    /** Stripe の生 payload や決済秘密を持たない、照合に必要な値だけのスナップショット。 */
+    record PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                    String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                    boolean userVoidConfirmed, String billingReason,
+                                    java.util.List<String> priceRefs) {
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, null, java.util.List.of());
+        }
+    }
+
     /**
      * Billing Center PR6b-1（AC-2）: 見積り請求書から読み取った値。
      *

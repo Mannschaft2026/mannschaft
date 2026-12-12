@@ -1837,6 +1837,57 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
     }
 
+    @Override
+    public PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            Invoice invoice = Invoice.retrieve(invoiceId);
+            return invoiceCancellationSnapshot(subscription, invoice);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public PlanChangeInvoiceSnapshot voidPlanChangeInvoice(
+            String subscriptionId, String invoiceId, String customerId, String idempotencyKey) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            Invoice invoice = Invoice.retrieve(invoiceId);
+            PlanChangeInvoiceSnapshot snapshot = invoiceCancellationSnapshot(subscription, invoice);
+            if (!subscriptionId.equals(snapshot.subscriptionRef())
+                    || !invoiceId.equals(snapshot.latestInvoiceRef())
+                    || !customerId.equals(snapshot.customerRef())
+                    || !customerId.equals(snapshot.subscriptionCustomerRef())
+                    || subscription.getPendingUpdate() == null
+                    || !"subscription_update".equals(invoice.getBillingReason())
+                    || !"open".equals(snapshot.status())) {
+                // GET と POST の間に paid/自然失効が先行しても、別請求書や確定済みを操作しない。
+                return snapshot;
+            }
+            Invoice voided = invoice.voidInvoice(
+                    com.stripe.param.InvoiceVoidInvoiceParams.builder().build(),
+                    RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return invoiceCancellationSnapshot(subscription, voided, true);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private PlanChangeInvoiceSnapshot invoiceCancellationSnapshot(Subscription subscription, Invoice invoice) {
+        return invoiceCancellationSnapshot(subscription, invoice, false);
+    }
+
+    private PlanChangeInvoiceSnapshot invoiceCancellationSnapshot(
+            Subscription subscription, Invoice invoice, boolean userVoidConfirmed) {
+        List<String> priceRefs = invoice.getLines() == null ? List.of()
+                : invoice.getLines().getData().stream().filter(line -> line.getPrice() != null)
+                        .map(line -> line.getPrice().getId()).toList();
+        return new PlanChangeInvoiceSnapshot(invoice.getId(), invoice.getSubscription(), invoice.getCustomer(),
+                subscription.getCustomer(), subscription.getLatestInvoice(), invoice.getStatus(), userVoidConfirmed,
+                invoice.getBillingReason(), priceRefs);
+    }
+
     /**
      * 契約サブスクの<b>唯一の</b> Subscription Item ID を解決する。
      *
