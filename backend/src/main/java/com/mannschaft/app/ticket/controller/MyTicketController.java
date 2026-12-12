@@ -151,8 +151,9 @@ public class MyTicketController {
         // テンプレートが期待する変数名にマッピング
         Map<String, Object> paymentMap = new HashMap<>();
         paymentMap.put("buyerName", nameResolverService.resolveUserDisplayName(payment.getUserId()));
+        // テンプレートは #temporals.format(...) で整形するため、文字列ではなく LocalDate を渡す（文字列だと描画が失敗して 500）
         paymentMap.put("purchaseDate", payment.getPaidAt() != null
-                ? payment.getPaidAt().toLocalDate().toString() : LocalDate.now().toString());
+                ? payment.getPaidAt().toLocalDate() : LocalDate.now());
         paymentMap.put("amount", payment.getAmount());
         paymentMap.put("eventName", productName);
         paymentMap.put("ticketType", productName);

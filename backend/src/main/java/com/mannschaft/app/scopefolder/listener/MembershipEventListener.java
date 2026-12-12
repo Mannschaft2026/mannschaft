@@ -36,6 +36,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class MembershipEventListener {
 
     private final MyScopeFolderService folderService;
+    /** 退出後の再加入の確認（CMP-261124-0159）。 */
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * メンバーシップ終了時に、該当ユーザーのフォルダから対象 scope のアイテムを削除する。
@@ -47,6 +49,9 @@ public class MembershipEventListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMembershipEnded(MembershipEndedEvent event) {
+        if (rejoinedSinceEnded(event)) {
+            return;
+        }
         try {
             ScopeType folderScopeType = toFolderScopeType(event.scopeType());
             folderService.handleMembershipEnded(event.userId(), folderScopeType, event.scopeId());
@@ -100,5 +105,20 @@ public class MembershipEventListener {
             case TEAM -> ScopeType.TEAM;
             case ORGANIZATION -> ScopeType.ORGANIZATION;
         };
+    }
+
+    /**
+     * 退出の後、この後始末より前に同じスコープへ再加入しているか（CMP-261124-0159）。後始末と同じトランザクションの中で
+     * 今の在籍を確かめ、再加入していれば再加入後の状態を消さないよう何もしない（非公開化の一括退出は後始末がコミット後に
+     * 遅れて届くため、その間の再加入を取り違えない。通常の退会でも同じ）。判定は共通の門（読み取り専用の認可境界）に委ねる。
+     */
+    private boolean rejoinedSinceEnded(MembershipEndedEvent event) {
+        boolean rejoined = scopeContentAccessGate.canAccessScopeContent(
+                event.userId(), event.scopeId(), event.scopeType().name());
+        if (rejoined) {
+            log.info("MembershipEventListener: 退出後に再加入済みのため後始末を見送る: userId={}, scopeType={}, scopeId={}",
+                    event.userId(), event.scopeType(), event.scopeId());
+        }
+        return rejoined;
     }
 }
