@@ -59,8 +59,14 @@ const { status: dismissalStatus, loadStatus: loadDismissalStatus } = useDismissa
 
 // F03.12 Phase 10 §14/§15 タブ表示判定
 const isTeamScope = computed(() => props.scopeType === 'team')
+const { isRouteAvailable } = useRouteAvailability()
+// 点呼シート（範囲外）は、閉鎖中・閉鎖状態が未取得のときはタブごと出さない（先行リリース A4-2）
 const showRollCallTab = computed(
-  () => isTeamScope.value && props.canEdit && event.value?.meta?.status === 'IN_PROGRESS',
+  () =>
+    isTeamScope.value &&
+    props.canEdit &&
+    event.value?.meta?.status === 'IN_PROGRESS' &&
+    isRouteAvailable(`/teams/${props.scopeId}/events/${event.value?.id}/roll-call`),
 )
 const showAdvanceNoticeTab = computed(() => isTeamScope.value && props.canEdit)
 

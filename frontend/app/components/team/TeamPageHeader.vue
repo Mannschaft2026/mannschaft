@@ -43,7 +43,18 @@ const props = defineProps<{
 const { t } = useI18n()
 const waiverSlug = computed(() => props.team.slug)
 const waiver = useNoShowWaiverHeader('team', waiverSlug, computed(() => props.isAdminOrDeputy))
-const waiverPath = computed(() => `/scopes/TEAM/` + props.team.numericId + '/no-show-waivers')
+
+// 範囲外（先行リリースの閉鎖先）への導線は、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
+/** 免除申請ページへの導線。閉鎖中・閉鎖状態が未取得のときは null（出さない）。 */
+const waiverPath = computed<string | null>(() => {
+  if (isRouteAvailable(`/scopes/TEAM/${props.team.numericId}/no-show-waivers`)) {
+    return `/scopes/TEAM/${props.team.numericId}/no-show-waivers`
+  }
+  return null
+})
+const canOpenMarket = computed(() => isRouteAvailable(`/teams/${props.team.slug}/market`))
+const canOpenListingNew = computed(() => isRouteAvailable(`/teams/${props.team.slug}/recruitment-listings/new`))
 
 const route = useRoute()
 // slug 切替中に残る旧ヘッダーの操作を無効化する。
@@ -86,17 +97,17 @@ function toggleOverflowMenu(event: Event) {
 }
 const overflowMenuItems = computed(() => {
   const items: { label: string, icon: string, command: () => void, disabled?: boolean }[] = []
-  if (waiver.allowed.value && props.team.numericId != null) {
-    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value) })
+  if (waiver.allowed.value && props.team.numericId != null && waiverPath.value) {
+    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
   }
-  if (props.roleName) {
+  if (props.roleName && canOpenMarket.value) {
     items.push({
       label: t('market.management.title'),
       icon: 'pi pi-shopping-bag',
       command: () => navigateTo(`/teams/${props.team.slug}/market`),
     })
   }
-  if (props.isAdminOrDeputy) {
+  if (props.isAdminOrDeputy && canOpenListingNew.value) {
     items.push({
       label: t('market.action.post'),
       icon: 'pi pi-tag',
@@ -172,7 +183,7 @@ const overflowMenuItems = computed(() => {
           :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
-        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -180,7 +191,7 @@ const overflowMenuItems = computed(() => {
           <button type="button" class="min-h-11 min-w-11" data-testid="waiver-module-retry" @click="waiver.retry">{{ $t('recruitment.waiver.retry') }}</button>
         </div>
         <Button
-          v-if="roleName"
+          v-if="roleName && canOpenMarket"
           :label="$t('market.management.title')"
           icon="pi pi-shopping-bag"
           severity="secondary"
@@ -284,7 +295,7 @@ const overflowMenuItems = computed(() => {
         <!-- 低頻度アクション（市場出品導線・チーム内告知・チームから退出）:
              デスクトップ(sm以上)は従来どおりインライン表示 -->
         <Button
-          v-if="isAdminOrDeputy"
+          v-if="isAdminOrDeputy && canOpenListingNew"
           :label="$t('market.action.post')"
           icon="pi pi-tag"
           severity="secondary"

@@ -47,7 +47,18 @@ const displayName = computed(() => props.org.basicInfo?.nickname1 || props.org.b
 const { t } = useI18n()
 const waiverSlug = computed(() => props.orgId)
 const waiver = useNoShowWaiverHeader('organization', waiverSlug, computed(() => props.isAdminOrDeputy))
-const waiverPath = computed(() => `/scopes/ORGANIZATION/` + props.org.numericId + '/no-show-waivers')
+
+// 範囲外（先行リリースの閉鎖先）への導線は、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
+/** 免除申請ページへの導線。閉鎖中・閉鎖状態が未取得のときは null（出さない）。 */
+const waiverPath = computed<string | null>(() => {
+  if (isRouteAvailable(`/scopes/ORGANIZATION/${props.org.numericId}/no-show-waivers`)) {
+    return `/scopes/ORGANIZATION/${props.org.numericId}/no-show-waivers`
+  }
+  return null
+})
+const canOpenMarket = computed(() => isRouteAvailable(`/organizations/${props.orgId}/market`))
+const canOpenListingNew = computed(() => isRouteAvailable(`/organizations/${props.orgId}/recruitment-listings/new`))
 
 
 // F02.8 告知ウィザード（ローカル管理）
@@ -81,17 +92,17 @@ function toggleOverflowMenu(event: Event) {
 }
 const overflowMenuItems = computed(() => {
   const items: { label: string, icon: string, command: () => void }[] = []
-  if (waiver.allowed.value && props.org.numericId != null) {
-    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value) })
+  if (waiver.allowed.value && props.org.numericId != null && waiverPath.value) {
+    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
   }
-  if (props.roleName) {
+  if (props.roleName && canOpenMarket.value) {
     items.push({
       label: t('market.management.title'),
       icon: 'pi pi-shopping-bag',
       command: () => navigateTo(`/organizations/${props.orgId}/market`),
     })
   }
-  if (props.isAdminOrDeputy) {
+  if (props.isAdminOrDeputy && canOpenListingNew.value) {
     items.push({
       label: t('market.action.post'),
       icon: 'pi pi-tag',
@@ -166,7 +177,7 @@ const overflowMenuItems = computed(() => {
         />
         <!-- F01.2.1: チームとして加盟を申請（表示は BE の eligibility に従う） -->
         <TeamAffiliationApplyButton :org-slug="orgId" />
-        <NuxtLink v-if="waiver.allowed.value && org.numericId != null" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && org.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -174,7 +185,7 @@ const overflowMenuItems = computed(() => {
           <button type="button" class="min-h-11 min-w-11" data-testid="waiver-module-retry" @click="waiver.retry">{{ $t('recruitment.waiver.retry') }}</button>
         </div>
         <Button
-          v-if="roleName"
+          v-if="roleName && canOpenMarket"
           :label="$t('market.management.title')"
           icon="pi pi-shopping-bag"
           severity="secondary"
@@ -279,7 +290,7 @@ const overflowMenuItems = computed(() => {
              デスクトップ(sm以上)は従来どおりインライン表示 -->
         <!-- F22.1 市（Market）: ADMIN または DEPUTY_ADMIN のみ「札を立てる」導線 -->
         <Button
-          v-if="isAdminOrDeputy"
+          v-if="isAdminOrDeputy && canOpenListingNew"
           :label="$t('market.action.post')"
           icon="pi pi-tag"
           severity="secondary"
