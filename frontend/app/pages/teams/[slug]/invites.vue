@@ -21,7 +21,7 @@ onMounted(() => {
   void loadReissueAccess()
 })
 
-const { isAdminOrDeputy, roleName } = useTeamShellContext()
+const { isAdminOrDeputy, roleName, team } = useTeamShellContext()
 
 // 直リンク防御: 権限が確定（roleName 非 null）した時点で管理権限が無ければ戻す。
 watch(
@@ -57,6 +57,7 @@ watch(
       v-if="isAdminOrDeputy"
       scope-type="team"
       :scope-id="teamSlug"
+      :members-only="team?.visibility?.visibility === 'MEMBERS_AND_ABOVE'"
     />
   </div>
 </template>
