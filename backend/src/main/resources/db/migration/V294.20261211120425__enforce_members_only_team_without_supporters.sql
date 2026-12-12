@@ -55,7 +55,7 @@ CREATE TEMPORARY TABLE tmp_cmp0159_removed_user (
     PRIMARY KEY (team_id, user_id)
 ) ENGINE=InnoDB;
 INSERT INTO tmp_cmp0159_removed_user (team_id, user_id)
-SELECT m.scope_id, m.user_id FROM memberships m
+SELECT DISTINCT m.scope_id, m.user_id FROM memberships m
 JOIN tmp_cmp0159_ended_membership em ON em.membership_id = m.id
 WHERE m.user_id IS NOT NULL;
 INSERT IGNORE INTO tmp_cmp0159_removed_user (team_id, user_id)

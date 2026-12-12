@@ -170,7 +170,7 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
     void 非公開チームだけが是正される() {
         Map<String, Long> publicBefore = state(publicTeam.teamId);
         Map<String, Long> before = state(privateTeam.teamId);
-        assertThat(before).as("前提: 是正前データが置かれている").containsEntry("activeSupporters", 2L)
+        assertThat(before).as("前提: 是正前データが置かれている").containsEntry("activeSupporters", 3L)
                 .containsEntry("guests", 2L).containsEntry("pendingApplications", 2L)
                 .containsEntry("activeSupporterTokens", 1L);
 
@@ -181,7 +181,7 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         assertThat(after.get("guests")).isZero();
         assertThat(after.get("pendingApplications")).isZero();
         assertThat(after.get("activeSupporterTokens")).isZero();
-        assertThat(after.get("leftSupporters")).as("退出済みの 1 行 + 今回外した 2 行").isEqualTo(3L);
+        assertThat(after.get("leftSupporters")).as("退出済みの 1 行 + 今回外した 3 行（重複在籍を含む）").isEqualTo(4L);
         assertThat(after.get("activeMemberMemberships")).as("GUEST 由来の在籍 1 が終わる。ADMIN・DEPUTY_ADMIN・MEMBER は残る")
                 .isEqualTo(3L);
         assertThat(after.get("formalRoles")).as("ADMIN・DEPUTY_ADMIN のロールは不変").isEqualTo(before.get("formalRoles"));
@@ -242,7 +242,7 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         delta.put("失効させた SUPPORTER トークン", after.get("revokedSupporterTokens") - before.get("revokedSupporterTokens"));
         delta.put("無効にしたサイネージのトークン", before.get("activeSignageTokens") - after.get("activeSignageTokens"));
         delta.put("無効にした共有リンク", before.get("activeLinks") - after.get("activeLinks"));
-        assertThat(delta.values()).as("%s", delta).containsExactly(2L, 2L, 2L, 1L, 2L, 2L);
+        assertThat(delta.values()).as("%s", delta).containsExactly(3L, 2L, 2L, 1L, 2L, 2L);
         assertThat(before.get("memberCount") - after.get("memberCount")).as("member_count の減少（10 → 3）").isEqualTo(7L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM signage_access_tokens t JOIN signage_screens s "
                 + "ON s.id = t.screen_id WHERE s.scope_type = 'TEAM' AND s.scope_id = ? AND t.expired_at IS NULL "
@@ -362,6 +362,12 @@ class MembersOnlyTeamSupporterCleanupMigrationIT extends AbstractMySqlIntegratio
         tx.executeWithoutResult(t -> {
             supporterB[0] = newUser();
             MembershipTestHelper.insertMembership(em, supporterB[0], ScopeType.TEAM, f.teamId, RoleKind.SUPPORTER);
+            em.flush();
+            // 同じ利用者に joined_at の違う有効なサポーター在籍がもう 1 行（重複在籍。一時表の主キー違反で止まらないことの固定）
+            jdbc.update("INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, created_at, updated_at) "
+                    + "SELECT user_id, scope_type, scope_id, role_kind, DATE_SUB(joined_at, INTERVAL 1 DAY), created_at, updated_at "
+                    + "FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? AND left_at IS NULL",
+                    supporterB[0], f.teamId);
             Long left = newUser();
             MembershipTestHelper.insertMembership(em, left, ScopeType.TEAM, f.teamId, RoleKind.SUPPORTER);
             em.flush();
