@@ -25,7 +25,6 @@ GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	FEATURE_GATE_001	A
 GET	/api/v1/{scope}/{scopeId}/property-history/{packageId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（property）
 GET	/api/v1/{scope}/{scopeId}/vendors/{vendorId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（property）
 GET	/api/v1/teams/{slug}/members/return-stay-plans	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（returnstayplan）
-GET	/api/v1/teams/{teamId}/attendance/permissions	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（school）
 GET	/api/v1/users/{userId}/seals/scope-defaults	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（seal）
 GET	/api/v1/users/{userId}/seals/{sealId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（seal）
 GET	/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（workflow）
