@@ -111,6 +111,7 @@
       "attendanceDate": "Target Date",
       "expectedArrivalTime": "Expected Arrival Time",
       "expectedLeaveTime": "Expected Leave Time",
+      "lateReasonLabel": "Reason for late arrival",
       "reasonDetail": "Details (optional)",
       "unacknowledged": "{count} unacknowledged",
       "noNotices": "No notices",

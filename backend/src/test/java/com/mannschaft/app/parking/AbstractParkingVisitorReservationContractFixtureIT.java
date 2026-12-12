@@ -176,21 +176,21 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
         return UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private ScopeType membershipScopeType() {
+    protected ScopeType membershipScopeType() {
         return ScopeType.valueOf(scopeType());
     }
 
-    private void makeAdmin(Long userId, Long scopeId) {
+    protected void makeAdmin(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
         insertScopedUserRole(userId, "ADMIN", scopeId);
     }
 
-    private void makeDeputy(Long userId, Long scopeId) {
+    protected void makeDeputy(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
         insertScopedUserRole(userId, "DEPUTY_ADMIN", scopeId);
     }
 
-    private void makeMember(Long userId, Long scopeId) {
+    protected void makeMember(Long userId, Long scopeId) {
         MembershipTestHelper.insertMembership(em, userId, membershipScopeType(), scopeId, RoleKind.MEMBER);
     }
 
@@ -221,7 +221,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
     }
 
     /** 権限グループ（target_role=DEPUTY_ADMIN）経由で MANAGE_PARKING を個別付与する（F03.11 §13「手動付与」）。 */
-    private void grantManageParkingToDeputy(Long userId, Long scopeId) {
+    protected void grantManageParkingToDeputy(Long userId, Long scopeId) {
         boolean team = "TEAM".equals(scopeType());
         String groupName = "駐車場管理VR-" + shortUuid();
         em.createNativeQuery(
@@ -248,7 +248,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
                 .executeUpdate();
     }
 
-    private Long insertUser(String localPart) {
+    protected Long insertUser(String localPart) {
         String email = localPart + "-" + shortUuid() + "@example.com";
         em.createNativeQuery(
                         "INSERT INTO users ("
@@ -271,7 +271,7 @@ abstract class AbstractParkingVisitorReservationContractFixtureIT extends Abstra
                 .getSingleResult()).longValue();
     }
 
-    private Long insertVisitorSpace(Long scopeId, String spaceNumber, Long createdBy) {
+    protected Long insertVisitorSpace(Long scopeId, String spaceNumber, Long createdBy) {
         em.createNativeQuery(
                         "INSERT INTO parking_spaces (scope_type, scope_id, space_number, space_type, "
                                 + "status, application_status, created_by, created_at, updated_at) "

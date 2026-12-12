@@ -2,7 +2,7 @@ import type { FetchError } from 'ofetch'
 import type { components } from '~/types/generated'
 import type { PagedResponse } from '~/types/api'
 import type { SlugAvailabilityResponse, SlugResolveResponse } from '~/types/slug'
-import type { TeamPublicDetailResponse, TeamResponse } from '~/types/team'
+import type { TeamPublicDetailResponse, TeamResponse, TeamVisibility, TeamVisibilityChangePreviewResponse } from '~/types/team'
 import {
   OrganizationNotFoundError,
   TeamSearchRateLimitError,
@@ -208,6 +208,16 @@ export function useTeamCrud() {
     return api<{ data: TeamResponse }>(`/api/v1/teams/${teamSlug}`, { method: 'PATCH', body })
   }
 
+  /**
+   * 公開範囲変更の事前問い合わせ（副作用なし。ADMIN/DEPUTY のみ）。
+   * 応答の version は PATCH /teams/{slug} の version にそのまま使う（CMP-261124-0159）。
+   */
+  async function getVisibilityChangePreview(teamSlug: string, visibility: TeamVisibility) {
+    return api<{ data: TeamVisibilityChangePreviewResponse }>(`/api/v1/teams/${teamSlug}/visibility-change-preview`, {
+      query: { visibility },
+    })
+  }
+
   async function deleteTeam(teamSlug: string) {
     return api(`/api/v1/teams/${teamSlug}`, { method: 'DELETE' })
   }
@@ -283,6 +293,7 @@ export function useTeamCrud() {
     renameTeamSlug,
     resolveTeamSlug,
     updateTeam,
+    getVisibilityChangePreview,
     deleteTeam,
     archiveTeam,
     unarchiveTeam,

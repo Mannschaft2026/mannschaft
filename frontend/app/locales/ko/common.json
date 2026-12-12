@@ -987,6 +987,23 @@
       "failed": "자동 저장에 실패했습니다. 입력 중인 내용은 이 화면에 남아 있습니다. 잠시 후 \"저장\"해 주세요.",
       "failedInvalid": "저장할 수 없는 입력 내용이 있어 자동 저장하지 못했습니다(제목은 200자, 본문은 50,000자까지). 입력 중인 내용은 이 화면에 남아 있습니다."
     },
+    "preview": {
+      "pageTitle": "미리보기",
+      "invalid": "링크가 유효하지 않거나 만료되었습니다.",
+      "notice": "공개 전 초안의 미리보기입니다.",
+      "expiresAt": "링크 만료: {time}",
+      "title": "미리보기 링크",
+      "description": "계정이 없는 사람도 이 초안을 볼 수 있는 링크를 만듭니다. 링크는 24시간 후 만료되며, 새로 만들면 이전 링크는 사용할 수 없게 됩니다.",
+      "issue": "미리보기 링크 만들기",
+      "copy": "링크 복사",
+      "revoke": "비활성화",
+      "copied": "링크를 복사했습니다",
+      "copyFailed": "링크를 복사하지 못했습니다",
+      "issueFailed": "미리보기 링크를 만들지 못했습니다",
+      "revokeFailed": "미리보기 링크를 비활성화하지 못했습니다",
+      "revoked": "미리보기 링크를 비활성화했습니다",
+      "onceNotice": "이 링크는 지금만 표시됩니다. 화면을 떠나면 다시 표시할 수 없으므로 필요할 때 새로 만드세요."
+    },
     "tag": {
       "heading": "태그",
       "addButton": "태그 추가",
@@ -2689,7 +2706,23 @@
     "PUBLIC": "공개",
     "GUESTS_AND_ABOVE": "게스트 이상",
     "SUPPORTERS_AND_ABOVE": "서포터 이상",
-    "MEMBERS_AND_ABOVE": "멤버 이상"
+    "MEMBERS_AND_ABOVE": "멤버 전용",
+    "label": "공개 범위",
+    "save": "공개 범위 저장",
+    "confirmRequired": "공개 범위를 \"멤버 전용\"으로 변경하려면 확인이 필요합니다. 다시 저장해 주세요.",
+    "conflictReload": "다른 사람이 팀을 업데이트했습니다. 최신 상태를 확인한 후 다시 시도해 주세요.",
+    "transitionDone": "공개 범위를 변경했습니다(서포터 {supporters}명, 게스트 {guests}명 제외)",
+    "saved": "공개 범위를 변경했습니다",
+    "supporterSettingInactive": "멤버 전용 팀은 서포터를 받지 않습니다(공개 범위를 되돌리면 설정이 다시 적용됩니다)",
+    "supporterInviteDisabled": "멤버 전용 팀에서는 서포터 초대를 발급할 수 없습니다",
+    "confirmMembersOnly": {
+      "title": "공개 범위를 \"멤버 전용\"으로 변경합니다",
+      "body": "서포터 {supporters}명과 게스트 {guests}명이 팀에서 제외되며 알림이 전송됩니다. 승인 대기 중인 서포터 신청 {applications}건은 거절되고, 서포터 초대 {tokens}건은 사용할 수 없게 됩니다. 되돌려도 자동으로 복구되지 않습니다.",
+      "bodyNone": "제외되는 사람이 없으며, 승인 대기 중인 서포터 신청과 서포터 초대도 없습니다. 공개 범위를 \"멤버 전용\"으로 변경하시겠습니까?",
+      "confirm": "제외하고 변경",
+      "cancel": "취소",
+      "tokensNotice": "위 인원수와 관계없이 이 팀의 파일 공유 링크와 사이니지 액세스 토큰도 무효가 됩니다."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "공개",
@@ -3273,7 +3306,7 @@
       "PUBLIC": "공개",
       "GUESTS_AND_ABOVE": "게스트 이상",
       "SUPPORTERS_AND_ABOVE": "서포터 이상",
-      "MEMBERS_AND_ABOVE": "멤버 이상"
+      "MEMBERS_AND_ABOVE": "멤버 전용"
     }
   },
   "relativeTime": {

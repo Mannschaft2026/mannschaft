@@ -987,6 +987,23 @@
       "failed": "Automatisches Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie auf „Speichern“.",
       "failedInvalid": "Automatisches Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite."
     },
+    "preview": {
+      "pageTitle": "Vorschau",
+      "invalid": "Der Link ist ungültig oder abgelaufen.",
+      "notice": "Dies ist die Vorschau eines unveröffentlichten Entwurfs.",
+      "expiresAt": "Link gültig bis: {time}",
+      "title": "Vorschau-Link",
+      "description": "Erstellt einen Link, mit dem auch Personen ohne Konto diesen Entwurf ansehen können. Der Link läuft nach 24 Stunden ab, und ein neuer Link macht den vorherigen ungültig.",
+      "issue": "Vorschau-Link erstellen",
+      "copy": "Link kopieren",
+      "revoke": "Deaktivieren",
+      "copied": "Link kopiert",
+      "copyFailed": "Der Link konnte nicht kopiert werden",
+      "issueFailed": "Der Vorschau-Link konnte nicht erstellt werden",
+      "revokeFailed": "Der Vorschau-Link konnte nicht deaktiviert werden",
+      "revoked": "Vorschau-Link deaktiviert",
+      "onceNotice": "Dieser Link wird nur jetzt angezeigt. Nach dem Verlassen dieser Ansicht kann er nicht erneut angezeigt werden; erstellen Sie bei Bedarf einen neuen."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Tag hinzufügen",
@@ -2689,7 +2706,23 @@
     "PUBLIC": "Öffentlich",
     "GUESTS_AND_ABOVE": "Gäste und höher",
     "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-    "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+    "MEMBERS_AND_ABOVE": "Nur Mitglieder",
+    "label": "Sichtbarkeit",
+    "save": "Sichtbarkeit speichern",
+    "confirmRequired": "Für die Änderung auf „Nur Mitglieder\" ist eine Bestätigung nötig. Bitte erneut speichern.",
+    "conflictReload": "Jemand anderes hat das Team aktualisiert. Bitte den aktuellen Stand prüfen und erneut versuchen.",
+    "transitionDone": "Sichtbarkeit geändert ({supporters} Unterstützer und {guests} Gäste entfernt)",
+    "saved": "Sichtbarkeit geändert",
+    "supporterSettingInactive": "Teams nur für Mitglieder nehmen keine Unterstützer auf (die Einstellung gilt wieder, wenn die Sichtbarkeit zurückgesetzt wird)",
+    "supporterInviteDisabled": "Für Teams nur für Mitglieder können keine Unterstützereinladungen erstellt werden",
+    "confirmMembersOnly": {
+      "title": "Sichtbarkeit auf „Nur Mitglieder\" ändern",
+      "body": "{supporters} Unterstützer und {guests} Gäste werden aus dem Team entfernt und benachrichtigt. {applications} ausstehende Unterstützeranträge werden abgelehnt und {tokens} Unterstützereinladungen werden ungültig. Eine spätere Rückänderung stellt sie nicht automatisch wieder her.",
+      "bodyNone": "Niemand wird entfernt, und es gibt keine ausstehenden Unterstützeranträge oder Unterstützereinladungen. Sichtbarkeit auf „Nur Mitglieder\" ändern?",
+      "confirm": "Entfernen und ändern",
+      "cancel": "Abbrechen",
+      "tokensNotice": "Dateifreigabe-Links und Signage-Zugriffstoken des Teams werden unabhängig von den obigen Zahlen ebenfalls ungültig."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Öffentlich",
@@ -3273,7 +3306,7 @@
       "PUBLIC": "Öffentlich",
       "GUESTS_AND_ABOVE": "Gäste und höher",
       "SUPPORTERS_AND_ABOVE": "Unterstützer und höher",
-      "MEMBERS_AND_ABOVE": "Mitglieder und höher"
+      "MEMBERS_AND_ABOVE": "Nur Mitglieder"
     }
   },
   "relativeTime": {
