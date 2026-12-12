@@ -6,6 +6,9 @@ import { computed, ref } from 'vue'
 import Page from './calendar.vue'
 import DashboardErrorState from '~/components/DashboardErrorState.vue'
 
+// 先行リリース A4-2: 範囲外（振り返り）の出し分けはこの spec の関心外なので、開放側に固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
+
 // 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
 mockNuxtImport('useRouteAvailability', () => () => ({
   isRouteAvailable: () => true,

@@ -5,9 +5,10 @@ import { reactive } from 'vue'
 import DashboardStorageSummary from '~/components/dashboard/DashboardStorageSummary.vue'
 import type { StorageScopeUsage } from '~/types/storage'
 
-// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+// 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
+const routes = vi.hoisted(() => ({ available: true }))
 mockNuxtImport('useRouteAvailability', () => () => ({
-  isRouteAvailable: () => true,
+  isRouteAvailable: () => routes.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 
@@ -69,6 +70,7 @@ beforeEach(() => {
   navigateTo.mockReset()
   dashboardStore.selectedTeamId = 'team-a'
   dashboardStore.selectedOrgId = 'org-a'
+  routes.available = true
 })
 afterEach(() => { document.body.innerHTML = '' })
 
@@ -147,6 +149,19 @@ describe('DashboardStorageSummary', () => {
     expect(wrapper.get('[role="dialog"]').text()).toContain('Team Actual')
     await wrapper.get('[role="dialog"] button:last-child').trigger('click')
     expect(navigateTo).toHaveBeenCalledWith('/billing/plans')
+  })
+
+  it('閉鎖中（導線を出せない）は警告のダイアログにプラン一覧の CTA を出さず、ストレージ確認は残す', async () => {
+    routes.available = false
+    getMyStorageUsage.mockResolvedValue([
+      usage('PERSONAL', { usagePercent: 89.9 }),
+      usage('TEAM', { usagePercent: 90 }),
+    ])
+    const wrapper = await mountSummary()
+    await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]').text()
+    expect(dialog).toContain('scopeDashboard.storageSummary.checkStorage')
+    expect(dialog).not.toContain('scopeDashboard.storageSummary.viewPlans')
   })
 
   it('未設定容量は通常遷移し、カードはキーボード操作可能な44px領域を持つ', async () => {

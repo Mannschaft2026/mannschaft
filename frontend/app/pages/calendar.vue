@@ -13,6 +13,7 @@ const { t } = useI18n()
 const { userTimezone } = useDatetime()
 const router = useRouter()
 const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
 const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
@@ -188,6 +189,8 @@ async function onToday() {
 const dayEvents = computed(() => {
   if (!selectedDay.value) return []
   return extendedEvents.value.filter((e) => {
+    // 振り返りは範囲外。閉鎖中・未取得は出さない（A4-2）
+    if (e.isReflection && !extendedScopeOpen.value) return false
     const start = e.startAt.slice(0, 10)
     const end = e.endAt.slice(0, 10)
     return selectedDay.value! >= start && selectedDay.value! <= end

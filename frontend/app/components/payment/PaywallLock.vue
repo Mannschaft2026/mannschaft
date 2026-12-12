@@ -63,6 +63,11 @@ const payableItems = computed(() =>
   ),
 )
 
+// 購入できる項目があるのに遷移先が出せない（閉鎖中）とき、ボタンの代わりに案内を出す（行き止まりの無言を避ける）
+const hasPurchaseClosedItem = computed<boolean>(
+  () => unsatisfiedItems.value.some((item) => item.payable === true) && payableItems.value.length === 0,
+)
+
 const hasNotPayableItem = computed<boolean>(() =>
   unsatisfiedItems.value.some((item) => item.payable !== true),
 )
@@ -143,6 +148,14 @@ function formatAmount(amount: number): string {
               @click="goToSubscribe(item.paymentItemId)"
             />
           </div>
+
+          <p
+            v-if="hasPurchaseClosedItem"
+            class="mt-4 text-sm text-surface-700 dark:text-surface-300"
+            data-testid="paywall-purchase-unavailable"
+          >
+            {{ t('payment.paywall.purchaseUnavailable') }}
+          </p>
 
           <!-- 購入できない項目がある: 案内文＋スコープのページへのリンク（購入ボタンは出さない） -->
           <div v-if="hasNotPayableItem" class="mt-4 space-y-2" data-testid="paywall-not-payable">

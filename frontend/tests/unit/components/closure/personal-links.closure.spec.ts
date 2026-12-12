@@ -102,11 +102,15 @@ describe('PaywallLock の購入ボタン', () => {
       global: { plugins: [setup(closure)], stubs: { Button, NuxtLink } },
     })
 
-  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では購入ボタンを出さない', (state) => {
-    expect(render(state).find('[data-testid="paywall-unlock"]').exists()).toBe(false)
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では購入ボタンを出さず、案内を出す', (state) => {
+    const w = render(state)
+    expect(w.find('[data-testid="paywall-unlock"]').exists()).toBe(false)
+    expect(w.find('[data-testid="paywall-purchase-unavailable"]').exists()).toBe(true)
   })
 
   it('閉鎖が開なら従来どおり購入ボタンを出す', () => {
-    expect(render('open').text()).toContain('payment.paywall.unlock')
+    const w = render('open')
+    expect(w.text()).toContain('payment.paywall.unlock')
+    expect(w.find('[data-testid="paywall-purchase-unavailable"]').exists()).toBe(false)
   })
 })

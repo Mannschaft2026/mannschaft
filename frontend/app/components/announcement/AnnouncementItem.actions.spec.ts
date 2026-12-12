@@ -6,9 +6,10 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AnnouncementItem from './AnnouncementItem.vue'
 import type { AnnouncementFeedItem } from '~/types/announcement'
 
-// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+// 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
+const routes = vi.hoisted(() => ({ available: true }))
 mockNuxtImport('useRouteAvailability', () => () => ({
-  isRouteAvailable: () => true,
+  isRouteAvailable: () => routes.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 
@@ -103,5 +104,36 @@ describe('管理者・著者アクション（D-2/D-3）', () => {
   it('どちらも false なら何も表示しない', () => {
     const view = render({})
     expect(view.find('[data-testid="announcement-actions"]').exists()).toBe(false)
+  })
+})
+
+describe('広告メニューの広告設定（先行リリース A4-2）', () => {
+  const adItem = {
+    id: 1, scopeType: 'TEAM', scopeId: '2', sourceType: 'BLOG_POST', sourceId: 3,
+    title: '広告', excerpt: null, priority: 'NORMAL', isPinned: false, isRead: false,
+    createdAt: '2026-10-05T12:00:00', isAdvertisement: true, messagingCampaignId: 9,
+  } as AnnouncementFeedItem
+  const MenuStub = defineComponent({
+    props: { model: { type: Array, default: () => [] } },
+    template: '<ul><li v-for="m in model" :key="m.label" :data-label="m.label" /></ul>',
+  })
+  function renderAd() {
+    wrapper = mount(AnnouncementItem, {
+      props: { item: adItem },
+      global: { stubs: { Button, Menu: MenuStub, AdLabelBadge: true, AdReportModal: true } },
+    })
+    return wrapper.findAll('li').map(li => li.attributes('data-label'))
+  }
+
+  it('閉鎖中（遷移先を出せない）は広告停止の項目をメニューに出さず、通報は残す', () => {
+    routes.available = false
+    const labels = renderAd()
+    expect(labels).toContain('advertising.actions.report')
+    expect(labels).not.toContain('advertising.actions.stop_ads')
+  })
+
+  it('開放中は従来どおり広告停止の項目を出す', () => {
+    routes.available = true
+    expect(renderAd()).toContain('advertising.actions.stop_ads')
   })
 })
