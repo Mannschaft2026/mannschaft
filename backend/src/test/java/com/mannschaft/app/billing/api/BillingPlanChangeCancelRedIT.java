@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDateTime;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -242,16 +244,22 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         assertThat(pointerCount()).isEqualTo(1L);
         String invoice = invoice("in_cancel_" + userId, "void");
         String requestKey = userVoid ? BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId()) : null;
-        postWebhook("invoice.voided", invoice, requestKey);
+        String voidPayload = postWebhook("invoice.voided", invoice, requestKey);
         assertThat(cancellationOperations().getFirst().getCancellationStatus()).isEqualTo(userVoid
                 ? BillingPlanChangeCancellationStatus.CANCELLED : BillingPlanChangeCancellationStatus.EXPIRED);
         assertThat(pointerCount()).isZero();
         assertThat(reloadContract().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
         assertThat(activeEntitlementCount()).isEqualTo(1L);
-        // 同じ決着が再配送されても理由と監査が変わらない。
-        postWebhook("invoice.voided", invoice, requestKey);
+        String settlementReason = userVoid ? "USER_PLAN_CHANGE_VOID" : "PROVIDER_INVOICE_VOIDED";
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(settlementAuditCount(operation.getId(), settlementReason)).isEqualTo(1L));
+        // Stripeの再配送は、同じevent IDと同じ本文を再利用する。
+        sendWebhook(voidPayload).andExpect(status().isOk());
         assertThat(cancellationOperations().getFirst().getErrorCode())
-                .isEqualTo(userVoid ? "USER_PLAN_CHANGE_VOID" : "PROVIDER_INVOICE_VOIDED");
+                .isEqualTo(settlementReason);
+        assertThat(pointerCount()).isZero();
+        await().during(Duration.ofMillis(250)).atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(settlementAuditCount(operation.getId(), settlementReason)).isEqualTo(1L));
     }
 
     @ParameterizedTest
@@ -399,7 +407,16 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
                 .content(payload));
     }
 
-    private void postWebhook(String type, String object, String requestKey) throws Exception {
+    private long settlementAuditCount(UUID operationId, String reason) {
+        return transactionTemplate.execute(tx -> ((Number) entityManager.createNativeQuery(
+                "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'BILLING_PLAN_CHANGE_CANCEL_SETTLED' "
+                        + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.operationId')) = :operationId "
+                        + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.settlementReason')) = :reason")
+                .setParameter("operationId", operationId.toString()).setParameter("reason", reason)
+                .getSingleResult()).longValue());
+    }
+
+    private String postWebhook(String type, String object, String requestKey) throws Exception {
         String payload = StripeWebhookPayloadFixture.event("evt_cancel_" + UUID.randomUUID(), type, object);
         var root = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(payload);
         if (requestKey == null) {
@@ -409,6 +426,7 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         }
         payload = objectMapper.writeValueAsString(root);
         sendWebhook(payload).andExpect(status().isOk());
+        return payload;
     }
 
     private UUID startChange(String invoiceStatus, boolean pending) throws Exception {
