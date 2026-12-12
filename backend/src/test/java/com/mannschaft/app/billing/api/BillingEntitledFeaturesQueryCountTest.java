@@ -66,11 +66,13 @@ class BillingEntitledFeaturesQueryCountTest {
 
     @BeforeEach
     void setUp() {
-        service = new BillingEntitlementQueryService(
-                entitlementQueryService, entitlementRepository, billingContractRepository,
-                billingContractChangeRepository, billingContractOperationRepository, featureCatalogRepository, planFeatureRepository,
-                planRepository, accessControlService, billingAccessGuard, currentBandResolver, scopeMemberCountService,
-                Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")));
+        BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
+                entitlementRepository, billingContractRepository, billingContractChangeRepository,
+                billingContractOperationRepository, planFeatureRepository, planRepository,
+                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")));
+        service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
+                planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
+                scopeMemberCountService, reader);
         lenient().when(billingContractRepository.findByScopeKindAndScopeIdAndStatusInAndDeletedAtIsNull(
                 any(), any(), anyList())).thenReturn(List.of());
         lenient().when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());

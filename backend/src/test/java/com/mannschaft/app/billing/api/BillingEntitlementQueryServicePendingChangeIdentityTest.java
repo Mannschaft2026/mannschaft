@@ -89,11 +89,13 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
 
     @BeforeEach
     void setUp() {
-        service = new BillingEntitlementQueryService(
-                entitlementQueryService, entitlementRepository, billingContractRepository,
-                billingContractChangeRepository, billingContractOperationRepository, featureCatalogRepository, planFeatureRepository,
-                planRepository, accessControlService, billingAccessGuard, currentBandResolver, scopeMemberCountService,
-                Clock.fixed(EFFECTIVE_AT, ZoneId.of("Asia/Tokyo")));
+        BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
+                entitlementRepository, billingContractRepository, billingContractChangeRepository,
+                billingContractOperationRepository, planFeatureRepository, planRepository,
+                currentBandResolver, Clock.fixed(EFFECTIVE_AT, ZoneId.of("Asia/Tokyo")));
+        service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
+                planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
+                scopeMemberCountService, reader);
     }
 
     private BillingContractEntity contract() {
