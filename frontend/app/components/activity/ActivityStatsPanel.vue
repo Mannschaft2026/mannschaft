@@ -54,6 +54,16 @@ const dateTo = ref<Date | null>(null)
 const granularity = ref<ActivityStatsGranularity | null>(null)
 /** 利用者が入力を変えたか。変えるまでは期間・単位を送らない */
 const userChanged = ref(false)
+/** 入力を変えるたびに増える版。送信後に入力が変わっていたら、応答で入力欄を上書きしない */
+let inputRevision = 0
+/** 直近に表示へ適用した条件（集計フォームとは別に保持する。設定保存後の再取得に使う） */
+let appliedQuery: ActivityStatsQuery = {}
+
+/** 5xx は useApi が共通のトーストを出すので、個別のトーストは出さない */
+function isServerError(e: unknown): boolean {
+  const status = getLoadErrorHttpStatus(e)
+  return typeof status === 'number' && status >= 500
+}
 
 const granularityOptions = computed(() => [
   { value: 'WEEK', label: t('activity.stats.granularity.WEEK') },
@@ -68,14 +78,17 @@ type DatePickerValue = Date | Date[] | (Date | null)[] | null | undefined
 function onDateFrom(v: DatePickerValue) {
   dateFrom.value = v instanceof Date ? v : null
   userChanged.value = true
+  inputRevision++
 }
 function onDateTo(v: DatePickerValue) {
   dateTo.value = v instanceof Date ? v : null
   userChanged.value = true
+  inputRevision++
 }
 function onGranularity(v: ActivityStatsGranularity | null) {
   granularity.value = v
   userChanged.value = true
+  inputRevision++
 }
 
 /** 送る条件を組み立てる。入力が不正なら rangeError を立てて null */
@@ -102,18 +115,28 @@ function buildQuery(): ActivityStatsQuery | null {
 
 let seq = 0
 
+/** 集計フォームの入力で取得する（集計ボタン・初回） */
 async function fetchStats() {
   const query = buildQuery()
   if (query === null) return
+  await requestStats(query)
+}
+
+/** 指定の条件で取得する。応答の時点で入力が送信時のままなら、入力欄を応答の実際の期間・単位に合わせる */
+async function requestStats(query: ActivityStatsQuery) {
   const mySeq = ++seq
+  const sentRevision = inputRevision
   fetchState.value = 'loading'
   try {
     const res = await getStats(props.scopeType, props.scopeId, query)
     if (mySeq !== seq) return
     stats.value = res.data
-    dateFrom.value = ymdToLocalDate(res.data.dateFrom)
-    dateTo.value = ymdToLocalDate(res.data.dateTo)
-    granularity.value = res.data.granularity
+    appliedQuery = { ...query }
+    if (sentRevision === inputRevision) {
+      dateFrom.value = ymdToLocalDate(res.data.dateFrom)
+      dateTo.value = ymdToLocalDate(res.data.dateTo)
+      granularity.value = res.data.granularity
+    }
     fetchState.value = 'ok'
   }
   catch (e) {
@@ -129,7 +152,7 @@ async function fetchStats() {
     if (code === 'ACTIVITY_024') rangeError.value = 'invalidRange'
     else if (code === 'ACTIVITY_025') rangeError.value = 'rangeTooLong'
     fetchState.value = 'error'
-    showError(t('activity.stats.fetchError'))
+    if (!isServerError(e)) showError(t('activity.stats.fetchError'))
   }
 }
 
@@ -140,8 +163,10 @@ function formatAverage(v: number | null): string {
 }
 
 const periodLabels = computed(() => stats.value?.byPeriod.map(p => p.periodLabel) ?? [])
+const maxLabelChars = computed(() => periodLabels.value.reduce((m, l) => Math.max(m, l.length), 0))
 const labelStep = computed(() => periodLabelStep(periodLabels.value.length))
-const chartMinWidth = computed(() => periodBarsMinWidthPx(periodLabels.value.length))
+// 表示するラベルの幅が間隔に収まる描画幅を確保する（狭い画面では横スクロール。棒は間引かない）
+const chartMinWidth = computed(() => periodBarsMinWidthPx(periodLabels.value.length, maxLabelChars.value))
 
 const chartData = computed(() => ({
   labels: periodLabels.value,
@@ -178,6 +203,9 @@ const chartOptions = computed(() => {
 // --- 管理者 UI ---
 
 const settings = ref<ActivityStatsSettings | null>(null)
+/** スイッチの表示値。保存に失敗したら確定値（settings）へ戻す */
+const topVisibleDisplay = ref(false)
+watch(settings, (s) => { topVisibleDisplay.value = s?.topParticipantsVisibleToMembers ?? false })
 const savingSettings = ref(false)
 const exporting = ref(false)
 
@@ -186,15 +214,16 @@ async function loadSettings() {
     const res = await getStatsSettings(props.scopeType, props.scopeId)
     settings.value = res.data
   }
-  catch {
+  catch (e) {
     settings.value = null
-    showError(t('activity.stats.settingsLoadError'))
+    if (!isServerError(e)) showError(t('activity.stats.settingsLoadError'))
   }
 }
 
 async function onToggleTopVisible(next: boolean) {
   if (!props.canManage || savingSettings.value) return
   savingSettings.value = true
+  topVisibleDisplay.value = next
   try {
     const res = await updateStatsSettings(props.scopeType, props.scopeId, {
       topParticipantsVisibleToMembers: next,
@@ -202,11 +231,14 @@ async function onToggleTopVisible(next: boolean) {
     })
     settings.value = res.data
     showSuccess(t('activity.stats.settingsSaved'))
-    await fetchStats()
+    // 表示中の集計と同じ条件で取り直す（集計フォームの未適用の入力は使わない）
+    await requestStats(appliedQuery)
   }
   catch (e) {
-    showError(t('activity.stats.settingsSaveError'))
-    // 版の不一致（409）などは最新の設定を取り直して表示を合わせる
+    // スイッチを確定値へ戻す
+    topVisibleDisplay.value = settings.value?.topParticipantsVisibleToMembers ?? false
+    if (!isServerError(e)) showError(t('activity.stats.settingsSaveError'))
+    // 版の不一致（409）は最新の設定を取り直して表示を合わせる
     if (getLoadErrorHttpStatus(e) === 409) await loadSettings()
   }
   finally {
@@ -215,20 +247,23 @@ async function onToggleTopVisible(next: boolean) {
 }
 
 async function onExportCsv() {
-  if (!props.canManage || exporting.value) return
+  // 集計結果が無い間は出力しない。クリック時点の表示中の期間を、リクエストとファイル名の両方に使う
+  const current = stats.value
+  if (!props.canManage || exporting.value || !current) return
+  const { dateFrom: from, dateTo: to } = current
+  const scopeId = props.scopeId
   exporting.value = true
   try {
     const blob = await exportActivities({
       scope_type: props.scopeType,
-      scope_id: props.scopeId,
-      date_from: stats.value?.dateFrom,
-      date_to: stats.value?.dateTo,
+      scope_id: scopeId,
+      date_from: from,
+      date_to: to,
     })
-    const suffix = stats.value ? `_${stats.value.dateFrom}_${stats.value.dateTo}` : ''
-    downloadBlob(blob, `activities_${props.scopeId}${suffix}.csv`)
+    downloadBlob(blob, `activities_${scopeId}_${from}_${to}.csv`)
   }
-  catch {
-    showError(t('activity.stats.exportError'))
+  catch (e) {
+    if (!isServerError(e)) showError(t('activity.stats.exportError'))
   }
   finally {
     exporting.value = false
@@ -248,6 +283,7 @@ watch(
   () => props.scopeId,
   () => {
     stats.value = null
+    appliedQuery = {}
     userChanged.value = false
     dateFrom.value = null
     dateTo.value = null
@@ -287,13 +323,14 @@ onMounted(() => {
         />
       </div>
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">{{ $t('activity.stats.granularityLabel') }}</label>
+        <label id="activity-stats-granularity-label" class="text-sm font-medium">{{ $t('activity.stats.granularityLabel') }}</label>
         <Select
           :model-value="granularity"
           :options="granularityOptions"
           option-label="label"
           option-value="value"
           class="w-40"
+          aria-labelledby="activity-stats-granularity-label"
           data-testid="activity-stats-granularity"
           @update:model-value="onGranularity"
         />
@@ -312,6 +349,7 @@ onMounted(() => {
         severity="secondary"
         outlined
         :loading="exporting"
+        :disabled="!stats || fetchState !== 'ok'"
         data-testid="activity-stats-export-csv"
         @click="onExportCsv"
       />
@@ -326,7 +364,7 @@ onMounted(() => {
       class="flex items-center gap-3 rounded-xl border border-surface-200 bg-surface-0 p-4"
     >
       <ToggleSwitch
-        :model-value="settings?.topParticipantsVisibleToMembers ?? false"
+        :model-value="topVisibleDisplay"
         :disabled="!settings || savingSettings"
         input-id="activity-stats-top-visible"
         data-testid="activity-stats-top-visible-switch"

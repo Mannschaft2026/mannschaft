@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { periodLabelWidthPx } from '~/utils/activityStats'
 import ActivityStatsPanel from './ActivityStatsPanel.vue'
 import type { ActivityStats } from '~/types/activity'
 
@@ -41,8 +42,8 @@ const ToggleSwitchStub = defineComponent({
 })
 const ButtonStub = defineComponent({
   name: 'Button',
-  props: { label: { type: String, default: '' } },
-  setup: (props) => () => h('button', props.label),
+  props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
+  setup: (props) => () => h('button', { disabled: props.disabled }, props.label),
 })
 const BaseChartStub = defineComponent({
   name: 'BaseChart',
@@ -329,5 +330,151 @@ describe('管理者 UI（canManage）', () => {
     expect(query(ex[0]!.url).get('scope_id')).toBe('42')
     expect(ex[0]!.opts).toMatchObject({ responseType: 'blob' })
     expect(mocks.download).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** 検分（Codex）指摘の固定: 表示値と確定値・CSV の期間・入力の上書き・再取得の条件・ラベル幅・a11y・5xx のトースト */
+describe('検分指摘の固定', () => {
+  function httpError(status: number) {
+    return Object.assign(new Error(String(status)), { response: { status }, statusCode: status })
+  }
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    const promise = new Promise<T>((res) => { resolve = res })
+    return { promise, resolve }
+  }
+
+  it.each([400, 500])('公開設定の PUT が失敗（%i）したらスイッチを確定値へ戻す', async (status) => {
+    const base = mocks.api.getMockImplementation()!
+    mocks.api.mockImplementation(async (url: string, opts?: { method?: string }) => {
+      if (url.split('?')[0] === '/api/v1/activities/stats/settings' && opts?.method === 'PUT') throw httpError(status)
+      return base(url, opts)
+    })
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    const sw = wrapper.findComponent(ToggleSwitchStub)
+    await sw.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(sw.props('modelValue')).toBe(false)
+    expect(urls('/api/v1/activities/stats')).toHaveLength(1)
+    // 5xx は useApi の共通トーストに任せ、個別のトーストは出さない
+    if (status >= 500) expect(mocks.showError).not.toHaveBeenCalled()
+    else expect(mocks.showError).toHaveBeenCalledWith('activity.stats.settingsSaveError')
+  })
+
+  it('集計結果が無い間は CSV ボタンを無効にし、押しても出力しない', async () => {
+    const pending = deferred<unknown>()
+    statsResponse = () => pending.promise
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    const btn = wrapper.findAllComponents(ButtonStub).find(b => b.attributes('data-testid') === 'activity-stats-export-csv')!
+    expect(btn.props('disabled')).toBe(true)
+    await btn.trigger('click')
+    await flushPromises()
+    expect(urls('/api/v1/activities/export')).toHaveLength(0)
+    pending.resolve({ data: stats() })
+    await flushPromises()
+    expect(btn.props('disabled')).toBe(false)
+  })
+
+  it('CSV はクリック時点の表示中の期間をリクエストとファイル名の両方に使う（未適用の入力は使わない）', async () => {
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    const [from] = wrapper.findAllComponents(DatePickerStub)
+    await from!.vm.$emit('update:modelValue', new Date(2026, 5, 1))
+    await wrapper.find('[data-testid="activity-stats-export-csv"]').trigger('click')
+    await flushPromises()
+    const q = query(urls('/api/v1/activities/export')[0]!.url)
+    expect(q.get('date_from')).toBe('2025-12-01')
+    expect(q.get('date_to')).toBe('2026-11-25')
+    expect(mocks.download).toHaveBeenCalledWith(expect.any(Blob), 'activities_42_2025-12-01_2026-11-25.csv')
+  })
+
+  it.each([[400, true], [500, false]])('CSV の失敗（%i）で個別のトーストを出すか: %s', async (status, toast) => {
+    const base = mocks.api.getMockImplementation()!
+    mocks.api.mockImplementation(async (url: string, opts?: { method?: string }) => {
+      if (url.split('?')[0] === '/api/v1/activities/export') throw httpError(status)
+      return base(url, opts)
+    })
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    await wrapper.find('[data-testid="activity-stats-export-csv"]').trigger('click')
+    await flushPromises()
+    expect(errors).toEqual([])
+    expect(mocks.showError.mock.calls.some(c => c[0] === 'activity.stats.exportError')).toBe(toast)
+  })
+
+  it('統計の 5xx は個別のトーストを出さない（画面には fetchError を出す）', async () => {
+    statsResponse = async () => { throw httpError(503) }
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('activity.stats.fetchError')
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
+
+  it('統計の 5xx 以外の失敗は個別のトーストを出す', async () => {
+    statsResponse = async () => { throw httpError(400) }
+    mountPanel()
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalledWith('activity.stats.fetchError')
+  })
+
+  it('送信した後に入力が変わっていたら、応答で入力欄を上書きしない', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const pending = deferred<unknown>()
+    statsResponse = () => pending.promise
+    const [from] = wrapper.findAllComponents(DatePickerStub)
+    await from!.vm.$emit('update:modelValue', new Date(2026, 0, 1))
+    await wrapper.find('[data-testid="activity-stats-aggregate"]').trigger('click')
+    // 応答待ちの間に利用者が入力を変える
+    await from!.vm.$emit('update:modelValue', new Date(2026, 1, 1))
+    await wrapper.findComponent(SelectStub).vm.$emit('update:modelValue', 'QUARTER')
+    pending.resolve({ data: stats({ dateFrom: '2026-01-01', granularity: 'MONTH' }) })
+    await flushPromises()
+    expect(from!.props('modelValue')).toEqual(new Date(2026, 1, 1))
+    expect(wrapper.findComponent(SelectStub).props('modelValue')).toBe('QUARTER')
+  })
+
+  it('設定を保存した後の再取得は、直近に適用した条件で行う（集計フォームの未適用の入力は使わない）', async () => {
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    await wrapper.findComponent(SelectStub).vm.$emit('update:modelValue', 'WEEK')
+    await wrapper.find('[data-testid="activity-stats-aggregate"]').trigger('click')
+    await flushPromises()
+    // 適用せずにフォームだけ変える
+    await wrapper.findComponent(SelectStub).vm.$emit('update:modelValue', 'YEAR')
+    const [from] = wrapper.findAllComponents(DatePickerStub)
+    await from!.vm.$emit('update:modelValue', new Date(2026, 5, 1))
+    await wrapper.findComponent(ToggleSwitchStub).vm.$emit('update:modelValue', true)
+    await flushPromises()
+    const calls = urls('/api/v1/activities/stats')
+    expect(calls).toHaveLength(3)
+    const q = query(calls[2]!.url)
+    expect(q.get('granularity')).toBe('WEEK')
+    expect(q.get('date_from')).toBe('2025-12-01')
+  })
+
+  it('狭い画面でも日付ラベルが重ならない描画幅を確保する（棒は残す）', async () => {
+    const byPeriod = Array.from({ length: 12 }, (_, i) => ({ periodStart: '2026-01-05', periodLabel: `2026-01-${String(i + 1).padStart(2, '0')}`, count: 1, participations: 1 }))
+    statsResponse = async () => ({ data: stats({ granularity: 'WEEK', byPeriod }) })
+    const wrapper = mountPanel()
+    await flushPromises()
+    const style = wrapper.find('[data-testid="activity-stats-by-period-scroll"] div').attributes('style')!
+    const px = Number(/min-width:\s*(\d+)px/.exec(style)![1])
+    // 12 本はすべてラベルを出すので、1 本あたりの幅が 10 文字のラベル幅以上
+    expect(px / 12).toBeGreaterThanOrEqual(periodLabelWidthPx(10))
+    const data = wrapper.findComponent(BaseChartStub).props('data') as { datasets: Array<{ data: number[] }> }
+    expect(data.datasets[0]!.data).toHaveLength(12)
+  })
+
+  it('集計単位のラベルを Select の aria-labelledby に関連付ける', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const id = wrapper.findComponent(SelectStub).attributes('aria-labelledby')
+    expect(id).toBeTruthy()
+    const label = wrapper.find(`#${id}`)
+    expect(label.exists()).toBe(true)
+    expect(label.text()).toBe('activity.stats.granularityLabel')
   })
 })

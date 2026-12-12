@@ -18,6 +18,10 @@ const LABEL_THIN_THRESHOLD = 27
 const LABEL_THIN_STEP = 4
 /** 棒 1 本あたりの最小幅（px） */
 const MIN_BAR_SLOT_PX = 16
+/** 軸ラベル 1 文字あたりの幅の見積もり（px。数字・記号主体の既定フォント 12px を多めに見る） */
+const LABEL_CHAR_PX = 8
+/** 隣り合うラベルの間に空ける余白（px） */
+const LABEL_GAP_PX = 8
 
 const YMD = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -54,7 +58,17 @@ export function periodLabelStep(count: number): number {
   return count >= LABEL_THIN_THRESHOLD ? LABEL_THIN_STEP : 1
 }
 
-/** 推移グラフの描画幅の下限（px）。本数が多いと親より広くなり横スクロールになる。 */
-export function periodBarsMinWidthPx(count: number): number {
-  return Math.max(count, 1) * MIN_BAR_SLOT_PX
+/** 軸ラベル 1 つが重ならずに収まる幅の見積もり（px） */
+export function periodLabelWidthPx(maxLabelChars: number): number {
+  return maxLabelChars * LABEL_CHAR_PX + LABEL_GAP_PX
+}
+
+/**
+ * 推移グラフの描画幅の下限（px）。棒 1 本あたり最小幅を保ち、さらに表示するラベル（step 本おき）の
+ * 間隔がラベル幅以上になる幅を確保する。親より広くなれば横スクロールになる（狭い画面でもラベルが重ならない）。
+ */
+export function periodBarsMinWidthPx(count: number, maxLabelChars = 0): number {
+  const step = periodLabelStep(count)
+  const slot = Math.max(MIN_BAR_SLOT_PX, Math.ceil(periodLabelWidthPx(maxLabelChars) / step))
+  return Math.max(count, 1) * slot
 }
