@@ -18,6 +18,7 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -448,6 +449,9 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
                 """)) {
             statement.setLong(1, id);
             do {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機が数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, "shift_budget_failed_events", id);
                 try (var rows = statement.executeQuery()) {
                     rows.next();
                     if (rows.getInt(1) == expected) {
