@@ -987,6 +987,23 @@
       "failed": "Auto-save failed. What you typed is still on this screen. Please wait a moment and click \"Save\".",
       "failedInvalid": "Auto-save failed because some of the content cannot be accepted (title up to 200 characters, body up to 50,000 characters). What you typed is still on this screen."
     },
+    "preview": {
+      "pageTitle": "Preview",
+      "invalid": "This link is invalid or has expired.",
+      "notice": "This is a preview of an unpublished draft.",
+      "expiresAt": "Link expires: {time}",
+      "title": "Preview link",
+      "description": "Create a link that lets people without an account view this draft. The link expires after 24 hours, and creating a new one disables the previous link.",
+      "issue": "Create preview link",
+      "copy": "Copy link",
+      "revoke": "Disable",
+      "copied": "Link copied",
+      "copyFailed": "Could not copy the link",
+      "issueFailed": "Failed to create the preview link",
+      "revokeFailed": "Failed to disable the preview link",
+      "revoked": "Preview link disabled",
+      "onceNotice": "This link is shown only now. It cannot be shown again after you leave this screen, so create a new one when needed."
+    },
     "tag": {
       "heading": "Tags",
       "addButton": "Add tag",
@@ -2302,8 +2319,6 @@
     "purchaseCancelled": "Purchase was cancelled",
     "checkoutFailed": "Failed to create checkout session",
     "noHistory": "No purchase history",
-    "gracePeriodAlert": "Insufficient balance: Grace period active",
-    "gracePeriodDescription": "Grace period ends: {endsAt}. Excess {debt} messages will be offset on the 1st of next month.",
     "table": {
       "paidAt": "Payment Date",
       "packageName": "Package Name",
@@ -2317,6 +2332,24 @@
       "paid": "Paid",
       "cancelled": "Cancelled",
       "refunded": "Refunded"
+    },
+    "quota": {
+      "panelTitle": "Notification credits (free quota)",
+      "loadFailed": "Could not load the notification credit balance. Please try again later.",
+      "remaining": "Free quota left this month: {remaining} messages (limit {quota})",
+      "nearLimitTitle": "You are nearing this month's free quota",
+      "nearLimitBody": "Once the free quota ({quota} messages per month) is used up, sending beyond it (which consumes credits) stops after a 72-hour grace period. The free quota resets on the 1st of next month.",
+      "nearLimitBodyPurchasable": "Once the free quota ({quota} messages per month) is used up, sending beyond it (which consumes credits) stops after a 72-hour grace period. Purchase credits to keep sending.",
+      "reachedTitle": "This month's free quota has been used up",
+      "reachedBody": "A 72-hour grace period starts with the next message, after which sending beyond the free quota (which consumes credits) stops. The free quota resets on the 1st of next month.",
+      "reachedBodyPurchasable": "A 72-hour grace period starts with the next message, after which sending beyond the free quota (which consumes credits) stops. Purchase credits to keep sending.",
+      "creditsInUse": "The free quota is used up, so messages are now drawing on your credit balance",
+      "graceTitle": "Grace period active (sending beyond the free quota stops after 72 hours)",
+      "graceBody": "The grace period ends at {endsAt}, and sending beyond the free quota (which consumes credits) will stop. The free quota resets and sending resumes on the 1st of next month.",
+      "graceBodyPurchasable": "The grace period ends at {endsAt}, and sending beyond the free quota (which consumes credits) will stop. Purchase credits to keep sending.",
+      "blockedTitle": "Sending beyond the free quota is stopped",
+      "blockedBody": "This month's free quota and the 72-hour grace period are used up, so sending beyond the free quota (which consumes credits) is stopped. The free quota resets and sending resumes on the 1st of next month.",
+      "blockedBodyPurchasable": "This month's free quota and the 72-hour grace period are used up, so sending beyond the free quota (which consumes credits) is stopped. Purchase credits to resume sending."
     }
   },
   "share": {
@@ -2335,6 +2368,7 @@
     "addRecord": "Add Record",
     "participantCount": "{count} participants",
     "noRecords": "No activity records",
+    "membersOnly": "Only members of this team or organization can view its activity list.",
     "loadError": "Failed to load activity records",
     "create": {
       "dialogTitle": "Add Activity Record",
@@ -2677,7 +2711,23 @@
     "PUBLIC": "Public",
     "GUESTS_AND_ABOVE": "Guests and above",
     "SUPPORTERS_AND_ABOVE": "Supporters and above",
-    "MEMBERS_AND_ABOVE": "Members and above"
+    "MEMBERS_AND_ABOVE": "Members only",
+    "label": "Visibility",
+    "save": "Save visibility",
+    "confirmRequired": "Changing visibility to \"Members only\" requires confirmation. Please save again.",
+    "conflictReload": "Someone else has updated the team. Please review the latest state and try again.",
+    "transitionDone": "Visibility changed ({supporters} supporter(s) and {guests} guest(s) removed)",
+    "saved": "Visibility changed",
+    "supporterSettingInactive": "Members-only teams do not accept supporters (the setting applies again when visibility is changed back)",
+    "supporterInviteDisabled": "Supporter invitations cannot be issued for members-only teams",
+    "confirmMembersOnly": {
+      "title": "Change visibility to \"Members only\"",
+      "body": "{supporters} supporter(s) and {guests} guest(s) will be removed from the team and notified. {applications} pending supporter application(s) will be rejected and {tokens} supporter invitation(s) will stop working. Changing visibility back will not restore them automatically.",
+      "bodyNone": "No one will be removed, and there are no pending supporter applications or supporter invitations. Change visibility to \"Members only\"?",
+      "confirm": "Remove and change",
+      "cancel": "Cancel",
+      "tokensNotice": "File-sharing links and signage access tokens of this team will also be invalidated, regardless of the counts above."
+    }
   },
   "organization_visibility": {
     "PUBLIC": "Public",
@@ -3157,6 +3207,23 @@
       "title": "Member profile",
       "retry": "Retry",
       "fieldsError": "Could not load custom fields"
+    },
+    "selfEdit": {
+      "setting": "Allow members to edit their own profile",
+      "open": "Edit my profile",
+      "bio": "Introduction",
+      "loadFailed": "Could not load editable fields",
+      "saveSuccess": "Profile saved",
+      "saveFailed": "Could not save profile",
+      "settingOn": "Self-edit: allowed",
+      "settingOff": "Self-edit: disabled",
+      "photo": "Photo",
+      "photoUpload": "Save photo",
+      "photoAlt": "Photo of {name}",
+      "photoLoadFailed": "Could not load photo",
+      "photoInvalid": "Choose a JPEG, PNG or WebP up to 5 MB",
+      "photoSuccess": "Photo saved",
+      "photoFailed": "Could not save photo"
     }
   },
   "memberPermissions": {
@@ -3244,7 +3311,7 @@
       "PUBLIC": "Public",
       "GUESTS_AND_ABOVE": "Guests and above",
       "SUPPORTERS_AND_ABOVE": "Supporters and above",
-      "MEMBERS_AND_ABOVE": "Members and above"
+      "MEMBERS_AND_ABOVE": "Members only"
     }
   },
   "relativeTime": {

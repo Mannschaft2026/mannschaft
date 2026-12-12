@@ -53,7 +53,7 @@ class InboxAggregationReadCostTest {
     @BeforeEach
     void setUp() {
         service = new InboxAggregationService(List.of(adapter), new InboxPriorityNormalizer(),
-                states, links, labels, suggestions);
+                states, links, labels, suggestions, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
     }
 
     @Test

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * CMP-260909-1141 Phase 3 のユニットテスト。
@@ -73,6 +74,8 @@ describe('Phase 3 運営管理ページ導線', () => {
   }, 30000)
 
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }]

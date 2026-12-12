@@ -98,7 +98,19 @@
       "forbidden": "您没有执行此操作的权限。",
       "notFound": "未找到对象，已刷新列表。",
       "conflict": "状态已变化，无法完成操作，已刷新列表。",
-      "unprocessable": "该车位目前无法申请，已刷新列表。"
+      "unprocessable": "该车位目前无法申请，已刷新列表。",
+      "visitorReservationNotFound": "未找到访客预约。已刷新列表",
+      "visitorInvalidStatus": "该访客预约在当前状态下无法操作。已刷新列表",
+      "visitorSelfCheckInDisabled": "此停车场的访客签到和完成仅限前台和管理员操作",
+      "visitorSelfApprovalForbidden": "由于还有其他可以审批的管理员，您不能自行审批自己的访客预约。请让其他管理员审批"
+    },
+    "settings": {
+      "title": "停车场设置",
+      "visitorGroup": "访客预约",
+      "visitorSelfCheckInAllowed": "允许预约人本人办理签到和完成",
+      "visitorSelfCheckInAllowedHint": "关闭后，只有前台和管理员可以操作",
+      "save": "保存",
+      "saved": "已保存停车场设置"
     }
   }
 }

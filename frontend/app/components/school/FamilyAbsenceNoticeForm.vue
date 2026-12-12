@@ -42,6 +42,9 @@ const REASON_OPTIONS = computed(() =>
 
 const showArrivalTime = computed(() => noticeType.value === 'LATE')
 const showLeaveTime = computed(() => noticeType.value === 'EARLY_LEAVE')
+const reasonLabel = computed(() => t(noticeType.value === 'LATE'
+  ? 'school.familyNotice.lateReasonLabel'
+  : 'school.attendance.label.reason'))
 
 function onNoticeTypeChange(type: FamilyNoticeType): void {
   noticeType.value = type
@@ -106,14 +109,14 @@ function onSubmit(): void {
       <!-- 理由（欠席・早退時） -->
       <div v-if="noticeType === 'ABSENCE' || noticeType === 'EARLY_LEAVE' || noticeType === 'LATE'">
         <label class="text-sm text-surface-500 mb-1 block">
-          {{ $t('school.attendance.label.reason') }}
+          {{ reasonLabel }}
         </label>
         <Select
           v-model="reason"
           :options="REASON_OPTIONS"
           option-label="label"
           option-value="value"
-          :placeholder="$t('school.attendance.label.reason')"
+          :placeholder="reasonLabel"
           class="w-full"
           data-testid="family-notice-reason"
         />

@@ -103,6 +103,8 @@ class DashboardControllerTest {
     @Mock private com.mannschaft.app.schedule.service.ScheduleScopeQueryService scheduleScopeQueryService;
     @Mock private com.mannschaft.app.bulletin.service.BulletinUnreadQueryService bulletinUnreadQueryService;
     @Mock private ScopeActionRequiredFacade scopeActionRequiredFacade;
+    /** 先行リリース 陣 A3-3: 範囲外（シフト・予約）の開閉。既定は開（従来の振る舞い）。 */
+    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private DashboardController dashboardController;
@@ -122,6 +124,7 @@ class DashboardControllerTest {
         // （LENIENT strictness だが、明示しておくことで各テストの意図を読みやすくする）。
         given(shiftMyService.getUpcomingAssignedSlots(any(), any(), any())).willReturn(List.of());
         given(reservationRepository.findUpcomingByUserIdBetween(any(), any(), any())).willReturn(List.of());
+        given(extendedScopeGate.isOpen()).willReturn(true);
     }
 
     @AfterEach
@@ -449,6 +452,29 @@ class DashboardControllerTest {
         @AfterEach
         void clearTimezone() {
             TimezoneContextHolder.clear();
+        }
+
+        @Test
+        @DisplayName("陣 A3-3: 範囲外が閉じている間はシフト・予約へ問い合わせず、SHIFT/RESERVATION を含めない")
+        void getUpcomingEvents_閉鎖中はシフトと予約を呼ばない() {
+            given(extendedScopeGate.isOpen()).willReturn(false);
+            given(scheduleRepository
+                    .findByUserIdAndTeamIdIsNullAndOrganizationIdIsNullAndStartAtBetweenOrderByStartAtAsc(
+                            eq(USER_ID), any(), any()))
+                    .willReturn(List.of());
+            given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of());
+            given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
+
+            ResponseEntity<ApiResponse<List<Map<String, Object>>>> response =
+                    dashboardController.getUpcomingEvents(7);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            org.mockito.Mockito.verify(shiftMyService, org.mockito.Mockito.never())
+                    .getUpcomingAssignedSlots(any(), any(), any());
+            org.mockito.Mockito.verify(reservationRepository, org.mockito.Mockito.never())
+                    .findUpcomingByUserIdBetween(any(), any(), any());
+            assertThat(response.getBody().getData()).noneMatch(
+                    item -> "SHIFT".equals(item.get("kind")) || "RESERVATION".equals(item.get("kind")));
         }
 
         @Test
@@ -868,8 +894,7 @@ class DashboardControllerTest {
         @DisplayName("正常系: 自分の投稿一覧が200で返る")
         void getMyPosts_正常_200() {
             // Given
-            given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
-                    .willReturn(List.of());
+            given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(USER_ID, 10)).willReturn(List.of());
 
             // When
             ResponseEntity<ApiResponse<Map<String, Object>>> response =

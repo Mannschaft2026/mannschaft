@@ -253,7 +253,7 @@ class DashboardBulletinUnreadN1Test {
         given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
         given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of());
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
-        given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
+        given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                 .willReturn(List.of());
         given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
         // 旧 N+1 経路（チームごとのスレッド取得）— 移行後は呼ばれないが、念のため空ページを返す。

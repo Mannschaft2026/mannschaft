@@ -7,6 +7,7 @@ import com.mannschaft.app.queue.dto.CategoryResponse;
 import com.mannschaft.app.queue.dto.QueueStatusResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueCategoryService;
 import com.mannschaft.app.queue.service.QueueStatsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +37,8 @@ public class QueueStatusController {
     private final QueueStatsService statsService;
     private final QueueCategoryService categoryService;
     private final QueueAccessGuard accessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final QueueContentAccessGate contentGate;
 
     /**
      * チーム全体のリアルタイムキューステータスを取得する。
@@ -45,7 +48,7 @@ public class QueueStatusController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<QueueStatusResponse>>> getQueueStatus(
             @PathVariable Long teamId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         List<CategoryResponse> categories = categoryService.listCategories(
                 QueueScopeType.TEAM, teamId);
         List<Long> categoryIds = categories.stream()
