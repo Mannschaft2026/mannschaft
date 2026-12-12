@@ -177,4 +177,81 @@ describe('useScopeRouteSync', () => {
 
     expect(await sync.syncFromPath('/teams/alpha/members')).toBe(false)
   })
+  it('TEAMの所属取得中に画面が離れた場合、旧スコープを書き込まない', async () => {
+    const teamStore = useTeamStore()
+    let finishFetch: () => void = () => {}
+    const fetched = new Promise<void>((resolve) => { finishFetch = resolve })
+    vi.spyOn(teamStore, 'fetchMyTeams').mockImplementation(async () => {
+      await fetched
+      teamStore.myTeams = [team(12, 'alpha', '朝練チーム')]
+    })
+    let current = true
+    const pending = useScopeRouteSync().syncFromPath('/teams/alpha', () => current)
+    current = false
+    finishFetch()
+
+    expect(await pending).toBe(false)
+    expect(useScopeStore().current).toMatchObject({ type: 'personal', id: null })
+    expect(localStorage.getItem('currentScope')).toBeNull()
+  })
+
+  it('ORGの所属取得中に画面が離れた場合、旧スコープを書き込まない', async () => {
+    const orgStore = useOrganizationStore()
+    let finishFetch: () => void = () => {}
+    const fetched = new Promise<void>((resolve) => { finishFetch = resolve })
+    vi.spyOn(orgStore, 'fetchMyOrganizations').mockImplementation(async () => {
+      await fetched
+      orgStore.myOrganizations = [org(7, 'beta', 'ベータ連盟')]
+    })
+    let current = true
+    const pending = useScopeRouteSync().syncFromPath('/organizations/beta', () => current)
+    current = false
+    finishFetch()
+
+    expect(await pending).toBe(false)
+    expect(useScopeStore().current).toMatchObject({ type: 'personal', id: null })
+    expect(localStorage.getItem('currentScope')).toBeNull()
+  })
+
+  it('TEAMの所属取得中に別チームへ移った場合、移動先のチームを書き込む', async () => {
+    const teamStore = useTeamStore()
+    let finishFetch: () => void = () => {}
+    const fetched = new Promise<void>((resolve) => { finishFetch = resolve })
+    const fetchSpy = vi.spyOn(teamStore, 'fetchMyTeams').mockImplementation(async () => {
+      await fetched
+      teamStore.myTeams = [team(12, 'alpha', '朝練チーム'), team(13, 'gamma', '夕練チーム')]
+    })
+    const sync = useScopeRouteSync()
+    let currentSlug = 'alpha'
+    const first = sync.syncFromPath('/teams/alpha', () => currentSlug === 'alpha')
+    currentSlug = 'gamma'
+    const second = sync.syncFromPath('/teams/gamma', () => currentSlug === 'gamma')
+    finishFetch()
+
+    expect(await first).toBe(false)
+    expect(await second).toBe(true)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '13' })
+  })
+
+  it('ORGの所属取得中に別組織へ移った場合、移動先の組織を書き込む', async () => {
+    const orgStore = useOrganizationStore()
+    let finishFetch: () => void = () => {}
+    const fetched = new Promise<void>((resolve) => { finishFetch = resolve })
+    const fetchSpy = vi.spyOn(orgStore, 'fetchMyOrganizations').mockImplementation(async () => {
+      await fetched
+      orgStore.myOrganizations = [org(7, 'beta', 'ベータ連盟'), org(8, 'delta', 'デルタ連盟')]
+    })
+    const sync = useScopeRouteSync()
+    let currentSlug = 'beta'
+    const first = sync.syncFromPath('/organizations/beta', () => currentSlug === 'beta')
+    currentSlug = 'delta'
+    const second = sync.syncFromPath('/organizations/delta', () => currentSlug === 'delta')
+    finishFetch()
+
+    expect(await first).toBe(false)
+    expect(await second).toBe(true)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
 })

@@ -63,31 +63,43 @@ export function useScopeRouteSync() {
 
   // 所属一覧のフェッチはセッション中 1 度だけ試みる。
   // 非所属スコープのページを踏むたびに /api/v1/me/teams を叩き直さないための番人。
-  let teamsFetchAttempted = false
-  let orgsFetchAttempted = false
+  // 取得中の Promise を共有し、取得中に別団体へ移った後続の同期も同じ応答を待つ
+  // （フラグだけだと後続の同期が空一覧を見て終わり、移動先が書き込まれない。CMP-261210-0259）。
+  // 例外で失敗した取得は共有を解き、次の遷移で再試行できるようにする（例外はそのまま伝播させる）。
+  let teamsFetch: Promise<void> | null = null
+  let orgsFetch: Promise<void> | null = null
 
   async function ensureMyTeams(): Promise<void> {
-    if (teamStore.myTeams.length > 0 || teamsFetchAttempted) return
-    teamsFetchAttempted = true
-    await teamStore.fetchMyTeams()
+    if (teamStore.myTeams.length > 0) return
+    teamsFetch ??= teamStore.fetchMyTeams().catch((error: unknown) => {
+      teamsFetch = null
+      throw error
+    })
+    await teamsFetch
   }
 
   async function ensureMyOrganizations(): Promise<void> {
-    if (orgStore.myOrganizations.length > 0 || orgsFetchAttempted) return
-    orgsFetchAttempted = true
-    await orgStore.fetchMyOrganizations()
+    if (orgStore.myOrganizations.length > 0) return
+    orgsFetch ??= orgStore.fetchMyOrganizations().catch((error: unknown) => {
+      orgsFetch = null
+      throw error
+    })
+    await orgsFetch
   }
 
   /**
    * パスから現在スコープを同期する。切り替えた場合のみ true。
+   * isCurrent を指定した場合、所属取得後に画面の団体が変わっていれば書き込まない。
    */
-  async function syncFromPath(path: string): Promise<boolean> {
+  async function syncFromPath(path: string, isCurrent?: () => boolean): Promise<boolean> {
     const parsed = parseScopeRoute(path)
     if (!parsed) return false
     if (!authStore.isAuthenticated) return false
 
     if (parsed.scopeType === 'team') {
       await ensureMyTeams()
+      // 呼び出し元が離脱した同期だけを止める。既存 caller（guard 省略）の挙動は変えない。
+      if (isCurrent && !isCurrent()) return false
       const team = teamStore.myTeams.find(t => t.slug === parsed.slug)
       if (!team) return false
       if (scopeStore.current.type === 'team' && scopeStore.current.id === String(team.id)) return false
@@ -96,6 +108,7 @@ export function useScopeRouteSync() {
     }
 
     await ensureMyOrganizations()
+    if (isCurrent && !isCurrent()) return false
     const org = orgStore.myOrganizations.find(o => o.slug === parsed.slug)
     if (!org) return false
     if (scopeStore.current.type === 'organization' && scopeStore.current.id === String(org.id)) return false
