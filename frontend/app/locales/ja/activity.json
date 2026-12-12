@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "活動統計",
-      "period_start": "期間開始",
-      "period_end": "期間終了",
-      "aggregate": "集計",
-      "total_activities": "総活動数",
-      "total_participants": "総参加者数",
-      "avg_participants": "平均参加者数",
-      "monthly_chart_title": "月別活動件数",
-      "table_month": "月",
-      "table_count": "活動件数",
-      "fetch_error": "統計の取得に失敗しました"
-    },
     "template": {
       "page_title": "活動テンプレート管理",
       "create_button": "テンプレートを作成",
