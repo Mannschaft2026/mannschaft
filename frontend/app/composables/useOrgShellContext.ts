@@ -46,6 +46,8 @@ export interface OrgShellContext {
   displayName: ComputedRef<string>
   /** 自分の実効ロール名（取得失敗/未所属時は null）。 */
   roleName: Ref<string | null>
+  roleResolved: Ref<boolean>
+  roleLoadFailed: Ref<boolean>
   /** 管理権限（ADMIN / SYSTEM_ADMIN）を持つか。 */
   isAdmin: ComputedRef<boolean>
   /** 対象組織の ADMIN 割当があるか（SYSTEM_ADMIN のみは false。兼任者は true）。組織 ADMIN 専用の操作の出し分け用。 */
