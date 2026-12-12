@@ -11,6 +11,8 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DashboardAdminWidgetGrid from '~/components/dashboard/DashboardAdminWidgetGrid.vue'
 import DashboardAdminBusinessAlertWidget from '~/components/dashboard/DashboardAdminBusinessAlertWidget.vue'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 vi.setConfig({ testTimeout: 30000 })
 
@@ -69,6 +71,10 @@ class ImmediateIntersectionObserver {
 }
 
 beforeEach(() => {
+  // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は scope-admin-closed-links.spec.ts 側）。
+  const store = useFeatureFlagStore()
+  store.closureState = 'open'
+  store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
   vi.clearAllMocks()
   vi.stubGlobal('IntersectionObserver', ImmediateIntersectionObserver)
   widgetList = []

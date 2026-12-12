@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamAdminConsolePage from '~/pages/teams/[slug]/admin/index.vue'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * ALIC-3 の根治テスト（アリシゼーション・殿が実機で確定。組織版と対になるチーム版）。
@@ -35,6 +37,10 @@ mockNuxtImport('useScopeTabApi', () => () => ({
 }))
 
 beforeAll(async () => {
+  // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来のカードを検証する（閉鎖中は scope-admin-closed-links.spec.ts 側）。
+  const store = useFeatureFlagStore()
+  store.closureState = 'open'
+  store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
   const warmup = await mountSuspended(TeamAdminConsolePage)
   warmup.unmount()
 })
