@@ -3216,6 +3216,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `void checkMembershipForWrite(Long userId, Long scopeId, String scopeType)` | 中身を返さない書き込み用の別名。判定は `checkMembership` と同一（§20.5.1。呼び出し箇所の意図を明示し ArchUnit で分類するため） |
 | `boolean isScopeAdminOrAbove(Long userId, Long scopeId, String scopeType)` | CMP-261126-2258。`AccessControlService#isAdminOrAbove` への委譲（SYSTEM_ADMIN を特別扱いしない）。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（在籍の無いロールを管理者扱いしない。規則 9。`isScopeAdmin` も同じ）。回覧板の下書きを見せる管理権限の照会に使い、読み取りの `@Transactional` 入口から role の Repository へ推移的に届かせない（D-3T の境界） |
 | `boolean hasScopeAdminOrPermission(Long userId, Long scopeId, String scopeType, String permissionName)` | CMP-261126-2258。`AccessControlService#hasAdminOrPermissionInScope` への委譲。PR-SA: TEAM の非公開チームでは `isBeyondTeamContentCap` を AND する（規則 9）。アンケート・掲示板の下書き（`MANAGE_SURVEYS`）の管理権限の照会に使う |
+| `void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType)` | PR-W3 で新設。中身を返す管理者専用の読み取り用。`AccessControlService#checkAdminOrAbove`（`user_roles` だけで判定）と同一の拒否に、TEAM の非公開チームでは親チーム上限を AND する（在籍を失ってロールだけが残った元管理者は部外者と同一の 403 `COMMON_002`）。PR-Z: 閲覧者本人の読み取りなので区分 (a)（`isBeyondTeamContentCapUnlessSystemAdmin`）を使い、`checkAdminOrAbove` を通過した SYSTEM_ADMIN（管理者ロールの兼任者）には上限を課さない（`isScopeAdminOrAbove` と同じ規則。書き込みの要求では免除しない）。呼び出し元: family（プレゼンス統計）・memberinfo（回答状況）・membership（拠点 QR・会員証一覧・チェックイン履歴・チェックイン統計）・school（開示。SYSTEM_ADMIN は呼び出し前に短絡）。固定: `ScopeContentAccessGateSystemAdminRuleTest`・`FamilyScopeContentAccessMatrixIT`・`MemberinfoScopeContentAccessMatrixIT`・`MembershipScopeContentAccessMatrixIT` |
 | `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
 | `boolean isActiveRegularTeamMember(Long userId, Long teamId)` | CMP-261205-2114。**閲覧者ではなく対象者**（カルテの顧客）がチームに在籍する有効な正式メンバーかの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし・`role_kind=MEMBER` または明示の ADMIN / DEPUTY_ADMIN）と `isActiveUser`（未削除かつ ACTIVE。退会猶予中・凍結・アーカイブ済みを除く）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireCustomerInTeam` が使う |
 | `boolean isActiveTeamStaff(Long userId, Long teamId)` | CMP-261206-1753。**閲覧者ではなく対象者**（カルテの担当者）がチームの管理者として在籍する有効な利用者かの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし）・`isSupporter` の否定（在籍が MEMBER 種別。SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く）・`isActiveUser`（未削除かつ ACTIVE）・`isAdminOrAbove`（TEAM の ADMIN / DEPUTY_ADMIN。permission は問わない）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireStaffInTeam` が使う |
@@ -3455,6 +3456,13 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 3. 置き換え後、ArchUnit `ScopeContentAccessGateCoverageTest` が全パッケージで緑（直呼び 0・許可リストは理由付き）であることを確認する。
 4. `ScopeContentAccessMatrixIT` は本節の表（門・Resolver の行）から読み取りエンドポイントを表駆動で生成し、§20.6 の検証を行う。
 
+**実施状況（PR-Z・origin/main 2026-12-12）**:
+- 直呼びの未移行リスト（`scope_content_gate/pending_direct_calls.txt`）を空にし、パッケージの見出しも消した。番人 `ScopeContentAccessGateCoverageTest` は「未移行リストに行か見出しがあれば赤」「対象外に無い直呼びは赤」に切り替えた（ラチェットの終点）。残っていた 14 行の扱い:
+  - `AutomaticActivityActualPolicy#filterEligible`: `ActivityScopeAccessGuard#canAccessScopeContent`（門）を直接呼ぶ。別名 `ActivityScopeAccessGuard#isMember` は削除した（判定は同一）。
+  - `AnnouncementBroadcastService#broadcast`・`BroadcastAudienceResolver#resolveForBroadcast`: 送信者の在籍確認は中身を返さない書き込みなので `checkMembershipForWrite`。`BroadcastAudienceResolver#preview`（組織スコープの宛先プレビュー）は `checkScopeContentAccess`（ORGANIZATION では `checkMembership` と同一）。宛先の上限は §20.5.4。
+  - 対象外（`exempt_direct_calls.txt`。理由付き）へ分類: `AccessGuard`（`@PreAuthorize` 用の基盤。`isScopeMember` は在籍確認で、中身を返す読み取りは同クラスの `canAccessScopeContent` 系）、`PromotionService`・`DirectMailService`・`SafetyCheckService`・`TeamFriendQueryService`（TEAM の読み取りは各コントローラが門を先に通す。D-5 凍結ストアが構築子の署名を照合キーに持つため依存を足せない）、`MatchStatsController#assertCanViewOtherUserStats`（対象者の在籍の入力検証で閲覧者の認可ではない。閲覧者側は門）。
+- 経路台帳（`routes.tsv`）の「未移行」と、通知・宛先（PR-N）の棚卸しは PR-N のマージ後に突き合わせる（PR-Z 本文の未解決事項）。
+
 ### 20.6 番人（ガードテスト）
 
 - `ScopeContentAccessMatrixIT`（新設）: §20.5.2 の棚卸し表（門・Resolver の行）と §20.5.3 の公開 EP 表から読み取りエンドポイントを**表駆動**で生成し、非公開チームに対して、**期待値を「既存の認可 AND 親チーム上限」**とする（MEMBER 一律 200 とはしない）。各エンドポイントの行に既存の許可ロール・所有者条件・ACL（例: `ShiftHourlyRateAuthorizer` の他人の時給は管理者のみ、回覧の受信者 ACL、チャンネルメンバー行）を記載し、権限あり側は「本戦役前に 200 だった閲覧者は 200 のまま」、権限なし側（在籍サポーター（是正前データを模したフィクスチャ）・GUEST・部外者・他チームのメンバー・他組織のメンバー）は**部外者と同一応答**を表駆動で検証する。期待値表は本戦役前の実挙動を記録して作り（スナップショット）、上限の追加で変わるのは権限なし側だけであることを確かめる。公開チーム（`SUPPORTERS_AND_ABOVE`）では従来の結果を回帰固定する。
@@ -3500,6 +3508,8 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | 部外者・他テナント | `e2e-0159-outsider-<実行ID>`・`e2e-0159-otheradmin-<実行ID>` | どちらのチームにも所属しない／別チーム（別組織）の ADMIN |
 
 未ログインは Cookie なしのブラウザで踏む。
+
+**スクリプト（PR-Z）**: `node backend/scripts/seed-cmp0159-e2e.js users --run-id <実行ID>`（(d) のアカウント）→ UI / API で (c) のチームを作る → `register-team --run-id <実行ID> --slug e2e-0159-<実行ID>-…`（チームを記録するだけで変更しない）→ 非公開チームについて `fixture --run-id <実行ID> --slug …`（(b)）。作った行の ID は記録ファイル（既定 `~/.mannschaft-e2e/cmp0159-<実行ID>.json`。数日で消える scratchpad には置かない）に残し、後始末 `node backend/scripts/cleanup-cmp0159-e2e.js --run-id <実行ID> [--dry-run]` は記録した ID だけを、メール・slug が記録どおりであることを確かめたうえで 1 トランザクションで消す（チームは論理削除。テストユーザー 991783 / 991784 は触れない）。
 
 #### G. 上限判定・共通の門
 
@@ -3570,7 +3580,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 #### P. 性能
 
-- **AC-0159-90**: 主手段は番人。`filterAccessible`・`filterAccessibleTeamIds`・通知一覧・検索の母集団解決の追加問い合わせが、対象件数（10 件と 1,000 件）・チーム数（1 と 100）で変わらず各 1 本以内（Hibernate statistics）。追加の問い合わせは、実際の束縛値のまま `EXPLAIN` して `teams` を主キー（`PRIMARY`）または可視性索引（`idx_teams_visibility`）によるキー検索・範囲検索（`const` / `eq_ref` / `ref` / `range`）で引くこと（全走査 `ALL`・全索引走査 `index` は不可）。補助として 1,000 チーム × 100 コンテンツの試験データで p95 を記録する（閾値は設けず回帰比較に使う）。
+- **AC-0159-90**【PR-Z 実装: `MembersOnlyTeamCapPerformanceIT`（`filterAccessible` を 10 件・1 チーム／100 件・1 チーム／100 件・100 チーム／1,000 件・100 チームで、`filterAccessibleTeamIds` を 1 チーム／100 チームで比べて本数不変・非公開チームの判定は各 1 本、束縛値のまま EXPLAIN して `teams` を PRIMARY / `idx_teams_visibility` で引く。1,000 チーム × 100 コンテンツで p95 を `build/scope-content-perf/p95.tsv` に記録）。検索の母集団解決は `GlobalSearchTeamContentMembersOnlyCapIT`、通知一覧は PR-N の IT】: 主手段は番人。`filterAccessible`・`filterAccessibleTeamIds`・通知一覧・検索の母集団解決の追加問い合わせが、対象件数（10 件と 1,000 件）・チーム数（1 と 100）で変わらず各 1 本以内（Hibernate statistics）。追加の問い合わせは、実際の束縛値のまま `EXPLAIN` して `teams` を主キー（`PRIMARY`）または可視性索引（`idx_teams_visibility`）によるキー検索・範囲検索（`const` / `eq_ref` / `ref` / `range`）で引くこと（全走査 `ALL`・全索引走査 `index` は不可）。補助として 1,000 チーム × 100 コンテンツの試験データで p95 を記録する（閾値は設けず回帰比較に使う）。
 
 ### 20.10 既知課題（範囲外。握りつぶさず別課題とする）
 

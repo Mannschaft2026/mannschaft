@@ -346,10 +346,15 @@ public class ScopeContentAccessGate {
      * ロールだけが残った元管理者がそのまま通る。非公開チームの中身はその経路にも上限を AND する
      * （CMP-261124-0159・F00 §20.4・AC-0159-94）。公開側のチーム・TEAM 以外のスコープでは
      * {@code checkAdminOrAbove} と同一（挙動不変。SYSTEM_ADMIN を特別扱いしない点も同じ）。拒否は同じ 403（COMMON_002）。</p>
+     *
+     * <p>区分 (a)（CMP-261124-0159 PR-Z。F00 §20.2 規則 6）: 閲覧者本人の読み取りなので、{@code checkAdminOrAbove} を通過した
+     * SYSTEM_ADMIN（管理者ロールを兼ねる人）には上限を課さない（本戦役前の許可を変えない）。{@link #isScopeAdminOrAbove} と同じ規則。
+     * 書き込みの要求では免除しない（{@link #isBeyondTeamContentCapUnlessSystemAdmin}）。SYSTEM_ADMIN でない、在籍を失ってロールだけが
+     * 残った元管理者は従来どおり部外者と同一の 403。</p>
      */
     public void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
-        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        if (isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

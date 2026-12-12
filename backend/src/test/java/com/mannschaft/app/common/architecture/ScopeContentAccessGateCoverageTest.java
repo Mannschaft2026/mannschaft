@@ -7,7 +7,6 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -19,12 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,9 +37,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <h2>台帳（凍結ストアは使わない）</h2>
  * <ul>
- *   <li>{@code scope_content_gate/pending_direct_calls.txt} — 未移行リスト。パッケージごとの {@code ## <package>} 見出し行の下に
- *       {@code FQCN#method} を並べる。各ドメイン PR は自パッケージの行だけを削除する（見出し行は締め PR-Z まで消さない）。
- *       見出し行で並行 PR のハンクが隔てられ、3-way merge が衝突しない。</li>
+ *   <li>{@code scope_content_gate/pending_direct_calls.txt} — 未移行リスト。締め PR-Z で空にした（行も {@code ## <package>}
+ *       見出しも無い）。行または見出しを足すと赤（ラチェットの終点）。</li>
  *   <li>{@code scope_content_gate/exempt_direct_calls.txt} — 対象外（§20.5.2 の「対象外」行）。{@code FQCN<TAB>理由}。理由空欄は赤。</li>
  * </ul>
  * <p>ArchUnit の {@code FreezingArchRule}（{@code archunit_store}）は使わない（並行マージ・{@code --tests} 絞り込み・
@@ -50,13 +46,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <h2>判定（ラチェット）</h2>
  * <ol>
- *   <li>リスト外（未移行リストにも対象外にも無い）の直呼び → 赤（再増殖の防止）。</li>
- *   <li>未移行リストにあるのにもう直呼びしていない行（陳腐行） → 赤（削除漏れの防止）。</li>
+ *   <li>対象外に無い直呼び → 赤（再増殖の防止。未移行リストは PR-Z で空にしたので許容しない）。</li>
+ *   <li>未移行リストに行・見出しがある → 赤（空でなければ赤）。</li>
  *   <li>対象外にあるのに直呼びしていないクラス・理由空欄 → 赤。</li>
  * </ol>
- *
- * <p>初期生成・再生成: 環境変数 {@code SCOPE_GATE_REGENERATE=1} で {@link Regenerate} が現在の直呼びから
- * 未移行リストを書き出す（PR-01 の初期生成専用。以後の PR は手で自パッケージの行を削除する）。</p>
  */
 @DisplayName("CMP-261124-0159 共通の門の番人（直呼び禁止のラチェット）")
 @Tag(ArchUnitTestTag.ARCHUNIT)
@@ -96,30 +89,22 @@ class ScopeContentAccessGateCoverageTest {
     }
 
     @Test
-    @DisplayName("リスト外の直呼びが無い（新規の checkMembership / isMember 直呼びは門か checkMembershipForWrite に書き分ける）")
+    @DisplayName("対象外に無い直呼びが無い（新規の checkMembership / isMember 直呼びは門か checkMembershipForWrite に書き分ける）")
     void リスト外の直呼びが無い() {
-        Ledger ledger = Ledger.read(PENDING);
         Map<String, String> exempt = readExempt(EXEMPT);
-        Set<String> violations = newViolations(directCalls(ProductionClasses.get()), ledger.entries(), exempt.keySet());
+        Set<String> violations = newViolations(directCalls(ProductionClasses.get()), Set.of(), exempt.keySet());
         assertThat(violations)
-                .as("未移行リスト・対象外のどちらにも無い直呼び。読み取りは ScopeContentAccessGate#checkScopeContentAccess 系、"
+                .as("対象外に無い直呼び。読み取りは ScopeContentAccessGate#checkScopeContentAccess 系、"
                         + "中身を返さない書き込みは ScopeContentAccessGate#checkMembershipForWrite へ書き分けること（F00 §20.5.1）")
                 .isEmpty();
     }
 
     @Test
-    @DisplayName("未移行リストに陳腐行が無い（移行したら自パッケージの行を削除する）")
-    void 陳腐行が無い() {
-        Ledger ledger = Ledger.read(PENDING);
-        Set<String> stale = staleEntries(directCalls(ProductionClasses.get()), ledger.entries());
-        assertThat(stale).as("もう直呼びしていない未移行リストの行（削除すること）").isEmpty();
-    }
-
-    @Test
-    @DisplayName("未移行リストの行は自パッケージの見出しの下にあり、重複が無い")
-    void 台帳の書式() {
-        Ledger ledger = Ledger.read(PENDING);
-        assertThat(ledger.formatErrors()).isEmpty();
+    @DisplayName("PR-Z: 未移行リストは空（行も見出しも無い。空でなければ赤）")
+    void 未移行リストは空() {
+        assertThat(pendingResidue(readLines(PENDING)))
+                .as("未移行リストの行・見出し（締め PR-Z で空にした。直呼びは門か書き込み用の別名へ書き分けるか、理由付きで対象外へ）")
+                .isEmpty();
     }
 
     @Test
@@ -135,9 +120,6 @@ class ScopeContentAccessGateCoverageTest {
         }
         assertThat(exempt.keySet().stream().filter(c -> !callers.contains(c)).toList())
                 .as("直呼びしていない対象外行（削除すること）").isEmpty();
-        Ledger ledger = Ledger.read(PENDING);
-        assertThat(ledger.entries().stream().filter(e -> exempt.containsKey(e.substring(0, e.indexOf('#')))).toList())
-                .as("対象外と未移行リストの二重登録").isEmpty();
     }
 
     // ───────── 自己検査（番人が本当に赤くなること） ─────────
@@ -161,45 +143,12 @@ class ScopeContentAccessGateCoverageTest {
         }
 
         @Test
-        @DisplayName("移行済みの行を未移行リストに残すと赤（陳腐行）")
-        void 陳腐行を残すと赤() {
-            Set<String> calls = directCalls(fixtures);
-            String compliant = ScopeGateCompliantCaller.class.getName() + "#read";
-            assertThat(staleEntries(calls, Set.of(compliant))).containsExactly(compliant);
-        }
-
-        @Test
-        @DisplayName("台帳の行が他パッケージの見出しの下にあると書式違反")
-        void 見出し違いは赤() {
-            Ledger ledger = Ledger.parse(List.of("## bulletin", "com.mannschaft.app.activity.service.X#y"));
-            assertThat(ledger.formatErrors()).hasSize(1);
-        }
-    }
-
-    // ───────── 初期生成（PR-01 専用） ─────────
-
-    @Nested
-    @DisplayName("再生成（SCOPE_GATE_REGENERATE=1 のときだけ）")
-    class Regenerate {
-
-        @Test
-        void 未移行リストを書き出す() throws IOException {
-            Assumptions.assumeTrue("1".equals(System.getenv("SCOPE_GATE_REGENERATE")));
-            Set<String> exempt = readExempt(EXEMPT).keySet();
-            Map<String, List<String>> byPackage = new TreeMap<>();
-            for (String key : directCalls(ProductionClasses.get())) {
-                if (exempt.contains(key.substring(0, key.indexOf('#')))) {
-                    continue;
-                }
-                byPackage.computeIfAbsent(packageOf(key), k -> new ArrayList<>()).add(key);
-            }
-            List<String> lines = new ArrayList<>(Ledger.HEADER);
-            byPackage.forEach((pkg, keys) -> {
-                lines.add("");
-                lines.add("## " + pkg);
-                keys.stream().sorted().forEach(lines::add);
-            });
-            Files.write(PENDING, lines, StandardCharsets.UTF_8);
+        @DisplayName("PR-Z: 未移行リストに行か見出しを足すと赤（コメントと空行だけなら緑）")
+        void 未移行リストに足すと赤() {
+            assertThat(pendingResidue(List.of("# コメント", ""))).isEmpty();
+            assertThat(pendingResidue(List.of("## bulletin"))).containsExactly("## bulletin");
+            assertThat(pendingResidue(List.of("# コメント", "com.mannschaft.app.bulletin.service.X#y")))
+                    .containsExactly("com.mannschaft.app.bulletin.service.X#y");
         }
     }
 
@@ -250,10 +199,11 @@ class ScopeContentAccessGateCoverageTest {
         return result;
     }
 
-    static Set<String> staleEntries(Set<String> calls, Set<String> pending) {
-        Set<String> result = new TreeSet<>(pending);
-        result.removeAll(calls);
-        return result;
+    /** 未移行リストに残った行・見出し（コメント {@code # } と空行以外の全行）。 */
+    static List<String> pendingResidue(List<String> lines) {
+        return lines.stream().map(String::strip)
+                .filter(line -> !line.isEmpty() && (!line.startsWith("#") || line.startsWith("## ")))
+                .toList();
     }
 
     static Map<String, String> readExempt(Path file) {
@@ -276,47 +226,6 @@ class ScopeContentAccessGateCoverageTest {
             return Files.readAllLines(file, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
-        }
-    }
-
-    /** 未移行リスト。 */
-    record Ledger(Set<String> entries, List<String> formatErrors) {
-
-        static final List<String> HEADER = List.of(
-                "# CMP-261124-0159 未移行リスト（共通の門の番人 ScopeContentAccessGateCoverageTest のラチェット台帳）",
-                "# 書式: パッケージごとの「## <package>」見出し行の下に「FQCN#method」。",
-                "# 各ドメイン PR は自パッケージの行だけを削除する。見出し行は締め PR-Z まで消さない（並行 PR の衝突を防ぐ）。",
-                "# 新しい行を足してはならない（新規の直呼びは共通の門 ScopeContentAccessGate の checkScopeContentAccess 系か checkMembershipForWrite に書き分ける）。");
-
-        static Ledger read(Path file) {
-            return parse(readLines(file));
-        }
-
-        static Ledger parse(List<String> lines) {
-            Set<String> entries = new TreeSet<>();
-            List<String> errors = new ArrayList<>();
-            String heading = null;
-            for (String raw : lines) {
-                String line = raw.strip();
-                if (line.isEmpty() || (line.startsWith("#") && !line.startsWith("## "))) {
-                    continue;
-                }
-                if (line.startsWith("## ")) {
-                    heading = line.substring(3).strip();
-                    continue;
-                }
-                if (!line.contains("#")) {
-                    errors.add("FQCN#method の形でない行: " + line);
-                    continue;
-                }
-                if (heading == null || !heading.equals(packageOf(line))) {
-                    errors.add("見出し「## " + heading + "」の下に他パッケージの行: " + line);
-                }
-                if (!entries.add(line)) {
-                    errors.add("重複行: " + line);
-                }
-            }
-            return new Ledger(entries, errors);
         }
     }
 }
