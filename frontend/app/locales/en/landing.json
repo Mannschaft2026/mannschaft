@@ -246,11 +246,13 @@
       "items": {
         "0": {
           "q": "Is it free to use?",
-          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs."
+          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs.",
+          "a_closed": "Core features are currently free to use. Paid plans are in preparation."
         },
         "1": {
           "q": "How many members can I invite?",
-          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans."
+          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans.",
+          "a_closed": "Core features are currently free, and you can invite multiple members. Paid plans are in preparation."
         },
         "2": {
           "q": "Can I use it on my smartphone?",
@@ -811,6 +813,10 @@
         "pricing_note_segments": [
           "Core features are free. Add-on modules are opt-in — pick only what you need (picking many may require a paid plan)."
         ],
+        "pricing_note_closed_segments": [
+          "Core features are currently free.",
+          "Paid plans are in preparation."
+        ],
         "growing_title": "Mannschaft is still growing.",
         "growing_note_segments": [
           "Features keep being added, shaped by the voices of the people who use it."
@@ -845,7 +851,8 @@
         "faq": {
           "0": {
             "q": "Is it free to use?",
-            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan."
+            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan.",
+            "a_closed": "Core features are currently free to use. Paid plans are in preparation."
           },
           "1": {
             "q": "Can I use it on my phone?",

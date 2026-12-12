@@ -2,6 +2,17 @@
 const { t } = useI18n()
 
 const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+// /pricing は閉鎖中は 404。閉鎖中・未取得は料金への導線を隠し、有料プランに触れる FAQ は「準備中」の文言に差し替える。
+const { isRouteAvailable } = useRouteAvailability()
+const scopeOpen = useExtendedScopeOpen()
+/** 有料プランに触れる FAQ（閉鎖中だけ a_closed の文言を使う）。 */
+const PAID_PLAN_FAQ_IDS = [0]
+function faqAnswerKey(id: number): string {
+  return !scopeOpen.value && PAID_PLAN_FAQ_IDS.includes(id)
+    ? `landing.v2.cta.faq.${id}.a_closed`
+    : `landing.v2.cta.faq.${id}.a`
+}
 </script>
 
 <template>
@@ -24,7 +35,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
             class="px-10"
           />
         </NuxtLink>
-        <p class="text-sm text-surface-500">
+        <p v-if="isRouteAvailable('/pricing')" class="text-sm text-surface-500">
           {{ t('landing.v2.cta.pricing_prompt') }}
           <NuxtLink to="/pricing" class="font-medium text-primary hover:underline">
             {{ t('landing.v2.cta.pricing_link') }}
@@ -50,7 +61,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
               <i class="pi pi-chevron-down shrink-0 text-xs text-surface-400 transition-transform duration-200 group-open:rotate-180" />
             </summary>
             <p class="mt-2.5 text-sm leading-relaxed text-surface-500">
-              {{ t(`landing.v2.cta.faq.${id}.a`) }}
+              {{ t(faqAnswerKey(id)) }}
               <template v-if="id === 8">
                 <i18n-t keypath="landing.v2.cta.faq.8.a_terms_note" tag="span" scope="global">
                   <template #link>

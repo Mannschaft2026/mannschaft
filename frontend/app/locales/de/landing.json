@@ -246,11 +246,13 @@
       "items": {
         "0": {
           "q": "Ist es kostenlos?",
-          "a": "Die Grundfunktionen sind kostenlos. Für größere Teams bieten wir auch kostenpflichtige Pläne an."
+          "a": "Die Grundfunktionen sind kostenlos. Für größere Teams bieten wir auch kostenpflichtige Pläne an.",
+          "a_closed": "Die Grundfunktionen werden derzeit kostenlos angeboten. Bezahlpläne sind in Vorbereitung."
         },
         "1": {
           "q": "Wie viele Mitglieder kann ich einladen?",
-          "a": "Auch im kostenlosen Plan kannst du mehrere Mitglieder einladen. Für große Teams empfehlen wir unsere dedizierten Pläne."
+          "a": "Auch im kostenlosen Plan kannst du mehrere Mitglieder einladen. Für große Teams empfehlen wir unsere dedizierten Pläne.",
+          "a_closed": "Die Grundfunktionen sind derzeit kostenlos, und Sie können mehrere Mitglieder einladen. Bezahlpläne sind in Vorbereitung."
         },
         "2": {
           "q": "Kann ich es auf dem Smartphone nutzen?",
@@ -811,6 +813,10 @@
         "pricing_note_segments": [
           "Die Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf — viele auf einmal können einen Bezahltarif erfordern."
         ],
+        "pricing_note_closed_segments": [
+          "Die Grundfunktionen werden derzeit kostenlos angeboten.",
+          "Bezahlpläne sind in Vorbereitung."
+        ],
         "growing_title": "Mannschaft wächst noch.",
         "growing_note_segments": [
           "Die Funktionen wachsen weiter — geprägt von den Stimmen der Menschen, die sie nutzen."
@@ -845,7 +851,8 @@
         "faq": {
           "0": {
             "q": "Ist die Nutzung kostenlos?",
-            "a": "Persönliche Konten und Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf; viele auf einmal können einen Bezahltarif erfordern."
+            "a": "Persönliche Konten und Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf; viele auf einmal können einen Bezahltarif erfordern.",
+            "a_closed": "Die Grundfunktionen werden derzeit kostenlos angeboten. Bezahlpläne sind in Vorbereitung."
           },
           "1": {
             "q": "Kann ich es auf dem Handy nutzen?",

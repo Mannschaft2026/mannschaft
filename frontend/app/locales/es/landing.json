@@ -246,11 +246,13 @@
       "items": {
         "0": {
           "q": "¿Es gratis?",
-          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes."
+          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes.",
+          "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en preparación."
         },
         "1": {
           "q": "¿Cuántos miembros puedo invitar?",
-          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados."
+          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados.",
+          "a_closed": "Actualmente las funciones básicas son gratuitas y puedes invitar a varios miembros. Los planes de pago están en preparación."
         },
         "2": {
           "q": "¿Puedo usarlo en mi smartphone?",
@@ -811,6 +813,10 @@
         "pricing_note_segments": [
           "Las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad — elegir muchos puede requerir un plan de pago."
         ],
+        "pricing_note_closed_segments": [
+          "Actualmente ofrecemos las funciones básicas de forma gratuita.",
+          "Los planes de pago están en preparación."
+        ],
         "growing_title": "Mannschaft sigue creciendo.",
         "growing_note_segments": [
           "Las funciones siguen aumentando, moldeadas por la voz de quienes la usan."
@@ -845,7 +851,8 @@
         "faq": {
           "0": {
             "q": "¿Se puede usar gratis?",
-            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago."
+            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago.",
+            "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en preparación."
           },
           "1": {
             "q": "¿Puedo usarlo en el móvil?",

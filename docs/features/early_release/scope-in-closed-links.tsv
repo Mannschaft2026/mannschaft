@@ -19,7 +19,6 @@ components/dashboard/DashboardPersonalWidgetGrid.vue	/my/corkboard	1	閉鎖先 /
 components/dashboard/DashboardPersonalWidgetGrid.vue	/villages	1	閉鎖先 /villages への直書き（共通部品未経由）
 components/dashboard/DashboardStorageSummary.vue	/billing/plans	1	閉鎖先 /billing/plans への直書き（共通部品未経由）
 components/event/EventDetail.vue	/teams/${props.scopeId}/events/${event.id}/roll-call	1	閉鎖先 /teams/*/events/*/roll-call への直書き（共通部品未経由）
-components/landing/v2/LpFinalCta.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
 components/member-profile/MemberProfileCard.vue	/teams/${teamId}/members/${profile.userId}/match-analytics	1	閉鎖先 /teams/*/members/*/match-analytics への直書き（共通部品未経由）
 components/organization/OrgPageHeader.vue	/organizations/${orgId}/market	1	閉鎖先 /organizations/*/market への直書き（共通部品未経由）
 components/organization/OrgPageHeader.vue	/organizations/${orgId}/recruitment-listings/new	1	閉鎖先 /organizations/*/recruitment-listings/new への直書き（共通部品未経由）
@@ -77,7 +76,6 @@ pages/organizations/[slug]/admin/index.vue	${base.value}/budget	1	閉鎖先 /org
 pages/organizations/[slug]/admin/index.vue	${base.value}/payment-requests	1	閉鎖先 /organizations/*/payment-requests への直書き（共通部品未経由）
 pages/organizations/[slug]/admin/index.vue	${base.value}/payments	1	閉鎖先 /organizations/*/payments への直書き（共通部品未経由）
 pages/organizations/[slug]/audit-logs.vue	/scopes/ORGANIZATION/${data.organizationId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}	1	閉鎖先 /scopes/*/*/waiver-audit/* への直書き（共通部品未経由）
-pages/product.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/ad-preferences	1	閉鎖先 /settings/ad-preferences への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/billing	1	閉鎖先 /settings/billing への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/seals	1	閉鎖先 /settings/seals への直書き（共通部品未経由）

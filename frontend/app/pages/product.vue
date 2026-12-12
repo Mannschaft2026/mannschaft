@@ -24,8 +24,11 @@ const features = [
 
 // F20.1 AC-41: 誠実表示原則。¥980/月 等の未確定価格の表示は撤去し、
 // 「ベータ期間中は無料・正式料金はベータ終了後に決定」の中立な案内に統一する。
-// 公開価格ページ /pricing（SSR・認証不要）へ、認証状態に関係なく誘導する。
-const pricingCtaTo = '/pricing'
+// 公開価格ページ /pricing（SSR・認証不要）へ、認証状態に関係なく誘導する（閉鎖中は導線ごと隠す）。
+
+// /pricing と範囲外の /features/{slug}（shift・forms・billing・matching）は先行リリースの閉鎖中・未取得のあいだ導線を隠す。
+const { isRouteAvailable, filterAvailable } = useRouteAvailability()
+const visibleFeatures = computed(() => filterAvailable(features, (f) => `/features/${f.slug}`))
 </script>
 
 <template>
@@ -58,7 +61,7 @@ const pricingCtaTo = '/pricing'
         </h2>
         <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
           <NuxtLink
-            v-for="f in features"
+            v-for="f in visibleFeatures"
             :key="f.key"
             :to="`/features/${f.slug}`"
             class="rounded-xl border border-surface-200 bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md dark:border-surface-700 dark:bg-surface-800"
@@ -87,7 +90,8 @@ const pricingCtaTo = '/pricing'
             {{ t('billing.lp.betaNotice') }}
           </p>
           <NuxtLink
-            :to="pricingCtaTo"
+            v-if="isRouteAvailable('/pricing')"
+            to="/pricing"
             class="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-primary-600 hover:shadow-lg"
           >
             {{ t('billing.lp.viewPlansCta') }}

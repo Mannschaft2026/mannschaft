@@ -8,6 +8,13 @@
  * 全ユーザー共通機能。そのため「ログインなし」「ログイン済み」の2視点で確認する
  * （権限なし／他テナントのロール差は存在しない）。ログインは API（loginViaApi）で済ませ、
  * 検証対象の操作（クリック・URL 直打ち・タブ切替）はすべて UI で行う。作成するデータは無い。
+ *
+ * 先行リリース（CMP-261201-2347 A4-2 T7）: /pricing は範囲外ページで、閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED が
+ * OFF（閉鎖中）のときは SSR で 404 になり、/product・LP の料金導線も出ない。この spec は閉鎖キーが ON（開放）の
+ * 環境（範囲外 API を開いて回す e2e-real-smoke と同じ前提）で回す。閉鎖中の 404・導線の消去は、
+ * 閉鎖キーを管理 API で切り替える専用設定 playwright-cmp261201-2347-closure.config.ts の
+ * cmp-261201-2347-route-closure.real.spec.ts が検証する。BE を共有する他 spec と並べて閉鎖キーを
+ * 切り替えると互いの前提を壊すので、この spec は切り替えず、前提が閉のときは理由つきで失敗させる。
  */
 import { test, expect, type Page } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
@@ -17,6 +24,19 @@ const USER = { email: 'e2e-user@test.mannschaft.local', password: 'TestPass2026!
 const SHOT_DIR = process.env.E2E_SHOT_DIR
 
 test.use({ storageState: { cookies: [], origins: [] } })
+
+const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
+
+// 前提の確認: 閉鎖キーが開（匿名で読める公開フラグ API）。閉のまま回すと /pricing が 404 になり原因が分かりにくい。
+test.beforeAll(async ({ request }) => {
+  const res = await request.get(`${API}/api/v1/public/feature-flags`)
+  expect(res.status(), '公開フラグ API').toBe(200)
+  const flags = ((await res.json()) as { data: { flagKey: string; enabled: boolean }[] }).data
+  expect(
+    flags.find((f) => f.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED')?.enabled,
+    '閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED が ON（開放）の環境で実行すること。閉鎖中は /pricing が 404 になる',
+  ).toBe(true)
+})
 
 async function shot(page: Page, name: string) {
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/${name}.png`, fullPage: true })

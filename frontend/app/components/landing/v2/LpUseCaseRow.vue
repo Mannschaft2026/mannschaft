@@ -18,6 +18,10 @@ const presets: LpUseCase[] = [
   { key: 'circle', icon: 'pi pi-sparkles', pageKey: 'circle' },
 ]
 
+// 範囲外機能が主の用途（clinic・salon・gym・restaurant・mansion）は /use-cases/{slug} が閉鎖されている。閉鎖中は行ごと隠す。
+const { filterAvailable } = useRouteAvailability()
+const visiblePresets = computed(() => filterAvailable(presets, (p) => `/use-cases/${p.pageKey}`))
+
 const dialogVisible = ref(false)
 const selected = ref<LpUseCase | null>(null)
 
@@ -44,7 +48,7 @@ function openUseCase(p: LpUseCase) {
     <div class="overflow-x-auto overscroll-x-contain pb-3">
       <div class="mx-auto flex w-max gap-3 px-4 md:px-8">
         <button
-          v-for="p in presets"
+          v-for="p in visiblePresets"
           :key="p.key"
           type="button"
           class="flex w-36 shrink-0 flex-col items-center gap-3 rounded-2xl border border-surface-200 bg-white p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md dark:border-surface-700 dark:bg-surface-900"
