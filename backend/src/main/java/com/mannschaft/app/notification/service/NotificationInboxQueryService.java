@@ -10,14 +10,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * 統合インボックス（F04.11）の NOTIFICATION ソース用の読み取り窓口（通知ドメイン）。
  *
- * <p>受信箱は本クラスの公開メソッド（通知の投影 {@link NotificationInboxItemView} と真偽値だけを返す）経由で通知を読む。
- * 通知一覧と同じく、送り元が非公開チームで本人が正式メンバー以上でない通知を出さない
- * （CMP-261124-0159 PR-N・F00 §20.3.1・AC-0159-39。判定は {@link NotificationTeamContentCap}＝共通の門の一括版 1 回）。</p>
+ * <p>受信箱は本クラスの公開メソッド（通知の投影 {@link NotificationInboxItemView} と真偽値だけを返す）経由で通知を読む
+ * （通知の実体・Repository を直接読まない）。送り元が非公開チームで本人が正式メンバー以上でない通知は、取得の SQL そのものが
+ * 外す（{@link NotificationRepository#TEAM_CONTENT_CAP}。CMP-261124-0159 PR-N・F00 §20.3.1・AC-0159-39）。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -25,11 +24,10 @@ import java.util.Set;
 public class NotificationInboxQueryService {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationTeamContentCap notificationTeamContentCap;
 
     /**
      * 本人宛ての通知を、InboxPriority 相当の優先度順（URGENT→HIGH→NORMAL→LOW）→ 作成日時降順で最大 {@code window} 件返す
-     * （{@code excludedType} の通知種別を除く。並びは従来の {@code findInboxByUserIdOrderByPriorityThenCreatedAtDesc} と同一）。
+     * （{@code excludedType} の通知種別を除く）。
      *
      * @param userId       本人
      * @param excludedType 除外する通知種別（スヌーズ復帰 push）
@@ -37,13 +35,9 @@ public class NotificationInboxQueryService {
      * @return 本人に見える通知の投影
      */
     public List<NotificationInboxItemView> findInboxWindow(Long userId, String excludedType, int window) {
-        Set<Long> hiddenTeamIds = notificationTeamContentCap.findHiddenTeamIds(userId);
-        List<NotificationEntity> rows = hiddenTeamIds.isEmpty()
-                ? notificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
-                        userId, excludedType, PageRequest.of(0, window))
-                : notificationRepository.findInboxByUserIdExcludingTeamsOrderByPriorityThenCreatedAtDesc(
-                        userId, excludedType, hiddenTeamIds, PageRequest.of(0, window));
-        return rows.stream().map(NotificationInboxQueryService::toView).toList();
+        return notificationRepository
+                .findInboxByUserIdOrderByPriorityThenCreatedAtDesc(userId, excludedType, PageRequest.of(0, window))
+                .stream().map(NotificationInboxQueryService::toView).toList();
     }
 
     /**
@@ -54,9 +48,7 @@ public class NotificationInboxQueryService {
      * @return 見えるなら true
      */
     public boolean isVisibleTo(Long userId, Long notificationId) {
-        return notificationRepository.findByIdAndUserId(notificationId, userId)
-                .filter(n -> !notificationTeamContentCap.isHidden(userId, n.getScopeType(), n.getScopeId()))
-                .isPresent();
+        return notificationRepository.findByIdAndUserId(notificationId, userId).isPresent();
     }
 
     private static NotificationInboxItemView toView(NotificationEntity n) {

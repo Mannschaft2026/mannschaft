@@ -9,7 +9,6 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.notification.service.NotificationInboxQueryService;
-import com.mannschaft.app.notification.service.NotificationTeamContentCap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,11 +48,8 @@ class NotificationInboxAdapterTest {
     private final NotificationRepository notificationRepository = mock(NotificationRepository.class);
     private final InboxPriorityNormalizer normalizer = new InboxPriorityNormalizer();
 
-    /** CMP-261124-0159 PR-N: 読み出し時の親チーム上限（既定のモックは「外すチームなし」＝従来の取得）。 */
-    private final NotificationTeamContentCap teamContentCap = mock(NotificationTeamContentCap.class);
-
     private final NotificationInboxAdapter adapter =
-            new NotificationInboxAdapter(new NotificationInboxQueryService(notificationRepository, teamContentCap),
+            new NotificationInboxAdapter(new NotificationInboxQueryService(notificationRepository),
                     normalizer, new com.mannschaft.app.inbox.service.InboxDedupeKeyResolver());
 
     private NotificationEntity notification(Long id, String title) {
@@ -252,31 +248,14 @@ class NotificationInboxAdapterTest {
     }
 
     // ─────────────────────────────────────────────────────────────────
-    // CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 読み出し時の親チーム上限
+    // CMP-261124-0159 PR-N（F00 §20.3.1・AC-0159-39）: 読み出し時の親チーム上限は取得の SQL 自体が掛ける
+    // （NotificationRepository#TEAM_CONTENT_CAP。実 DB で NotificationTeamContentCapIT が固定）
     // ─────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("CMP-261124-0159 PR-N: 親チーム上限を越えるチームがあれば、そのチームの通知を除くクエリで同じ並び・同じ件数上限で読む")
-    void fetch_excludesTeamsBeyondContentCap() {
-        given(teamContentCap.findHiddenTeamIds(USER_ID)).willReturn(java.util.Set.of(7L));
-        given(notificationRepository.findInboxByUserIdExcludingTeamsOrderByPriorityThenCreatedAtDesc(
-                eq(USER_ID), eq(InboxNotificationTypes.INBOX_SNOOZE_REVIVAL), eq(java.util.Set.of(7L)), any(Pageable.class)))
-                .willReturn(List.of(notification(100L, "t")));
-
-        assertThat(adapter.fetch(USER_ID, 25)).extracting(InboxItemDto::sourceId).containsExactly(100L);
-        verify(notificationRepository, org.mockito.Mockito.never()).findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
-                any(), any(), any(Pageable.class));
-    }
-
-    @Test
-    @DisplayName("CMP-261124-0159 PR-N: 親チーム上限で外した通知は isVisibleTo が false（不在と同じ）")
+    @DisplayName("CMP-261124-0159 PR-N: isVisibleTo は本人に見える通知の取得（親チーム上限つき）が空なら false（不在と同じ）")
     void isVisibleTo_falseWhenHidden() {
-        NotificationEntity row = NotificationEntity.builder().id(300L).userId(USER_ID).notificationType("GENERIC")
-                .title("t").sourceType("SYSTEM").scopeType(com.mannschaft.app.notification.NotificationScopeType.TEAM)
-                .scopeId(7L).createdAt(LocalDateTime.now()).build();
-        given(notificationRepository.findByIdAndUserId(300L, USER_ID)).willReturn(java.util.Optional.of(row));
-        given(teamContentCap.isHidden(USER_ID, com.mannschaft.app.notification.NotificationScopeType.TEAM, 7L))
-                .willReturn(true);
+        given(notificationRepository.findByIdAndUserId(300L, USER_ID)).willReturn(java.util.Optional.empty());
 
         assertThat(adapter.isVisibleTo(USER_ID, 300L)).isFalse();
     }

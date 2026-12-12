@@ -84,9 +84,9 @@ public class MyConfirmableNotificationReader {
         // 受信者本人（見える人）にだけ、閉鎖中の範囲外スコープ（委員会）は 403 FEATURE_GATE_001（陣 A3-5b）。
         // 受信者でない・除外・不在は上の 404 のまま（実在を漏らさない）。
         // 送り元が非公開チームで本人が正式メンバー以上でないなら、受信者でない場合と同じ 404（CMP-261124-0159 PR-N）。
-        // 読む（GET）は閲覧者本人の読み取り＝区分 (a)、確認する（POST）は書き込みの要求なので SYSTEM_ADMIN も免除しない（門が判定）。
+        // 受信者行は今も在籍していることを示さないため区分 (b)（SYSTEM_ADMIN も免除しない。PR-SA・F00 §20.3.1）。
         if (delivery.scopeType() == ScopeType.TEAM && delivery.scopeId() != null
-                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, delivery.scopeId(), "TEAM")) {
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, delivery.scopeId(), "TEAM")) {
             throw new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND);
         }
         extendedScopeTypeGuard.requireInScope(delivery.scopeType());

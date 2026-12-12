@@ -354,8 +354,10 @@ public class ConfirmableNotificationQueryService {
      * @return 未確認受信者エンティティリスト
      */
     public List<ConfirmableNotificationRecipientEntity> listPending(Long userId) {
+        // 親の確認通知（スコープ・状態の判定に使う）を同じ SQL で取得する（LAZY による受信者ごとの追加の問い合わせを出さない。
+        // CMP-261124-0159 PR-N）
         List<ConfirmableNotificationRecipientEntity> pending =
-                recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(userId);
+                recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId);
         if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
             // 閉鎖中は範囲外スコープ（委員会）の確認通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
             pending = pending.stream()
@@ -367,8 +369,9 @@ public class ConfirmableNotificationQueryService {
 
     /**
      * 送り元が非公開チームで、本人がそのチームの正式メンバー以上でない確認通知を外す（CMP-261124-0159 PR-N・F00 §20.3.1）。
-     * 判定は門の一括版 {@link com.mannschaft.app.common.ScopeContentAccessGate#findTeamIdsBeyondContentCap}（閲覧者本人の
-     * 読み取り＝区分 (a)）を 1 回だけ呼ぶ（件数・チーム数に比例しない）。公開側のチーム・TEAM 以外は従来どおり。
+     * 受信者行は今も在籍していることを示さないため、判定は門の一括版
+     * {@link com.mannschaft.app.common.ScopeContentAccessGate#findTeamIdsBeyondContentCapWithoutExemption}（区分 (b)。
+     * SYSTEM_ADMIN も免除しない。PR-SA）を 1 回だけ呼ぶ（件数・チーム数に比例しない）。公開側のチーム・TEAM 以外は従来どおり。
      */
     private List<ConfirmableNotificationRecipientEntity> excludeBeyondTeamContentCap(
             Long userId, List<ConfirmableNotificationRecipientEntity> pending) {
@@ -381,7 +384,7 @@ public class ConfirmableNotificationQueryService {
         if (teamIds.isEmpty()) {
             return pending;
         }
-        java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCap(userId, teamIds);
+        java.util.Set<Long> beyond = scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds);
         if (beyond == null || beyond.isEmpty()) {
             return pending;
         }

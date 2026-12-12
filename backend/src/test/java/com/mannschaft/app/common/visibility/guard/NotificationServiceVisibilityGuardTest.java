@@ -60,10 +60,6 @@ class NotificationServiceVisibilityGuardTest {
     @Mock
     private ContentVisibilityChecker visibilityChecker;
 
-    /** CMP-261124-0159 PR-N: 親チーム上限（既定のモックは「上限を越えない」＝従来どおり）。 */
-    @Mock
-    private com.mannschaft.app.notification.service.NotificationTeamContentCap notificationTeamContentCap;
-
     @InjectMocks
     private NotificationService notificationService;
 

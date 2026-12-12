@@ -44,9 +44,6 @@ public class GoogleCalendarMembershipListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMembershipEnded(MembershipEndedEvent event) {
-        if (rejoinedSinceEnded(event)) {
-            return;
-        }
         try {
             // 同期設定の行を取ってから今の在籍を確かめる（再加入後の有効化と直列化。CMP-261124-0159）
             googleCalendarService.handleMembershipEndedUnlessRejoined(

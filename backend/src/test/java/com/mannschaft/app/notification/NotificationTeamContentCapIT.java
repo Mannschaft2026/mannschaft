@@ -2,7 +2,6 @@ package com.mannschaft.app.notification;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
-import com.mannschaft.app.dashboard.service.ScopeActionRequiredFacade;
 import com.mannschaft.app.notification.dto.NotificationInboxItemView;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
@@ -32,7 +31,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -60,13 +58,13 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     private static final List<Actor> PERMITTED = List.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER);
     /** 権限なし（部外者と同一に扱う区分）。 */
     private static final List<Actor> DENIED = List.of(Actor.SUPPORTER, Actor.GUEST, Actor.OUTSIDER,
-            Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER, Actor.PARENT_ORG_ADMIN);
+            Actor.OTHER_TEAM_MEMBER, Actor.OTHER_ORG_MEMBER, Actor.PARENT_ORG_ADMIN, Actor.SYSTEM_ADMIN);
 
     @Autowired private MockMvc mockMvc;
     @Autowired private NotificationRepository notificationRepository;
     @Autowired private NotificationService notificationService;
     @Autowired private NotificationInboxQueryService inboxQueryService;
-    @Autowired private ScopeActionRequiredFacade scopeActionRequiredFacade;
+    @Autowired private com.mannschaft.app.common.ScopeContentAccessGate gate;
     @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
 
@@ -78,12 +76,28 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     private final Map<Actor, Long> publicTeam = new EnumMap<>(Actor.class);
     /** 区分 → 外したことを知らせる通知（受信者本人 PERSONAL）の ID。 */
     private final Map<Actor, Long> personal = new EnumMap<>(Actor.class);
+    /** 明示の GUEST ロール＋MEMBER 種別の在籍（GUEST の付与で在籍ができた人）。門より狭い側に外す。 */
+    private Long guestWithMembership;
+    /** 本人宛ての通知が受信者本人（PERSONAL）だけの利用者（問い合わせ本数の基準）。 */
+    private Long baselineUser;
 
     @BeforeEach
     void setUp() {
         tx = new TransactionTemplate(transactionManager);
         fixture = tx.execute(t -> ScopeContentFixture.create(em));
         tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.otherTeamId, "PUBLIC"));
+        guestWithMembership = fixture.user(Actor.OUTSIDER) + 100;
+        baselineUser = fixture.user(Actor.OUTSIDER) + 101;
+        tx.executeWithoutResult(t -> {
+            com.mannschaft.app.support.test.MembershipTestHelper.insertActiveUser(em, guestWithMembership);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(em, guestWithMembership,
+                    com.mannschaft.app.membership.domain.ScopeType.TEAM, fixture.teamId,
+                    com.mannschaft.app.membership.domain.RoleKind.MEMBER);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, guestWithMembership, "GUEST",
+                    fixture.teamId, null);
+            com.mannschaft.app.support.test.MembershipTestHelper.insertActiveUser(em, baselineUser);
+        });
+        save(baselineUser, NotificationScopeType.PERSONAL, null, null);
         for (Actor actor : Actor.values()) {
             Long uid = fixture.user(actor);
             capped.put(actor, save(uid, NotificationScopeType.TEAM, fixture.teamId,
@@ -95,8 +109,16 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        tx.executeWithoutResult(t -> em.createNativeQuery("DELETE FROM notifications WHERE user_id IN (:ids)")
-                .setParameter("ids", fixture.users.values()).executeUpdate());
+        List<Long> all = new ArrayList<>(fixture.users.values());
+        all.add(guestWithMembership);
+        all.add(baselineUser);
+        tx.executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM notifications WHERE user_id IN (:ids)").setParameter("ids", all).executeUpdate();
+            List<Long> extra = List.of(guestWithMembership, baselineUser);
+            em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", extra).executeUpdate();
+            em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", extra).executeUpdate();
+            em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", extra).executeUpdate();
+        });
         tx.executeWithoutResult(t -> fixture.delete(em));
     }
 
@@ -113,7 +135,7 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-39-1: 通知一覧・未読件数で、非公開チームから送られた通知は権限なしには出ず数えず、権限ありには従来どおり出る")
+    @DisplayName("V-0159-39-1: 通知一覧・未読件数で、非公開チームから送られた通知は権限なし（在籍しない SYSTEM_ADMIN を含む）には出ず数えず、権限ありには従来どおり出る。判定は門の区分 (b) と一致")
     void 一覧と未読件数は権限なしに非公開チームの通知を出さない() {
         for (Actor actor : PERMITTED) {
             Long uid = fixture.user(actor);
@@ -130,6 +152,13 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
             assertThat(notificationService.getUnreadCount(uid).getUnreadCount()).as("権限なし %s の未読件数", actor)
                     .isEqualTo(2L);
         }
+        for (Actor actor : Actor.values()) {
+            Long uid = fixture.user(actor);
+            assertThat(listIds(uid).contains(capped.get(actor))).as("門の判定（区分 (b)）と一致 %s", actor)
+                    .isEqualTo(!gate.isBeyondTeamContentCap(uid, fixture.teamId, "TEAM"));
+        }
+        Long guestNotice = save(guestWithMembership, NotificationScopeType.TEAM, fixture.teamId, null).getId();
+        assertThat(listIds(guestWithMembership)).as("在籍行付きの GUEST にも出さない（門より狭い側）").doesNotContain(guestNotice);
     }
 
     @Test
@@ -154,7 +183,7 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-39-3: HTTP の通知一覧・未読件数でも権限なしには出ず、SYSTEM_ADMIN は本戦役前と同じく出る")
+    @DisplayName("V-0159-39-3: HTTP の通知一覧・未読件数でも権限なしには出ず、非公開チームに在籍しない SYSTEM_ADMIN にも出ない")
     void HTTPの一覧と未読件数() throws Exception {
         String supporter = String.valueOf(fixture.user(Actor.SUPPORTER));
         String list = body(mockMvc.perform(get("/api/v1/notifications").param("size", "200")
@@ -169,8 +198,9 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
         String adminList = body(mockMvc.perform(get("/api/v1/notifications").param("size", "200")
                 .with(user(admin))).andReturn());
         List<Number> adminIds = JsonPath.read(adminList, "$.data[*].id");
-        assertThat(adminIds.stream().map(Number::longValue).toList()).as("SYSTEM_ADMIN は既存挙動（区分 (a)）")
-                .contains(capped.get(Actor.SYSTEM_ADMIN));
+        assertThat(adminIds.stream().map(Number::longValue).toList())
+                .as("在籍しない SYSTEM_ADMIN にも出さない（受信者行は在籍を示さないため区分 (b)。PR-SA）")
+                .doesNotContain(capped.get(Actor.SYSTEM_ADMIN)).contains(personal.get(Actor.SYSTEM_ADMIN));
     }
 
     @Test
@@ -184,7 +214,7 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-39-5: 通知 100 件（非公開チーム・公開チーム混在）の一覧取得でも、問い合わせ本数は 1 件のときと同じ")
+    @DisplayName("V-0159-39-5: 通知 100 件（非公開チーム・公開チーム混在）の一覧取得でも、問い合わせ本数は 1 件のときと同じで、従来の取得に対して追加は 1 本以内")
     void 問い合わせ本数は通知件数に比例しない() {
         Long uid = fixture.user(Actor.SUPPORTER);
         long few = count(() -> notificationService.listNotifications(uid, null, PageRequest.of(0, 200)));
@@ -194,7 +224,10 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
             extra.add(save(uid, NotificationScopeType.TEAM, fixture.otherTeamId, null).getId());
         }
         long many = count(() -> notificationService.listNotifications(uid, null, PageRequest.of(0, 200)));
-        assertThat(many).as("100 件追加しても本数は同じ（門の一括判定は 1 回）").isEqualTo(few);
+        long baseline = count(() -> notificationService.listNotifications(baselineUser, null, PageRequest.of(0, 200)));
+        assertThat(many).as("100 件追加しても本数は同じ").isEqualTo(few);
+        assertThat(many).as("親チーム上限の判定は取得の SQL に入っているため、従来の取得（チームの通知が無い人）に対して追加は 1 本以内")
+                .isLessThanOrEqualTo(baseline + 1);
         assertThat(listIds(uid)).doesNotContainAnyElementsOf(extra.subList(0, 1));
     }
 
@@ -214,9 +247,6 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
     @DisplayName("V-0159-39-6: 個人ダッシュボードのお知らせ欄・統合インボックスも同じ述語（権限なしに出さない・数えない）")
     void ダッシュボードとインボックスも同じ述語() throws Exception {
         Long uid = fixture.user(Actor.SUPPORTER);
-        Set<Long> hidden = scopeActionRequiredFacade.findHiddenNotificationTeamIds(uid);
-        assertThat(hidden).containsExactly(fixture.teamId);
-
         String notices = body(mockMvc.perform(get("/api/v1/dashboard/notices").param("limit", "50")
                 .with(user(String.valueOf(uid)))).andReturn());
         List<Number> noticeIds = JsonPath.read(notices, "$.data.items[*].id");
@@ -230,7 +260,11 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
         assertThat(inboxQueryService.isVisibleTo(uid, capped.get(Actor.SUPPORTER))).isFalse();
 
         Long member = fixture.user(Actor.MEMBER);
-        assertThat(scopeActionRequiredFacade.findHiddenNotificationTeamIds(member)).isEmpty();
+        String memberNotices = body(mockMvc.perform(get("/api/v1/dashboard/notices").param("limit", "50")
+                .with(user(String.valueOf(member)))).andReturn());
+        List<Number> memberIds = JsonPath.read(memberNotices, "$.data.items[*].id");
+        assertThat(memberIds.stream().map(Number::longValue).toList()).contains(capped.get(Actor.MEMBER));
+        assertThat(((Number) JsonPath.read(memberNotices, "$.data.meta.total_count")).longValue()).isEqualTo(3L);
         assertThat(inboxQueryService.isVisibleTo(member, capped.get(Actor.MEMBER))).isTrue();
     }
 

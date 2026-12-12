@@ -56,6 +56,8 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
     private Long roleOnlyAdmin;
     /** サポーター在籍＋明示の ADMIN ロール（門では正式メンバー以上に数える）。 */
     private Long supporterWithAdminRole;
+    /** 明示の GUEST ロール＋MEMBER 種別の在籍（GUEST の付与で在籍ができた人。門は正式メンバー扱いだが宛先からは外す）。 */
+    private Long guestWithMembership;
 
     @BeforeEach
     void setUp() {
@@ -63,7 +65,11 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
         fixture = tx.execute(t -> ScopeContentFixture.create(em));
         roleOnlyAdmin = fixture.user(Actor.OUTSIDER) + 100;
         supporterWithAdminRole = fixture.user(Actor.OUTSIDER) + 101;
+        guestWithMembership = fixture.user(Actor.OUTSIDER) + 102;
         tx.executeWithoutResult(t -> {
+            MembershipTestHelper.insertActiveUser(em, guestWithMembership);
+            MembershipTestHelper.insertMembership(em, guestWithMembership, ScopeType.TEAM, fixture.teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, guestWithMembership, "GUEST", fixture.teamId, null);
             MembershipTestHelper.insertActiveUser(em, roleOnlyAdmin);
             MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", fixture.teamId, null);
             MembershipTestHelper.insertActiveUser(em, supporterWithAdminRole);
@@ -76,7 +82,7 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void tearDown() {
         tx.executeWithoutResult(t -> {
-            List<Long> extra = List.of(roleOnlyAdmin, supporterWithAdminRole);
+            List<Long> extra = List.of(roleOnlyAdmin, supporterWithAdminRole, guestWithMembership);
             em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)").setParameter("ids", extra).executeUpdate();
             em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)").setParameter("ids", extra).executeUpdate();
             em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", extra).executeUpdate();
@@ -90,9 +96,15 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
         List<Long> candidates = new ArrayList<>(fixture.users.values());
         candidates.add(roleOnlyAdmin);
         candidates.add(supporterWithAdminRole);
+        candidates.add(guestWithMembership);
         Set<Long> audience = new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId));
 
-        assertThat(audience).isEqualTo(new HashSet<>(gate.filterAccessibleUserIdsInTeam(fixture.teamId, candidates)));
+        Set<Long> gateAudience = new HashSet<>(gate.filterAccessibleUserIdsInTeam(fixture.teamId, candidates));
+        assertThat(gateAudience).as("前提: 門は GUEST の付与でできた MEMBER 種別の在籍を正式メンバーに数える")
+                .contains(guestWithMembership);
+        gateAudience.remove(guestWithMembership);
+        assertThat(audience).as("門の宛先判定から明示の GUEST だけを外したものと一致").isEqualTo(gateAudience);
+        assertThat(audience).as("在籍行付きの GUEST は宛先に入らない（回帰）").doesNotContain(guestWithMembership);
         assertThat(audience).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN),
                         fixture.user(Actor.MEMBER), supporterWithAdminRole)
                 .doesNotContain(fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin,
@@ -131,11 +143,14 @@ class TeamContentAudienceEquivalenceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-38-5: チームの fan-out は非公開チームでサポーターを宛先に入れず、公開チームでは従来どおり在籍者全員")
+    @DisplayName("V-0159-38-5: チームの fan-out は非公開チームで門の宛先判定と同じ母集団（サポーター在籍＋明示の管理者は入れ、サポーター・在籍行付きの GUEST は入れない）。公開チームでは従来どおり在籍者全員")
     void チームのfanoutは非公開チームでサポーターを入れない() {
         Set<Long> capped = scan();
-        assertThat(capped).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN), fixture.user(Actor.MEMBER))
-                .doesNotContain(fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin);
+        assertThat(capped).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN), fixture.user(Actor.MEMBER),
+                        supporterWithAdminRole)
+                .doesNotContain(fixture.user(Actor.SUPPORTER), fixture.user(Actor.GUEST), roleOnlyAdmin, guestWithMembership);
+        assertThat(capped).as("fan-out の母集団は宛先 SQL（＝門の宛先判定から明示の GUEST を外したもの）と同一")
+                .isEqualTo(new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", fixture.teamId)));
 
         tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE"));
         assertThat(scan()).contains(fixture.user(Actor.SUPPORTER), fixture.user(Actor.MEMBER));

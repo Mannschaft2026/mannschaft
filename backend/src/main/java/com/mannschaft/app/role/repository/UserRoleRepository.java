@@ -576,7 +576,8 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * 版は残さない（絞り込みの付け忘れを構造的に無くす。呼び出し元の凍結署名も変えない）。「正式メンバー以上」は共通の門の
      * 宛先判定 {@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（区分 (b)。SYSTEM_ADMIN の免除なし）と同じ規則:
      * そのチームに在籍（{@code memberships.left_at IS NULL}）し、在籍が {@code role_kind = 'MEMBER'}、または在籍したうえで
-     * 明示の ADMIN / DEPUTY_ADMIN ロールを持つこと。サポーター・ゲスト（在籍なし）・在籍の無いロールだけの元管理者は入らない
+     * 明示の ADMIN / DEPUTY_ADMIN ロールを持つこと。ただし明示の GUEST ロールを持つ人は（GUEST の付与で MEMBER 種別の在籍が
+     * できても）管理者ロールが無い限り入らない（門より狭い側）。サポーター・ゲスト・在籍の無いロールだけの元管理者は入らない
      * （不変条件「非公開チームにサポーター・ゲストが在籍しない」に頼らない）。門と結果が一致することは
      * {@code TeamContentAudienceEquivalenceIT} が固定する。公開範囲はキャッシュせず毎回読む。COUNT 版
      * {@link #countUserIdsByScope} も同じ条件。</p>
@@ -609,7 +610,8 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "   OR EXISTS ( SELECT 1 FROM memberships rm " +
             "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
             "         AND rm.left_at IS NULL " +
-            "         AND ( rm.role_kind = 'MEMBER' " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
             "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
             "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
             "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
@@ -655,7 +657,8 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "   OR EXISTS ( SELECT 1 FROM memberships rm " +
             "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
             "         AND rm.left_at IS NULL " +
-            "         AND ( rm.role_kind = 'MEMBER' " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
             "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
             "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
             "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
@@ -1574,8 +1577,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * 単一シャード（{@code shardCount=1}）では {@code MOD(user_id, 1) = 0} が常に真になり、全件が対象になる。</p>
      *
      * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: 宛先チームのうち公開範囲が非公開
-     * （{@code teams.visibility = 'MEMBERS_AND_ABOVE'}。CTE の {@code members_only = 1}）のチームからは、在籍が
-     * {@code role_kind = 'MEMBER'}（ADMIN / DEPUTY_ADMIN を含む）の利用者だけを母集団に入れる。{@code user_roles} の枝は
+     * （{@code teams.visibility = 'MEMBERS_AND_ABOVE'}。CTE の {@code members_only = 1}）のチームからは、正式メンバー以上
+     * （在籍したうえで明示の ADMIN / DEPUTY_ADMIN ロールを持つか、在籍が {@code role_kind = 'MEMBER'} で明示の GUEST ロールを
+     * 持たない）利用者だけを母集団に入れる。{@code user_roles} の枝は
      * 非公開チームの行を見ない（在籍の無いロールだけの元管理者・GUEST を入れない。管理者は在籍の枝から入る）。
      * 応援者トグルが ON でも非公開チームのサポーターは入らない（不変条件に頼らない）。組織の直属メンバーは従来どおり。
      * 総数版 {@link #countDistributionUserIdsForOrgTeamsAudience} も同じ条件。</p>
@@ -1611,7 +1615,11 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        AND MOD(ms0.user_id, :shardCount) = :shardIndex " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
             "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
-            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 OR ms0.role_kind = 'MEMBER' )) ) " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +
@@ -1664,7 +1672,11 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "      WHERE u2.deleted_at IS NULL AND u2.status = 'ACTIVE' AND ms0.left_at IS NULL " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
             "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
-            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 OR ms0.role_kind = 'MEMBER' )) ) " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +

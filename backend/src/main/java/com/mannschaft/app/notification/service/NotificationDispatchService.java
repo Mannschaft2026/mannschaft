@@ -73,7 +73,7 @@ public class NotificationDispatchService {
     /**
      * CMP-261124-0159 PR-N（F00 §20.3.1・§20.5.5 の {@code /user/queue/notifications}）: 送り元が非公開チームで、受信者が
      * そのチームの正式メンバー以上でない通知は、WebSocket・Web Push のどちらへも送出しない。受信者（本人以外の宛先）の
-     * 資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。一覧からも同じ述語で外れる（{@link NotificationTeamContentCap}）。
+     * 資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。一覧からも同じ条件で外れる（{@code NotificationRepository#TEAM_CONTENT_CAP}）。
      */
     private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 

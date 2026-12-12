@@ -73,13 +73,6 @@ public class ScopeActionRequiredFacade {
     private final com.mannschaft.app.todo.service.TodoTeamContentCapQueryService todoTeamContentCapQueryService;
     /** CMP-261124-0159: 個人ダッシュボードの「自分の投稿」から閲覧できなくなったチームの投稿を除く照会（timeline ドメイン）。 */
     private final com.mannschaft.app.timeline.service.TimelineOwnPostContentCapQueryService timelineOwnPostContentCapQueryService;
-    /**
-     * CMP-261124-0159 PR-N: 個人ダッシュボードのお知らせ欄（最新 5 件・未読件数・総件数・詳細一覧・挨拶の未読件数）から、
-     * 送り元が非公開チームで正式メンバー未満の通知を外す（通知一覧と同じ述語。F00 §20.3.1）。{@link DashboardService} と
-     * {@code DashboardController} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。
-     */
-    private final com.mannschaft.app.notification.service.NotificationService notificationService;
-    private final com.mannschaft.app.notification.service.NotificationTeamContentCap notificationTeamContentCap;
 
     /** 各区分の直近アイテム最大件数（04 §5.1: 直近 3 件）。 */
     private static final int RECENT_ITEM_LIMIT = 3;
@@ -126,35 +119,6 @@ public class ScopeActionRequiredFacade {
      */
     public List<java.util.Map<String, Object>> findOwnRecentPostsWithinTeamContentCap(Long userId, int limit) {
         return timelineOwnPostContentCapQueryService.findOwnRecentPostsWithinTeamContentCap(userId, limit);
-    }
-
-    /**
-     * 個人ダッシュボードのお知らせ欄から外す送り元チーム（CMP-261124-0159 PR-N・F00 §20.3.1・AC-0159-39）。
-     * 本人宛ての通知の送り元のうち、非公開チームで本人が正式メンバー以上でないチーム（門の一括版 1 回）。
-     * 空なら呼び出し側は従来の取得をそのまま使う。
-     */
-    public Set<Long> findHiddenNotificationTeamIds(Long userId) {
-        return notificationTeamContentCap.findHiddenTeamIds(userId);
-    }
-
-    /**
-     * 個人ダッシュボードのお知らせ欄の件数から、指定チームの通知を除いた件数（CMP-261124-0159 PR-N）。
-     *
-     * @param isRead 既読状態（null なら総件数、false なら未読件数）
-     */
-    public long countPersonalNoticesExcludingTeams(Long userId, Boolean isRead, Set<Long> hiddenTeamIds) {
-        return notificationService.countExcludingTeams(userId, isRead, hiddenTeamIds);
-    }
-
-    /**
-     * 個人ダッシュボードのお知らせ欄の通知（新しい順）から、指定チームの通知を除いたもの（CMP-261124-0159 PR-N）。
-     *
-     * @param isRead 既読状態（null なら両方、false なら未読のみ）
-     */
-    public org.springframework.data.domain.Page<com.mannschaft.app.notification.dto.NotificationResponse>
-            listPersonalNoticesExcludingTeams(Long userId, Boolean isRead, Set<Long> hiddenTeamIds, int limit) {
-        return notificationService.listExcludingTeams(userId, isRead, hiddenTeamIds,
-                org.springframework.data.domain.PageRequest.of(0, limit));
     }
 
     /** 空scopeの集計だけを省く候補集合。実データ取得と認可は従来のfacadeを使う。 */
