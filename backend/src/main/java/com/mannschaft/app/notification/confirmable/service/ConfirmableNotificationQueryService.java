@@ -354,10 +354,10 @@ public class ConfirmableNotificationQueryService {
      * @return 未確認受信者エンティティリスト
      */
     public List<ConfirmableNotificationRecipientEntity> listPending(Long userId) {
-        // 親の確認通知（スコープ・状態の判定に使う）を同じ SQL で取得する（LAZY による受信者ごとの追加の問い合わせを出さない。
-        // CMP-261124-0159 PR-N）
+        // 親の確認通知（親チーム上限の判定）と受信者 user（応答の表示名・アバター）を同じ SQL で取得する。LAZY による受信者ごとの
+        // 追加の問い合わせを出さず、トランザクションの外の Mapper が遅延ロードに触れない（open-in-view 無効。CMP-261124-0159 PR-N）
         List<ConfirmableNotificationRecipientEntity> pending =
-                recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId);
+                recipientRepository.findPendingByUserIdWithNotificationAndUser(userId);
         if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
             // 閉鎖中は範囲外スコープ（委員会）の確認通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
             pending = pending.stream()

@@ -55,6 +55,7 @@ V-0159-39-5	AC-0159-39	通知 100 件の一覧取得でも問い合わせ本数�
 V-0159-39-6	AC-0159-39	個人ダッシュボードのお知らせ欄・統合インボックスも同じ述語	PR-N	NotificationTeamContentCapIT#ダッシュボードとインボックスも同じ述語	実装済み
 V-0159-39-7	AC-0159-39	確認通知の未確認一覧で非公開チームの確認通知を権限なし（在籍しない SYSTEM_ADMIN を含む）に出さない	PR-N	ConfirmablePendingTeamContentCapIT#未確認一覧は非公開チームの確認通知を権限なしに出さない	実装済み
 V-0159-39-8	AC-0159-39	確認通知の未確認一覧は親の件数を増やしても問い合わせ本数が増えない	PR-N	ConfirmablePendingTeamContentCapIT#親の件数を増やしても問い合わせ本数は増えない	実装済み
+V-0159-39-9	AC-0159-39	保留中一覧 API はトランザクションの外でも 200 で空でない応答（受信者 user を遅延ロードしない）を返し、非公開チームの確認通知を権限なしに出さない	PR-N	ConfirmablePendingTeamContentCapIT#保留中一覧APIはトランザクションの外で200を返す	実装済み
 V-0159-97-1	AC-0159-97	告知範囲テンプレートの TEAM 一覧（R-social-3）が Matrix 表に載り、非公開チームの権限なし・他テナントは部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#表に全読み取り経路が載っている	実装済み
 V-0159-97-2	AC-0159-97	TEAM・ORGANIZATION とも共通の門で判定し、ORGANIZATION のテンプレート一覧は本戦役前と同一（門は組織で checkMembership と同一判定）	PR-W10	AnnouncementRangeTemplateServiceScopeGateTest#チームも組織も共通の門で判定する	実装済み
 V-0159-97-3	AC-0159-97	ロールだけ残った元管理者・非在籍の親組織 ADMIN も告知範囲テンプレート一覧で部外者と同一応答	PR-W10	SocialScopeContentAccessMatrixIT#ロールだけ残った元管理者と親組織ADMINは部外者と同一	実装済み

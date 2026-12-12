@@ -37,11 +37,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * SQL で取得し、親の件数を増やしても問い合わせ本数が増えないこと（LAZY の N+1 が無いこと）も固定する。
  * 作成した行は後始末で消す（テスト作成データのみ）。</p>
  */
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 PR-N: 確認通知の未確認一覧の親チーム上限（AC-0159-39）")
 class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private ConfirmableNotificationQueryService queryService;
+    @Autowired private org.springframework.test.web.servlet.MockMvc mockMvc;
     @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
 
@@ -118,7 +120,7 @@ class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("V-0159-39-8: 親の確認通知の件数を増やしても、未確認一覧の問い合わせ本数は増えない（親は受信者行と同じ SQL で取得）")
+    @DisplayName("V-0159-39-8: 親の確認通知の件数を増やしても、未確認一覧の問い合わせ本数は増えない（親と受信者 user は受信者行と同じ SQL で取得）")
     void 親の件数を増やしても問い合わせ本数は増えない() {
         notify(fixture.teamId, Actor.MEMBER);
         notify(fixture.otherTeamId, Actor.MEMBER);
@@ -132,11 +134,41 @@ class ConfirmablePendingTeamContentCapIT extends AbstractMySqlIntegrationTest {
         assertThat(many).isEqualTo(few);
     }
 
+    @Test
+    @DisplayName("V-0159-39-9: 保留中一覧 API はトランザクションの外でも 200 で空でない応答を返し（受信者 user を遅延ロードしない）、非公開チームの確認通知を権限なしに出さない")
+    void 保留中一覧APIはトランザクションの外で200を返す() throws Exception {
+        Long capped = notify(fixture.teamId, Actor.MEMBER, Actor.SUPPORTER);
+        Long open = notify(fixture.otherTeamId, Actor.MEMBER, Actor.SUPPORTER);
+
+        String member = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/me/confirmable-notifications/pending")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                                .user(String.valueOf(fixture.user(Actor.MEMBER)))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<Number> memberUsers = com.jayway.jsonpath.JsonPath.read(member, "$.data[*].userId");
+        assertThat(memberUsers).as("非公開チーム・公開チームの両方（受信者 user の項目を読んでも 500 にならない）").hasSize(2)
+                .allMatch(u -> u.longValue() == fixture.user(Actor.MEMBER));
+
+        String supporter = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/me/confirmable-notifications/pending")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                                .user(String.valueOf(fixture.user(Actor.SUPPORTER)))))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        List<Number> supporterUsers = com.jayway.jsonpath.JsonPath.read(supporter, "$.data[*].userId");
+        assertThat(supporterUsers).as("非公開チームの確認通知は出さず、公開チームの分だけ").hasSize(1);
+        assertThat(pendingParentIds(Actor.SUPPORTER)).doesNotContain(capped).contains(open);
+    }
+
     private long count(Actor actor) {
         return tx.execute(t -> {
             em.clear();
             try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
-                queryService.listPending(fixture.user(actor)).forEach(r -> r.getConfirmableNotification().getTitle());
+                queryService.listPending(fixture.user(actor)).forEach(r -> {
+                    r.getConfirmableNotification().getTitle();
+                    r.getUser().getDisplayName();
+                });
                 return capture.totalCount();
             }
         });
