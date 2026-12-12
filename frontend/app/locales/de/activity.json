@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "Aktivitätsstatistiken",
-      "period_start": "Periodenstart",
-      "period_end": "Periodenende",
-      "aggregate": "Aggregat",
-      "total_activities": "Gesamtaktivitäten",
-      "total_participants": "Gesamtteilnehmer",
-      "avg_participants": "Durchschn. Teilnehmer",
-      "monthly_chart_title": "Monatliche Aktivitäten",
-      "table_month": "Monat",
-      "table_count": "Aktivitätsanzahl",
-      "fetch_error": "Fehler beim Abrufen der Statistiken"
-    },
     "template": {
       "page_title": "Aktivitätsvorlagen-Verwaltung",
       "create_button": "Vorlage erstellen",
