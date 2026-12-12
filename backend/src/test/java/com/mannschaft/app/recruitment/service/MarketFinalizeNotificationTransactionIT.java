@@ -360,21 +360,17 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
             // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
             // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
             LockDataPageResidency.touch(c, table, id);
-            return waitingRowLocks(c, table, id);
-        }
-    }
-
-    private static long waitingRowLocks(Connection c, String table, Long id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                     "SELECT COUNT(*) FROM performance_schema.data_locks"
-                             + " WHERE OBJECT_SCHEMA = ? AND OBJECT_NAME = ? AND INDEX_NAME = 'PRIMARY'"
-                             + " AND LOCK_STATUS = 'WAITING' AND LOCK_DATA = ?")) {
-            ps.setString(1, MYSQL.getDatabaseName());
-            ps.setString(2, table);
-            ps.setString(3, String.valueOf(id));
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getLong(1);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT COUNT(*) FROM performance_schema.data_locks"
+                            + " WHERE OBJECT_SCHEMA = ? AND OBJECT_NAME = ? AND INDEX_NAME = 'PRIMARY'"
+                            + " AND LOCK_STATUS = 'WAITING' AND LOCK_DATA = ?")) {
+                ps.setString(1, MYSQL.getDatabaseName());
+                ps.setString(2, table);
+                ps.setString(3, String.valueOf(id));
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return rs.getLong(1);
+                }
             }
         }
     }

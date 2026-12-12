@@ -6,16 +6,19 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 番人: {@code performance_schema.data_locks.LOCK_DATA} で待機を絞る観測は、観測の直前に
+ * 番人: {@code performance_schema.data_locks.LOCK_DATA} で待機を絞る観測は、<b>同じメソッドの中で</b>観測の直前に
  * {@code LockDataPageResidency.touch} で対象行のページを載せ直していること（CMP-261212-0237）。
  *
  * <h2>塞ぐ欠陥（実在した形）</h2>
@@ -25,25 +28,31 @@ import org.junit.jupiter.api.Test;
  * ShiftBudgetConsumptionCancelRaceIT がこれで「待機が成立しない」と落ちた（待つ側は保持側の解放まで待ち続けていた）。</p>
  *
  * <h2>判定規則</h2>
- * <p>{@code src/test/java} 配下の Java ソースで、コメント行を除いた行に {@code LOCK_DATA =} または {@code LOCK_DATA IN}
- * （大文字小文字を問わない）があるのに、同じファイルに {@code LockDataPageResidency.touch(} の呼び出しが無いものを違反とする。</p>
+ * <p>{@code src/test/java} 配下の Java ソースで、コメントを除いた本文（文字列リテラル・テキストブロックを含む）にある
+ * {@code LOCK_DATA =} / {@code LOCK_DATA IN}（大文字小文字を問わない）の 1 つ 1 つについて、それを含むメソッド
+ * （型の直下のメンバーの本体。中のラムダ・匿名クラスも含む）の中に、コメントでない {@code LockDataPageResidency.touch(}
+ * が無ければ違反とする。照合をファイル単位にしないのは、同じファイルの別の観測に touch が残っていると、片方の touch を
+ * 消しても検出できないため。メソッドの外（フィールドの定数など）にある条件も違反とする（観測するメソッドで touch すること）。</p>
  *
  * <h2>正しい直し方</h2>
  * <ol>
- *   <li>観測の SQL を実行する直前（ポーリングなら毎回）に {@code LockDataPageResidency.touch(接続, 表, 主キー)} を呼ぶ。</li>
+ *   <li>LOCK_DATA の条件で照会するメソッドの中で、照会の直前（ポーリングなら毎回）に
+ *       {@code LockDataPageResidency.touch(接続, 表, 主キー)} を呼ぶ。</li>
  *   <li>または LOCK_DATA を使わず、保持側が掴んだロックの {@code ENGINE_LOCK_ID} で待機辺を照合する
  *       （先例: {@code InviteAcceptanceItSupport#captureTokenLock}）。</li>
  * </ol>
  */
-@DisplayName("番人: LOCK_DATA で絞るロック待ち観測はページを載せ直してから数える（CMP-261212-0237）")
+@DisplayName("番人: LOCK_DATA で絞るロック待ち観測は同じメソッドでページを載せ直してから数える（CMP-261212-0237）")
 class LockDataObservationGuardTest {
-
-    private static final Path TEST_ROOT = TransactionalTestNotificationObservationGuardTest.testSourceRoot();
 
     /** LOCK_DATA を条件に使う SQL 断片。 */
     static final Pattern LOCK_DATA_PREDICATE = Pattern.compile("(?i)\\bLOCK_DATA\\s*(=|IN\\b)");
 
-    private static final String TOUCH_CALL = "LockDataPageResidency.touch(";
+    private static final Pattern TOUCH_CALL = Pattern.compile("\\bLockDataPageResidency\\s*\\.\\s*touch\\s*\\(");
+
+    /** 型宣言の見出し（class / interface / enum / record）。 */
+    private static final Pattern TYPE_HEADER =
+            Pattern.compile("\\b(class|interface|enum)\\s+[A-Za-z_$][\\w$]*|\\brecord\\s+[A-Za-z_$][\\w$]*\\s*[(<]");
 
     /**
      * 適法な例外（ファイル名 → 理由）。合否の判定に LOCK_DATA を使わないものだけを置く。
@@ -55,30 +64,28 @@ class LockDataObservationGuardTest {
             "本規則の直し方を提供するクラス自身");
 
     @Test
-    @DisplayName("LOCK_DATA で絞る観測のあるテストソースは LockDataPageResidency.touch を呼ぶ")
+    @DisplayName("LOCK_DATA で絞る観測のあるメソッドは LockDataPageResidency.touch を呼ぶ")
     void lockDataObservationsTouchPagesFirst() throws IOException {
+        Path root = TransactionalTestNotificationObservationGuardTest.testSourceRoot();
         List<String> violations = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(TEST_ROOT)) {
-            for (Path path : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+        int observed = 0;
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path path : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
                 String name = path.getFileName().toString();
                 if (ALLOWED.containsKey(name) || path.toString().replace('\\', '/')
                         .contains("com/mannschaft/app/common/architecture/")) {
                     continue;
                 }
-                List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
-                List<Integer> hits = new ArrayList<>();
-                for (int i = 0; i < lines.size(); i++) {
-                    if (!isComment(lines.get(i)) && LOCK_DATA_PREDICATE.matcher(lines.get(i)).find()) {
-                        hits.add(i + 1);
-                    }
-                }
-                if (!hits.isEmpty() && lines.stream().noneMatch(line -> line.contains(TOUCH_CALL))) {
-                    violations.add(TEST_ROOT.relativize(path) + " 行 " + hits);
+                String source = Files.readString(path, StandardCharsets.UTF_8);
+                observed += predicateLines(source).size();
+                for (int line : violationLines(source)) {
+                    violations.add(root.relativize(path) + ":" + line);
                 }
             }
         }
+        assertThat(observed).as("走査が LOCK_DATA の観測を 1 つも見つけないのは走査の故障").isPositive();
         assertThat(violations)
-                .as("LOCK_DATA で絞る観測は、観測の直前に LockDataPageResidency.touch で対象行のページを載せ直すこと"
+                .as("LOCK_DATA で絞る観測は、そのメソッドの中で照会の直前に LockDataPageResidency.touch を呼ぶこと"
                         + "（ページが追い出されると LOCK_DATA は NULL になり、続いている待機を数えられない）")
                 .isEmpty();
     }
@@ -95,8 +102,238 @@ class LockDataObservationGuardTest {
         assertThat(LOCK_DATA_PREDICATE.matcher("rows.getString(\"LOCK_DATA\")").find()).isFalse();
     }
 
-    private static boolean isComment(String line) {
-        String trimmed = line.strip();
-        return trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*");
+    @Test
+    @DisplayName("照合は観測のメソッドごと: 同じファイルの片方の観測から touch を消すと、その観測だけが違反になる")
+    void touchIsMatchedPerMethod() {
+        String both = """
+                class Sample {
+                    long first(java.sql.Connection c) throws Exception {
+                        LockDataPageResidency.touch(c, "users", 1L);
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+
+                    void second(java.sql.Connection c) throws Exception {
+                        await().until(() -> {
+                            LockDataPageResidency.touch(c, "teams", 2L);
+                            return count(c, \"""
+                                    SELECT COUNT(*) FROM performance_schema.data_locks l
+                                    WHERE l.LOCK_DATA IN (?, ?)
+                                    \""") > 0;
+                        });
+                    }
+                }
+                """;
+        assertThat(violationLines(both)).as("両方の観測が同じメソッドで touch している").isEmpty();
+
+        String secondTouchRemoved = both.replace("LockDataPageResidency.touch(c, \"teams\", 2L);", "");
+        assertThat(violationLines(secondTouchRemoved)).as("ファイル内に別の touch が残っていても、touch を消した観測は違反")
+                .containsExactly(12);
+
+        String firstTouchRemoved = both.replace("LockDataPageResidency.touch(c, \"users\", 1L);", "");
+        assertThat(violationLines(firstTouchRemoved)).containsExactly(4);
+    }
+
+    @Test
+    @DisplayName("touch が別のメソッド・コメントの中・メソッドの外にあるだけでは違反。コメント中の LOCK_DATA は拾わない")
+    void touchElsewhereDoesNotCount() {
+        String otherMethod = """
+                class Sample {
+                    long outer(java.sql.Connection c) throws Exception {
+                        LockDataPageResidency.touch(c, "users", 1L);
+                        return inner(c);
+                    }
+
+                    long inner(java.sql.Connection c) throws Exception {
+                        String json = "{\\"a\\": {}}"; char brace = '{';
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(otherMethod)).as("touch が別メソッドにあるだけ（文字列・文字の波括弧も数えない）")
+                .containsExactly(9);
+
+        String commentedTouch = """
+                class Sample {
+                    long only(java.sql.Connection c) throws Exception {
+                        // LockDataPageResidency.touch(c, "users", 1L);
+                        /* LockDataPageResidency.touch(c, "users", 1L); */
+                        return count(c, "SELECT COUNT(*) FROM performance_schema.data_locks WHERE LOCK_DATA = ?");
+                    }
+                }
+                """;
+        assertThat(violationLines(commentedTouch)).containsExactly(5);
+
+        String constant = """
+                class Sample {
+                    private static final String SQL = "SELECT 1 FROM performance_schema.data_locks WHERE LOCK_DATA = ?";
+
+                    long only(java.sql.Connection c) throws Exception {
+                        LockDataPageResidency.touch(c, "users", 1L);
+                        return count(c, SQL);
+                    }
+                }
+                """;
+        assertThat(violationLines(constant)).as("メソッドの外の条件は違反").containsExactly(2);
+
+        String commentOnly = """
+                class Sample {
+                    /** LOCK_DATA = ? で絞ると NULL を取りこぼす。 */
+                    void doc() {
+                        // AND l.LOCK_DATA = ?
+                    }
+                }
+                """;
+        assertThat(violationLines(commentOnly)).isEmpty();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 判定
+    // ═════════════════════════════════════════════════════════════════════
+
+    /** LOCK_DATA の条件のうち、それを含むメソッドに touch が無いものの行番号（1 始まり）。 */
+    static List<Integer> violationLines(String source) {
+        Masked masked = mask(source);
+        List<int[]> units = memberBodies(masked.codeOnly());
+        List<Integer> touches = new ArrayList<>();
+        Matcher touch = TOUCH_CALL.matcher(masked.noComments());
+        while (touch.find()) {
+            touches.add(touch.start());
+        }
+        List<Integer> lines = new ArrayList<>();
+        for (int offset : predicateOffsets(masked.noComments())) {
+            int[] unit = innermost(units, offset);
+            boolean touched = unit != null
+                    && touches.stream().anyMatch(t -> t > unit[0] && t < unit[1]);
+            if (!touched) {
+                lines.add(lineOf(source, offset));
+            }
+        }
+        return lines;
+    }
+
+    private static List<Integer> predicateLines(String source) {
+        return predicateOffsets(mask(source).noComments()).stream().map(o -> lineOf(source, o)).toList();
+    }
+
+    private static List<Integer> predicateOffsets(String noComments) {
+        List<Integer> offsets = new ArrayList<>();
+        Matcher predicate = LOCK_DATA_PREDICATE.matcher(noComments);
+        while (predicate.find()) {
+            offsets.add(predicate.start());
+        }
+        return offsets;
+    }
+
+    private static int[] innermost(List<int[]> units, int offset) {
+        int[] best = null;
+        for (int[] unit : units) {
+            if (unit[0] < offset && offset < unit[1] && (best == null || unit[0] > best[0])) {
+                best = unit;
+            }
+        }
+        return best;
+    }
+
+    private static int lineOf(String source, int offset) {
+        int line = 1;
+        for (int i = 0; i < offset; i++) {
+            if (source.charAt(i) == '\n') {
+                line++;
+            }
+        }
+        return line;
+    }
+
+    /**
+     * 型の直下のメンバー（メソッド・初期化子）の本体の範囲（開き波括弧・閉じ波括弧の位置）を返す。
+     * 文字列・コメントを潰した本文で波括弧を数え、見出しが型宣言の波括弧を「型の本体」とみなす。
+     */
+    private static List<int[]> memberBodies(String codeOnly) {
+        enum Kind { TYPE, MEMBER, OTHER }
+        record Open(Kind kind, int start) { }
+        Deque<Open> stack = new ArrayDeque<>();
+        List<int[]> units = new ArrayList<>();
+        int headerStart = 0;
+        for (int i = 0; i < codeOnly.length(); i++) {
+            char c = codeOnly.charAt(i);
+            if (c == '{') {
+                String header = codeOnly.substring(headerStart, i);
+                Kind kind;
+                if (TYPE_HEADER.matcher(header).find()) {
+                    kind = Kind.TYPE;
+                } else if (!stack.isEmpty() && stack.peek().kind() == Kind.TYPE) {
+                    kind = Kind.MEMBER;
+                } else {
+                    kind = Kind.OTHER;
+                }
+                stack.push(new Open(kind, i));
+                headerStart = i + 1;
+            } else if (c == '}') {
+                if (!stack.isEmpty()) {
+                    Open open = stack.pop();
+                    if (open.kind() == Kind.MEMBER) {
+                        units.add(new int[] {open.start(), i});
+                    }
+                }
+                headerStart = i + 1;
+            } else if (c == ';') {
+                headerStart = i + 1;
+            }
+        }
+        return units;
+    }
+
+    /** noComments: コメントを空白にした本文。codeOnly: さらに文字列・文字・テキストブロックの中身も空白にした本文。 */
+    private record Masked(String noComments, String codeOnly) { }
+
+    private static Masked mask(String source) {
+        StringBuilder noComments = new StringBuilder(source);
+        StringBuilder codeOnly = new StringBuilder(source);
+        int i = 0;
+        int n = source.length();
+        while (i < n) {
+            char c = source.charAt(i);
+            char next = i + 1 < n ? source.charAt(i + 1) : '\0';
+            if (c == '/' && next == '/') {
+                int end = source.indexOf('\n', i);
+                end = end < 0 ? n : end;
+                blank(noComments, i, end);
+                blank(codeOnly, i, end);
+                i = end;
+            } else if (c == '/' && next == '*') {
+                int end = source.indexOf("*/", i + 2);
+                end = end < 0 ? n : end + 2;
+                blank(noComments, i, end);
+                blank(codeOnly, i, end);
+                i = end;
+            } else if (source.startsWith("\"\"\"", i)) {
+                int end = source.indexOf("\"\"\"", i + 3);
+                while (end > 0 && source.charAt(end - 1) == '\\') {
+                    end = source.indexOf("\"\"\"", end + 1);
+                }
+                end = end < 0 ? n : end + 3;
+                blank(codeOnly, i + 3, Math.max(i + 3, end - 3));
+                i = end;
+            } else if (c == '"' || c == '\'') {
+                int j = i + 1;
+                while (j < n && source.charAt(j) != c && source.charAt(j) != '\n') {
+                    j += source.charAt(j) == '\\' ? 2 : 1;
+                }
+                int end = Math.min(n, j + 1);
+                blank(codeOnly, i + 1, Math.max(i + 1, end - 1));
+                i = end;
+            } else {
+                i++;
+            }
+        }
+        return new Masked(noComments.toString(), codeOnly.toString());
+    }
+
+    private static void blank(StringBuilder text, int from, int to) {
+        for (int k = from; k < to && k < text.length(); k++) {
+            if (text.charAt(k) != '\n') {
+                text.setCharAt(k, ' ');
+            }
+        }
     }
 }
