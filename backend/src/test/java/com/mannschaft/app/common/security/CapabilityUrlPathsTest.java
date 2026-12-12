@@ -141,8 +141,11 @@ class CapabilityUrlPathsTest {
             "/unknown/some-long-lowercase-slug-1a2b3c4d5e6f7a8b9c",
             // 英大小はあっても数字が無いものは残す
             "/unknown/SomeLongCamelCaseIdentifierName",
-            // 数値 ID は残す
-            "/unknown/1234567890"})
+            // 数値 ID は残す（32 字を超える数字だけの値も hex とはみなさない）
+            "/unknown/1234567890",
+            "/unknown/1234567890123456789012345678901234567890",
+            // a〜f だけの繰り返しは乱数の hex ではないので残す
+            "/unknown/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
     @DisplayName("保険: 境界の手前・スラッグ・数値 ID は残す")
     void 保険の対象外は残す(String input) {
         assertThat(CapabilityUrlPaths.redact(input)).isEqualTo(input);
