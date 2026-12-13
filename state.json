@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "21e21c24-1cbb-48de-8e79-78070916f2e6",
+  "operation": "fd671a39-e480-42fd-8051-43e6999a48da",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1230,7 +1230,7 @@
     "wave-corkboard": "",
     "pattern-corkboard": "",
     "wave-cspreport": "第3波の先行単独ロット CMP-261208-2249、マスター裁可・親Issue https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7519011308、通常キュー採用 https://github.com/Mannschaft2026/mannschaft/pull/5762 、main 4985e76e889974f875b132d34629565d4cb11311",
-    "pattern-cspreport": "",
+    "pattern-cspreport": "単独受信から同一ドメイン内保存。新規越境・A/D/B/C/Fの置換なし、既存認可・公開契約そのまま、L1-G0/F/G/K 完了。main 75e6f38e8df2883c05f89b15cd33710817208c6f で Gradle既存58/58、Modulith起点違反・非公開被参照・循環0、D-1/D-3/D-3T/D-5/ServiceAPI各0。必須一覧への単独追加だけを施し、最終候補で再検証。",
     "wave-dashboard": "",
     "pattern-dashboard": "",
     "wave-devtools": "",
