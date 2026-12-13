@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261005-1055",
+  "scope": "app",
+  "implementation": { "pr": 5745, "sha": "032bf4afeba88e69bcec1411b381d14de9b487e0" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "詳細の現役利用者を重複なく数え、チームの夜間再集計と一致させる。専用の応援者数を維持する",
+      "tests": [
+        { "name": "チーム・組織の詳細の公式実MySQL統合試験", "evidence": "backend/src/test/java/com/mannschaft/app/team/repository/ScopeMemberCountConsistencyIT.java" },
+        { "name": "検索から詳細へ進む実機試験", "evidence": "docs/evidence/CMP-261005-1055-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "通常検索・加盟・子組織一覧ではスコープごとの直属人数を返し、0件と別スコープを区別する",
+      "tests": [
+        { "name": "検索・加盟・子組織一覧の公式実MySQL統合試験", "evidence": "backend/src/test/java/com/mannschaft/app/team/repository/ScopeMemberCountConsistencyIT.java" },
+        { "name": "チーム検索の一括集計の回帰試験", "evidence": "backend/src/test/java/com/mannschaft/app/team/service/TeamSearchN1IT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "通常の画面導線と既存の閲覧境界で、合成データに一致するメンバー数を確認する",
+      "tests": [
+        { "name": "管理者・一般メンバー・非所属利用者での実機試験", "evidence": "docs/evidence/CMP-261005-1055-real.md" },
+        { "name": "検索・詳細・基本情報の独立実機探索", "evidence": "docs/evidence/CMP-261005-1055-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49069256381, "note": "Backend CI。現行headの公式実MySQL統合試験は6件合格、スキップ0" },
+    { "runId": 49069256403, "note": "PR 軽量検査" },
+    { "runId": 49069256430, "note": "API Drift — Check" },
+    { "runId": 49069256369, "note": "OpenAPI Drift Check" },
+    { "runId": 49069256391, "note": "ER Diagram Drift Check" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5745" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261005-1055-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261005-1055-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "旧詳細と一覧の件数が夜間再集計の実数と一致しなかった",
+      "test": "現役の在籍と役職を同じ基準で集計する回帰試験",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5745",
+      "greenEvidence": "docs/evidence/CMP-261005-1055-real.md"
+    }
+  ]
+}
