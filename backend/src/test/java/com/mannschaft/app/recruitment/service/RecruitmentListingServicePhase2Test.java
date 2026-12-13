@@ -161,6 +161,8 @@ class RecruitmentListingServicePhase2Test {
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
             given(listingRepository.save(any())).willReturn(savedListing);
             given(roleService.listScopeRoleHolderIds(anyString(), anyLong())).willReturn(List.of(5L, 6L));
+            // CMP-261124-0159 PR-N: 非公開チームの絞り込み（公開側は候補のまま）
+            given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
             service.publish(LISTING_ID, ADMIN_ID);
@@ -184,6 +186,8 @@ class RecruitmentListingServicePhase2Test {
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
             given(listingRepository.save(any())).willReturn(savedListing);
             given(roleService.listScopeRoleHolderIds(anyString(), anyLong())).willReturn(List.of(5L, 6L));
+            // CMP-261124-0159 PR-N: 非公開チームの絞り込み（公開側は候補のまま）
+            given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
             service.publish(LISTING_ID, ADMIN_ID);

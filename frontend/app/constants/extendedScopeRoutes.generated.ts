@@ -88,6 +88,7 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/my/resume',
   '/my/resume/*',
   '/my/resume/*/preview',
+  '/my/school-attendance/*',
   '/my/service-records',
   '/my/shift',
   '/my/shift-availability',
