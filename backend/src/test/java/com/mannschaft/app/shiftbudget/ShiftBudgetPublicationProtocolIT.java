@@ -283,9 +283,42 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         assertThat(amount()).isEqualByComparingTo(AMOUNT);
         assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
                 String.class, consumptionId)).isEqualTo("CANCELLED");
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void archivingBetweenCleanupAndRecordingRejectsTheRecordingEvenWhenCleanupWasAccepted() {
+        var executionId = UUID.randomUUID();
+        var cleanup = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+        assertThat(cleanup.accepted()).isTrue();
+        assertThat(cleanup.cancellation().cancelled()).isOne();
+        assertThat(activeReservationCount()).isZero();
+
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_schedules WHERE id = ?",
+                String.class, scheduleId)).isEqualTo("ARCHIVED");
+        assertThat(reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId)))
+                .isEqualTo(cleanup);
+
+        var key = OperationKey.record(executionId, scheduleId, GENERATION, slotId, ACTOR);
+        var result = coordinator.execute(key, () -> {
+            throw new AssertionError("アーカイブ後の消化書込みに達した");
+        });
+        assertThat(result.status()).isEqualTo(UNAVAILABLE);
+        assertThat(currentGenerationConsumptionCount()).isZero();
+        assertThat(amount()).isZero();
         assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_publication_operations
+                WHERE shift_schedule_id = ? AND slot_id = ?
+                    AND state = 'ABORTED' AND result IS NULL AND released_at IS NOT NULL
+                """, Long.class, scheduleId, slotId)).isOne();
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    private long activeReservationCount() {
+        return jdbc.queryForObject("""
                 SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
-                """, Long.class, scheduleId)).isZero();
+                """, Long.class, scheduleId);
     }
 
     private ShiftBudgetConsumptionService.RecordResult recordReservedConsumption() {
