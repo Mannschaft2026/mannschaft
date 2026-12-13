@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static com.mannschaft.app.shiftbudget.ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE;
+import static com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.RecordResult.RECORDED;
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.COMMITTED;
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +69,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private long organizationId;
     private long allocationId;
     private long consumptionId;
+    private long slotId;
     private boolean ownJournalSchema;
 
     @BeforeEach
@@ -98,11 +100,11 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             schedule.publish(ACTOR);
             schedule.setPublicationGeneration(GENERATION);
             scheduleId = schedules.save(schedule).getId();
-            long slot = slots.save(ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ACTOR)).getId();
+            slotId = slots.save(ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ACTOR)).getId();
             allocationId = allocations.save(ShiftBudgetPublicationGenerationTestFixture.allocation(
                     organizationId, teamId, ACTOR).toBuilder().consumedAmount(AMOUNT).build()).getId();
             consumptionId = consumptions.save(ShiftBudgetConsumptionEntity.builder()
-                    .allocationId(allocationId).shiftId(scheduleId).slotId(slot).userId(ACTOR)
+                    .allocationId(allocationId).shiftId(scheduleId).slotId(slotId).userId(ACTOR)
                     .publicationGeneration(GENERATION - 1).workDate(SLOT_DATE)
                     .hourlyRateSnapshot(new BigDecimal("100.00")).hours(new BigDecimal("8.00"))
                     .currency("JPY").amount(AMOUNT).status(ShiftBudgetConsumptionStatus.PLANNED)
@@ -248,6 +250,55 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type = ?", teamId, CANCELLATION_AUDIT);
             jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", scheduleId);
         }
+    }
+
+    @Test
+    void recordAfterCleanupRollsBackWithItsResultAndReplaysTheCommittedResult() {
+        var executionId = UUID.randomUUID();
+        var cleanup = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+        assertThat(cleanup.accepted()).isTrue();
+        assertThat(cleanup.cancellation().cancelled()).isOne();
+        assertThat(amount()).isZero();
+
+        var key = OperationKey.record(executionId, scheduleId, GENERATION, slotId, ACTOR);
+        assertThatThrownBy(() -> coordinator.execute(key, () -> {
+            assertThat(recordReservedConsumption()).isEqualTo(RECORDED);
+            throw new IllegalStateException("消化書込み後・予算確定前に停止");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("消化書込み後・予算確定前に停止");
+        assertThat(currentGenerationConsumptionCount()).isZero();
+        assertThat(amount()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT state FROM shift_budget_publication_operations
+                WHERE shift_schedule_id = ? AND slot_id = ?
+                """, String.class, scheduleId, slotId)).isEqualTo("GRANTED");
+
+        // 初回の成功応答を無視し、永続化した同じ実行を再配送する。
+        coordinator.execute(key, () -> JsonNodeFactory.instance.textNode(recordReservedConsumption().name()));
+        var replay = coordinator.execute(key, () -> {
+            throw new AssertionError("確定済みの消化を書き込もうとした");
+        });
+        assertThat(replay.status()).isEqualTo(COMMITTED);
+        assertThat(replay.result().asText()).isEqualTo(RECORDED.name());
+        assertThat(currentGenerationConsumptionCount()).isOne();
+        assertThat(amount()).isEqualByComparingTo(AMOUNT);
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
+                String.class, consumptionId)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_publication_reservations WHERE active_shift_schedule_id = ?
+                """, Long.class, scheduleId)).isZero();
+    }
+
+    private ShiftBudgetConsumptionService.RecordResult recordReservedConsumption() {
+        return budget.recordReservedConsumptionInCurrentTransaction(
+                allocationId, scheduleId, slotId, ACTOR, new BigDecimal("100.00"), new BigDecimal("8.00"),
+                SLOT_DATE, GENERATION);
+    }
+
+    private long currentGenerationConsumptionCount() {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_consumptions
+                WHERE shift_id = ? AND slot_id = ? AND user_id = ? AND publication_generation = ?
+                """, Long.class, scheduleId, slotId, ACTOR, GENERATION);
     }
 
     private boolean writeCancellationAudit(UUID executionId, ShiftBudgetConsumptionService.CancelOutcome cancellation) {
