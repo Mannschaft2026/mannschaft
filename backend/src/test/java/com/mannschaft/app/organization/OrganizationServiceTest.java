@@ -57,6 +57,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -351,7 +352,8 @@ class OrganizationServiceTest {
         void 正常取得_組織情報が返される() {
             OrganizationEntity org = createOrganization();
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(5L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(ORG_ID)))
+                    .willReturn(List.<Object[]>of(new Object[]{ORG_ID, 5L}));
 
             ApiResponse<OrganizationResponse> response =
                     organizationService.getOrganization(ORG_SLUG);
@@ -365,7 +367,6 @@ class OrganizationServiceTest {
         void numericIdに内部BIGINT_IDが返される() {
             OrganizationEntity org = createOrganization();
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(0L);
 
             ApiResponse<OrganizationResponse> response =
                     organizationService.getOrganization(ORG_SLUG);
@@ -382,7 +383,6 @@ class OrganizationServiceTest {
             ReflectionTestUtils.setField(org, "iconUrl", "org/10/icon/raw.png");
             ReflectionTestUtils.setField(org, "bannerUrl", "org/10/banner/raw.png");
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(0L);
             given(mediaUrlResolver.resolve("org/10/icon/raw.png"))
                     .willReturn("https://cdn.example.com/signed/icon.png");
             given(mediaUrlResolver.resolve("org/10/banner/raw.png"))
@@ -656,13 +656,16 @@ class OrganizationServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             given(organizationRepository.searchByKeyword("テスト", pageable))
                     .willReturn(new PageImpl<>(List.of(org), pageable, 1));
-            given(userRoleRepository.countByOrganizationId(any())).willReturn(3L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(ORG_ID)))
+                    .willReturn(List.<Object[]>of(new Object[]{ORG_ID, 3L}));
 
             PagedResponse<OrganizationSummaryResponse> response =
                     organizationService.searchOrganizations("テスト", pageable);
 
             assertThat(response.getData()).hasSize(1);
             assertThat(response.getData().get(0).getName()).isEqualTo("テスト組織");
+            assertThat(response.getData().get(0).getMemberCount()).isEqualTo(3);
+            verify(organizationRepository).countLiveMembersByScopeIds(List.of(ORG_ID));
             assertThat(response.getMeta().getTotal()).isEqualTo(1);
         }
 
@@ -678,6 +681,8 @@ class OrganizationServiceTest {
 
             assertThat(response.getData()).isEmpty();
             assertThat(response.getMeta().getTotal()).isZero();
+            verify(organizationRepository, never())
+                    .countLiveMembersByScopeIds(any());
         }
 
         @Test
