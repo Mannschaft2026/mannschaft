@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "675669c0-7087-4ed2-8e07-0b41a52a7990",
+  "operation": "21e21c24-1cbb-48de-8e79-78070916f2e6",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1229,7 +1229,7 @@
     "pattern-contact": "",
     "wave-corkboard": "",
     "pattern-corkboard": "",
-    "wave-cspreport": "",
+    "wave-cspreport": "第3波の先行単独ロット CMP-261208-2249、マスター裁可・親Issue https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7519011308、通常キュー採用 https://github.com/Mannschaft2026/mannschaft/pull/5762 、main 4985e76e889974f875b132d34629565d4cb11311",
     "pattern-cspreport": "",
     "wave-dashboard": "",
     "pattern-dashboard": "",
