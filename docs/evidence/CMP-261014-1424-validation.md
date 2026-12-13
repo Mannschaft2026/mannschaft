@@ -25,3 +25,7 @@
 #5531 は `f665f844db1a55f718c00347597575cf356be34a` で main に入り、Git の日本語パスの引用を解消した。#5565 は 2026-12-10 03:05 JST に `251a7181c5db916f95f41629ca605d689f364da5` で main に入り、画面→API一覧を正規の抽出結果と同期した。#5565 の合成コミットでは [軽量検査](https://github.com/Mannschaft2026/mannschaft/actions/runs/48353372142) と [Backend CI](https://github.com/Mannschaft2026/mannschaft/actions/runs/48353372008) が成功した。両修復の main 到達と、完了申告の基点で修復後の一覧が維持されていることを確認した。
 
 完了証拠の `baseFailureWaivers` は main 起因の通常軽量検査1件のみに宣言する。合成CIの結果は参考記録であり、実装headの成功CIや失敗に代えていない。
+
+## 同じ実装コミットの台帳チェック
+
+旧チェック [147957913423](https://github.com/Mannschaft2026/mannschaft/runs/147957913423) は GitHub 上で検査中のまま残っている。同一PR・head SHA・GitHub Actions app・check suite の後続チェック [147957975263](https://github.com/Mannschaft2026/mannschaft/runs/147957975263) は実装マージ前に成功した。正式な [Actions run 48202441830](https://github.com/Mannschaft2026/mannschaft/actions/runs/48202441830) の検査・報告結果と、チェックの作成・完了時刻を照合した。判定には [#5756](https://github.com/Mannschaft2026/mannschaft/pull/5756) の台帳ゲートを使用する。
