@@ -204848,6 +204848,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "accepterName": {
+            "type": "string"
+          },
           "adminNote": {
             "type": "string"
           },
@@ -204863,6 +204866,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "endTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -204877,6 +204887,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "requesterName": {
+            "type": "string"
+          },
           "resolvedAt": {
             "type": "string",
             "format": "date-time"
@@ -204885,9 +204898,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
           "slotId": {
             "type": "integer",
             "format": "int64"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "14:30:00"
           },
           "status": {
             "type": "string"

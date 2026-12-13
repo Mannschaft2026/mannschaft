@@ -177,6 +177,77 @@ describe('ShiftSwapList.vue', () => {
     expect(wrapper.find('[data-testid="swap-cancel-8"]').exists()).toBe(false)
   })
 
+  describe('CMP-261021-0650: 依頼者・相手・シフトの詳細表示', () => {
+    it('名前がある場合は内部IDでなく依頼者名と確定した交代相手名を表示する', async () => {
+      const wrapper = await mount([
+        swap({
+          id: 31,
+          requesterId: 10,
+          requesterName: '依頼者さん',
+          accepterId: 30,
+          accepterName: '交代相手さん',
+          status: 'ACCEPTED',
+        }),
+      ])
+
+      const text = wrapper.find('[data-testid="swap-row-31"]').text()
+      expect(text).toContain('依頼者さん')
+      expect(text).toContain('交代相手さん')
+      expect(text).not.toContain('10')
+      expect(text).not.toContain('30')
+    })
+
+    it('名前やslot詳細が欠落した場合は翻訳済み代替を出し、未承諾相手は未定のままにする', async () => {
+      const wrapper = await mount([
+        swap({
+          id: 32,
+          requesterName: null,
+          accepterId: null,
+          accepterName: 'まだ承諾していない人',
+          slotDate: null,
+          startTime: null,
+          endTime: null,
+        }),
+      ])
+
+      const text = wrapper.find('[data-testid="swap-row-32"]').text()
+      expect(text).toContain('Requester unavailable')
+      expect(text).toContain('Partner not decided')
+      expect(text).toContain('Shift details unavailable')
+      expect(text).not.toContain('10')
+      expect(text).not.toContain('200')
+      expect(text).not.toContain('まだ承諾していない人')
+    })
+
+    it('確定相手名が欠落した場合は内部IDの代わりに翻訳済み代替を表示する', async () => {
+      const wrapper = await mount([
+        swap({ id: 34, accepterId: 30, accepterName: null, status: 'ACCEPTED' }),
+      ])
+
+      const text = wrapper.find('[data-testid="swap-row-34"]').text()
+      expect(text).toContain('Partner unavailable')
+      expect(text).not.toContain('30')
+    })
+
+    it('日付・時刻を表示し、日跨ぎフラグがあると翌日終了を明示する', async () => {
+      const wrapper = await mount([
+        swap({
+          id: 33,
+          slotDate: '2026-10-21',
+          startTime: '22:30',
+          endTime: '01:00',
+          endsNextDay: true,
+        }),
+      ])
+
+      const text = wrapper.find('[data-testid="swap-row-33"]').text()
+      expect(text).toContain('2026')
+      expect(text).toContain('22:30')
+      expect(text).toContain('01:00')
+      expect(text).toContain('ends the next day')
+    })
+  })
+
   // CMP-261125-2115: 重なり拒否（409 SHIFT_042）の理由を、汎用の失敗文言ではなく日時入りで出す
   describe('SHIFT_042（時間の重なり）', () => {
     const overlapError = {

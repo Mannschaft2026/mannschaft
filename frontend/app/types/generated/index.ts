@@ -67415,6 +67415,7 @@ export interface components {
         SwapRequestResponse: {
             /** Format: int64 */
             accepterId?: number;
+            accepterName?: string;
             adminNote?: string;
             /** Format: date-time */
             claimedAt?: string;
@@ -67422,18 +67423,26 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
             /** Format: int64 */
             id?: number;
             reason?: string;
             recipientMode?: string;
             /** Format: int64 */
             requesterId?: number;
+            requesterName?: string;
             /** Format: date-time */
             resolvedAt?: string;
             /** Format: int64 */
             resolvedBy?: number;
+            /** Format: date */
+            slotDate?: string;
             /** Format: int64 */
             slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
             status?: string;
             targetUserIds?: number[];
         };

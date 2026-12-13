@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
@@ -163,6 +164,34 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     @Nested
     @DisplayName("1. GET /shifts/swap-requests?teamId=（一覧）")
     class ListSwapRequests {
+
+        @Test
+        @DisplayName("一覧は閲覧可能な依頼に名前と日跨ぎ枠情報を付ける")
+        void 一覧の表示情報() throws Exception {
+            em.createNativeQuery("UPDATE users SET first_name = '交代相手' WHERE id = :id")
+                    .setParameter("id", member2TeamAId).executeUpdate();
+            slotRepository.findById(slotAId).orElseThrow()
+                    .applyUpdate(null, LocalTime.of(22, 0), LocalTime.of(2, 0), null, null, null, null, true);
+            em.flush();
+            em.clear();
+            setAuth(member2TeamAId);
+            String json = mockMvc.perform(get("/api/v1/shifts/swap-requests").param("teamId", teamAId.toString()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            JsonNode data = objectMapper.readTree(json).path("data");
+            JsonNode accepted = null;
+            for (JsonNode item : data) {
+                org.assertj.core.api.Assertions.assertThat(item.path("id").asLong())
+                        .isNotIn(pendingSwapAId, pendingSwapBId);
+                if (item.path("id").asLong() == acceptedSwapAId) accepted = item;
+            }
+            org.assertj.core.api.Assertions.assertThat(accepted).isNotNull();
+            org.assertj.core.api.Assertions.assertThat(accepted.path("requesterName").asText()).isEqualTo("WAVE6SWAP テスト");
+            org.assertj.core.api.Assertions.assertThat(accepted.path("accepterName").asText()).isEqualTo("WAVE6SWAP 交代相手");
+            org.assertj.core.api.Assertions.assertThat(accepted.path("slotDate").asText()).isEqualTo("2026-03-02");
+            org.assertj.core.api.Assertions.assertThat(accepted.path("startTime").asText()).startsWith("22:00");
+            org.assertj.core.api.Assertions.assertThat(accepted.path("endTime").asText()).startsWith("02:00");
+            org.assertj.core.api.Assertions.assertThat(accepted.path("endsNextDay").asBoolean()).isTrue();
+        }
 
         @Test
         @DisplayName("★非ADMINメンバーも200（承諾するための一覧を引ける）")
