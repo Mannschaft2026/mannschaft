@@ -1,0 +1,77 @@
+# CMP-261124-0159 PR-W6 カルテ（F07.3）。権限あり=既存の認可どおり、権限なし=部外者と同一応答（403 COMMON_002）。
+# カルテの管理経路（一覧・詳細・PDF・顧客別・経過・薬剤レシピ・問診票）は CMP-261205-2113 により ADMIN と MANAGE_CHARTS を持つ DEPUTY_ADMIN だけ
+# （本フィクスチャの DEPUTY_ADMIN は権限なし＝403）。{id} はチーム ID へ置換されるため不在のカルテ ID（ADMIN は 404）。設定系の一覧は在籍者に開く。
+package: chart
+routes:
+  - id: R-chart-1
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/{id}/formulas
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-2
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/{id}/intake-form
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-3
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/{id}/pdf
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-4
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/{id}
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-5
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/customer/{userId}/progress
+    params: { userId: "1" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-6
+    method: GET
+    path: /api/v1/teams/{teamId}/charts
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-7
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/customer/{userId}
+    params: { userId: "1" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-chart-8
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/settings/sections
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-chart-9
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/settings/custom-fields
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-chart-10
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/settings/record-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -77,7 +77,8 @@ public class CorkboardPermissionService {
 
         boolean allowed = switch (policy) {
             case POLICY_ADMIN_ONLY -> accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
-            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
+            // 編集の資格なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType);
             default -> false;
         };
 
@@ -137,7 +138,8 @@ public class CorkboardPermissionService {
 
         return switch (policy) {
             case POLICY_ADMIN_ONLY -> accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
-            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
+            // checkEditPermission と同じ区分 (b)（編集の資格。表示の可否も実際の編集可否と一致させる）
+            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType);
             default -> false;
         };
     }

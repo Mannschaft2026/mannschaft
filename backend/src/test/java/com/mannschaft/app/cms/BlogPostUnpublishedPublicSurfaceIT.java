@@ -101,6 +101,9 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
             teamId = TeamOrgFixtureHelper.insertTeam(em, "非公開の公開面チーム", "bus-team-" + key);
             orgId = TeamOrgFixtureHelper.insertOrganization(em, "非公開の公開面組織", "bus-org-" + key);
             MembershipTestHelper.insertActiveUser(em, authorId);
+            // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者を両スコープの ADMIN にする
+            MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", teamId, null);
+            MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", null, orgId);
         });
     }
 
@@ -112,6 +115,7 @@ class BlogPostUnpublishedPublicSurfaceIT extends AbstractMySqlIntegrationTest {
         }
         jdbc.update("DELETE FROM blog_ranch_outboxes WHERE recipient_user_id = ?", authorId);
         jdbc.update("DELETE FROM blog_ranch_witnesses WHERE recipient_user_id = ?", authorId);
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ?", authorId);
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
         jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
         jdbc.update("DELETE FROM users WHERE id = ?", authorId);

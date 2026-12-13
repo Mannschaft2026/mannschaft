@@ -2,7 +2,8 @@ package com.mannschaft.app.scopefolder.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.scopefolder.dto.AddFolderItemRequest;
 import com.mannschaft.app.scopefolder.dto.BulkAssignRequest;
@@ -45,7 +46,6 @@ import java.util.List;
  *   <li>{@code GET /notifications/summary} — フォルダ別未読集計（タブバッジ用）</li>
  * </ul>
  */
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/scope-folders")
 @RequiredArgsConstructor
@@ -62,6 +62,8 @@ public class MyScopeFolderController {
             + "（MyScopeFolderQueryService#getFoldersWithUnread が "
             + "MyScopeFolderRepository#findByUserIdAndScopeTypeAndDeletedAtIsNullOrderBySortOrder "
             + "のみでフォルダを引き、リクエストはフォルダ ID を受け取らない）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping
     @Operation(summary = "フォルダ一覧取得",
             description = "指定スコープタイプ（TEAM/ORGANIZATION）のフォルダ一覧をアイテムID・未読件数込みで取得する")
@@ -79,6 +81,8 @@ public class MyScopeFolderController {
             + "（MyScopeFolderService#findOrCreateDefaultInternal が "
             + "findByUserIdAndScopeTypeAndIsDefaultTrueAndDeletedAtIsNull で引き、"
             + "生成時も userId を自身に固定する。リクエストはフォルダ ID を受け取らない）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/default")
     @Operation(summary = "未分類フォルダ取得",
             description = "未分類フォルダを取得する。存在しない場合は lazy 生成して返す")
@@ -97,6 +101,8 @@ public class MyScopeFolderController {
             + "MyScopeFolderItemRepository#aggregateFolderUnreadCounts の WHERE 句は "
             + "folder.user_id = :userId かつ結合先通知も n.user_id = :userId。"
             + "リクエストはフォルダ ID を受け取らない）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/notifications/summary")
     @Operation(summary = "フォルダ別未読通知件数",
             description = "フォルダ別の未読通知件数を集計して返す（タブバッジ用）")
@@ -114,6 +120,8 @@ public class MyScopeFolderController {
     @SelfScopedEndpoint("生成されるフォルダの user_id が認証主体に固定される"
             + "（MyScopeFolderService#createFolder が userId を builder に直接設定し、"
             + "上限・同名チェックも userId 絞り込みで行う。リクエストは所有者もフォルダ ID も受け取らない）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping
     @Operation(summary = "フォルダ作成",
             description = "新しいスコープフォルダを作成する（1スコープタイプあたり上限20件）")
@@ -129,6 +137,8 @@ public class MyScopeFolderController {
      * 既存所属の一括振り分け（F15.3 §5.2.2）。
      * 固定パスのため /{folderId} より先に定義する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/items/bulk-assign")
     @Operation(summary = "アイテム一括振り分け",
             description = "既存所属の複数チーム/組織を指定フォルダへ一括振り分けする")
@@ -148,6 +158,8 @@ public class MyScopeFolderController {
             + "findByUserIdAndScopeTypeAndDeletedAtIsNullOrderBySortOrder で得た自分のフォルダのみを"
             + "マップ化し、orderedIds はそのマップの引きにしか使わない。"
             + "マップに無い ID は無視されるため他人のフォルダには到達しない）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PutMapping("/reorder")
     @Operation(summary = "フォルダ並び替え",
             description = "指定スコープタイプのフォルダを orderedIds の順に並び替える")
@@ -162,6 +174,8 @@ public class MyScopeFolderController {
     /**
      * フォルダを更新する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PutMapping("/{folderId}")
     @Operation(summary = "フォルダ更新", description = "フォルダの名前・色・アイコンを更新する")
     public ResponseEntity<ApiResponse<ScopeFolderResponse>> updateFolder(
@@ -175,6 +189,8 @@ public class MyScopeFolderController {
     /**
      * フォルダを削除する（ソフト削除）。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @DeleteMapping("/{folderId}")
     @Operation(summary = "フォルダ削除",
             description = "フォルダを論理削除する。アイテムは未分類フォルダへ自動再配置される")
@@ -188,6 +204,8 @@ public class MyScopeFolderController {
     /**
      * フォルダにアイテムを追加する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/{folderId}/items")
     @Operation(summary = "アイテム追加",
             description = "フォルダにチーム/組織を追加する。既に別フォルダに属している場合は移動する（1アイテム1フォルダ制約）")
@@ -203,6 +221,8 @@ public class MyScopeFolderController {
     /**
      * フォルダからアイテムを削除する。
      */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "チーム・組織一覧のフォルダ分け。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @DeleteMapping("/{folderId}/items/{scopeId}")
     @Operation(summary = "アイテム削除", description = "フォルダからチーム/組織を削除する")
     public ResponseEntity<Void> removeItem(

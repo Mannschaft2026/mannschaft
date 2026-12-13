@@ -41,6 +41,7 @@ import com.mannschaft.app.organization.teamgroup.repository.OrgTeamGroupReposito
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.MembershipService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -205,7 +207,10 @@ public class OrganizationService {
     public ApiResponse<OrganizationResponse> getOrganization(String slug) {
         OrganizationEntity org = findOrganizationBySlugOrThrow(slug);
         Long orgId = org.getId();
-        int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
+        List<Long> scopeIds = new ArrayList<>(1);
+        scopeIds.add(orgId);
+        int memberCount = ScopeMemberCountSql.toCountMap(
+                organizationRepository.countLiveMembersByScopeIds(scopeIds)).getOrDefault(orgId, 0L).intValue();
         return ApiResponse.of(toResponse(org, memberCount, null));
     }
 
@@ -885,9 +890,12 @@ public class OrganizationService {
         Page<OrganizationEntity> page = organizationRepository.searchByKeyword(
                 keyword != null ? keyword : "", pageable);
 
+        var orgIds = page.getContent().stream().map(OrganizationEntity::getId).toList();
+        var memberCounts = orgIds.isEmpty() ? Map.<Long, Long>of()
+                : ScopeMemberCountSql.toCountMap(organizationRepository.countLiveMembersByScopeIds(orgIds));
         var data = page.getContent().stream()
                 .map(org -> {
-                    int memberCount = (int) userRoleRepository.countByOrganizationId(org.getId());
+                    int memberCount = memberCounts.getOrDefault(org.getId(), 0L).intValue();
                     return new OrganizationSummaryResponse(
                             org.getSlug(), org.getSlug(), org.getName(), org.getOrgType().name(),
                             org.getVisibility().name(), memberCount);

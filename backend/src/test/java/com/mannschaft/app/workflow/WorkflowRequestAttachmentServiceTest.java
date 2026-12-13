@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -74,6 +75,10 @@ class WorkflowRequestAttachmentServiceTest {
 
     @Mock
     private DomainEventPublisher eventPublisher;
+
+    /** 親チーム上限の門（CMP-261124-0159 PR-W8）。未スタブは上限内（申請者本人は従来どおり参照できる）。 */
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private WorkflowRequestAttachmentService attachmentService;

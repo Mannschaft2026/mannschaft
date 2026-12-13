@@ -946,8 +946,3 @@ route_binding_exclusions:
       GATE_ROUTE_MAP へ束縛すると /teams/*/shifts 全体が巻き添えで遮断されるため束縛しない。
       入口の遮断は BE のクラスレベル @RequireFeature（ShiftAutoAssignController）が担い、
       FE の出し分けはコンポーネント層で行う（設計書 docs/features/F03.5_shift/06_manual_authoring.md §11.1.2-5）。"
-  - gate_key: FEATURE_EXTENDED_SCOPE_ENABLED
-    reason: "先行リリースの範囲外 API 全体を1キーで閉じる BE 専用ゲート（陣 A1）。範囲外の画面は多数の
-      top-level route と teams/[slug] 配下に散っており、FE route への束縛は陣 A4 で行う予定。
-      A4 までは BE のクラスレベル @RequireFeature（範囲外の全 @RestController）が入口を塞ぎ、
-      範囲外画面は API が 403 を返すだけになる。A4 で束縛したらこの除外を消す。"

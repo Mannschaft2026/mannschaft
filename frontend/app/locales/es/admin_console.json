@@ -63,6 +63,7 @@
       "admin": "Administrador",
       "backToMember": "Volver a la vista de miembro",
       "openConsole": "Abrir consola de administración",
+      "widgetListFetchFailed": "No se pudo cargar la lista de widgets de administración. Algunas tarjetas no se pueden mostrar.",
       "widgets": {
         "approvals": "Aprobaciones",
         "console": "Consola de administración",

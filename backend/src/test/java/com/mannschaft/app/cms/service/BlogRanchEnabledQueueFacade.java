@@ -1,6 +1,7 @@
 package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.auth.service.UserRewardDeliveryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import org.springframework.context.ApplicationContext;
 
 /**
@@ -19,7 +20,8 @@ public final class BlogRanchEnabledQueueFacade implements AutoCloseable {
     public BlogRanchEnabledQueueFacade(ApplicationContext context, int capacity) {
         UserRewardDeliveryGuard users = context.getBean(UserRewardDeliveryGuard.class);
         BlogRanchCaptureTelemetry telemetry = context.getBean(BlogRanchCaptureTelemetry.class);
-        this.queue = new BlogRanchCaptureQueue(users, context.getBean(BlogRanchTransportWriter.class), telemetry, capacity);
+        this.queue = new BlogRanchCaptureQueue(users, context.getBean(BlogRanchTransportWriter.class), telemetry,
+                context.getBean(ExtendedScopeGate.class), capacity);
         this.facade = new BlogRanchNativeOperationFacade(users, context.getBean(BlogRanchAuthorReader.class),
                 context.getBean(BlogRanchNativeWriter.class), queue, telemetry);
     }

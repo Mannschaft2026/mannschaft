@@ -75,7 +75,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EarlyReleaseBackgroundClosureGuardTest {
 
     static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
-    static final int MIN_OUT_OF_SCOPE_SCHEDULED = 100;
+    // 走査の退行（0 件→違反 0 で緑）を防ぐ下限。陣 A3-6 で mail・health・proxy の 8 件が範囲内へ移り、実測は 101 → 93 件。
+    // 範囲の変更で実測が下がったので下限も実測の少し下へ合わせる（判定そのものは緩めない）。
+    static final int MIN_OUT_OF_SCOPE_SCHEDULED = 90;
     static final Set<String> CATEGORIES = Set.of("K1", "K2");
     static final String APP_PACKAGE = "com.mannschaft.app.";
 
@@ -134,7 +136,7 @@ class EarlyReleaseBackgroundClosureGuardTest {
     }
 
     @Test
-    @DisplayName("(d) 走査件数の下限: 範囲外 @Scheduled を 100 件以上・範囲内も走査している")
+    @DisplayName("(d) 走査件数の下限: 範囲外 @Scheduled を 90 件以上・範囲内も走査している")
     void d_走査件数が下限以上() {
         Scan scan = scan();
         // (d) は keep-running 一覧に依らない（一覧の不在で赤くならないよう空の一覧で判定する）

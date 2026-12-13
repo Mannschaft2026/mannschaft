@@ -1,5 +1,6 @@
 package com.mannschaft.app.publicview.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.publicview.dto.NameDisclosureChangeLogResponse;
 import com.mannschaft.app.publicview.dto.SupporterNameDisclosurePatchRequest;
@@ -49,6 +50,7 @@ public class AdminSupporterNameDisclosureController {
      *
      * <p>{@code confirmed=false} の場合は 400 を返す。</p>
      */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 支援者名の開示設定は範囲外
     @PatchMapping("/teams/{teamId}/supporter-name-disclosure")
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @Operation(
@@ -65,6 +67,7 @@ public class AdminSupporterNameDisclosureController {
     /**
      * 組織の投稿者識別モードを切り替える。
      */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 支援者名の開示設定は範囲外
     @PatchMapping("/organizations/{organizationId}/supporter-name-disclosure")
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #organizationId, 'ORGANIZATION')")
     @Operation(
@@ -83,6 +86,7 @@ public class AdminSupporterNameDisclosureController {
      *
      * <p>設計書 §7.7「過去 1 年の切替履歴」に使用する。変更日時の降順で返す。</p>
      */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 支援者名の開示設定は範囲外
     @GetMapping("/teams/{teamId}/supporter-name-disclosure/history")
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @Operation(
@@ -97,6 +101,7 @@ public class AdminSupporterNameDisclosureController {
     /**
      * 組織の投稿者識別モード変更履歴を取得する。
      */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 支援者名の開示設定は範囲外
     @GetMapping("/organizations/{organizationId}/supporter-name-disclosure/history")
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #organizationId, 'ORGANIZATION')")
     @Operation(

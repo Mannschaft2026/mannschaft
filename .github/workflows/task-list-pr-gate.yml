@@ -330,6 +330,8 @@ jobs:
                           event: run.event,
                           status: run.status,
                           conclusion: run.conclusion,
+                          // 照合の基準は作成時刻（第1試行の開始）。run_started_at（最新試行の開始）は失敗 run の世代判定にだけ使う（CMP-261210-0003）。
+                          createdAt: run.created_at,
                           startedAt: run.run_started_at,
                           checkSuiteId: run.check_suite_id,
                           pullRequests: (run.pull_requests || []).map(pr => pr.number),
@@ -350,11 +352,21 @@ jobs:
                     });
                     core.info(`Implementation PR #${prNumber}: base failure waiver verified for ${waivedFailures.map(waiver => `${waiver.check} (run ${waiver.failedRunId})`).join(', ')}.`);
                   }
+                  const supersededTaskListGateChecks = implementationPr.merged_at
+                    ? await trustedValidator.verifySupersededTaskListGateChecks({
+                      checkRuns, repository: `${owner}/${repo}`, prNumber, headSha: implementationPr.head.sha,
+                      mergedAt: implementationPr.merged_at,
+                      getRun: async run_id => (await github.rest.actions.getWorkflowRun({ owner, repo, run_id })).data,
+                      listJobs: run_id => github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id, filter: 'latest', per_page: 100 }),
+                    }) : new Set();
+                  if (supersededTaskListGateChecks.size) {
+                    core.info(`Implementation PR #${prNumber}: later official Task-List PR Gate success supersedes historical check records ${[...supersededTaskListGateChecks].join(', ')}.`);
+                  }
                   implementations[prNumber] = {
                     repository: implementationPr.base.repo?.full_name,
                     merged: Boolean(implementationPr.merged_at),
                     sha: implementationPr.head.sha,
-                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures }) : [],
+                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures, supersededTaskListGateChecks }) : [],
                     files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
                   };
                 }

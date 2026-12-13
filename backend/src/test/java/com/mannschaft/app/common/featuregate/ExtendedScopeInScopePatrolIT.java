@@ -1,9 +1,11 @@
 package com.mannschaft.app.common.featuregate;
 
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.MethodParameter;
@@ -66,7 +69,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <h2>何を固めるか</h2>
  * <p>閉鎖キー {@value ExtendedScopeGate#CLOSURE_KEY} を OFF にした実コンテキストで、<b>範囲内の画面が叩く GET の API</b>
  * （{@code docs/features/early_release/scope-in-screen-apis.tsv}。FE の画面→コンポーネント→composable→API→BE の
- * Controller を機械抽出したもの。生成は {@code extract_screen_api_deps.py --tsv}。範囲内の画面は陣 A4-0 のページ棚卸しの正本
+ * Controller を機械抽出したもの。生成は {@code extract_screen_api_deps.py --tsv --out <path>}。範囲内の画面は陣 A4-0 のページ棚卸しの正本
  * {@code scope-in-routes.txt} に従う。{@code scope-out-routes.txt} の画面は A4-1 がルートごと閉じるので巡回しない）を、権限ありのユーザー
  * （対象チーム・組織の ADMIN。{@code /api/v1/system-admin/**}・{@code /api/v1/admin/**} は SYSTEM_ADMIN）で 1 本ずつ叩き、
  * <b>5xx と 403 {@code FEATURE_GATE_001} が 0 件</b>であることを確かめる。範囲内の画面が閉鎖中に壊れない・
@@ -153,6 +156,25 @@ class ExtendedScopeInScopePatrolIT extends AbstractMySqlIntegrationTest {
     private RequestMappingHandlerMapping handlerMapping;
     @PersistenceContext
     private EntityManager em;
+    @Autowired
+    private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private CacheManager cacheManager;
+
+    /**
+     * 本番・開発 DB と同じく、範囲内画面が使う機能別キーは有効にしておく（V187 の seed で全キー有効。試験スキーマは
+     * Flyway の seed を流さないため行が無く、行の無いキーはフェイルクローズで閉じる）。巡回が観測したいのは閉鎖キー
+     * （範囲外）による 403 だけで、seed 済みの機能別キーが行不在で閉じる 403 ではない。
+     * 陣 A3-6 で範囲内へ編入した CareLink のうち見守り者一覧（{@code GET /api/v1/me/care-links/watchers}）は、
+     * A1 より前からメソッド単位で {@code FEATURE_FAMILY_CARE_ENABLED} を宣言している。閉鎖キーは
+     * {@link ExtendedScopeClosed} のまま OFF で、範囲外の family 機能はその閉鎖で閉じる（AND 評価）。
+     */
+    private static final String[] SEEDED_FEATURE_KEYS_USED_IN_SCOPE = {"FEATURE_FAMILY_CARE_ENABLED"};
+
+    @BeforeEach
+    void enableSeededFeatureKeys() {
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, SEEDED_FEATURE_KEYS_USED_IN_SCOPE);
+    }
 
     @BeforeEach
     void ensureFixture() {

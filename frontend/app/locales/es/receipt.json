@@ -78,10 +78,15 @@
       },
       "notice": {
         "personalScopeUnsupported": "La gestión de recibos no está disponible en el ámbito personal. Cambie al ámbito de equipo u organización.",
-        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos."
+        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos.",
+        "checkingPermission": "Comprobando tus permisos…",
+        "permissionLoadFailed": "No se pudieron comprobar tus permisos. Inténtalo de nuevo más tarde."
       },
       "validation": {
         "voidReasonRequired": "Introduzca el motivo de la anulación"
+      },
+      "forbidden": {
+        "title": "No tienes permiso"
       }
     },
     "settings": {

@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.credit.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.role.service.RoleService;
@@ -44,6 +45,9 @@ class NotificationCreditAlertSenderTest {
     private NotificationHelper notificationHelper;
     @Mock
     private RoleService roleService;
+    /** 範囲外の閉鎖判定（陣 A3-2）。未スタブの isClosed() は false＝開いている（従来文面）。 */
+    @Mock
+    private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private NotificationCreditAlertSender sender;
@@ -81,6 +85,26 @@ class NotificationCreditAlertSenderTest {
         NotificationHelper.LocalizedMessage message = builderCaptor.getValue().build(5L, Locale.ENGLISH);
         assertThat(message.title()).isEqualTo("Notification credit balance is negative");
         assertThat(message.body()).doesNotContain("{0}").contains("-500");
+    }
+
+    @Test
+    @DisplayName("閉鎖中（決済無効・陣 A3-2）の残高マイナス警告は購入を促さず、猶予後に送信が止まる旨を伝える")
+    void negativeBalance_closedDoesNotAskToPurchase() {
+        useRealMessageSource();
+        given(extendedScopeGate.isClosed()).willReturn(true);
+        given(roleService.getAdminUserIdsByOrganizationId(1L)).willReturn(List.of(5L));
+
+        sender.sendNegativeBalanceAlert(1L, -500L);
+
+        ArgumentCaptor<NotificationHelper.LocalizedMessageBuilder> builderCaptor =
+                ArgumentCaptor.forClass(NotificationHelper.LocalizedMessageBuilder.class);
+        verify(notificationHelper).notifyAllLocalized(
+                eq(List.of(5L)), eq("NOTIFICATION_CREDIT_NEGATIVE"), eq("NOTIFICATION_CREDIT"), eq(1L),
+                eq(NotificationScopeType.ORGANIZATION), eq(1L), anyString(), isNull(), builderCaptor.capture());
+        NotificationHelper.LocalizedMessage ja = builderCaptor.getValue().build(5L, Locale.JAPANESE);
+        assertThat(ja.body()).contains("-500").contains("72時間").doesNotContain("購入");
+        NotificationHelper.LocalizedMessage en = builderCaptor.getValue().build(5L, Locale.ENGLISH);
+        assertThat(en.body()).contains("-500").contains("72-hour").doesNotContainIgnoringCase("purchase");
     }
 
     @Test

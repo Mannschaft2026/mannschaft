@@ -1,6 +1,7 @@
 package com.mannschaft.app.membership.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -90,6 +91,7 @@ public class CheckinLocationService {
     private final QrTokenService qrTokenService;
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 拠点一覧を取得する。
@@ -103,7 +105,7 @@ public class CheckinLocationService {
      * @return 拠点一覧
      */
     public ApiResponse<List<CheckinLocationResponse>> getLocations(ScopeType scopeType, Long scopeId) {
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
         List<CheckinLocationEntity> locations = locationRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtAsc(scopeType, scopeId);
@@ -252,7 +254,7 @@ public class CheckinLocationService {
      */
     public ApiResponse<LocationQrResponse> getLocationQr(
             ScopeType scopeType, Long scopeId, Long locationId) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
         CheckinLocationEntity location = findLocationOrThrow(scopeType, scopeId, locationId);
 

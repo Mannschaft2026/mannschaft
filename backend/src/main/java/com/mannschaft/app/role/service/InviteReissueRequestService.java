@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.PendingInviteStatus;
 import com.mannschaft.app.auth.dto.PendingReissueRequestRow;
@@ -95,6 +96,7 @@ public class InviteReissueRequestService {
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 再招待で付与するロール（設計 d）。招待で付与できるロール（{@link InviteRolePolicy#isInvitable}: MEMBER/SUPPORTER。
@@ -224,6 +226,8 @@ public class InviteReissueRequestService {
 
     private Long grantRoleId(String originalTokenHash) {
         String grant = resolveGrantRole(inviteTokenRepository.findRoleNameByTokenHash(originalTokenHash).orElse(null));
+        // 閉鎖中は応援者の再招待を作らない（陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(grant, extendedScopeGate);
         return roleRepository.findByName(grant)
                 .map(RoleEntity::getId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));

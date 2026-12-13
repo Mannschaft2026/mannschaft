@@ -35,7 +35,7 @@ public class MatchNotificationController {
     @GetMapping
     @Operation(summary = "推薦通知設定の取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<NotificationPreferenceResponse>> getPreference(
             @PathVariable Long teamId) {
         NotificationPreferenceResponse response = notificationService.getPreference(teamId);

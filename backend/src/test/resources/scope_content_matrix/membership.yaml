@@ -1,0 +1,39 @@
+# CMP-261124-0159 PR-W3（会員証・チェックイン: membership）。拠点一覧（R-membership-3）以外は管理者専用で、MEMBER は既存の追加認可どおり 403。
+package: membership
+routes:
+  - id: R-membership-1
+    method: GET
+    path: /api/v1/teams/{teamId}/checkins/stats?from=2026-04-01&to=2026-04-30
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-membership-2
+    method: GET
+    path: /api/v1/teams/{teamId}/checkin-locations/{locationId}/qr
+    params: { locationId: "@location" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-membership-3
+    method: GET
+    path: /api/v1/teams/{teamId}/checkin-locations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-membership-4
+    method: GET
+    path: /api/v1/teams/{teamId}/checkins
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-membership-5
+    method: GET
+    path: /api/v1/teams/{teamId}/member-cards
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

@@ -24,7 +24,7 @@
         "enableConfirm": "Make this post public?",
         "disableConfirm": "Hide this post from public view?",
         "saveFailed": "Failed to update. Please try again.",
-        "authorOnlyNotice": "Only the author can change public visibility"
+        "authorOnlyNotice": "Only the author (personal posts) or a scope manager (team/organization posts: admins, and deputy admins with content management permission) can change public visibility"
       }
     },
     "layout": {

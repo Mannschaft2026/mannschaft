@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 }))
 
 mockNuxtImport('useRoute', () => () => mocks.route.current)
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useTimelineDigestApi', () => () => ({
   listDigests: mocks.listDigests,
   deleteDigest: vi.fn(),

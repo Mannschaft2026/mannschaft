@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
@@ -59,6 +60,8 @@ public class TournamentEntryTemplateService {
     private final TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     private final UserStatusLookupService userStatusLookupService;
     private final AccessControlService accessControlService;
+    /** 閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================
     // IDOR検証ヘルパー（存在束縛）
@@ -117,10 +120,13 @@ public class TournamentEntryTemplateService {
         if (accessControlService.isSystemAdmin(currentUserId)) {
             return;
         }
-        if (accessControlService.isMember(currentUserId, teamId, "TEAM")) {
+        // 在籍の判定は共通の門（非公開チーム MEMBERS_AND_ABOVE では正式メンバー以上だけが通る）。
+        if (scopeContentAccessGate.canAccessScopeContent(currentUserId, teamId, "TEAM")) {
             return;
         }
-        if (accessControlService.isAdminOrAbove(currentUserId, orgId, "ORGANIZATION")) {
+        // 主催組織の管理者（ロール判定）にも親チーム上限を AND する。非公開チームの選手名簿は組織管理者にも見せない。
+        if (accessControlService.isAdminOrAbove(currentUserId, orgId, "ORGANIZATION")
+                && !scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, "TEAM")) {
             return;
         }
         throw new BusinessException(CommonErrorCode.COMMON_002);

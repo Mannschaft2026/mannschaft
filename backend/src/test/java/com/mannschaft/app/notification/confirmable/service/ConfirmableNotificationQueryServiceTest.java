@@ -52,6 +52,14 @@ class ConfirmableNotificationQueryServiceTest {
     @Mock
     private MediaUrlResolver mediaUrlResolver;
 
+    /** 陣 A3-5b: 既定（false・何もしない）は開放中と同じ振る舞い。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
+    /** CMP-261124-0159 PR-N: 親チーム上限（既定のモックは「上限を越えない」＝従来どおり）。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private ConfirmableNotificationQueryService queryService;
 

@@ -135,10 +135,13 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, teamAdminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, teamDeputyId, "DEPUTY_ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, teamDeputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        // CMP-261207-0832: DEPUTY_ADMIN が記事を書けるのは MANAGE_CONTENT を持つときだけ
+        MembershipTestHelper.grantTeamDeputyPermission(em, teamDeputyId, teamId, "MANAGE_CONTENT");
         MembershipTestHelper.insertUserRole(em, orgAdminId, "ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgAdminId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, orgDeputyId, "DEPUTY_ADMIN", null, orgId);
         MembershipTestHelper.insertMembership(em, orgDeputyId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        MembershipTestHelper.grantOrganizationDeputyPermission(em, orgDeputyId, orgId, "MANAGE_CONTENT");
 
         MembershipTestHelper.insertUserRole(em, foreignAdminId, "ADMIN", otherTeamId, null);
         MembershipTestHelper.insertMembership(em, foreignAdminId, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
@@ -159,12 +162,12 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Scope.class)
-        @DisplayName("AC-1: 作者が自分の PUBLISHED を UNPUBLISHED にすると 200。公開日時・初回公開日時は不変、version +1、応答の audit.version も加算後")
-        void ac1_作者は自分の公開記事を非公開にできる(Scope scope) throws Exception {
+        @DisplayName("AC-1: スコープの ADMIN が PUBLISHED を UNPUBLISHED にすると 200。公開日時・初回公開日時は不変、version +1、応答の audit.version も加算後（CMP-261207-0832 で作者から変更）")
+        void ac1_スコープ管理者は公開記事を非公開にできる(Scope scope) throws Exception {
             BlogPostEntity post = newPost(scope, PostStatus.PUBLISHED);
             int before = versionOf(post.getId());
 
-            MvcResult res = changeStatus(authorId, post.getId(), UNPUBLISHED);
+            MvcResult res = changeStatus(scope == Scope.TEAM ? teamAdminId : orgAdminId, post.getId(), UNPUBLISHED);
 
             assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
             JsonNode data = json(res).path("data");
@@ -176,6 +179,20 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             assertThat(row.get("first_published_at")).isNotNull();
             assertThat(em.find(BlogPostEntity.class, post.getId()).getFirstPublishedAt()).isEqualTo(FIRST_PUBLISHED_AT);
             assertThat(versionOf(post.getId())).isEqualTo(before + 1);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(Scope.class)
+        @DisplayName("CMP-261207-0832: 作者でも MEMBER は自分の PUBLISHED を UNPUBLISHED にできない（403 COMMON_002）。行は変わらない")
+        void 作者のMEMBERは非公開にできない(Scope scope) throws Exception {
+            BlogPostEntity post = newPost(scope, PostStatus.PUBLISHED);
+            int before = versionOf(post.getId());
+
+            MvcResult res = changeStatus(authorId, post.getId(), UNPUBLISHED);
+
+            assertThat(outcome(res)).as(body(res)).isEqualTo("403 COMMON_002");
+            assertThat(row(post.getId()).get("status")).isEqualTo("PUBLISHED");
+            assertThat(versionOf(post.getId())).isEqualTo(before);
         }
 
         @ParameterizedTest(name = "{0} の {1}")
@@ -197,7 +214,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity post = newPost(Scope.TEAM, from);
             int before = versionOf(post.getId());
 
-            MvcResult res = changeStatus(authorId, post.getId(), UNPUBLISHED);
+            MvcResult res = changeStatus(teamAdminId, post.getId(), UNPUBLISHED);
 
             assertThat(outcome(res)).isEqualTo("409 CMS_008");
             assertThat(row(post.getId()).get("status")).isEqualTo(from.name());
@@ -215,7 +232,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             body.put("status", to);
             body.put("rejectionReason", "理由");
             MvcResult res = perform(patch(PUBLISH, post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(body)), authorId);
+                    .content(objectMapper.writeValueAsString(body)), teamAdminId);
 
             assertThat(outcome(res)).isEqualTo("409 CMS_008");
             assertThat(row(post.getId()).get("status")).isEqualTo(UNPUBLISHED);
@@ -244,7 +261,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
             Map<String, Object> body = Map.of("status", "PUBLISHED", "publishedAt", "2099-01-01T00:00:00");
 
             MvcResult res = perform(patch(PUBLISH, post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(body)), authorId);
+                    .content(objectMapper.writeValueAsString(body)), teamAdminId);
 
             assertThat(outcome(res)).isEqualTo("400 COMMON_001");
             assertThat(row(post.getId()).get("status")).isEqualTo(UNPUBLISHED);
@@ -266,7 +283,8 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         List<Arguments> args = new ArrayList<>();
         for (Scope scope : Scope.values()) {
             for (Op op : Op.values()) {
-                args.add(Arguments.of(scope, op, Viewer.AUTHOR, "2xx"));
+                // CMP-261207-0832: 作者でも MEMBER は書けない（自分の非公開記事は閲覧できるので 403）
+                args.add(Arguments.of(scope, op, Viewer.AUTHOR, "403 COMMON_002"));
                 args.add(Arguments.of(scope, op, Viewer.ADMIN, "2xx"));
                 args.add(Arguments.of(scope, op, Viewer.DEPUTY, "2xx"));
                 args.add(Arguments.of(scope, op, Viewer.MEMBER, "404 CMS_001"));
@@ -280,7 +298,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0} {1} {2} → {3}")
     @MethodSource("writeMatrix")
-    @DisplayName("AC-8: UNPUBLISHED への publish・PUT・auto-save・edit-source は作者・ADMIN・DEPUTY だけ。閲覧不可は 404 CMS_001、SYSTEM_ADMIN 単独は 403、未ログインは 401")
+    @DisplayName("AC-8: UNPUBLISHED への publish・PUT・auto-save・edit-source は ADMIN・DEPUTY（MANAGE_CONTENT）だけ（作者の MEMBER は 403）。閲覧不可は 404 CMS_001、SYSTEM_ADMIN 単独は 403、未ログインは 401")
     void ac8_非公開記事の書込の門(Scope scope, Op op, Viewer viewer, String expected) throws Exception {
         BlogPostEntity post = newPost(scope, unpublished());
         int version = versionOf(post.getId());
@@ -319,9 +337,9 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
             MvcResult mismatch = perform(put(LIST + "/{id}", post.getId()).contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(
-                            Map.of("title", "改題", "body", "改稿", "version", version + 5))), authorId);
+                            Map.of("title", "改題", "body", "改稿", "version", version + 5))), teamAdminId);
             MvcResult missing = perform(put(LIST + "/{id}", post.getId()).contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(Map.of("title", "改題", "body", "改稿"))), authorId);
+                    .content(objectMapper.writeValueAsString(Map.of("title", "改題", "body", "改稿"))), teamAdminId);
 
             assertThat(outcome(mismatch)).isEqualTo("409 CMS_009");
             assertThat(missing.getResponse().getStatus()).isEqualTo(400);
@@ -479,18 +497,19 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-17: 発行済みのプレビュートークンは非公開化で消える")
     void ac17_非公開化でプレビュートークンが消える() throws Exception {
         BlogPostEntity post = newPost(Scope.TEAM, PostStatus.PUBLISHED);
-        em.createNativeQuery("UPDATE blog_posts SET preview_token = 'tok-" + key
-                        + "', preview_token_expires_at = :exp WHERE id = :id")
+        em.createNativeQuery("UPDATE blog_posts SET preview_token_hash = SHA2(CONCAT('tok-', :k), 256),"
+                        + " preview_token_expires_at = :exp WHERE id = :id")
+                .setParameter("k", key)
                 .setParameter("exp", LocalDateTime.now().plusHours(1))
                 .setParameter("id", post.getId()).executeUpdate();
         em.flush();
         em.clear();
 
-        MvcResult res = changeStatus(authorId, post.getId(), UNPUBLISHED);
+        MvcResult res = changeStatus(teamAdminId, post.getId(), UNPUBLISHED);
 
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
         Map<String, Object> row = row(post.getId());
-        assertThat(row.get("preview_token")).isNull();
+        assertThat(row.get("preview_token_hash")).isNull();
         assertThat(row.get("preview_token_expires_at")).isNull();
     }
 
@@ -561,7 +580,7 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         em.flush();
 
         MvcResult res = perform(post(LIST + "/{id}/revisions/{revisionId}/restore", post.getId(), revision.getId()),
-                authorId);
+                teamAdminId);
 
         assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(200);
         Map<String, Object> row = row(post.getId());
@@ -647,14 +666,14 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
 
     private Map<String, Object> row(Long postId) {
         Object[] r = (Object[]) em.createNativeQuery(
-                        "SELECT status, published_at, first_published_at, preview_token, preview_token_expires_at, title "
+                        "SELECT status, published_at, first_published_at, preview_token_hash, preview_token_expires_at, title "
                                 + "FROM blog_posts WHERE id = :id")
                 .setParameter("id", postId).getSingleResult();
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("status", r[0]);
         row.put("published_at", r[1] == null ? null : toLocalDateTime(r[1]));
         row.put("first_published_at", r[2]);
-        row.put("preview_token", r[3]);
+        row.put("preview_token_hash", r[3]);
         row.put("preview_token_expires_at", r[4]);
         row.put("title", r[5]);
         return row;

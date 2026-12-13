@@ -52,6 +52,10 @@ class RecruitmentTemplateServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    /** 閲覧の在籍確認（親チーム上限つき）の共通の門。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private RecruitmentTemplateService service;
 
@@ -69,7 +73,7 @@ class RecruitmentTemplateServiceTest {
     class ListByScope {
 
         @Test
-        @DisplayName("checkMembership 通過後、activeByScopeTypeAndScopeId のページを返す")
+        @DisplayName("共通の門 checkScopeContentAccess 通過後、activeByScopeTypeAndScopeId のページを返す")
         void listByScope_success() {
             // given
             Pageable pageable = PageRequest.of(0, 10);
@@ -83,15 +87,15 @@ class RecruitmentTemplateServiceTest {
 
             // then
             assertThat(result.getTotalElements()).isEqualTo(1);
-            verify(accessControlService).checkMembership(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
         }
 
         @Test
-        @DisplayName("checkMembership が BusinessException をスローしたら上位に伝播")
+        @DisplayName("共通の門が BusinessException をスローしたら上位に伝播し、テンプレートを読まない")
         void listByScope_noPermission_throws() {
             // given
             doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
 
             // when / then
             assertThatThrownBy(() ->
@@ -99,6 +103,7 @@ class RecruitmentTemplateServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+            verifyNoInteractions(templateRepository);
         }
     }
 

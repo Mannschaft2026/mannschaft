@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
@@ -95,6 +96,7 @@ public class MembershipGrantService {
     private final MembershipService membershipService;
     private final UserRowLockService userRowLockService;
     private final InviteTokenRepository inviteTokenRepository;
+    private final ExtendedScopeGate extendedScopeGate;
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
@@ -231,6 +233,8 @@ public class MembershipGrantService {
     private GrantTarget resolveGrantTarget(Long roleId) {
         String roleName = roleRepository.findById(roleId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001)).getName();
+        // 閉鎖中は新しい応援者を作らない（招待承諾・参加申請承認の共通の付与口。陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(roleName, extendedScopeGate);
         return InviteRolePolicy.grantTarget(roleName)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY));
     }

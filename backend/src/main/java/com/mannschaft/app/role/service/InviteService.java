@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.repository.InviteTokenRepository;
@@ -63,6 +64,7 @@ public class InviteService {
     private final TeamInviteQueryService teamInviteQueryService;
     private final OrganizationInviteQueryService organizationInviteQueryService;
     private final SecretTokenVault vault;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 招待トークンを作成する。
@@ -86,6 +88,8 @@ public class InviteService {
         if (!InviteRolePolicy.isInvitable(role.getName())) {
             throw new BusinessException(RoleErrorCode.ROLE_009, HttpStatus.UNPROCESSABLE_ENTITY);
         }
+        // 閉鎖中は新しい応援者を作らない（陣 A3-4 追補）。SUPPORTER ロールの発行は 403 FEATURE_GATE_001。
+        InviteRolePolicy.requireOpenFor(role.getName(), extendedScopeGate);
 
         // 有効期限の計算
         LocalDateTime expiresAt = resolveExpiresAt(req.getExpiresIn());

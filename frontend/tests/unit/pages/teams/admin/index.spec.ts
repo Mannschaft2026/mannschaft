@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamAdminConsolePage from '~/pages/teams/[slug]/admin/index.vue'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * ALIC-3 の根治テスト（アリシゼーション・殿が実機で確定。組織版と対になるチーム版）。
@@ -35,6 +37,10 @@ mockNuxtImport('useScopeTabApi', () => () => ({
 }))
 
 beforeAll(async () => {
+  // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来のカードを検証する（閉鎖中・未取得のカードは本ファイルの TAC-003 で検証する）。
+  const store = useFeatureFlagStore()
+  store.closureState = 'open'
+  store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
   const warmup = await mountSuspended(TeamAdminConsolePage)
   warmup.unmount()
 })
@@ -59,6 +65,23 @@ describe('pages/teams/[slug]/admin/index.vue — カードが実リンクとし�
     expect(hrefs).not.toContain('/teams/team-000001/settings/shift')
     expect(hrefs).toContain('/teams/team-000001/members')
     expect(hrefs).toContain('/teams/team-000001/member-cards')
+  })
+})
+
+describe('pages/teams/[slug]/admin/index.vue — 閉鎖中の範囲外カード', () => {
+  it.each(['closed', 'unknown'] as const)('TAC-003: 閉鎖状態 %s では予約・予算・支払い依頼のカードを出さない', async (state) => {
+    useFeatureFlagStore().closureState = state
+    try {
+      const wrapper = await mountSuspended(TeamAdminConsolePage)
+      await flushMicrotasks()
+      const hrefs = wrapper.findAll('a[href]').map(a => a.attributes('href'))
+      expect(hrefs).not.toContain('/teams/team-000001/admin/reservations')
+      expect(hrefs).not.toContain('/teams/team-000001/budget')
+      expect(hrefs).not.toContain('/teams/team-000001/payment-requests')
+      expect(hrefs).toContain('/teams/team-000001/members')
+    } finally {
+      useFeatureFlagStore().closureState = 'open'
+    }
   })
 })
 

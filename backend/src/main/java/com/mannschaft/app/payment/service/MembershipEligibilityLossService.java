@@ -60,6 +60,9 @@ public class MembershipEligibilityLossService {
     private final MembershipEligibilityReconcileCursorRepository cursorRepository;
     @Qualifier("wallClock")
     private final Clock wallClock;
+    /** CMP-261124-0159: 一括退出の再判定のうち、その場で処理する上限を超えた分を引き継ぐ専用ワーカー。 */
+    @Qualifier("membership-eligibility-pool")
+    private final java.util.concurrent.Executor bulkEligibilityExecutor;
 
     /**
      * スコープ単位の再判定（削除・アーカイブ・設定切替のイベント）をその場（event-pool）で処理する件数の上限。
@@ -108,6 +111,78 @@ public class MembershipEligibilityLossService {
         }
         return process(membershipSubscriptionRepository.findEligibilityCandidateIdsByBeneficiary(
                 beneficiaryUserId, MembershipEligibilityLossTxService.TARGET_STATUSES));
+    }
+
+    /**
+     * 複数の受益者の契約をまとめて再判定する（CMP-261124-0159: 非公開化の一括退出のきっかけ）。
+     *
+     * <p>候補は 1,000 人単位で 1 本ずつ引き、<b>期末（{@code current_period_end}）が近い契約から</b>並べる（期末を過ぎると
+     * もう 1 期分が請求されるため。期末が分からない契約は先頭）。上限（{@code scope-inline-limit}）以下ならその場で処理する。
+     * 超えるときは event-pool を長時間占有しないよう、専用ワーカー（{@code membership-eligibility-pool}）へ引き継ぎ、
+     * 1 件のジョブの中で上限件数ずつ区切りながら期末の近い順に予約する（日次整合バッチまで待たせない）。日次バッチは取りこぼしの保険。</p>
+     *
+     * <p>専用ワーカーへの投入が拒否されたときは握りつぶさず ERROR を残して例外を返す。</p>
+     *
+     * @return その場で予約した契約の ID（専用ワーカーへ引き継いだときは空）
+     */
+    public List<UUID> reevaluateBeneficiaries(java.util.Collection<Long> beneficiaryUserIds) {
+        if (beneficiaryUserIds == null || beneficiaryUserIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>(new java.util.LinkedHashSet<>(beneficiaryUserIds));
+        ids.removeIf(java.util.Objects::isNull);
+        List<com.mannschaft.app.payment.repository.MembershipEligibilityCandidate> rows = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += 1000) {
+            rows.addAll(membershipSubscriptionRepository.findEligibilityCandidatesByBeneficiaries(
+                    ids.subList(from, Math.min(from + 1000, ids.size())), MembershipEligibilityLossTxService.TARGET_STATUSES));
+        }
+        List<UUID> ordered = rows.stream()
+                .sorted(java.util.Comparator.comparing(
+                                com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::currentPeriodEnd,
+                                java.util.Comparator.nullsFirst(java.util.Comparator.<java.time.LocalDate>naturalOrder()))
+                        .thenComparing(com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::id))
+                .map(com.mannschaft.app.payment.repository.MembershipEligibilityCandidate::id)
+                .distinct()
+                .toList();
+        if (ordered.size() <= scopeInlineLimit) {
+            return process(ordered);
+        }
+        log.info("適格喪失の再判定: 一括退出の対象が上限を超えるため専用ワーカーへ引き継ぎます 受益者={}, 対象={}, 上限={}",
+                ids.size(), ordered.size(), scopeInlineLimit);
+        submitBulkJob(ordered);
+        return List.of();
+    }
+
+    /**
+     * 期末の近い順に並べた候補を 1 件のジョブとして専用ワーカーへ投入する。拒否されるのはこの新規ジョブの投入だけで、
+     * 拒否は ERROR を残して呼び出し元へ投げる（受付済みのジョブの続きは再投入しないので拒否されない）。
+     */
+    private void submitBulkJob(List<UUID> ordered) {
+        try {
+            bulkEligibilityExecutor.execute(() -> runBulkJob(ordered));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            log.error("適格喪失の再判定: 一括退出の専用ワーカーへの投入が拒否されました（未処理は日次整合バッチが拾い直します）"
+                    + " 未処理={}", ordered.size(), e);
+            throw e;
+        }
+    }
+
+    /**
+     * 受付済みのジョブを同じワーカーの中で最後まで処理する。上限件数ずつ区切って処理し（契約ごとの予約は Runner が
+     * 個別にコミットする）、ある範囲が失敗しても ERROR を残して残りの範囲を続ける（受付済みの残りを失わない）。
+     */
+    private void runBulkJob(List<UUID> ordered) {
+        int step = Math.max(scopeInlineLimit, 1);
+        for (int from = 0; from < ordered.size(); from += step) {
+            int to = Math.min(from + step, ordered.size());
+            try {
+                process(ordered.subList(from, to));
+            } catch (RuntimeException e) {
+                // この範囲の失敗は次回の再判定・日次整合バッチが拾い直す。残りの範囲は続けて処理する。
+                log.error("適格喪失の再判定: 一括退出の再判定が範囲の途中で失敗しました 範囲={}..{}, 全体={}",
+                        from, to, ordered.size(), e);
+            }
+        }
     }
 
     /** スコープ全体の ACTIVE/PAST_DUE 契約を再判定する（スコープの削除・アーカイブ・設定変更のきっかけ）。 */

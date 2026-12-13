@@ -462,8 +462,11 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "K6: {0}")
     // remind は是正前から FOR UPDATE を使わず Valkey のロックで直列化している（殿の判断 2026-10-03）ので対象外。
-    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = "REMIND")
-    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind は対象外）")
+    // DELETE_SCHEDULE は親行を FOR UPDATE NOWAIT で取り、取れなければトランザクション外で 50ms 眠って再試行する
+    // （1 秒で 409 SHIFT_018）。要求スレッドの大半が sleep 中で「*ForUpdate の中にいる」瞬間が確定しないため
+    // 待機前提のこのテストから外し、下の「スケジュール削除は親行ロック中に NOWAIT で 409」で確定的に検証する。
+    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
+    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
@@ -495,6 +498,44 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         } finally {
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("K6: スケジュール削除は親行を別 tx が握っていると NOWAIT で待たず 409 SHIFT_018、解放後は 204")
+    void スケジュール削除は親行ロック中にNOWAITで409() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLocks(scheduleId, false, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            SqlIntentCounter.reset();
+            // 取れなければトランザクション外で再試行し 1 秒で打ち切る。行ロックを待ち続けるなら 8 秒以内に返らない。
+            MvcResult result = assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+                setAuth(adminId);
+                try {
+                    return mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            String content = result.getResponse().getContentAsString();
+            assertThat(result.getResponse().getStatus()).as(content).isEqualTo(409);
+            assertThat((String) JsonPath.read(content, "$.error.code"))
+                    .isEqualTo(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT.getCode());
+            assertThat(SqlIntentCounter.capturedSqls().stream()
+                    .filter(q -> isSelectFrom(q, "shift_schedules") && q.toLowerCase().contains(" for update nowait"))
+                    .count()).as("親スケジュールを FOR UPDATE NOWAIT で取りに行く").isGreaterThanOrEqualTo(1);
+        } finally {
+            release.countDown();
+            holder.get(60, TimeUnit.SECONDS);
+        }
+        setAuth(adminId);
+        try {
+            assertThat(mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn().getResponse().getStatus())
+                    .as("ロック解放後の削除").isEqualTo(204);
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 

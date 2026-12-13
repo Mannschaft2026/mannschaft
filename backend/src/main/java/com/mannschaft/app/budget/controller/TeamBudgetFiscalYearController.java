@@ -1,6 +1,7 @@
 package com.mannschaft.app.budget.controller;
 
 import com.mannschaft.app.budget.dto.CreateFiscalYearRequest;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.budget.dto.FiscalYearResponse;
 import com.mannschaft.app.budget.dto.ScopedCreateFiscalYearRequest;
 import com.mannschaft.app.budget.service.BudgetFiscalYearService;
@@ -33,6 +34,8 @@ public class TeamBudgetFiscalYearController {
 
     private final BudgetFiscalYearService budgetFiscalYearService;
     private final AccessControlService accessControlService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームに紐づく会計年度一覧を取得する。
@@ -44,6 +47,7 @@ public class TeamBudgetFiscalYearController {
     public ApiResponse<List<FiscalYearResponse>> list(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        teamContentCapGuard.requireWithinCap(userId, teamId);
         return ApiResponse.of(budgetFiscalYearService.listByScope("TEAM", teamId));
     }
 

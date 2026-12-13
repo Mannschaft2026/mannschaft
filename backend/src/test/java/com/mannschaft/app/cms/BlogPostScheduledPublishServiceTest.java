@@ -80,6 +80,18 @@ class BlogPostScheduledPublishServiceTest {
     @InjectMocks
     private BlogPostService service;
 
+
+    /**
+     * CMP-261207-0832: チーム・組織の記事を直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT の DEPUTY_ADMIN）だけ
+     * （作者本人であることでは通さない）。既定では作者 {@code USER_ID} をそのスコープの管理者として扱う。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void 作者はスコープ管理者() {
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+    }
+
     private static final Long TEAM_ID = 1L;
     private static final Long USER_ID = 100L;
     private static final Long OTHER_USER_ID = 999L;
@@ -186,7 +198,7 @@ class BlogPostScheduledPublishServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             // 投稿者本人でもスコープ ADMIN でもないため、書込の門で弾かれる
             // （閲覧判定 canView は既定 false＝閲覧不可なので不存在と同一の 404。CMP-261125-2033）
-            given(accessControlService.isAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(accessControlService.hasAdminOrPermissionInScope(OTHER_USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             PublishRequest request =
                     new PublishRequest("PUBLISHED", LocalDateTime.now().plusDays(3), null);
 
@@ -242,6 +254,9 @@ class BlogPostScheduledPublishServiceTest {
         @DisplayName("AC-17: セルフレビュー PUBLISH は予約時刻を持つ記事を DRAFT のまま据え置く")
         void ac17_セルフレビュー公開は予約時刻を尊重する() {
             BlogPostEntity scheduled = createPostEntity(PostStatus.PENDING_SELF_REVIEW);
+            // CMP-261207-0832: セルフレビューは個人ブログだけの機能（チーム・組織の記事は 409 CMS_008）なので、個人記事で確かめる
+            ReflectionTestUtils.setField(scheduled, "teamId", null);
+            ReflectionTestUtils.setField(scheduled, "userId", USER_ID);
             ReflectionTestUtils.setField(scheduled, "publishedAt", LocalDateTime.now().plusDays(3));
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(scheduled));
             given(postRepository.save(scheduled)).willReturn(scheduled);

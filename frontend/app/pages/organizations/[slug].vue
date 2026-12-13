@@ -41,13 +41,22 @@ const orgSlug = computed(() => String(route.params.slug))
 const {
   roleName,
   roleResolved,
+  roleLoadFailed,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissionsConfirmed: canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
+  can,
 } = useRoleAccess('organization', orgSlug)
+
+/**
+ * ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。ブログ一覧の canWriteBlog と同じ判定）。
+ * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
+ */
+const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
 const {
   settings: widgetVisibilitySettings,
@@ -165,6 +174,8 @@ const {
   },
   roleAccess: { roleName, loadPermissions },
   refreshDetail: fetchOrg,
+  // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
+  extendedScopeOpen: useExtendedScopeOpen(),
 })
 
 const {
@@ -507,9 +518,12 @@ const memberTabActive = computed(() =>
   matchedShellSegment.value === 'member-profiles' ? 'member-profiles' : 'members',
 )
 
+const { filterAvailable } = useRouteAvailability()
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/organizations/${orgSlug.value}`
-  return [
+  // 範囲外（閉鎖中の supporters・reservations など）への導線は共通部品で絞る（陣 A4-2・CMP-261201-2347）。
+  // ScopePageShell も同じ判定で絞るが、タブ表の側でも通して静的番人（scope_in_closed_links.py）の型にそろえる。
+  return filterAvailable([
     {
       key: 'dashboard',
       to: base,
@@ -579,7 +593,7 @@ const tabs = computed<ScopeTab[]>(() => {
       labelKey: 'orgShell.tab.modules',
       visible: isAdmin.value && adminLens.value,
     },
-  ]
+  ], tab => tab.to)
 })
 
 // =============================================================================
@@ -595,6 +609,8 @@ provideOrgShellContext({
   org: computed(() => org.value),
   displayName,
   roleName,
+  roleResolved,
+  roleLoadFailed,
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
@@ -656,6 +672,7 @@ provideOrgShellContext({
             :role-name="roleName"
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
+            :can-post-blog="canPostBlog"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

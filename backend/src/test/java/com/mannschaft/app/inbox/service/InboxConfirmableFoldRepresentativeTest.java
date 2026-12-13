@@ -59,7 +59,8 @@ class InboxConfirmableFoldRepresentativeTest {
         given(suggestionRules.suggest(any(), any())).willReturn(List.of());
         service = new InboxAggregationService(
                 List.of(notificationAdapter, confirmableAdapter),
-                priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository, suggestionRules);
+                priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository, suggestionRules,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
     }
 
     private static InboxItemDto item(InboxSourceType type, Long sourceId, InboxPriority priority,

@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1425",
+  "scope": "app",
+  "implementation": {
+    "pr": 5598,
+    "sha": "0395b9dbe660a84b070496401d6f165dbb5c998e",
+    "note": "本行の本体の変更は #5521（head d5226f0da58eb2e78f513609dada3413bd480d85）。#5521 は公開フラグの読込契機の変更（意図どおり）で既存5 spec の HTTP 回数の期待と食い違い、Install（vitest）failure のままマージされた。PR 自身が原因の失敗は baseFailureWaivers の対象外なので、main を緑に戻した追随 #5598 を最終形の実装PRとして記録し、#5521 の破損は regressions に記録する（前例: CMP-261004-1816 の後続PR方式）",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48292914154,
+        "baseEvidenceRunIds": [
+          48293080560,
+          48291951666
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "フラグ OFF でグローバルサイドバーの「シフト管理」「マイシフト」が出ない（ゲート対象外は出る。ON で出る・後から ON で現れる）",
+      "tests": [
+        {
+          "name": "useAppNavGroups.spec.ts CMP-261014-1425 群",
+          "evidence": "frontend/tests/unit/composables/useAppNavGroups.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "フラグ OFF でチームサイドバーの「シフト」「シフト設定」が出ない",
+      "tests": [
+        {
+          "name": "TeamSidebarShift.spec.ts TEAM-SB-SFT-001〜007",
+          "evidence": "frontend/tests/unit/components/TeamSidebarShift.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "SPA ログイン直後（どの経路でも）公開フラグが読み込まれ、ゲート対象ナビが出る。同意待ちは読まない・失敗時は遷移で取り直す・再ログインで読み直す",
+      "tests": [
+        {
+          "name": "feature-flags-login.spec.ts AC-1〜5",
+          "evidence": "frontend/tests/unit/plugins/feature-flags-login.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ログイン時のフラグ取得が、画面単位で外部 HTTP を数える既存 spec の回数に混ざらない（期待値・HTTP 回数の検証は緩めない）",
+      "tests": [
+        {
+          "name": "WidgetRanch.account.spec.ts",
+          "evidence": "frontend/app/components/widgets/WidgetRanch.account.spec.ts"
+        },
+        {
+          "name": "settings/index.spec.ts",
+          "evidence": "frontend/app/pages/settings/index.spec.ts"
+        },
+        {
+          "name": "system-admin/ranch.spec.ts",
+          "evidence": "frontend/app/pages/system-admin/ranch.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機: SPA ログイン直後に両ナビへシフト導線、FEATURE_SHIFT_ENABLED OFF で両方から消え直打ちは /dashboard、ON で復帰",
+      "tests": [
+        {
+          "name": "実機E2E #5521",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48292913931,
+      "note": "PR #5598: Frontend — CI (PR Check) success（vitest 全量 green）"
+    },
+    {
+      "runId": 48292913990,
+      "note": "PR #5598: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48292913995,
+      "note": "PR #5598: Backend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5521"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "#5521 で公開フラグを認証状態の変化ごとに読むようにした結果、beforeEach でログインする nuxt 環境の既存5 spec（WidgetRanch.account・settings/index・system-admin/ranch・my/ranch/assignment.confirmed・system-admin/teams/deleted）の外部 HTTP 回数に1件余分に混ざり、#5521 の Install（vitest）が failure のままマージされて main も赤になった。追随 #5598 で5 spec の公開フラグ読取 API だけを差し替えた（期待値・回数の検証・skip は変えていない）",
+      "test": "上記5 spec（計11件）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48063933854/job/147468887644",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48292913931"
+    }
+  ]
+}

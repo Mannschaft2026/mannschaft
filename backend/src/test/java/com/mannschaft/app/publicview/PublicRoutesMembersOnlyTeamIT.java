@@ -133,6 +133,48 @@ class PublicRoutesMembersOnlyTeamIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("CMP-261124-0159 PR-Z3: チーム slug 解決は非公開チームでも CURRENT を返し、JSON のキーは status と canonicalSlug に限る（チーム名等を返さない。slug の実在は非機密＝対象外）")
+    void チームslug解決は実データを返さない() throws Exception {
+        String teamName = (String) em.createNativeQuery("SELECT name FROM teams WHERE id = :id")
+                .setParameter("id", fixture.teamId).getSingleResult();
+        for (Long viewer : viewers()) {
+            Resp resp = perform(get("/api/v1/public/teams/slug-resolve").param("slug", fixture.teamSlug), viewer);
+            assertThat(resp.status()).as("viewer=%s %s", viewer, resp).isEqualTo(200);
+            JsonNode json = objectMapper.readTree(resp.body());
+            List<String> keys = new java.util.ArrayList<>();
+            json.fieldNames().forEachRemaining(keys::add);
+            assertThat(keys).as("viewer=%s キー", viewer).isNotEmpty().isSubsetOf("status", "canonicalSlug");
+            assertThat(json.path("status").asText()).as("viewer=%s", viewer).isEqualTo("CURRENT");
+            assertThat(resp.body()).as("viewer=%s", viewer).doesNotContain(teamName);
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-Z3: 公開チーム検索は未ログイン・部外者・サポーターのどれでも、公開中は実データが見え、非公開化後は 200 のまま対象が消える")
+    void チーム検索は非公開化後に対象が消える() throws Exception {
+        String teamName = (String) em.createNativeQuery("SELECT name FROM teams WHERE id = :id")
+                .setParameter("id", fixture.teamId).getSingleResult();
+        String keyword = teamName.substring("上限試練チーム".length());
+        ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "PUBLIC");
+        em.flush();
+        em.clear();
+        for (Long viewer : viewers()) {
+            Resp open = perform(get("/api/v1/public/teams/search").param("keyword", keyword), viewer);
+            assertThat(open.status()).as("公開中 viewer=%s %s", viewer, open).isEqualTo(200);
+            assertThat(open.body()).as("公開中 viewer=%s", viewer).contains(teamName).contains(fixture.teamSlug);
+        }
+        ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "MEMBERS_AND_ABOVE");
+        em.flush();
+        em.clear();
+        for (Long viewer : viewers()) {
+            Resp capped = perform(get("/api/v1/public/teams/search").param("keyword", keyword), viewer);
+            assertThat(capped.status()).as("非公開化後 viewer=%s %s", viewer, capped).isEqualTo(200);
+            assertThat(capped.body()).as("非公開化後 viewer=%s", viewer)
+                    .doesNotContain(teamName).doesNotContain(fixture.teamSlug);
+        }
+    }
+
+    @Test
     @DisplayName("非公開チームを論理削除しても、公開ユーザープロフィールの投稿一覧に投稿が戻らない（公開チームの投稿は従来どおり含む）")
     void ユーザーの公開投稿一覧_論理削除後も非表示() throws Exception {
         for (Long viewer : viewers()) {

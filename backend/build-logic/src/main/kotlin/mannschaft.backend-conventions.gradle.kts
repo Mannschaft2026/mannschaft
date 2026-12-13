@@ -541,19 +541,23 @@ tasks.withType<Test> {
         // verifyShardCoverage タスクも同じ関数・同じ実行集合の作り方を使う（二重実装の禁止）。
         val weightsFile = file("src/test/resources/shard-weights.properties")
         val weights = ShardAssignment.loadWeights(weightsFile)
+        // Spring テストコンテキスト構成の対応表（CMP-261108-1103）。同じ構成のクラスを同じ shard へ寄せる。
+        // 表が無ければ従来どおりクラス単位の LPT になる。
+        val contextGroupsFile = file("src/test/resources/shard-context-groups.properties")
+        val contextGroups = ShardAssignment.loadContextGroups(contextGroupsFile)
         // 実行対象のトップレベルクラス集合は、コンパイル済みクラスから「クラス走査の直前（実行時）」に
         // 1 回だけ作る（構成時にはまだコンパイルされていない）。重み表に無いクラスもハッシュではなく
         // 既定重み（重み表の中央値）付きで貪欲法に参加させる。
         val assignment by lazy {
             val compiled = CompiledTestClassScanner.scan(testClassesDirs.files)
             val runnable = ShardAssignment.runnableTopLevelClasses(compiled, excludeMigrationTests, isArchUnitTask)
-            val result = ShardAssignment.assignShards(runnable, weights, shardTotal)
+            val result = ShardAssignment.assignShards(runnable, weights, shardTotal, contextGroups)
             val defaultWeight = ShardAssignment.defaultWeight(weights)
-            val shardTotals = DoubleArray(shardTotal)
-            result.forEach { (fqcn, idx) -> shardTotals[idx] += weights[fqcn] ?: defaultWeight }
+            val shardTotals = ShardAssignment.predictedShardSeconds(result, weights, shardTotal, contextGroups)
             logger.lifecycle(
                 "[shard] 重み表 ${weightsFile.name}（${weights.size} 件・既定重み %.3f 秒）で".format(defaultWeight) +
                     " ${result.size} クラス（うち未掲載 ${ShardBalanceGuard.unlistedCount(runnable, weights)}）を貪欲法で割り付けた" +
+                    "（構成対応 ${if (contextGroups.isEmpty()) "なし" else "${contextGroups.classKey.size} クラス・${contextGroups.keyCost.size} 構成"}）" +
                     "（excludeMigrationTests=$excludeMigrationTests）。" +
                     "shard 別予測合計(秒): " + shardTotals.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
             )
@@ -830,6 +834,7 @@ tasks.register("verifyShardCoverage") {
 
         val weightsFile = file("src/test/resources/shard-weights.properties")
         val rawWeights = ShardAssignment.loadWeights(weightsFile)
+        val contextGroups = ShardAssignment.loadContextGroups(file("src/test/resources/shard-context-groups.properties"))
         // 実行側（Test.exclude）と同じ走査・同じ関数で「実行対象のトップレベルクラス集合」を作る。
         val compiledTestClasses = CompiledTestClassScanner.scan(classesDirs)
 
@@ -838,14 +843,15 @@ tasks.register("verifyShardCoverage") {
             excludeMigrationTests: Boolean,
             weightsInput: Map<String, Double>,
             archUnitTask: Boolean = false,
+            groupsInput: ShardAssignment.ContextGroups = ShardAssignment.ContextGroups.EMPTY,
         ) {
             // Test.exclude 側と同じ関数・同じ集合の作り方で割り当てを求める（二重実装の禁止）。
             val runnable = ShardAssignment.runnableTopLevelClasses(compiledTestClasses, excludeMigrationTests, archUnitTask)
-            val assignment = ShardAssignment.assignShards(runnable, weightsInput, total)
+            val assignment = ShardAssignment.assignShards(runnable, weightsInput, total, groupsInput)
             val defaultWeight = ShardAssignment.defaultWeight(weightsInput)
+            val predicted = ShardAssignment.predictedShardSeconds(assignment, weightsInput, total, groupsInput)
 
             val shardCounts = IntArray(total)
-            val shardSeconds = DoubleArray(total)
             val zeroButShouldBeOne = mutableListOf<String>()
             val multiAssigned = mutableListOf<Pair<String, Int>>()
             val migrationLeaked = mutableListOf<String>()
@@ -869,10 +875,7 @@ tasks.register("verifyShardCoverage") {
                     val executedHere = !shardExcluded && !migrationFilterExcluded
                     if (executedHere) {
                         includedCount++
-                        if (isTopLevelFile) {
-                            shardCounts[shardIndex]++
-                            shardSeconds[shardIndex] += (weightsInput[cf.topLevelFqcn] ?: defaultWeight)
-                        }
+                        if (isTopLevelFile) shardCounts[shardIndex]++
                     }
                 }
                 if (migrationExcluded) {
@@ -919,8 +922,9 @@ tasks.register("verifyShardCoverage") {
             logger.lifecycle(
                 "[verifyShardCoverage] [$label] shard別実行クラス数: " +
                     shardCounts.mapIndexed { i, c -> "$i=$c" }.joinToString(", ") +
-                    " / shard別予測合計秒(未掲載は既定重み ${"%.3f".format(defaultWeight)} 秒): " +
-                    shardSeconds.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
+                    " / shard別予測合計秒(未掲載は既定重み ${"%.3f".format(defaultWeight)} 秒" +
+                    (if (groupsInput.isEmpty()) "" else "・構成対応あり（正味＋構成ごとの読み込み1回）") + "): " +
+                    predicted.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
             )
 
             if (zeroButShouldBeOne.isNotEmpty()) {
@@ -962,13 +966,15 @@ tasks.register("verifyShardCoverage") {
 
         verifyProfile("重み表なし・migration除外なし（フル実行プロファイル）", false, emptyMap())
         verifyProfile("重み表なし・migration除外あり（通常PRプロファイル）", true, emptyMap())
-        verifyProfile("重み表あり・migration除外なし（nightly-fullプロファイル）", false, rawWeights)
-        verifyProfile("重み表あり・migration除外あり（通常PRプロファイル）", true, rawWeights)
+        verifyProfile("重み表あり・migration除外なし（nightly-fullプロファイル）", false, rawWeights, groupsInput = contextGroups)
+        verifyProfile("重み表あり・migration除外あり（通常PRプロファイル）", true, rawWeights, groupsInput = contextGroups)
+        // 構成対応表が無い・読めない場合の従来経路（クラス単位の LPT）も同じ検査を通ることを確かめる。
+        verifyProfile("重み表あり・構成対応なし・migration除外あり", true, rawWeights)
         // archUnitTest（@AnalyzeClasses も実行集合に数える）の割り当てでも同じ検査を行う。
         verifyProfile("archUnitTest・重み表あり・migration除外なし", false, rawWeights, archUnitTask = true)
         verifyProfile("archUnitTest・重み表あり・migration除外あり", true, rawWeights, archUnitTask = true)
 
-        logger.lifecycle("[verifyShardCoverage] OK: 通常 :test の4プロファイルと archUnitTest の2プロファイルで、全クラスが" +
+        logger.lifecycle("[verifyShardCoverage] OK: 通常 :test の5プロファイルと archUnitTest の2プロファイルで、全クラスが" +
             "ちょうど1 shard・migration漏れ・ネスト分断なしを確認した")
 
         // 重み表の鮮度と shard 偏りの番人（CMP-261111-0508）。full 集合（migration 込み）で未掲載数を1回、
@@ -979,12 +985,12 @@ tasks.register("verifyShardCoverage") {
             "[verifyShardCoverage] 番人実測: 実行対象 ${fullRunnable.size} クラス / 重み表未掲載 " +
                 "${ShardBalanceGuard.unlistedCount(fullRunnable, rawWeights)} 件（上限 ${ShardBalanceGuard.MAX_UNLISTED_CLASSES}） / " +
                 "予測 max/avg 比 full=%.4f, migration除外=%.4f（上限 %.2f）".format(
-                    ShardBalanceGuard.predictedImbalanceRatio(fullRunnable, rawWeights, total),
-                    ShardBalanceGuard.predictedImbalanceRatio(migrationExcludedRunnable, rawWeights, total),
+                    ShardBalanceGuard.predictedImbalanceRatio(fullRunnable, rawWeights, total, contextGroups),
+                    ShardBalanceGuard.predictedImbalanceRatio(migrationExcludedRunnable, rawWeights, total, contextGroups),
                     ShardBalanceGuard.MAX_IMBALANCE_RATIO,
                 )
         )
-        val balanceViolations = ShardBalanceGuard.violations(fullRunnable, rawWeights, total)
+        val balanceViolations = ShardBalanceGuard.violations(fullRunnable, rawWeights, total, contextGroups)
         balanceViolations.forEach { logger.error("[verifyShardCoverage] $it") }
         require(balanceViolations.isEmpty()) {
             "重み表の鮮度または shard 偏りの番人に違反した（${balanceViolations.size} 件。詳細は上のログを参照）"
