@@ -19,7 +19,6 @@ const loadError = ref(false)
 let loadRequestId = 0
 
 const scopeKey = computed(() => props.scopeType === 'team' ? 'team' : 'organization')
-const planUrl = computed(() => `/billing/plans?scope=${props.scopeType}&slug=${encodeURIComponent(props.slug)}`)
 const modules = computed<ModuleCatalogItem[]>(() => catalog.value?.modules ?? [])
 
 async function loadGuide(): Promise<void> {
@@ -134,9 +133,9 @@ onMounted(loadGuide)
             <dt class="font-semibold">{{ t('scopeGuide.paidQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               {{ t('scopeGuide.paidAnswer') }}
-              <NuxtLink :to="planUrl" class="ml-1 text-primary underline">
+              <GuardedLink :to="`/billing/plans?scope=${scopeType}&slug=${encodeURIComponent(slug)}`" class="ml-1 text-primary underline">
                 {{ t('scopeGuide.viewPlans') }}
-              </NuxtLink>
+              </GuardedLink>
             </dd>
           </div>
           <div>

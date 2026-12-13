@@ -1,5 +1,6 @@
 package com.mannschaft.app.cspreport.service;
 
+import com.mannschaft.app.common.security.CapabilityUrlPaths;
 import com.mannschaft.app.cspreport.dto.CspReportRequest;
 import com.mannschaft.app.cspreport.entity.CspReportEntity;
 import com.mannschaft.app.cspreport.repository.CspReportRepository;
@@ -72,6 +73,11 @@ public class CspReportService {
     /**
      * 保存・集約・ログに渡す前にURLの秘密部分を除く。pathはdecodeしない。
      * CSPのinline/eval等の分類は維持し、data/blobは埋込み内容を保持しない。
+     *
+     * <p>userinfo・query・fragmentを除いたうえで、pathに埋め込まれたcapability（招待・共有・プレビューのトークン）を
+     * {@link CapabilityUrlPaths#redact(String)} で {@code {token}}・{@code {redacted}} に置き換える（CMP-261212-1303）。
+     * 戻り値をhash・DB・ログの3か所に同じ値で渡すので、トークンだけが違うレポートは1行に集約される。
+     * 1000字の上限は伏せた後の長さで判定する。</p>
      */
     private String normalizeUri(String value) {
         if (value == null) {
@@ -91,7 +97,7 @@ public class CspReportService {
             if (authority != null) {
                 String hostAndPort = authority.substring(authority.lastIndexOf('@') + 1);
                 canonical = (scheme == null ? "" : scheme + ":") + "//" + hostAndPort
-                        + nullToEmpty(uri.getRawPath());
+                        + CapabilityUrlPaths.redact(nullToEmpty(uri.getRawPath()));
             } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                 return INVALID_URI;
             } else {
@@ -105,9 +111,9 @@ public class CspReportService {
                 if (fragment >= 0) {
                     end = Math.min(end, fragment);
                 }
-                canonical = value.substring(0, end);
+                canonical = CapabilityUrlPaths.redact(value.substring(0, end));
             }
-            // 切り詰めはpercent escapeやsurrogateを分断するため、超過は固定値にする。
+            // 切り詰めはpercent escapeやsurrogateを分断するため、超過は固定値にする（判定は伏せた後の長さ）。
             return canonical.length() <= MAX_URI_LENGTH ? canonical : INVALID_URI;
         } catch (IllegalArgumentException exception) {
             return INVALID_URI;
