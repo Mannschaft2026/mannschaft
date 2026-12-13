@@ -11,6 +11,7 @@ import { dirname, resolve } from 'node:path'
  * （さもないとキーが生表示され、stats / template が root を汚す）。
  * common.json にも activity.* があるため、ロケールファイル同士を deep merge しても、同じ葉キーを奪い合わないこと。
  * 6言語（ja と ja 以外の5言語）すべてが同じ形であること。
+ * 統計の文言（activity.stats）は CMP-261124-0159 PR-A2 で common.json へ一本化した（F06.4 §15.6）。
  */
 const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 const here = dirname(fileURLToPath(import.meta.url))
@@ -49,14 +50,16 @@ describe.each(LANGS)('activity.json の名前空間（%s）', (lang) => {
     expect(Object.keys(readJson(lang, 'activity.json'))).toEqual(['activity'])
   })
 
-  it('AC-78: activity.stats / activity.template / activity.member_fields が解決できる', () => {
+  it('AC-78: activity.template / activity.member_fields が解決できる（stats は common.json へ一本化。CMP-261124-0159 PR-A2）', () => {
     const activity = readJson(lang, 'activity.json').activity as Json
     expect(isObj(activity)).toBe(true)
-    for (const key of ['stats', 'template', 'member_fields']) {
+    for (const key of ['template', 'member_fields']) {
       expect(isObj(activity[key]), `activity.${key}`).toBe(true)
     }
-    expect(typeof (activity.stats as Json).title).toBe('string')
-    expect(((activity.stats as Json).title as string).length).toBeGreaterThan(0)
+    expect(activity.stats).toBeUndefined()
+    const stats = (readJson(lang, 'common.json').activity as Json).stats as Json
+    expect(typeof stats.title).toBe('string')
+    expect((stats.title as string).length).toBeGreaterThan(0)
   })
 
   it('AC-78: nuxt.config の files に activity.json が登録されている', () => {
@@ -77,7 +80,7 @@ describe.each(LANGS)('activity.json の名前空間（%s）', (lang) => {
     deepMerge(merged, JSON.parse(JSON.stringify(readJson(lang, 'activity.json'))) as Json)
     const mergedActivity = merged.activity as Json
     expect(typeof mergedActivity.pageTitle, 'common.json 側 activity.pageTitle が残る').toBe('string')
-    expect(isObj(mergedActivity.stats), 'activity.json 側 activity.stats が残る').toBe(true)
+    expect(isObj(mergedActivity.stats), 'common.json 側 activity.stats が残る').toBe(true)
     expect(isObj(mergedActivity.template), 'activity.json 側 activity.template が残る').toBe(true)
   })
 })

@@ -451,6 +451,13 @@ class UserRoleDistributionAudienceMembershipsRepositoryTest extends AbstractMySq
         flushClear();
 
         List<Long> paged = keysetAll(rootOrg, false, MAX_DEPTH, 5);
+        // CMP-261124-0159 PR-N: 和集合の外側の上限は Pageable が LIMIT として付ける（両方の枝が行を返しても 1 ページは chunk 件以下。
+        // 外側に上限が無いと、末尾の user_id をカーソルにしたときもう一方の枝の未返却分を飛ばす）
+        assertThat(com.mannschaft.app.notification.fanout.FanoutRecipientRowMapper.userIdsOf(
+                        userRoleRepository.findDistributionUserIdsForOrganizationRecursiveKeyset(
+                                rootOrg, false, MAX_DEPTH, 0L, 5, PageRequest.of(0, 5))))
+                .as("1 ページは和集合の先頭 chunk 件（両枝の合計で chunk 件を超えない）")
+                .containsExactlyElementsOf(expected.stream().sorted().limit(5).toList());
 
         assertThat(paged).as("ページ境界で重複が出ていないこと").doesNotHaveDuplicates();
         assertThat(paged).as("ページ境界で行が飛んでいないこと").containsExactlyInAnyOrderElementsOf(expected);

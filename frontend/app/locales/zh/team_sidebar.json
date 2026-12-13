@@ -62,7 +62,8 @@
       "snsSettings": "社交媒体设置",
       "scheduleSettings": "日程设置",
       "bulletinCategories": "公告栏分类管理",
-      "signage": "数字标牌"
+      "signage": "数字标牌",
+      "blogSettings": "博客设置"
     }
   }
 }

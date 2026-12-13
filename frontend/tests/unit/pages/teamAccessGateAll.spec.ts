@@ -54,6 +54,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "school-attendance/statistics.vue": { api: ["/teams/a/attendance/statistics/monthly"] },
   "school-attendance/transition-alerts.vue": { api: ["/teams/a/attendance/transition-alerts"] },
   "service-records.vue": { api: ["/teams/a/service-records"] },
+  "activity-stats.vue": { api: ["/teams/a/me/permissions"], ui: ["activity-stats-panel-stub","scopeid=\"42\""] },
   "activity-templates.vue": { api: ["/teams/a/me/permissions","/activity-templates"], ui: ["activity-template-form-stub","scopeid=\"42\""] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },

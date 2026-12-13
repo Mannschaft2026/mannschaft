@@ -139,6 +139,8 @@ const {
   },
   roleAccess: { roleName, loadPermissions },
   refreshDetail: fetchTeam,
+  // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
+  extendedScopeOpen: useExtendedScopeOpen(),
 })
 
 // =============================================================================
@@ -638,9 +640,12 @@ const memberTabActive = computed(() =>
   matchedShellSegment.value === 'member-profiles' ? 'member-profiles' : 'members',
 )
 
+const { filterAvailable } = useRouteAvailability()
 const tabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
-  return [
+  // 範囲外（閉鎖中の supporters・reservations など）への導線は共通部品で絞る（陣 A4-2・CMP-261201-2347）。
+  // ScopePageShell も同じ判定で絞るが、タブ表の側でも通して静的番人（scope_in_closed_links.py）の型にそろえる。
+  return filterAvailable([
     {
       key: 'dashboard',
       to: base,
@@ -717,7 +722,7 @@ const tabs = computed<ScopeTab[]>(() => {
       labelKey: 'nav.tab',
       visible: (!!roleName.value) && featureVisibility.isVisible('nav'),
     },
-  ]
+  ], tab => tab.to)
 })
 
 // =============================================================================
