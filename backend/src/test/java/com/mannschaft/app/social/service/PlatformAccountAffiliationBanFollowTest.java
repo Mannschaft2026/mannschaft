@@ -80,7 +80,9 @@ class PlatformAccountAffiliationBanFollowTest {
     @DisplayName("P1/D-3T: Controller が取引の外で user_roles を判定し、運営アカウントのフォローを 403 にする（一般利用者は通る）")
     void Controllerが取引の外で判定する() {
         PlatformAccountAffiliationPolicy policy = new PlatformAccountAffiliationPolicy(userRoleRepository);
-        FollowController controller = new FollowController(service, policy);
+        // 先行リリース閉鎖のゲート（陣 A3-4）。個人フォロー（USER）は閉鎖対象外なので開放のモックで足りる。
+        FollowController controller = new FollowController(service,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class), policy);
         given(userRoleRepository.existsPlatformAdminRoleByUserId(PLATFORM_USER_ID)).willReturn(1L);
         given(userRoleRepository.existsPlatformAdminRoleByUserId(GENERAL_USER_ID)).willReturn(0L);
         given(followRepository.save(any(FollowEntity.class))).willAnswer(inv -> inv.getArgument(0));

@@ -5,7 +5,11 @@ import com.mannschaft.app.supporter.entity.SupporterApplicationEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -36,4 +40,22 @@ public interface SupporterApplicationRepository extends JpaRepository<SupporterA
     /** ユーザーがPEND申請中かどうか確認 */
     boolean existsByScopeTypeAndScopeIdAndUserIdAndStatus(
             String scopeType, Long scopeId, Long userId, SupporterApplicationStatus status);
+
+    /** 非公開化フロー（CMP-261124-0159）: スコープの指定ステータスの申請数（COUNT 1 本）。 */
+    long countByScopeTypeAndScopeIdAndStatus(String scopeType, Long scopeId, SupporterApplicationStatus status);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: スコープの指定ステータスの申請を一括で別ステータスへ変える（UPDATE 1 本・件数に比例しない）。
+     * 元のステータスを条件に持つため、再実行しても追加の変更は起きない（冪等）。
+     *
+     * @return 変更した申請の件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE SupporterApplicationEntity a SET a.status = :to, a.updatedAt = :now "
+            + "WHERE a.scopeType = :scopeType AND a.scopeId = :scopeId AND a.status = :from")
+    int updateStatusByScope(@Param("scopeType") String scopeType,
+                            @Param("scopeId") Long scopeId,
+                            @Param("from") SupporterApplicationStatus from,
+                            @Param("to") SupporterApplicationStatus to,
+                            @Param("now") LocalDateTime now);
 }

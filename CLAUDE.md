@@ -219,6 +219,8 @@ Mannschaft は将来のマイクロサービス分割を見据えた**モジュ�
 6. 新規テーブルは `UuidV7Entity` 継承（主キーUUIDv7。マスタテーブル・シングルトン表は自然キー/固定値IDのまま可）
 7. テナントスコープ（`organization_id` 絞り込み）Repository は `AbstractTenantAwareRepository` 継承
 
+**SYSTEM_ADMIN は運用管理専用**（2026-12-11 マスター決定）: チーム・組織の中には入れない。SYSTEM_ADMIN を理由に認可を素通しさせる分岐を新たに足さないこと（部外者と同一の応答にする）。詳細: `docs/security/03_role_authority_model.md` §3.6
+
 既存テーブルの構造・ドメイン間の参照は、まず `docs/architecture/er/README.md`（実スキーマ自動生成の E-R 図）を見ること。
 
 **DB変更・新規テーブル・ドメイン境界に関わる実装時は必ず** [`docs/architecture/domain_db_design_principles.md`](docs/architecture/domain_db_design_principles.md) **を読むこと**（コード例・例外区分の判定基準・なぜこの設計かの背景を含む詳細版）。

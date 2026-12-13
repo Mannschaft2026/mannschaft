@@ -62,7 +62,8 @@
       "snsSettings": "Configuración de redes sociales",
       "scheduleSettings": "Configuración de calendario",
       "bulletinCategories": "Categorías del tablón",
-      "signage": "Señalización digital"
+      "signage": "Señalización digital",
+      "blogSettings": "Configuración del blog"
     }
   }
 }

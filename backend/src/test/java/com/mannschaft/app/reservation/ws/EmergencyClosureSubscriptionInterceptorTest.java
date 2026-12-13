@@ -1,5 +1,7 @@
 package com.mannschaft.app.reservation.ws;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.AccessControlService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,8 +63,17 @@ class EmergencyClosureSubscriptionInterceptorTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
     private EmergencyClosureSubscriptionInterceptor interceptor;
+
+    @BeforeEach
+    void setUpInterceptor() {
+        // CMP-261124-0159 PR-WS: 判定は送出ガード・再認可と共有する EmergencyClosureStompAccess に置く
+        interceptor = new EmergencyClosureSubscriptionInterceptor(
+                new EmergencyClosureStompAccess(accessControlService, scopeContentAccessGate));
+    }
 
     @Mock
     private MessageChannel channel;

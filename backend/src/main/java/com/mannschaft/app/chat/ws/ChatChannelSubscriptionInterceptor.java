@@ -30,8 +30,8 @@ import java.util.regex.Pattern;
  *   <li><b>宛先は末尾厳密一致（{@code ^/topic/channels/(\d+)(/events)?$}）</b>。本文と events は同じメンバーシップで
  *       認可する（events は非公開チャネル・DM の存在、削除・アーカイブ時刻、kick された userId を運ぶため）。</li>
  *   <li><b>認可は SUBSCRIBE 時だけ</b>。kick された本人は、kick 前に成立した events の購読で {@code MEMBER_KICKED} を
- *       受け取れる（FE がチャネルを閉じる合図になる）。<b>既知課題</b>: kick・退出後も成立済みの本文購読
- *       {@code /topic/channels/{id}} が残り、新しい本文を受け続けられる（サーバ側で購読を外す対応は台帳で別戦役）。</li>
+ *       受け取れる（FE がチャネルを閉じる合図になる）。kick・退出・除名・非公開化の後に成立済みの購読へ本文を届けないのは
+ *       送出ガード {@code TeamContentOutboundGuardInterceptor} と既存購読の再認可（CMP-261124-0159 PR-WS・F00 §20.5.5）。</li>
  *   <li><b>チャネル以外の宛先（match live / emergency-closure / corkboard / signage 等）は素通し</b>する
  *       （パターン不一致＝認可対象外）。</li>
  *   <li><b>チャネル名前空間（{@code /topic/channels} 配下）に入るのに本体・events のどちらにも一致しない宛先は

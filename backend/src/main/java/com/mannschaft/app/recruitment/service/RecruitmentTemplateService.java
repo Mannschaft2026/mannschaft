@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.RecruitmentVisibility;
@@ -39,6 +40,8 @@ public class RecruitmentTemplateService {
     private final RecruitmentTemplateRepository templateRepository;
     private final RecruitmentCancellationPolicyService policyService;
     private final AccessControlService accessControlService;
+    /** 閲覧の在籍確認に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ===========================================
     // 取得系
@@ -50,7 +53,7 @@ public class RecruitmentTemplateService {
      */
     public Page<RecruitmentTemplateResponse> listByScope(
             RecruitmentScopeType scopeType, Long scopeId, Long userId, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
         return templateRepository.findActiveByScopeTypeAndScopeId(scopeType, scopeId, pageable)
                 .map(RecruitmentTemplateResponse::from);
     }

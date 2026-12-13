@@ -541,8 +541,9 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
         detect = job_block("backend-ci.yml", "detect")
         self.assertIn("timeout-minutes: 20", detect)
         self.assertNotIn("continue-on-error", detect, "同居 step に continue-on-error は使わない")
-        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage"):
-            self.assertIn(f"steps.{key}.outcome", detect, f"detect の outputs に {key} の outcome を出すこと")
+        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage", "screen_api_list"):
+            expected = f"steps.{key}.outputs.result" if key == "screen_api_list" else f"steps.{key}.outcome"
+            self.assertIn(expected, detect, f"detect の outputs に {key} の結果を出すこと")
             self.assertIn(f"needs.detect.outputs.{key}", gate, f"gate が {key} の outcome を検査すること")
 
 
@@ -600,6 +601,7 @@ class GateJudgementExecutionTest(unittest.TestCase):
         "DETECT_RESULT": "success", "CHANGED": "true", "SIDEBAR_CHANGED": "false", "SIDEBAR_RESULT": "skipped", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
         "ARCH_TEST_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
         "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
+        "SCREEN_API_LIST_OUTCOME": "success",
     }
     BAD = ["failure", "cancelled", "skipped", ""]
 
@@ -628,6 +630,26 @@ class GateJudgementExecutionTest(unittest.TestCase):
         skipped = {k: "skipped" for k in self.COLOCATED}
         skipped.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
         self.assertEqual(self.run_gate(**skipped), 0)
+
+    def test_screen_api_list_required_even_when_backend_unchanged(self):
+        # CMP-261212-1245: 範囲内画面 API 一覧の照合は backend 無変更（FE-only / docs-only）でも常に走り、success 必須。
+        base = {k: "skipped" for k in self.COLOCATED}
+        base.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
+        for bad in self.BAD:
+            with self.subTest(value=bad, changed="false"):
+                self.assertNotEqual(self.run_gate(**base, SCREEN_API_LIST_OUTCOME=bad), 0)
+            with self.subTest(value=bad, changed="true"):
+                self.assertNotEqual(self.run_gate(SCREEN_API_LIST_OUTCOME=bad), 0)
+
+    def test_screen_api_list_step_runs_unconditionally_and_prints_regen_command(self):
+        detect = job_block("backend-ci.yml", "detect")
+        at = detect.index("id: screen_api_list")
+        step = detect[at:at + 900]
+        self.assertNotIn("if:", step.split("run:")[0], "パス条件・backend_changed 条件を付けない（FE-only でも走らせる）")
+        self.assertIn("result=failure", step, "照合が赤でも step は失敗させず、結果を outputs に出して gate に判定させる")
+        self.assertNotIn("exit 1", step)
+        self.assertIn("test_screen_api_deps.py", step)
+        self.assertIn("extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv", step)
 
     def test_detect_not_success_fails(self):
         for result in self.BAD:

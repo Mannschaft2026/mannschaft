@@ -54,11 +54,12 @@ public class PermissionGroupService {
     /**
      * ADMIN のみが権限グループへ含めて操作できる権限。含まれる場合、DEPUTY_ADMIN 以下は
      * 作成・更新・複製・削除・割当のいずれも 403（変更前後の権限の和集合で判定。自己昇格も封じる）。
-     * 有料配信、組織への加盟操作、募集の欠席処分免除が対象。
+     * 有料配信、組織への加盟操作、募集の欠席処分免除、領収書の管理（CMP-261208-1107。委譲されていない
+     * DEPUTY_ADMIN が RECEIPT_MANAGE 入りグループを作って自分へ割り当て、管理権限を自分で得るのを封じる）が対象。
      */
     public static final List<String> ADMIN_ONLY_GRANTABLE_PERMISSIONS =
             List.of("SEND_PAID_TIMELINE", "VIEW_TIMELINE_COST", "MANAGE_ORG_AFFILIATION",
-                    "MANAGE_RECRUITMENT_PENALTIES");
+                    "MANAGE_RECRUITMENT_PENALTIES", "RECEIPT_MANAGE");
 
     /**
      * 権限グループを作成する。

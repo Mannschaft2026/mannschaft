@@ -61,4 +61,43 @@ class ExtendedScopeTypeBodyAdviceTest {
         assertThatThrownBy(() -> advice.afterBodyRead(body, null, null, Body.class, null))
                 .isInstanceOf(BusinessException.class);
     }
+
+    @Test
+    @DisplayName("閉鎖中でも scopeType=KNOWLEDGE_BASE は拒否しない（コンテンツ種別はスコープ種別の検査に掛けない。陣 A3-5b）")
+    void 閉鎖中でもナレッジベースのscopeTypeは素通し() {
+        ExtendedScopeTypeBodyAdvice advice = new ExtendedScopeTypeBodyAdvice(guardClosed());
+        Body body = new Body(10L, List.of(100L), "KNOWLEDGE_BASE");
+
+        assertThat(advice.afterBodyRead(body, null, null, Body.class, null)).isSameAs(body);
+    }
+
+    @Test
+    @DisplayName("閉鎖中でもクエリ・パス変数の scopeType=KNOWLEDGE_BASE はインターセプタで拒否しない（陣 A3-5b）")
+    void 閉鎖中でもナレッジベースはインターセプタを通る() throws Exception {
+        ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
+        given(gate.isClosed()).willReturn(true);
+        ExtendedScopeTypeInterceptor interceptor = new ExtendedScopeTypeInterceptor(new ExtendedScopeTypeGuard(gate));
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addParameter("scopeType", "KNOWLEDGE_BASE");
+        request.addParameter("scope_type", "knowledge-base");
+        request.setAttribute(org.springframework.web.servlet.HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
+                java.util.Map.of("scopeType", "KNOWLEDGE_BASE"));
+
+        assertThat(interceptor.preHandle(request, new org.springframework.mock.web.MockHttpServletResponse(), null))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("閉鎖中のインターセプタは範囲外のスコープ種別を従来どおり拒否する（対照）")
+    void 閉鎖中のインターセプタは範囲外を拒否() {
+        ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
+        given(gate.isClosed()).willReturn(true);
+        ExtendedScopeTypeInterceptor interceptor = new ExtendedScopeTypeInterceptor(new ExtendedScopeTypeGuard(gate));
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addParameter("scopeType", "VILLAGE");
+
+        assertThatThrownBy(() -> interceptor.preHandle(request,
+                new org.springframework.mock.web.MockHttpServletResponse(), null))
+                .isInstanceOf(BusinessException.class);
+    }
 }

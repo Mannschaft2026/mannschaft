@@ -2,6 +2,7 @@ package com.mannschaft.app.ticket.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.ticket.TicketErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -44,11 +45,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class TicketAccessGuard {
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身を返さない書き込み（購入導線）の在籍確認を共通の門の書き込み用入口へ書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 指定チームのメンバー（SUPPORTER を含む）であることを要求する
-     * （チーム内 read および購入導線の入口）。
+     * （<b>中身を返さない書き込み＝購入導線（Checkout Session 作成）の入口</b>）。
      * 非メンバーは 403（COMMON_002）。
+     *
+     * <p>CMP-261124-0159: 中身を返す読み取り（商品一覧など）は本メソッドではなく
+     * {@link TicketContentAccessGate#requireReadable}（親チーム上限つきの共通の門）を使う。</p>
      *
      * <p>{@code accessControlService.checkMembership} は {@code memberships} の
      * {@code role_kind} を絞らないため、MEMBER と SUPPORTER の双方が通る。</p>
@@ -57,7 +63,7 @@ public class TicketAccessGuard {
      * @param userId 操作ユーザー ID
      */
     public void requireTeamMember(Long teamId, Long userId) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
     }
 
     /**

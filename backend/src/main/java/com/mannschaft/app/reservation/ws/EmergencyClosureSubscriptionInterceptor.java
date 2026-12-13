@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.ws;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.common.websocket.StompRejectedException;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,9 @@ import java.util.regex.Pattern;
  *       独自 visibility 述語・役割 gate は書かない
  *       （メモリ教訓「可視性は必ず F00 / 正準サービス経由」「独自述語は漏洩源」）。
  *       予約一覧の管理操作（{@code canManage=isAdminOrDeputy}）と権限基準を統一する。</li>
+ *   <li>CMP-261124-0159 PR-WS: チームの中身を読む共通の門の親チーム上限（{@link ScopeContentAccessGate#isBeyondTeamContentCap}）を
+ *       AND する（非公開チームでは正式メンバー以上。SYSTEM_ADMIN を免除しない）。判定は送出ガード・既存購読の再認可と共有する
+ *       {@link EmergencyClosureStompAccess} に置く。</li>
  *   <li>teamId は宛先パターンから抽出し、{@code isAdminOrAbove(userId, teamId, "TEAM")} で
  *       <b>その teamId に対する ADMIN / DEPUTY_ADMIN ロール</b>を判定するため、他チーム管理者による越境（IDOR）も遮断される。</li>
  *   <li>未認証（session userId=null）は ADMIN / DEPUTY_ADMIN ではあり得ないため購読を拒否する
@@ -59,8 +63,6 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
     /** CONNECT 時に {@code WebSocketAuthChannelInterceptor} が格納する session 属性キー。 */
     private static final String SESSION_USER_ID = "userId";
 
-    /** チームスコープを表す scopeType 文字列（{@link AccessControlService} の規約）。 */
-    private static final String SCOPE_TEAM = "TEAM";
 
     /**
      * 臨時休業「確認状況」トピックの宛先パターン。
@@ -76,7 +78,7 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
      */
     private static final Pattern CLOSURE_NAMESPACE = Pattern.compile("^/topic/teams/.*/emergency-closures(?:/.*)?$");
 
-    private final AccessControlService accessControlService;
+    private final EmergencyClosureStompAccess emergencyClosureStompAccess;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -125,7 +127,7 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
         // 認可の正準（AccessControlService.isAdminOrAbove）へ委譲。
         // ADMIN + DEPUTY_ADMIN を許可。予約一覧の canManage=isAdminOrDeputy と権限基準を統一する。
         // teamId に対する判定を行うため、他チーム管理者による越境（IDOR）も遮断される。
-        if (!accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)) {
+        if (!emergencyClosureStompAccess.permitsTeam(userId, teamId)) {
             log.debug("臨時休業確認状況の購読を拒否: userId={}, teamId={}, destination={}",
                     userId, teamId, destination);
             // 購読を不成立にする（ERROR フレームが返り SUBSCRIBE は確立しない）。

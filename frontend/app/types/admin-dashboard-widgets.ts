@@ -29,8 +29,11 @@ export interface AdminPaymentSummary {
  * 組織スコープは new_reservations=0 固定（§2.3⑤：組織には予約ウィジェットを置かない）。
  */
 export interface AdminBusinessAlert {
-  /** 新規予約件数（new_reservations）。組織スコープは 0 固定。 */
-  newReservations: number
+  /**
+   * 新規予約件数（new_reservations）。組織スコープは 0 固定。
+   * 範囲外（予約）が閉じている間（先行リリース 陣 A3-3）は BE が省略し、undefined になる（0 で埋めない）。
+   */
+  newReservations?: number
   /** 未読問い合わせ件数（unread_inquiries）。 */
   unreadInquiries: number
 }

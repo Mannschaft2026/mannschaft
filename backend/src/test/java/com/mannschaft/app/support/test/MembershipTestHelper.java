@@ -56,7 +56,11 @@ public final class MembershipTestHelper {
                 .setParameter("id", userId)
                 .getSingleResult();
         if (existingCount.longValue() > 0) {
-            throw new IllegalStateException("認可契約の固定ユーザーが ACTIVE ではありません: userId=" + userId);
+            Object row = em.createNativeQuery(
+                            "SELECT CONCAT_WS(' / ', status, deleted_at, email, display_name, created_at) FROM users WHERE id = :id")
+                    .setParameter("id", userId)
+                    .getSingleResult();
+            throw new IllegalStateException("認可契約の固定ユーザーが ACTIVE ではありません: userId=" + userId + " row=" + row);
         }
         em.createNativeQuery(
                         "INSERT INTO users ("

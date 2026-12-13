@@ -11,7 +11,8 @@
 #     （backend/src/main/java/com/mannschaft/app/ からの相対パス）
 # ここに載らないトップレベルパッケージは既定で範囲外（閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED で閉じる側）。
 
-# --- 範囲内（当初 48。i18n は直下に実在しない＝common/i18n が実体。扱いは A3 で確定）---
+# --- 範囲内（当初 48。i18n は陣 A3-6 で表記を確定: 直下に実在せず common/i18n が実体なので、`common` で範囲内に含まれる。
+#     実在しないパッケージ名は書かない＝番人 EarlyReleaseClosureGuardTest (h) が検出する）---
 auth
 user
 profile
@@ -59,7 +60,6 @@ inbox
 errorreport
 cspreport
 visibility
-i18n
 translation
 
 # --- 補正で範囲内へ移したパッケージ（公開 SSR・登録に必要）---
@@ -67,5 +67,22 @@ publicview
 landing
 postal
 
-# --- Controller 単位の例外（都道府県マスタ API /api/v1/master/prefectures のみ）---
+# --- 陣 A3-6 で範囲内へ編入したパッケージ（マスター裁可 2026-12-06）---
+# scopefolder: 裁可1（チーム・組織一覧のフォルダ分け）
+# proxy: 裁可5（Guardianship の代理操作。代理入力の同意・記録・月次サマリ）
+# mail・health: 基盤（確認メール・MFA の送信 outbox、運用ヘルスポーリング。閉鎖中も動かす）
+scopefolder
+proxy
+mail
+health
+
+# --- Controller 単位の例外 ---
+# 都道府県マスタ API /api/v1/master/prefectures のみ（補正 1）
 matching/controller/MasterDataController.java
+# 陣 A3-6: 裁可5（Guardianship の子アカウント切替・代理操作が依存する family の CareLink 部分）。family の他の機能は範囲外のまま
+family/controller/CareLinkController.java
+family/controller/PublicCareLinkController.java
+family/controller/TeamCareOverrideController.java
+
+# --- Controller 単位の例外（陣 A3-2: 決済無効＝無料扱い。範囲内のブログ・お知らせ画面が叩くペイウォール判定）---
+payment/controller/ContentGateCheckController.java

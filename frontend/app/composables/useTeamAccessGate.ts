@@ -16,7 +16,9 @@ export type TeamAccessGateState = 'loading' | 'ok' | 'notFound' | 'error'
  * - その他 → 'error'（既存の handleApiError でトースト。再試行は load()）
  * - 200 → 'ok'（team を返す）。403/404 の間は team を保持しない＝本文 API を呼ぶ根拠が無い
  *
- * 呼び出し時に 1 回自動で取得する。後発の要求・slug 変更で古い応答は破棄する。
+ * 呼び出し時に 1 回自動で取得する。ただし親ページ（祖先コンポーネント）が同じ slug で既に 'ok' と判定済みなら、
+ * その判定結果とチーム詳細（numericId を含む）を再利用し、getTeam を再び呼ばない（親が ok でなければ子は描画されない前提。
+ * シフトの shifts.vue → shifts/[scheduleId]/* のような親子ページで同じ詳細の直列取得を増やさない）。後発の要求・slug 変更で古い応答は破棄する。
  *
  * 本文の読み込み（onMounted で行っていた API 呼び出し・権限取得）は `onOk(fn)` に渡す。
  * 'ok' になった時点（再判定で ok に戻ったときも）でだけ fn を呼び、403/404/判定中/通信失敗の間は呼ばない。
@@ -29,6 +31,7 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
   const state = ref<TeamAccessGateState>('loading')
   const error = shallowRef<unknown>(null)
   let seq = 0
+
 
   async function load(): Promise<void> {
     const mySeq = ++seq

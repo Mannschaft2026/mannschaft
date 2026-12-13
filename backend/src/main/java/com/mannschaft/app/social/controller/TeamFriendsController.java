@@ -220,6 +220,10 @@ public class TeamFriendsController {
         }
         int effectiveSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
 
+        // CMP-261124-0159: 一覧の読み取りは共通の門で先に判定する（非公開チームは正式メンバー以上。拒否は部外者と同一の 403）。
+        // TeamFriendQueryService#listFriends の所属確認はコンストラクタ署名が凍結ストア（D-5）の照合キーのため門を注入できず残る。
+        friendViewGuard.requireListAccess(userId, teamId);
+
         // SUPPORTER の公開限定は、書込前の閲覧ガードと共有する判定で決める（CMP-260821-1027）。
         boolean publicOnly = friendViewGuard.listsPublicOnly(userId, teamId);
 

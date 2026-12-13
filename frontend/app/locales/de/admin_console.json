@@ -63,6 +63,7 @@
       "admin": "Administrator",
       "backToMember": "Zurück zur Mitgliederansicht",
       "openConsole": "Administrationskonsole öffnen",
+      "widgetListFetchFailed": "Die Liste der Admin-Widgets konnte nicht geladen werden. Einige Karten können nicht angezeigt werden.",
       "widgets": {
         "approvals": "Genehmigungen",
         "console": "Administrationskonsole",

@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.RecruitmentNoShowWaiverAnchorResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentNoShowWaiverCandidateResponse;
@@ -30,6 +31,8 @@ public class RecruitmentNoShowWaiverFacade {
     private static final String MANAGE_PERMISSION = "MANAGE_RECRUITMENT_PENALTIES";
 
     private final AccessControlService access;
+    /** 管理者判定に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService names;
     private final RecruitmentNoShowWaiverService waivers;
 
@@ -80,7 +83,9 @@ public class RecruitmentNoShowWaiverFacade {
             throw notFound();
         }
         if (!access.isSystemAdmin(actorId)
-                && !access.hasAdminOrPermissionInScope(actorId, scopeId, type.name(), MANAGE_PERMISSION)) {
+                && (!access.hasAdminOrPermissionInScope(actorId, scopeId, type.name(), MANAGE_PERMISSION)
+                // 在籍を失いロールだけが残った管理者には、非公開チーム（MEMBERS_AND_ABOVE）の記録を読ませない。
+                || scopeContentAccessGate.isBeyondTeamContentCap(actorId, scopeId, type.name()))) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

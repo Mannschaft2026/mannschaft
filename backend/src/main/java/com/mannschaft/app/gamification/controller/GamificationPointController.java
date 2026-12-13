@@ -1,6 +1,9 @@
 package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -37,6 +40,7 @@ public class GamificationPointController {
     private final GamificationPointService gamificationPointService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 自分のポイントサマリーを取得する。
@@ -47,7 +51,7 @@ public class GamificationPointController {
     @GetMapping("/me")
     public ApiResponse<PointSummaryResponse> getMyPointSummary(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         GamificationPointService.PointSummaryResult result = gamificationPointService
                 .getMyPointSummary(userId, "TEAM", teamId)
                 .getData();
@@ -74,7 +78,7 @@ public class GamificationPointController {
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         CursorPagedResponse<com.mannschaft.app.gamification.entity.PointTransactionEntity> entityResponse =
                 gamificationPointService.getMyPointHistory(userId, "TEAM", teamId, cursor, limit);
@@ -98,7 +102,7 @@ public class GamificationPointController {
             @PathVariable Long teamId,
             @Valid @RequestBody AdminAdjustPointRequest request) {
         Long adminId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(adminId, teamId, "TEAM");
+        requireAdminWithinCap(adminId, teamId, "TEAM");
         gamificationPointService.adminAdjustPoint(
                 request.userId(), "TEAM", teamId, request.points(), adminId);
     }
@@ -112,7 +116,19 @@ public class GamificationPointController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void adminReset(@PathVariable Long teamId) {
         Long adminId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(adminId, teamId, "TEAM");
+        requireAdminWithinCap(adminId, teamId, "TEAM");
         gamificationPointService.adminResetPoints("TEAM", teamId, adminId);
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

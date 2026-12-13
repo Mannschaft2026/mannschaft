@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.effortrecord.EffortErrorCode;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -264,6 +265,11 @@ public class FriendContentForwardService {
     public FriendForwardExportListResponse listExportedPosts(Long teamId,
                                                              Pageable pageable, Long userId) {
         requireManageFriendTeams(userId, teamId);
+        // CMP-261124-0159: 転送履歴は自チームの投稿（中身）を返す読み取り。権限（ロールだけで通る経路を含む）に親チーム上限を
+        // AND し、非公開チームの正式メンバー以上でない者は権限なしと同一の 403（COMMON_002）にする。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         Page<FriendContentForwardEntity> page = forwardRepository
                 .findBySourceTeamIdAndIsRevokedFalse(teamId, pageable);

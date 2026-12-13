@@ -281,3 +281,7 @@ if __name__ == '__main__':
         print('[ERROR] ' + str(error), file=sys.stderr)
         sys.exit(1)
 PYEOF
+# 重み表を置き換えたら、同じ run から Spring テストコンテキストの対応表も作り直す（CMP-261108-1103）。
+# 割り当ては「重み − そのクラスで観測した読み込み秒」を使うため、両表は同じ run の計測でなければならない
+# （scripts/test_regen_shard_context_groups.py の WeightsAndGroupsSameRunTest が CI で照合する）。
+GITHUB_REPOSITORY="$REPO" python3 "${SCRIPT_DIR}/regen-shard-context-groups.py"

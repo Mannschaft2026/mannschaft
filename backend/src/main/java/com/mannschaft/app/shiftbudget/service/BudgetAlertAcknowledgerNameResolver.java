@@ -29,7 +29,9 @@ public class BudgetAlertAcknowledgerNameResolver {
      * @return 氏名。確認者が不明・組織外・氏名を引けない場合は null
      */
     public String resolve(Long acknowledgedBy, Long organizationId) {
-        if (acknowledgedBy == null || !scopeContentAccessGate.canAccessScopeContent(acknowledgedBy, organizationId, "ORGANIZATION")) {
+        // 確認者（本人以外）の資格判定なので区分 (b)（CMP-261124-0159 PR-SA。組織スコープでは上限が働かず結果は在籍判定と同一）
+        if (acknowledgedBy == null || !scopeContentAccessGate.canAccessScopeContentWithoutExemption(
+                acknowledgedBy, organizationId, "ORGANIZATION")) {
             return null;
         }
         return nameResolverService.resolveUserFullNames(List.of(acknowledgedBy)).get(acknowledgedBy);

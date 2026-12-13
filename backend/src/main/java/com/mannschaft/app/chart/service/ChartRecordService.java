@@ -46,6 +46,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -126,6 +127,11 @@ public class ChartRecordService {
     public ChartRecordResponse createChart(Long teamId, Long actorUserId, CreateChartRecordRequest request) {
         // 作成先スコープ（path の teamId）で管理者を要求する（CMP-261205-2113）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        // CMP-261205-2114: 顧客はチームに在籍する有効な正式メンバーに限る（不成立は 422 CHART_015。テンプレートの 404 より先）
+        chartAccessAuthorizer.requireCustomerInTeam(request.getCustomerUserId(), teamId);
+        // CMP-261206-1753: 担当者はチームの管理者として在籍する有効な利用者に限る（null は担当者なし。
+        // 不成立は 422 CHART_022。顧客の 422 の後、テンプレートの 404 より先）
+        chartAccessAuthorizer.requireStaffInTeam(request.getStaffUserId(), teamId);
 
         // テンプレート適用
         String chiefComplaint = request.getChiefComplaint();
@@ -180,6 +186,11 @@ public class ChartRecordService {
         // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
+        // CMP-261206-1753: 担当者を変えたときだけ検証する（不成立は 422 CHART_022。カルテの 404 の後）。
+        // 変えていなければ、今は在籍していない担当者でも保存できる。null（担当者なし）への変更は常に許す（裁可 (b)）。
+        if (request.getStaffUserId() != null && !Objects.equals(entity.getStaffUserId(), request.getStaffUserId())) {
+            chartAccessAuthorizer.requireStaffInTeam(request.getStaffUserId(), teamId);
+        }
 
         entity.update(
                 request.getChiefComplaint(),
@@ -267,6 +278,13 @@ public class ChartRecordService {
         // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity source = findChartOrThrow(teamId, chartId);
+        // CMP-261205-2114: コピー元の顧客が現在もチームに在籍する有効な正式メンバーでなければ 422 CHART_015
+        // （脱退・退会・凍結を含む。customer_user_id は現在 NOT NULL なので、NULL（将来の匿名化）または
+        // 物理削除済みの ID も同じ 422。元カルテの 404 が先）
+        chartAccessAuthorizer.requireCustomerInTeam(source.getCustomerUserId(), teamId);
+        // CMP-261206-1753: 指定された担当者（元カルテからは継承しない）も検証する（null は担当者なし。
+        // 不成立は 422 CHART_022。顧客の 422 の後）
+        chartAccessAuthorizer.requireStaffInTeam(request.getStaffUserId(), teamId);
 
         LocalDate visitDate = request.getVisitDate() != null ? request.getVisitDate() : LocalDate.now(TimezoneContextHolder.get());
 

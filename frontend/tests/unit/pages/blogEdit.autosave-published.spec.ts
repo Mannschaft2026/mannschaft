@@ -22,13 +22,15 @@ type Call = { path: string, method: string, body?: Record<string, unknown> }
 const calls: Call[] = []
 let serverVersion = 1
 let serverStatus = 'DRAFT'
+const TEAM_SCOPE = { teamId: 5, organizationId: null, authorId: 1, teamSlug: 'team-5' }
+let serverScope: Record<string, unknown> = TEAM_SCOPE
 
 const postResponse = () => ({
   data: {
     id: POST_ID,
     content: { title: '題', body: '本文', slug: 's' },
     meta: { status: serverStatus },
-    scope: { teamId: 5, organizationId: null, authorId: 1, teamSlug: 'team-5' },
+    scope: serverScope,
     audit: { version: serverVersion },
   },
 })
@@ -63,6 +65,7 @@ beforeEach(() => {
   calls.length = 0
   serverVersion = 1
   serverStatus = 'DRAFT'
+  serverScope = TEAM_SCOPE
   localStorage.removeItem(AUTO_SAVE_STORAGE_KEY)
   external.error.mockReset()
   external.info.mockReset()
@@ -230,6 +233,9 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
   })
 
   it('5: CMS_030 で止めた後、画面上の状態が公開中以外に変わると（下書きに戻す）自動保存を再開する', async () => {
+    // セルフレビュー（「下書きに戻す」ボタン）は個人ブログだけの機能（チーム・組織の記事は BE が 409 CMS_008。
+    // CMP-261207-0832）なので、作者本人の個人記事で確かめる
+    serverScope = { teamId: null, organizationId: null, userId: 1, authorId: 1 }
     serverStatus = 'PENDING_SELF_REVIEW'
     const wrapper = await mountEdit()
     const realStatus = serverStatus

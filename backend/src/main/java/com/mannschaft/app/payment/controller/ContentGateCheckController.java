@@ -2,7 +2,8 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.ContentGateAccessService;
@@ -29,8 +30,13 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  *
  * <p>エンドポイント数: 1（GET check）</p>
+ *
+ * <h3>先行リリースでは範囲内（戦役 CMP-261201-2347 陣 A3-2）</h3>
+ * <p>{@code payment} パッケージは範囲外だが、本 Controller だけは Controller 単位の例外として範囲内に置く
+ * （{@code docs/features/early_release/scope-in.txt}）。範囲内のブログ・お知らせの画面が記事を開くたびに叩くため、
+ * 閉鎖の 403 にすると範囲内の画面が壊れる。閉鎖中（決済無効）は {@code PaymentGateService} が有料設定を無料扱いにし、
+ * 実在・可視のコンテンツには accessible=true（購入導線なし）を返す。</p>
  */
-@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/content-gates")
 @Tag(name = "ペイウォール判定", description = "F08.9 P4 受益者キー判定（自分自身の閲覧可否）")
@@ -51,6 +57,8 @@ public class ContentGateCheckController {
      */
     @SelfScopedEndpoint("viewerUserId は SecurityUtils.getCurrentUserId() のみで決まり、"
             + "クエリで受け取らないため他人の受益者キーを指定する余地が構造的に無い（check メソッド本体）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "範囲内のブログ・お知らせの閲覧可否判定。決済無効（閉鎖中）は無料扱いを返すため閉じない（先行リリース陣 A3-2）")
     @GetMapping("/check")
     @Operation(summary = "ペイウォール判定（F08.9 P4・自分自身の閲覧可否）")
     public ResponseEntity<ApiResponse<GateCheckResponse>> check(

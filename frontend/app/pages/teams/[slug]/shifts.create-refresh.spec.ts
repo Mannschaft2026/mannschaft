@@ -31,7 +31,8 @@ const ownedMounts = new Map<VueWrapper, HTMLElement>()
 
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useTeamShellContext', () => () => ({ team: shellTeam }))
-mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn() }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 // 判定本体は useShiftPermission（別 spec で検証済み）。ここでは role に応じた結果だけを返す。
 mockNuxtImport('useShiftPermission', () => () => ({
   canManageShift: ref(role.value === 'ADMIN'),

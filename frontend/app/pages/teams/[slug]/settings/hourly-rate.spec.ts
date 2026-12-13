@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   loadPermissions: vi.fn(),
   loadAll: vi.fn(),
   getTeam: vi.fn(),
+  handleApiError: vi.fn(),
   markDenied: vi.fn(),
   setHourlyRate: vi.fn(),
   markIfDenied: vi.fn(() => false),
@@ -25,6 +26,7 @@ const perm = { canViewHourlyRate: ref(true), canManageShift: ref(true) }
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {} }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, getFieldErrors: () => ({}) }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markDenied: mocks.markDenied, markIfDenied: mocks.markIfDenied }))
 mockNuxtImport('useShiftPermission', () => () => ({ ...perm, loadPermissions: mocks.loadPermissions }))
 vi.mock('~/composables/shift/useHourlyRateMemberPage', async (importOriginal) => {
@@ -96,14 +98,15 @@ describe('時給設定画面の権限による出し分け', () => {
 })
 
 describe('CMP-261010-1814 取得失敗時の表示を他画面の共通「見つかりません」と揃える', () => {
-  it('チーム詳細の取得が 403/404 なら共通の「見つかりません」へ渡し、トーストを出さない', async () => {
-    const error = Object.assign(new Error('denied'), { statusCode: 403 })
+  it('チーム詳細の取得が 403/404 なら、ページ共通のゲートが共通の「見つかりません」を出し、権限・時給の取得もトーストもしない', async () => {
+    const error = Object.assign(new Error('denied'), { statusCode: 403, response: { status: 403 } })
     mocks.getTeam.mockRejectedValue(error)
-    mocks.markIfDenied.mockReturnValue(true)
-    await mountPage()
-    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
     expect(mocks.loadAll).not.toHaveBeenCalled()
     expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
   })
 
   it('権限の取得が 403/404 でも共通の「見つかりません」へ渡し、トーストを出さない', async () => {
@@ -115,10 +118,13 @@ describe('CMP-261010-1814 取得失敗時の表示を他画面の共通「見つ
     expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 
-  it('5xx は「見つかりません」にせずトーストで知らせる', async () => {
-    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500 }))
-    await mountPage()
-    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+  it('5xx は「見つかりません」にせず、ゲートのエラー処理（トースト）で知らせ、本文を取得しない', async () => {
+    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500, response: { status: 500 } }))
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
+    expect(mocks.loadAll).not.toHaveBeenCalled()
   })
 })
 

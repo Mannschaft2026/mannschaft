@@ -78,10 +78,15 @@
       },
       "notice": {
         "personalScopeUnsupported": "영수증 관리는 개인 스코프에서는 사용할 수 없습니다. 팀 또는 조직 스코프로 전환해 주세요.",
-        "scopeNotReady": "스코프를 선택하면 영수증 목록이 표시됩니다."
+        "scopeNotReady": "스코프를 선택하면 영수증 목록이 표시됩니다.",
+        "checkingPermission": "권한을 확인하는 중…",
+        "permissionLoadFailed": "권한을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."
       },
       "validation": {
         "voidReasonRequired": "무효화 사유를 입력해 주세요"
+      },
+      "forbidden": {
+        "title": "권한이 없습니다"
       }
     },
     "settings": {

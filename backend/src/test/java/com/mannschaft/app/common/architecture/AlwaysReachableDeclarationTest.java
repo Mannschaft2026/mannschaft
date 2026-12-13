@@ -21,6 +21,7 @@ class AlwaysReachableDeclarationTest {
             entry("admin.controller.SystemAdminFeatureFlagController", "getAllFlags", GATE_CONTROL_PLANE),
             entry("admin.controller.SystemAdminFeatureFlagController", "updateFlag", GATE_CONTROL_PLANE),
             entry("admin.controller.FeatureFlagController", "getPublicFlags", GATE_CONTROL_PLANE),
+            entry("admin.controller.PublicFeatureFlagController", "getAnonymousFlags", GATE_CONTROL_PLANE),
             entry("admin.controller.SystemAdminGdprPurgeController", "listPurgeStatus", GATE_CONTROL_PLANE),
             entry("admin.controller.SystemAdminGdprPurgeController", "getSummary", GATE_CONTROL_PLANE),
             entry("admin.controller.SystemAdminGdprPurgeController", "getUserDetail", GATE_CONTROL_PLANE),
@@ -69,9 +70,9 @@ class AlwaysReachableDeclarationTest {
             entry("billing.api.BillingReturnController", "paymentActionReturn", PLATFORM_INFRA));
 
     @Test
-    @org.junit.jupiter.api.DisplayName("常時到達49入口は指定Controllerメソッドへ理由・区分付きで宣言される（閉鎖キーが優先するため先行リリース期間中は閉鎖時に到達しない）")
+    @org.junit.jupiter.api.DisplayName("常時到達50入口は指定Controllerメソッドへ理由・区分付きで宣言される（閉鎖キーが優先するため先行リリース期間中は閉鎖時に到達しない）")
     void criticalEntryPointsDeclareTheReviewedAlwaysReachableCategory() throws ClassNotFoundException {
-        assertThat(EXPECTED).hasSize(49);
+        assertThat(EXPECTED).hasSize(50);
         for (Map.Entry<String, AlwaysReachableCategory> expected : EXPECTED.entrySet()) {
             String[] key = expected.getKey().split("#", 2);
             Class<?> controller = Class.forName(key[0], false, getClass().getClassLoader());

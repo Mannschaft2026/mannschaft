@@ -175,6 +175,11 @@ onMounted(async () => {
       </template>
     </SectionCard>
 
+    <!-- 駐車場設定は ADMIN / MANAGE_PARKING 保有者だけに出す（CMP-261209-0440。認可は BE が守る） -->
+    <SectionCard v-if="canManage" :title="t('parking.settings.title')">
+      <ParkingSettingsForm :scope-type="scopeType" :scope-id="scopeId" />
+    </SectionCard>
+
     <ParkingApplicationForm
       v-model:visible="applyVisible"
       :spaces="applicableSpaces"

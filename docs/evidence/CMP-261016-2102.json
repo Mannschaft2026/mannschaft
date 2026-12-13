@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261016-2102",
+  "scope": "app",
+  "implementation": {
+    "pr": 5513,
+    "sha": "a98d277d6e70db88d38efc921fc2a07e2d39698e",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48021766486,
+        "baseEvidenceRunIds": [
+          48021775175,
+          48021780191
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "精算確認ダイアログを1つだけ表示する（default ConfirmDialog は app.vue の1つだけ。立替精算・マーケット・組織支払い依頼の重複マウントを撤去）",
+      "tests": [
+        {
+          "name": "confirm-dialog-default-single-mount-guard.spec.ts（app.vue 以外は group 無しの ConfirmDialog を置かない）",
+          "evidence": "frontend/tests/unit/guards/confirm-dialog-default-single-mount-guard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "確認処理（confirm.require 経由の精算 API 呼び出し）が回帰しない",
+      "tests": [
+        {
+          "name": "confirm-dialog-default-single-mount-guard.spec.ts（app.vue は default ConfirmDialog をちょうど1つ持つ）",
+          "evidence": "frontend/tests/unit/guards/confirm-dialog-default-single-mount-guard.spec.ts"
+        },
+        {
+          "name": "advances.spec.ts（confirm.require 経由で精算 API を呼ぶ）",
+          "evidence": "frontend/app/pages/teams/[slug]/payments/advances.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機: 3画面でダイアログとマスクが各1枚",
+      "tests": [
+        {
+          "name": "実機E2E #5513",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48021766588,
+      "note": "PR #5513: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48021766524,
+      "note": "PR #5513: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48021766375,
+      "note": "PR #5513: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 48021766381,
+      "note": "PR #5513: Lighthouse CI success"
+    },
+    {
+      "runId": 48021766333,
+      "note": "PR #5513: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48021766463,
+      "note": "PR #5513: Frontend — E2E (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5513"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

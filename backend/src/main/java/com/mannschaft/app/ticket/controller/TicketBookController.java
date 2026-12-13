@@ -21,6 +21,7 @@ import com.mannschaft.app.ticket.dto.TicketBookResponse;
 import com.mannschaft.app.ticket.dto.TicketStatsResponse;
 import com.mannschaft.app.ticket.dto.VoidResultResponse;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.mannschaft.app.ticket.service.TicketBookService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -65,6 +66,8 @@ public class TicketBookController {
     private final TicketBookService bookService;
     private final PdfGeneratorService pdfGeneratorService;
     private final TicketAccessGuard ticketAccessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final TicketContentAccessGate contentGate;
 
     /**
      * 手動発行（現地決済。ADMIN / DEPUTY_ADMIN）。
@@ -92,7 +95,7 @@ public class TicketBookController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
         Page<TicketBookResponse> result = bookService.listTicketBooks(teamId, status, page, size);
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -108,7 +111,7 @@ public class TicketBookController {
     public ResponseEntity<ApiResponse<TicketBookDetailResponse>> getTicketBookDetail(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
         TicketBookDetailResponse response = bookService.getTicketBookDetail(teamId, id);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -216,7 +219,7 @@ public class TicketBookController {
     public ResponseEntity<ApiResponse<TicketStatsResponse>> getStats(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "30d") String period) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
         TicketStatsResponse response = bookService.getStats(teamId, period);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -231,7 +234,7 @@ public class TicketBookController {
             @PathVariable Long teamId,
             @RequestParam String format,
             @RequestParam String period) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
 
         if ("pdf".equalsIgnoreCase(format)) {
             return exportStatsPdf(teamId, period);

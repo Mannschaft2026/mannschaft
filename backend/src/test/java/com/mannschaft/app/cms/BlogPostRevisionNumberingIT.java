@@ -67,6 +67,8 @@ class BlogPostRevisionNumberingIT extends AbstractMySqlIntegrationTest {
         em.persist(author);
         authorId = author.getId();
         MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者をスコープの ADMIN にする
+        MembershipTestHelper.insertUserRole(em, authorId, "ADMIN", teamId, null);
         em.flush();
     }
 

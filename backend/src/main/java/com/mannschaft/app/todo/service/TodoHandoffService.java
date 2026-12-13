@@ -118,7 +118,8 @@ public class TodoHandoffService {
             }
         } else {
             for (Long uid : toUserIds) {
-                if (!scopeContentAccessGate.canAccessScopeContent(uid, scopeId, scopeKey)) {
+                // 宛先（本人以外）の資格判定なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA）
+                if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(uid, scopeId, scopeKey)) {
                     throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
                 }
             }

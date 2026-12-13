@@ -1000,7 +1000,35 @@
       "failed": "自動保存に失敗しました。入力中の内容はこの画面に残っています。しばらくしてから「保存」してください。",
       "failedInvalid": "入力内容に保存できない箇所があるため、自動保存できませんでした（タイトルは200字、本文は50,000字まで）。入力中の内容はこの画面に残っています。"
     },
+    "preview": {
+      "pageTitle": "プレビュー",
+      "invalid": "リンクが無効か期限切れです",
+      "notice": "これは公開前の下書きのプレビューです。",
+      "expiresAt": "リンクの有効期限: {time}",
+      "title": "プレビュー用リンク",
+      "description": "アカウントを持たない人にも下書きを見せられるリンクを発行します。リンクは24時間で失効し、再発行すると以前のリンクは使えなくなります。",
+      "issue": "プレビュー用リンクを発行",
+      "copy": "リンクをコピー",
+      "revoke": "無効化",
+      "copied": "リンクをコピーしました",
+      "copyFailed": "リンクをコピーできませんでした",
+      "issueFailed": "プレビュー用リンクの発行に失敗しました",
+      "revokeFailed": "プレビュー用リンクの無効化に失敗しました",
+      "revoked": "プレビュー用リンクを無効化しました",
+      "onceNotice": "このリンクはいまだけ表示されます。画面を離れると再表示できないため、必要なときは再発行してください。"
+    },
     "pageTitle": "ブログ・お知らせ",
+    "scopeSettings": {
+      "title": "ブログ設定",
+      "description": "メンバーが個人ブログの記事をこのブログへ掲載申請したときの扱いを設定します。",
+      "autoApprove": "掲載申請を承認なしで掲載する",
+      "autoApproveHint": "オンにすると、申請された記事は承認を待たずにすぐ掲載され、管理者に通知が届きます。掲載後も管理者が取り下げられます。オフ（既定）の場合は管理者の承認が必要です。",
+      "saved": "ブログ設定を保存しました",
+      "loadError": "ブログ設定を読み込めませんでした",
+      "saveError": "ブログ設定を保存できませんでした",
+      "conflict": "他の管理者がブログ設定を変更しました。最新の内容を読み込み直したので、もう一度設定してください",
+      "retry": "再読み込み"
+    },
     "duplicate": {
       "button": "複製",
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
@@ -2302,8 +2330,6 @@
     "purchaseCancelled": "購入がキャンセルされました",
     "checkoutFailed": "決済セッションの作成に失敗しました",
     "noHistory": "購入履歴がありません",
-    "gracePeriodAlert": "残高不足: 猶予期間中です",
-    "gracePeriodDescription": "猶予期間終了: {endsAt}。超過分 {debt} 通は翌月1日に相殺されます。",
     "table": {
       "paidAt": "決済日",
       "packageName": "パッケージ名",
@@ -2317,6 +2343,24 @@
       "paid": "決済完了",
       "cancelled": "キャンセル",
       "refunded": "返金済み"
+    },
+    "quota": {
+      "panelTitle": "通知クレジット（無料枠）",
+      "loadFailed": "通知クレジットの残量を取得できませんでした。時間をおいて再度お試しください。",
+      "remaining": "今月の無料枠の残り: {remaining} 通（上限 {quota} 通）",
+      "nearLimitTitle": "今月の無料枠の上限が近づいています",
+      "nearLimitBody": "無料枠（月 {quota} 通）を使い切ると、72時間の猶予の後に超過分（クレジットを消費する）の送信を停止します。無料枠は翌月1日に戻ります。",
+      "nearLimitBodyPurchasable": "無料枠（月 {quota} 通）を使い切ると、72時間の猶予の後に超過分（クレジットを消費する）の送信を停止します。クレジットを購入すると送信を続けられます。",
+      "reachedTitle": "今月の無料枠の上限に達しました",
+      "reachedBody": "次の送信から72時間の猶予期間が始まり、その後は超過分（クレジットを消費する）の送信を停止します。無料枠は翌月1日に戻ります。",
+      "reachedBodyPurchasable": "次の送信から72時間の猶予期間が始まり、その後は超過分（クレジットを消費する）の送信を停止します。クレジットを購入すると送信を続けられます。",
+      "creditsInUse": "今月の無料枠を使い切ったため、クレジット残高から消費しています",
+      "graceTitle": "猶予期間中です（72時間後に超過分の送信を停止）",
+      "graceBody": "{endsAt} に猶予期間が終わり、超過分（クレジットを消費する）の送信を停止します。無料枠は翌月1日に戻り、送信も再開されます。",
+      "graceBodyPurchasable": "{endsAt} に猶予期間が終わり、超過分（クレジットを消費する）の送信を停止します。クレジットを購入すると送信を続けられます。",
+      "blockedTitle": "超過分の送信を停止しています",
+      "blockedBody": "今月の無料枠と72時間の猶予期間を使い切ったため、超過分（クレジットを消費する）の送信を停止しています。翌月1日に無料枠が戻り、送信が再開されます。",
+      "blockedBodyPurchasable": "今月の無料枠と72時間の猶予期間を使い切ったため、超過分（クレジットを消費する）の送信を停止しています。クレジットを購入すると送信を再開できます。"
     }
   },
   "share": {
@@ -2335,6 +2379,8 @@
     "addRecord": "記録を追加",
     "participantCount": "参加者 {count}名",
     "noRecords": "活動記録がありません",
+    "accessGuideLink": "活動記録の閲覧案内",
+    "membersOnly": "このチーム・組織の活動一覧は、所属している方のみ閲覧できます。",
     "loadError": "活動記録の取得に失敗しました",
     "create": {
       "dialogTitle": "活動記録を追加",
@@ -2459,7 +2505,40 @@
       "confirm": "活動記録を削除します。元の予定は削除されません。",
       "success": "活動記録を削除しました"
     },
-    "templateLink": "活動テンプレート"
+    "templateLink": "活動テンプレート",
+    "stats": {
+      "title": "活動統計",
+      "aggregate": "集計する",
+      "fetchError": "統計の取得に失敗しました",
+      "dateFrom": "開始日",
+      "dateTo": "終了日",
+      "granularityLabel": "集計単位",
+      "granularity": {
+        "WEEK": "週ごと",
+        "MONTH": "月ごと",
+        "QUARTER": "四半期ごと",
+        "YEAR": "年ごと"
+      },
+      "totalActivities": "活動数",
+      "totalParticipations": "延べ参加数",
+      "uniqueParticipants": "参加した人数",
+      "averageParticipants": "1 回あたりの平均参加数",
+      "byTemplate": "テンプレート別",
+      "byPeriod": "推移",
+      "noTemplate": "テンプレートなし",
+      "topParticipants": "参加回数の多い人",
+      "withdrawnUser": "退会したユーザー",
+      "participationCount": "{count} 回",
+      "topParticipantsVisibleToMembers": "参加回数の多い人をメンバーにも見せる",
+      "settingsSaved": "公開設定を保存しました",
+      "settingsSaveError": "公開設定の保存に失敗しました",
+      "settingsLoadError": "公開設定の取得に失敗しました",
+      "membersOnly": "活動統計はチームのメンバーと管理者だけが見られます",
+      "invalidRange": "終了日は開始日以降の日付にしてください",
+      "rangeTooLong": "期間は 3 年以内で指定してください",
+      "exportCsv": "CSV に書き出す",
+      "exportError": "CSV の書き出しに失敗しました"
+    }
   },
   "dashboard": {
     "team_reservation_link": "予約管理"
@@ -2677,7 +2756,23 @@
     "PUBLIC": "公開",
     "GUESTS_AND_ABOVE": "ゲスト以上",
     "SUPPORTERS_AND_ABOVE": "サポーター以上",
-    "MEMBERS_AND_ABOVE": "メンバー以上"
+    "MEMBERS_AND_ABOVE": "メンバー限定",
+    "label": "公開範囲",
+    "save": "公開範囲を保存",
+    "confirmRequired": "公開範囲を「メンバー限定」にするには確認が必要です。もう一度保存してください",
+    "conflictReload": "他の人がチームを更新しました。最新の状態で確認し直してください",
+    "transitionDone": "公開範囲を変更しました（サポーター {supporters} 人・ゲスト {guests} 人を外しました）",
+    "saved": "公開範囲を変更しました",
+    "supporterSettingInactive": "メンバー限定のチームではサポーターを受け付けません（設定は公開範囲を戻したときに使われます）",
+    "supporterInviteDisabled": "メンバー限定のチームではサポーター招待を発行できません",
+    "confirmMembersOnly": {
+      "title": "公開範囲を「メンバー限定」にします",
+      "body": "サポーター {supporters} 人とゲスト {guests} 人がチームから外れ、通知が届きます。承認待ちのサポーター申請 {applications} 件は却下され、サポーター招待 {tokens} 件は使えなくなります。元に戻しても自動では戻りません。",
+      "bodyNone": "外れる人はいません。承認待ちのサポーター申請とサポーター招待もありません。公開範囲を「メンバー限定」にしますか。",
+      "confirm": "外して変更する",
+      "cancel": "やめる",
+      "tokensNotice": "チームのファイル共有リンクとサイネージのアクセストークンも無効になります（人数にかかわらず）。"
+    }
   },
   "organization_visibility": {
     "PUBLIC": "公開",
@@ -3151,6 +3246,29 @@
       "customFieldsError": "カスタム項目の読み込みに失敗しました",
       "optionsInvalidFormat": "選択肢データの形式が不正です",
       "optionsLoadFailed": "選択肢データの読み込みに失敗しました"
+    },
+    "detail": {
+      "open": "紹介を見る",
+      "title": "メンバー紹介",
+      "retry": "再試行",
+      "fieldsError": "カスタム項目を読み込めませんでした"
+    },
+    "selfEdit": {
+      "setting": "本人による編集を許可",
+      "open": "紹介を編集",
+      "bio": "自己紹介",
+      "loadFailed": "編集項目を読み込めませんでした",
+      "saveSuccess": "紹介を保存しました",
+      "saveFailed": "紹介を保存できませんでした",
+      "settingOn": "本人編集：許可",
+      "settingOff": "本人編集：不許可",
+      "photo": "写真",
+      "photoUpload": "写真を保存",
+      "photoAlt": "{name}さんの写真",
+      "photoLoadFailed": "写真を読み込めませんでした",
+      "photoInvalid": "JPEG、PNG、WebP の 5MB 以下を選択してください",
+      "photoSuccess": "写真を保存しました",
+      "photoFailed": "写真を保存できませんでした"
     }
   },
   "memberPermissions": {
@@ -3238,7 +3356,7 @@
       "PUBLIC": "公開",
       "GUESTS_AND_ABOVE": "ゲスト以上",
       "SUPPORTERS_AND_ABOVE": "サポーター以上",
-      "MEMBERS_AND_ABOVE": "メンバー以上"
+      "MEMBERS_AND_ABOVE": "メンバー限定"
     }
   },
   "relativeTime": {

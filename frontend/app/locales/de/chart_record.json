@@ -74,6 +74,10 @@
       "created": "Karteikarte erstellt",
       "updated": "Karteikarte aktualisiert",
       "photoUploaded": "Foto hochgeladen"
+    },
+    "error": {
+      "CHART_015": "Diese Person kann nicht als Kundin oder Kunde einer Karte dieses Teams festgelegt werden.",
+      "CHART_022": "Diese Person kann nicht als zuständige Person für eine Karte dieses Teams festgelegt werden."
     }
   }
 }

@@ -11,6 +11,7 @@ import com.mannschaft.app.member.dto.CreateMemberProfileRequest;
 import com.mannschaft.app.member.dto.MemberLookupResponse;
 import com.mannschaft.app.member.dto.MemberProfileResponse;
 import com.mannschaft.app.member.dto.ReorderRequest;
+import com.mannschaft.app.member.dto.SelfEditMemberProfileRequest;
 import com.mannschaft.app.member.dto.ReorderResponse;
 import com.mannschaft.app.member.dto.UpdateMemberProfileRequest;
 import com.mannschaft.app.member.service.MemberProfileService;
@@ -98,6 +99,14 @@ public class MemberProfileController {
         Long userId = SecurityUtils.getCurrentUserId();
         MemberProfileResponse response = profileService.updateProfile(userId, id, request);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /** 在籍中の本人による許可項目の部分更新。 */
+    @PatchMapping("/api/v1/team/members/{id}/self")
+    @Operation(summary = "本人のメンバー紹介を更新")
+    public ResponseEntity<ApiResponse<MemberProfileResponse>> selfEditMember(
+            @PathVariable Long id, @Valid @RequestBody SelfEditMemberProfileRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(profileService.selfEditProfile(SecurityUtils.getCurrentUserId(), id, request)));
     }
 
     /**
