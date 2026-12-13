@@ -80,10 +80,9 @@ function isItemVisible(item: SidebarItem): boolean {
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
   if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
   if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
-  // シフト予算の読取APIと同じ境界。BUDGET_ADMIN単独では読取を許可しない。
+  // 組織で付与された予算の読取権限を確認してから共通の表示判定へ進む。
   if (item.access === 'shift-budget-view'
-    && (props.scopeType !== 'organization' || props.memberLensActive
-      || (roleName.value !== 'SYSTEM_ADMIN' && !can('BUDGET_VIEW')))) return false
+    && (props.scopeType !== 'organization' || props.memberLensActive || !can('BUDGET_VIEW'))) return false
   // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。BE（ReceiptManageAccessGuard）は
   // MEMBER に付いた RECEIPT_MANAGE も、スコープの管理者でない SYSTEM_ADMIN も 403 にするため出さない。モジュール判定は残す。
   if (item.access === 'receipt-manage') {

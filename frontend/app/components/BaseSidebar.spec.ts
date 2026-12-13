@@ -457,9 +457,9 @@ describe('組織Sidebarのシフト予算入口', () => {
     useFeatureFlagStore().flags = {}
   })
 
-  it.each(['ADMIN', 'DEPUTY_ADMIN', 'MEMBER', 'SYSTEM_ADMIN'])('%sは通常表示で読取可能なシフト予算へ一意に到達できる', async role => {
+  it.each(['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'])('%sは通常表示で読取可能なシフト予算へ一意に到達できる', async role => {
     apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
-      ? budgetPermissions(role, role === 'SYSTEM_ADMIN' ? [] : ['BUDGET_VIEW'])
+      ? budgetPermissions(role)
       : { data: [] }))
     const wrapper = await mountBudgetSidebar()
 
@@ -468,11 +468,12 @@ describe('組織Sidebarのシフト予算入口', () => {
     await wrapper.get('button:has(i.pi-database)').trigger('click')
     expect(wrapper.get(href).isVisible()).toBe(true)
     expect(apiMock.mock.calls.filter(([url]) => String(url).endsWith('/me/permissions'))).toHaveLength(1)
-    expect(apiMock.mock.calls.filter(([url]) => String(url).endsWith('/modules'))).toHaveLength(role === 'SYSTEM_ADMIN' ? 0 : 1)
+    expect(apiMock.mock.calls.filter(([url]) => String(url).endsWith('/modules'))).toHaveLength(1)
   })
 
   it.each([
     ['ADMIN', []],
+    ['SYSTEM_ADMIN', []],
     ['DEPUTY_ADMIN', ['BUDGET_ADMIN']],
     ['MEMBER', ['BUDGET_ADMIN']],
   ] as const)('%sでもBUDGET_VIEWがなければ読取入口を出さない', async (role, granted) => {
@@ -494,9 +495,9 @@ describe('組織Sidebarのシフト予算入口', () => {
     expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(false)
   })
 
-  it.each(['ADMIN', 'SYSTEM_ADMIN'])('%sもSHIFTフラグ未取得・OFFでは入口がなくONに追従する', async role => {
+  it.each(['ADMIN', 'DEPUTY_ADMIN'])('%sもSHIFTフラグ未取得・OFFでは入口がなくONに追従する', async role => {
     apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
-      ? budgetPermissions(role, role === 'SYSTEM_ADMIN' ? [] : ['BUDGET_VIEW']) : { data: [] }))
+      ? budgetPermissions(role) : { data: [] }))
     const flags = useFeatureFlagStore()
     flags.flags = {}
     const wrapper = await mountBudgetSidebar()
@@ -511,9 +512,9 @@ describe('組織Sidebarのシフト予算入口', () => {
     expect(wrapper.find(href).exists()).toBe(false)
   })
 
-  it.each(['ADMIN', 'SYSTEM_ADMIN'])('%sのメンバープレビューから管理画面へ抜けず通常表示に戻すと入口が復元する', async role => {
+  it.each(['ADMIN', 'DEPUTY_ADMIN'])('%sのメンバープレビューから管理画面へ抜けず通常表示に戻すと入口が復元する', async role => {
     apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
-      ? budgetPermissions(role, role === 'SYSTEM_ADMIN' ? [] : ['BUDGET_VIEW']) : { data: [] }))
+      ? budgetPermissions(role) : { data: [] }))
     const wrapper = await mountBudgetSidebar(true)
     expect(wrapper.find(href).exists()).toBe(false)
 
