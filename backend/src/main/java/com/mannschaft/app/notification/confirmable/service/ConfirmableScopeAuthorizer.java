@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
@@ -34,14 +35,17 @@ public class ConfirmableScopeAuthorizer {
     public static final String SEND_NOTIFICATION = "SEND_NOTIFICATION";
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
-     * 閲覧系の認可（スコープに在籍していること）。許可経路の判定は {@code checkMembership} と同じ 1 回。
+     * 閲覧系の認可（スコープに在籍していること。非公開チーム（親チーム上限）では正規メンバー以上であること）。
+     * 許可経路の判定は共通の門 {@link ScopeContentAccessGate#canAccessScopeContent} の 1 回
+     * （CMP-261124-0159 PR-W7。公開側のチーム・TEAM 以外のスコープでは従来の {@code isMember} と同じ判定）。
      *
      * @throws BusinessException 関係者の権限不足は COMMON_002、越境は {@code notFoundCode}
      */
     public void requireMember(Long userId, ScopeType scopeType, Long scopeId, ErrorCode notFoundCode) {
-        if (accessControlService.isMember(userId, scopeId, scopeType.name())) {
+        if (scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name())) {
             return;
         }
         throw denial(userId, scopeType, scopeId, notFoundCode);
@@ -67,7 +71,8 @@ public class ConfirmableScopeAuthorizer {
      */
     public BusinessException denial(Long userId, ScopeType scopeType, Long scopeId, ErrorCode notFoundCode) {
         String scope = scopeType.name();
-        if (accessControlService.isMember(userId, scopeId, scope)
+        // 在籍していても親チーム上限を超える者（非公開チームのサポーター等）は、部外者と同じ応答（notFoundCode）にする。
+        if (scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scope)
                 || accessControlService.isSystemAdmin(userId)
                 // 在籍行を持たず user_roles だけに ADMIN/DEPUTY_ADMIN を持つ者は関係者として 403（404 に化けさせない）。
                 || accessControlService.isAdminOrAbove(userId, scopeId, scope)) {

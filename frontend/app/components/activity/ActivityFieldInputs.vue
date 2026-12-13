@@ -1,8 +1,28 @@
 <script setup lang="ts">
 import type { ActivityTemplateField } from '~/types/activity'
 import { parseSelectOptions, type ActivityFieldValue } from '~/utils/activityFields'
-defineProps<{ fields: ActivityTemplateField[] }>()
+const props = defineProps<{ fields: ActivityTemplateField[] }>()
 const values = defineModel<Record<string, ActivityFieldValue>>({ required: true })
+const dateValidations = new Map<string, ReturnType<typeof useDatePickerManualValidation>>()
+
+function dateValidation(field: ActivityTemplateField) {
+  const key = `${field.fieldType}:${field.fieldKey}`
+  const existing = dateValidations.get(key)
+  if (existing) return existing
+
+  const validation = useDatePickerManualValidation('yy/mm/dd', { showTime: field.fieldType === 'DATETIME' })
+  dateValidations.set(key, validation)
+  return validation
+}
+
+function hasInvalidDateInput() {
+  return props.fields.some((field) =>
+    (field.fieldType === 'DATE' || field.fieldType === 'DATETIME') && dateValidation(field).invalid.value,
+  )
+}
+
+watch(values, () => dateValidations.forEach(({ reset }) => reset()))
+defineExpose({ hasInvalidDateInput })
 </script>
 
 <template>
@@ -46,8 +66,10 @@ const values = defineModel<Record<string, ActivityFieldValue>>({ required: true 
       class="w-full"
       date-format="yy/mm/dd"
       :show-time="field.fieldType === 'DATETIME'"
+      :invalid="dateValidation(field).invalid.value"
       hour-format="24"
       show-icon
+      v-on="dateValidation(field).listeners"
     />
     <Select
       v-else-if="field.fieldType === 'SELECT'"
@@ -64,5 +86,12 @@ const values = defineModel<Record<string, ActivityFieldValue>>({ required: true 
       :input-id="`activity-field-${field.fieldKey}`"
       binary
     />
+    <small
+      v-if="(field.fieldType === 'DATE' || field.fieldType === 'DATETIME') && dateValidation(field).invalid.value"
+      class="mt-1 block text-sm text-red-600"
+      role="alert"
+    >
+      {{ $t(field.fieldType === 'DATETIME' ? 'common.dateTimeInputInvalid' : 'common.dateInputInvalid') }}
+    </small>
   </div>
 </template>

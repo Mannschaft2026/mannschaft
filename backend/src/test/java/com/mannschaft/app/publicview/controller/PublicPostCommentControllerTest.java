@@ -2,6 +2,7 @@ package com.mannschaft.app.publicview.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.cms.service.BlogPostIdReadGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.ProxyInputContext;
@@ -36,6 +37,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -56,6 +58,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  *   <li>COMM_006: DELETE 自分のコメント → 204</li>
  *   <li>COMM_007: DELETE 他人のコメント（非ADMIN）→ 403（PUBLIC_010）</li>
  *   <li>COMM_008: DELETE 存在しないコメント → 404（PUBLIC_009）</li>
+ *   <li>COMM_009/010: コメント対象でない記事（CMP-261125-2120）の GET/POST → 404（PUBLIC_008）、サービスを呼ばない</li>
  * </ul>
  */
 @WebMvcTest(PublicPostCommentController.class)
@@ -76,6 +79,10 @@ class PublicPostCommentControllerTest {
     @MockitoBean
     private PublicPostCommentService commentService;
 
+    /** CMP-261125-2120: コメント対象の判定（公開ページの記事詳細と同じ判定）。既定はコメント対象とする。 */
+    @MockitoBean
+    private BlogPostIdReadGate blogPostIdReadGate;
+
     // WebMvcTest が要求する依存の最小モック注入
     @MockitoBean
     private AuthTokenService authTokenService;
@@ -93,6 +100,7 @@ class PublicPostCommentControllerTest {
     @BeforeEach
     void clearContext() {
         SecurityContextHolder.clearContext();
+        given(blogPostIdReadGate.isPublicCommentTarget(any(), any())).willReturn(true);
     }
 
     @AfterEach
@@ -200,6 +208,33 @@ class PublicPostCommentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("COMM_009: GET comments コメント対象でない記事 → 404（PUBLIC_008）、未ログインは閲覧者 null で判定しサービスを呼ばない")
+    void getComments_notCommentTarget_returns404WithoutCallingService() throws Exception {
+        given(blogPostIdReadGate.isPublicCommentTarget(POST_ID, null)).willReturn(false);
+
+        mockMvc.perform(get("/api/v1/public/blog-posts/{postId}/comments", POST_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PUBLIC_008"));
+        verifyNoInteractions(commentService);
+    }
+
+    @Test
+    @DisplayName("COMM_010: POST comment コメント対象でない記事 → 404（PUBLIC_008）、投稿者自身で判定しサービスを呼ばない")
+    void postComment_notCommentTarget_returns404WithoutCallingService() throws Exception {
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                USER_ID.toString(), null, List.of());
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        given(blogPostIdReadGate.isPublicCommentTarget(POST_ID, USER_ID)).willReturn(false);
+
+        mockMvc.perform(post("/api/v1/public/blog-posts/{postId}/comments", POST_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PublicPostCommentRequest("コメント"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PUBLIC_008"));
+        verifyNoInteractions(commentService);
     }
 
     // ─────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import com.mannschaft.app.tournament.dto.IndividualRankingResponse;
 import com.mannschaft.app.tournament.dto.MatrixResponse;
@@ -57,6 +58,7 @@ import java.util.List;
         "/api/v1/public/organizations/*/tournaments/*/rankings/*",
         "/api/v1/public/organizations/*/tournaments/*/bracket"
 })
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/public/organizations/{orgId}/tournaments")
 @Tag(name = "公開大会API", description = "F08.7 公開大会参照（認証不要）")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
@@ -27,6 +28,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * F08.7 シフト予算消化サマリ サービス（API #5 / Phase 9-δ 第3段で正規化完了）。
@@ -67,6 +69,7 @@ public class ShiftBudgetSummaryService {
     private final BudgetThresholdAlertRepository alertRepository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 指定 allocation の消化サマリを返す。
@@ -84,7 +87,15 @@ public class ShiftBudgetSummaryService {
 
         BigDecimal allocated = allocation.getAllocatedAmount();
         BigDecimal consumed = allocation.getConsumedAmount();
-        BigDecimal confirmed = allocation.getConfirmedAmount();
+        // 確定額は割当削除の可否判定と同じ「生存 CONFIRMED 消化の合計」から導く（CMP-260910-1558）。
+        // 集計列 confirmed_amount は写しで、月次締めの部分適用（CMP-260910-1556）で 0 のまま
+        // ずれた実例がある。写しを出すと「確定額 0 円なのに確定済みだから消せない」矛盾が画面に出る。
+        Long allocationKey = allocation.getId() != null ? allocation.getId() : allocationId;
+        BigDecimal confirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationKey)).stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
         // planned = consumed - confirmed（CHECK で負数禁止）。負値防止のため max(0)
         BigDecimal planned = consumed.subtract(confirmed).max(BigDecimal.ZERO);
         BigDecimal remaining = allocated.subtract(consumed);
@@ -257,14 +268,9 @@ public class ShiftBudgetSummaryService {
     }
 
     private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
-        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 }

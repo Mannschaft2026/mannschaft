@@ -2,6 +2,8 @@ package com.mannschaft.app.shift;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.dto.AutoAssignRequest;
 import com.mannschaft.app.shift.dto.ConfirmAutoAssignRequest;
 import com.mannschaft.app.shift.dto.SlotAssignmentPatchRequest;
 import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * CMP-260909-2148: 自動確定の書き戻しも、現在割当の正本である枠JSONを保持する。
@@ -206,6 +209,45 @@ class ShiftAutoAssignCurrentSourceContractIT extends AbstractMySqlIntegrationTes
             assertThat(date.getByPosition()).singleElement()
                     .satisfies(position -> assertThat(position.getConfirmed()).isEqualTo(2));
         });
+    }
+
+    @Test
+    void 再実行成功は旧runの未処理提案だけを退役させる() {
+        current(a, b);
+        Long confirmed = assignment(b, ShiftAssignmentStatus.CONFIRMED, runId);
+        Long proposed = assignment(c, ShiftAssignmentStatus.PROPOSED, runId);
+        Long completedRun = run();
+        Long completed = assignment(d, ShiftAssignmentStatus.CONFIRMED, completedRun);
+        reload();
+
+        var latest = autoAssignService.runAutoAssign(scheduleId,
+                new AutoAssignRequest(AssignmentStrategyType.GREEDY_V1, null), admin);
+        reload();
+
+        assertThat(latest.status()).isEqualTo(ShiftAssignmentRunStatus.SUCCEEDED);
+        assertThat(latest.assignments()).isEmpty();
+        assertThat(runs.findById(runId).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentRunStatus.REVOKED);
+        assertThat(runs.findById(completedRun).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentRunStatus.CONFIRMED);
+        assertThat(assignments.findById(proposed).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentStatus.REVOKED);
+        assertThat(assignments.findById(confirmed).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentStatus.CONFIRMED);
+        assertThat(assignments.findById(completed).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentStatus.CONFIRMED);
+        assertThat(assigned()).containsExactly(a, b);
+    }
+
+    @Test
+    void 再実行失敗では旧runと提案と枠担当を維持する() {
+        current(a);
+        Long proposed = assignment(c, ShiftAssignmentStatus.PROPOSED, runId);
+        reload();
+
+        assertThatThrownBy(() -> autoAssignService.runAutoAssign(scheduleId,
+                new AutoAssignRequest(AssignmentStrategyType.MANUAL, null), admin))
+                .isInstanceOf(BusinessException.class);
+        reload();
+
+        assertThat(runs.findById(runId).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentRunStatus.CONFIRMED);
+        assertThat(assignments.findById(proposed).orElseThrow().getStatus()).isEqualTo(ShiftAssignmentStatus.PROPOSED);
+        assertThat(assigned()).containsExactly(a);
     }
 
     private Long user(String label) {

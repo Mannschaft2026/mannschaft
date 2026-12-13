@@ -33,7 +33,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -67,6 +69,8 @@ public class AuthRegistrationService {
     private final SecretTokenVault secretTokenVault;
     private final CountryResolver countryResolver;
     private final PostalCodePolicyRegistry postalCodePolicyRegistry;
+    /** 年齢判定の現在時刻（テストで固定できるよう注入。{@code ClockConfig#utcClock}）。 */
+    private final Clock clock;
 
     // レートリミット設定
     private static final int REGISTER_MAX_ATTEMPTS = 10;
@@ -284,7 +288,9 @@ public class AuthRegistrationService {
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_005));
         if (user.getBirthDate() != null) {
             LocalDate parsedBirthDate = LocalDate.parse(user.getBirthDate());
-            if (AgeGroupCalculator.isMinor(parsedBirthDate, LocalDate.now(TimezoneContextHolder.get()))) {
+            // メール認証は未認証リクエストで、TimezoneContextHolder は UTC になる。年齢の「今日」は
+            // 本人の users.timezone の暦日で決める（未設定・不正値は Asia/Tokyo。CMP-261122-2356）
+            if (AgeGroupCalculator.isMinorInUserZone(parsedBirthDate, Instant.now(clock), user.getTimezone())) {
                 // 18歳未満: 保護者同意待ちステータスに遷移
                 user.pendingParentalConsent();
             } else {

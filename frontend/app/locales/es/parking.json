@@ -98,7 +98,19 @@
       "forbidden": "No tienes permiso para realizar esta acción.",
       "notFound": "No se encontró el elemento. Se ha actualizado la lista.",
       "conflict": "El estado cambió y no se pudo completar la acción. Se ha actualizado la lista.",
-      "unprocessable": "Esta plaza no se puede solicitar ahora. Se ha actualizado la lista."
+      "unprocessable": "Esta plaza no se puede solicitar ahora. Se ha actualizado la lista.",
+      "visitorReservationNotFound": "No se encontró la reserva de visitante. Se actualizó la lista",
+      "visitorInvalidStatus": "Esta reserva de visitante no se puede modificar en su estado actual. Se actualizó la lista",
+      "visitorSelfCheckInDisabled": "En este aparcamiento, solo recepción y los administradores pueden registrar la llegada o finalizar las reservas de visitantes",
+      "visitorSelfApprovalForbidden": "Como hay otros administradores que pueden aprobarla, no puede aprobar su propia reserva de visitante. Pida a otro administrador que la apruebe"
+    },
+    "settings": {
+      "title": "Configuración del aparcamiento",
+      "visitorGroup": "Reservas de visitantes",
+      "visitorSelfCheckInAllowed": "Permitir que la persona que reservó registre la llegada y la finalización",
+      "visitorSelfCheckInAllowedHint": "Si se desactiva, solo recepción y los administradores pueden hacerlo",
+      "save": "Guardar",
+      "saved": "Se guardó la configuración del aparcamiento"
     }
   }
 }

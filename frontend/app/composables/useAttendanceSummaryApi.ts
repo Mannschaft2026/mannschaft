@@ -14,7 +14,7 @@ export function useAttendanceSummaryApi() {
 
   async function getStudentSummary(
     studentId: number,
-    teamId: string,
+    teamId: number,
     academicYear: number,
     termId?: number,
   ): Promise<StudentSummaryResponse> {

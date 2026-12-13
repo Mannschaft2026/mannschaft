@@ -2,6 +2,7 @@ package com.mannschaft.app.succession.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.succession.dto.CreateLegalFilingRequest;
 import com.mannschaft.app.succession.dto.EvidenceDownloadUrlResponse;
 import com.mannschaft.app.succession.dto.LegalFilingResponse;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * <p>すべての操作は ADMIN 権限以上のユーザーのみ実行可能（Service 層の {@code checkAdminOrAbove} で認可）。
  * 認証ユーザー ID は {@link SecurityUtils#getCurrentUserId()} 経由で取得し、認可判定のため Service に渡す。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "法的手続き準備（F09.15）", description = "F09.15 居住者継承支援 - 法的手続き準備 API")
 @RequiredArgsConstructor

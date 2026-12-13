@@ -86,7 +86,7 @@ async function expectStableReviewSize(page: Page, info: TestInfo, name: string):
 function followResponse(page: Page): Promise<Response> {
   return page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/friends/follow'))
 }
-async function confirmAndSend(page: Page, from: FriendTeam, to: FriendTeam, info: TestInfo): Promise<boolean> {
+async function confirmAndSend(page: Page, from: FriendTeam, to: FriendTeam, info: TestInfo): Promise<{ mutual: boolean; operationId: string }> {
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByTestId('friend-request-direction')).toContainText(from.slug)
   await expect(dialog.getByTestId('friend-request-direction')).toContainText(to.slug)
@@ -94,19 +94,25 @@ async function confirmAndSend(page: Page, from: FriendTeam, to: FriendTeam, info
   await dialog.getByTestId('friend-request-review').focus()
   await page.keyboard.press('Enter')
   await proof(page, info, 'confirm-' + from.slug + '-to-' + to.slug)
+  const operationResponse = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/teams/' + from.id + '/friends/follow-operations')
   const response = followResponse(page)
   await dialog.getByTestId('friend-follow-submit').focus()
   await page.keyboard.press('Enter')
-  const result = await response
+  const [issued, result] = await Promise.all([operationResponse, response])
+  expect(issued.status()).toBe(201)
+  expect(issued.request().postDataJSON()).toEqual({ targetTeamSlug: to.slug })
+  const operation = (await issued.json()).data as { operationId: string; targetTeamId: number }
+  expect(operation.operationId).toMatch(/^[0-9a-f-]{36}$/)
+  expect(operation.targetTeamId).toBe(to.id)
   expect(result.status()).toBe(201)
-  expect(result.request().postDataJSON()).toEqual({ targetTeamSlug: to.slug })
+  expect(result.request().postDataJSON()).toEqual({ targetTeamSlug: to.slug, operationId: operation.operationId })
   expect(new URL(result.url()).pathname).toBe('/api/v1/teams/' + from.id + '/friends/follow')
   const body = (await result.json()).data as { followerTeamId: number; followedTeamId: number; mutual: boolean }
   expect(body.followerTeamId).toBe(from.id)
   expect(body.followedTeamId).toBe(to.id)
   await jsonProof(info, 'follow-result-' + from.slug + '-to-' + to.slug, body)
   await expect(dialog).toHaveCount(0)
-  return body.mutual
+  return { mutual: body.mutual, operationId: operation.operationId }
 }
 async function tab(page: Page, label: string): Promise<void> {
   await page.getByTestId('friend-list-tabs').getByText(label, { exact: true }).click()
@@ -138,16 +144,28 @@ test.afterAll(async () => {
   finally { for (const actor of [source, target, member]) if (actor) await actor.context.close() }
 })
 
-test('FR-01/08/09/12: 管理入口から申請→受信元を確認して返し→相互成立→UI解除が再読込後も残る', async ({ baseURL }, info) => {
+test('FR-01/08/09/12: 管理入口から申請→取消・再送→受信元を確認して返し→相互成立→UI解除が再読込後も残る', async ({ baseURL }, info) => {
   test.setTimeout(180_000)
   await open(source.page, new URL('/teams/' + a.slug + '/nav', baseURL).href)
   await source.page.getByTestId('friend-follow-button').click()
   await expect(source.page.getByTestId('friend-request-fixed-source')).toContainText(a.name)
   await source.page.getByLabel('チーム名で探す').fill(b.name)
   await source.page.getByTestId('friend-follow-candidate').filter({ hasText: b.slug }).click()
-  expect(await confirmAndSend(source.page, a, b, info)).toBe(false)
+  const firstFollow = await confirmAndSend(source.page, a, b, info)
+  expect(firstFollow.mutual).toBe(false)
   await tab(source.page, 'フォロー中')
-  await expect(source.page.getByTestId('pending-follow-row').filter({ hasText: b.name })).toBeVisible()
+  const outgoing = source.page.getByTestId('pending-follow-row').filter({ hasText: b.name })
+  await expect(outgoing).toBeVisible()
+  await outgoing.getByTestId('pending-follow-cancel').click()
+  const cancellation = source.page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname === '/api/v1/teams/' + a.slug + '/friends/follow/' + b.id)
+  await source.page.getByRole('alertdialog').locator('button.p-confirmdialog-accept-button').click()
+  const cancelled = await cancellation
+  expect(cancelled.status()).toBe(204)
+  expect(cancelled.request().postDataJSON()).toEqual({ pastForwardHandling: 'KEEP' })
+  await source.page.getByRole('button', { name: 'もう一度フォロー', exact: true }).click()
+  const refollow = await confirmAndSend(source.page, a, b, info)
+  expect(refollow.mutual).toBe(false)
+  expect(refollow.operationId).not.toBe(firstFollow.operationId)
   await source.page.reload()
   await tab(source.page, 'フォロー中')
   await expect(source.page.getByTestId('pending-follow-row').filter({ hasText: b.name })).toBeVisible()
@@ -157,7 +175,7 @@ test('FR-01/08/09/12: 管理入口から申請→受信元を確認して返し�
   await expect(incoming).toContainText(a.name + ' → ' + b.name)
   await proof(target.page, info, 'incoming-before-response')
   await incoming.getByTestId('incoming-follow-respond').click()
-  expect(await confirmAndSend(target.page, b, a, info)).toBe(true)
+  expect((await confirmAndSend(target.page, b, a, info)).mutual).toBe(true)
   await expect(target.page.getByTestId('incoming-follow-row').filter({ hasText: a.slug })).toHaveCount(0)
   await tab(target.page, 'フレンドチーム')
   await expect(target.page.getByText(a.name, { exact: true })).toBeVisible()
@@ -201,7 +219,7 @@ test('FR-02/03/08: 公開プロフィールで21候補・2ページ目の選択�
   await page.getByRole('button', { name: '次のページ' }).click()
   await page.getByTestId('friend-request-source').click()
   await page.getByRole('option').filter({ hasText: last.slug }).click()
-  expect(await confirmAndSend(page, last, b, info)).toBe(false)
+  expect((await confirmAndSend(page, last, b, info)).mutual).toBe(false)
   await open(page, '/teams/' + last.slug + '/nav')
   await tab(page, 'フォロー中')
   await expect(page.getByTestId('pending-follow-row').filter({ hasText: b.name })).toBeVisible()
@@ -237,7 +255,7 @@ test('FR-02/04/07: 認可プロフィール1候補、MEMBERは0候補・管理�
 })
 
 
-test('FR-04/05: 委任MEMBERは操作可能、確認後の権限剥奪は実POST403・再選択を要求し自動送信しない', async ({ baseURL }, info) => {
+test('FR-04/05: 委任MEMBERは操作可能、確認後の権限剥奪は操作発行403・再選択を要求し確定POSTしない', async ({ baseURL }, info) => {
   test.setTimeout(120_000)
   await fixture.delegate(source, member, a)
   try {
@@ -247,11 +265,22 @@ test('FR-04/05: 委任MEMBERは操作可能、確認後の権限剥奪は実POST
     await expect(member.page.getByTestId('friend-request-direction')).toContainText(a.slug)
     await member.page.getByTestId('friend-request-review').click()
     await fixture.revoke(source, member, a)
-    const response = followResponse(member.page)
-    await member.page.getByTestId('friend-follow-submit').click()
-    expect((await response).status()).toBe(403)
-    await expect(member.page.getByRole('dialog')).toContainText('申請できるチームがありません')
-    await expect(member.page.getByTestId('friend-request-review')).toBeDisabled()
+    const committed: string[] = []
+    const track = (request: import('@playwright/test').Request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/friends/follow')) {
+        committed.push(request.url())
+      }
+    }
+    member.page.on('request', track)
+    try {
+      const response = member.page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/teams/' + a.id + '/friends/follow-operations')
+      await member.page.getByTestId('friend-follow-submit').click()
+      expect((await response).status()).toBe(403)
+      await expect(member.page.getByRole('dialog')).toContainText('申請できるチームがありません')
+      await expect(member.page.getByTestId('friend-request-review')).toBeDisabled()
+      expect(committed).toEqual([])
+    }
+    finally { member.page.off('request', track) }
     await proof(member.page, info, 'revoked-source-rejected')
   }
   finally { await fixture.revoke(source, member, a) }
@@ -263,7 +292,7 @@ test('FR-07/10: 申請後に非公開になった元は受信一覧の行を保�
   await open(source.page, new URL('/teams/' + hidden.slug + '/nav', baseURL).href)
   await source.page.getByTestId('friend-follow-button').click()
   await source.page.getByLabel('URL 名で指定する').fill(b.slug)
-  expect(await confirmAndSend(source.page, hidden, b, info)).toBe(false)
+  expect((await confirmAndSend(source.page, hidden, b, info)).mutual).toBe(false)
   // 受信元の状態変更だけを前提APIで行う。申請そのものは上の実UIから発行する。
   const changed = await source.page.request.patch((process.env.API_BASE_URL ?? 'http://localhost:8081') + '/api/v1/teams/' + hidden.slug, { data: { visibility: 'MEMBERS_AND_ABOVE', version: 0 } })
   expect(changed.status()).toBe(200)
@@ -433,7 +462,7 @@ test('FR-07: PRIVATEプロフィールの入口は非表示でも既知slugか�
     await expect(dialog.getByTestId('friend-request-direction')).toContainText('入力したチーム (' + privateTarget.slug + ')')
     await expect(dialog).not.toContainText(privateTarget.name)
     expect(lookups, 'slug入力からPRIVATE名を新規解決しない').toEqual([])
-    expect(await confirmAndSend(source.page, from, privateTarget, info)).toBe(false)
+    expect((await confirmAndSend(source.page, from, privateTarget, info)).mutual).toBe(false)
   }
   finally { source.page.off('request', observeLookup) }
   await open(target.page, '/teams/' + privateTarget.slug + '/nav')

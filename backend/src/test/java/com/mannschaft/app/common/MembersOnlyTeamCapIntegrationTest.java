@@ -12,8 +12,6 @@ import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -179,12 +177,17 @@ class MembersOnlyTeamCapIntegrationTest extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /**
+     * 呼び出しスレッドが発行した SQL の本数。
+     *
+     * <p>Hibernate の {@code Statistics#getPrepareStatementCount} は SessionFactory 全体（全スレッド）の累計で、
+     * 直前のテストクラスが残した {@code @Async}（AFTER_COMMIT）リスナー等の別スレッドの SQL まで混ざる。
+     * {@code filterAccessible} は同期処理なので、測るべきは呼び出しスレッドの本数だけである。</p>
+     */
     private long countStatements(Runnable action) {
-        SessionFactory sf = em.getEntityManagerFactory().unwrap(SessionFactory.class);
-        Statistics stats = sf.getStatistics();
-        stats.setStatisticsEnabled(true);
-        stats.clear();
-        action.run();
-        return stats.getPrepareStatementCount();
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
     }
 }

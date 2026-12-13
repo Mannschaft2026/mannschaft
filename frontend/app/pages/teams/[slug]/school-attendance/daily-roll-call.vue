@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DailyAttendanceResponse, DailyRollCallEntry, DailyRollCallSummary } from '~/types/school'
 import { toRollCallEntries, type RollCallStudentEntry } from '~/utils/rollCallEntries'
 
@@ -12,6 +12,7 @@ definePageMeta({
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const {
   records,
@@ -168,18 +169,24 @@ async function loadPage(): Promise<void> {
   await reload()
 }
 
-onMounted(loadPage)
+onGateOk(loadPage)
 
 watch(teamSlug, () => {
   resetForScope()
   entries.value = []
   changedStudentIds.value = new Set()
   page.value = 0
-  void loadPage()
 })
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -280,5 +287,7 @@ watch(teamSlug, () => {
         </div>
       </template>
     </main>
+  </div>
+    </template>
   </div>
 </template>

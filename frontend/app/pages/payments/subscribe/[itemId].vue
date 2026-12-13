@@ -3,6 +3,7 @@ import type { SwitchableChild } from '~/types/guardianship'
 import type { SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
 import { formatLocalDateOnly } from '~/utils/localDate'
+import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
 
 /**
  * F08.9 P5/P6 継続課金・期別課金 加入ページ（専用ページ方式・殿裁定 / 設計書 04 §2）。
@@ -30,6 +31,7 @@ import { formatLocalDateOnly } from '~/utils/localDate'
 definePageMeta({ middleware: 'auth' })
 
 const { t, locale } = useI18n()
+const { formatDate } = useDatetime()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -71,6 +73,8 @@ const itemLoading = ref(false)
 const itemBlocked = ref(false)
 /** 停止理由が一時失敗（5xx・通信断）で、再試行すれば進める可能性があるか。 */
 const itemRetryable = ref(false)
+/** 期末解約予約中の契約があるため止めている状態（受益者を選び直せる）。 */
+const endingBlocked = ref(false)
 
 /** ofetch 由来のエラーから HTTP ステータスを取り出す。 */
 function errorStatus(err: unknown): number | undefined {
@@ -160,6 +164,50 @@ const returnUrl = computed(() => {
 })
 
 /**
+ * 受益者・項目が同じで期末解約予約中の契約を契約一覧から探す。取得失敗は null（BE の 409 が最後の砦）。
+ * 期末日はエラー応答に構造化して載らないため、ここ（一覧の validUntil）から取る。
+ */
+async function findEndingContract(): Promise<{ validUntil: string | null } | null> {
+  try {
+    const res = await subscriptionApi.listMySubscriptions()
+    const found = res.data.find(
+      (s) =>
+        s.paymentItemId === itemId.value
+        && s.beneficiaryUserId === beneficiaryUserId.value
+        && s.cancelAtPeriodEnd === true
+        // 期末を過ぎた CANCELLED にも cancelAtPeriodEnd=true が残るため、有効な契約（BE の ACTIVE_LIKE）だけを対象にする。
+        && (s.status === 'PENDING' || s.status === 'ACTIVE' || s.status === 'PAST_DUE'),
+    )
+    return found ? { validUntil: found.validUntil } : null
+  } catch (listErr) {
+    console.warn('[subscribe] 契約一覧の取得に失敗したため事前検知をスキップ', listErr)
+    return null
+  }
+}
+
+/** 期末解約予約中の案内文言（期末日が取れなければ日付なし）。 */
+function endingMessage(validUntil: string | null | undefined): string {
+  const date = formatDate(validUntil)
+  return date
+    ? t('payment.membership.subscribe.errorEndingAtPeriodEnd', { date })
+    : t('payment.membership.subscribe.errorEndingAtPeriodEndNoDate')
+}
+
+/** 期末解約予約中のため加入できない状態にし、契約一覧への導線のみ出す。 */
+function blockForEnding(message: string) {
+  endingBlocked.value = true
+  clientSecret.value = null
+  pageError.value = message
+  itemBlocked.value = true
+  itemRetryable.value = false
+}
+
+async function endingAtPeriodEndMessage(): Promise<string> {
+  const found = await findEndingContract()
+  return endingMessage(found?.validUntil)
+}
+
+/**
  * BE の継続課金 409 エラーコードをユーザー向け文言にマップする。
  * 未知コードは genericError にフォールバックする（症状を隠さず一般文言で表示）。
  */
@@ -221,6 +269,12 @@ async function startCardStep() {
   processing.value = true
   pageError.value = null
   try {
+    // カード入力・SetupIntent 作成の前に、期末解約予約中の契約を検知する（ALC-5）。
+    const ending = await findEndingContract()
+    if (ending) {
+      blockForEnding(endingMessage(ending.validUntil))
+      return
+    }
     const res = await subscriptionApi.createSetupIntent()
     const secret = res.data.clientSecret
     if (!secret) {
@@ -258,6 +312,11 @@ async function finalizeSubscription(paymentMethodId: string) {
     await subscriptionApi.subscribe(itemId.value, body)
     step.value = 'done'
   } catch (err) {
+    if (isEndingAtPeriodEndError(err)) {
+      // 最後の砦（BE の 409）。今は加入できないので、カード入力に戻さず導線のみ出す。
+      blockForEnding(await endingAtPeriodEndMessage())
+      return
+    }
     pageError.value = mapSubscribeError(err)
     // カード入力からやり直せるよう card ステップへ戻す（SetupIntent は再作成）。
     clientSecret.value = null
@@ -406,6 +465,15 @@ async function initialize() {
 }
 
 /** 一時失敗（5xx・通信断）後の再試行。項目取得からやり直す（3DS 復帰クエリは未除去のため復帰も続行できる）。 */
+/** 期末解約予約中で止まったとき、受益者の選択に戻る（別の子を選び直せる）。 */
+function reselectBeneficiary() {
+  endingBlocked.value = false
+  itemBlocked.value = false
+  pageError.value = null
+  clientSecret.value = null
+  step.value = 'beneficiary'
+}
+
 async function retryInitialize() {
   itemBlocked.value = false
   itemRetryable.value = false
@@ -460,6 +528,21 @@ onMounted(initialize)
         data-testid="subscribe-retry"
         @click="retryInitialize"
       />
+      <Button
+        v-if="endingBlocked"
+        :label="$t('payment.membership.subscribe.reselectBeneficiary')"
+        icon="pi pi-users"
+        severity="secondary"
+        data-testid="subscribe-reselect"
+        @click="reselectBeneficiary"
+      />
+      <NuxtLink v-if="!itemRetryable" to="/me/payments/subscriptions" data-testid="subscribe-subscriptions-link">
+        <Button
+          :label="$t('payment.membership.subscribe.toSubscriptionsList')"
+          icon="pi pi-list"
+          severity="secondary"
+        />
+      </NuxtLink>
       <NuxtLink to="/dashboard" data-testid="subscribe-back-link">
         <Button
           :label="$t('payment.membership.subscribe.backToDashboard')"

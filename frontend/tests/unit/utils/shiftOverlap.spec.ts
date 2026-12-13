@@ -45,4 +45,14 @@ describe('shiftOverlap: 時間が一部でも重なる枠の判定', () => {
     expect(findOverlappingSlot(target, 7, slots, { 2: [] })).toBeNull()
     expect(findOverlappingSlot(target, 8, slots, { 2: [8] })?.id).toBe(2)
   })
+
+  it('findOverlappingSlot: 除外した枠（ドラッグの移動元）とは重なりと見なさない', () => {
+    const target = slot(1, '2027-03-09', '09:00:00', '13:00:00')
+    const from = slot(2, '2027-03-09', '12:00:00', '15:00:00', { assigned: [7] })
+    const third = slot(3, '2027-03-09', '10:00:00', '11:00:00', { assigned: [7] })
+    expect(findOverlappingSlot(target, 7, [target, from], {}, [2])).toBeNull()
+    expect(findOverlappingSlot(target, 7, [target, from], {}, [])?.id).toBe(2)
+    // 移動元以外の重なりは除外しても検出する
+    expect(findOverlappingSlot(target, 7, [target, from, third], {}, [2])?.id).toBe(3)
+  })
 })

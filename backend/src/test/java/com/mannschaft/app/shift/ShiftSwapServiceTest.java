@@ -437,7 +437,8 @@ class ShiftSwapServiceTest {
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
                     ShiftScheduleEntity.builder().teamId(TEAM_ID).title("公開済みの作成対象")
                             .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.of(2026, 3, 1))
-                            .endDate(LocalDate.of(2026, 3, 7)).status(ShiftScheduleStatus.PUBLISHED).build()));
+                            .endDate(LocalDate.of(2026, 3, 7)).status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
         }
 
         @Test
@@ -590,7 +591,8 @@ class ShiftSwapServiceTest {
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(userStatusLookupService.isActive(ACCEPTER_ID)).willReturn(true);
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
-                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED).build()));
+                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
             given(swapRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toSwapResponse(entity)).willReturn(response);
 

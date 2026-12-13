@@ -1,6 +1,13 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
+import com.mannschaft.app.mail.outbox.EmailOutboxService;
+import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableFanoutChunkSink;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationSettingsService;
+import com.mannschaft.app.notification.credit.service.NotificationCreditService;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJobService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -10,14 +17,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.context.MessageSource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -28,6 +40,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -48,6 +61,18 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
     private ObjectMapper objectMapper;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ConfirmableNotificationSettingsService settingsService;
+    @Autowired
+    private ConfirmableNotificationRepository notificationRepository;
+    @Autowired
+    private NotificationCreditService creditService;
+    @Autowired
+    private MessageSource messageSource;
+    @Autowired
+    private NotificationFanoutJobService fanoutJobService;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Long orgId;
     private Long adminUserId;
@@ -77,6 +102,8 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM notification_fanout_jobs WHERE scope_type = 'CONFIRMABLE_TARGETS' AND scope_ref = ?",
                     String.valueOf(id));
             jdbc.update("DELETE FROM confirmable_notification_targets WHERE confirmable_notification_id = ?", id);
+            jdbc.update("DELETE FROM confirmable_notification_recipients WHERE confirmable_notification_id = ?", id);
+            jdbc.update("DELETE FROM notifications WHERE source_type = 'CONFIRMABLE_NOTIFICATION' AND source_id = ?", id);
             jdbc.update("DELETE FROM confirmable_notifications WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM confirmable_notification_settings WHERE scope_type = 'ORGANIZATION' AND scope_id = ?",
@@ -89,6 +116,8 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
+        jdbc.update("DELETE FROM notification_monthly_usage WHERE organization_id = ?", orgId);
+        jdbc.update("DELETE FROM organization_notification_balances WHERE organization_id = ?", orgId);
         jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
     }
 
@@ -167,6 +196,68 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
         assertThat(countDraft(draftId)).isEqualTo(1);
     }
 
+    @ParameterizedTest(name = "本体 {0}/{1} → 受信者 {4}/{5}")
+    @CsvSource({
+            "240,60,90,45,240,60",
+            ",60,90,45,90,60",
+            "240,,90,,240,120"
+    })
+    @DisplayName("CMP-261014-1424: 受付コミット後の通知を配信トランザクションで読み、受信者へ分数を保存する")
+    void persistsReminderMinutesAcrossTransactions(Integer first, Integer second, Integer defaultFirst,
+            Integer defaultSecond, int resolvedFirst, int resolvedSecond) throws Exception {
+        settingsService.getOrCreate(ScopeType.ORGANIZATION, orgId);
+        jdbc.update("""
+                UPDATE confirmable_notification_settings
+                   SET default_first_reminder_minutes = ?, default_second_reminder_minutes = ?
+                 WHERE scope_type = 'ORGANIZATION' AND scope_id = ?
+                """, defaultFirst, defaultSecond, orgId);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("title", "実コミット後のリマインド分数");
+        request.put("firstReminderMinutes", first);
+        if (second != null) {
+            request.put("secondReminderMinutes", second);
+        }
+
+        MvcResult result = send(request);
+        assertThat(result.getResponse().getStatus()).isEqualTo(202);
+        var accepted = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        assertThat(accepted.path("deliveryStatus").asText()).isEqualTo("QUEUED");
+        Long notificationId = accepted.path("id").asLong();
+        assertThat(notificationId).isPositive();
+
+        // このテストは @Transactional で包まない。リクエスト終了後に新しい接続から確定済みの列を読む。
+        ReminderMinutes persisted = jdbc.queryForObject("""
+                SELECT first_reminder_minutes, second_reminder_minutes
+                  FROM confirmable_notifications WHERE id = ?
+                """, (rs, rowNum) -> new ReminderMinutes(rs.getObject(1, Integer.class),
+                        rs.getObject(2, Integer.class)), notificationId);
+        assertThat(persisted).isEqualTo(new ReminderMinutes(first, second));
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM confirmable_notification_recipients WHERE confirmable_notification_id = ?
+                """, Integer.class, notificationId)).isZero();
+        UUID jobId = UUID.fromString(jdbc.queryForObject("""
+                SELECT BIN_TO_UUID(id) FROM notification_fanout_jobs
+                 WHERE scope_type = 'CONFIRMABLE_TARGETS' AND scope_ref = ? AND source_id = ?
+                   AND organization_id = ? AND shard_index = 0 AND status = 'PENDING'
+                """, String.class, notificationId.toString(), notificationId, orgId));
+
+        // test プロファイルではスケジューラが無効。メールだけを差し替え、親の再読込と受信者INSERTは実コードを通す。
+        var sink = new ConfirmableFanoutChunkSink(notificationRepository, creditService,
+                mock(EmailOutboxService.class), jdbc, messageSource, fanoutJobService, transactionManager);
+        ReflectionTestUtils.setField(sink, "baseUrl", "https://example.invalid");
+        assertThat(sink.processChunk(jobId, notificationId, List.of(memberUserId)).addedCount()).isEqualTo(1);
+
+        ReminderMinutes recipient = jdbc.queryForObject("""
+                SELECT resolved_first_reminder_minutes, resolved_second_reminder_minutes
+                  FROM confirmable_notification_recipients
+                 WHERE confirmable_notification_id = ? AND user_id = ?
+                """, (rs, rowNum) -> new ReminderMinutes(rs.getObject(1, Integer.class),
+                        rs.getObject(2, Integer.class)), notificationId, memberUserId);
+        assertThat(recipient).isEqualTo(new ReminderMinutes(resolvedFirst, resolvedSecond));
+    }
+
+    private record ReminderMinutes(Integer first, Integer second) {}
+
     // =====================================================================
     // ヘルパ
     // =====================================================================
@@ -212,7 +303,7 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser() {
-        String email = "cnd-send-" + UUID.randomUUID() + "@example.com";
+        String email = "cnd-send-" + UUID.randomUUID() + "@example.invalid";
         jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "

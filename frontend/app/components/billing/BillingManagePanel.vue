@@ -602,7 +602,7 @@ defineExpose({ load })
       </SectionCard>
 
       <div class="text-right">
-        <NuxtLink :to="plansLinkTo" class="text-sm text-primary hover:underline">
+        <NuxtLink :to="plansLinkTo" class="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm text-primary hover:underline">
           {{ t('billing.manage.viewPlansCta') }} <i class="pi pi-arrow-right text-xs" />
         </NuxtLink>
       </div>

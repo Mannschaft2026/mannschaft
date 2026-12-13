@@ -172,7 +172,7 @@ class AdminPublicSettingsReadTest {
         var teamService = new SlugResolverFixture();
         var organizationService = new SlugResolverFixture();
         var beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("accessGuard", new AccessGuard(access));
+        beans.registerSingleton("accessGuard", new AccessGuard(access, new com.mannschaft.app.common.ScopeContentAccessGate(access, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class))));
         beans.registerSingleton("teamService", teamService);
         beans.registerSingleton("organizationService", organizationService);
         var method = AdminPublicSettingsController.class.getMethod(
@@ -197,7 +197,7 @@ class AdminPublicSettingsReadTest {
     @DisplayName("実method-security経由でも未知slugの正準解決は404を維持する")
     void unknownSlugThroughMethodSecurity(String scope) throws Exception {
         try (var context = new org.springframework.context.support.GenericApplicationContext()) {
-            context.getBeanFactory().registerSingleton("accessGuard", new AccessGuard(access));
+            context.getBeanFactory().registerSingleton("accessGuard", new AccessGuard(access, new com.mannschaft.app.common.ScopeContentAccessGate(access, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class))));
             var resolver = new SlugResolverFixture();
             context.getBeanFactory().registerSingleton("teamService", resolver);
             context.getBeanFactory().registerSingleton("organizationService", resolver);

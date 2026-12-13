@@ -5,7 +5,10 @@ import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +44,41 @@ public interface WorkflowRequestRepository extends JpaRepository<WorkflowRequest
      */
     Page<WorkflowRequestEntity> findByRequestedByAndStatusOrderByCreatedAtDesc(
             Long requestedBy, WorkflowStatus status, Pageable pageable);
+
+    /**
+     * ユーザーが申請した申請のうち、チームスコープの ID（重複なし）。マイ申請に親チーム上限を一括で掛けるための母集団
+     * （scope_type は URL 由来の {@code teams} とバッチ由来の正準形が混在するため大小文字を無視して見る）。
+     */
+    @Query("select distinct r.scopeId from WorkflowRequestEntity r where r.requestedBy = :userId "
+            + "and lower(r.scopeType) in ('teams', 'team')")
+    List<Long> findTeamScopeIdsByRequestedBy(@Param("userId") Long userId);
+
+    /**
+     * マイ申請をページング取得する。親チーム上限を越えるチームの申請を除く（総件数・ページングも除いた母集団で数える）。
+     * 空の {@code excludedTeamIds} は不可（呼び出し側が番兵値を入れる）。
+     */
+    @Query(value = "select r from WorkflowRequestEntity r where r.requestedBy = :userId "
+            + "and not (lower(r.scopeType) in ('teams', 'team') and r.scopeId in :excludedTeamIds) "
+            + "order by r.createdAt desc, r.id desc",
+            countQuery = "select count(r) from WorkflowRequestEntity r where r.requestedBy = :userId "
+                    + "and not (lower(r.scopeType) in ('teams', 'team') and r.scopeId in :excludedTeamIds)")
+    Page<WorkflowRequestEntity> findMineExcludingTeams(@Param("userId") Long userId,
+                                                        @Param("excludedTeamIds") Collection<Long> excludedTeamIds,
+                                                        Pageable pageable);
+
+    /**
+     * {@link #findMineExcludingTeams} のステータス絞り込み版。
+     */
+    @Query(value = "select r from WorkflowRequestEntity r where r.requestedBy = :userId and r.status = :status "
+            + "and not (lower(r.scopeType) in ('teams', 'team') and r.scopeId in :excludedTeamIds) "
+            + "order by r.createdAt desc, r.id desc",
+            countQuery = "select count(r) from WorkflowRequestEntity r where r.requestedBy = :userId "
+                    + "and r.status = :status "
+                    + "and not (lower(r.scopeType) in ('teams', 'team') and r.scopeId in :excludedTeamIds)")
+    Page<WorkflowRequestEntity> findMineByStatusExcludingTeams(@Param("userId") Long userId,
+                                                                @Param("status") WorkflowStatus status,
+                                                                @Param("excludedTeamIds") Collection<Long> excludedTeamIds,
+                                                                Pageable pageable);
 
     /**
      * IDとスコープで申請を取得する。

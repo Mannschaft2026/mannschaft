@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -418,6 +419,7 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                 .startDate(LocalDate.of(2026, 11, 1))
                 .endDate(LocalDate.of(2026, 11, 7))
                 .status(status)
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.of(2026, 10, 20, 10, 0) : null)
                 .createdBy(adminId)
                 .build()).getId();
     }

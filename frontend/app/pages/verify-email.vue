@@ -20,7 +20,10 @@ const verifying = ref(false)
 const verified = ref(false)
 // 検証失敗時の本文（BE の message 優先・無ければ既定文言）。null は未失敗。
 const verifyError = ref<string | null>(null)
-const resending = ref(false)
+// 再送先。登録直後は query の email を引き継ぎ、期限切れリンク・直接アクセス（email 無し）は本人が入力する。
+const resendEmail = ref(email.value ?? '')
+const { resend, resending, cooldownSeconds } = useResendVerificationEmail()
+const resendDisabled = computed(() => !resendEmail.value.trim() || cooldownSeconds.value > 0)
 
 // BE は利用者の言語で data.error.message を返す。code の有無を問わず優先する。
 function apiErrorMessage(err: unknown): string | undefined {
@@ -51,24 +54,7 @@ async function verifyToken() {
 }
 
 async function resendVerification() {
-  if (!email.value) return
-  resending.value = true
-  try {
-    await api('/api/v1/auth/verify-email/resend', {
-      method: 'POST',
-      body: { email: email.value },
-    })
-    notification.success(t('auth.verify_email.resend_success'))
-  }
-  catch (err) {
-    notification.error(
-      t('auth.verify_email.resend_failed_title'),
-      apiErrorMessage(err) || t('auth.verify_email.resend_failed_message'),
-    )
-  }
-  finally {
-    resending.value = false
-  }
+  await resend(resendEmail.value)
 }
 
 onMounted(() => {
@@ -107,15 +93,26 @@ onMounted(() => {
         <p class="text-center text-surface-500">
           {{ verifyError }}
         </p>
+        <div v-if="!email" class="flex w-full flex-col gap-1">
+          <label for="resend-email" class="text-sm font-medium">{{ $t('auth.verify_email.resend_email_label') }}</label>
+          <InputText
+            id="resend-email"
+            v-model="resendEmail"
+            type="email"
+            autocomplete="email"
+            class="w-full"
+            :placeholder="$t('auth.verify_email.resend_email_placeholder')"
+          />
+        </div>
         <Button
-          v-if="email"
-          :label="$t('auth.verify_email.resend_button')"
+          :label="cooldownSeconds > 0 ? $t('auth.verify_email.resend_cooldown', { seconds: cooldownSeconds }) : $t('auth.verify_email.resend_button')"
           icon="pi pi-envelope"
           :loading="resending"
+          :disabled="resendDisabled"
           class="w-full"
           @click="resendVerification"
         />
-        <NuxtLink :to="loginTarget" class="text-sm text-primary hover:underline">
+        <NuxtLink :to="loginTarget" class="inline-flex items-center text-sm text-primary hover:underline max-md:min-h-11 max-md:min-w-11">
           {{ $t('auth.verify_email.back_to_login') }}
         </NuxtLink>
       </template>
@@ -124,20 +121,31 @@ onMounted(() => {
     <!-- トークンなし（登録直後の案内画面） -->
     <template v-else>
       <i class="pi pi-envelope text-5xl text-primary" />
-      <h2 class="text-xl font-bold">{{ $t('auth.verify_email.sent_title') }}</h2>
+      <h2 class="text-xl font-bold">{{ email ? $t('auth.verify_email.sent_title') : $t('auth.verify_email.no_email_title') }}</h2>
       <p class="text-center text-surface-500">
-        {{ email ? $t('auth.verify_email.sent_description_to', { email }) : $t('auth.verify_email.sent_description') }}
+        {{ email ? $t('auth.verify_email.sent_description_to', { email }) : $t('auth.verify_email.no_email_description') }}
       </p>
+      <div v-if="!email" class="flex w-full flex-col gap-1">
+        <label for="resend-email" class="text-sm font-medium">{{ $t('auth.verify_email.resend_email_label') }}</label>
+        <InputText
+          id="resend-email"
+          v-model="resendEmail"
+          type="email"
+          autocomplete="email"
+          class="w-full"
+          :placeholder="$t('auth.verify_email.resend_email_placeholder')"
+        />
+      </div>
       <Button
-        v-if="email"
-        :label="$t('auth.verify_email.resend_button')"
+        :label="cooldownSeconds > 0 ? $t('auth.verify_email.resend_cooldown', { seconds: cooldownSeconds }) : $t('auth.verify_email.resend_button')"
         icon="pi pi-envelope"
         outlined
         :loading="resending"
+        :disabled="resendDisabled"
         class="w-full"
         @click="resendVerification"
       />
-      <NuxtLink :to="loginTarget" class="text-sm text-primary hover:underline">
+      <NuxtLink :to="loginTarget" class="inline-flex items-center text-sm text-primary hover:underline max-md:min-h-11 max-md:min-w-11">
         {{ $t('auth.verify_email.back_to_login') }}
       </NuxtLink>
     </template>

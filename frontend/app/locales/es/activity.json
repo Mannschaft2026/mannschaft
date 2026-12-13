@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "Estadísticas de actividad",
-      "period_start": "Inicio del período",
-      "period_end": "Fin del período",
-      "aggregate": "Resumen",
-      "total_activities": "Total de actividades",
-      "total_participants": "Total de participantes",
-      "avg_participants": "Promedio de participantes",
-      "monthly_chart_title": "Actividades por mes",
-      "table_month": "Mes",
-      "table_count": "Número de actividades",
-      "fetch_error": "Error al obtener estadísticas"
-    },
     "template": {
       "page_title": "Gestión de plantillas de actividad",
       "create_button": "Crear plantilla",

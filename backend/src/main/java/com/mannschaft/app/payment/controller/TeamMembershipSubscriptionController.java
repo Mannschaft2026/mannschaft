@@ -1,8 +1,10 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
 import com.mannschaft.app.payment.dto.MembershipSubscriptionListItemResponse;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
@@ -31,6 +33,7 @@ import java.util.List;
  *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4.1</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}")
 @Tag(name = "継続課金（チーム管理）", description = "F08.9 P5 チーム向け継続課金一覧（管理者専用）")
@@ -39,6 +42,8 @@ public class TeamMembershipSubscriptionController {
 
     private final MembershipSubscriptionService membershipSubscriptionService;
     private final AccessControlService accessControlService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの継続課金一覧を取得する（チーム ADMIN 認可・設計書 02 §4.1）。
@@ -59,6 +64,7 @@ public class TeamMembershipSubscriptionController {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         // チーム ADMIN 認可（AccessControlService 正準・03 §3 マトリクス）。
         accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
+        teamContentCapGuard.requireWithinCap(actorUserId, teamId);
 
         MembershipSubscriptionStatus statusFilter = null;
         if (status != null && !status.isBlank()) {

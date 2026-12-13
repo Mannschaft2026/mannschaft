@@ -7,6 +7,7 @@ import com.mannschaft.app.shift.dto.AssignmentWarningDto;
 import com.mannschaft.app.shift.entity.MemberWorkConstraintEntity;
 import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shift.service.ShiftAssignmentOverlapLedger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -52,8 +53,8 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
                 .sorted(Comparator.comparingInt(ShiftSlotEntity::getRequiredCount).reversed())
                 .toList();
 
-        // スケジュール内の全希望を userId → (日付 → ShiftPreference) にマップ化
-        Map<Long, Map<LocalDate, ShiftPreference>> preferenceMap = buildPreferenceMap(context.requests());
+        // スケジュール内の全希望を、枠指定（userId → slotId）と日単位（userId → 日付）に分けてマップ化
+        PreferenceIndex preferenceIndex = buildPreferenceIndex(context.requests());
 
         // 勤務制約を userId → MemberWorkConstraintEntity にマップ化（null=チームデフォルト）
         Map<Long, MemberWorkConstraintEntity> constraintMap = buildConstraintMap(context.constraints());
@@ -62,6 +63,10 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
         // 割当済み日数を追跡（ユーザーID → 割当済み日付リスト）
         Map<Long, List<LocalDate>> assignedDatesMap = new HashMap<>();
 
+        // 重なり判定の台帳（CMP-261125-2115 E5'）。既存の割当（枠の JSON）から作り、自分の提案も積んでいく。
+        // 提案の段階なので通常の読み取りの枠でよい（確定時に FOR SHARE で再判定される）。
+        ShiftAssignmentOverlapLedger overlapLedger = ShiftAssignmentOverlapLedger.of(context.slots());
+
         for (ShiftSlotEntity slot : sortedSlots) {
             // このスロットで対象となる全ユーザー（希望を出しているユーザー）を取得
             List<Long> candidateUserIds = getCandidateUserIds(slot, context.requests());
@@ -69,9 +74,7 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
             // 各候補者のスコアを計算して降順ソート
             List<ScoredCandidate> scoredCandidates = candidateUserIds.stream()
                     .map(userId -> {
-                        ShiftPreference pref = preferenceMap
-                                .getOrDefault(userId, Map.of())
-                                .getOrDefault(slot.getSlotDate(), null);
+                        ShiftPreference pref = preferenceIndex.resolve(userId, slot);
 
                         // ABSOLUTE_REST は割当不可
                         if (pref == null || !pref.isAssignable()) {
@@ -103,6 +106,17 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
                 Long userId = candidate.userId();
                 List<LocalDate> assignedDates = assignedDatesMap
                         .computeIfAbsent(userId, k -> new ArrayList<>());
+
+                // 同じシフト表の時間の重なる枠（既存の割当・自分の提案）に既にいる人は提案しない
+                if (!overlapLedger.conflicts(slot, List.of(userId), List.of()).isEmpty()) {
+                    warnings.add(new AssignmentWarningDto(
+                            "ASSIGNMENT_OVERLAP",
+                            String.format("ユーザー %d は時間の重なる別の枠に割り当て済みのため、スロット %d へは提案しません",
+                                    userId, slot.getId()),
+                            slot.getId(),
+                            userId));
+                    continue;
+                }
 
                 // 勤務制約チェック
                 MemberWorkConstraintEntity constraint =
@@ -142,6 +156,7 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
                         userId,
                         BigDecimal.valueOf(candidate.score()).setScale(4, RoundingMode.HALF_UP)));
                 assignedDates.add(slot.getSlotDate());
+                overlapLedger.assign(slot, userId);
                 filled++;
 
                 log.debug("割当: slotId={}, userId={}, score={}", slot.getId(), userId, candidate.score());
@@ -276,16 +291,46 @@ public class GreedyShiftAssignmentStrategy implements ShiftAssignmentStrategy {
     }
 
     /**
-     * 希望リストを userId → (日付 → ShiftPreference) のマップに変換する。
+     * 希望リストを枠指定（userId → slotId）と日単位（userId → 日付）の2つのマップに分けて保持する。
+     *
+     * <p>同じ日に枠が2つあり、同一ユーザーが枠ごとに別の希望を出せる（CMP-260909-1143、設計
+     * {@code 06_manual_authoring.md} §11.5.1）ため、日付だけをキーにすると後勝ちで片方の希望が消える。
+     * 提出側の一意性（{@code ShiftRequestService#findDuplicateRequest}）と同じく、
+     * {@code slotId} 非 null は枠単位、{@code slotId} null は日単位として別々に持つ。</p>
      */
-    private Map<Long, Map<LocalDate, ShiftPreference>> buildPreferenceMap(
-            List<ShiftRequestEntity> requests) {
-        Map<Long, Map<LocalDate, ShiftPreference>> map = new HashMap<>();
+    private PreferenceIndex buildPreferenceIndex(List<ShiftRequestEntity> requests) {
+        Map<Long, Map<Long, ShiftPreference>> bySlot = new HashMap<>();
+        Map<Long, Map<LocalDate, ShiftPreference>> byDate = new HashMap<>();
         for (ShiftRequestEntity req : requests) {
-            map.computeIfAbsent(req.getUserId(), k -> new HashMap<>())
-                    .put(req.getSlotDate(), req.getPreference());
+            if (req.getSlotId() != null) {
+                bySlot.computeIfAbsent(req.getUserId(), k -> new HashMap<>())
+                        .put(req.getSlotId(), req.getPreference());
+            } else {
+                byDate.computeIfAbsent(req.getUserId(), k -> new HashMap<>())
+                        .put(req.getSlotDate(), req.getPreference());
+            }
         }
-        return map;
+        return new PreferenceIndex(bySlot, byDate);
+    }
+
+    /**
+     * 枠指定の希望と日単位の希望の索引。
+     *
+     * <p>優先規則: その枠を直接指定した希望を最優先し、無ければ枠の日付の日単位希望へフォールバックする。
+     * 枠指定は日単位より具体的な意思表示であり、提出側も両者を独立した希望として扱う
+     * （枠指定は同一枠で一意、日単位は同一日で一意）ため、枠指定があれば日単位で上書きしない。</p>
+     */
+    private record PreferenceIndex(
+            Map<Long, Map<Long, ShiftPreference>> bySlot,
+            Map<Long, Map<LocalDate, ShiftPreference>> byDate) {
+
+        ShiftPreference resolve(Long userId, ShiftSlotEntity slot) {
+            ShiftPreference slotPref = bySlot.getOrDefault(userId, Map.of()).get(slot.getId());
+            if (slotPref != null) {
+                return slotPref;
+            }
+            return byDate.getOrDefault(userId, Map.of()).get(slot.getSlotDate());
+        }
     }
 
     /**

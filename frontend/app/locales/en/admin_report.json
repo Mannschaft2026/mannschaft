@@ -23,7 +23,9 @@
       "content_hidden": "Content hidden",
       "hide_failed": "Failed to hide content",
       "content_restored": "Content restored",
-      "restore_failed": "Failed to restore content"
+      "restore_failed": "Failed to restore content",
+      "content_unhidden": "Content is visible again",
+      "unhide_failed": "Failed to unhide the content"
     },
     "stats": {
       "pending": "Pending",
@@ -55,11 +57,14 @@
       "reported_at": "Reported At",
       "description": "Description",
       "hide_content": "Hide Content",
-      "restore_content": "Restore Content",
+      "restore_content": "Undo resolution and restore",
       "internal_notes": "Internal Notes",
       "no_notes": "No notes",
       "note_placeholder": "Enter a note...",
-      "add_note": "Add"
+      "add_note": "Add",
+      "unhide_content": "Unhide content",
+      "notes_load_failed": "Could not load internal notes. Please reopen this dialog later.",
+      "hidden_badge": "Hidden"
     },
     "resolve": {
       "header": "Resolve Report",

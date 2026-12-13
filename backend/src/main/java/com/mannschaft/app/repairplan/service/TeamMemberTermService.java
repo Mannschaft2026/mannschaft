@@ -1,6 +1,7 @@
 package com.mannschaft.app.repairplan.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
@@ -37,6 +38,8 @@ public class TeamMemberTermService {
 
     private final TeamMemberTermRepository termRepository;
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================================
     // 任期作成
@@ -81,7 +84,7 @@ public class TeamMemberTermService {
      */
     public List<TermDto> listTerms(Long teamId, Long organizationId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return termRepository.findByScopeTypeAndScopeIdAndIsActiveTrueOrderByTermEndAsc("TEAM", teamId)
                 .stream()
@@ -98,7 +101,7 @@ public class TeamMemberTermService {
      */
     public TermDto getTerm(UUID termId, Long teamId, Long organizationId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         TeamMemberTerm term = findTermOrThrow(termId, teamId);
         return toDto(term);

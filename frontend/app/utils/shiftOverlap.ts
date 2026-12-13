@@ -33,6 +33,7 @@ export function slotsOverlap(a: ShiftSlotResponse, b: ShiftSlotResponse): boolea
  * ユーザーが対象枠へ入る場合に、時間が重なる別の枠（そのユーザーが既に入っている枠）を返す。
  *
  * @param assignments 画面の現在の割当（枠ID → ユーザーID 配列）。無い枠は slot.assignedUserIds を使う。
+ * @param excludeSlotIds 判定から除く枠（ドラッグの移動元など、この操作で外れる枠）
  * @returns 最初に重なった枠。無ければ null
  */
 export function findOverlappingSlot(
@@ -40,9 +41,10 @@ export function findOverlappingSlot(
   userId: number,
   slots: ShiftSlotResponse[],
   assignments: Record<number, number[]>,
+  excludeSlotIds: readonly number[] = [],
 ): ShiftSlotResponse | null {
   for (const other of slots) {
-    if (other.id === target.id) continue
+    if (other.id === target.id || excludeSlotIds.includes(other.id)) continue
     const assigned = assignments[other.id] ?? other.assignedUserIds ?? []
     if (!assigned.includes(userId)) continue
     if (slotsOverlap(target, other)) return other

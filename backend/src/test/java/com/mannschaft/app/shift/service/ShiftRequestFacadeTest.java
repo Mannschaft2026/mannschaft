@@ -20,11 +20,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link ShiftRequestFacade} の単体テスト（CMP-260923-0954 W1 の作り替え）。
@@ -51,6 +54,13 @@ class ShiftRequestFacadeTest {
 
     @Mock
     private RoleService roleService;
+
+    /** CMP-261204-2259: 管理者入力の tx 本体と監査ログ。 */
+    @Mock
+    private ShiftRequestAdminInputService adminInputService;
+
+    @Mock
+    private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
     @InjectMocks
     private ShiftRequestFacade facade;
@@ -131,34 +141,79 @@ class ShiftRequestFacadeTest {
     }
 
     @Test
-    @DisplayName("更新_scope解決→本人または管理者の認可(提出者を渡す)→tx本体の順")
+    @DisplayName("更新_scope解決→本人または管理者の認可(提出者を渡す)→本人なら本人の tx 本体の順")
     void 更新_順序() {
         UpdateShiftRequestRequest req = new UpdateShiftRequestRequest("AVAILABLE", null);
         given(requestService.resolveRequestScope(REQUEST_ID))
                 .willReturn(new ShiftRequestService.RequestScope(TEAM_ID, OWNER_ID));
 
-        facade.updateRequest(REQUEST_ID, req, USER_ID);
+        facade.updateRequest(REQUEST_ID, req, OWNER_ID);
 
         InOrder order = inOrder(requestService, manageGate);
         order.verify(requestService).resolveRequestScope(REQUEST_ID);
-        order.verify(manageGate).requireOwnerOrManageOrConceal(USER_ID, TEAM_ID, OWNER_ID,
+        order.verify(manageGate).requireOwnerOrManageOrConceal(OWNER_ID, TEAM_ID, OWNER_ID,
                 ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
         order.verify(requestService).updateRequest(REQUEST_ID, req);
+        verifyNoInteractions(adminInputService, auditLogService);
     }
 
     @Test
-    @DisplayName("削除_scope解決→本人または管理者の認可(提出者を渡す)→tx本体の順")
+    @DisplayName("削除_scope解決→本人または管理者の認可(提出者を渡す)→本人なら本人の tx 本体の順")
     void 削除_順序() {
         given(requestService.resolveRequestScope(REQUEST_ID))
                 .willReturn(new ShiftRequestService.RequestScope(TEAM_ID, OWNER_ID));
 
-        facade.deleteRequest(REQUEST_ID, USER_ID);
+        facade.deleteRequest(REQUEST_ID, OWNER_ID);
 
         InOrder order = inOrder(requestService, manageGate);
         order.verify(requestService).resolveRequestScope(REQUEST_ID);
-        order.verify(manageGate).requireOwnerOrManageOrConceal(USER_ID, TEAM_ID, OWNER_ID,
+        order.verify(manageGate).requireOwnerOrManageOrConceal(OWNER_ID, TEAM_ID, OWNER_ID,
                 ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
         order.verify(requestService).deleteRequest(REQUEST_ID);
+        verifyNoInteractions(adminInputService, auditLogService);
+    }
+
+    @Test
+    @DisplayName("CMP-261204-2259 更新・削除_持ち主でない管理者は管理者入力の tx 本体→監査ログの順（本人の tx 本体は呼ばない）")
+    void 更新削除_管理者入力() {
+        UpdateShiftRequestRequest req = new UpdateShiftRequestRequest("AVAILABLE", null);
+        given(requestService.resolveRequestScope(REQUEST_ID))
+                .willReturn(new ShiftRequestService.RequestScope(TEAM_ID, OWNER_ID));
+        ShiftRequestAdminInputService.AdminInputResult result = new ShiftRequestAdminInputService.AdminInputResult(
+                null, REQUEST_ID, SCHEDULE_ID, TEAM_ID, OWNER_ID, null, java.time.LocalDate.of(2026, 3, 2),
+                "PREFERRED", "AVAILABLE");
+        given(adminInputService.update(REQUEST_ID, req, USER_ID)).willReturn(result);
+        given(adminInputService.delete(REQUEST_ID, USER_ID)).willReturn(result);
+
+        facade.updateRequest(REQUEST_ID, req, USER_ID);
+        facade.deleteRequest(REQUEST_ID, USER_ID);
+
+        InOrder order = inOrder(manageGate, adminInputService, auditLogService);
+        order.verify(manageGate).requireOwnerOrManageOrConceal(USER_ID, TEAM_ID, OWNER_ID,
+                ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+        order.verify(adminInputService).update(REQUEST_ID, req, USER_ID);
+        order.verify(auditLogService).recordSync(eq("SHIFT_REQUEST_ADMIN_UPDATED"), eq(USER_ID), eq(OWNER_ID),
+                eq(TEAM_ID), isNull(), isNull(), isNull(), isNull(), any());
+        order.verify(adminInputService).delete(REQUEST_ID, USER_ID);
+        order.verify(auditLogService).recordSync(eq("SHIFT_REQUEST_ADMIN_DELETED"), eq(USER_ID), eq(OWNER_ID),
+                eq(TEAM_ID), isNull(), isNull(), isNull(), isNull(), any());
+        verify(requestService, never()).updateRequest(any(), any());
+        verify(requestService, never()).deleteRequest(any());
+    }
+
+    @Test
+    @DisplayName("CMP-261204-2259 管理者入力_管理操作の認可で拒否したら tx 本体も監査ログも呼ばない")
+    void 管理者入力_拒否() {
+        com.mannschaft.app.shift.dto.AdminShiftRequestInputRequest req =
+                new com.mannschaft.app.shift.dto.AdminShiftRequestInputRequest(SCHEDULE_ID, OWNER_ID, null,
+                        java.time.LocalDate.of(2026, 3, 2), "PREFERRED", null);
+        given(requestService.resolveScheduleScope(SCHEDULE_ID))
+                .willReturn(new ShiftRequestService.ScheduleScope(TEAM_ID));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(manageGate)
+                .requireManageOrConceal(any(), any(), any());
+
+        assertThatThrownBy(() -> facade.submitAdminInput(req, USER_ID)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(adminInputService, auditLogService);
     }
 
     @Test

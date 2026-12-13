@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.LinkableSlotResponse;
 import com.mannschaft.app.reflection.service.ReflectionLinkableSlotService;
@@ -23,6 +24,7 @@ import java.util.List;
  * 本人の週全体の時間割スロットを {@code (kind, subjectName, courseCode)} で重複排除した候補一覧を返す。
  * 認可: 認証必須・本人スコープ（{@code SecurityUtils.getCurrentUserId()}）。F00 可視性対象外。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/linkable-slots")
 @Tag(name = "振り返りテーマ", description = "F06.5 アクティブリコール学習機能 — 科目紐づけ候補")

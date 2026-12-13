@@ -112,6 +112,7 @@
         }
       },
       "fetchFailed": "Umfragedetails konnten nicht geladen werden",
+      "staleSummary": "Die Antwortzahl und weitere Angaben konnten nicht aktualisiert werden. Es werden die zuletzt geladenen Daten angezeigt.",
       "back": "Zurück",
       "answeredBadge": "Beantwortet",
       "deadline": "Stichtag",

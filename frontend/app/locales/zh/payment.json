@@ -5,7 +5,10 @@
       "unlock": "付款后查看",
       "requiredItem": "所需支付: {name}",
       "hiddenContent": "此内容无法查看",
-      "loading": "正在确认访问权限..."
+      "loading": "正在确认访问权限...",
+      "notPayable": "此内容属于面向成员的会费项目。成为成员后即可付款查看。详情请联系管理员。",
+      "goToTeam": "查看团队页面",
+      "goToOrganization": "查看组织页面"
     },
     "membership": {
       "subscribe": {
@@ -32,6 +35,10 @@
         "errorNotRecurring": "此会费不支持持续付款",
         "errorPmNotSaved": "尚未保存支付方式。请重新输入卡片信息",
         "errorAlreadyExists": "此对象已加入有效的持续付款",
+        "errorEndingAtPeriodEnd": "您当前的合约将于 {date} 终止。请在 {date} 之后重新加入",
+        "errorEndingAtPeriodEndNoDate": "您当前的合约将在本计费周期结束时终止。请在终止后重新加入",
+        "toSubscriptionsList": "查看持续付款",
+        "reselectBeneficiary": "选择其他对象",
         "itemUnavailable": "未找到该会费，或您不在加入对象范围内",
         "errorPayerNotAuthorized": "您无权为该会员付款",
         "backToDashboard": "返回仪表盘",
@@ -62,6 +69,15 @@
         "cancelConfirm": "您可使用至 {date}。在周期结束时解约吗？（不按比例退款）",
         "cancelScheduled": "可使用至 {date}（已预约在周期结束时解约）",
         "cancelSuccess": "已预约在周期结束时解约",
+        "cancelScheduledEligibilityLost": "{item}：由于您的成员资格已结束，本订阅将于 {date} 终止（在此之前仍可使用）",
+        "cancelScheduledEligibilityLostFor": "{name} 的 {item}：由于成员资格已结束，本订阅将于 {date} 终止（在此之前仍可使用）",
+        "cancelScheduledEligibilityLostMember": "{item}：由于对象成员的成员资格已结束，本订阅将于 {date} 终止（在此之前仍可使用）",
+        "cancelScheduledPayerWithdrawal": "由于付款人已退出，本订阅将于 {date} 终止（在此之前仍可使用）",
+        "resumeIneligible": "此会费已不适用，无法恢复",
+        "resumeNotActive": "此持续付款已失效，无法恢复",
+        "resumeEnding": "此持续付款已预约在当前周期结束时终止，无法恢复",
+        "cancelUncertain": "您的解约申请可能已被受理。请稍后再查看列表",
+        "cancelInProgress": "此持续付款正在办理解约，无法跳过或恢复。请稍后再查看列表",
         "pastDue": "需要付款",
         "pastDueGuide": "卡付款失败。请更新您的付款方式。",
         "confirmAction": "确认执行",

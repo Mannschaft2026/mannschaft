@@ -152,7 +152,7 @@ public class OpenApiConfig {
     }
 
     /**
-     * F02.6 の LOCKED は参照・本文を明示 null にする。nullable は OAS 3.0 専用なので、
+     * F02.6 の LOCKED は参照・本文を明示 null にし、FULL はロック表示 paywall を明示 null にする。nullable は OAS 3.0 専用なので、
      * 3.1 では $ref も含め anyOf[既存スキーマ, {type:null}] で表現する。
      * 当該 Response だけを補い、全体の dialect と既存 DTO は変更しない。
      */
@@ -168,7 +168,7 @@ public class OpenApiConfig {
             Schema sourceType = properties.get("sourceType");
             if (hasAnnouncementPreviewNullBranch(sourceType)) sourceType = (Schema) sourceType.getAnyOf().get(0);
             sourceType.setEnum(List.of("BLOG_POST", "BULLETIN_THREAD"));
-            for (String field : List.of("sourceId", "sourceType", "sourceUrl", "blogPost", "bulletinThread")) {
+            for (String field : List.of("sourceId", "sourceType", "sourceUrl", "blogPost", "bulletinThread", "paywall")) {
                 Schema value = properties.get(field);
                 if (hasAnnouncementPreviewNullBranch(value)) continue;
                 Schema nullValue = new Schema();

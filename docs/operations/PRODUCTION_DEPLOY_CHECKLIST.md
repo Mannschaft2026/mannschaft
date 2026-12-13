@@ -78,6 +78,13 @@ PR/migration ごとに該当セクションを追加し、デプロイ判断の�
 
 ## PR別 個別チェック
 
+### WebSocket の受信資格の失効（CMP-261124-0159 PR-WS）
+
+- [ ] **このリリースの WS ノードはローリング更新しない**。全ノードを止めてから入れ替える（旧ノードは失効処理中の印・世代番号の仕組みを知らず、新旧が並走すると資格を失った購読者へ本文が届き得る）
+- [ ] Valkey の `maxmemory-policy` が `noeviction`（少なくとも `allkeys-*` でない）であることを確かめる（失効処理中の印・世代番号が退避されないこと。`docs/architecture/websocket_external_broker_valkey.md` §2.8）
+- [ ] 監視メトリクス `mannschaft.websocket.team_content_guard.dropped`（`reason`）と ERROR ログ「世代番号を上げられない」「印を外せない」の通知先を設定する
+
+
 ### Security Hardening Phase 1 — セキュリティ強化 (2026-05-26)
 
 設計: `docs/security/`。実装 PR: #1069（設計書）/ #1070（Dependabot）/ #1072（BE 認可・Cookie）/ #1086（FE CSP）= 全て main マージ済み。本番投入前に以下を確認すること。
@@ -166,6 +173,14 @@ V9.091 が `org_type='FEDERATION'` を想定外として ALTER に失敗した�
 - API: 影響なし（既存ENUM定義に合わせるだけ）
 
 ---
+
+### V294 — 非公開チームのサポーター・ゲスト在籍の是正 (CMP-261124-0159)
+
+`V294.*__enforce_members_only_team_without_supporters.sql` は、公開範囲が「メンバー限定」（MEMBERS_AND_ABOVE）のチームに残るサポーター・ゲストの在籍・資格を集合演算で外す（冪等）。
+
+- [ ] migration 適用後、Valkey のキャッシュ `team-detail`（チーム詳細。`social.supporterCount` を含む）の全キーを削除する（`SCAN` で `mannschaft:cache:team-detail:*` を列挙して `DEL`。`FLUSHALL` は使わない）。サポーター数が TTL まで古いまま残るのを防ぐ（CMP-261004-1942）
+- [ ] 認可キャッシュ世代はこの migration が進める（手動の削除は不要）
+- [ ] 適用後に番人の不変条件（非公開チームの在籍サポーター 0・GUEST 0・PENDING 0・未失効の SUPPORTER トークン 0）を SQL で確認する（`MembersOnlyTeamSupporterInvariantIT` の 4 クエリと同じ）
 
 ## ローカル開発環境での復旧手順（参考）
 

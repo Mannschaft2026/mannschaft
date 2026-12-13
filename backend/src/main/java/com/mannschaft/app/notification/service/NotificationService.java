@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.NotificationSourceTypeMapper;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -32,6 +33,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -62,6 +64,11 @@ public class NotificationService {
      * folderId 指定時にフォルダ内 scopeId 集合を取得する（設計書 §5.2.4）。
      */
     private final MyScopeFolderQueryService myScopeFolderQueryService;
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中は範囲外スコープ（委員会）の通知を一覧・未読件数・全件既読から外し、
+     * ID 指定の操作は本人（見える人）に 403 {@code FEATURE_GATE_001} を返す。
+     */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     /**
      * ユーザーの通知一覧をページング取得する。
@@ -84,10 +91,23 @@ public class NotificationService {
      * @return 通知レスポンスのページ
      */
     @Timed(value = "mannschaft.repository.query", extraTags = {"operation", "NotificationService.listNotifications"})
-    public Page<NotificationResponse> listNotifications(Long userId, Boolean isRead, Pageable pageable) {
-        Page<NotificationEntity> page = isRead == null
-                ? notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
-                : notificationRepository.findByUserIdAndIsReadOrderByCreatedAtDesc(userId, isRead, pageable);
+    public Page<NotificationResponse> listNotifications(Long userId, Boolean isRead, Pageable requested) {
+        // 並びはクエリで固定する（作成日時降順・id 降順）。通知の取得は親チーム上限つきのネイティブクエリのため、
+        // 要求の Sort（列名の翻訳が効かない）は渡さない（CMP-261124-0159 PR-N）
+        Pageable pageable = unsorted(requested);
+        Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
+        Page<NotificationEntity> page;
+        if (closed.isEmpty()) {
+            page = isRead == null
+                    ? notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
+                    : notificationRepository.findByUserIdAndIsReadOrderByCreatedAtDesc(userId, isRead, pageable);
+        } else {
+            // 閉鎖中は範囲外スコープ（委員会）の通知を一覧から外す（拒否ではなく除外。陣 A3-5b）
+            page = isRead == null
+                    ? notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(userId, closed, pageable)
+                    : notificationRepository.findByUserIdAndIsReadAndScopeTypeNotInOrderByCreatedAtDescIdDesc(
+                            userId, isRead, closed, pageable);
+        }
         return enrichConfirmationStates(userId, page.map(notificationMapper::toNotificationResponse), pageable);
     }
 
@@ -125,7 +145,8 @@ public class NotificationService {
      * @return フィルタ済みの通知ページ
      */
     public Page<NotificationResponse> listNotificationsInScopes(
-            Long userId, NotificationScopeType scopeType, List<Long> scopeIds, Boolean isRead, Pageable pageable) {
+            Long userId, NotificationScopeType scopeType, List<Long> scopeIds, Boolean isRead, Pageable requested) {
+        Pageable pageable = unsorted(requested);
         if (scopeIds.isEmpty()) {
             return Page.empty(pageable);
         }
@@ -192,7 +213,10 @@ public class NotificationService {
      * @return 未読件数レスポンス
      */
     public UnreadCountResponse getUnreadCount(Long userId) {
-        long count = notificationRepository.countByUserIdAndIsReadFalse(userId);
+        Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
+        long count = closed.isEmpty()
+                ? notificationRepository.countByUserIdAndIsReadFalse(userId)
+                : notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(userId, closed);
         return new UnreadCountResponse(count);
     }
 
@@ -205,7 +229,7 @@ public class NotificationService {
      */
     @Transactional
     public NotificationResponse markAsRead(Long userId, Long notificationId) {
-        NotificationEntity entity = findNotificationOrThrow(userId, notificationId);
+        NotificationEntity entity = findVisibleNotificationOrThrow(userId, notificationId);
 
         // 冪等: 既読なら read_at を更新せず・保存もせず、現在の状態を 200 で返す（CMP-261030-0652）。
         // 所有者の確認（findNotificationOrThrow）を先に行うため、他人宛は未読・既読とも 404 のまま。
@@ -228,7 +252,7 @@ public class NotificationService {
      */
     @Transactional
     public NotificationResponse markAsUnread(Long userId, Long notificationId) {
-        NotificationEntity entity = findNotificationOrThrow(userId, notificationId);
+        NotificationEntity entity = findVisibleNotificationOrThrow(userId, notificationId);
 
         if (!entity.isAlreadyRead()) {
             throw new BusinessException(NotificationErrorCode.ALREADY_UNREAD);
@@ -250,7 +274,7 @@ public class NotificationService {
      */
     @Transactional
     public NotificationResponse snoozeNotification(Long userId, Long notificationId, SnoozeRequest request) {
-        NotificationEntity entity = findNotificationOrThrow(userId, notificationId);
+        NotificationEntity entity = findVisibleNotificationOrThrow(userId, notificationId);
 
         // 絶対時刻（オフセット付き）→ JST 壁時計に変換してから保存・比較する。
         // フロントは .toISOString()（UTC）で送るため、LocalDateTime で受けると Jackson が
@@ -275,7 +299,11 @@ public class NotificationService {
      */
     @Transactional
     public int markAllAsRead(Long userId) {
-        int count = notificationRepository.markAllAsReadByUserId(userId);
+        Set<NotificationScopeType> closed = extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class);
+        // 閉鎖中は範囲外スコープ（委員会）の通知を既読にしない（一覧から外したものを書き換えない。陣 A3-5b）
+        int count = closed.isEmpty()
+                ? notificationRepository.markAllAsReadByUserId(userId)
+                : notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(userId, closed);
         log.info("通知全件既読: userId={}, count={}", userId, count);
         return count;
     }
@@ -476,6 +504,17 @@ public class NotificationService {
         return new NotificationStatsResponse(total, unread, read, totalSubscriptions);
     }
 
+    /** 要求のページ番号・件数だけを保った Sort なしの Pageable（未ページングはそのまま）。 */
+    private static Pageable unsorted(Pageable requested) {
+        if (requested.isUnpaged() || requested.getSort().isUnsorted()) {
+            return requested;
+        }
+        // 受け取ったページ番号・件数（呼び出し側で検証・丸め済み）を保ったまま Sort だけを外す（新たにページ要求を組み立てない）
+        return requested instanceof org.springframework.data.domain.PageRequest pageRequest
+                ? pageRequest.withSort(org.springframework.data.domain.Sort.unsorted())
+                : com.mannschaft.app.common.paging.PageRequests.of(requested.getPageNumber(), requested.getPageSize());
+    }
+
     private Page<NotificationResponse> enrichConfirmationStates(
             Long userId, Page<NotificationResponse> page, Pageable pageable) {
         List<NotificationResponse> enriched = enrichConfirmationStates(userId, page.getContent());
@@ -507,6 +546,16 @@ public class NotificationService {
     /**
      * 通知を取得する。存在しない場合は例外をスローする。
      */
+    /**
+     * 本人宛ての通知を取得し、閉鎖中に範囲外スコープ（委員会）のものなら 403 {@code FEATURE_GATE_001} にする（陣 A3-5b）。
+     * 所有者の確認（他人宛・不在は 404）を先に行うため、閉鎖コードは本人（見える人）にだけ返る。
+     */
+    private NotificationEntity findVisibleNotificationOrThrow(Long userId, Long notificationId) {
+        NotificationEntity entity = findNotificationOrThrow(userId, notificationId);
+        extendedScopeTypeGuard.requireInScope(entity.getScopeType());
+        return entity;
+    }
+
     private NotificationEntity findNotificationOrThrow(Long userId, Long notificationId) {
         return notificationRepository.findByIdAndUserId(notificationId, userId)
                 .orElseThrow(() -> new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND));

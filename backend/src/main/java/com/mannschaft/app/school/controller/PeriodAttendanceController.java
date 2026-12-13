@@ -2,6 +2,7 @@ package com.mannschaft.app.school.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.school.dto.PeriodAttendanceListResponse;
 import com.mannschaft.app.school.dto.PeriodAttendanceRequest;
@@ -45,6 +46,7 @@ import java.time.LocalDate;
  *   <li>GET  /me/attendance/timeline — 生徒の1日タイムライン</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "学校出欠管理")

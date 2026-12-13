@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1736",
+  "scope": "app",
+  "implementation": {
+    "pr": 5253,
+    "sha": "d4718651587b5ff14046a2f476971878b2a5264b",
+    "note": "sha は実装 PR #5253 の head。main 上の squash commit は 0c1907ed2b320bf12b1ffdbdf25a07747c22918d。head の check はすべて success か skipped のため baseFailureWaivers は宣言しない"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "プレビュートークンの発行応答が、平文トークン（256 ビット・base64url 43 文字）・プレビュー URL・期限（24 時間）を 1 回だけ返す。DB には SHA-256 ハッシュだけを保存し、再発行で前のトークンは失効する",
+      "tests": [
+        {
+          "name": "AC1: 書込できる者の発行は200。応答に base64url トークン・URL・+24h の期限。DB にはハッシュだけで平文はどの列にも無い（実 commit 後に別接続で確認）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC1: 発行応答の平文は1回だけ。記事の他の応答（詳細）にトークンは出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "実機（API）A1・A1b・A1c・A1d・A3: 部長の発行 200（トークン 43 文字・URL・期限 24 時間・no-store）、再発行で前のリンクは 404、DB はハッシュだけ",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "有効なトークンを持つ非作者は、ログインなしで下書きの題名・本文・期限だけを閲覧できる（ログイン済みの他チームの者もトークンで閲覧できる）",
+      "tests": [
+        {
+          "name": "AC2: 有効トークンなら未ログインも、スコープ非メンバーのログイン者も200で本文を取得できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC2: 応答は公開用 DTO。作者の内部ID・却下理由・トークン・リアクション等を出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "有効なトークンなら、URL のトークンで API を1回呼び、タイトルと本文を表示する",
+          "evidence": "frontend/tests/unit/pages/blogPreview.spec.ts"
+        },
+        {
+          "name": "実機（API）A2・A2c、実機（画面）U2: ログインしていない部外者がプレビュー URL を開くと、ログイン画面へ飛ばされず題名・本文・期限が出る",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "無効（存在しない・形式違反・1 文字違い）・期限切れ・無効化済み・再発行で置換・公開済み・論理削除・対象外の状態・スコープ異常のトークンは、すべて存在しないトークンと同一の 404 CMS_001 にする",
+      "tests": [
+        {
+          "name": "AC3: 期限切れ・無効化済み・再発行で置換された旧トークン・公開済み・論理削除・1文字違いは、存在しないトークンと完全に同一の404 CMS_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC3/AC3b: ちょうど期限は失効（404）、期限の1秒前は有効（固定の今を渡す）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC3: 記事のステータスが DRAFT/PENDING_REVIEW 以外（承認待ち等）に変わっていたら404（ハッシュが残っていても通さない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC3: スコープが論理削除済み・PROVISIONED なら404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "実機（API）A4〜A6b・A8・A8d・A9b・A10・A11b、実機（画面）U3〜U5: 無効化・期限切れ・でたらめなトークンは同一本文の 404、画面は同じ「リンクが無効か期限切れです」",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "発行・無効化は書込できる者だけ（チーム・組織の記事は ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN、個人記事は作者本人）。閲覧できない者は 404、閲覧できる者は 403、未ログインは 401。発行できる状態は DRAFT・PENDING_REVIEW だけ（PUBLISHED は 409 CMS_010、ほかは 409 CMS_029）",
+      "tests": [
+        {
+          "name": "AC4: 書込できず閲覧もできない者は404、閲覧できる者は403、PUBLISHED への発行は409、未ログインは401、他チームADMINは404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "発行できる状態は DRAFT / PENDING_REVIEW だけ。ARCHIVED・REJECTED・PENDING_SELF_REVIEW は409 CMS_029、PUBLISHED は409 CMS_010",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "実機（API）A7・A7b・A8a・A8b・A8c・A9・A11・A12、実機（画面）U6・U7b: 副部長（記事の管理あり）は発行できる、副部長（なし）・山田さん・他チームの部長はできない",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "プレビュー閲覧の応答（404 を含む）に no-store・no-referrer・noindex を付け、未認証の総当たりは公開区画のレート制限で 429 にする。トークンをログに出さない",
+      "tests": [
+        {
+          "name": "AC5: プレビュー応答に no-store・no-referrer・noindex が付く（404 にも付く）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "レート制限: プレビュー閲覧は公開区画で制限され、超過で429 + Retry-After",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "/blog/preview/** は SSR 無効で、no-referrer・noindex・no-store を付ける",
+          "evidence": "frontend/tests/unit/pages/blogPreview.spec.ts"
+        },
+        {
+          "name": "実機（API）A2b・A15、実機（画面）U2・U10: ヘッダと 61 回目の 429、ページの referrer 方針",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "編集画面（下書き・審査待ち）にプレビュー用リンクの発行・コピー・無効化の欄があり、チームのブログ一覧・マイブログから到達できる。公開済みの記事には出さない",
+      "tests": [
+        {
+          "name": "下書き（DRAFT）と審査待ち（PENDING_REVIEW）のときだけ表示する",
+          "evidence": "frontend/tests/unit/components/BlogPreviewLinkPanel.spec.ts"
+        },
+        {
+          "name": "発行すると POST を1回呼び、リンクを表示してコピーできる",
+          "evidence": "frontend/tests/unit/components/BlogPreviewLinkPanel.spec.ts"
+        },
+        {
+          "name": "無効化すると DELETE を呼び、表示中のリンクを消す",
+          "evidence": "frontend/tests/unit/components/BlogPreviewLinkPanel.spec.ts"
+        },
+        {
+          "name": "実機（画面）U1・U1b・U3・U7・N1・N2: 部長・山田さんが一覧から編集画面へ行き、発行・コピー・無効化できる。公開済みの記事には欄が出ない",
+          "evidence": "docs/evidence/CMP-261202-1736-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48901419203,
+      "note": "実装PR head d4718651 に対する Backend — CI (PR Check) が success（BlogPreviewTokenIT を含む）"
+    },
+    {
+      "runId": 48901419132,
+      "note": "Frontend — CI (PR Check) success（Install の vitest を含む）"
+    },
+    {
+      "runId": 48901419079,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48901419088,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 48901419159,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48901419142,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48901419082,
+      "note": "型定義自動生成チェック success"
+    },
+    {
+      "runId": 48901419074,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48901419083,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5253"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1736-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1736-real.md"
+    }
+  },
+  "regressions": []
+}

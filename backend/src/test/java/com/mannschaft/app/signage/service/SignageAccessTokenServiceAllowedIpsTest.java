@@ -2,6 +2,7 @@ package com.mannschaft.app.signage.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.signage.SignageErrorCode;
 import com.mannschaft.app.signage.entity.SignageAccessTokenEntity;
@@ -47,6 +48,8 @@ class SignageAccessTokenServiceAllowedIpsTest {
     private AccessControlService accessControlService;
     @Mock
     private SecretTokenVault vault;
+    @Mock
+    private MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     @InjectMocks
     private SignageAccessTokenService service;

@@ -63,6 +63,7 @@
       "admin": "관리자",
       "backToMember": "멤버 보기로 돌아가기",
       "openConsole": "관리 콘솔 열기",
+      "widgetListFetchFailed": "관리자 위젯 목록을 불러오지 못했습니다. 일부 카드를 표시할 수 없습니다.",
       "widgets": {
         "approvals": "승인 대기",
         "console": "관리 콘솔",

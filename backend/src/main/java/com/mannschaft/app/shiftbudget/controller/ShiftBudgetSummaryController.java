@@ -40,7 +40,7 @@ import java.util.Map;
  */
 @Slf4j
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/allocations")
 @Tag(name = "シフト予算 集計 (F08.7)",
      description = "Phase 9-δ 第3段: 消化サマリ API (BUDGET_ADMIN/VIEW で View 切替)")

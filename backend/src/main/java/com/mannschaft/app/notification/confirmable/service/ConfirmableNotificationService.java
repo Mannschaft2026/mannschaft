@@ -210,6 +210,8 @@ public class ConfirmableNotificationService {
                 scopeType, scopeId, request.getTitle(), request.getBody(), request.getPriority(),
                 deadlineAt, request.getActionUrl(), request.getTemplateId(), resolvedVisibility,
                 createdByUserId, effectiveTargets);
+        // 同じ受付TXで本体の個別値を確定し、配信ワーカーは確定後の本体から各回の既定値を解決する。
+        notification.recordReminderOverrides(request.getFirstReminderMinutes(), request.getSecondReminderMinutes());
 
         // CMP-261126-1558: 下書きからの送信なら、送信者本人・送信スコープの下書きだけを同一TXで削除する。
         // 一致しない（他人・別スコープ・存在しない）場合は何も消えず、黙って何もしない。
@@ -255,6 +257,7 @@ public class ConfirmableNotificationService {
                 .unconfirmedVisibility(unconfirmedVisibility != null
                         ? unconfirmedVisibility : UnconfirmedVisibility.CREATOR_AND_ADMIN)
                 .createdBy(createdByUser)
+                .senderAlertPending(true)
                 .deliveryStatus(ConfirmableNotificationDeliveryStatus.QUEUED)
                 .totalRecipientCount(0)
                 .build();
@@ -495,6 +498,7 @@ public class ConfirmableNotificationService {
                 .templateId(templateId)
                 .unconfirmedVisibility(resolvedVisibility)
                 .createdBy(createdByUser)
+                .senderAlertPending(true)
                 // AC-28: 一意化後の件数で初期化する（同期経路。§10.1 unconfirmed_count は
                 // ロックした親の行の値だけで完了判定に使うため、送信時点で総数と同じ値に揃える）。
                 .totalRecipientCount(uniqueRecipientUserIds.size())

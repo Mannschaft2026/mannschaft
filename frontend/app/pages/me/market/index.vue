@@ -267,7 +267,6 @@ onMounted(async () => {
 
 <template>
   <main class="container mx-auto max-w-5xl p-4">
-    <ConfirmDialog />
     <PageHeader :title="t('market.personal.title')">
       <template #actions>
         <Button

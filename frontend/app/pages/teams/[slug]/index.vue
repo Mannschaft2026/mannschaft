@@ -15,6 +15,7 @@ definePageMeta({
 const route = useRoute()
 const auth = useAuthStore()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 const flags = useFeatureFlagStore()
 const familyCareEnabled = computed(
@@ -26,8 +27,10 @@ const {
   canRecordPeriod,
   loadPermissions: loadAttendancePermissions,
 } = useAttendancePermissions(teamSlug)
+// 学校の出欠（範囲外）は、閉鎖中・閉鎖状態が未取得のときは導線を出さず、権限 API も呼ばない（先行リリース A4-2）
+const extendedScopeOpen = useExtendedScopeOpen()
 const showSchoolAttendance = computed(
-  () => familyCareEnabled.value && attendancePermissionsReady.value
+  () => extendedScopeOpen.value && familyCareEnabled.value && attendancePermissionsReady.value
     && (canRecordDaily.value || canRecordPeriod.value),
 )
 
@@ -35,6 +38,8 @@ const {
   team,
   displayName,
   effectiveViewerRole,
+  roleResolved,
+  roleLoadFailed,
   adminLens,
   isAdminOrDeputy,
   widgetVisibilitySettings,
@@ -46,24 +51,31 @@ const teamScopeNumericId = computed(() =>
   team.value?.numericId != null ? String(team.value.numericId) : undefined,
 )
 
-watch([teamSlug, () => auth.user?.id, familyCareEnabled], ([, , enabled]) => {
-  if (enabled) void loadAttendancePermissions()
+watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScopeOpen], ([, , enabled, gate, open]) => {
+  if (open && enabled && gate === 'ok') void loadAttendancePermissions()
 }, { immediate: true })
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mt-4">
     <section v-if="showSchoolAttendance" class="mb-4 rounded-lg border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900" data-testid="school-attendance-links">
       <h2 class="text-base font-semibold text-surface-800 dark:text-surface-100">
         {{ t('school.attendance.navigation.title') }}
       </h2>
       <div class="mt-3 flex flex-wrap gap-3">
-        <NuxtLink v-if="canRecordDaily" :to="`/teams/${teamSlug}/school-attendance/daily-roll-call`" class="text-primary hover:underline" data-testid="school-attendance-daily-roll-call-link">
+        <GuardedLink v-if="canRecordDaily" :to="`/teams/${teamSlug}/school-attendance/daily-roll-call`" class="text-primary hover:underline" data-testid="school-attendance-daily-roll-call-link">
           {{ t('school.attendance.navigation.dailyRollCall') }}
-        </NuxtLink>
-        <NuxtLink v-if="canRecordPeriod" :to="`/teams/${teamSlug}/school-attendance/period-attendance`" class="text-primary hover:underline" data-testid="school-attendance-period-attendance-link">
+        </GuardedLink>
+        <GuardedLink v-if="canRecordPeriod" :to="`/teams/${teamSlug}/school-attendance/period-attendance`" class="text-primary hover:underline" data-testid="school-attendance-period-attendance-link">
           {{ t('school.attendance.navigation.periodAttendance') }}
-        </NuxtLink>
+        </GuardedLink>
       </div>
     </section>
     <ScopeDashboard
@@ -74,8 +86,11 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled], ([, , enabled]) => {
       :scope-name="displayName"
       :scope-template="team?.location?.template"
       :viewer-role="effectiveViewerRole"
+      :public-scope="team?.visibility?.visibility === 'PUBLIC' && roleResolved && !roleLoadFailed"
       :is-admin-or-deputy="adminLens && isAdminOrDeputy"
       :visibility-map="widgetVisibilitySettings"
     />
+  </div>
+    </template>
   </div>
 </template>

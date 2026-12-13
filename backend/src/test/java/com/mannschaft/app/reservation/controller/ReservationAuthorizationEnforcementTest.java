@@ -121,7 +121,7 @@ class ReservationAuthorizationEnforcementTest {
         /** SpEL {@code @accessGuard.isScopeAdmin(...)} の解決に必要な実 AccessGuard（判定は mock の AccessControlService に委譲）。 */
         @Bean
         AccessGuard accessGuard(AccessControlService accessControlService) {
-            return new AccessGuard(accessControlService);
+            return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（AuthorizationIntegrationTest と同一） ──

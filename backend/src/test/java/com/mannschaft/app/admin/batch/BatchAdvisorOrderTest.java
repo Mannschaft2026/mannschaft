@@ -224,20 +224,20 @@ class BatchAdvisorOrderTest {
     }
 
     @Test
-    @DisplayName("実際の呼出順: policy → gate → lock → batch-start → tx-begin → body → tx-commit → 完了イベント → unlock")
-    void 実際の呼出順で完了イベントはcommit後かつロック内() {
+    @DisplayName("実際の呼出順: policy → gate → lock → batch-start → tx-begin → body → tx-commit → unlock")
+    void 実際の呼出順で成功時は通知イベントを発火しない() {
         TRACE.clear();
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(TraceConfig.class)) {
             TRACE.clear();
             ctx.getBean(TraceTarget.class).run();
             System.out.println("ADVISOR_TRACE(success)=" + TRACE);
             assertThat(TRACE).containsExactly("policy", "gate", "lock", "batch-start", "tx-begin", "body",
-                    "tx-commit", "publish:BatchCompletedEvent", "unlock");
+                    "tx-commit", "unlock");
         }
     }
 
     @Test
-    @DisplayName("本体成功後に commit が失敗したら、commit の後に失敗イベントだけが出て完了イベントは出ない")
+    @DisplayName("本体成功後に commit が失敗したら、commit の後に失敗イベントだけが出る")
     void commit失敗は失敗イベント側へ落ちる() {
         TRACE.clear();
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(TraceConfig.class)) {
@@ -247,7 +247,6 @@ class BatchAdvisorOrderTest {
             org.assertj.core.api.Assertions.assertThatThrownBy(target::run)
                     .isInstanceOf(IllegalStateException.class).hasMessage("模擬 commit 失敗");
             System.out.println("ADVISOR_TRACE(commitFails)=" + TRACE);
-            assertThat(TRACE).doesNotContain("publish:BatchCompletedEvent");
             assertThat(TRACE.indexOf("publish:BatchFailedEvent"))
                     .as("失敗イベントは commit の後 trace=%s", TRACE).isGreaterThan(TRACE.indexOf("tx-commit"));
             assertThat(TRACE.indexOf("publish:BatchFailedEvent"))

@@ -275,7 +275,12 @@ public enum AuthErrorCode implements ErrorCode {
     /**
      * 保護者の承認・拒否は、招待先メールアドレスの確認済みアカウントだけが行える（トークンを持ち越した別アカウントを拒む）。403 を返す。
      */
-    AUTH_089("AUTH_089", "招待されたメールアドレスのアカウントでログインしてください", Severity.WARN);
+    AUTH_089("AUTH_089", "招待されたメールアドレスのアカウントでログインしてください", Severity.WARN),
+
+    // ===== CMP-261121-1332 OAuth ログインの state（ログイン CSRF 対策） (AUTH_090) =====
+
+    /** OAuth ログインの state が欠落・不一致・期限切れ・使用済み。トークンは発行しない（既定の 400）。 */
+    AUTH_090("AUTH_090", "ログインの認証状態を確認できませんでした。もう一度ログインを開始してください", Severity.WARN);
 
     private final String code;
     private final String message;

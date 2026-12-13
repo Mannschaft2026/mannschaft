@@ -8,7 +8,8 @@
 # 未観測/削除/arch/perf/skipと現在sourceとの差は別manifestで検分する。
 # historical runと現在HEADの一致は要求しない。割当と4profile guardは既存のまま。
 set -euo pipefail
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+# GITHUB_REPOSITORY（owner/repo）があれば優先する。gh repo view は GraphQL を使うため、GraphQL を通せない環境（プロキシ越し等）で落ちる。
+REPO="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_FILE="${SCRIPT_DIR}/../src/test/resources/shard-weights.properties"
 python3 - "$REPO" "${1:-}" "${2:-nightly-full}" "$OUT_FILE" <<'PYEOF'
@@ -280,3 +281,7 @@ if __name__ == '__main__':
         print('[ERROR] ' + str(error), file=sys.stderr)
         sys.exit(1)
 PYEOF
+# 重み表を置き換えたら、同じ run から Spring テストコンテキストの対応表も作り直す（CMP-261108-1103）。
+# 割り当ては「重み − そのクラスで観測した読み込み秒」を使うため、両表は同じ run の計測でなければならない
+# （scripts/test_regen_shard_context_groups.py の WeightsAndGroupsSameRunTest が CI で照合する）。
+GITHUB_REPOSITORY="$REPO" python3 "${SCRIPT_DIR}/regen-shard-context-groups.py"

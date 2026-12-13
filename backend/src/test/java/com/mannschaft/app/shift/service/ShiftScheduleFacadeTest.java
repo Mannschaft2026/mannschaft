@@ -67,6 +67,8 @@ class ShiftScheduleFacadeTest {
 
     @Mock
     private TeamService teamService;
+    @Mock
+    private com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService todoArchiveService;
 
     private ShiftScheduleFacade facade;
 
@@ -75,7 +77,7 @@ class ShiftScheduleFacadeTest {
         facade = new ShiftScheduleFacade(scheduleService, reminderService,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())), accessControlService,
-                teamService, publicationBudgetContextPort);
+                teamService, publicationBudgetContextPort, todoArchiveService);
     }
 
     /**

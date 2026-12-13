@@ -385,6 +385,7 @@ const recoveryLink = computed(() => ({
           option-value="value"
           :allow-empty="false"
           :aria-label="t('auth.mfa.method_switch')"
+          :pt="{ pcToggleButton: { root: { class: 'min-h-11 min-w-11' } } }"
           data-testid="mfa-method-switch"
         />
 
@@ -466,10 +467,18 @@ const recoveryLink = computed(() => ({
       </template>
 
       <div class="flex flex-col items-center gap-2 text-sm">
-        <NuxtLink :to="recoveryLink" class="text-primary hover:underline">
+        <NuxtLink
+          :to="recoveryLink"
+          class="inline-flex min-h-11 items-center text-primary hover:underline"
+          data-testid="mfa-recovery-link"
+        >
           {{ t('auth.mfa.use_recovery') }}
         </NuxtLink>
-        <NuxtLink to="/login" class="text-primary hover:underline">
+        <NuxtLink
+          to="/login"
+          class="inline-flex min-h-11 items-center text-primary hover:underline"
+          data-testid="mfa-back-to-login-link"
+        >
           {{ t('auth.mfa.back_to_login') }}
         </NuxtLink>
       </div>

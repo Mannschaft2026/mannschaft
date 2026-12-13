@@ -2,6 +2,7 @@ package com.mannschaft.app.matching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.matching.dto.ActivitySuggestionResponse;
 import com.mannschaft.app.matching.dto.CreateMatchRequestRequest;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 募集投稿コントローラー。募集のCRUD・検索APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "マッチング募集", description = "F08.1 マッチング募集CRUD・検索")
 @RequiredArgsConstructor
@@ -138,7 +140,7 @@ public class MatchRequestController {
     @GetMapping("/api/v1/teams/{teamId}/matching/requests")
     @Operation(summary = "自チームの募集一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContentOrSystemAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<PagedResponse<MatchRequestResponse>> listTeamRequests(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "0") int page,

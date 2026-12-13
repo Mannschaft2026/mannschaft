@@ -44,6 +44,12 @@ public class ShiftRequestSummaryResponse {
     private final long absoluteRestCount;
 
     /**
+     * シフト管理者が入力した希望の件数（CMP-261204-2259。希望レコード単位）。
+     * 上の 5 段階の件数はこれを含む（自動割当は本人の希望と同じく扱うため）。統計で本人入力と区別するための内訳。
+     */
+    private final long adminInputCount;
+
+    /**
      * v1 互換フィールド: STRONG_REST + ABSOLUTE_REST の合計。
      *
      * <p>旧 v1 API（3 段階）のクライアントは UNAVAILABLE カテゴリを参照している可能性があるため、

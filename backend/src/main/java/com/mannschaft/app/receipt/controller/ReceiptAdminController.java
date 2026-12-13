@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.BulkCreateReceiptRequest;
@@ -64,6 +65,7 @@ import com.mannschaft.app.common.SecurityUtils;
  *   <li>POST   /api/v1/admin/receipts/{id}/send-email — メール送信</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/receipts")
 @Tag(name = "領収書管理（ADMIN）", description = "F08.4 領収書の発行・無効化・検索・エクスポート")

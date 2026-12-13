@@ -226,14 +226,17 @@ class ShiftChangeRequestServiceAuthzTest {
     // ════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("get: 依頼者本人は取得できる（scope 解決すら不要）")
+    @DisplayName("get: 依頼者本人は取得できる（親チーム上限の内側。上限を判定するため schedule からチームを解決する。AC-0159-94）")
     void get_依頼者本人はOK() {
         given(changeRequestRepository.findById(REQUEST_ID))
                 .willReturn(Optional.of(requestedBy(MEMBER_ID)));
+        // 認可用のチームは論理削除済みの親からも引ける専用の経路（findTeamIdIncludingDeleted）で解決する
+        given(scheduleRepository.findTeamIdIncludingDeleted(SCHEDULE_ID)).willReturn(Optional.of(TEAM_ID));
 
         service.get(REQUEST_ID, MEMBER_ID);
 
-        // 本人一致で通るため schedule 解決は走らない
+        // 本人一致でも、非公開チームの上限を AND するためチームを解決する（公開側のチームでは結果は従来と同一）
+        verify(scheduleRepository).findTeamIdIncludingDeleted(SCHEDULE_ID);
         verify(scheduleRepository, never()).findById(any());
     }
 
@@ -362,7 +365,9 @@ class ShiftChangeRequestServiceAuthzTest {
     void create_SUPPORTERは状態に依らず403() {
         for (com.mannschaft.app.shift.ShiftScheduleStatus status : new com.mannschaft.app.shift.ShiftScheduleStatus[] {com.mannschaft.app.shift.ShiftScheduleStatus.DRAFT, com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED}) {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                    ShiftScheduleEntity.builder().teamId(TEAM_ID).status(status).build()));
+                    ShiftScheduleEntity.builder().teamId(TEAM_ID).status(status)
+                            .publishedAt(status == com.mannschaft.app.shift.ShiftScheduleStatus.PUBLISHED
+                                    ? java.time.LocalDateTime.of(2026, 2, 20, 10, 0) : null).build()));
             given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isSupporter(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
@@ -428,6 +433,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void withdraw_本人かつSYSTEM_ADMINは取り下げられる() {
         ShiftChangeRequestEntity entity = requestedBy(REVIEWER_ID);
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+        given(scheduleRepository.findTeamIdIncludingDeleted(SCHEDULE_ID)).willReturn(Optional.of(TEAM_ID));
 
         service.withdraw(REQUEST_ID, REVIEWER_ID);
 

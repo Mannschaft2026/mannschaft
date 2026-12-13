@@ -66,3 +66,28 @@ describe('useRecruitmentCrud 個人市', () => {
     expect(mockApi).toHaveBeenCalledWith('/api/v1/me/market/listings/42/matches?page=1&size=10')
   })
 })
+
+describe('CMP-261005-2102 募集テンプレート', () => {
+  beforeEach(() => mockApi.mockReset())
+
+  it('チーム・組織の一覧をページ指定で別々のAPIへ送る', async () => {
+    const api = useRecruitmentCrud()
+    await api.listTemplates('TEAM', '42', 1, 20)
+    await api.listTemplates('ORGANIZATION', '42', 0, 10)
+
+    expect(mockApi).toHaveBeenNthCalledWith(1, '/api/v1/teams/42/recruitment-templates?page=1&size=20')
+    expect(mockApi).toHaveBeenNthCalledWith(2, '/api/v1/organizations/42/recruitment-templates?page=0&size=10')
+  })
+
+  it('テンプレートからの作成と参照の明示解除を既存契約へ送る', async () => {
+    const api = useRecruitmentCrud()
+    const body = { templateId: 7, startAt: '2027-01-07T18:00' }
+    await api.createFromTemplate('ORGANIZATION', '42', body)
+    await api.updateTemplate(7, { clearDefaultCancellationPolicy: true })
+    await api.archiveTemplate(7)
+
+    expect(mockApi).toHaveBeenNthCalledWith(1, '/api/v1/organizations/42/recruitment-listings/from-template', { method: 'POST', body })
+    expect(mockApi).toHaveBeenNthCalledWith(2, '/api/v1/recruitment-templates/7', { method: 'PATCH', body: { clearDefaultCancellationPolicy: true } })
+    expect(mockApi).toHaveBeenNthCalledWith(3, '/api/v1/recruitment-templates/7/archive', { method: 'POST' })
+  })
+})

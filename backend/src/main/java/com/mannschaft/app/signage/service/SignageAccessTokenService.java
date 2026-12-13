@@ -3,6 +3,7 @@ package com.mannschaft.app.signage.service;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.security.IpAllowList;
 import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -36,6 +37,11 @@ public class SignageAccessTokenService {
     private final SignageScreenRepository screenRepository;
     private final AccessControlService accessControlService;
     private final SecretTokenVault vault;
+    /** CMP-261124-0159: 画面の所属チームが非公開チーム（メンバー限定）かの判定（F00 §20.5.3 サイネージ行）。 */
+    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
+
+    /** 画面のスコープ種別のうちチームを表す値。 */
+    private static final String SCOPE_TEAM = "TEAM";
 
     // ========================================
     // DTO 定義
@@ -98,6 +104,12 @@ public class SignageAccessTokenService {
 
         // 認可: 当該画面スコープの ADMIN/DEPUTY_ADMIN のみトークン発行可能
         accessControlService.checkAdminOrAbove(createdBy, screen.getScopeId(), screen.getScopeType());
+
+        // CMP-261124-0159: 非公開チームの画面にはトークンを発行しない（判定順: 既存の認可 → 公開範囲。F00 §20.5.3）。
+        // トークンは未ログインの端末に画面の中身を開く capability のため、メンバー限定のチームでは配らない。
+        if (isMembersOnlyTeamScreen(screen)) {
+            throw new BusinessException(SignageErrorCode.SIGNAGE_009);
+        }
 
         // 許可IPの書式検証（表示時に照合できない値を黙って保存しない。JSON 列を壊す値もここで弾く）
         validateAllowedIps(req.allowedIps());
@@ -181,6 +193,16 @@ public class SignageAccessTokenService {
             throw new BusinessException(SignageErrorCode.SIGNAGE_002);
         }
 
+        // CMP-261124-0159: 利用時にも画面の所属チームの公開範囲を確かめる（多層防御・F00 §20.5.3）。
+        // 非公開化・是正 migration の取りこぼしで有効のまま残ったトークンでも、無効トークンと同一の SIGNAGE_002 にし、
+        // 画面情報・スロット・緊急メッセージを返さない（拒否理由から公開範囲の段を推測させない）。
+        boolean cappedScreen = screenRepository.findScopeIncludingDeletedById(entity.getScreenId())
+                .map(this::isMembersOnlyTeamScreen)
+                .orElse(false);
+        if (cappedScreen) {
+            throw new BusinessException(SignageErrorCode.SIGNAGE_002);
+        }
+
         // 許可IPが指定されたトークンは、送信元がその範囲内でなければ受け付けない（未指定は全許可）
         List<String> allowedIps = parseAllowedIps(entity.getAllowedIps());
         if (!allowedIps.isEmpty() && !IpAllowList.of(allowedIps).contains(clientIp)) {
@@ -190,6 +212,25 @@ public class SignageAccessTokenService {
 
         log.debug("サイネージトークン検証成功: id={}", entity.getId());
         return entity;
+    }
+
+    /**
+     * チームの全画面のアクセストークン（期限なしを含む）を一括で無効化する（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>非公開化フロー（F01.2 03・PR-T の {@code TeamVisibilityTransitionFacade}）が呼ぶ。問い合わせは UPDATE 1 本で、
+     * 画面数・トークン数に比例しない。既に無効なトークンは数えない。</p>
+     *
+     * @param teamId チーム ID
+     * @return 無効化したトークンの件数
+     */
+    @Transactional
+    public int deactivateTokensForTeam(Long teamId) {
+        if (teamId == null) {
+            return 0;
+        }
+        int count = tokenRepository.deactivateActiveTokensByTeam(teamId);
+        log.info("サイネージトークン一括無効化（非公開化）: teamId={}, count={}", teamId, count);
+        return count;
     }
 
     // ========================================
@@ -203,6 +244,19 @@ public class SignageAccessTokenService {
      * @param screenId 画面ID
      * @param actor    操作者ユーザーID
      */
+    private boolean isMembersOnlyTeamScreen(SignageScreenEntity screen) {
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScreen(SignageScreenRepository.ScreenScopeView screen) {
+        return isMembersOnlyTeamScope(screen.getScopeType(), screen.getScopeId());
+    }
+
+    private boolean isMembersOnlyTeamScope(String scopeType, Long scopeId) {
+        return SCOPE_TEAM.equals(scopeType)
+                && membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId);
+    }
+
     private void checkScreenAdmin(Long screenId, Long actor) {
         SignageScreenEntity screen = screenRepository.findByIdAndDeletedAtIsNull(screenId)
                 .orElseThrow(() -> new BusinessException(SignageErrorCode.SIGNAGE_001));

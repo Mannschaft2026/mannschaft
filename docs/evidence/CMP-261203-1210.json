@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1210",
+  "scope": "app",
+  "implementation": {
+    "pr": 5329,
+    "sha": "8f93fdc2e02ca71495db548c6241d5650d3dd88e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト公開通知のリンク先を、FE に無い /shifts/schedules/{id} から、FE に実在する自分のシフトの確認画面 /my/shift にする（公開通知はチーム全員へ届くため、SUPPORTER が 403 になる /shift/{id} は使わない）",
+      "tests": [
+        { "name": "ShiftPublishedNotificationListenerTest（公開通知の遷移先が /my/shift。修正前は red）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/event/ShiftPublishedNotificationListenerTest.java" },
+        { "name": "ShiftNotificationLinksTest「全員向けの遷移先は自分のシフト（/my/shift）」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftNotificationLinksTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "シフト通知の遷移先が FE に実在するルートかを検査するテストを置く（遷移先を ShiftNotificationLinks に一本化し、全ての遷移先と組み立て結果が frontend/app/pages に実在し、旧パスは実在しないことを検査する）",
+      "tests": [
+        { "name": "ShiftNotificationLinksTest「全ての遷移先定数が FE の pages に実在する」「組み立て結果も FE の pages に実在する」「旧: /shifts/schedules/x と /shifts/swap-requests/x は FE に実在しない」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftNotificationLinksTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じ不具合を持つ交代の期限切れ通知の遷移先も、FE に実在する /teams/{slug}/shifts?tab=swaps（slug を解決できなければ /notifications）にする",
+      "tests": [
+        { "name": "ShiftSwapExpiredNotificationListenerTest（遷移先の検証。修正前は red）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/event/ShiftSwapExpiredNotificationListenerTest.java" },
+        { "name": "ShiftSwapExpiryRunnerTest（遷移先の検証。修正前は red）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftSwapExpiryRunnerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実 BE・実 FE・実 MySQL・モックなし）: 担当者が公開通知を押すと自分のシフト（/my/shift）に着く。アリシゼーションでもスマホの担当メンバーが公開通知から /my/shift にエラーなく着いた",
+      "tests": [
+        { "name": "実機E2E シナリオ 1「公開: ADMIN が詳細画面から確認ダイアログを経て公開し、担当者は通知を押して自分のシフト（/my/shift）に着く」（PR #5572）", "evidence": "frontend/tests/e2e/real/cmp-261203-1211-shift-campaign.real.spec.ts" },
+        { "name": "実機E2E 結果（8 件全 PASS）", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+        { "name": "アリシゼーション r4（スマホ片手の担当メンバー、390x844・360x800）", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47594627313, "note": "実装 PR #5329 head 8f93fdc に対する Backend — CI (PR Check) が success" },
+    { "runId": 47594627325, "note": "PR #5329: PR 軽量検査 success" },
+    { "runId": 47594627421, "note": "PR #5329: OpenAPI Drift Check success" },
+    { "runId": 47594627378, "note": "PR #5329: ER Diagram Drift Check success" },
+    { "runId": 47594627321, "note": "PR #5329: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5329" },
+    "real": { "status": "passed", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は公開通知の遷移先が FE に無い /shifts/schedules/{id}、交代の期限切れ通知が /shifts/swap-requests/{id} で、通知を押すと 404 になっていた。遷移先を検証するテストは修正前に red",
+      "test": "ShiftPublishedNotificationListenerTest・ShiftSwapExpiredNotificationListenerTest・ShiftSwapExpiryRunnerTest・ShiftNotificationLinksTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5329",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftNotificationLinksTest.java"
+    }
+  ]
+}

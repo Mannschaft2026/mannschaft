@@ -125,7 +125,8 @@ public class ShiftPositionFacade {
      * @throws BusinessException メンバーでない場合、または SUPPORTER の場合（COMMON_002 / 403）
      */
     private void checkTeamMemberAccess(Long teamId, Long userId) {
-        if (!accessControlService.isMember(userId, teamId, TEAM)
+        // 在籍の判定は共通の門（在籍 かつ 親チーム上限の内側。CMP-261124-0159 PR-W5）。
+        if (!manageGate.canAccessContent(userId, teamId)
                 || accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

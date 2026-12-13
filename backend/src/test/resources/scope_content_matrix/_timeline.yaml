@@ -10,7 +10,9 @@ routes:
       MEMBER: ALLOW
   - id: R-timeline-pinned
     method: GET
-    path: /api/v1/timeline/pinned?scopeType=TEAM&scopeId={slug}
+    # pinned の scopeId は Long の @RequestParam。クエリの slug 解決は許可リスト規則（CMP-261126-1100）で廃止され数値のみのため、
+    # 数値 ID を渡す（feed は String + TimelineScopeIdResolver で slug も受けるので {slug} のまま）。期待（ALLOW）は変えない。
+    path: /api/v1/timeline/pinned?scopeType=TEAM&scopeId={teamId}
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW

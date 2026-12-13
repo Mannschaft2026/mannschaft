@@ -217,8 +217,8 @@ P1時点の上表は履歴として保持する。現在の `AUDITED_REVERSE_POR
 
 | 項目 | 理由・扱い |
 |---|---|
-| 確認通知 `CommitteeDistributionService#distribute`・`PaymentRequestService#send` → `ConfirmableNotificationService#send`（REQUIRED）| 既存の監査済み例外（`NotificationTransactionBoundaryGuardTest` の `AUDITED_EXCEPTIONS`、D-3T 凍結ストアに記載）|
-| family → notification（`EventCareNotificationTriggerListener` → `CareEventNotificationService` → `NotificationService`）| 既存の監査済み例外（`AUDITED_EXCEPTIONS`・凍結リスト）|
+| 確認通知 `CommitteeDistributionService#distribute`・`PaymentRequestService#send` → `ConfirmableNotificationService#send`（REQUIRED）| 既存の監査済み例外（`NotificationTransactionBoundaryGuardTest` の `AUDITED_ROLLBACK_COUPLED_CALLERS`、D-3T 凍結ストアに記載）|
+| family → notification（`EventCareNotificationTriggerListener` → `CareEventNotificationService` → `NotificationService`）| `CareEventNotificationService` は「自身のみ対象外」（`SELF_EXEMPT_NOTIFICATION_SERVICES`。CMP-261002-1603 でクラス単位免除 `AUDITED_EXCEPTIONS` を廃止）・凍結リスト|
 | team → auth の監査（`TeamAffiliationAuditRecorder` → `AuditLogService.recordSync`。呼び出し側 tx に参加）| Q4。別の小 PR でコミット後へ移す |
 | team → organization の行ロック（`lockForAffiliation`）| Q4。直列化に必要なので D-3P-2 の監査済み例外 |
 | メール outbox `EmailOutboxServiceImpl#enqueue`（REQUIRED、20か所以上）| Q5。台帳を起こす |

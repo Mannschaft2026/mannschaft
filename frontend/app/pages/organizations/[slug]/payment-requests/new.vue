@@ -33,6 +33,8 @@ const [title] = defineField('title')
 const [description] = defineField('description')
 const [faceAmount] = defineField('faceAmount')
 const [dueDate] = defineField('dueDate')
+const { invalid: dueDateInvalid, listeners: dueDateListeners } = useDatePickerManualValidation('yy/mm/dd')
+const dueDatePt = { pcInputText: { root: { 'aria-describedby': 'due-date-error' } } }
 
 const teamOptions = computed(() => orgTeams.value.map((team) => ({
   label: team.nickname1 || team.name,
@@ -45,8 +47,8 @@ const teamOptions = computed(() => orgTeams.value.map((team) => ({
  */
 const payerTeamsUnavailable = computed(() => orgTeamsLoading.value || orgTeamsError.value)
 
-const submit = handleSubmit(async (values) => {
-  if (!orgId.value || submitting.value || payerTeamsUnavailable.value) return
+const submitValidated = handleSubmit(async (values) => {
+  if (!orgId.value || submitting.value || payerTeamsUnavailable.value || dueDateInvalid.value) return
   submitting.value = true
   try {
     await paymentRequestApi.createPaymentRequest(orgId.value, {
@@ -65,6 +67,10 @@ const submit = handleSubmit(async (values) => {
     submitting.value = false
   }
 })
+function submit(event: Event) {
+  if (dueDateInvalid.value) return
+  return submitValidated(event)
+}
 
 onMounted(async () => {
   try {
@@ -142,8 +148,16 @@ onMounted(async () => {
           </div>
           <div class="grid gap-1">
             <label for="due-date">{{ t('payment.membership.paymentRequest.due') }}</label>
-            <DatePicker id="due-date" v-model="dueDate" date-format="yy/mm/dd" show-icon />
-            <small v-if="errors.dueDate" class="text-red-600">{{ errors.dueDate }}</small>
+            <DatePicker
+              v-model="dueDate"
+              input-id="due-date"
+              date-format="yy/mm/dd"
+              show-icon
+              :invalid="dueDateInvalid || !!errors.dueDate"
+              :pt="dueDatePt"
+              v-on="dueDateListeners"
+            />
+            <small id="due-date-error" class="text-red-600" aria-live="polite">{{ dueDateInvalid ? t('common.dateInputInvalid') : errors.dueDate }}</small>
           </div>
         </div>
         <div class="flex flex-wrap justify-end gap-2">

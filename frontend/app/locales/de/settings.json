@@ -247,6 +247,8 @@
           "saved_check": "Ich habe die Backup-Codes an einem sicheren Ort gespeichert"
         },
         "reauth": {
+          "show_password": "Passwort anzeigen",
+          "hide_password": "Passwort verbergen",
           "disable_title": "Zwei-Faktor-Authentifizierung deaktivieren",
           "regenerate_title": "Backup-Codes neu erzeugen",
           "disable_description": "Bitte bestätigen Sie Ihre Identität, indem Sie alle folgenden Angaben machen.",

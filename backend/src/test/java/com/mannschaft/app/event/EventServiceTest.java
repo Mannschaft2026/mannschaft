@@ -141,7 +141,7 @@ class EventServiceTest {
                     LocalDateTime.now(), LocalDateTime.now()
             );
 
-            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(SCOPE_TYPE, SCOPE_ID, pageable))
+            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(SCOPE_TYPE, SCOPE_ID, pageable))
                     .willReturn(page);
             given(eventMapper.toEventResponse(entity)).willReturn(response);
 
@@ -160,7 +160,7 @@ class EventServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             Page<EventEntity> page = new PageImpl<>(List.of(), pageable, 0);
 
-            given(eventRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+            given(eventRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     SCOPE_TYPE, SCOPE_ID, EventStatus.DRAFT, pageable))
                     .willReturn(page);
 
@@ -733,7 +733,7 @@ class EventServiceTest {
             given(eventRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, EventStatus.CANCELLED)).willReturn(1L);
 
             Page<EventEntity> emptyPage = new PageImpl<>(List.of());
-            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(eq(SCOPE_TYPE), eq(SCOPE_ID), any(Pageable.class)))
+            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(eq(SCOPE_TYPE), eq(SCOPE_ID), any(Pageable.class)))
                     .willReturn(emptyPage);
 
             // When

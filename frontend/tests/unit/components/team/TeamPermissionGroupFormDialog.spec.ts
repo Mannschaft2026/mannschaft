@@ -240,6 +240,21 @@ describe('TeamPermissionGroupFormDialog', () => {
     await w.find('[data-testid="pf-perm-4"]').setValue(false)
     expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(false)
   })
+
+  it('PF-14（CMP-261205-2113）: 「カルテの管理」は対象ロールがメンバーのときだけ「副管理者のグループでのみ有効」の注記が出る', async () => {
+    listPermissionCatalog.mockResolvedValue([
+      ...catalog,
+      { id: 5, name: 'MANAGE_CHARTS', displayName: 'カルテの管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
+    ])
+    const w = await mountDialog()
+    expect(w.find('[data-testid="pf-chart-role-notice"]').exists()).toBe(false)
+    await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+    await w.find('[data-testid="pf-perm-5"]').setValue(true)
+    expect(w.find('[data-testid="pf-chart-role-notice"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pf-shift-role-notice"]').exists()).toBe(false)
+    await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+    expect(w.find('[data-testid="pf-chart-role-notice"]').exists()).toBe(false)
+  })
 })
 
 /** ロケールの読み込みとDOM反映を確認する。 */

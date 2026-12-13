@@ -2,7 +2,7 @@
 import type { BlogPostResponse, BlogSeries, BlogTag } from '~/types/cms'
 import type { GateCheckResponse } from '~/types/payment'
 import { parseBlogUserId } from '~/utils/blogPostReadQuery'
-import { isScopeNotFound } from '~/utils/loadError'
+import { getApiErrorCode, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
@@ -85,11 +85,33 @@ async function handleToggleMitayo() {
       },
     }
   } catch (error) {
+    // 表示中にスコープのアーカイブ・非公開化や有料ゲートの変更で記事が読めなくなると、BE は記事の不在と同一の
+    // 404 CMS_001 を返す（CMP-261125-2120）。記事を出したままトーストを重ねず、記事詳細の「見つからない」表示へ切り替える。
+    if (getApiErrorCode(error) === 'CMS_001') {
+      postSequence++
+      post.value = null
+      gateResult.value = null
+      notFound.value = true
+      return
+    }
     handleError(error)
   } finally {
     mitayoLoading.value = false
   }
 }
+
+// CMP-261203-1523: 購入できない閲覧者への案内に添えるスコープのページ（チーム/組織記事のみ。個人記事は null）
+const paywallScopeKind = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
+  if (post.value?.scope?.teamSlug) return 'TEAM'
+  if (post.value?.scope?.organizationSlug) return 'ORGANIZATION'
+  return null
+})
+const paywallScopeLink = computed<string | null>(() => {
+  const scope = post.value?.scope
+  if (scope?.teamSlug) return `/teams/${encodeURIComponent(scope.teamSlug)}`
+  if (scope?.organizationSlug) return `/organizations/${encodeURIComponent(scope.organizationSlug)}`
+  return null
+})
 
 // タイトル非表示（titleHidden=true）のときは OGP でも非表示にする
 const effectiveTitle = computed<string>(() => {
@@ -164,7 +186,12 @@ onScopeDispose(() => { ++postSequence })
 
     <template v-else-if="post">
       <!-- ペイウォール判定中 or ロック時: PaywallLock でコンテンツをラップ -->
-      <PaywallLock :loading="gateLoading" :gate-result="gateResult">
+      <PaywallLock
+        :loading="gateLoading"
+        :gate-result="gateResult"
+        :scope-link="paywallScopeLink"
+        :scope-kind="paywallScopeKind"
+      >
         <BlogPostDetail :post="post" @tag-click="onTagClick" />
 
         <div class="mt-4 flex justify-center">

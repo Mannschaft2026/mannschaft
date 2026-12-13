@@ -293,6 +293,7 @@ erDiagram
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `unconfirmed_count` | `int` | NO | `0` | 未確認件数のカウンタ（§10.1）。親の行をFOR UPDATEでロックしたトランザクションのみ更新してよい |
 | `once_per_source_key` | `varchar(80)` | YES | NULL |  |
+| `sender_alert_pending` | `tinyint(1)` | NO | `0` | 新規通知の送信者アラート未確定フラグ。既存/native は false |
 
 ### `confirmable_recipient_group_targets`
 

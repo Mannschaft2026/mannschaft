@@ -37,6 +37,9 @@ class TranslationAssignmentServiceTest {
     @Mock
     private ContentTranslationRepository contentTranslationRepository;
 
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
     @InjectMocks
     private TranslationAssignmentService service;
 
@@ -308,6 +311,33 @@ class TranslationAssignmentServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TRANSLATION_009"));
+        }
+    }
+
+    @Nested
+    @DisplayName("閉鎖中（範囲外の原文種別＝ナレッジベース。陣 A3-5b）")
+    class ExtendedScopeClosure {
+
+        @Test
+        @DisplayName("ナレッジベースの翻訳 ID ではアサインの作成・一覧を 403 FEATURE_GATE_001 で拒否し、書き込まない")
+        void ナレッジベースの翻訳IDは拒否() {
+            ContentTranslationEntity kb = createTranslation();
+            ReflectionTestUtils.setField(kb, "sourceType", "knowledge-base");
+            given(contentTranslationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(
+                    TRANSLATION_ID, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(kb));
+            org.mockito.BDDMockito.willThrow(new BusinessException(
+                            com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
+                    .given(extendedScopeTypeGuard).requireContentTypeInScope("knowledge-base");
+            AssignTranslatorRequest req = new AssignTranslatorRequest();
+            req.setTranslationId(TRANSLATION_ID);
+            req.setAssigneeId(ASSIGNEE_ID);
+
+            assertThatThrownBy(() -> service.assignTranslator(ASSIGNED_BY, SCOPE_TYPE, SCOPE_ID, req))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001));
+            assertThatThrownBy(() -> service.listAssignments(SCOPE_TYPE, SCOPE_ID, TRANSLATION_ID))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(translationAssignmentRepository);
         }
     }
 }

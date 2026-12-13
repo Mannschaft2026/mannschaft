@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.membership.ScopeType;
@@ -34,6 +35,7 @@ public class TeamConfirmableNotificationSettingsController {
     private final ConfirmableNotificationSettingsService settingsService;
     private final ConfirmableNotificationMapper mapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * F04.9 §2 が定める確認通知の送信権限（CMP-260909-1141）。
@@ -57,10 +59,10 @@ public class TeamConfirmableNotificationSettingsController {
     public ResponseEntity<ApiResponse<ConfirmableNotificationSettingsResponse>> getSettings(
             @PathVariable Long teamId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, teamId, ScopeType.TEAM.name());
-        ConfirmableNotificationSettingsEntity entity =
-                settingsService.getOrCreate(ScopeType.TEAM, teamId);
-        return ResponseEntity.ok(ApiResponse.of(mapper.toSettingsResponse(entity)));
+        // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームの設定は在籍の正規メンバー以上にだけ返す。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, ScopeType.TEAM.name());
+        // 取得では書き込まない: 未設定なら既定値を返す（行の作成は更新時）。
+        return ResponseEntity.ok(ApiResponse.of(settingsService.findOrDefault(ScopeType.TEAM, teamId)));
     }
 
     /**

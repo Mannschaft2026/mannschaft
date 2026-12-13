@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipStatsQueryService;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.organization.teamgroup.service.OrgTeamGroupService;
 import com.mannschaft.app.organization.teamgroup.service.OrgTeamGroupService.TeamGroupCatalog;
 import com.mannschaft.app.organization.teamgroup.service.OrgTeamGroupView;
@@ -80,6 +81,7 @@ public class BroadcastAudienceResolver {
     private final TeamService teamService;
     private final MembershipStatsQueryService membershipStatsQueryService;
     private final AnnouncementRangeTemplateRepository templateRepository;
+    private final OrganizationService organizationService;
 
     /**
      * broadcast 用に宛先を解決する。グループ指定で宛先チームも直属メンバーも 0 なら 400 {@code BROADCAST_009}。
@@ -103,7 +105,11 @@ public class BroadcastAudienceResolver {
             throw new BusinessException(AnnouncementErrorCode.BROADCAST_009);
         }
         if (ORGANIZATION.equals(scopeType) && resolved.mode() != ResolvedBroadcastAudience.Mode.ALL) {
-            return resolved.withPushEnabled(pushEnabled(callerUserId, scopeId, channel));
+            boolean push = pushEnabled(callerUserId, scopeId, channel);
+            // push の遷移先（/surveys/{id}?scope=ORGANIZATION&scopeSlug=）は組織の slug で指す。organization は別ドメインのため
+            // 告知のトランザクションの外のここで公開 Service から引いて運ぶ（D-3T）。引けなければ null のまま
+            // （内部 ID で代用しない。FE は slug しか受け付けない。CMP-261206-0224）。
+            return resolved.withPush(push, push ? organizationService.getSlugById(scopeId) : null);
         }
         return resolved;
     }
@@ -413,7 +419,7 @@ public class BroadcastAudienceResolver {
         TargetAudience audience = new TargetAudience(
                 TargetAudience.MODE_TEAMS, List.of(), null, false, distinct.size(), direct);
         return new ResolvedBroadcastAudience(ResolvedBroadcastAudience.Mode.TEAMS, distinct, List.of(), false,
-                Map.of(), distinct, direct, audience, false, List.of());
+                Map.of(), distinct, direct, audience, false, null, List.of());
     }
 
     /** 「チームグループで選ぶ」: 機能の有効確認 → 個別・範囲の検証と展開 → ACTIVE 加盟から宛先チームを引く。 */
@@ -505,7 +511,7 @@ public class BroadcastAudienceResolver {
         Map<UUID, List<Long>> frozen = new LinkedHashMap<>();
         groupTeams.forEach((k, v) -> frozen.put(k, List.copyOf(v)));
         return new ResolvedBroadcastAudience(ResolvedBroadcastAudience.Mode.GROUPS, List.of(), List.copyOf(groups),
-                includeUnassigned, frozen, List.copyOf(resolvedTeams), direct, audience, false, List.of());
+                includeUnassigned, frozen, List.copyOf(resolvedTeams), direct, audience, false, null, List.of());
     }
 
     private static int requireIndex(Map<UUID, Integer> indexOf, UUID groupId) {

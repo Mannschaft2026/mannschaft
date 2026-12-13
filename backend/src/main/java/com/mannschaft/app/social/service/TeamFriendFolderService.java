@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.CreateFolderRequest;
 import com.mannschaft.app.social.dto.TeamFriendFolderView;
@@ -65,6 +66,7 @@ public class TeamFriendFolderService {
     private final TeamFriendFolderMemberRepository folderMemberRepository;
     private final TeamFriendRepository teamFriendRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
 
     // ═════════════════════════════════════════════════════════════
@@ -81,7 +83,9 @@ public class TeamFriendFolderService {
      * @throws BusinessException 非メンバー時（403）
      */
     public List<TeamFriendFolderView> listFolders(Long teamId, Long userId) {
-        accessControlService.checkMembership(userId, teamId, SCOPE_TEAM);
+        // CMP-261124-0159: フォルダ一覧（フレンドチームの分類）はチームの中身。共通の門で読み取りを判定し、非公開チームでは
+        // 正式メンバー以上に限る（在籍サポーター等は部外者と同一の 403 COMMON_002）。
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TEAM);
 
         List<TeamFriendFolderEntity> folders = folderRepository
                 .findByOwnerTeamIdAndDeletedAtIsNullOrderByFolderOrder(teamId);
