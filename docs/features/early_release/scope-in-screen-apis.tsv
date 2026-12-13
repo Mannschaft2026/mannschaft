@@ -268,7 +268,7 @@ POST	/api/v1/care-links/invitations/{token}/reject	in	family	PublicCareLinkContr
 GET	/api/v1/me/care-links/invitations	in	family	CareLinkController		1
 POST	/api/v1/me/care-links/invite-recipient	in	family	CareLinkController		2
 POST	/api/v1/me/care-links/invite-watcher	in	family	CareLinkController		2
-GET	/api/v1/me/care-links/recipients	in	family	CareLinkController		3
+GET	/api/v1/me/care-links/recipients	in	family	CareLinkController		4
 GET	/api/v1/me/care-links/watchers	in	family	CareLinkController		2
 DELETE	/api/v1/me/care-links/{linkId}	in	family	CareLinkController		1
 PATCH	/api/v1/me/care-links/{linkId}	in	family	CareLinkController		1
