@@ -344,6 +344,8 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **E6' `pending_if_incomplete` の意味論を一点に集約**: Stripe の `pending_if_incomplete` は、**支払いが即座に成功すれば upgrade をそのまま即時適用し、`pending_update` が返るのは支払いが失敗（3DS 要求含む）した場合だけ**である。同期的に成功した場合と 3DS で `requires_action` になった場合のどちらでも `invoice.paid` イベントは必ず後続で飛ぶため、**upgrade の権利発行（APPLIED 確定）を判定する唯一の確定点を `invoice.paid` 一点に一本化する**。同期成功時に別経路で先行 APPLIED 化する分岐は設けない。
 
+差額請求の `invoice.payment_failed` を受けた場合は、契約と照合した Stripe の最新 Invoice・Subscription・PaymentIntent を参照する。追加認証が必要なら変更を `REQUIRES_ACTION` にし、保留更新中なら既存の操作ポインタを維持する。支払済みなら確定イベントに処理を委ね、照合不能なら再送を要求する。
+
 **E8 upgrade 請求と契約本体の状態遷移を混ぜない**: upgrade の差額請求 invoice の成否を契約本体（`billing_contracts`）の状態遷移に流用しない。`billing_contract_changes` の `payment_failed`（`pending_update` 消滅）で契約を `PAST_DUE` にしてはならず（`PAST_DUE` は renewal invoice 専用の遷移である。§4）、`billing_contract_changes` の `paid` で契約の `current_period_end`/`valid_until` を延長してもならない（期間延長は renewal invoice の役目であり、upgrade invoice は差額請求に閉じる）。
 
 **E9' `APPLIED` を確定できるのは webhook だけ**: upgrade `PLAN_CHANGE` change の `APPLIED` 確定は、`invoice.paid`（及びそれを再確認する `customer.subscription.pending_update_applied`）webhook のハンドラだけが行う。回収 worker、同期 API レスポンスパス、他の operation（cancel/resume/migration 等）のハンドラは `APPLIED` へ CAS してはならない。

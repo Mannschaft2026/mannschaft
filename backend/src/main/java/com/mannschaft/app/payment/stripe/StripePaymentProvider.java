@@ -1007,7 +1007,16 @@ public interface StripePaymentProvider {
     record PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
                                     String subscriptionCustomerRef, String latestInvoiceRef, String status,
                                     boolean userVoidConfirmed, String billingReason,
-                                    java.util.List<String> priceRefs) {
+                                    java.util.List<String> priceRefs, boolean pendingUpdatePresent,
+                                    String paymentIntentStatus) {
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed, String billingReason,
+                                        java.util.List<String> priceRefs) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, billingReason, priceRefs, false, null);
+        }
+
         public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
                                         String subscriptionCustomerRef, String latestInvoiceRef, String status,
                                         boolean userVoidConfirmed) {

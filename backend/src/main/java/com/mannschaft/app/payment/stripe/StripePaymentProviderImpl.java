@@ -1841,7 +1841,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     public PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId) {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);
-            Invoice invoice = Invoice.retrieve(invoiceId);
+            Invoice invoice = Invoice.retrieve(invoiceId,
+                    InvoiceRetrieveParams.builder().addExpand("payment_intent").build(), null);
             return invoiceCancellationSnapshot(subscription, invoice);
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
@@ -1885,7 +1886,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                         .map(line -> line.getPrice().getId()).toList();
         return new PlanChangeInvoiceSnapshot(invoice.getId(), invoice.getSubscription(), invoice.getCustomer(),
                 subscription.getCustomer(), subscription.getLatestInvoice(), invoice.getStatus(), userVoidConfirmed,
-                invoice.getBillingReason(), priceRefs);
+                invoice.getBillingReason(), priceRefs, subscription.getPendingUpdate() != null,
+                invoice.getPaymentIntentObject() == null ? null : invoice.getPaymentIntentObject().getStatus());
     }
 
     /**

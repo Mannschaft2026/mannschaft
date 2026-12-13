@@ -29,6 +29,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -154,6 +157,34 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
                 .as("pointer が削除され、次の mutation が可能になる").isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Stripe が本人認証待ちなら、イベントの順序を問わず保留とポインタを維持する")
+    void paymentFailureDoesNotCloseAuthenticationPendingChange(boolean failedFirst) throws Exception {
+        UUID changeId = insertChange(UPGRADE_INVOICE_REF, BillingContractChangeStatus.PENDING_PAYMENT,
+                Instant.now().plus(1, ChronoUnit.HOURS));
+        stubPaymentFailure(true, "requires_action");
+
+        String invoice = upgradeInvoice(UPGRADE_INVOICE_REF, "open");
+        String failed = StripeWebhookPayloadFixture.event("evt_pending_failed", "invoice.payment_failed", invoice);
+        String action = StripeWebhookPayloadFixture.event("evt_pending_action", "invoice.payment_action_required", invoice);
+
+        postSigned(failedFirst ? failed : action);
+        assertThat(reloadChange(changeId).getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
+        postSigned(failedFirst ? action : failed);
+        assertThat(reloadChange(changeId).getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
+        assertThat(reloadContract().getPlanKey()).isEqualTo("BASIC");
+        assertThat(pointerRepository.findById(billingContractId)).isPresent();
+    }
+
+    private void stubPaymentFailure(boolean pendingUpdate, String intentStatus) {
+        given(planChangeGateway.inspectCancellation(BILLING_SUBSCRIPTION_REF, UPGRADE_INVOICE_REF))
+                .willReturn(new PlanChangeInvoiceSnapshot(
+                        UPGRADE_INVOICE_REF, BILLING_SUBSCRIPTION_REF, BILLING_CUSTOMER_REF, BILLING_CUSTOMER_REF,
+                        UPGRADE_INVOICE_REF, "open", false, "subscription_update",
+                        java.util.List.of("price_pr6b1_wh_" + TO_PLAN_KEY), pendingUpdate, intentStatus));
+    }
+
     // ═════════ AC-38 / AC-39 / AC-40: 失敗確定の3経路 ═════════
 
     @Test
@@ -162,6 +193,7 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
         UUID changeId = insertChange(UPGRADE_INVOICE_REF, BillingContractChangeStatus.PENDING_PAYMENT,
                 Instant.now().minus(1, ChronoUnit.HOURS));
 
+        stubPaymentFailure(false, "requires_payment_method");
         postSigned(StripeWebhookPayloadFixture.event(
                 "evt_pr6b1_ac38", "invoice.payment_failed", upgradeInvoice(UPGRADE_INVOICE_REF, "open")));
 
@@ -280,6 +312,7 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
         insertChange(UPGRADE_INVOICE_REF, BillingContractChangeStatus.REQUIRES_ACTION,
                 Instant.now().plus(1, ChronoUnit.HOURS));
 
+        stubPaymentFailure(false, "requires_payment_method");
         postSigned(StripeWebhookPayloadFixture.event(
                 "evt_pr6b1_ac44", "invoice.payment_failed", upgradeInvoice(UPGRADE_INVOICE_REF, "open")));
 

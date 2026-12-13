@@ -4,6 +4,8 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -115,6 +117,51 @@ public class BillingPlanChangeConfirmationService {
         }
         return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
                 .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
+    }
+
+    enum PaymentFailureDisposition {
+        KEEP_PENDING, REQUIRES_ACTION, TERMINAL
+    }
+
+    /** 差額の試行失敗と確定失敗を、Stripe の現在の請求・Subscription で区別する。 */
+    PaymentFailureDisposition inspectPaymentFailure(BillingContractChangeEntity change, String invoiceRef) {
+        if (!IN_FLIGHT.contains(change.getStatus())) {
+            return PaymentFailureDisposition.KEEP_PENDING;
+        }
+        String subscriptionRef = change.getStripeSubscriptionRef();
+        BillingContractEntity contract = contractRepository.findByIdAndDeletedAtIsNull(change.getContractId())
+                .orElseThrow(() -> new StripeWebhookRetryableException("差額請求の契約を照合できません"));
+        if (subscriptionRef == null || invoiceRef == null || contract.getPspCustomerRef() == null) {
+            throw new StripeWebhookRetryableException("差額請求の照合材料が揃っていません");
+        }
+        PlanChangeInvoiceSnapshot snapshot = planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef);
+        String customerRef = contract.getPspCustomerRef();
+        if (snapshot == null || !"subscription_update".equals(snapshot.billingReason())
+                || !invoiceRef.equals(snapshot.invoiceRef()) || !invoiceRef.equals(snapshot.latestInvoiceRef())
+                || !subscriptionRef.equals(snapshot.subscriptionRef())
+                || !subscriptionRef.equals(contract.getPspSubscriptionRef())
+                || !customerRef.equals(snapshot.customerRef())
+                || !customerRef.equals(snapshot.subscriptionCustomerRef())) {
+            throw new StripeWebhookRetryableException("差額請求と Stripe の現在状態を照合できません");
+        }
+
+        if ("paid".equals(snapshot.status()) || "succeeded".equals(snapshot.paymentIntentStatus())) {
+            return PaymentFailureDisposition.KEEP_PENDING;
+        }
+        if ("void".equals(snapshot.status()) || "uncollectible".equals(snapshot.status())) {
+            return PaymentFailureDisposition.TERMINAL;
+        }
+        if ("requires_action".equals(snapshot.paymentIntentStatus())) {
+            return PaymentFailureDisposition.REQUIRES_ACTION;
+        }
+        if (snapshot.pendingUpdatePresent() || "processing".equals(snapshot.paymentIntentStatus())) {
+            return PaymentFailureDisposition.KEEP_PENDING;
+        }
+        if ("requires_payment_method".equals(snapshot.paymentIntentStatus())
+                || "canceled".equals(snapshot.paymentIntentStatus())) {
+            return PaymentFailureDisposition.TERMINAL;
+        }
+        throw new StripeWebhookRetryableException("差額請求の支払失敗が確定したかを照合できません");
     }
 
     private boolean canBindInvoice(BillingContractChangeEntity change, String invoiceRef, String subscriptionRef) {
@@ -400,6 +447,9 @@ public class BillingPlanChangeConfirmationService {
                 .findByOperationIdAndDeletedAtIsNull(change.getOperationId())
                 .orElseThrow(() -> new IllegalStateException(
                         "change が見つからない: " + change.getOperationId()));
+        if (!IN_FLIGHT.contains(locked.getStatus())) {
+            return;
+        }
         locked.setStatus(BillingContractChangeStatus.FAILED);
         changeRepository.save(locked);
         // 旧権利は一切触らない（契約行は据え置き）。operation の FAILED 化＋pointer 解放だけを行う。
