@@ -68,6 +68,9 @@ const scopeTypeStrict = scopeType as 'TEAM' | 'ORGANIZATION'
 const survey = ref<SurveyDetailResponse['data'] | null>(null)
 const loading = ref(true)
 const fetchError = ref(false)
+const detailRefreshFailed = ref(false)
+const detailRefreshing = ref(false)
+let detailRequest = 0
 const actionLoading = ref(false)
 const scopeName = ref<string | null>(null)
 const scopeContextLoading = ref(true)
@@ -171,24 +174,35 @@ const currentUserId = computed<number | null>(() => authStore.currentUser?.id ??
  *   回答者一覧が作り直され、開いていた未回答タブが閉じてしまう）
  */
 async function fetchDetail(silent = false) {
+  const request = ++detailRequest
+  detailRefreshing.value = silent
   if (!silent) {
     loading.value = true
     fetchError.value = false
   }
   try {
     const res = await getSurvey(scopeType as 'TEAM' | 'ORGANIZATION', scopeId, surveyId)
+    if (request !== detailRequest) return
     survey.value = res.data
+    detailRefreshFailed.value = false
   } catch {
+    if (request !== detailRequest) return
     if (silent) {
+      detailRefreshFailed.value = true
       // 裏取得の失敗では画面を落とさず古い表示（回答者一覧など）を残し、失敗だけ通知する
       showError(t('surveys.detail.fetchFailed'))
     } else {
       fetchError.value = true
     }
   } finally {
-    loading.value = false
+    if (request === detailRequest) {
+      detailRefreshing.value = false
+      loading.value = false
+    }
   }
 }
+
+onBeforeUnmount(() => { detailRequest += 1 })
 
 const isCreator = computed(() => {
   if (!survey.value || currentUserId.value === null) return false
@@ -534,12 +548,27 @@ onMounted(async () => {
         <span v-if="survey.schedule?.expiresAt">
           <i class="pi pi-clock mr-1" />{{ t('surveys.detail.deadline') }}: {{ survey.schedule.expiresAt }}
         </span>
-        <span>
+        <span data-testid="survey-detail-response-count">
           <i class="pi pi-users mr-1" />{{ t('surveys.detail.responseCount') }}: {{ responseCountLabel }}
         </span>
         <span v-if="survey.policy?.isAnonymous" class="text-surface-400">
           <i class="pi pi-eye-slash mr-1" />{{ t('surveys.detail.anonymous') }}
         </span>
+      </div>
+
+      <div v-if="detailRefreshFailed" class="mb-4 flex flex-wrap items-center gap-2" data-testid="survey-detail-refresh-failed">
+        <span role="status" class="text-sm text-surface-600 dark:text-surface-300">
+          {{ t('surveys.detail.staleSummary') }}
+        </span>
+        <Button
+          :label="t('surveys.detail.results.retry')"
+          :loading="detailRefreshing"
+          size="small"
+          outlined
+          class="min-h-11"
+          data-testid="survey-detail-refresh-retry"
+          @click="fetchDetail(true)"
+        />
       </div>
 
       <!-- 説明文 -->
@@ -720,7 +749,7 @@ onMounted(async () => {
             @click="goToResponseForm"
           />
         </div>
-        <SurveyResultsPanel :survey-id="survey.id" />
+        <SurveyResultsPanel :survey-id="survey.id" @refresh="fetchDetail(true)" />
       </div>
 
       <!-- 匿名＋リアルタイム＋少数回答のプライバシーガード（設計書 §6）。

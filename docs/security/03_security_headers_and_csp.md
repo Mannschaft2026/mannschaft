@@ -137,7 +137,19 @@ CSP 違反を収集できるよう、`report-uri` ディレクティブを追加
 - Controllerのnullパース結果・解析/保存失敗は固定理由とbody長だけをWARNに記録する。raw JSON・例外メッセージ・Throwableをログへ渡さず、既存の204応答・公開範囲・MIME型・前段レート制限を維持する。
 - 回帰は `CspReportPrivacyTest`（保存/検索hash/ログ境界・CSP分類・1000文字境界）と `CspReportPrivacyHttpIT`（未認証の実TCP POSTから実MySQL保存・重複集約まで）で検証する。後者はMockMvcではなくRANDOM_PORTの実HTTPクライアントを使う。
 
-対象は新たに受信するURL2項目とControllerの失敗ログである。既存保存履歴の書換え、pathに埋め込まれたcapability、`script-sample`・`original-policy` 等の任意free-text全体のscrubはこの対策に含めない。
+対象は新たに受信するURL2項目とControllerの失敗ログである。既存保存履歴の書換え、`script-sample`・`original-policy` 等の任意free-text全体のscrubはこの対策に含めない。pathに埋め込まれたcapabilityは次節（CMP-261212-1303）で扱う。
+
+#### pathに埋め込まれたcapability（トークン）を伏せる（CMP-261212-1303）
+
+ブラウザは `document-uri` に文書の現在URLをそのまま入れる。`Referrer-Policy: no-referrer` も効かず、FE側のrouteRulesで `report-uri` を外してもSPA内遷移で抜けるため、受信側で伏せる。
+
+- 部品 `com.mannschaft.app.common.security.CapabilityUrlPaths`（CSP以外の診断URLでも使えるよう `common/security` に置く）。`CspReportService.normalizeUri()` がuserinfo・query・fragmentを除いた後のpath（decodeしない）に適用し、その戻り値を従来どおり集約hash・DB・INFOログの3か所へ同じ値で渡す。トークンだけが違うレポートは1行に集約される。
+- **ルート表**: FEでトークンをpathに載せる6ルート `/blog/preview/{token}`・`/shared/{token}`・`/invite/{token}`・`/committee-invitations/{token}`・`/contact-invite/{token}`・`/care-links/invitations/{token}` に先頭から一致したら、トークンのセグメントを `{token}` にする。静的セグメントは大文字小文字・percent-encodingを区別せず照合し（vue-routerの既定と同じ）、出力は表の正準形（小文字）にそろえる。末尾slash・後続セグメントは残す。空のトークン（`/blog/preview/`）や似た名前（`/blog/previewx/…`）は一致させない。
+- **保険**: 表に無いセグメントでも、percent-decodeした値の英数字・`_`・`-` の連なりのどれかが、UUID（ハイフンあり）・16進32字以上（数字とa〜fの両方を含む）・英大文字/英小文字/数字をすべて含む22字以上、のいずれかに当たればセグメントごと `{redacted}` にする。小文字だけのスラッグ・数値IDは残る。短いトークン・小文字だけのトークンは拾えないので、表が主で保険は従である。
+- 1000文字の上限は**伏せた後の長さ**で判定する（伏せる前に超えていても、伏せた後に収まれば保存する）。セグメントは生の `/` で分け、`%2F` では分けない。照合は入れ子の量指定子を使わない線形走査（ReDoS対策）。
+- **番人** `CapabilityPageRouteCoverageGuardTest`: `frontend/app/pages` を走査し、パラメータ名に token・secret・code・key・hash・signature を含む動的セグメントを持つルートが表にあること、表の各ルートがFEに実在することをCIで検査する（合成ディレクトリで `[token]` ページを1つ足すと赤になることも試験内で確かめる）。**トークンをpathで受けるページのパラメータは `[token]` と名付けること**（`[id]`・`[slug]` の名前で受けると番人も保険の一部も効かない）。ページを足したら `CapabilityUrlPaths` の表にも足す。
+- 回帰は `CapabilityUrlPathsTest`（置換・変形・保険の境界・ReDoS）、`CspReportPrivacyTest`（保存/検索hash/ログに同じ値・相対path・集約・伏せた後の1000文字境界・referrer/source-fileを保存もログもしないことの回帰固定）、`CspReportPrivacyHttpIT`（実MySQLで1行に集約され、DBとログに平文トークンが残らない）で検証する。
+- **既存行は書き換えない**: 本番稼働前のため、`csp_reports` の既存行（開発・検証DBのみ）を書き換えるmigrationは作らない。hashを置換後の値で取り直すと同一hashの行が複数でき、`findByReportHash` が例外になって以後その違反パターンが黙って捨てられるため、書き換えには重複行の合算まで要る。本番稼働後に同種の変更をするときは、既存行を伏せる（または消す）migrationと既存データ試験を伴わせること。検証DBに残った行は検証環境の掃除として個別に削除する。
 
 #### report-uri の値は「相対パス固定」とし、dev は devProxy で根治（2026-06-03）
 
@@ -269,3 +281,4 @@ CSP 違反を収集できるよう、`report-uri` ディレクティブを追加
 | 2026-05-26 | CSP 精緻化（`feature/security-fe-csp-refine`）。①style-src の nonce 化可否を実地検証し「現状不可（PrimeVue 4.5.4 のクライアント実行時 `useStyle` 注入 vs nuxt-security の per-request nonce 不一致）」と結論、`'unsafe-inline'` 維持を確定（§4.0）。②CSP `report-uri` を追加（`/api/v1/security/csp-reports`、受信 EP は未実装＝別途起票、§4.1）。`report-to` は companion ヘッダー不在のため見送り。③SRI は外部 JS なし・Google Fonts は SRI 非推奨で現状 N/A、自オリジンバンドルは nuxt-security `sri:true` が自動付与済みと整理（§8.1） |
 | 2026-06-11 | apiBase 二層化（§4.1 末尾追記）。`NUXT_PUBLIC_API_BASE=''`（本番同一オリジン相対パス）と `NUXT_INTERNAL_API_BASE`（Nitro サーバー用絶対 URL）を分離。connect-src の空文字ガード対応（§2.1 connect-src 更新）。`ssr-error-logger.ts` が `config.internalApiBase` を参照するよう変更 |
 | 2026-06-22 | プロフィールメディア presigned アップロードのため connect-src にストレージ origin を許可（§2.1 connect-src 更新）。環境変数 `NUXT_PUBLIC_MEDIA_UPLOAD_ORIGIN`（ローカル既定 `http://localhost:9000` / 本番は R2 公開エンドポイント origin）を追加。無いと CSP で `Failed to fetch` になりアップロード不能。合わせて BE 側の presigner path-style 修正（`R2Config`）と cache-control 署名除去（`R2StorageService#generateUploadUrl`）も対応（PR `fix/avatar-presigned-upload-end-to-end`） |
+| 2026-12-12 | CSP違反レポートのpathに埋め込まれたcapability（トークン）を伏せる（§4.1、CMP-261212-1303）。`CapabilityUrlPaths`（FEトークンページ6ルートの表＋高エントロピーのセグメントの保険）を `CspReportService.normalizeUri()` に組み込み、1000文字上限は伏せた後の長さで判定。FE pages の番人 `CapabilityPageRouteCoverageGuardTest` を追加。既存行は本番稼働前のため書き換えない |

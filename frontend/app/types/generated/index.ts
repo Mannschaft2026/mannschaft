@@ -2161,6 +2161,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームのブログ設定取得 */
+        get: operations["getTeamBlogSettings"];
+        /** チームのブログ設定更新 */
+        put: operations["updateTeamBlogSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/billing/contracts/{contractId}": {
         parameters: {
             query?: never;
@@ -4556,6 +4574,24 @@ export interface paths {
         get: operations["getSettings_15"];
         /** 確認通知設定更新（組織） */
         put: operations["updateSettings_15"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織のブログ設定取得 */
+        get: operations["getOrganizationBlogSettings"];
+        /** 組織のブログ設定更新 */
+        put: operations["updateOrganizationBlogSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -22374,7 +22410,7 @@ export interface paths {
         put?: never;
         /**
          * 保護者連絡送信
-         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。
+         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。
          */
         post: operations["submitNotice"];
         delete?: never;
@@ -46159,6 +46195,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ケア対象児童の学校出欠タイムライン
+         * @description 保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。
+         */
+        get: operations["getChildTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/attendance-stats": {
         parameters: {
             query?: never;
@@ -54995,6 +55051,19 @@ export interface components {
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
+        };
+        UpdateBlogScopeSettingsRequest: {
+            publicationAutoApprove: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        ApiResponseBlogScopeSettingsResponse: {
+            data?: components["schemas"]["BlogScopeSettingsResponse"];
+        };
+        BlogScopeSettingsResponse: {
+            publicationAutoApprove?: boolean;
+            /** Format: int32 */
+            version?: number;
         };
         /** @description F20.1 プラン変更リクエスト */
         BillingChangePlanRequest: {
@@ -86814,6 +86883,33 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponseGuardianSchoolAttendanceTimelineResponse: {
+            data?: components["schemas"]["GuardianSchoolAttendanceTimelineResponse"];
+        };
+        GuardianSchoolAttendanceClass: {
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
+        GuardianSchoolAttendancePeriod: {
+            /** Format: int32 */
+            lateMinutes?: number;
+            /** Format: int32 */
+            periodNumber?: number;
+            /** @enum {string} */
+            status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            subjectName?: string;
+            /** Format: int64 */
+            teamId?: number;
+        };
+        GuardianSchoolAttendanceTimelineResponse: {
+            /** Format: date */
+            attendanceDate?: string;
+            classes?: components["schemas"]["GuardianSchoolAttendanceClass"][];
+            periods?: components["schemas"]["GuardianSchoolAttendancePeriod"][];
+            /** Format: int64 */
+            studentUserId?: number;
+        };
         PagedResponseJobApplicationResponse: {
             data?: components["schemas"]["JobApplicationResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -95607,6 +95703,54 @@ export interface operations {
             };
         };
     };
+    getTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
     changeForTeam: {
         parameters: {
             query?: never;
@@ -102380,6 +102524,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseConfirmableNotificationSettingsResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
                 };
             };
         };
@@ -177133,6 +177325,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListAttendanceHistoryItem"];
+                };
+            };
+        };
+    };
+    getChildTimeline: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                studentUserId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGuardianSchoolAttendanceTimelineResponse"];
                 };
             };
         };
