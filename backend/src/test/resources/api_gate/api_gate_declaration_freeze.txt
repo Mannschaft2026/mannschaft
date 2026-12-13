@@ -158,6 +158,7 @@ HTTP|com.mannschaft.app.cms.controller.BlogMediaController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogPostController|16|16
 HTTP|com.mannschaft.app.cms.controller.BlogPreviewController|1|1
 HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
+HTTP|com.mannschaft.app.cms.controller.BlogScopeSettingsController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogTagController|4|4
 HTTP|com.mannschaft.app.cms.controller.PersonalBlogController|13|13

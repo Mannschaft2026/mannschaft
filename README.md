@@ -531,6 +531,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 > 📄 詳細設計: [docs/features/F06.1_cms_blog.md](docs/features/F06.1_cms_blog.md)
 
 - **ブログ**: 「外部公開用」と「メンバー限定用」の出し分け
+- **ブログ設定**: チーム・組織ごとに、掲載申請を承認なしで掲載する設定（承認不要設定）をスコープ管理者（ADMIN、`MANAGE_CONTENT` の DEPUTY_ADMIN）が切り替える（`GET`・`PUT /api/v1/teams/{teamId}/blog/settings` と組織版。画面は「設定 > ブログ設定」）
 - **お知らせ**: 重要度付き通知配信
 - **広告枠**: Amazonアフィリエイト広告の埋め込み
 - **スポンサー**: バナー表示（GOLD/SILVER/BRONZE ティア）

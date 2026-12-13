@@ -58,7 +58,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 複製・プレビュー発行／無効化・編集用取得・一括操作）・画像アップロード・お知らせの {@code BLOG_POST} チャネルは、
  * スコープの ADMIN と {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN だけが通る。MEMBER は作者本人でも 403（閲覧できる
  * 記事）、{@code MANAGE_CONTENT} の無い DEPUTY_ADMIN・SUPPORTER・SYSTEM_ADMIN 単独・他テナントも書けない
- * （閲覧できる記事は 403 COMMON_002、閲覧できない記事は不存在と同一の 404 CMS_001）。直接記事の状態遷移は表に
+ * （閲覧できる記事は 403 COMMON_002、閲覧できない記事は不存在と同一の 404。記事本体は CMS_001、
+ * 画像アップロード URL 発行は STORAGE_005）。直接記事の状態遷移は表に
  * 無ければ 409 CMS_008（役割の判定が先）。個人ブログ（作者本人）は従来どおり。</p>
  *
  * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は既定（{@code role_permissions.is_default = 1}・V70.017）で付く。
@@ -421,7 +422,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("画像アップロードの保存スコープ判定（BlogMediaAclService#resolveUploadScope）")
+    @DisplayName("画像アップロードの保存スコープ判定と URL 発行の拒否応答")
     class MediaUpload {
 
         @Test
@@ -449,6 +450,29 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
             assertForbidden(memberId, upload("ORGANIZATION", orgId, null));
             assertThatCode(() -> mediaAclService.resolveUploadScope(memberId, upload("PERSONAL", memberId, null)))
                     .doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("URL 発行は閲覧不可と不存在を同じストレージ 404 にし、閲覧可能な記事への書込拒否は 403")
+        void URL発行の拒否応答() throws Exception {
+            BlogPostEntity published = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+            BlogPostEntity draft = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+
+            MvcResult visible = requestUploadUrl(memberId, published.getId());
+            MvcResult hidden = requestUploadUrl(memberId, draft.getId());
+            MvcResult missing = requestUploadUrl(memberId, Long.MAX_VALUE);
+
+            assertThat(outcome(visible)).isEqualTo(new Outcome(403, "COMMON_002"));
+            assertThat(outcome(hidden)).isEqualTo(new Outcome(404, "STORAGE_005"));
+            assertThat(outcome(missing)).isEqualTo(new Outcome(404, "STORAGE_005"));
+            assertThat(objectMapper.readTree(hidden.getResponse().getContentAsString()))
+                    .isEqualTo(objectMapper.readTree(missing.getResponse().getContentAsString()));
+        }
+
+        private MvcResult requestUploadUrl(Long actor, Long postId) throws Exception {
+            return performPath(json(post("/api/v1/blog/media/upload-url"), Map.of(
+                    "media_type", "IMAGE", "content_type", "image/png", "file_size", 1024,
+                    "scope_type", "TEAM", "scope_id", teamId, "blog_post_id", postId)), actor);
         }
 
         private void assertForbidden(Long actor, BlogMediaUploadUrlRequest request) {

@@ -77,4 +77,21 @@ public interface PersonalTimetableSlotRepository extends JpaRepository<PersonalT
             + "WHERE pt.userId = :userId AND s.linkedTeamId = :teamId AND pt.deletedAt IS NULL")
     List<PersonalTimetableSlotEntity> findByLinkedTeamIdAndOwnerUserId(
             @Param("userId") Long userId, @Param("teamId") Long teamId);
+
+    /**
+     * CMP-261124-0159 PR-RC: 脱退・除名・降格に伴い、所有者の個人時間割のうち当該チームへリンクしているコマのリンクを解除する。
+     *
+     * <p>条件付きの UPDATE（所有者とリンク先チームが今も一致する行だけ）で行う。UPDATE は最新の確定行を読む（ロックつきの読み取り）ため、
+     * 発行元のトランザクションの古いスナップショットに依らず、並行して確定したリンクも解除する。コマ自体とメモは保持する
+     * （{@link PersonalTimetableSlotEntity#unlink()} と同じ 3 列だけを NULL にする）。発行元のトランザクションの中で呼ばれるので、
+     * 永続化コンテキストは消去しない（発行元が管理中の行を切り離さない）。</p>
+     *
+     * @return 解除したコマの数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE personal_timetable_slots s JOIN personal_timetables pt ON pt.id = s.personal_timetable_id "
+            + "SET s.linked_team_id = NULL, s.linked_timetable_id = NULL, s.linked_slot_id = NULL, "
+            + "s.updated_at = UTC_TIMESTAMP() "
+            + "WHERE pt.user_id = :userId AND s.linked_team_id = :teamId AND pt.deleted_at IS NULL", nativeQuery = true)
+    int unlinkTeamForOwner(@Param("userId") Long userId, @Param("teamId") Long teamId);
 }
