@@ -44,6 +44,21 @@ public interface BillingContractOperationRepository
     List<BillingContractOperationEntity> findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
             @Param("contractIds") List<UUID> contractIds, @Param("kind") BillingOperationKind kind);
 
+    /** 最新のプラン変更に対応する取消だけを契約一覧へ投影する。 */
+    @Query("""
+            SELECT o FROM BillingContractOperationEntity o, BillingContractChangeEntity target
+            WHERE o.contractId IN :contractIds AND o.kind = :kind AND o.deletedAt IS NULL
+                AND target.id = o.targetChangeId AND target.contractId = o.contractId AND target.deletedAt IS NULL
+                AND NOT EXISTS (
+                    SELECT newer.id FROM BillingContractChangeEntity newer
+                    WHERE newer.contractId = target.contractId AND newer.deletedAt IS NULL
+                        AND (newer.createdAt > target.createdAt
+                            OR (newer.createdAt = target.createdAt AND newer.id > target.id))
+                )
+            """)
+    List<BillingContractOperationEntity> findCancellationsForLatestChanges(
+            @Param("contractIds") List<UUID> contractIds, @Param("kind") BillingOperationKind kind);
+
     /** 対象変更の取消は一度だけ作成する（DB の一意制約も併用）。 */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<BillingContractOperationEntity> findByTargetChangeIdAndKindAndDeletedAtIsNull(

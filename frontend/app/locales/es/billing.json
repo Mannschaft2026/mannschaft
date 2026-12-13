@@ -113,6 +113,7 @@
       "activeContract": "Plan contratado",
       "addons": "Complementos",
       "entitledFeatures": "Funciones disponibles",
+      "noEntitledFeatures": "No hay funciones disponibles para mostrar.",
       "noContract": "No hay ningún plan contratado (Gratis)",
       "noAddons": "No hay complementos contratados",
       "contractedAt": "Fecha de contratación: {date}",

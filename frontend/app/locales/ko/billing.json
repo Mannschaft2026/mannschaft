@@ -113,6 +113,7 @@
       "activeContract": "계약 중인 플랜",
       "addons": "애드온",
       "entitledFeatures": "이용 가능한 기능",
+      "noEntitledFeatures": "표시할 수 있는 이용 가능 기능이 없습니다.",
       "noContract": "계약 중인 플랜이 없습니다 (프리)",
       "noAddons": "계약 중인 애드온이 없습니다",
       "contractedAt": "계약일: {date}",

@@ -160,7 +160,7 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
                 eq(EntitlementScopeKind.USER), eq(1L), anyList())).thenReturn(List.of(contract()));
         when(billingAccessGuard.canManageByActorId(1L, EntitlementScopeKind.USER, 1L)).thenReturn(true);
         when(billingContractOperationRepository
-                .findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+                .findCancellationsForLatestChanges(
                         List.of(CONTRACT_ID), BillingOperationKind.PLAN_CHANGE_VOID)).thenReturn(List.of(operation));
         when(entitlementQueryService.entitledFeatureKeys(any(), any())).thenReturn(Set.of());
         when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());

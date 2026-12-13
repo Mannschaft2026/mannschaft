@@ -42,6 +42,8 @@ JST (`Asia/Tokyo`) の `[月初00:00, 翌月初00:00)` を課金期間とし、D
 
 Checkout 作成時は `session.metadata` **と** `subscription_data.metadata` の両方に `billingContractId`、`scopeKind`、`scopeId`、`billingCustomerId` を書く。これにより `invoice.paid` が `checkout.session.completed` より先に到着しても subscription metadata から scope-owned contract を解決できる。metadata 値は UUID/enum/int64 のみで PII を入れない。
 
+チームの課金・プラン管理は、所属メンバーがチームダッシュボードから開ける。非所属者と権限のない利用者には既存の「見つかりません」を表示し、取得失敗をフリー契約として扱わない。利用可能な機能が空でも、契約中のプランの表示とは区別する。変更の取消結果は対象契約の最新変更に限って表示する。
+
 上位変更の差額請求では、Stripe が日割りと明示した旧プラン控除を負額の明細として保存する。請求書全体の金額検証と、他の請求に対する負額明細の拒否は継続する。
 
 quote は10分だけ有効な確定前見積りで、Checkout Sessionとは別物である。Session の `expiresAt=min(now+23h59m,nextMonthStart-60秒)` とし、Stripe server/API遅延の60秒安全marginを確保する。残り期間が30分+60秒未満なら作成せず `ENTITLEMENT_022`(409) と `availableAt`（翌月1日00:00 JST）、`reason=MONTH_BOUNDARY` を返す。Checkout直前に価格版・人数・税・period・日割り基準日を再計算し、quote保存値と差異があればquoteを消費せず `ENTITLEMENT_023`(409, reason=QUOTE_STALE)で新quoteを要求する。UI は「月初に最新金額を再見積りしてください」と表示する。

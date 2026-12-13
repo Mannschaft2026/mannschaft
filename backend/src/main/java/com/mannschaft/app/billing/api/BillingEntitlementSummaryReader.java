@@ -221,13 +221,13 @@ public class BillingEntitlementSummaryReader {
         return byContractId;
     }
 
-    /** 同一スコープの契約に対する直近の取消操作を一括取得する。 */
+    /** 同一スコープの契約について、最新の変更に対応する取消操作を一括取得する。 */
     private Map<UUID, BillingPlanChangeCancellationResponse> loadCancellations(
             List<BillingContractEntity> contracts) {
         List<UUID> contractIds = contracts.stream().map(BillingContractEntity::getId).toList();
         Map<UUID, BillingPlanChangeCancellationResponse> byContractId = new LinkedHashMap<>();
         for (BillingContractOperationEntity operation : billingContractOperationRepository
-                .findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+                .findCancellationsForLatestChanges(
                         contractIds, BillingOperationKind.PLAN_CHANGE_VOID)) {
             byContractId.putIfAbsent(operation.getContractId(), new BillingPlanChangeCancellationResponse(
                     operation.getTargetChangeId(), operation.getId(), operation.getCancellationStatus()));

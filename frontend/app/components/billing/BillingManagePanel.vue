@@ -19,6 +19,7 @@ import type {
 } from '~/composables/useBillingApi'
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
+import { isScopeNotFound } from '~/utils/loadError'
 
 /**
  * BE の {@code BillingActiveContract} 投影は {@code version}（05_billing_center.md:344 の
@@ -46,6 +47,7 @@ const billingApi = useBillingApi()
 const { formatDate } = useDatetime()
 
 const loading = ref(true)
+const loadFailure = shallowRef<{ error: unknown } | null>(null)
 const activePlan = ref<BillingActiveContract | null>(null)
 const activeAddons = ref<BillingActiveContract[]>([])
 const entitledFeatures = ref<BillingEntitledFeature[]>([])
@@ -60,11 +62,11 @@ const plansLinkTo = computed(() => {
  * 契約サマリを取り直す。**成功したか否かを返す**（修繕2巡目 P2-3）。
  *
  * 失敗を内部で catch して握りつぶすと、呼び出し側は「古い投影＝最新の真実」と誤認する。
- * エラー表示は従来どおり `handleApiError` が行い（症状を隠さない）、ここでは判別可能な
- * 戻り値を足すだけにする。
+ * 取得失敗を別の表示状態に保持し、空の契約として描画しない。
  */
 async function load(): Promise<boolean> {
   loading.value = true
+  loadFailure.value = null
   try {
     const res = await billingApi.getEntitlements(props.scopeKind, props.scopeId)
     activePlan.value = res.data.activePlan ?? null
@@ -76,7 +78,7 @@ async function load(): Promise<boolean> {
     return true
   }
   catch (err) {
-    handleApiError(err, 'billing.manage.load')
+    loadFailure.value = { error: err }
     return false
   }
   finally {
@@ -561,6 +563,16 @@ defineExpose({ load })
 <template>
   <div class="space-y-6">
     <PageLoading v-if="loading" />
+    <ScopeNotFound
+      v-else-if="loadFailure && isScopeNotFound(loadFailure.error)"
+      data-testid="billing-summary-error"
+    />
+    <DashboardErrorState
+      v-else-if="loadFailure"
+      :error="loadFailure.error"
+      testid="billing-summary-error"
+      @retry="load"
+    />
 
     <template v-else>
       <!-- 契約中のプラン -->
@@ -676,7 +688,7 @@ defineExpose({ load })
           </li>
         </ul>
         <p v-else class="text-sm text-surface-500">
-          {{ t('billing.manage.noContract') }}
+          {{ t('billing.manage.noEntitledFeatures') }}
         </p>
       </SectionCard>
 

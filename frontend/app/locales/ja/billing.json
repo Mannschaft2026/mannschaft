@@ -113,6 +113,7 @@
       "activeContract": "契約中のプラン",
       "addons": "アドオン",
       "entitledFeatures": "利用できる機能",
+      "noEntitledFeatures": "表示できる利用可能な機能はありません。",
       "noContract": "契約中のプランはありません（フリー）",
       "noAddons": "契約中のアドオンはありません",
       "contractedAt": "契約日: {date}",

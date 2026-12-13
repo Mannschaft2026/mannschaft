@@ -21,6 +21,21 @@ async function mount(canManage = false) {
 beforeEach(() => { mockApi.mockReset(); vi.restoreAllMocks() })
 
 describe('pending plan change cancellation', () => {
+  it('distinguishes a paid plan with no listed features from Free', async () => {
+    mockApi.mockResolvedValueOnce(summary(null))
+    const wrapper = await mount()
+    expect(wrapper.text()).toContain('BASIC')
+    expect(wrapper.text()).toContain('billing.manage.noEntitledFeatures')
+    expect(wrapper.text()).not.toContain('billing.manage.noContract')
+  })
+
+  it('does not display Free when the summary is forbidden', async () => {
+    mockApi.mockRejectedValueOnce({ statusCode: 403 })
+    const wrapper = await mount()
+    expect(wrapper.find('[data-testid="billing-summary-error"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('billing.manage.noContract')
+  })
+
   it('allows an authorized non-admin to identify and confirm the change, then refreshes the result', async () => {
     mockApi.mockResolvedValueOnce(summary()).mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce(summary(null, { changeId: 'change-1', status: 'CANCELLED' }))
     const confirm = vi.fn().mockReturnValue(true)

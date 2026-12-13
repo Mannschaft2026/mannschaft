@@ -113,6 +113,7 @@
       "activeContract": "Aktiver Tarif",
       "addons": "Add-ons",
       "entitledFeatures": "Verfügbare Funktionen",
+      "noEntitledFeatures": "Es sind keine verfügbaren Funktionen anzuzeigen.",
       "noContract": "Kein aktiver Tarif (Free)",
       "noAddons": "Keine aktiven Add-ons",
       "contractedAt": "Vertragsabschluss: {date}",

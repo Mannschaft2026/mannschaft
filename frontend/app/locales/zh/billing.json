@@ -113,6 +113,7 @@
       "activeContract": "当前生效套餐",
       "addons": "附加组件",
       "entitledFeatures": "可用功能",
+      "noEntitledFeatures": "没有可显示的可用功能。",
       "noContract": "没有已签约的套餐（免费版）",
       "noAddons": "没有已签约的附加组件",
       "contractedAt": "签约日期：{date}",
