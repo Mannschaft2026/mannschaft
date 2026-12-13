@@ -336,7 +336,8 @@ class ShiftW5ScopeContentCapTest {
         private ShiftSwapFacade facade(ShiftManageAccessGate gate) {
             ShiftSwapService service = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
                     shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService);
-            return new ShiftSwapFacade(service, gate, accessControlService, userStatusLookupService);
+            return new ShiftSwapFacade(service, gate, accessControlService, userStatusLookupService,
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.NameResolverService.class));
         }
 
         private void givenOwnSwap() {

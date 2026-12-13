@@ -19,6 +19,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const reasonInputId = useId()
 const { error: showError, success: showSuccess } = useNotification()
 const { createSwapRequest } = useShiftSwapApi()
 const { listSlots } = useShiftSlotApi()
@@ -276,13 +277,12 @@ const modeOptions: { value: RecipientMode; labelKey: string }[] = [
 
       <!-- 理由（任意） -->
       <div>
-        <label class="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">
-          {{ t('shift.field.reason') }}
-          <span class="ml-1 text-xs text-surface-400">（{{ t('label.optional') }}）</span>
+        <label :for="reasonInputId" class="mb-1 block text-sm font-medium text-surface-700 dark:text-surface-300">
+          {{ t('shift.changeRequest.reason') }}
         </label>
         <Textarea
+          :id="reasonInputId"
           v-model="reason"
-          :placeholder="t('shift.field.reason')"
           rows="3"
           class="w-full"
         />
