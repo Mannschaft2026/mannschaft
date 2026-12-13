@@ -24,6 +24,8 @@ import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.BillingTaxBehavior;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.payment.WebhookProcessStatus;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,7 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -166,12 +167,19 @@ class BillingPlanUpgradeConfirmWebhookRedIT extends AbstractBillingInvoiceWebhoo
         stubPaymentFailure(true, "requires_action");
 
         String invoice = upgradeInvoice(UPGRADE_INVOICE_REF, "open");
-        String failed = StripeWebhookPayloadFixture.event("evt_pending_failed", "invoice.payment_failed", invoice);
-        String action = StripeWebhookPayloadFixture.event("evt_pending_action", "invoice.payment_action_required", invoice);
+        given(stripeInvoiceRetriever.retrieve(UPGRADE_INVOICE_REF))
+                .willReturn(payloadParser.parseInvoiceObject(invoice));
+        long created = Instant.now().getEpochSecond();
+        String failed = StripeWebhookPayloadFixture.event("evt_pending_failed", "invoice.payment_failed", invoice, created);
+        String action = StripeWebhookPayloadFixture.event("evt_pending_action", "invoice.payment_action_required", invoice, created);
 
-        postSigned(failedFirst ? failed : action);
+        assertThat(postSigned(failedFirst ? failed : action).getResponse().getStatus()).isEqualTo(200);
         assertThat(reloadChange(changeId).getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
-        postSigned(failedFirst ? action : failed);
+        assertThat(postSigned(failedFirst ? action : failed).getResponse().getStatus()).isEqualTo(200);
+        assertThat(webhookEvent("evt_pending_failed").orElseThrow().getProcessStatus())
+                .isEqualTo(WebhookProcessStatus.PROCESSED);
+        assertThat(webhookEvent("evt_pending_action").orElseThrow().getProcessStatus())
+                .isEqualTo(WebhookProcessStatus.PROCESSED);
         assertThat(reloadChange(changeId).getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
         assertThat(reloadContract().getPlanKey()).isEqualTo("BASIC");
         assertThat(pointerRepository.findById(billingContractId)).isPresent();
