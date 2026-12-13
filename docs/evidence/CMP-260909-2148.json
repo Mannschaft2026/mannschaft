@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-2148",
+  "scope": "app",
+  "implementation": {
+    "pr": 4346,
+    "sha": "a2f3d8ab7716e198c8a427d924620ab345707a58"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "PROPOSED A/BのうちAを正規に手動割当し、Bだけ確定しても現在JSONのA/Bを保持する。",
+      "tests": [
+        {
+          "name": "AC1_提案中Aを手動割当した後にBだけ確定してもAを保持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "割当履歴のないJSON-only担当Aを今回のB確定で消さない。",
+      "tests": [
+        {
+          "name": "AC2_履歴の無い既存JSON担当Aを今回Bの確定で消さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "現在JSONにない古いCONFIRMED履歴の担当Cを復活させない。",
+      "tests": [
+        {
+          "name": "AC3_現在JSONに無い古いCONFIRMED担当Cを復活させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "REVOKEDを追加せず、内部の空選択では不変、反復確定でも重複しない。HTTPの空選択禁止は維持する。",
+      "tests": [
+        {
+          "name": "AC4_選択したREVOKED提案は追加せず現在JSONも消さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        },
+        {
+          "name": "AC4_内部の空選択は現在JSONと提案を変更しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        },
+        {
+          "name": "AC4_同じ提案を反復確定しても担当を重複追加しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "現在JSONの既存順序を先に保持し、今回選択したCONFIRMED担当だけを一意に追加する。",
+      "tests": [
+        {
+          "name": "AC5_既存担当の順序を保持し既存担当を含む提案は一意に追加する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "充足サマリーは履歴のCONFIRMED人数ではなく現在JSONの人数を数える。",
+      "tests": [
+        {
+          "name": "AC6_サマリーの充足数は履歴ではなく現在JSONの人数を数える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "現在割当の正本をshift_slots.assigned_user_idsとし、枠・My・Dashboard・サマリー・PDF・タスク・人件費・交代の全読み出しと呼出関係を走査する。履歴は提案・実行詳細・履歴更新等に限定する。",
+      "tests": [
+        {
+          "name": "全読み出しの走査",
+          "evidence": "docs/evidence/CMP-260909-2148-verification.md"
+        },
+        {
+          "name": "現行mainの識別子走査と呼出関係の独立検分",
+          "evidence": "docs/evidence/CMP-260909-2148-closeout-review-20261214.md"
+        },
+        {
+          "name": "ShiftManualAssignmentSourceContractIT 12件、ShiftBudgetPublishedEventListenerTest 15件を含む42件成功",
+          "evidence": "docs/evidence/CMP-260909-2148/20261203-targeted-results.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "依存#5314採用後の通常画面で手動Aと自動Bを保持し、公開後も充足2/2と人件費2行（各3,000円、合計6,000円）が一致する。権限横断と管理者・一般メンバー・予算閲覧担当の独立探索を確認する。予算確認は既知URLであり、#4379の自然導線は対象外。",
+      "tests": [
+        {
+          "name": "採用後main 8de765efの実機2件成功・独立探索3人",
+          "evidence": "docs/evidence/CMP-260909-2148-main-verification-20261214.md"
+        },
+        {
+          "name": "8de765efから31e9e14への対象経路の適用範囲照合",
+          "evidence": "docs/evidence/CMP-260909-2148-closeout-review-20261214.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44585164847
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2148-closeout-review-20261214.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2148-main-verification-20261214.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2148-main-verification-20261214.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "部分確定で既存の手動担当Aが消える",
+      "test": "ShiftAutoAssignCurrentSourceContractIT#AC1_提案中Aを手動割当した後にBだけ確定してもAを保持する",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    },
+    {
+      "description": "履歴なしの現在JSON担当Aが消える",
+      "test": "ShiftAutoAssignCurrentSourceContractIT#AC2_履歴の無い既存JSON担当Aを今回Bの確定で消さない",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    },
+    {
+      "description": "現在JSONにいない古い担当Cが復活する",
+      "test": "ShiftAutoAssignCurrentSourceContractIT#AC3_現在JSONに無い古いCONFIRMED担当Cを復活させない",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    },
+    {
+      "description": "REVOKEDのみの選択で現在担当が空になる",
+      "test": "ShiftAutoAssignCurrentSourceContractIT#AC4_選択したREVOKED提案は追加せず現在JSONも消さない",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    },
+    {
+      "description": "現在JSONの既存順序と担当が失われる",
+      "test": "ShiftAutoAssignCurrentSourceContractIT#AC5_既存担当の順序を保持し既存担当を含む提案は一意に追加する",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    }
+  ]
+}
