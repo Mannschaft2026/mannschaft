@@ -243,6 +243,10 @@ public class StripeBillingPayloadParser {
         }
 
         BigDecimal quantity = new BigDecimal(l.path("quantity").asLong(1L)).setScale(3, java.math.RoundingMode.UNNECESSARY);
+        JsonNode parent = l.path("parent");
+        boolean proration = parent.isObject()
+                ? parent.path(parent.path("type").asText()).path("proration").asBoolean(false)
+                : l.path("proration").asBoolean(false);
         return new InvoiceLineView(
                 text(l, "id"),
                 text(l, "description"),
@@ -251,6 +255,7 @@ public class StripeBillingPayloadParser {
                 sumAmounts(l.path("discount_amounts")),
                 taxAmount,
                 inclusive,
+                proration,
                 basisPoints,
                 taxName,
                 l.path("price").path("id").isMissingNode() ? null : text(l.path("price"), "id"),
