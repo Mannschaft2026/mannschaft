@@ -112,6 +112,7 @@
         }
       },
       "fetchFailed": "설문 정보를 불러오지 못했습니다",
+      "staleSummary": "응답 수 등 최신 정보를 가져오지 못했습니다. 마지막으로 불러온 정보를 표시합니다.",
       "back": "뒤로",
       "answeredBadge": "응답 완료",
       "deadline": "마감",
