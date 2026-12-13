@@ -921,7 +921,7 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
      */
     static final class RedisDeleteFaultInjector implements DisposableBean {
 
-        private static final String KEY_PREFIX = "mannschaft:cache:";
+        private static final String KEY_PREFIX = "mannschaft:cache-generation:entry:";
 
         private final LettuceConnectionFactory delegate;
         private final RedisConnectionFactory proxy;
@@ -956,7 +956,7 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
             deleteAttempts.clear();
         }
 
-        /** {@code mannschaft:cache:{cacheName}:{key}} への DEL/UNLINK 試行回数。 */
+        /** {@code mannschaft:cache-generation:entry:{cacheName}:{key}} への DEL/UNLINK 試行回数。 */
         long deleteAttemptsFor(String cacheName, String key) {
             String full = KEY_PREFIX + cacheName + ":" + key;
             return deleteAttempts.stream().filter(full::equals).count();
