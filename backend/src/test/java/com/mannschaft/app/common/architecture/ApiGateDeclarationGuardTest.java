@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3817);   // 3817 = 3816 + CMP-260916-0336 上位プラン変更の取消 POST 1本
+                .isEqualTo(3818);   // 3818 = 3817 + CMP-260916-0336 上位プラン変更の取消 POST 1本
+                                    // 3817 = 3816 + CMP-261001-0631 児童別学校出欠 GET 1本。
                                     // 3816 = 3812 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本
                                     //   （BlogScopeSettingsController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 4|4。
                                     //   認可は BlogScopeSettingsAccessGuard#requireScopeManager）。

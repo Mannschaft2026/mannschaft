@@ -1,12 +1,16 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
+import com.mannschaft.app.family.CareCategory;
+import com.mannschaft.app.family.CareLinkStatus;
 import com.mannschaft.app.family.dto.CareLinkNotifySettingsRequest;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import com.mannschaft.app.family.dto.InviteRecipientRequest;
@@ -14,8 +18,10 @@ import com.mannschaft.app.family.dto.InviteWatcherRequest;
 import com.mannschaft.app.family.service.CareLinkService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -28,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * ケアリンクコントローラー（認証済みユーザー操作）。
@@ -56,6 +63,8 @@ import java.util.List;
 public class CareLinkController {
 
     private final CareLinkService careLinkService;
+    private final NameResolverService nameResolverService;
+    private final PrivateSelfAccessGuard privateSelfAccessGuard;
 
     /**
      * 自分がケア対象者として登録されているアクティブな見守り者一覧を取得する。
@@ -80,10 +89,36 @@ public class CareLinkController {
             reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/recipients")
     @Operation(summary = "ケア対象者一覧取得（見守り者視点）")
-    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients() {
+    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients(HttpServletRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(
-                careLinkService.getActiveLinksForWatcher(currentUserId)));
+        List<CareLinkResponse> links = careLinkService.getActiveLinksForWatcher(currentUserId);
+        // 変身時は従来のリンク情報を維持し、新たな児童名を照会しない。
+        if (!privateSelfAccessGuard.isAdminImpersonation(request)) {
+            links = withActiveMinorDisplayNames(currentUserId, links);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(links));
+    }
+
+    /** 正規の本人が現在見守る児童だけ、実名ではなくニックネームを一括で取得する。 */
+    private List<CareLinkResponse> withActiveMinorDisplayNames(Long watcherId, List<CareLinkResponse> links) {
+        List<Long> minorIds = links.stream()
+                .filter(link -> isActiveMinorLinkFor(link, watcherId))
+                .map(CareLinkResponse::getCareRecipientUserId)
+                .distinct()
+                .toList();
+        if (minorIds.isEmpty()) {
+            return links;
+        }
+        Map<Long, String> names = nameResolverService.resolveUserDisplayNames(minorIds);
+        return links.stream().map(link -> {
+            String name = isActiveMinorLinkFor(link, watcherId) ? names.get(link.getCareRecipientUserId()) : null;
+            return name == null || name.isBlank() ? link : link.toBuilder().careRecipientDisplayName(name).build();
+        }).toList();
+    }
+
+    private boolean isActiveMinorLinkFor(CareLinkResponse link, Long watcherId) {
+        return watcherId.equals(link.getWatcherUserId()) && link.getCareRecipientUserId() != null
+                && link.getStatus() == CareLinkStatus.ACTIVE && link.getCareCategory() == CareCategory.MINOR;
     }
 
     /**

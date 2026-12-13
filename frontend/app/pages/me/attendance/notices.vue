@@ -103,7 +103,7 @@ onMounted(async () => {
       </div>
 
       <!-- 送信履歴 -->
-      <div>
+      <div id="family-notice-history">
         <h2 class="text-base font-semibold mb-3">
           {{ $t('school.familyNotice.history') }}
         </h2>
