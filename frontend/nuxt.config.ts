@@ -537,6 +537,7 @@ export default defineNuxtConfig({
           'ja/landing.json',
           'ja/help.json',
           'ja/scope_guide.json',
+          'ja/module_catalog.json',
           'ja/action_memo.json',
           'ja/pwa.json',
           'ja/recruitment.ts',

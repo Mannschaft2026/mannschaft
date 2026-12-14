@@ -91,6 +91,25 @@ describe('機能設定のカタログ', () => {
     }
   })
 
+  it('日本語では辞書のある機能も API の原文を表示する', async () => {
+    const i18n = useNuxtApp().$i18n
+    const originalLocale = i18n.locale.value
+    let wrapper: Awaited<ReturnType<typeof mountPanel>> | undefined
+    try {
+      await i18n.setLocale('ja')
+      mocks.catalog.mockResolvedValue({ planLimit: 10, enabledCount: 0, modules: [
+        { moduleId: 31, slug: 'reservation', name: 'API 独自名称', description: 'API 独自説明', isEnabled: false },
+      ] })
+      wrapper = await mountPanel('team')
+      expect(wrapper.text()).toContain('API 独自名称')
+      expect(wrapper.text()).toContain('API 独自説明')
+      expect(wrapper.text()).not.toContain('予約管理')
+    } finally {
+      wrapper?.unmount()
+      await i18n.setLocale(originalLocale)
+    }
+  })
+
   it('片方だけ翻訳された項目は、翻訳のない説明を API から表示する', async () => {
     const i18n = useNuxtApp().$i18n
     const originalLocale = i18n.locale.value
