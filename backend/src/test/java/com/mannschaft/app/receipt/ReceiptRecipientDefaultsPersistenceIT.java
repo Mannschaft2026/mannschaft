@@ -92,7 +92,7 @@ class ReceiptRecipientDefaultsPersistenceIT extends AbstractMySqlIntegrationTest
 
     @Test void 発行失敗では番号と候補と再送記録をロールバックする() {
         var request = new ManualIssueReceiptRequest(UUID.randomUUID(), RECIPIENT, "宛名", "", "", "会費", BigDecimal.TEN);
-        jdbc.execute("CREATE TRIGGER cmp1003_reject_request BEFORE INSERT ON receipt_manual_requests FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'");
+        jdbc.execute("CREATE TRIGGER cmp1003_reject_request BEFORE INSERT ON receipt_manual_requests FOR EACH ROW BEGIN IF NEW.scope_id = 921003551 AND NEW.scope_type = 'TEAM' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'; END IF; END");
         try {
             assertThatThrownBy(() -> transaction.issue(ReceiptScopeType.TEAM, SCOPE, 1L, request, "宛名", "hash"))
                     .isInstanceOf(RuntimeException.class);
