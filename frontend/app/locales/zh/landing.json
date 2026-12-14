@@ -600,14 +600,14 @@
     },
     "vision": {
       "name": "Mannschaft",
-      "motto": "从摇篮到坟墓。",
+      "motto_segments": ["从摇篮到坟墓。"],
       "journey": "人的一生会属于不同的组织，遇见许多人，积累各种经历。",
       "purpose": "Mannschaft致力于成为陪伴人生的平台，连接每个人的日程、活动、经历、努力与回忆。",
       "focus": "减少遗忘的焦虑，专注于当下该做的事。",
       "growth": "回顾过去的自己，发现自身的成长。",
       "thinking": "正因人工智能不断发展，更要培养独立思考并用自己的语言表达的能力。",
       "ownership": "即使所属组织改变，人生记录依然属于自己。",
-      "connection": "将每个人的人生连成一个整体。",
+      "connection_segments": ["将每个人的人生连成一个整体。"],
       "closing": "这就是Mannschaft。"
     },
     "v2": {

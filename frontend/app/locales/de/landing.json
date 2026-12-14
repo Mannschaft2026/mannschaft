@@ -600,14 +600,14 @@
     },
     "vision": {
       "name": "Mannschaft",
-      "motto": "Von der Wiege bis zur Bahre.",
+      "motto_segments": ["Von der Wiege bis zur Bahre."],
       "journey": "Im Laufe unseres Lebens gehören wir verschiedenen Organisationen an, begegnen vielen Menschen und sammeln Erfahrungen.",
       "purpose": "Mannschaft möchte Termine, Aktivitäten, Erfahrungen, Anstrengungen und Erinnerungen verbinden und jeden Menschen durchs Leben begleiten.",
       "focus": "Damit die Sorge vor dem Vergessen abnimmt und wir uns auf das konzentrieren können, was jetzt zu tun ist.",
       "growth": "Damit wir auf unser früheres Selbst zurückblicken und unser Wachstum erkennen können.",
       "thinking": "Gerade im Zeitalter fortschreitender KI wollen wir die Fähigkeit fördern, selbst zu denken und uns mit eigenen Worten auszudrücken.",
       "ownership": "Auch wenn sich unsere Organisationen ändern, bleibt die Aufzeichnung unseres Lebens unser Eigentum.",
-      "connection": "Das Leben jedes einzelnen Menschen zu einem Ganzen verbinden.",
+      "connection_segments": ["Das Leben jedes einzelnen Menschen zu einem Ganzen verbinden."],
       "closing": "Das ist Mannschaft."
     },
     "v2": {
