@@ -152,10 +152,10 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `scope_type` | `varchar(20)` | NO | （なし） |  |
-| `scope_id` | `bigint` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
 | `request_id` | `varchar(36)` | NO | （なし） |  |
-| `recipient_user_id` | `bigint` | NO | （なし） |  |
-| `receipt_id` | `bigint` | NO | （なし） |  |
+| `recipient_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `receipt_id` | `bigint unsigned` | NO | （なし） |  |
 | `request_digest` | `varchar(64)` | NO | （なし） |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
@@ -230,8 +230,8 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `scope_type` | `varchar(20)` | NO | （なし） |  |
-| `scope_id` | `bigint` | NO | （なし） |  |
-| `recipient_user_id` | `bigint` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `recipient_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `recipient_name` | `text` | NO | （なし） |  |
 | `recipient_postal_code` | `text` | YES | NULL |  |
 | `recipient_address` | `text` | YES | NULL |  |
