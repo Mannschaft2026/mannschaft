@@ -8,7 +8,8 @@ import LpVision from './LpVision.vue'
 
 describe('理念セクション', () => {
   it('日本語の原文を順に表示し、見出しと締めを指定の句で区切る', async () => {
-    const i18n = createI18n({ legacy: false, locale: 'ja', messages: { ja: messages } })
+    const i18n = createI18n({ legacy: false, locale: 'ja' })
+    i18n.global.setLocaleMessage('ja', messages)
     const wrapper = mount(LpVision, {
       global: { plugins: [i18n], components: { LpWrapText } },
     })
