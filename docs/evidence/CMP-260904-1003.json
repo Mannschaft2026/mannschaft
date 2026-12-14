@@ -74,7 +74,7 @@
     {
       "description": "退会申請時に入力候補と再送照合がDBに残った",
       "test": "退会申請と手動発行を並行させ、退会APIの応答直後にDBと原本を確認する",
-      "redEvidence": "docs/evidence/CMP-260904-1003-withdrawal-red.json",
+      "redEvidence": "docs/evidence/CMP-260904-1003/withdrawal-red.json",
       "greenEvidence": "docs/evidence/CMP-260904-1003-verification.md"
     }
   ]
