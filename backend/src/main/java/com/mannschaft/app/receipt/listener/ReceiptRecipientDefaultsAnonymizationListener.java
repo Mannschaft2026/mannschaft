@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.listener;
 
 import com.mannschaft.app.auth.event.ParentalConsentAccountAnonymizedEvent;
 import com.mannschaft.app.auth.event.UserAnonymizedEvent;
+import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
@@ -20,6 +21,14 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class ReceiptRecipientDefaultsAnonymizationListener {
     private final ReceiptRecipientDefaultsRepository repository;
     private final ReceiptManualRequestRepository manualRequestRepository;
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "退会申請時に宛名入力補助と再送照合記録を消去する")
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onWithdrawalRequested(WithdrawalRequestedEvent event) {
+        repository.deleteByRecipientUserId(event.getUserId());
+        manualRequestRepository.deleteByRecipientUserId(event.getUserId());
+    }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "退会者の宛名入力補助を消去する")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
