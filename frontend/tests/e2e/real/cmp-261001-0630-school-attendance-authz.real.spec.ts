@@ -1,6 +1,6 @@
 /* eslint-disable no-empty-pattern -- Playwright は test 関数の第 1 引数に分割代入パターンを要求する（fixture を使わないテストは空パターンになる） */
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Browser, type Page, type Response } from '@playwright/test'
+import { test, expect, type Browser, type Page, type Request, type Response } from '@playwright/test'
 import JA from '../../../app/locales/ja/school.json' with { type: 'json' }
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
@@ -451,10 +451,39 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
   // 権限なしロール: 4 画面は「権限がありません」。操作ボタンは出ない。一覧 API も呼ばない。BE も 403。
   // ---------------------------------------------------------------------------------------------
   for (const { role, label } of DENIED_ROLES) {
-    test(`AC-1/6/7/8/18 拒否: ${label} は 4 画面すべてで「権限がありません」・操作ボタン無し・一覧 API 未呼出・BE は 403`, async ({}, testInfo) => {
+    test(`AC-1/6/7/8/18 拒否: ${label} は 4 画面すべてで出欠への導線無し・一覧 API 未呼出・BE は 403`, async ({}, testInfo) => {
       const { page } = await session(role)
 
       for (const sub of ['daily-roll-call', 'period-attendance', 'transition-alerts', 'statistics']) {
+        // 非公開チームの別テナントには、出欠の権限照会より先にチーム詳細が閲覧不可となる。
+        if (role === 'otherAdmin') {
+          const attendanceRequests: string[] = []
+          const recordAttendanceRequest = (req: Request) => {
+            if (new URL(req.url()).pathname.startsWith(`/api/v1/teams/${teamSlug}/attendance/`)) {
+              attendanceRequests.push(req.url())
+            }
+          }
+          page.on('request', recordAttendanceRequest)
+          try {
+            const deniedTeamResponse = page.waitForResponse(
+              res => res.request().method() === 'GET'
+                && new URL(res.url()).pathname === `/api/v1/teams/${teamSlug}`,
+            )
+            await page.goto(`/teams/${teamSlug}/school-attendance/${sub}`, { waitUntil: 'domcontentloaded' })
+            await waitForHydration(page)
+            expect((await deniedTeamResponse).status()).toBe(403)
+            await expect(page.getByTestId('scope-not-found')).toBeVisible()
+            await expect(page.getByTestId('daily-roll-call-submit')).toHaveCount(0)
+            await expect(page.getByTestId('period-attendance-submit')).toHaveCount(0)
+            await expect(page.getByTestId('statistics-export-csv')).toHaveCount(0)
+            await expect(page.locator('[data-testid^="roll-call-row-"], [data-testid^="period-row-"], [data-testid="transition-alert-list"]')).toHaveCount(0)
+            expect(attendanceRequests, `${sub}: チーム閲覧拒否後は出欠 API を呼ばない`).toEqual([])
+          } finally {
+            page.off('request', recordAttendanceRequest)
+          }
+          continue
+        }
+
         const v = await visit(page, sub)
         expect(v.status, `${sub} の権限照会（権限なしは 200 の全 false）`).toBe(200)
         expect(v.perm.data).toMatchObject({ canView: false, canRecordDaily: false, canRecordPeriod: false })
