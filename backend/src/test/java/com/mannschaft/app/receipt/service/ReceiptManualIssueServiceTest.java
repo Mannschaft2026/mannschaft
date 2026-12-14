@@ -1,8 +1,5 @@
 package com.mannschaft.app.receipt.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.service.UserRowLockService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.ManualIssueReceiptRequest;
 import com.mannschaft.app.receipt.dto.ReceiptResponse;
@@ -13,6 +10,7 @@ import com.mannschaft.app.receipt.entity.ReceiptRecipientDefaultsEntity;
 import com.mannschaft.app.receipt.repository.ReceiptIssuerSettingsRepository;
 import com.mannschaft.app.receipt.repository.ReceiptManualRequestRepository;
 import com.mannschaft.app.receipt.repository.ReceiptRecipientDefaultsRepository;
+import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -29,16 +27,10 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class ReceiptManualIssueServiceTest {
-    @Mock AccessControlService access;
-    @Mock UserRowLockService users;
-    @org.mockito.Spy com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
-    @org.mockito.Spy com.mannschaft.app.common.EncryptionService encryption = new com.mannschaft.app.common.EncryptionService(new byte[32], new byte[32]);
-    @Mock ReceiptRecipientDefaultsService eligibility;
     @Mock ReceiptIssuerSettingsRepository issuerSettings;
     @Mock ReceiptManualRequestRepository requests;
     @Mock ReceiptRecipientDefaultsRepository defaults;
     @Mock ReceiptService receipts;
-    @Mock ReceiptManagementReadFacade readFacade;
     @InjectMocks ReceiptManualIssueTransaction service;
 
     @Test void 確定した空欄を記憶する() {
@@ -78,4 +70,13 @@ class ReceiptManualIssueServiceTest {
         verify(receipts, never()).createManualReceipt(any(), anyLong(), anyLong(), any(), anyString(), any());
     }
 
+    @Test void 文字数上限と必須項目を検証する() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var valid = new ManualIssueReceiptRequest(UUID.randomUUID(), 1L, "名".repeat(200), "1".repeat(10), "住".repeat(500), "但".repeat(500), BigDecimal.ONE);
+            assertThat(validator.validate(valid)).isEmpty();
+            var invalid = new ManualIssueReceiptRequest(null, null, "名".repeat(201), "1".repeat(11), "住".repeat(501), "但".repeat(501), null);
+            assertThat(validator.validate(invalid)).hasSize(7);
+        }
+    }
 }
