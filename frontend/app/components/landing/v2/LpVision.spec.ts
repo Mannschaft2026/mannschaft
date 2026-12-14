@@ -1,11 +1,17 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import messages from '../../../locales/ja/landing.json'
+import LpWrapText from './LpWrapText.vue'
 import LpVision from './LpVision.vue'
 
 describe('理念セクション', () => {
   it('日本語の原文を順に表示し、見出しと締めを指定の句で区切る', async () => {
-    const wrapper = await mountSuspended(LpVision)
-    await wrapper.vm.$i18n.setLocale('ja')
+    const i18n = createI18n({ legacy: false, locale: 'ja', messages: { ja: messages } })
+    const wrapper = mount(LpVision, {
+      global: { plugins: [i18n], components: { LpWrapText } },
+    })
     expect(wrapper.find('h2').text()).toBe('ゆりかごから墓場まで。')
     expect(wrapper.findAll('p').map(p => p.text())).toEqual([
       'Mannschaft',
