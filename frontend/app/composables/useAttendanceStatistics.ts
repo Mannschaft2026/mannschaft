@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { downloadBlob } from '~/utils/downloadBlob'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import type { MonthlyStatisticsResponse, StudentTermStatisticsResponse } from '~/types/school'
 
 export function useAttendanceStatistics(teamId: Ref<string>) {
@@ -42,8 +43,10 @@ export function useAttendanceStatistics(teamId: Ref<string>) {
     try {
       const blob = await api.exportCsv(teamId.value, from, to)
       downloadBlob(blob, `attendance_${from}_${to}.csv`)
-    } catch {
-      notifyError(t('school.statistics.exportError'))
+    } catch (error) {
+      const status = getLoadErrorHttpStatus(error)
+      // 5xx の通知は useApi の共通トーストに任せる。
+      if (status === undefined || status < 500) notifyError(t('school.statistics.exportError'))
     } finally {
       exporting.value = false
     }

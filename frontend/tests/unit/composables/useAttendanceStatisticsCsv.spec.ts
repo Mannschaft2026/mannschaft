@@ -43,11 +43,15 @@ describe('学校出欠統計のCSV', () => {
     expect(state.exporting.value).toBe(false)
   })
 
-  it.each([{ statusCode: 403 }, { statusCode: 500 }, new TypeError('fetch failed')])('CSVの取得失敗 %o を通知し、ファイルを作らない', async (error) => {
+  it.each([
+    { error: { statusCode: 403 }, toastCount: 1 },
+    { error: { statusCode: 500 }, toastCount: 0 },
+    { error: new TypeError('fetch failed'), toastCount: 1 },
+  ])('CSVの取得失敗 $error では保存せず、5xx は共通通知に委ねる', async ({ error, toastCount }) => {
     api.mockRejectedValue(error)
     const state = useAttendanceStatistics(ref('school'))
     await state.downloadCsv(from, to)
-    expect(notifyError).toHaveBeenCalledTimes(1)
+    expect(notifyError).toHaveBeenCalledTimes(toastCount)
     expect(downloadBlob).not.toHaveBeenCalled()
     expect(state.exporting.value).toBe(false)
   })

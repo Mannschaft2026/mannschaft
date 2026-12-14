@@ -388,8 +388,9 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       expect(download.suggestedFilename()).toBe(`attendance_${from}_${TODAY}.csv`)
       const downloadedCsv = await readFile(await download.path(), 'utf8')
       expect(downloadedCsv).toBe(await csvRes.text())
-      expect(downloadedCsv.split('\n')).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
-      expect(downloadedCsv.split('\n')).toContain(`${STUDENT_USER_ID},${TODAY},UNDECIDED,,,,`)
+      const csvLines = downloadedCsv.split(/\r?\n/)
+      expect(csvLines).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
+      expect(csvLines).toContain(`${STUDENT_USER_ID},${TODAY},UNDECIDED,,,,`)
       await shot(page, testInfo, `${role}-statistics`)
     })
   }
