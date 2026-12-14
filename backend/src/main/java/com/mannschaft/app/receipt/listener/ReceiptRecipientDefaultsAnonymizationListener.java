@@ -30,7 +30,7 @@ public class ReceiptRecipientDefaultsAnonymizationListener {
         manualRequestRepository.deleteByRecipientUserId(event.getUserId());
     }
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "退会者の宛名入力補助を消去する")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "退会者の匿名化時に宛名入力補助と再送照合を消去し、個人情報の再利用を防ぐため")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onWithdrawal(UserAnonymizedEvent event) {
