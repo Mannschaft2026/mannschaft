@@ -596,7 +596,7 @@ function statusLabel(status: string): string {
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium"
-            >{{ t('receipt.list.dialog.recipientName') }} <span class="text-red-500">*</span></label
+            >{{ t('receipt.list.dialog.recipientName') }} <span v-if="!selectedMember" class="text-red-500">*</span></label
           >
           <InputText
             v-model="issueForm.recipientName"
