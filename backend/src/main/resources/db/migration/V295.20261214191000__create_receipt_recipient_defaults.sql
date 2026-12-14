@@ -19,7 +19,7 @@ CREATE TABLE receipt_manual_requests (
     request_id VARCHAR(36) NOT NULL,
     recipient_user_id BIGINT NOT NULL,
     receipt_id BIGINT NOT NULL,
-    request_digest CHAR(64) NOT NULL,
+    request_digest VARCHAR(64) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     CONSTRAINT uq_receipt_manual_request UNIQUE (scope_type, scope_id, request_id),
