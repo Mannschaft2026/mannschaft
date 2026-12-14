@@ -91,6 +91,11 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
         }),
       })
     })
+    for (const slug of ['receipt-test-org', 'receipt-test-org-2']) {
+      await page.route(`**/api/v1/organizations/${slug}/me/permissions`, route => route.fulfill({
+        json: { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } },
+      }))
+    }
     // 異常系で useErrorHandler が送る静かなエラー報告をこのモックE2E内で完結させる。
     await page.route('**/api/v1/error-reports', async (route) => {
       await route.fulfill({
