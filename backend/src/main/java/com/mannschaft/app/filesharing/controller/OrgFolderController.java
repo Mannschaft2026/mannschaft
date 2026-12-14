@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
@@ -23,6 +24,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織フォルダコントローラー。組織スコープのフォルダCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/folders")
 @Tag(name = "ファイル共有 - 組織フォルダ", description = "F05.5 組織フォルダ管理")

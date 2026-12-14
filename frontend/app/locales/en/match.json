@@ -252,6 +252,7 @@
           "connecting": "Connecting…",
           "reconnecting": "Reconnecting…",
           "offline": "Offline",
+          "closed": "Not available",
           "denied": "Cannot spectate",
           "unauthenticated": "Login required"
         },
@@ -261,6 +262,10 @@
           "COMPLETED": "Finished",
           "POSTPONED": "Postponed",
           "CANCELLED": "Cancelled"
+        },
+        "closed": {
+          "title": "This feature is not currently available",
+          "detail": "Live streaming is not available at the moment."
         },
         "denied": {
           "title": "This match cannot be spectated",

@@ -3,10 +3,13 @@ import type { BlogPostResponse, BlogPostStatus } from '~/types/cms'
 
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const { getMyPosts, deleteMyPost, publishMyPost } = useBlogApi()
 const { handleError } = useErrorHandler()
 const { success } = useNotification()
 const { formatDate } = useDatetime()
+// 複製（CMP-261206-2114）: 確認 → 複製 → 新しい下書きの編集画面へ
+const { duplicate, duplicatingId } = useBlogDuplicate()
 
 const myPosts = ref<BlogPostResponse[]>([])
 const loadingMine = ref(false)
@@ -34,7 +37,7 @@ async function handleDelete(postId: number) {
   try {
     await deleteMyPost(postId)
     myPosts.value = myPosts.value.filter((p) => p.id !== postId)
-    success('記事を削除しました')
+    success(t('blog.post.deleteSuccess'))
   } catch (error) {
     handleError(error)
   } finally {
@@ -42,20 +45,34 @@ async function handleDelete(postId: number) {
   }
 }
 
+/**
+ * 公開切替の行き先（CMP-261202-1047）。公開中は UNPUBLISHED（下書きには戻さない）、非公開は再公開、
+ * それ以外は公開。BlogPostList の公開切替と同じ規則。
+ */
+function publishToggle(post: BlogPostResponse): { status: BlogPostStatus, label: string, toast: string } {
+  const current = post.meta?.status ?? 'DRAFT'
+  if (current === 'PUBLISHED') {
+    return { status: 'UNPUBLISHED', label: t('blog.post.unpublishButton'), toast: t('blog.post.unpublishSuccess') }
+  }
+  if (current === 'UNPUBLISHED') {
+    return { status: 'PUBLISHED', label: t('blog.post.republishButton'), toast: t('blog.post.republishSuccess') }
+  }
+  return { status: 'PUBLISHED', label: t('blog.post.publishButton'), toast: t('blog.post.publishSuccess') }
+}
+
 async function handleTogglePublish(post: BlogPostResponse) {
   publishingId.value = post.id
   try {
-    const currentStatus = post.meta?.status ?? 'DRAFT'
-    const newStatus = currentStatus === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
-    await publishMyPost(post.id, { status: newStatus })
+    const toggle = publishToggle(post)
+    await publishMyPost(post.id, { status: toggle.status })
     const idx = myPosts.value.findIndex((p) => p.id === post.id)
     if (idx >= 0 && myPosts.value[idx]) {
       myPosts.value[idx] = {
         ...myPosts.value[idx]!,
-        meta: { ...myPosts.value[idx]!.meta, status: newStatus as BlogPostStatus, visibility: myPosts.value[idx]!.meta?.visibility ?? null, postType: myPosts.value[idx]!.meta?.postType ?? null, publicVisible: myPosts.value[idx]!.meta?.publicVisible ?? false },
+        meta: { ...myPosts.value[idx]!.meta, status: toggle.status, visibility: myPosts.value[idx]!.meta?.visibility ?? null, postType: myPosts.value[idx]!.meta?.postType ?? null, publicVisible: myPosts.value[idx]!.meta?.publicVisible ?? false },
       }
     }
-    success(newStatus === 'PUBLISHED' ? '記事を公開しました' : '下書きに戻しました')
+    success(toggle.toast)
   } catch (error) {
     handleError(error)
   } finally {
@@ -73,6 +90,8 @@ function getStatusClass(status: BlogPostStatus): string {
       return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
     case 'ARCHIVED':
       return 'bg-surface-100 text-surface-500'
+    case 'UNPUBLISHED':
+      return 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300'
     default:
       return 'bg-surface-100 text-surface-600'
   }
@@ -81,13 +100,15 @@ function getStatusClass(status: BlogPostStatus): string {
 function getStatusLabel(status: BlogPostStatus): string {
   switch (status) {
     case 'DRAFT':
-      return '下書き'
+      return t('blog.post.draft')
     case 'PUBLISHED':
-      return '公開済み'
+      return t('blog.post.published')
     case 'SCHEDULED':
-      return '予約済み'
+      return t('blog.post.scheduled')
     case 'ARCHIVED':
-      return 'アーカイブ'
+      return t('blog.post.archived')
+    case 'UNPUBLISHED':
+      return t('blog.post.unpublished')
     default:
       return status
   }
@@ -175,7 +196,10 @@ onMounted(() => loadMyPosts())
               text
               severity="secondary"
               size="small"
-              :title="$t('blog.post.togglePublish')"
+              class="min-h-11 min-w-11"
+              :title="publishToggle(post).label"
+              :aria-label="publishToggle(post).label"
+              :data-testid="`blog-my-post-toggle-${post.id}`"
               @click="handleTogglePublish(post)"
             />
             <NuxtLink :to="`/blog/posts/${post.id}/edit`">
@@ -184,14 +208,28 @@ onMounted(() => loadMyPosts())
                 text
                 severity="secondary"
                 size="small"
+              class="min-h-11 min-w-11"
                 :title="$t('blog.post.editPost')"
               />
             </NuxtLink>
+            <Button
+              icon="pi pi-copy"
+              text
+              severity="secondary"
+              size="small"
+              class="min-h-11 min-w-11"
+              :loading="duplicatingId === post.id"
+              :title="t('blog.duplicate.button')"
+              :aria-label="t('blog.duplicate.button')"
+              :data-testid="`blog-my-post-duplicate-${post.id}`"
+              @click="duplicate(post.id)"
+            />
             <Button
               icon="pi pi-trash"
               text
               severity="danger"
               size="small"
+              class="min-h-11 min-w-11"
               :loading="deletingId === post.id"
               :title="$t('blog.post.deletePost')"
               @click="handleDelete(post.id)"

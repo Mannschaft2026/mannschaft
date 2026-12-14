@@ -28,14 +28,22 @@ const { handleApiError } = useErrorHandler()
 const { formatDate } = useDatetime()
 
 const scopeStore = useScopeStore()
+// 領収書 API はクエリ scopeId に数値 ID のみ受ける（slug は 400）。ストアの識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const scopeId = computed(() => scopeStore.current.id ?? '')
 const scopeType = computed(
   (): ReceiptScopeType => (scopeStore.current.type === 'organization' ? 'ORGANIZATION' : 'TEAM'),
 )
 // 領収書はチーム／組織スコープのみが対象（F08.4 §2）。個人スコープでは案内を出して終える。
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
-// 操作は checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
-useAdminScopeGuard('DEPUTY_ADMIN')
+// 直リンク防御（CMP-260917-1351 課題B）。MEMBER 以下はダッシュボードへ戻す。
+// 所属一覧の取得失敗は下の権限確認（useReceiptManageAccess）が画面内にエラーを出すので、ガードのトーストは重ねない。
+useAdminScopeGuard('DEPUTY_ADMIN', undefined, { silentLoadError: true })
+// CMP-261208-1107: 領収書の管理は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（BE の ReceiptManageAccessGuard と同じ判定）。
+// 委譲なしの DEPUTY_ADMIN には一覧 API を呼ばず「権限がありません」だけを出す（案内先は置かない。マスター裁定 2026-12-11）。
+const manageAccess = useReceiptManageAccess(computed(() => scopeStore.current.type), scopeId)
+const manageState = manageAccess.state
+const canManage = computed(() => manageState.value === 'allowed')
 const scopeReady = computed(() => !isPersonalScope.value && !!scopeId.value)
 
 const receipts = ref<ReceiptResponse[]>([])
@@ -72,11 +80,11 @@ function currentScopeKey() {
 }
 
 async function load() {
-  if (!scopeReady.value) return
+  if (!scopeReady.value || !canManage.value) return
   loading.value = true
   try {
     // BE は 0 起点の `page` と `size` を受ける（1 起点の page / per_page ではない）。
-    const res = await getReceipts(scopeType.value, scopeId.value, {
+    const res = await getReceipts(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
       page: page.value,
       size: rows.value,
     })
@@ -101,10 +109,26 @@ watch(
     reissuePreview.value = null
     showReissuePreview.value = false
     page.value = 0
-    load()
+    receipts.value = []
+    totalRecords.value = 0
+    void refresh()
   },
   { immediate: true },
 )
+
+/** 管理権限を確かめてから一覧を読む。権限がなければ API を呼ばない。 */
+async function refresh() {
+  let access
+  try {
+    access = await manageAccess.check()
+  } catch (err) {
+    // 握りつぶさない: 取得失敗は権限なしに倒さず、理由を利用者に見せる。
+    console.error('[receipts] 権限の取得に失敗しました', err)
+    handleApiError(err, 'receipts.permission')
+    return
+  }
+  if (access === 'allowed') await load()
+}
 
 function onPage(event: { page: number; rows: number }) {
   page.value = event.page
@@ -114,7 +138,7 @@ function onPage(event: { page: number; rows: number }) {
 
 async function handleApprove(id: number) {
   try {
-    await approveReceipt(scopeType.value, scopeId.value, id)
+    await approveReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.approved'))
     load()
   } catch (err) {
@@ -140,7 +164,7 @@ async function submitVoid() {
   }
   voidSubmitting.value = true
   try {
-    await voidReceipt(scopeType.value, scopeId.value, id, { reason })
+    await voidReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id, { reason })
     success(t('receipt.list.toast.voided'))
     showVoidDialog.value = false
     load()
@@ -158,7 +182,7 @@ async function handleReissue(id: number) {
   const requestScopeKey = currentScopeKey()
   reissueLoadingId.value = id
   try {
-    const response = await reissueReceipt(scopeType.value, scopeId.value, id)
+    const response = await reissueReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     if (requestSerial !== reissueRequestSerial || requestScopeKey !== currentScopeKey()) return
     if (!isValidReissuePreview(response?.data, id)) {
       throw new Error('再発行プレビューの応答が不正です')
@@ -176,7 +200,7 @@ async function handleReissue(id: number) {
 
 async function handleDownloadPdf(id: number) {
   try {
-    const pdf = await downloadPdf(scopeType.value, scopeId.value, id)
+    const pdf = await downloadPdf(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     if (!(pdf instanceof Blob) || pdf.size === 0 || pdf.type.toLowerCase() !== 'application/pdf') {
       throw new Error('領収書PDFとして扱えない応答です')
     }
@@ -212,7 +236,7 @@ function isValidReissuePreview(
 
 async function handleSendEmail(id: number) {
   try {
-    await sendReceiptEmail(scopeType.value, scopeId.value, id)
+    await sendReceiptEmail(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
     success(t('receipt.list.toast.emailSent'))
   } catch (err) {
     console.error('[receipts] メール送信に失敗しました', err)
@@ -230,7 +254,7 @@ async function submitIssue() {
   if (!issueForm.value.recipientName || !amount || !scopeReady.value) return
   issueSubmitting.value = true
   try {
-    await issueReceipt(scopeType.value, scopeId.value, {
+    await issueReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
       recipientName: issueForm.value.recipientName,
       amount,
       description: issueForm.value.description,
@@ -285,6 +309,8 @@ function statusLabel(status: string): string {
           />
         </NuxtLink>
         <Button
+          v-if="canManage"
+          data-testid="receipt-issue-button"
           :label="t('receipt.list.issueButton')"
           icon="pi pi-plus"
           :disabled="!scopeReady"
@@ -308,6 +334,33 @@ function statusLabel(status: string): string {
     >
       <i class="pi pi-info-circle mr-1" />
       {{ t('receipt.list.notice.scopeNotReady') }}
+    </div>
+
+    <div
+      v-else-if="manageState === 'forbidden'"
+      data-testid="receipt-forbidden"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <p data-testid="receipt-forbidden-title" class="font-semibold text-surface-800 dark:text-surface-100">
+        <i class="pi pi-lock mr-1" />{{ t('receipt.list.forbidden.title') }}
+      </p>
+    </div>
+
+    <div
+      v-else-if="manageState === 'error'"
+      data-testid="receipt-permission-error"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-exclamation-triangle mr-1" />
+      {{ t('receipt.list.notice.permissionLoadFailed') }}
+    </div>
+
+    <div
+      v-else-if="manageState !== 'allowed'"
+      class="rounded-lg border border-surface-200 bg-surface-50 p-4 text-sm text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
+    >
+      <i class="pi pi-spin pi-spinner mr-1" />
+      {{ t('receipt.list.notice.checkingPermission') }}
     </div>
 
     <DataTable

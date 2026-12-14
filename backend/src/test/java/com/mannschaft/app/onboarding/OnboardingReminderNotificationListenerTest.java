@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
@@ -15,6 +16,9 @@ import com.mannschaft.app.onboarding.entity.OnboardingProgressEntity;
 import com.mannschaft.app.onboarding.event.OnboardingReminderNotificationEvent;
 import com.mannschaft.app.onboarding.event.OnboardingReminderNotificationListener;
 import com.mannschaft.app.onboarding.repository.OnboardingProgressRepository;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.team.service.TeamService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -73,12 +77,26 @@ class OnboardingReminderNotificationListenerTest {
     @Mock
     private MessageSource messageSource;
 
+    /** 陣 A2b AC6: 期限超過通知の管理者宛先解決（role ドメインの照会 Service）。 */
+    @Mock
+    private RoleService roleService;
+
+    @Mock
+    private NameResolverService nameResolverService;
+
+    @Mock
+    private TeamService teamService;
+
+    @Mock
+    private OrganizationService organizationService;
+
     private OnboardingReminderNotificationListener listener;
 
     @BeforeEach
     void setUp() {
         listener = new OnboardingReminderNotificationListener(
-                notificationDeliveryRunner, progressRepository, userLocaleCache, messageSource);
+                notificationDeliveryRunner, progressRepository, userLocaleCache, messageSource, roleService,
+                nameResolverService, teamService, organizationService);
         lenient().when(userLocaleCache.getLocales(any())).thenReturn(Map.of());
         lenient().when(messageSource.getMessage(anyString(), any(), anyString(), any(Locale.class)))
                 .thenAnswer(inv -> inv.getArgument(2));
@@ -112,7 +130,7 @@ class OnboardingReminderNotificationListenerTest {
         assertThat(first.sourceId()).isEqualTo(1L);
         assertThat(first.scopeType()).isEqualTo(NotificationScopeType.TEAM);
         assertThat(first.scopeId()).isEqualTo(SCOPE_ID);
-        assertThat(first.actionUrl()).isEqualTo("/onboarding/progress/1");
+        assertThat(first.actionUrl()).isEqualTo("/my/onboarding");
         assertThat(first.actorId()).isNull();
     }
 
@@ -276,6 +294,140 @@ class OnboardingReminderNotificationListenerTest {
         assertThat(captor.getAllValues()).allMatch(
                 r -> "ONBOARDING_OVERDUE".equals(r.notificationType()));
         verifyNoInteractions(progressRepository);
+    }
+
+    // ------------------------------------------------------------------
+    // 陣 A2b AC6（マスター裁可 2026-12-05）: 期限超過通知は本人とスコープ管理者の両方へ
+    // ------------------------------------------------------------------
+
+    private static final Long ADMIN_X = 201L;
+    private static final Long ADMIN_Y = 202L;
+
+    private OnboardingReminderNotificationEvent overdueFor(String scopeType, Long userId, Long progressId) {
+        return new OnboardingReminderNotificationEvent(OnboardingReminderNotificationEvent.Kind.OVERDUE,
+                scopeType, SCOPE_ID, List.of(new OnboardingReminderNotificationEvent.Recipient(userId, progressId)));
+    }
+
+    @Test
+    @DisplayName("AC6: チームの期限超過は本人とチーム管理者の両方へ届き、管理者向けは管理者用の文言になる")
+    void 期限超過通知_チーム_本人と管理者の両方へ届く() {
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_X, ADMIN_Y));
+
+        listener.onOnboardingReminderNotification(overdueFor("TEAM", USER_A, 1L));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(3)).sendOne(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::recipientUserId)
+                .containsExactlyInAnyOrder(USER_A, ADMIN_X, ADMIN_Y);
+        assertThat(captor.getAllValues()).allMatch(
+                r -> "ONBOARDING_OVERDUE".equals(r.notificationType())
+                        && Long.valueOf(1L).equals(r.sourceId())
+                        && r.scopeType() == NotificationScopeType.TEAM);
+        NotificationDeliveryRequest forMember = captor.getAllValues().stream()
+                .filter(r -> USER_A.equals(r.recipientUserId())).findFirst().orElseThrow();
+        NotificationDeliveryRequest forAdmin = captor.getAllValues().stream()
+                .filter(r -> ADMIN_X.equals(r.recipientUserId())).findFirst().orElseThrow();
+        assertThat(forMember.title()).isEqualTo("オンボーディング期限超過");
+        assertThat(forAdmin.title()).isEqualTo("メンバーのオンボーディング期限超過");
+        assertThat(forAdmin.body()).isNotEqualTo(forMember.body());
+    }
+
+    @Test
+    @DisplayName("管理者向け本文にメンバー表示名が入り、遷移先は管理画面（チーム）、本人向けは /my/onboarding")
+    void 期限超過通知_管理者向けは表示名と管理画面URL() {
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_X));
+        given(nameResolverService.resolveUserFullNames(any())).willReturn(Map.of(USER_A, "山田 太郎"));
+        given(teamService.getSlugsByIds(List.of(SCOPE_ID))).willReturn(Map.of(SCOPE_ID, "my-team"));
+
+        listener.onOnboardingReminderNotification(overdueFor("TEAM", USER_A, 1L));
+
+        ArgumentCaptor<Object[]> argsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(messageSource).getMessage(eq("notification.onboarding.overdueAdmin.body"),
+                argsCaptor.capture(), anyString(), any(Locale.class));
+        assertThat(argsCaptor.getValue()).containsExactly("山田 太郎");
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
+        NotificationDeliveryRequest forAdmin = captor.getAllValues().stream()
+                .filter(r -> ADMIN_X.equals(r.recipientUserId())).findFirst().orElseThrow();
+        NotificationDeliveryRequest forMember = captor.getAllValues().stream()
+                .filter(r -> USER_A.equals(r.recipientUserId())).findFirst().orElseThrow();
+        assertThat(forAdmin.actionUrl()).isEqualTo("/teams/my-team/onboarding");
+        assertThat(forAdmin.body()).contains("山田 太郎");
+        assertThat(forMember.actionUrl()).isEqualTo("/my/onboarding");
+    }
+
+    @Test
+    @DisplayName("組織スコープの管理者向け遷移先は /organizations/{slug}/onboarding")
+    void 期限超過通知_組織の管理者向けURL() {
+        given(roleService.getAdminUserIdsByOrganizationId(SCOPE_ID)).willReturn(List.of(ADMIN_Y));
+        given(nameResolverService.resolveUserFullNames(any())).willReturn(Map.of(USER_A, "山田 太郎"));
+        given(organizationService.getSlugsByIds(List.of(SCOPE_ID))).willReturn(Map.of(SCOPE_ID, "my-org"));
+
+        listener.onOnboardingReminderNotification(overdueFor("ORGANIZATION", USER_A, 1L));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
+        NotificationDeliveryRequest forAdmin = captor.getAllValues().stream()
+                .filter(r -> ADMIN_Y.equals(r.recipientUserId())).findFirst().orElseThrow();
+        assertThat(forAdmin.actionUrl()).isEqualTo("/organizations/my-org/onboarding");
+        verify(teamService, never()).getSlugsByIds(any());
+    }
+
+    @Test
+    @DisplayName("表示名が取れないときは代替語で本文を作り、配送は止めない")
+    void 期限超過通知_表示名が取れなければ代替語() {
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(ADMIN_X));
+        given(nameResolverService.resolveUserFullNames(any())).willReturn(Map.of());
+        given(teamService.getSlugsByIds(List.of(SCOPE_ID))).willReturn(Map.of(SCOPE_ID, "my-team"));
+
+        listener.onOnboardingReminderNotification(overdueFor("TEAM", USER_A, 1L));
+
+        ArgumentCaptor<Object[]> argsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(messageSource).getMessage(eq("notification.onboarding.overdueAdmin.body"),
+                argsCaptor.capture(), anyString(), any(Locale.class));
+        assertThat(argsCaptor.getValue()).containsExactly("メンバー");
+        verify(notificationDeliveryRunner, times(2)).sendOne(any());
+    }
+
+    @Test
+    @DisplayName("AC6: 本人が管理者でもある場合は本人向けの1通だけ（二重に届かない）")
+    void 期限超過通知_本人が管理者_二重に届かない() {
+        given(roleService.getAdminUserIdsByTeamId(SCOPE_ID)).willReturn(List.of(USER_A, ADMIN_X));
+
+        listener.onOnboardingReminderNotification(overdueFor("TEAM", USER_A, 1L));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::recipientUserId)
+                .containsExactlyInAnyOrder(USER_A, ADMIN_X);
+    }
+
+    @Test
+    @DisplayName("AC6: 組織スコープの期限超過は組織管理者へ届く（他スコープの管理者解決は呼ばない）")
+    void 期限超過通知_組織_組織管理者へ届く() {
+        given(roleService.getAdminUserIdsByOrganizationId(SCOPE_ID)).willReturn(List.of(ADMIN_Y));
+
+        listener.onOnboardingReminderNotification(overdueFor("ORGANIZATION", USER_A, 1L));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(2)).sendOne(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::recipientUserId)
+                .containsExactlyInAnyOrder(USER_A, ADMIN_Y);
+        verify(roleService, never()).getAdminUserIdsByTeamId(anyLong());
+    }
+
+    @Test
+    @DisplayName("AC6: 期限前リマインド・手動リマインドは従来どおり本人だけ（管理者解決を呼ばない）")
+    void 期限前と手動リマインド_管理者へは送らない() {
+        listener.onOnboardingReminderNotification(event("TEAM"));
+
+        verify(notificationDeliveryRunner, times(3)).sendOne(any());
+        verifyNoInteractions(roleService);
     }
 
     // ------------------------------------------------------------------

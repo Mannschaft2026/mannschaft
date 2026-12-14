@@ -81,6 +81,8 @@ PAST_DUE --invoice.paid--> ACTIVE
 
 Webhook controller 契約は厳格に分ける。署名不正は400、billing所有と確定したイベントの一時DB/Stripe失敗は必ず `StripeWebhookRetryableException` に包んで5xx（Stripe再送対象）、所有外だけが既存F08.9へ**event idを消費せず**fallthroughし、最終的に200にする。invoiceのsubscription ref逆引きmiss時はStripe Subscriptionを取得し、subscription metadata のcontractId/scope/customerIdをDBのscope-owned Customerと厳密照合してからrefをbindしbilling処理する。照合不能なものだけmembershipへfallthroughする。実 `StripeWebhookController` の署名fixtureで400/5xx/fallthrough200とevent id未消費を契約テストする。
 
+`customer.subscription.updated` の所有判定（CMP-261203-2043 で追記）: billing（`psp_subscription_ref`）が所有すれば従来どおり billing の停止窓の回収の入口（AC-83）。billing が所有しない updated は、F08.9 会費契約が `stripe_subscription_id` で所有する場合に限り会費側が処理する（期末解約予約の Stripe/DB のずれの収束・警報。F08.9 [02 §4.2](../F08.9_membership_billing_paywall/02_api_design.md)）。どちらも所有しなければ従来どおり `RECEIVED` のまま保留し（AC-83/AC-87 の保留の扱いは不変）、会費側は受信記録を作らない。
+
 返金・credit note・disputeはinvoice lifecycleと混ぜない。`billing_invoices`はStripe invoiceのOPEN/PAID/VOID等の集約投影だけを単調更新し、`billing_invoice_adjustments`は`REFUND`/`CREDIT_NOTE`/`DISPUTE`をPSP object ref UNIQUEの不変複数行として保存する。`refund.*`/`charge.refunded`はownershipをinvoice/customer/contract/Stripe objectで二重照合し、同一objectの重複・順不同は無副作用、FAILED→SUCCEEDEDだけを許す。二重請求を検知した返金は専用`billing_contract_operations(kind=REFUND)`を作り、Stripe返金の結果をadjustmentへ投影する。部分返金の複数回、credit note、dispute OPEN→WON/LOST/CLOSED、Stripe/DB失敗と再送をAC化し、DTOは`adjustments:[{kind,amount,status,effectiveAt,reason?}]`をinvoice detailへ追加する。
 
 ## 5. 完全 DDL と Flyway
@@ -355,6 +357,30 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 価格backfillは **Expand→Provision→Contract** の三段階である。Flywayは外部Stripe APIを呼ばず、金額を持たないDRAFT catalog revisionと、Stripe refなしのDRAFT bandを作るだけにする。冪等service jobは**bandごと**にStripe Priceを作成/metadata照合してREADYまで昇格するだけであり、SCHEDULED/ACTIVEへの遷移は全band READYを確認したactivate APIだけが行う。既存subscription itemのPriceはreconcileして一致しない契約を販売/変更停止にする。placeholder Priceは作らない。
 
 Checkout、SetupIntent、off-session subscription updateは専用 `payment_method_configuration` を参照し、card/Linkだけを有効にする。payment method typeを個別APIで直指定しない。同configurationが利用不能なStripe APIではcard/Linkへ同値fallbackし、既存保存PMが別typeの場合のSetupIntent/Checkout/更新失敗をE2Eする。
+
+### 5.3 開発・検証用の PLAN 仮価格帯 seed（本番には流さない）
+
+**背景**: §5.2 E10' のとおり変更先候補（`changeablePlanKeys`）は現行 revision の `billing_price_band_versions` から BE が確定する。ところが Flyway の migration は PLAN の価格帯を1行も入れない（価格は運営者が価格改定 API で登録し、Stripe Price を Provision してから ACTIVE にする正規経路しか無い）。そのため開発・検証用の DB では契約の `price_band_version_id` が NULL のまま、フォールバック先の現行 band も無く、**プラン変更 UI に変更先が1つも出なかった**。
+
+**seed の中身**: `backend/scripts/seed/dev-plan-price-bands.sql`。BASIC/FULL × USER/TEAM/ORG の6組に、`catalog_revision = 'DEV-SEED-TENTATIVE'`（`revision_no = 1`・`creation_source = 'SYSTEM_BACKFILL'`・`effective_from = 2025-01-01`）の ACTIVE revision と、その配下の ACTIVE band 計18本を入れる。
+
+| scope | 人数帯 | BASIC（税込・円/月・仮） | FULL（税込・円/月・仮） |
+|---|---|---|---|
+| USER | 1〜 | 500 | 2,000 |
+| TEAM | 0〜20 / 21〜50 / 51〜100 / 101〜 | 1,000 / 2,000 / 4,000 / 8,000 | 3,000 / 6,000 / 12,000 / 24,000 |
+| ORG | 0〜20 / 21〜50 / 51〜100 / 101〜 | 2,000 / 4,000 / 8,000 / 16,000 | 6,000 / 12,000 / 24,000 / 48,000 |
+
+- **金額はすべて仮置き**。同じ scope・人数帯で常に BASIC < FULL とし、BASIC 契約から FULL への上位変更が候補に出るようにしただけで、価格政策としての意味は無い。**本番の価格は本番構築（台帳 CMP-260826-2129）の際に、価格改定 API（`/api/v1/system-admin/billing/price-revisions`）で登録して決める。**
+- 人数帯は `plan_price_bands` と同じ区切り。ただし TEAM/ORG の band 1 だけ下限を 0 にした（memberships を持たない開発用のチーム・組織でも人数 0 で帯が引けるように）。
+- 税は既存の税マスタ `JP_STANDARD_10` から snapshot を作り、税込入力（INCLUSIVE）で `BillingTaxDerivationService` と同じ式（税抜 = floor(税込 × 10000 / (10000 + 税率bp))）で税抜・税額を出す。
+- **`stripe_price_ref` は架空の `price_devseed_tentative_<plan>_<scope>_<band>`**。ACTIVE の band は CHECK（`chk_bpbv_active`）で Stripe Price ref が必須なので置いているだけで、Stripe 上に対応する Price は無い。したがってこの seed で確認できるのは「**変更先が画面に出る**」ところまでで、見積り・確定（Stripe を呼ぶ）を通す happy path には、Stripe テストモードの Price を価格改定 API で別途 Provision する必要がある。
+- べき等: revision は「同じ PLAN × product_key × scope_kind の revision が1件も無い」ときだけ入れる（運営者が既に価格改定で revision を作っている環境では何もしない）。band は固定 ID で重複を防ぐ。`INSERT IGNORE` は CHECK 違反まで警告に化けるので使わない。
+
+**投入方法**: `cd backend/scripts && node seed-e2e-data.js`（E2E・開発用 seed の一部として自動で流れる。DB の指定は `E2E_DB_*` 環境変数）。SQL 単体で流す場合は `mysql ... < backend/scripts/seed/dev-plan-price-bands.sql`。
+
+**本番に混入しない根拠**: (1) SQL は `backend/scripts/seed/` にあり、Flyway の locations（`classpath:db/migration`・`classpath:db/migration-baseline`）にも `src/main/resources` にも無い。(2) 本番イメージ（`backend/Dockerfile` は `src/` だけを COPY、`Dockerfile.deploy` は jar だけを COPY）に `scripts/` は入らない。(3) 番人 `DevPlanPriceBandSeedPlacementGuardTest` が、seed の置き場・Flyway locations が `classpath:db/` に限られること・migration/baseline に仮価格の目印（`DEV-SEED-TENTATIVE`・`price_devseed_tentative_`）が無いことを CI で固定する。
+
+**固定するテスト**: `DevPlanPriceBandSeedIT`（seed 適用前は BASIC 契約の `changeablePlanKeys` が空、適用後は USER/TEAM/ORG とも `["FULL"]`。全人数帯で band が解決でき BASIC < FULL。再実行で増えない。既存 revision がある組には入れない）、`DevPlanPriceBandSeedFlywayIT`（Flyway 適用済みスキーマへ CHECK・FK・税マスタごと通ること）。
 
 ## 6. legacy Customer 移行 Saga
 

@@ -95,10 +95,54 @@ class SignageSocketGuardTest {
         when(reader.authenticate(raw, "127.0.0.1"))
                 .thenReturn(Optional.of(new SignageSocketAccess(1L, 10L, (LocalDateTime) null, null)));
         var result = inbound.preSend(MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders()), null);
-        assertThat(StompHeaderAccessor.wrap(result).getNativeHeader("X-Signage-Token")).isNull();
+        assertThat(StompHeaderAccessor.wrap(result).getNativeHeader(StompHeaderAccessor.STOMP_PASSCODE_HEADER)).isNull();
+        assertThat(StompHeaderAccessor.wrap(result).getPasscode()).as("退避された資格も後段へ持ち込まない").isNull();
+        assertThat(result.getHeaders().toString()).doesNotContain(raw);
         assertThat(sessions.session("session")).isPresent();
         assertThat(sessions.session("session").orElseThrow().toString()).doesNotContain(raw);
         verify(reader).authenticate(raw, "127.0.0.1");
+    }
+
+    @Test
+    void デコード時点からrawtokenをログ用の表現へ出さず_検証にだけ使う() {
+        // CMP-261124-0159: StompDecoder の TRACE ログ（getDetailedLogMessage）は本インターセプタより前に出る。
+        // 端末tokenを passcode で受け取れば、Spring がデコード時点で平文を退避・伏字化する。
+        String raw = "device-secret-" + java.util.UUID.randomUUID();
+        String frame = "CONNECT\naccept-version:1.2\nhost:localhost\npasscode:" + raw + "\n\n\0";
+        var decoded = new org.springframework.messaging.simp.stomp.StompDecoder()
+                .decode(java.nio.ByteBuffer.wrap(frame.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertThat(decoded).hasSize(1);
+        var decodedAccessor = StompHeaderAccessor.wrap(decoded.get(0));
+        assertThat(decodedAccessor.getDetailedLogMessage(decoded.get(0).getPayload())).doesNotContain(raw);
+        assertThat(decodedAccessor.getShortLogMessage(decoded.get(0).getPayload())).doesNotContain(raw);
+        assertThat(decoded.get(0).getHeaders().toString()).doesNotContain(raw);
+
+        decodedAccessor.setSessionId("session");
+        decodedAccessor.setSessionAttributes(
+                new HashMap<>(Map.of(SignagePeerHandshakeInterceptor.PEER_IP_ATTRIBUTE, "127.0.0.1")));
+        when(reader.authenticate(raw, "127.0.0.1"))
+                .thenReturn(Optional.of(new SignageSocketAccess(1L, 10L, (LocalDateTime) null, null)));
+        var result = inbound.preSend(
+                MessageBuilder.createMessage(decoded.get(0).getPayload(), decodedAccessor.getMessageHeaders()), null);
+        verify(reader).authenticate(raw, "127.0.0.1");
+        assertThat(sessions.session("session")).isPresent();
+        assertThat(result.getHeaders().toString()).as("broker の DEBUG ログへ渡る header にも残さない").doesNotContain(raw);
+        assertThat(StompHeaderAccessor.wrap(result).getPasscode()).isNull();
+    }
+
+    @Test
+    void 伏字化されずに届いたpasscodeと空のpasscodeは資格の提示失敗として拒否する() {
+        for (String value : java.util.List.of("PROTECTED", "")) {
+            var accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+            accessor.setSessionId("session");
+            accessor.setSessionAttributes(
+                    new HashMap<>(Map.of(SignagePeerHandshakeInterceptor.PEER_IP_ATTRIBUTE, "127.0.0.1")));
+            accessor.setNativeHeader(StompHeaderAccessor.STOMP_PASSCODE_HEADER, value);
+            var message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+            assertThatThrownBy(() -> inbound.preSend(message, null)).as("passcode=%s", value)
+                    .isInstanceOf(StompRejectedException.class);
+        }
+        verifyNoInteractions(reader);
     }
 
     @Test
@@ -187,7 +231,7 @@ class SignageSocketGuardTest {
         var accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
         accessor.setSessionId("session");
         accessor.setSessionAttributes(new HashMap<>(Map.of(SignagePeerHandshakeInterceptor.PEER_IP_ATTRIBUTE, "127.0.0.1")));
-        accessor.setNativeHeader("X-Signage-Token", raw);
+        accessor.setPasscode(raw);
         return accessor;
     }
 
@@ -202,6 +246,6 @@ class SignageSocketGuardTest {
                 .setHeader(SimpMessageHeaderAccessor.SUBSCRIPTION_ID_HEADER, subscriptionId)
                 .setHeader(SimpMessageHeaderAccessor.DESTINATION_HEADER, destination)
                 .setHeader(SimpMessageHeaderAccessor.SESSION_ATTRIBUTES, Map.of("tokenId", 1L, "screenId", 10L))
-                .setHeader("nativeHeaders", Map.of("X-Signage-Token", java.util.List.of("forged"))).build();
+                .setHeader("nativeHeaders", Map.of(StompHeaderAccessor.STOMP_PASSCODE_HEADER, java.util.List.of("forged"))).build();
     }
 }

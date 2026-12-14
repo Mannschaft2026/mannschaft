@@ -290,15 +290,30 @@ export const TABLE_SEPARATOR = '|----|------|------|------|---------|-----------
 function fileHeading(path) {
   const name = path.slice(path.lastIndexOf('/') + 1);
   if (name === LEGACY_FILE_NAME) {
-    return '# 台帳 旧形式 ID（CMP-003 等）の行\n\n旧形式 ID の行はここに置く（月が決まらないため）。新しい行は ID の月のファイル docs/task-list/YYYY-MM.md の末尾に追加する。規約は [索引](../task-list.md) を参照。\n';
+    return '# 台帳 旧形式 ID（CMP-003 等）の行\n\n旧形式 ID の行はここに置く（月が決まらないため）。行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告（docs/task-list/changes/）を作り、本ファイルは直接編集しない（反映は台帳 bot の畳み込み）。規約は [索引](../task-list.md) を参照。\n';
   }
   const month = name.slice(0, -3);
-  return '# 台帳 ' + month + '（ID が CMP-' + month.slice(2, 4) + month.slice(5, 7) + 'DD-HHMM の行）\n\n新しい行は本ファイルの末尾に追加する。規約は [索引](../task-list.md) を参照。\n';
+  return '# 台帳 ' + month + '（ID が CMP-' + month.slice(2, 4) + month.slice(5, 7) + 'DD-HHMM の行）\n\n行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告（docs/task-list/changes/）を作り、本ファイルは直接編集しない（反映は台帳 bot の畳み込み）。規約は [索引](../task-list.md) を参照。\n';
 }
 
 /** 月別ファイルの新規作成時の本文（見出し＋7列表ヘッダ）。申告の add が新しい月に入るときもこの雛形から作る。 */
 export function newFileSkeleton(path) {
   return fileHeading(path) + '\n' + TABLE_HEADER + '\n' + TABLE_SEPARATOR + '\n';
+}
+
+/** 雛形の案内文（段3 以降）と、段3 より前（月別ファイルを直接編集していた頃）の案内文。 */
+const SKELETON_NOTE = '行の追加・更新は node scripts/task-list-ledger.mjs add / update で申告（docs/task-list/changes/）を作り、本ファイルは直接編集しない（反映は台帳 bot の畳み込み）。';
+const PREVIOUS_SKELETON_NOTE = { month: '新しい行は本ファイルの末尾に追加する。', legacy: '新しい行は ID の月のファイル docs/task-list/YYYY-MM.md の末尾に追加する。' };
+
+/**
+ * 新しい月のファイルとして認める雛形（現行の newFileSkeleton と、段3 より前の雛形）。
+ * 施行の前後をまたいだ畳み込み PR・旧手順 PR の新しい月のファイルを、どちらの雛形でも正しいものとして扱うために使う（等式検査・自動修復）。
+ */
+export function knownNewFileSkeletons(path) {
+  const current = newFileSkeleton(path);
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const previous = current.replace(SKELETON_NOTE, name === LEGACY_FILE_NAME ? PREVIOUS_SKELETON_NOTE.legacy : PREVIOUS_SKELETON_NOTE.month);
+  return [...new Set([current, previous])];
 }
 
 /** 申告の base（対象行の CR を除いた UTF-8 の sha256）。 */

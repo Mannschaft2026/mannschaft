@@ -23,7 +23,9 @@
       "content_hidden": "已隐藏内容",
       "hide_failed": "隐藏失败",
       "content_restored": "已恢复内容",
-      "restore_failed": "恢复失败"
+      "restore_failed": "恢复失败",
+      "content_unhidden": "已取消隐藏内容",
+      "unhide_failed": "取消隐藏失败"
     },
     "stats": {
       "pending": "未处理",
@@ -55,11 +57,14 @@
       "reported_at": "举报日期",
       "description": "详情",
       "hide_content": "隐藏内容",
-      "restore_content": "恢复内容",
+      "restore_content": "撤销处理并恢复",
       "internal_notes": "内部备注",
       "no_notes": "暂无备注",
       "note_placeholder": "输入备注...",
-      "add_note": "添加"
+      "add_note": "添加",
+      "unhide_content": "取消隐藏",
+      "notes_load_failed": "无法获取内部备注，请稍后重新打开。",
+      "hidden_badge": "已隐藏"
     },
     "resolve": {
       "header": "解决举报",

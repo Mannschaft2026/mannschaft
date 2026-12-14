@@ -20,6 +20,7 @@ const { listPositions } = useShiftPositionApi()
 const { listRequests } = useShiftRequestApi()
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
+const { captureQuiet } = useErrorReport()
 const confirm = useConfirm()
 
 const scheduleId = computed(() => Number(route.params.id))
@@ -42,6 +43,29 @@ const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = us
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
 
+/** 重なりの相手を名前で示すためのメンバー一覧。取れなくても枠の編集は止めない（名前なしの文言になる） */
+const members = ref<Array<{ userId: number; displayName: string }>>([])
+const teamApi = useTeamApi()
+async function loadMembers(): Promise<void> {
+  const slug = permissionTeamSlug.value
+  if (!slug) return
+  try {
+    const res = await teamApi.getMembers(slug, { size: 200 })
+    members.value = res.data.map((m) => ({ userId: m.userId, displayName: m.displayName || String(m.userId) }))
+  } catch (e) {
+    members.value = []
+    captureQuiet(e, { context: 'shift/[id]/edit: 重なり文言用のメンバー取得' })
+  }
+}
+
+/** 鉛筆・ごみ箱のアイコンだけのボタンに付ける読み上げ名の差し込み値 */
+function slotAriaParams(slot: ShiftSlotResponse) {
+  return {
+    date: formatDate(slot.time.slotDate),
+    time: `${slot.time.startTime.slice(0, 5)}–${slot.time.endTime.slice(0, 5)}`,
+  }
+}
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -54,11 +78,12 @@ async function load() {
     if (!perm.ok) throw perm.error
     const [sl, pos] = await Promise.all([
       listSlots(scheduleId.value),
-      listPositions(String(s.teamId)),
+      listPositions(s.teamId),
     ])
     schedule.value = s
     slots.value = sl
     positions.value = pos
+    void loadMembers()
   } catch (error) {
     schedule.value = null
     slots.value = []
@@ -98,6 +123,24 @@ function handleSlotSaved(slot: ShiftSlotResponse) {
   }
   // 日付順でソート
   slots.value.sort((a, b) => a.time.slotDate.localeCompare(b.time.slotDate) || a.time.startTime.localeCompare(b.time.startTime))
+}
+
+/**
+ * 枠の編集が 409（重なり SHIFT_042・版競合など）で保存できなかった後は、枠一覧を取り直す
+ * （盤面 useShiftBoard の「失敗後の枠再取得」と同じ作法）。再取得の失敗は元の操作エラーの通知を隠さず、記録だけ残す。
+ */
+async function reloadSlotsAfterConflict(): Promise<void> {
+  try {
+    const fresh = await listSlots(scheduleId.value)
+    slots.value = fresh
+    // 開いたままのダイアログが古い枠を持ち続けないよう、編集中の枠も最新に差し替える（入力中のフォームは消さない）
+    const editingId = editingSlot.value?.id
+    if (editingId != null) {
+      editingSlot.value = fresh.find((s) => s.id === editingId) ?? editingSlot.value
+    }
+  } catch (reloadError) {
+    captureQuiet(reloadError, { context: 'shift/[id]/edit: 枠編集の 409 後の枠再取得' })
+  }
 }
 
 const deletingSlotId = ref<number | null>(null)
@@ -362,6 +405,7 @@ function formatDate(dateStr: string): string {
           <div v-if="canManage" class="flex gap-1">
             <Button
               icon="pi pi-pencil"
+              :aria-label="t('shift.slot.editAria', slotAriaParams(slot))"
               text
               rounded
               size="small"
@@ -369,6 +413,7 @@ function formatDate(dateStr: string): string {
             />
             <Button
               icon="pi pi-trash"
+              :aria-label="t('shift.slot.deleteAria', slotAriaParams(slot))"
               text
               rounded
               size="small"
@@ -387,7 +432,9 @@ function formatDate(dateStr: string): string {
       :slot-data="editingSlot"
       :schedule-id="scheduleId"
       :positions="positions"
+      :members="members"
       @saved="handleSlotSaved"
+      @conflict="reloadSlotsAfterConflict"
     />
 
     <!-- 一括作成ダイアログ -->

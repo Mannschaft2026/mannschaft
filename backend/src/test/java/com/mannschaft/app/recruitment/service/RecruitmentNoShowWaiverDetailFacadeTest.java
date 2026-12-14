@@ -30,6 +30,10 @@ class RecruitmentNoShowWaiverDetailFacadeTest {
     @Mock private RecruitmentNoShowWaiverDetailQueryService details;
     @Mock private TeamWaiverScopeLifecycleQuery teamLifecycle;
     @Mock private OrganizationWaiverScopeLifecycleQuery organizationLifecycle;
+    /** 親チーム上限の共通の門（CMP-261124-0159 PR-W9）。canAccessScopeContent・isBeyondTeamContentCap・isSystemAdmin の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks private RecruitmentNoShowWaiverDetailFacade facade;
 
     @Test
@@ -47,5 +51,44 @@ class RecruitmentNoShowWaiverDetailFacadeTest {
                 .isInstanceOf(IllegalStateException.class)
                 .satisfies(failure -> assertThat(failure.getCause()).isSameAs(unavailable));
         verify(details, never()).findForTarget(any(), any(), anyBoolean());
+    }
+
+    /**
+     * CMP-261124-0159 PR-W9: 在籍を失いロールだけが残った管理者（非公開チームの親チーム上限越え）には、監査詳細を読ませず
+     * 不在と同一の 404 にする。詳細の問い合わせへは進まない。
+     */
+    @Test
+    void scopeAuditDetailIsConcealedFromRoleOnlyAdminBeyondTheTeamCap() {
+        UUID operationId = UUID.randomUUID();
+        Long viewerId = 456L;
+        Long scopeId = 567L;
+        given(accessControl.isAdminOrAbove(viewerId, scopeId, "TEAM")).willReturn(true);
+        given(accessControl.hasAdminOrPermissionInScope(org.mockito.ArgumentMatchers.eq(viewerId),
+                org.mockito.ArgumentMatchers.eq(scopeId), org.mockito.ArgumentMatchers.eq("TEAM"),
+                org.mockito.ArgumentMatchers.anyString())).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(viewerId, scopeId, "TEAM")).willReturn(true);
+
+        assertThatThrownBy(() -> facade.forScope(operationId, RecruitmentScopeType.TEAM, scopeId, viewerId))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        verify(details, never()).findScopeAuditDetailReference(any(), any(), any());
+    }
+
+    /** 上限内の管理者は従来どおり詳細の問い合わせへ進む（公開チームの結果は本戦役前と同一）。 */
+    @Test
+    void scopeAuditDetailProceedsForAdminWithinTheTeamCap() {
+        UUID operationId = UUID.randomUUID();
+        Long viewerId = 456L;
+        Long scopeId = 567L;
+        given(accessControl.isAdminOrAbove(viewerId, scopeId, "TEAM")).willReturn(true);
+        given(accessControl.hasAdminOrPermissionInScope(org.mockito.ArgumentMatchers.eq(viewerId),
+                org.mockito.ArgumentMatchers.eq(scopeId), org.mockito.ArgumentMatchers.eq("TEAM"),
+                org.mockito.ArgumentMatchers.anyString())).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(viewerId, scopeId, "TEAM")).willReturn(false);
+        given(details.findScopeAuditDetailReference(operationId, RecruitmentScopeType.TEAM, scopeId))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.forScope(operationId, RecruitmentScopeType.TEAM, scopeId, viewerId))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        verify(details).findScopeAuditDetailReference(operationId, RecruitmentScopeType.TEAM, scopeId);
     }
 }

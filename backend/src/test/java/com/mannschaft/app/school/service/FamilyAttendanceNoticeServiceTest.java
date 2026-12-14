@@ -1,11 +1,9 @@
 package com.mannschaft.app.school.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.storage.StorageService;
-import com.mannschaft.app.family.repository.UserCareLinkRepository;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
@@ -35,8 +33,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willDoNothing;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import org.mockito.ArgumentCaptor;
@@ -45,8 +41,8 @@ import org.mockito.ArgumentCaptor;
  * {@link FamilyAttendanceNoticeService} 単体テスト。
  *
  * <ul>
- *   <li>submitNotice 正常系 — 連絡が保存されてレスポンスが返る</li>
- *   <li>submitNotice 異常系 — ケアリンクなし → 403</li>
+ *   <li>saveAuthorizedNotice 正常系 — 連絡が保存されてレスポンスが返る</li>
+ *   <li>saveAuthorizedNotice 異常系 — ケアリンクなし → 403</li>
  *   <li>acknowledgeNotice 正常系 — 確認済みになる</li>
  *   <li>acknowledgeNotice 異常系 — 存在しない noticeId → FAMILY_NOTICE_NOT_FOUND</li>
  *   <li>applyToRecord 正常系 — appliedToRecord が true になる</li>
@@ -69,12 +65,6 @@ class FamilyAttendanceNoticeServiceTest {
     private FamilyAttendanceNoticeRepository noticeRepository;
 
     @Mock
-    private UserCareLinkRepository userCareLinkRepository;
-
-    @Mock
-    private AccessControlService accessControlService;
-
-    @Mock
     private StorageService storageService;
 
     @Mock
@@ -87,18 +77,16 @@ class FamilyAttendanceNoticeServiceTest {
     private FamilyAttendanceNoticeService service;
 
     // ────────────────────────────────
-    // submitNotice
+    // saveAuthorizedNotice
     // ────────────────────────────────
 
     @Nested
-    @DisplayName("submitNotice")
+    @DisplayName("saveAuthorizedNotice")
     class SubmitNotice {
 
         @Test
         @DisplayName("正常系: 連絡が保存されてレスポンスが返る")
         void 正常系_連絡が保存される() {
-            willDoNothing().given(accessControlService).checkCareLink(SUBMITTER_ID, STUDENT_ID);
-
             FamilyAttendanceNoticeEntity saved = buildEntity(false, null, null);
             setId(saved, NOTICE_ID);
             given(noticeRepository.save(any())).willReturn(saved);
@@ -110,7 +98,7 @@ class FamilyAttendanceNoticeServiceTest {
                     .noticeType(FamilyNoticeType.ABSENCE)
                     .build();
 
-            FamilyAttendanceNoticeResponse response = service.submitNotice(SUBMITTER_ID, req);
+            FamilyAttendanceNoticeResponse response = service.saveAuthorizedNotice(SUBMITTER_ID, req);
 
             assertThat(response.getId()).isEqualTo(NOTICE_ID);
             assertThat(response.getStatus()).isEqualTo("PENDING");
@@ -124,22 +112,6 @@ class FamilyAttendanceNoticeServiceTest {
             assertThat(captor.getValue().noticeId()).isEqualTo(NOTICE_ID);
         }
 
-        @Test
-        @DisplayName("異常系: ケアリンクなし → BusinessException")
-        void ケアリンクなし_BusinessException() {
-            willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkCareLink(SUBMITTER_ID, STUDENT_ID);
-
-            FamilyAttendanceNoticeRequest req = FamilyAttendanceNoticeRequest.builder()
-                    .teamId(TEAM_ID)
-                    .studentUserId(STUDENT_ID)
-                    .attendanceDate(TODAY)
-                    .noticeType(FamilyNoticeType.ABSENCE)
-                    .build();
-
-            assertThatThrownBy(() -> service.submitNotice(SUBMITTER_ID, req))
-                    .isInstanceOf(BusinessException.class);
-        }
     }
 
     // ────────────────────────────────

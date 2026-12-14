@@ -4,6 +4,7 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -19,6 +20,8 @@ const handleApiError = vi.fn()
 
 const loadRecords = vi.fn()
 const loadCandidates = vi.fn()
+const loadDailyStartCandidates = vi.fn()
+const loadPeriodStartCandidates = vi.fn()
 const loadMonthlyStatistics = vi.fn()
 const loadTermStatistics = vi.fn()
 const downloadCsv = vi.fn()
@@ -28,6 +31,7 @@ vi.mock('~/composables/useAttendancePermissionsApi', () => ({
   useAttendancePermissionsApi: () => ({ getPermissions: mockGetPermissions }),
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError, handleError: handleApiError }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't1' } }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useDailyRollCall', () => () => ({
@@ -37,6 +41,7 @@ mockNuxtImport('useDailyRollCall', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadRecords,
+  loadStartCandidates: loadDailyStartCandidates,
   submitRollCall: vi.fn(),
 }))
 mockNuxtImport('usePeriodAttendance', () => () => ({
@@ -46,6 +51,7 @@ mockNuxtImport('usePeriodAttendance', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadCandidates,
+  loadStartCandidates: loadPeriodStartCandidates,
   submitPeriodAttendance: vi.fn(),
 }))
 mockNuxtImport('useAttendanceStatistics', () => () => ({
@@ -79,9 +85,8 @@ const ALL_TRUE = { teamId: 1, canView: true, canRecordDaily: true, canRecordPeri
 const ALL_FALSE = { teamId: 1, canView: false, canRecordDaily: false, canRecordPeriod: false }
 
 async function flush(): Promise<void> {
-  for (let i = 0; i < 10; i++) {
-    await Promise.resolve()
-  }
+  // チーム判定（useTeamAccessGate）の非同期を含めて流し切る
+  await flushPromises()
 }
 
 type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
@@ -97,7 +102,7 @@ const pages: PageCase[] = [
   {
     name: '日次出欠',
     load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
-    listMock: loadRecords,
+    listMock: loadDailyStartCandidates,
     act: async (w) => {
       ;(w.vm as unknown as { selectedDate: string }).selectedDate = '2026-01-02'
       const input = w.find('[data-testid="daily-roll-call-date"]')
@@ -107,7 +112,7 @@ const pages: PageCase[] = [
   {
     name: '時限出欠',
     load: () => import('~/pages/teams/[slug]/school-attendance/period-attendance.vue'),
-    listMock: loadCandidates,
+    listMock: loadPeriodStartCandidates,
     act: async (w) => {
       const vm = w.vm as unknown as { selectedDate: string; selectedPeriod: number }
       vm.selectedDate = '2026-01-02'
@@ -139,7 +144,7 @@ const pages: PageCase[] = [
 beforeEach(() => {
   mockGetPermissions.mockReset()
   handleApiError.mockReset()
-  for (const m of [loadRecords, loadCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts]) {
+  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts]) {
     m.mockReset()
   }
 })
@@ -199,5 +204,27 @@ describe.each(pages)('学校出欠 $name 画面の権限ゲート', (p) => {
     await mountSuspended(page, { global: { stubs } })
     await flush()
     expect(p.listMock).toHaveBeenCalled()
+  })
+})
+
+describe.each([
+  {
+    name: '日次点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
+    submitTestId: 'daily-roll-call-submit',
+  },
+  {
+    name: '時限点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/period-attendance.vue'),
+    submitTestId: 'period-attendance-submit',
+  },
+])('$name は権限照会中に名簿・保存UIを描かない', ({ load, submitTestId }) => {
+  it('読み込み表示だけを出す', async () => {
+    mockGetPermissions.mockReturnValue(new Promise(() => {}))
+    const page = (await load()).default
+    const w = await mountSuspended(page, { global: { stubs } })
+    await flush()
+    expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
+    expect(w.find(`[data-testid="${submitTestId}"]`).exists()).toBe(false)
   })
 })

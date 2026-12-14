@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
@@ -25,6 +26,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織譲渡希望コントローラー（7 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/parking/listings")
 @Tag(name = "組織譲渡希望", description = "F09.3 組織譲渡希望管理")
@@ -59,7 +61,7 @@ public class OrgParkingListingController {
     public ResponseEntity<ApiResponse<ListingResponse>> create(
             @PathVariable Long organizationId,
             @Valid @RequestBody CreateListingRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
         ListingResponse result = listingService.create(spaceIds, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
@@ -80,7 +82,7 @@ public class OrgParkingListingController {
     public ResponseEntity<ApiResponse<ListingResponse>> update(
             @PathVariable Long organizationId, @PathVariable Long id,
             @Valid @RequestBody UpdateListingRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
         ListingResponse result = listingService.update(spaceIds, id, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(result));
@@ -89,7 +91,7 @@ public class OrgParkingListingController {
     @DeleteMapping("/{id}")
     @Operation(summary = "組織譲渡希望削除")
     public ResponseEntity<Void> delete(@PathVariable Long organizationId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, organizationId);
         listingService.delete(spaceIds, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();

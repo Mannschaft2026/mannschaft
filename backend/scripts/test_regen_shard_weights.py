@@ -492,6 +492,34 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
     def test_ac9_required_check_name_compile_and_test_remains(self):
         self.assertIn("    name: Compile & Test", job_block("backend-ci.yml", "gate"))
 
+    def test_cmp_261028_1554_gate_requires_trusted_published_diagnostics(self):
+        gate = job_block("backend-ci.yml", "gate")
+        config, steps = gate.split("    steps:\n", 1)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n", config)
+        checkout_name = "      - name: 採用済み公開診断検証器を取得\n"
+        verify_name = "      - name: 公開された全シャードの診断を検証\n"
+        judgement, remainder = steps.split(checkout_name, 1)
+        checkout, verify_step = remainder.split(verify_name, 1)
+        self.assertIn("      - name: 集約結果を判定\n", judgement)
+        condition = "        if: ${{ success() && needs.detect.outputs.backend_changed == 'true' }}\n"
+        self.assertIn(condition, checkout)
+        self.assertIn(condition, verify_step)
+        self.assertRegex(checkout, r"(?m)^          ref: '(?!0{40}')[0-9a-f]{40}'$")
+        self.assertIn("          persist-credentials: false\n", checkout)
+        self.assertEqual(steps.count("uses: actions/checkout@"), 1)
+        self.assertNotIn("GITHUB_TOKEN:", judgement + checkout)
+        self.assertIn("          GITHUB_TOKEN: ${{ github.token }}\n", verify_step)
+        self.assertIn("timeout --kill-after=5s 130s python3 -Es .trusted-backend-ci/backend/scripts/check_published_ci_diagnostics.py",
+                      verify_step)
+        self.assertNotIn("continue-on-error:", gate)
+
+    def test_cmp_261028_1554_diagnostic_unit_tests_run_in_detect_for_backend_changes(self):
+        detect = job_block("backend-ci.yml", "detect")
+        regen_step = detect.split("        id: regen_test\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("        if: steps.changes.outputs.backend_changed == 'true'\n", regen_step)
+        self.assertIn("python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'", regen_step)
+        self.assertNotIn("GITHUB_TOKEN:", regen_step)
+
     def test_ac11_build_logic_unit_tests_are_configured_and_run_in_shard_coverage_guard(self):
         # CMP-261120-1301 PR-B: shard-coverage-guard / lint は独立ジョブをやめ detect ジョブの step へ同居した。
         import re
@@ -513,8 +541,9 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
         detect = job_block("backend-ci.yml", "detect")
         self.assertIn("timeout-minutes: 20", detect)
         self.assertNotIn("continue-on-error", detect, "同居 step に continue-on-error は使わない")
-        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage"):
-            self.assertIn(f"steps.{key}.outcome", detect, f"detect の outputs に {key} の outcome を出すこと")
+        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage", "screen_api_list"):
+            expected = f"steps.{key}.outputs.result" if key == "screen_api_list" else f"steps.{key}.outcome"
+            self.assertIn(expected, detect, f"detect の outputs に {key} の結果を出すこと")
             self.assertIn(f"needs.detect.outputs.{key}", gate, f"gate が {key} の outcome を検査すること")
 
 
@@ -569,9 +598,10 @@ class GateJudgementExecutionTest(unittest.TestCase):
 
     COLOCATED = ["D5_LINT_OUTCOME", "REGEN_TEST_OUTCOME", "BUILD_LOGIC_TEST_OUTCOME", "SHARD_COVERAGE_OUTCOME"]
     ALL_SUCCESS = {
-        "DETECT_RESULT": "success", "CHANGED": "true", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
+        "DETECT_RESULT": "success", "CHANGED": "true", "SIDEBAR_CHANGED": "false", "SIDEBAR_RESULT": "skipped", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
         "ARCH_TEST_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
         "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
+        "SCREEN_API_LIST_OUTCOME": "success",
     }
     BAD = ["failure", "cancelled", "skipped", ""]
 
@@ -601,11 +631,38 @@ class GateJudgementExecutionTest(unittest.TestCase):
         skipped.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
         self.assertEqual(self.run_gate(**skipped), 0)
 
+    def test_screen_api_list_required_even_when_backend_unchanged(self):
+        # CMP-261212-1245: 範囲内画面 API 一覧の照合は backend 無変更（FE-only / docs-only）でも常に走り、success 必須。
+        base = {k: "skipped" for k in self.COLOCATED}
+        base.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
+        for bad in self.BAD:
+            with self.subTest(value=bad, changed="false"):
+                self.assertNotEqual(self.run_gate(**base, SCREEN_API_LIST_OUTCOME=bad), 0)
+            with self.subTest(value=bad, changed="true"):
+                self.assertNotEqual(self.run_gate(SCREEN_API_LIST_OUTCOME=bad), 0)
+
+    def test_screen_api_list_step_runs_unconditionally_and_prints_regen_command(self):
+        detect = job_block("backend-ci.yml", "detect")
+        at = detect.index("id: screen_api_list")
+        step = detect[at:at + 900]
+        self.assertNotIn("if:", step.split("run:")[0], "パス条件・backend_changed 条件を付けない（FE-only でも走らせる）")
+        self.assertIn("result=failure", step, "照合が赤でも step は失敗させず、結果を outputs に出して gate に判定させる")
+        self.assertNotIn("exit 1", step)
+        self.assertIn("test_screen_api_deps.py", step)
+        self.assertIn("extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv", step)
+
     def test_detect_not_success_fails(self):
         for result in self.BAD:
             for changed in ("true", "false", ""):
                 with self.subTest(detect=result, changed=changed):
                     self.assertNotEqual(self.run_gate(DETECT_RESULT=result, CHANGED=changed), 0)
+
+    def test_sidebar_required_before_backend_skip(self):
+        for bad in self.BAD:
+            with self.subTest(result=bad):
+                self.assertNotEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED="true", SIDEBAR_RESULT=bad), 0)
+        self.assertEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED="true", SIDEBAR_RESULT="success"), 0)
+        self.assertNotEqual(self.run_gate(CHANGED="false", SIDEBAR_CHANGED=""), 0)
 
     def test_backend_changed_empty_fails(self):
         self.assertNotEqual(self.run_gate(CHANGED=""), 0)

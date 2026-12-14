@@ -2,6 +2,7 @@ package com.mannschaft.app.signage.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.signage.service.SignageAccessTokenService;
 import com.mannschaft.app.signage.service.SignageAccessTokenService.IssueSignageTokenRequest;
 import com.mannschaft.app.signage.service.SignageAccessTokenService.SignageAccessTokenIssuedResponse;
@@ -34,6 +35,7 @@ import java.util.List;
  * デジタルサイネージ 画面管理コントローラー。
  * 画面の作成・一覧・取得・更新・削除、トークン管理、緊急メッセージを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/signage/screens")
 @RequiredArgsConstructor

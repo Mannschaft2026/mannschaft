@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "노출수",
+      "clicks": "클릭수",
+      "ctr": "클릭률",
+      "spend": "광고비",
+      "average_cpm": "평균 CPM",
+      "average_cpc": "평균 CPC",
+      "conversions": "전환수",
+      "cvr": "전환율",
+      "cpa": "전환당 비용",
+      "benchmark": "벤치마크 비교",
+      "platform_average_ctr": "플랫폼 평균 클릭률",
+      "your_ctr_percentile": "내 클릭률 백분위",
+      "same_template_average_ctr": "동일 템플릿 평균 클릭률",
+      "same_template_average_cpc": "동일 템플릿 평균 CPC",
+      "daily": "일별 추이",
+      "period": "기간",
+      "impressions_column": "노출수",
+      "clicks_column": "클릭수",
+      "cost": "비용",
+      "creative_comparison": "광고 소재 비교",
+      "creative": "광고 소재",
+      "winner": "우승: 광고 #{adId} — {reason}",
+      "breakdown": "세부 내역({group})",
+      "segment": "세그먼트"
+    },
     "ad_label": "광고",
     "account_settings": {
       "title": "계정 설정",

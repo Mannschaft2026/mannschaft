@@ -25,7 +25,11 @@ export const useErrorHandler = () => {
   const resolveMessage = (code: string, fallback?: string, context?: string): string =>
     resolveApiErrorMessage({ t, te }, code, fallback, context)
 
-  const handleApiError = (error: unknown, context?: string): void => {
+  /**
+   * API エラーを通知する。
+   * @param fallbackMessage 業務コードの無い失敗（通信断など）で出す文言。省略時は汎用の error.unknown
+   */
+  const handleApiError = (error: unknown, context?: string, fallbackMessage?: string): void => {
     const apiError = error as {
       data?: { error?: { code?: string; message?: string } }
       statusCode?: number
@@ -68,7 +72,7 @@ export const useErrorHandler = () => {
       return
     }
 
-    notification.error(t('dialog.error'), t('error.unknown'))
+    notification.error(t('dialog.error'), fallbackMessage ?? t('error.unknown'))
   }
 
   const getFieldErrors = (error: unknown): Record<string, string> => {

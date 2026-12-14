@@ -1,7 +1,13 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.auth.AuditEventType;
+import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.shift.ShiftErrorCode;
+import com.mannschaft.app.shift.dto.AdminShiftRequestInputRequest;
 import com.mannschaft.app.shift.dto.CreateShiftRequestRequest;
 import com.mannschaft.app.shift.dto.ShiftRequestResponse;
 import com.mannschaft.app.shift.dto.ShiftRequestSummaryResponse;
@@ -10,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * シフト希望の <b>認可ファサード</b>（トランザクションの外）。
@@ -40,6 +47,20 @@ import java.util.List;
  *                             (SYSTEM_ADMIN・本人を含め全主体で同一。認可より前に親の生存を確認する)
  * DB 変更: 拒否・不在はすべて変更なし。成功のみ shift_requests の insert/update/論理削除。
  * </pre>
+ * <h3>管理者入力（CMP-261204-2259）</h3>
+ * <pre>
+ * 主体＼EP                    管理者入力(POST /requests/admin-input)   他人分の更新(PATCH)・削除(DELETE)
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  201                     200 / 204（管理者入力として扱う）
+ * 同チーム一般メンバー・SUPPORTER  403 COMMON_002                    403 COMMON_002
+ * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  403 COMMON_002（閲覧切替に関わらず）  403 COMMON_002
+ * 部外者・他チームの ADMIN     404 SHIFT_001                          404 SHIFT_003
+ * </pre>
+ * <p>状態は COLLECTING・ADJUSTING だけ可（それ以外 409 SHIFT_012）・提出期限は問わない。対象メンバーがチームの
+ * 現役メンバー（MEMBER 以上・SUPPORTER でない・ACTIVE）でなければ 400 SHIFT_050（存在オラクルにしない）。
+ * 操作者が持ち主本人なら本人の経路（印を外す・COLLECTING かつ期限内のみ）。持ち主でない管理者の PATCH/DELETE は
+ * 管理者入力の経路（印を付ける・監査ログ・本人へ通知）。監査ログは tx の外の本クラスが確定後に同期で書く
+ * （tx 本体から auth ドメインの Repository へ到達させないため）。</p>
+ *
  * <p>不在コードの揃え方（K5）: scheduleId 指定系は {@code SHIFT_001}、希望 ID 指定系は親が消えていても
  * 希望の不在コード {@code SHIFT_003}。解決（本クラス）と tx 内の読み直しは同じ経路を通るのでコードは常に一致する。
  * 本人の経路で是正前から親に依存しないものは無い（本人でも親が消えれば 404）ため、K1 の競合の対象外は無い。</p>
@@ -48,9 +69,19 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ShiftRequestFacade {
 
+    private static final String TEAM = "TEAM";
+
     private final ShiftRequestService requestService;
+    /** 管理者入力の tx 本体（CMP-261204-2259）。 */
+    private final ShiftRequestAdminInputService adminInputService;
     private final ShiftManageAccessGate manageGate;
     private final RoleService roleService;
+    /** 管理者入力の対象メンバーの適格性（MEMBER 以上・SUPPORTER でない）。CMP-261204-2259。 */
+    private final AccessControlService accessControlService;
+    /** 管理者入力の対象メンバーが ACTIVE か。CMP-261204-2259。 */
+    private final UserStatusLookupService userStatusLookupService;
+    /** 管理者入力の監査ログ（誰がいつ誰の希望を変えたか）。CMP-261204-2259。 */
+    private final AuditLogService auditLogService;
 
     /**
      * スケジュールのシフト希望一覧を取得する（他メンバー分を含むため管理者の形のみ。閲覧扱い: ADMIN・MANAGE_SHIFTS 付き
@@ -82,7 +113,25 @@ public class ShiftRequestFacade {
     }
 
     /**
+     * シフト管理者がメンバーのシフト希望を新規入力する（CMP-261204-2259。ADMIN／MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
+     *
+     * @param req    入力リクエスト（対象メンバーの userId を含む）
+     * @param userId 操作者（シフト管理者）
+     * @return 入力されたシフト希望（管理者入力の印付き）
+     */
+    public ShiftRequestResponse submitAdminInput(AdminShiftRequestInputRequest req, Long userId) {
+        ShiftRequestService.ScheduleScope scope = requestService.resolveScheduleScope(req.getScheduleId());
+        // 越境は不在と同一の SHIFT_001、所属者の権限不足（一般メンバー・SUPPORTER・MANAGE_SHIFTS 無しの副管理者）は 403。
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        requireRequestTargetMember(req.getUserId(), scope.teamId());
+        ShiftRequestAdminInputService.AdminInputResult result = adminInputService.create(req, userId);
+        recordAdminInputAudit(AuditEventType.SHIFT_REQUEST_ADMIN_CREATED, userId, result);
+        return result.response();
+    }
+
+    /**
      * シフト希望を更新する（提出者本人、または当該チームの ADMIN／MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
+     * 持ち主でない管理者の更新は管理者入力として扱う（CMP-261204-2259）。
      *
      * @param requestId 希望ID
      * @param req       更新リクエスト
@@ -93,11 +142,17 @@ public class ShiftRequestFacade {
         ShiftRequestService.RequestScope scope = requestService.resolveRequestScope(requestId);
         manageGate.requireOwnerOrManageOrConceal(userId, scope.teamId(), scope.ownerUserId(),
                 ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
-        return requestService.updateRequest(requestId, req);
+        if (isOwnerPath(userId, scope)) {
+            return requestService.updateRequest(requestId, req);
+        }
+        ShiftRequestAdminInputService.AdminInputResult result = adminInputService.update(requestId, req, userId);
+        recordAdminInputAudit(AuditEventType.SHIFT_REQUEST_ADMIN_UPDATED, userId, result);
+        return result.response();
     }
 
     /**
      * シフト希望を削除する（提出者本人、または当該チームの ADMIN／MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
+     * 持ち主でない管理者の削除は管理者入力として扱う（CMP-261204-2259。COLLECTING・ADJUSTING のみ）。
      *
      * @param requestId 希望ID
      * @param userId    操作者ユーザーID
@@ -106,7 +161,50 @@ public class ShiftRequestFacade {
         ShiftRequestService.RequestScope scope = requestService.resolveRequestScope(requestId);
         manageGate.requireOwnerOrManageOrConceal(userId, scope.teamId(), scope.ownerUserId(),
                 ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
-        requestService.deleteRequest(requestId);
+        if (isOwnerPath(userId, scope)) {
+            requestService.deleteRequest(requestId);
+            return;
+        }
+        ShiftRequestAdminInputService.AdminInputResult result = adminInputService.delete(requestId, userId);
+        recordAdminInputAudit(AuditEventType.SHIFT_REQUEST_ADMIN_DELETED, userId, result);
+    }
+
+    /**
+     * 本人の経路か。認可（{@code requireOwnerOrManageOrConceal}）を通った後に呼ぶ。持ち主本人は本人として扱い
+     * （管理者を兼ねていても自分の希望は本人入力）、それ以外は管理操作の権限で通った管理者入力。
+     */
+    private static boolean isOwnerPath(Long userId, ShiftRequestService.RequestScope scope) {
+        return scope.ownerUserId() != null && Objects.equals(scope.ownerUserId(), userId);
+    }
+
+    /**
+     * 管理者入力の対象メンバーが、シフト表のチームの現役メンバー（MEMBER 以上・SUPPORTER でない・ACTIVE）か。
+     * 他チーム・非所属・不在のユーザーは同一の 400 {@code SHIFT_050}（ユーザー ID の存在オラクルにしない）。
+     */
+    private void requireRequestTargetMember(Long targetUserId, Long teamId) {
+        if (targetUserId == null
+                || !accessControlService.isRegularMemberOrAbove(targetUserId, teamId, TEAM)
+                || !userStatusLookupService.isActive(targetUserId)) {
+            throw new BusinessException(ShiftErrorCode.REQUEST_TARGET_NOT_TEAM_MEMBER);
+        }
+    }
+
+    /** 管理者入力の監査ログ（操作者・対象メンバー・チーム・希望・変更前後）。確定後に同期で書く。 */
+    private void recordAdminInputAudit(AuditEventType type, Long adminUserId,
+                                       ShiftRequestAdminInputService.AdminInputResult result) {
+        String metadata = "{\"request_id\":" + result.requestId()
+                + ",\"schedule_id\":" + result.scheduleId()
+                + ",\"slot_id\":" + result.slotId()
+                + ",\"slot_date\":" + jsonString(result.slotDate() == null ? null : result.slotDate().toString())
+                + ",\"before_preference\":" + jsonString(result.beforePreference())
+                + ",\"after_preference\":" + jsonString(result.afterPreference()) + "}";
+        auditLogService.recordSync(type.name(), adminUserId, result.targetUserId(), result.teamId(), null,
+                null, null, null, metadata);
+    }
+
+    /** 列挙名・日付だけを入れる（利用者の自由入力は入れない）ので、引用符で囲むだけでよい。 */
+    private static String jsonString(String value) {
+        return value == null ? "null" : "\"" + value + "\"";
     }
 
     /**

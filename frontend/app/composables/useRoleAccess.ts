@@ -157,6 +157,15 @@ export function useRoleAccess(
     scopeAdminOrDeputyFromApi.value ?? (roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
   )
 
+  /**
+   * 確認通知（クイック確認）の管理画面に入れるか。BE の ConfirmableScopeAuthorizer と同じく
+   * ADMIN、または SEND_NOTIFICATION 権限を持つ者。画面ガード（confirmable-notification-guard）と
+   * 導線（ConfirmableCirculationGuide の表示）の双方がここを参照し、判定を二重定義しない。
+   */
+  const canManageConfirmable = computed(() =>
+    isAdmin.value || can('SEND_NOTIFICATION'),
+  )
+
   /** ADMIN/DEPUTY_ADMIN/MEMBER は書き込み可（SUPPORTER/GUEST は不可） */
   const isMember = computed(() =>
     isAdminOrDeputy.value || roleName.value === 'MEMBER',
@@ -200,6 +209,7 @@ export function useRoleAccess(
     canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     canManageScope,
+    canManageConfirmable,
     isMember,
   }
 }

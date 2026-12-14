@@ -104,14 +104,49 @@ function classifyPath(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return 'app';
   if (filePath.startsWith('/') || filePath.startsWith('\\') || filePath.includes('\\')) return 'app';
   if (filePath.split('/').includes('..') || path.posix.normalize(filePath) !== filePath) return 'app';
+  // .gitattributes は階層を問わず、docs/ 等の一般規則より先に app とする（台帳限定のルートの変更だけを classifyFile が例外 tooling にする）。
+  if (path.posix.basename(filePath) === '.gitattributes') return 'app';
   if (TOOLING_PATH.test(filePath)) return 'tooling';
   if (TEST_PATH.test(filePath)) return 'test';
   return 'app';
 }
 
+/** .gitattributes の属性行のパターンが台帳パス（docs/task-list.md・docs/task-list/ 配下）だけを指すか。 */
+function isLedgerAttributePattern(pattern) {
+  const normalized = pattern.startsWith('/') ? pattern.slice(1) : pattern;
+  if (normalized.includes('..') || normalized.startsWith('!')) return false;
+  return normalized === 'docs/task-list.md' || normalized.startsWith('docs/task-list/');
+}
+
+/**
+ * ルートの .gitattributes の変更が、台帳パスに作用する属性行の追加・削除・変更だけか。
+ * 差分（patch）が無い・属性行の変更が無い・台帳パス以外の行を含む場合は false（安全側で app）。
+ * アプリ素材に作用する属性（例: PNG の eol や binary）の変更を tooling にしないため。
+ */
+function isLedgerOnlyGitattributesChange(file) {
+  if (file.filename !== '.gitattributes' || typeof file.patch !== 'string') return false;
+  if (file.previous_filename !== undefined && file.previous_filename !== null) return false;
+  let changed = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const line of file.patch.split(/\r?\n/)) {
+    if (!/^[+-]/.test(line)) continue;
+    if (line[0] === '+') additions += 1; else deletions += 1;
+    const body = line.slice(1).trim();
+    if (body === '' || body.startsWith('#')) continue;
+    changed += 1;
+    if (!isLedgerAttributePattern(body.split(/\s+/)[0])) return false;
+  }
+  // patch は大きい差分で切り詰められる。ハンクから数えた追加・削除行数が additions・deletions と一致する場合だけ全行を確認できたとみなす。
+  if (!Number.isSafeInteger(file.additions) || !Number.isSafeInteger(file.deletions)) return false;
+  if (additions !== file.additions || deletions !== file.deletions) return false;
+  return changed > 0;
+}
+
 function classifyFile(file) {
   if (typeof file === 'string') return [classifyPath(file)];
   if (!file || typeof file !== 'object' || Array.isArray(file)) return ['app'];
+  if (isLedgerOnlyGitattributesChange(file)) return ['tooling'];
   const kinds = [classifyPath(file.filename)];
   if (file.previous_filename !== undefined && file.previous_filename !== null) kinds.push(classifyPath(file.previous_filename));
   return kinds;
@@ -137,26 +172,120 @@ function parseTimestamp(value, label) {
   return time;
 }
 
+function isNewerCompletedCheck(current, completed, id) {
+  return !current || completed > current.completed || (completed === current.completed && (id ?? 0) > (current.id ?? 0));
+}
+
+const TASK_LIST_GATE_CHECK = 'Task-List PR Gate';
+const TASK_LIST_GATE_WORKFLOW = '.github/workflows/task-list-pr-gate.yml';
+
+function gateJobStepContains(job, name, time) {
+  return job.steps?.some(step => step.name === name && step.conclusion === 'success'
+    && Date.parse(step.started_at) <= time && time <= Date.parse(step.completed_at));
+}
+
+/**
+ * Actions の公式 run とジョブを再取得し、同一 PR・head・suite の後続成功で置き換わった未完了記録を特定する。
+ * チェック名や成功メッセージ単体では公式 run とみなさず、チェックの作成・完了時刻を公式ジョブの各ステップに突き合わせる。
+ */
+export async function verifySupersededTaskListGateChecks({
+  checkRuns, repository, prNumber, headSha, mergedAt, getRun, listJobs,
+}) {
+  const gateChecks = checkRuns.filter(check => check.name === TASK_LIST_GATE_CHECK);
+  const mergeTime = Date.parse(mergedAt);
+  // 要約が採る最新の完了記録だけを照合する。無関係な同名 success が後にあっても、
+  // 先の公式 success を根拠に未完了記録を除いたうえで、その無関係な success を採ることはできない。
+  const latest = gateChecks.reduce((current, check) => {
+    const completed = Date.parse(check.completed_at);
+    if (!(completed <= mergeTime)) return current;
+    return isNewerCompletedCheck(current, completed, check.id) ? { check, completed, id: check.id } : current;
+  }, null);
+  const superseded = new Set();
+  const success = latest?.check;
+  const isGitHubActionsCheck = check => check.app?.slug === 'github-actions' && Number.isSafeInteger(check.app.id)
+    && Number.isSafeInteger(check.id) && Number.isSafeInteger(check.check_suite?.id) && check.head_sha === headSha;
+  if (!success || success.status !== 'completed' || success.conclusion !== 'success'
+    || !isGitHubActionsCheck(success)) return superseded;
+
+  const started = Date.parse(success.started_at);
+  const completed = latest.completed;
+  if (!(started <= completed)) return superseded;
+  // 開始が後の不合格が先に完了する場合も、先に開始した合格で隠さない。
+  if (gateChecks.some(check => isGitHubActionsCheck(check)
+    && check.app.id === success.app.id && check.check_suite.id === success.check_suite.id
+    && check.id > success.id && Date.parse(check.started_at) <= mergeTime
+    && check.status === 'completed' && !['success', 'neutral', 'skipped'].includes(check.conclusion))) return superseded;
+  const pendingSummary = `PR #${prNumber} の台帳登録・完了証拠を検査している。`;
+  const predecessors = gateChecks.filter(check => isGitHubActionsCheck(check)
+    && check.status === 'in_progress' && check.conclusion === null && check.completed_at == null
+    && check.output?.summary === pendingSummary && check.app.id === success.app.id
+    && check.check_suite.id === success.check_suite.id && check.id < success.id
+    && Date.parse(check.started_at) < started);
+  const runUrlPrefix = `https://github.com/${repository}/actions/runs/`;
+  const successPrefix = `PR #${prNumber} の台帳登録・完了証拠の検査に合格した。\n\n詳細: ${runUrlPrefix}`;
+  if (predecessors.length === 0 || !success.output?.summary?.startsWith(successPrefix)) return superseded;
+
+  const runIdText = success.output.summary.slice(successPrefix.length);
+  if (!/^[1-9]\d*$/.test(runIdText)) return superseded;
+  const runId = Number(runIdText);
+  if (!Number.isSafeInteger(runId)) return superseded;
+  // Checks API は GitHub Actions の details_url をチェック自身の URL に正規化することがある。
+  if (success.details_url !== runUrlPrefix + runIdText
+    && success.details_url !== `https://github.com/${repository}/runs/${success.id}`) return superseded;
+  const run = await getRun(runId);
+  if (run.id !== runId || run.html_url !== runUrlPrefix + runIdText || run.repository?.full_name !== repository
+    || run.head_repository?.full_name !== repository || run.path !== TASK_LIST_GATE_WORKFLOW
+    || run.head_branch !== 'main' || run.event !== 'workflow_run' || !/^[a-f0-9]{40}$/.test(run.head_sha)
+    || run.status !== 'completed' || run.conclusion !== 'success'
+    || !(Date.parse(run.run_started_at) <= started && completed <= Date.parse(run.updated_at))) return superseded;
+  const jobs = await listJobs(runId);
+  if (!jobs.some(job => job.run_id === runId && job.run_attempt === run.run_attempt && job.head_sha === run.head_sha
+    && job.name === 'Task-List PR Gate (evaluate)' && job.conclusion === 'success'
+    && gateJobStepContains(job, 'Start check run', started)
+    && gateJobStepContains(job, 'Report check run', completed)
+    && job.steps?.some(step => step.name === 'Validate registration and completion evidence'
+      && step.conclusion === 'success'))) return superseded;
+  return new Set(predecessors.map(check => check.id));
+}
+
 /**
  * 実装PRのマージ時点の世代だけで check/status を要約する。
- * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視し、マージ時点で実行中だったcheckは拒否する。
+ * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視する。
+ * マージ時点で実行中だったcheck（マージ前に開始し、マージ後に完了）は実装PRの世代なので最終結果で判定し、
+ * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
  */
-export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } = {}) {
+export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set() } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
   if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
   if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) throw new Error('実装PRのcheck/status一覧を取得できません');
+  if (!Array.isArray(waivedFailures)) throw new Error('waivedFailures は配列が必要です');
+  // verifyBaseFailureWaivers で照合済みの (check名, check suite) の failure だけを 'waived' に置き換える（CMP-261207-0917）。
+  // 名前が同じでも別の check suite（別 run）の failure や、failure 以外の結論（cancelled など）は置き換えない。
+  const conclusionOf = (check) => check.conclusion === 'failure' && waivedFailures.some(waiver => waiver?.check === check.name && Number.isSafeInteger(waiver?.checkSuiteId) && check.check_suite?.id === waiver.checkSuiteId)
+    ? 'waived'
+    : check.conclusion;
   const latestChecks = new Map();
+  const inFlightChecks = [];
   for (const check of checkRuns) {
     const name = check?.name;
     const started = parseTimestamp(check?.started_at, `check ${name}`);
     const completed = parseTimestamp(check?.completed_at, `check ${name}`);
     if (completed !== null && completed <= mergedTime) {
       const current = latestChecks.get(name);
-      if (!current || completed > current.completed || (completed === current.completed && (check.id ?? 0) > (current.id ?? 0))) {
-        latestChecks.set(name, { completed, id: check.id, conclusion: check.conclusion });
+      if (isNewerCompletedCheck(current, completed, check.id)) {
+        latestChecks.set(name, { completed, id: check.id, conclusion: conclusionOf(check) });
       }
-    } else if (started === null || started <= mergedTime) {
-      throw new Error(`check ${name} はマージ時点で実行中でした（started_at=${check?.started_at}, completed_at=${check?.completed_at}）`);
+    } else if (started !== null && started > mergedTime) {
+      // マージ後に開始したcheckは、同じhead SHAから後で開かれた別PRのものでありうるため採らない。
+      continue;
+    } else if (started === null) {
+      throw new Error(`check ${name} は開始時刻が無く、マージ時点の世代か判定できません（started_at=${check?.started_at}, completed_at=${check?.completed_at}）`);
+    } else if (completed === null) {
+      if (name === TASK_LIST_GATE_CHECK && supersededTaskListGateChecks.has(check.id)) continue;
+      throw new Error(`check ${name} はマージ時点で実行中で、まだ完了していません。完了後にゲートを再実行すれば最終結果で判定します（started_at=${check?.started_at}）`);
+    } else {
+      // マージ前に開始しマージ後に完了したcheckは、最終結果（conclusion）をそのまま判定に加える。失敗なら呼び出し側が拒否する。
+      inFlightChecks.push({ name, conclusion: conclusionOf(check) });
     }
   }
   const latestStatuses = new Map();
@@ -170,10 +299,132 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt } 
   }
   const summary = [
     ...[...latestChecks.values()].map(check => String(check.conclusion)),
+    ...inFlightChecks.map(check => String(check.conclusion)),
     ...[...latestStatuses.values()].map(status => status.state === 'success' ? 'success' : String(status.state)),
   ];
-  if (summary.length === 0) throw new Error('実装PRのマージ時点までに完了したcheck/statusがありません');
+  if (summary.length === 0) throw new Error('実装PRのマージ時点の世代のcheck/statusがありません');
   return summary;
+}
+
+/**
+ * main 側の故障に巻き込まれた失敗の許容で、失敗 run と比較 run の作成時刻（created_at。CMP-261210-0003）の差の上限（CMP-261207-0917）。
+ * 根拠: 許容の対象は「数分で終わる検査が、同じ時間帯に main 由来で一斉に落ちた」場合である。実例（#5392）では
+ * main の故障が検知（20:34Z の ledger-bot/fold）から修正（#5440、21:52Z）まで約1.3時間続いた。故障が気づかれず
+ * 数時間残ることも見込み、1作業時間帯を覆う6時間を上限とする。これより離れた失敗は同じ原因と見なす根拠が弱い。
+ */
+export const BASE_FAILURE_WAIVER_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+const isPositiveInteger = value => Number.isSafeInteger(value) && value > 0;
+
+/** 証拠JSONの implementation.baseFailureWaivers の形を検査する（API照合は verifyBaseFailureWaivers）。 */
+export function validateBaseFailureWaiversShape(waivers, cmpId = '') {
+  const fail = message => { throw new Error(`${cmpId ? `${cmpId}: ` : ''}implementation.baseFailureWaivers ${message}`); };
+  if (!Array.isArray(waivers) || waivers.length === 0) fail('は1件以上の配列が必要です');
+  const checks = new Set();
+  for (const waiver of waivers) {
+    if (!waiver || typeof waiver !== 'object' || Array.isArray(waiver)) fail('の要素がオブジェクトではありません');
+    if (typeof waiver.check !== 'string' || !waiver.check.trim()) fail('の check（check名）が空です');
+    if (checks.has(waiver.check)) fail(`で check ${waiver.check} が重複しています`);
+    checks.add(waiver.check);
+    if (!isPositiveInteger(waiver.failedRunId)) fail(`の failedRunId が不正です（${waiver.check}）`);
+    const baseIds = waiver.baseEvidenceRunIds;
+    if (!Array.isArray(baseIds) || baseIds.length === 0 || !baseIds.every(isPositiveInteger)) fail(`の baseEvidenceRunIds は正の整数の1件以上の配列が必要です（${waiver.check}）`);
+    if (new Set(baseIds).size !== baseIds.length || baseIds.includes(waiver.failedRunId)) fail(`の baseEvidenceRunIds に重複か failedRunId が含まれています（${waiver.check}）`);
+    if (!isPositiveInteger(waiver.fixPr)) fail(`の fixPr が不正です（${waiver.check}）`);
+    if (typeof waiver.reason !== 'string' || !waiver.reason.trim()) fail(`の reason が空です（${waiver.check}）`);
+  }
+  return true;
+}
+
+/** run の当該 check 名のジョブの failure と、その失敗ステップ名（ソート済み）。無ければ null。 */
+function failedJobSignature(run, check) {
+  const jobs = Array.isArray(run?.jobs) ? run.jobs.filter(job => job?.name === check) : [];
+  const failed = jobs.filter(job => job.conclusion === 'failure');
+  if (failed.length !== 1) return null;
+  const steps = (Array.isArray(failed[0].steps) ? failed[0].steps : []).filter(step => step?.conclusion === 'failure').map(step => String(step.name)).sort();
+  return steps;
+}
+
+/**
+ * main 側の故障に巻き込まれた失敗の許容宣言を、GitHub API から取得した run・ジョブ・修正PRの情報と機械照合する（CMP-261207-0917）。
+ * 照合できたものだけを {check, failedRunId, checkSuiteId} の配列で返し、summarizeImplementationChecks の waivedFailures に渡す。
+ * 取得できなかった run・PR（404・権限不足・APIエラーで未格納）や条件の欠落は例外にする（成功扱いにしない）。
+ *
+ * runs: runId → { id, repository, workflowId, headSha, headBranch, event, status, conclusion, createdAt, startedAt, checkSuiteId, pullRequests: number[], jobs: [{ name, conclusion, steps: [{ name, conclusion }] }] }
+ * pulls: PR番号 → { number, repository, merged, mergedAt }
+ *
+ * 時刻の照合は、下の1つの例外を除いて run の作成時刻（createdAt＝API の created_at＝第1試行の開始）で行う（CMP-261210-0003）。
+ * startedAt（API の run_started_at）は最新試行の開始で、再実行のたびに進む。pull_request の再実行は元のマージ ref、
+ * push の再実行は同じ head SHA を使うため、run がチェックアウトするコミット（どの時点の main を含むか）は作成時に決まる。
+ * ただし実行時に base ブランチを読む検査（例: api-drift-check は origin/<base_ref> を読む）や外部状態に依存する検査
+ * （例: npm audit の脆弱性DB）は、再実行で結果が変わりうる。
+ * 最新試行の開始で比べると、修正PRのマージ後に再実行した失敗 run（修正を含まないまま再び落ちる）を「修正後に開始」と誤って拒み、
+ * 逆に昔作られた run を失敗 run の近くで再実行しただけで±窓に入れてしまう。createdAt が欠落・不正なら照合しない（startedAt で代用しない）。
+ *
+ * 唯一の例外は (1) 失敗 run の世代判定で、createdAt に加えて最新試行の開始 startedAt も実装PRのマージ以前であることを求める
+ * （startedAt が欠落・不正なら拒否）。ゲートはジョブ・ステップを最新試行（listJobsForWorkflowRun の filter: 'latest'）で照合し、
+ * summarizeImplementationChecks はマージ前に完了した同じ check suite の check run を免除する。マージ後に再実行されると、
+ * 照合した最新試行（マージ後）と免除される試行（マージ前）が食い違うため、照合する試行がゲートの読むマージ前の世代に属することを保証する。
+ */
+export function verifyBaseFailureWaivers({ waivers, repository, implementation, runs, pulls } = {}) {
+  validateBaseFailureWaiversShape(waivers);
+  const lookup = (table, key) => table instanceof Map ? table.get(key) : table?.[key];
+  const mergedTime = Date.parse(implementation?.mergedAt ?? '');
+  if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${implementation?.mergedAt}`);
+  if (!/^[0-9a-f]{40}$/i.test(implementation?.sha ?? '') || !isPositiveInteger(implementation?.pr)) throw new Error('実装PRの番号・head SHAが不正です');
+  const verified = [];
+  for (const waiver of waivers) {
+    const label = `baseFailureWaivers（${waiver.check}）`;
+    // (1) 失敗 run: 同一repo・実装head SHA・failure・当該check名のジョブが failure・マージ時点の世代（マージ前に作成）。
+    // 「時刻はすべて作成時刻」の唯一の例外として、最新試行の開始（startedAt）もマージ以前であることを求める。
+    // ジョブ・ステップは最新試行（filter: 'latest'）で照合し、免除はマージ前に完了した check run に効くため、
+    // 照合した試行がゲートの読むマージ前の世代に属することをここで保証する（マージ後の再実行なら拒否）。
+    const failed = lookup(runs, waiver.failedRunId);
+    if (!failed) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の run を取得できません`);
+    const failedCreated = Date.parse(failed.createdAt ?? '');
+    const failedLatestStarted = Date.parse(failed.startedAt ?? '');
+    const failedSteps = failedJobSignature(failed, waiver.check);
+    if (failed.id !== undefined && failed.id !== waiver.failedRunId
+      || !isSameRepository(failed.repository, repository)
+      || failed.headSha !== implementation.sha
+      || failed.conclusion !== 'failure'
+      || failedSteps === null
+      || !isPositiveInteger(failed.checkSuiteId) || !isPositiveInteger(failed.workflowId)
+      || Number.isNaN(failedCreated) || failedCreated > mergedTime
+      || Number.isNaN(failedLatestStarted) || failedLatestStarted > mergedTime) {
+      throw new Error(`${label}: failedRunId ${waiver.failedRunId} が同一repo・実装head SHA・当該check名のジョブの failure（マージ前に作成され、最新試行もマージ前に開始）ではありません`);
+    }
+    if (failedSteps.length === 0) throw new Error(`${label}: failedRunId ${waiver.failedRunId} の当該ジョブに失敗ステップが無く、失敗箇所を照合できません`);
+    // (3) 修正PR: 同一repo・merged・merge 時刻が失敗 run の作成より後（失敗 run が検査した main は壊れていて、後で直された）
+    if (waiver.fixPr === implementation.pr) throw new Error(`${label}: fixPr に実装PR自身は指定できません`);
+    const fix = lookup(pulls, waiver.fixPr);
+    const fixMerged = Date.parse(fix?.mergedAt ?? '');
+    if (!fix || !isSameRepository(fix.repository, repository) || fix.merged !== true || Number.isNaN(fixMerged) || fixMerged <= failedCreated) {
+      throw new Error(`${label}: fixPr #${waiver.fixPr} が同一repoで、失敗 run の作成より後に merged されていません`);
+    }
+    // (2)(4) 比較 run: 同じ workflow・実装PR以外・failure・作成時刻が±窓内かつ修正PRのマージ前・失敗ジョブ/ステップ名が一致。1件以上で足りる
+    const key = JSON.stringify(failedSteps);
+    let matched = false;
+    for (const runId of waiver.baseEvidenceRunIds) {
+      const run = lookup(runs, runId);
+      if (!run) throw new Error(`${label}: baseEvidenceRunIds の run ${runId} を取得できません`);
+      const created = Date.parse(run.createdAt ?? '');
+      const steps = failedJobSignature(run, waiver.check);
+      if (run.id !== undefined && run.id !== runId) continue;
+      if (!isSameRepository(run.repository, repository) || run.workflowId !== failed.workflowId) continue;
+      if (run.conclusion !== 'failure' || steps === null || JSON.stringify(steps) !== key) continue;
+      if (run.headSha === implementation.sha || run.headBranch === implementation.headBranch) continue;
+      if (Array.isArray(run.pullRequests) && run.pullRequests.includes(implementation.pr)) continue;
+      if (Number.isNaN(created) || Math.abs(created - failedCreated) > BASE_FAILURE_WAIVER_WINDOW_MS || created >= fixMerged) continue;
+      matched = true;
+      break;
+    }
+    if (!matched) {
+      throw new Error(`${label}: baseEvidenceRunIds に、同じ workflow・実装PR以外のブランチで、失敗 run の作成の前後${BASE_FAILURE_WAIVER_WINDOW_MS / 3600000}時間以内かつ修正PRのマージ前に作成され、同じジョブ・ステップで failure した run がありません`);
+    }
+    verified.push({ check: waiver.check, failedRunId: waiver.failedRunId, checkSuiteId: failed.checkSuiteId });
+  }
+  return verified;
 }
 
 /** 証拠JSONへの相対リンクの書き方（evidence/ ./evidence/ ../evidence/ docs/evidence/）を揃えたセル。配置の移行で行が同一と判定されるようにする。 */
@@ -277,6 +528,8 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (!evidence.implementation || !Number.isSafeInteger(evidence.implementation.pr) || evidence.implementation.pr < 1 || !/^[0-9a-f]{40}$/i.test(evidence.implementation.sha ?? '')) {
     throw new Error(`${cmpId}: implementation PR/head SHAが不正です`);
   }
+  const declaresWaivers = evidence.implementation.baseFailureWaivers !== undefined;
+  if (declaresWaivers) validateBaseFailureWaiversShape(evidence.implementation.baseFailureWaivers, cmpId);
   if (!Array.isArray(evidence.acceptanceCriteria) || evidence.acceptanceCriteria.length === 0) throw new Error(`${cmpId}: acceptanceCriteriaは空にできません`);
   const acIds = new Set();
   for (const ac of evidence.acceptanceCriteria) {
@@ -320,7 +573,9 @@ export function validateEvidence(evidence, cmpId, options = {}) {
     const implementation = implementationMeta;
     if (!isSameRepository(implementation.repository, options.repository) || implementation.merged !== true) throw new Error(`${cmpId}: 実装PRが同一repoでmergedではありません`);
     if (implementation.sha !== evidence.implementation.sha) throw new Error(`${cmpId}: 実装PR head SHAが証拠JSONと一致しません`);
-    const acceptableChecks = new Set(['success', 'skipped', 'neutral']);
+    // 'waived' は証拠JSONが baseFailureWaivers を宣言し、ゲートが verifyBaseFailureWaivers で照合できた failure だけに付く（CMP-261207-0917）。
+    // 宣言が無い証拠では受け付けない。例外を使っても success は別に1つ以上必要。
+    const acceptableChecks = new Set(['success', 'skipped', 'neutral', ...(declaresWaivers ? ['waived'] : [])]);
     if (!Array.isArray(implementation.checks) || implementation.checks.length === 0 || !implementation.checks.includes('success') || implementation.checks.some(conclusion => !acceptableChecks.has(conclusion))) {
       throw new Error(`${cmpId}: 実装PR head SHAに失敗・未完了checkがあるか成功checkがありません`);
     }

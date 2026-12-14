@@ -239,3 +239,11 @@ export function parseTypedYmd(text: string): Date | null {
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null
   return date
 }
+
+/**
+ * 標準プリセットの表示名の i18n キー（`effort.preset.*`）。プリセットの templateName は DB に日本語で保存されるため、
+ * presetCode（例: STUDY_V1）から引く。プリセットでなければ null（利用者が付けたテンプレート名をそのまま使う）。
+ */
+export function effortPresetNameKey(presetCode: string | null | undefined): string | null {
+  return presetCode ? `effort.preset.${presetCode.replace(/_V\d+$/, '').toLowerCase()}` : null
+}

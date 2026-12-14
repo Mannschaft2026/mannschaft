@@ -221,3 +221,29 @@ describe('ADMIN専用権限の確認済み判定', () => {
     await vi.waitFor(() => expect(access.canGrantAdminOnlyPermissionsConfirmed.value).toBe(true))
   })
 })
+
+/**
+ * 確認通知の管理画面（クイック確認）に入れる人の判定（CMP-261206-0225）。
+ * BE の ConfirmableScopeAuthorizer（ADMIN、または SEND_NOTIFICATION を持つ DEPUTY_ADMIN）と一致させる。
+ */
+describe('useRoleAccess.canManageConfirmable', () => {
+  beforeEach(() => {
+    auth.user = null
+    apiMock.mockReset()
+  })
+
+  it.each([
+    ['ADMIN', [], true],
+    ['SYSTEM_ADMIN', [], true],
+    ['DEPUTY_ADMIN', ['SEND_NOTIFICATION'], true],
+    ['DEPUTY_ADMIN', ['MANAGE_MEMBERS'], false],
+    ['DEPUTY_ADMIN', [], false],
+    ['MEMBER', ['SEND_NOTIFICATION'], true],
+    ['MEMBER', [], false],
+  ])('%s・権限 %j のとき %s', async (roleName, permissions, expected) => {
+    apiMock.mockResolvedValue({ data: { roleName, permissions } })
+    const { canManageConfirmable, loadPermissions } = useRoleAccess('team', 'team-a')
+    await loadPermissions()
+    expect(canManageConfirmable.value).toBe(expected)
+  })
+})

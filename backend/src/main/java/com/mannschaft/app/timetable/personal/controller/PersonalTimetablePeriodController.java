@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.personal.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.personal.dto.BulkPersonalTimetablePeriodRequest;
 import com.mannschaft.app.timetable.personal.dto.PersonalTimetablePeriodRequest;
 import com.mannschaft.app.timetable.personal.dto.PersonalTimetablePeriodResponse;
@@ -25,6 +26,7 @@ import java.util.List;
 /**
  * F03.15 Phase 2 個人時間割の時限定義 CRUD コントローラ。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/personal-timetables/{id}/periods")
 @Tag(name = "個人時間割 時限定義", description = "F03.15 個人時間割の時限定義（一覧・一括更新）")

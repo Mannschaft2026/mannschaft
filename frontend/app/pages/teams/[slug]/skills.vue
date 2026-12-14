@@ -6,6 +6,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const { t } = useI18n()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { roleName, isAdmin, isAdminOrDeputy, isMember, can, loadPermissions } = useRoleAccess('team', teamSlug)
 const { getSkillCategories } = useSkillApi()
 const notification = useNotification()
@@ -99,61 +100,70 @@ async function onCategoriesChanged() {
   matrixRef.value?.refresh()
 }
 
-onMounted(loadData)
+onGateOk(loadData)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <PageHeader title="スキル・資格" class="mb-6" />
-
-    <PageLoading v-if="loading" />
-
-    <!-- 権限情報の取得失敗（「権限なし」とは別物） -->
-    <DashboardErrorState
-      v-else-if="permissionFailed"
-      :message="t('skill.page.permissionLoadFailed')"
-      @retry="loadData"
-    />
-
-    <!-- 非メンバー・SUPPORTER・GUEST は loadData が notFound を立て、シェルが本文を置換する。ここには何も出さない -->
-    <template v-else-if="!canUse" />
-
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <Tabs v-model:value="activeTab">
-        <TabList>
-          <Tab value="0">{{ canViewAll ? 'スキル一覧' : t('skill.page.mineTab') }}</Tab>
-          <Tab v-if="canViewAll" value="1">スキルマトリクス</Tab>
-          <Tab v-if="canViewAll" value="2">カテゴリ管理</Tab>
-        </TabList>
-        <TabPanels>
-          <TabPanel value="0">
-            <SkillList
-              ref="listRef"
-              :team-id="teamSlug"
-              :can-manage="isAdminOrDeputy"
-              :scope="canViewAll ? 'all' : 'mine'"
-              @create="openCreate"
-              @edit="openEdit"
-              @changed="onSkillChanged"
-            />
-          </TabPanel>
-          <TabPanel v-if="canViewAll" value="1">
-            <SkillMatrix ref="matrixRef" :team-id="teamSlug" />
-          </TabPanel>
-          <TabPanel v-if="canViewAll" value="2">
-            <SkillCategoryManager :team-id="teamSlug" @changed="onCategoriesChanged" />
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+      <div class="mx-auto max-w-6xl">
+        <PageHeader title="スキル・資格" class="mb-6" />
 
-      <SkillForm
-        v-model:visible="showFormDialog"
-        :team-id="teamSlug"
-        :skill="editingSkill"
-        :categories="categories"
-        :can-manage-categories="canViewAll"
-        @saved="onSaved"
-      />
+        <PageLoading v-if="loading" />
+
+        <!-- 権限情報の取得失敗（「権限なし」とは別物） -->
+        <DashboardErrorState
+          v-else-if="permissionFailed"
+          :message="t('skill.page.permissionLoadFailed')"
+          @retry="loadData"
+        />
+
+        <!-- 非メンバー・SUPPORTER・GUEST は loadData が notFound を立て、シェルが本文を置換する。ここには何も出さない -->
+        <template v-else-if="!canUse" />
+
+        <template v-else>
+          <Tabs v-model:value="activeTab">
+            <TabList>
+              <Tab value="0">{{ canViewAll ? 'スキル一覧' : t('skill.page.mineTab') }}</Tab>
+              <Tab v-if="canViewAll" value="1">スキルマトリクス</Tab>
+              <Tab v-if="canViewAll" value="2">カテゴリ管理</Tab>
+            </TabList>
+            <TabPanels>
+              <TabPanel value="0">
+                <SkillList
+                  ref="listRef"
+                  :team-id="teamSlug"
+                  :can-manage="isAdminOrDeputy"
+                  :scope="canViewAll ? 'all' : 'mine'"
+                  @create="openCreate"
+                  @edit="openEdit"
+                  @changed="onSkillChanged"
+                />
+              </TabPanel>
+              <TabPanel v-if="canViewAll" value="1">
+                <SkillMatrix ref="matrixRef" :team-id="teamSlug" />
+              </TabPanel>
+              <TabPanel v-if="canViewAll" value="2">
+                <SkillCategoryManager :team-id="teamSlug" @changed="onCategoriesChanged" />
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
+
+          <SkillForm
+            v-model:visible="showFormDialog"
+            :team-id="teamSlug"
+            :skill="editingSkill"
+            :categories="categories"
+            :can-manage-categories="canViewAll"
+            @saved="onSaved"
+          />
+        </template>
+      </div>
     </template>
   </div>
 </template>

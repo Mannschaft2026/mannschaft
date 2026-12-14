@@ -30,7 +30,7 @@ class KernelNoBusinessDependencyArchTest {
     private static final String LOMBOK_GENERATED = "lombok.Generated";
 
     @Test
-    void 付録Aと後発16型がcommon全宣言型を一意に分類しkernel依存を検査する() {
+    void 付録Aと後発18型がcommon全宣言型を一意に分類しkernel依存を検査する() {
         JavaClasses production = ProductionClasses.get();
         Map<String, String> classifications = classifications();
         assertThat(classifications.values()).allSatisfy(value -> assertThat(value)

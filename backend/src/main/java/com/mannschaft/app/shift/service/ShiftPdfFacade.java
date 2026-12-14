@@ -87,8 +87,8 @@ public class ShiftPdfFacade {
             if (scope.isHidden()) {
                 throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
             }
-        } else if (!accessControlService.isMember(requesterId, scope.teamId(), TEAM)) {
-            // user_roles のみの管理者: PDF は是正前から在籍を要求して 403（許可を広げない）。
+        } else if (!manageGate.canAccessContent(requesterId, scope.teamId())) {
+            // user_roles のみの管理者: PDF は是正前から在籍を要求して 403（許可を広げない）。在籍は共通の門（親チーム上限込み）で判定。
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         // SUPPORTER は閲覧者ロールで、PDF のような運用情報へは出せない（IDOR 防止も兼ねる）。

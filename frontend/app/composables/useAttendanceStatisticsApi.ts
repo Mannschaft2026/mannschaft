@@ -19,7 +19,7 @@ export function useAttendanceStatisticsApi() {
   }
 
   async function getTermStatistics(
-    teamId: string,
+    teamId: number,
     from: string,
     to: string,
   ): Promise<StudentTermStatisticsResponse> {

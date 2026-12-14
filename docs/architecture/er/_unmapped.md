@@ -2,8 +2,8 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 10
-- ビュー数: 5
+- テーブル数: 11
+- ビュー数: 8
 
 ## ER 図
 
@@ -62,11 +62,16 @@ erDiagram
     shedlock {
         varchar name PK
     }
+    shift_budget_publication_audit_receipts {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+    }
     billing_contract_operations
     billing_contracts
     billing_customers
     billing_price_band_versions
     organizations
+    shift_schedules
     users
     billing_contract_operations ||--o| billing_customer_migrations : "operation_id"
     billing_contracts ||--o| billing_customer_migrations : "contract_id"
@@ -86,6 +91,7 @@ erDiagram
     organizations |o..o{ notifications_archive : "ID参照(FKなし) organization_id"
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
+    shift_schedules ||..o{ shift_budget_publication_audit_receipts : "ID参照(FKなし) shift_schedule_id"
 ```
 
 ## 被参照（他ドメインから）
@@ -125,6 +131,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `event_publication` | `listener_id` | 参照先テーブルを特定できない |
 | `notifications_archive` | `actor_id` | 参照先テーブルを特定できない |
 | `report_actions_archive` | `report_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_audit_receipts` | `execution_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -318,10 +325,24 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `locked_at` | `timestamp(3)` | NO | `CURRENT_TIMESTAMP(3)` （式） |  |
 | `locked_by` | `varchar(255)` | NO | （なし） |  |
 
+### `shift_budget_publication_audit_receipts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+| `event_type` | `varchar(100)` | NO | （なし） |  |
+| `organization_key` | `varchar(22)` | NO | （なし） |  |
+
 ## ビュー
 
 - `v_announcement_reads_by_person` （列: id, announcement_feed_id, user_id, read_at）
+- `v_auth_landing_active_user_count` （列: total）
+- `v_organization_landing_organization_count` （列: total）
 - `v_repair_fund_balance` （列: scope_type, scope_id, balance, as_of_date）
 - `v_repair_fund_yearly_summary` （列: scope_type, scope_id, fiscal_year_id, fiscal_year_name, total_income, total_expense）
 - `v_repair_plan_summary` （列: scope_type, scope_id, planned_year, category, planned_count, total_estimated）
 - `v_survey_responses_by_person` （列: id, survey_id, question_id, user_id, option_id, text_response, created_at, updated_at, is_proxy_input, proxy_input_record_id）
+- `v_team_landing_team_count` （列: total）

@@ -1,6 +1,5 @@
 package com.mannschaft.app.shift.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -30,7 +29,6 @@ public class ShiftHourlyRateAuthorizer {
 
     private static final String TEAM = "TEAM";
 
-    private final AccessControlService accessControlService;
     private final ShiftManageAccessGate manageGate;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -44,14 +42,16 @@ public class ShiftHourlyRateAuthorizer {
      */
     public void checkHourlyRateAccess(Long currentUserId, Long targetUserId, Long teamId) {
         if (currentUserId.equals(targetUserId)) {
-            accessControlService.checkMembership(currentUserId, teamId, TEAM);
+            // 本人の時給の閲覧は中身を返す読み取り。在籍かつ親チーム上限の内側（CMP-261124-0159 PR-W5）。
+            scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, TEAM);
             return;
         }
         // 他メンバーの時給: 管理者に加えて、時給閲覧切替 ON の DEPUTY_ADMIN にも閲覧だけ許す。
         if (!manageGate.canViewHourlyRates(currentUserId, teamId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        accessControlService.checkMembership(targetUserId, teamId, TEAM);
+        // 管理者の既存判定（canViewHourlyRates。在籍＋上限を含む）に、対象の在籍・上限を AND する。
+        scopeContentAccessGate.checkScopeContentAccess(targetUserId, teamId, TEAM);
     }
 
     /**
@@ -80,6 +80,7 @@ public class ShiftHourlyRateAuthorizer {
      */
     public void checkHourlyRateWriteAccess(Long currentUserId, Long targetUserId, Long teamId) {
         manageGate.requireManage(currentUserId, teamId);
-        accessControlService.checkMembership(targetUserId, teamId, TEAM);
+        // 対象の在籍確認（応答に中身を載せない書き込み側の確認。F00 §20.5.1）。
+        scopeContentAccessGate.checkMembershipForWrite(targetUserId, teamId, TEAM);
     }
 }

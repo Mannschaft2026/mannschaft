@@ -37,7 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/todo-budget/links")
 @Tag(name = "TODO 予算紐付 (F08.7)",
      description = "Phase 9-γ: TODO/プロジェクトと予算割当の紐付 API")

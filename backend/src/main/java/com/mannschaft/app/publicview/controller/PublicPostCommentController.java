@@ -1,10 +1,13 @@
 package com.mannschaft.app.publicview.controller;
 
+import com.mannschaft.app.cms.service.BlogPostIdReadGate;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
+import com.mannschaft.app.publicview.error.PublicViewErrorCode;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +43,15 @@ import java.util.UUID;
  * </ul>
  *
  * <p>レート制限は {@link com.mannschaft.app.publicview.filter.PublicApiRateLimitFilter} が担う。</p>
+ *
+ * <p><b>コメント対象の判定（CMP-261125-2120）</b>: 一覧・投稿は、サービスを呼ぶ前に
+ * {@link BlogPostIdReadGate#isPublicCommentTarget} で「未ログイン公開ページの記事詳細で見える記事か」
+ * （記事が PUBLIC・PUBLISHED・public_visible、スコープが公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、
+ * titleHidden の有料ゲートを満たす。個人記事は対象外）を判定し、見えない記事は不存在 ID と同一の
+ * {@link PublicViewErrorCode#PUBLIC_008}（404）にする（存在オラクル対策）。判定は他ドメイン（cms / team / organization /
+ * payment）の Service をそれぞれの取引で呼ぶため、{@code @Transactional} を持つサービスの中ではなく、取引の外の
+ * ここで呼ぶ（中から呼ぶと取引が越境する。D-3T 番人、CLAUDE.md DB 設計の原則 #5。{@code BlogScopeAccessGuard} と同じ方式）。
+ * サービス側の {@code validatePublicPost}（記事自体の公開条件）は従来どおり残る。</p>
  */
 @RestController
 @RequestMapping("/api/v1/public/blog-posts/{postId}/comments")
@@ -48,6 +60,7 @@ import java.util.UUID;
 public class PublicPostCommentController {
 
     private final PublicPostCommentService commentService;
+    private final BlogPostIdReadGate blogPostIdReadGate;
 
     /**
      * 指定した公開投稿のコメント一覧を取得する（未ログインでも閲覧可能）。
@@ -77,12 +90,14 @@ public class PublicPostCommentController {
     @GetMapping
     @Operation(
             summary = "公開投稿コメント一覧取得（未ログイン公開）",
-            description = "未ログインでも実行可能。public_visible=true かつ visibility=PUBLIC かつ"
-                    + " status=PUBLISHED の BlogPost のコメント一覧を返す。"
-                    + " 対象投稿が存在しないか非公開の場合は 404。")
+            description = "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・"
+                    + "visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・"
+                    + "未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。"
+                    + " それ以外は不存在と同一の 404（PUBLIC_008）。")
     public ResponseEntity<Page<PublicPostCommentResponse>> getComments(
             @PathVariable Long postId,
             @PageableDefault(size = 20) Pageable pageable) {
+        assertCommentTarget(postId, SecurityUtils.getCurrentUserIdOrNull());
         return ResponseEntity.ok(commentService.getComments(postId, pageable));
     }
 
@@ -97,9 +112,9 @@ public class PublicPostCommentController {
      * @return 作成されたコメント（201 Created）
      *
      * <p><b>認可方式（{@link AuthorizedInService} メソッド付与）</b>:
-     * {@code PublicPostCommentService#postComment} が {@code validatePublicPost} で
-     * postId が公開条件（visibility=PUBLIC・status=PUBLISHED・public_visible=true）を
-     * 満たすことを検証し、authorId は {@code SecurityUtils.getCurrentUserId()} に束縛される。
+     * 本 Controller が {@link BlogPostIdReadGate#isPublicCommentTarget} で postId が公開ページの記事詳細で見える記事
+     * （記事の公開条件・スコープの公開状態・titleHidden の有料ゲート。CMP-261125-2120）であることを検証し、
+     * {@code PublicPostCommentService#postComment} が {@code validatePublicPost} で記事自体の公開条件を再確認し、authorId は {@code SecurityUtils.getCurrentUserId()} に束縛される。
      * 認可根治戦役 Wave6 監査済。</p>
      */
     @AuthorizedInService
@@ -107,13 +122,16 @@ public class PublicPostCommentController {
     @Operation(
             summary = "公開投稿コメント投稿（ログイン必須）",
             description = "ログイン済みユーザーのみ実行可能。"
-                    + " 対象投稿が存在しないか非公開の場合は 404（PUBLIC_008）。"
+                    + " 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・"
+                    + "titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。"
                     + " 未ログインの場合は 401。")
     public ResponseEntity<PublicPostCommentResponse> postComment(
             @PathVariable Long postId,
             @RequestBody @Valid PublicPostCommentRequest request,
             Authentication authentication) {
         Long authorId = SecurityUtils.getCurrentUserId();
+        // titleHidden の有料ゲートは投稿者自身の課金状態で判定する
+        assertCommentTarget(postId, authorId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(commentService.postComment(postId, authorId, request));
     }
@@ -150,6 +168,19 @@ public class PublicPostCommentController {
         boolean isAdmin = isAdminOrSystemAdmin(authentication);
         commentService.deleteComment(commentId, requestUserId, isAdmin);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 記事がコメント対象（公開ページの記事詳細で見える記事）でなければ、不存在 ID と同一の
+     * {@link PublicViewErrorCode#PUBLIC_008}（404）を投げる。
+     *
+     * @param postId       対象 BlogPost の ID
+     * @param viewerUserId 閲覧者 ID（未ログインは null）
+     */
+    private void assertCommentTarget(Long postId, Long viewerUserId) {
+        if (!blogPostIdReadGate.isPublicCommentTarget(postId, viewerUserId)) {
+            throw new BusinessException(PublicViewErrorCode.PUBLIC_008);
+        }
     }
 
     /**

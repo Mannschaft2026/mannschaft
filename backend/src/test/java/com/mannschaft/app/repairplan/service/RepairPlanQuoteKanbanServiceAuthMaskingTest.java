@@ -199,6 +199,21 @@ class RepairPlanQuoteKanbanServiceAuthMaskingTest {
     // ヘルパー
     // ─────────────────────────────────────────────────────────────────────
 
+    @org.junit.jupiter.api.Test
+    @DisplayName("IDOR: URL のスコープと異なるスコープのカンバンは不在と同一の KANBAN_NOT_FOUND（別チームの ID を引いても何も返さない）")
+    void getKanban_urlScopeMismatch_isNotFound() {
+        when(kanbanRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(kanbanId, ORG_ID))
+                .thenReturn(Optional.of(kanban("FULL", LocalDateTime.now().plusDays(1))));
+
+        for (Object[] other : new Object[][]{{"TEAM", SCOPE_ID}, {SCOPE_TYPE, SCOPE_ID + 1}}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> service.requireKanbanInScope(kanbanId, ORG_ID, (String) other[0], (Long) other[1]))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                    .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
+                    .isEqualTo(com.mannschaft.app.repairplan.RepairPlanErrorCode.KANBAN_NOT_FOUND);
+        }
+    }
+
     private void stubMember() {
         // 非管理者: SYSTEM_ADMIN でも scope ADMIN でもない
         lenient().when(accessControlService.isSystemAdmin(MEMBER_USER)).thenReturn(false);

@@ -35,6 +35,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const matchId = String(route.params.matchId)
 const { t } = useI18n()
 const notification = useNotification()
@@ -366,7 +367,7 @@ async function loadPage(): Promise<void> {
   loading.value = false
 }
 
-onMounted(loadPage)
+onGateOk(loadPage)
 
 onBeforeUnmount(() => {
   disposed = true
@@ -612,6 +613,13 @@ function goOvertime(): void {
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-2xl pb-28">
     <div class="mb-2 flex items-center gap-2">
       <PageHeader
@@ -900,6 +908,8 @@ function goOvertime(): void {
         @copy-previous="copyPreviousStarters()"
         @add-manual="addManualPlayer"
       />
+    </template>
+  </div>
     </template>
   </div>
 </template>

@@ -5,6 +5,9 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createI18n } from 'vue-i18n'
 import { computed, nextTick, ref } from 'vue'
 import ScopeDashboard from './ScopeDashboard.vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 import type { ViewerRole } from '~/types/dashboard'
 import ja from '~/locales/ja/dashboard.json'
 import en from '~/locales/en/dashboard.json'
@@ -85,7 +88,7 @@ function mountDashboard(
 }
 
 describe('ScopeDashboard 公開閲覧者案内', () => {
-  beforeEach(() => { localStorage.clear(); featureVisible.mockReset().mockReturnValue(true); reorderAll.mockReset(); widgetKeys.value = ['timeline', 'chat', 'blog']; individuallyHidden.value = []; displayGrid.value = false })
+  beforeEach(() => { setActivePinia(createPinia()); useFeatureFlagStore().closureState = 'open'; useFeatureFlagStore().flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true])); localStorage.clear(); featureVisible.mockReset().mockReturnValue(true); reorderAll.mockReset(); widgetKeys.value = ['timeline', 'chat', 'blog']; individuallyHidden.value = []; displayGrid.value = false })
 
   it.each(Object.keys(locales) as (keyof typeof locales)[])(
     '%s: 組織の案内を実翻訳で表示する',

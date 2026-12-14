@@ -16,7 +16,7 @@
       "title": "Circulation details",
       "close": "Close",
       "cancel": "Cancel",
-      "forbidden": "You do not have permission to view this circulation (you are not a recipient).",
+      "not_found": "This circulation was not found or cannot be viewed (drafts are visible only to their author and administrators).",
       "load_failed": "Failed to load the circulation",
       "unknown_user": "Unknown user",
       "created_by": "{name}",
@@ -41,6 +41,15 @@
         "placeholder": "Enter a comment",
         "submit": "Post comment",
         "failed": "Failed to post the comment"
+      },
+      "skip": {
+        "button": "Skip",
+        "confirm_self": "Skip your circulation?",
+        "confirm_admin": "Skip the circulation for {name}?",
+        "reason": "Reason (1–255 characters)",
+        "confirm": "Confirm skip",
+        "success": "Skipped successfully",
+        "failed": "Failed to skip"
       }
     },
     "create": {

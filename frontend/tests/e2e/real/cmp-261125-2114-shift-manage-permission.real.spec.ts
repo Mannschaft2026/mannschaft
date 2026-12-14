@@ -345,7 +345,7 @@ test('DEPUTY（権限なし・切替 OFF）: 操作の導線が出ず、案内�
 
   // 変更依頼: 案内が出て、審査（承認・却下）の操作は出ない
   await visit(page, crUrl())
-  await expect(page.getByTestId('shift-manage-notice-deputy')).toBeVisible()
+  await expect(page.getByTestId('shift-manage-notice-deputy-requests')).toBeVisible()
 
   // ボード: 案内が出て、自動割当は出ない。割当は masked（ADMIN・MANAGE_SHIFTS 付き DEPUTY が割り当てた人が見えない）
   await visit(page, boardUrl())

@@ -56,6 +56,7 @@ class TeamPaymentRequestControllerTest {
 
     @Mock private PaymentRequestService paymentRequestService;
     @Mock private PaymentRequestPaymentCoordinator paymentCoordinator;
+    @Mock private com.mannschaft.app.common.TeamContentCapGuard teamContentCapGuard;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -65,7 +66,7 @@ class TeamPaymentRequestControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        TeamPaymentRequestController controller = new TeamPaymentRequestController(paymentRequestService, paymentCoordinator);
+        TeamPaymentRequestController controller = new TeamPaymentRequestController(paymentRequestService, paymentCoordinator, teamContentCapGuard);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

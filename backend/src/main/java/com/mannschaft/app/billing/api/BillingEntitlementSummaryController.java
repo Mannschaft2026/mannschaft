@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code teams/{teamId}}＝当該チームのメンバー以上／{@code organizations/{orgId}}＝当該組織のメンバー以上。
  * 閲覧はメンバー可・契約変更は ADMIN のみ（別 Controller）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - 権利サマリ", description = "F20.1 スコープの権利サマリ")

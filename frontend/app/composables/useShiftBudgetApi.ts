@@ -9,6 +9,11 @@ import type {
   AllocationListResponse,
   AllocationResponse,
   AllocationUpdateRequest,
+  ClosePeriodListResponse,
+  ClosingSettingChangeRequest,
+  ClosingSettingsResponse,
+  ConfirmedConsumptionListResponse,
+  ConfirmedConsumptionReleaseResponse,
   ConsumptionSummaryResponse,
   FailedEventResponse,
   FailedEventStatus,
@@ -45,8 +50,8 @@ export function useShiftBudgetApi() {
   /**
    * 共通: 組織スコープヘッダを生成。
    */
-  function orgHeaders(organizationId: string): Record<string, string> {
-    return { 'X-Organization-Id': organizationId }
+  function orgHeaders(organizationId: number): Record<string, string> {
+    return { 'X-Organization-Id': String(organizationId) }
   }
 
   // ===== 逆算 API（Phase 9-α。team_id 指定時は組織ヘッダ必須） =====
@@ -58,7 +63,7 @@ export function useShiftBudgetApi() {
    */
   async function calculateRequiredSlots(
     request: RequiredSlotsRequest,
-    organizationId?: string,
+    organizationId?: number,
   ): Promise<RequiredSlotsResponse> {
     const res = await api<{ data: RequiredSlotsResponse }>(`${BASE}/calc/required-slots`, {
       method: 'POST',
@@ -74,7 +79,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当一覧を取得する（ページング）。
    */
   async function listAllocations(
-    organizationId: string,
+    organizationId: number,
     page = 0,
     size = 20,
   ): Promise<AllocationListResponse> {
@@ -90,7 +95,7 @@ export function useShiftBudgetApi() {
 
   /** 作成フォームに表示する、現在の組織で選択可能な候補を取得する。 */
   async function getAllocationOptions(
-    organizationId: string,
+    organizationId: number,
     kind: AllocationOptionKind,
     options: {
       fiscalYearId?: number
@@ -116,7 +121,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当を作成する（BUDGET_ADMIN 必須）。
    */
   async function createAllocation(
-    organizationId: string,
+    organizationId: number,
     request: AllocationCreateRequest,
   ): Promise<AllocationResponse> {
     const res = await api<{ data: AllocationResponse }>(`${BASE}/allocations`, {
@@ -131,7 +136,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当の詳細を取得する。
    */
   async function getAllocation(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<AllocationResponse> {
     const res = await api<{ data: AllocationResponse }>(`${BASE}/allocations/${id}`, {
@@ -144,7 +149,7 @@ export function useShiftBudgetApi() {
    * シフト予算割当を更新する（楽観ロック / BUDGET_ADMIN 必須）。
    */
   async function updateAllocation(
-    organizationId: string,
+    organizationId: number,
     id: number,
     request: AllocationUpdateRequest,
   ): Promise<AllocationResponse> {
@@ -159,7 +164,7 @@ export function useShiftBudgetApi() {
   /**
    * シフト予算割当を論理削除する（BUDGET_ADMIN 必須）。
    */
-  async function deleteAllocation(organizationId: string, id: number): Promise<void> {
+  async function deleteAllocation(organizationId: number, id: number): Promise<void> {
     await api(`${BASE}/allocations/${id}`, {
       method: 'DELETE',
       headers: orgHeaders(organizationId),
@@ -167,11 +172,41 @@ export function useShiftBudgetApi() {
   }
 
   /**
+   * 割当の確定済み消化の一覧と解除可否を取得する（BUDGET_ADMIN。CMP-260910-1558）。
+   */
+  async function listConfirmedConsumptions(
+    organizationId: number,
+    allocationId: number,
+  ): Promise<ConfirmedConsumptionListResponse> {
+    const res = await api<{ data: ConfirmedConsumptionListResponse }>(
+      `${BASE}/allocations/${allocationId}/confirmed-consumptions`,
+      { headers: orgHeaders(organizationId) },
+    )
+    return res.data
+  }
+
+  /**
+   * 会計未計上の確定済み消化を解除する（BUDGET_ADMIN・理由必須。CMP-260910-1558）。
+   * 会計計上済みの割当は 409 SHIFT_BUDGET_034 で拒否される。
+   */
+  async function releaseConfirmedConsumptions(
+    organizationId: number,
+    allocationId: number,
+    reason: string,
+  ): Promise<ConfirmedConsumptionReleaseResponse> {
+    const res = await api<{ data: ConfirmedConsumptionReleaseResponse }>(
+      `${BASE}/allocations/${allocationId}/confirmed-consumptions/release`,
+      { method: 'POST', headers: orgHeaders(organizationId), body: { reason } },
+    )
+    return res.data
+  }
+
+  /**
    * 割当の消化サマリを取得する。
    * BUDGET_ADMIN 保有時のみ {@code by_user} に実データが入る。
    */
   async function getConsumptionSummary(
-    organizationId: string,
+    organizationId: number,
     allocationId: number,
   ): Promise<ConsumptionSummaryResponse> {
     const res = await api<{ data: ConsumptionSummaryResponse }>(
@@ -187,7 +222,7 @@ export function useShiftBudgetApi() {
    * TODO/プロジェクトと予算割当を紐付ける。
    */
   async function createTodoBudgetLink(
-    organizationId: string,
+    organizationId: number,
     request: TodoBudgetLinkCreateRequest,
   ): Promise<TodoBudgetLinkResponse> {
     const res = await api<{ data: TodoBudgetLinkResponse }>(TODO_LINK_BASE, {
@@ -201,7 +236,7 @@ export function useShiftBudgetApi() {
   /**
    * TODO/プロジェクトの予算紐付を削除する。
    */
-  async function deleteTodoBudgetLink(organizationId: string, id: number): Promise<void> {
+  async function deleteTodoBudgetLink(organizationId: number, id: number): Promise<void> {
     await api(`${TODO_LINK_BASE}/${id}`, {
       method: 'DELETE',
       headers: orgHeaders(organizationId),
@@ -214,7 +249,7 @@ export function useShiftBudgetApi() {
    * 閾値超過警告の一覧を取得する（新しい順）。
    */
   async function listAlerts(
-    organizationId: string,
+    organizationId: number,
     page = 0,
     size = 20,
   ): Promise<AlertResponse[]> {
@@ -231,7 +266,7 @@ export function useShiftBudgetApi() {
    * 警告に対して承認応答する（BUDGET_ADMIN 必須）。
    */
   async function acknowledgeAlert(
-    organizationId: string,
+    organizationId: number,
     id: number,
     request?: AlertAcknowledgeRequest,
   ): Promise<AlertResponse> {
@@ -259,13 +294,59 @@ export function useShiftBudgetApi() {
     return res.data
   }
 
+  // ===== 締め日・締め期間（CMP-260909-2152 PR-α） =====
+
+  /**
+   * 組織の締め日設定と変更履歴を取得する（BUDGET_VIEW 以上）。
+   */
+  async function getClosingSettings(organizationId: number): Promise<ClosingSettingsResponse> {
+    const res = await api<{ data: ClosingSettingsResponse }>(`${BASE}/closing-settings`, {
+      headers: orgHeaders(organizationId),
+    })
+    return res.data
+  }
+
+  /**
+   * 締め日を変更する（BUDGET_ADMIN 必須）。最新の設定を返す。
+   * 組織は X-Organization-Id で渡すため、ボディに organization_id を入れない。
+   */
+  async function changeClosingSetting(
+    organizationId: number,
+    request: ClosingSettingChangeRequest,
+  ): Promise<ClosingSettingsResponse> {
+    const res = await api<{ data: ClosingSettingsResponse }>(`${BASE}/closing-settings/changes`, {
+      method: 'POST',
+      headers: orgHeaders(organizationId),
+      body: request,
+    })
+    return res.data
+  }
+
+  /**
+   * 組織の締め期間一覧を取得する。from / to は期間キー（YYYY-MM、範囲は 36 か月以内）。
+   */
+  async function listClosePeriods(
+    organizationId: number,
+    from: string,
+    to: string,
+  ): Promise<ClosePeriodListResponse> {
+    const query = new URLSearchParams()
+    query.set('from', from)
+    query.set('to', to)
+    const res = await api<{ data: ClosePeriodListResponse }>(
+      `${BASE}/close-periods?${query.toString()}`,
+      { headers: orgHeaders(organizationId) },
+    )
+    return res.data
+  }
+
   // ===== 失敗イベント（Phase 10-β） =====
 
   /**
    * 失敗イベント一覧を取得する（status で絞り込み可、新しい順）。
    */
   async function listFailedEvents(
-    organizationId: string,
+    organizationId: number,
     status?: FailedEventStatus | null,
     page = 0,
     size = 20,
@@ -285,7 +366,7 @@ export function useShiftBudgetApi() {
    * 失敗イベントを手動で再実行する（BUDGET_ADMIN 必須、EXHAUSTED にも適用可）。
    */
   async function retryFailedEvent(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
@@ -299,7 +380,7 @@ export function useShiftBudgetApi() {
    * 失敗イベントを手動補正済としてマークする（BUDGET_ADMIN 必須）。
    */
   async function resolveFailedEvent(
-    organizationId: string,
+    organizationId: number,
     id: number,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
@@ -319,6 +400,8 @@ export function useShiftBudgetApi() {
     getAllocation,
     updateAllocation,
     deleteAllocation,
+    listConfirmedConsumptions,
+    releaseConfirmedConsumptions,
     getConsumptionSummary,
     // TODO 紐付
     createTodoBudgetLink,
@@ -328,6 +411,10 @@ export function useShiftBudgetApi() {
     acknowledgeAlert,
     // 月次締め
     executeMonthlyClose,
+    // 締め日・締め期間
+    getClosingSettings,
+    changeClosingSetting,
+    listClosePeriods,
     // 失敗イベント
     listFailedEvents,
     retryFailedEvent,

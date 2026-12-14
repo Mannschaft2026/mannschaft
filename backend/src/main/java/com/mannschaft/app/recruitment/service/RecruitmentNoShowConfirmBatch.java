@@ -45,7 +45,7 @@ public class RecruitmentNoShowConfirmBatch {
      * 毎時0分に実行。24h 経過した仮マーク NO_SHOW を確定する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_RECRUITMENT_ENABLED",
+            gateKeys = {"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "仮マークは DB に残り 24h 経過という時刻条件で再判定できるため、止めても確定が遅れるだけで既存行は失われない")
     @BatchEndpoint(name = "recruitment-no-show-confirm-hourly", description = "24h 経過した NO_SHOW 仮マークを毎時 0 分に確定する")
     @Scheduled(cron = "0 0 * * * *")

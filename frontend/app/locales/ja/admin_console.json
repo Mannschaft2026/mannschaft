@@ -63,6 +63,7 @@
       "admin": "管理者",
       "backToMember": "メンバービューに戻る",
       "openConsole": "管理コンソールを開く",
+      "widgetListFetchFailed": "管理者ウィジェットの一覧を取得できませんでした。一部のカードを表示できません",
       "widgets": {
         "approvals": "承認待ち",
         "console": "管理コンソール",

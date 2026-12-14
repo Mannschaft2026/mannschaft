@@ -7,6 +7,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -28,8 +29,6 @@ import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -127,6 +126,11 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
     private ShiftRequestFacade requestFacade;
     @Autowired
     private ShiftRequestService requestService;
+    /** CMP-261204-2259: 持ち主でない管理者の削除は管理者入力の tx 本体へ進む。 */
+    @Autowired
+    private com.mannschaft.app.shift.service.ShiftRequestAdminInputService adminInputService;
+    @Autowired
+    private com.mannschaft.app.auth.service.AuditLogService auditLogService;
     @Autowired
     private ShiftPositionFacade positionFacade;
     @Autowired
@@ -481,17 +485,23 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
                 adminId, teamId, memberId, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> requestService.resolveRequestScope(r1));
         long bodyQueries = countStatements(() -> requestService.deleteRequest(r2));
+        Long r4 = newRequest(memberId, LocalDate.of(2026, 3, 5));
+        long adminBodyQueries = countStatements(() -> adminInputService.delete(r4, adminId));
+        long auditQueries = countStatements(() -> auditLogService.recordSync(
+                "SHIFT_REQUEST_ADMIN_DELETED", adminId, memberId, teamId, null, null, null, null, "{}"));
         long facadeQueries = countStatements(() -> requestFacade.deleteRequest(r3, adminId));
-        System.out.printf("[AC-18 request.delete] gate=%d scope=%d body=%d facade=%d%n",
-                gateQueries, scopeQueries, bodyQueries, facadeQueries);
+        System.out.printf("[AC-18 request.delete] gate=%d scope=%d body=%d adminBody=%d audit=%d facade=%d%n",
+                gateQueries, scopeQueries, bodyQueries, adminBodyQueries, auditQueries, facadeQueries);
 
         // scope 解決: 希望 → 親スケジュールの 2 本。
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(2L);
-        // tx 本体: 読み直し（scope 解決と同じ 2 本。親は FOR UPDATE）＋ 論理削除の UPDATE 1 本。
+        // 本人の tx 本体: 読み直し（scope 解決と同じ 2 本。親は FOR UPDATE）＋ 論理削除の UPDATE 1 本。
         // 是正前の本体（認可を除く）も同じ 3 本だったので、増えたのは scope 解決の 1 巡（= scope と同数）。
         assertThat(bodyQueries).as("tx 本体のクエリ数").isEqualTo(scopeQueries + 1);
-        // 合計 = scope 解決 + 認可 + tx 本体（Facade が余計なクエリを足していない＝認可のクエリ数は Gate 単体のまま）。
-        assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+        // 合計 = scope 解決 + 認可 + tx 本体 + 監査ログ（Facade が余計なクエリを足していない＝認可のクエリ数は Gate 単体のまま）。
+        // CMP-261204-2259: 持ち主でない管理者の削除は管理者入力（状態の current read を足した tx 本体）と監査ログ 1 件を通る。
+        assertThat(facadeQueries).as("Facade 全体")
+                .isEqualTo(scopeQueries + gateQueries + adminBodyQueries + auditQueries);
     }
 
     @Test
@@ -516,12 +526,19 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
     }
 
+    /**
+     * 現在スレッドが発行した SQL だけを数える（{@link SqlIntentCounter} の現在スレッド測定窓）。
+     *
+     * <p>CMP-261204-2259: 管理者入力の経路は確定後に本人通知を {@code AFTER_COMMIT}・非同期（event-pool）で送る。
+     * 全スレッドを数える Hibernate の {@code Statistics} だと非同期スレッドのクエリが測定窓へ不定に紛れ込むため、
+     * 要求スレッドのクエリだけを数える（通知の listener を {@code @MockitoBean} で差し替えると構成キーが増え、
+     * テストコンテキストが 1 つ増えるので使わない。通知そのものは ShiftRequestAdminInputNotificationIT が検証する）。</p>
+     */
     private long countStatements(Runnable action) {
-        Statistics statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
-        action.run();
-        return statistics.getPrepareStatementCount();
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

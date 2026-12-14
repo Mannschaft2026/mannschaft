@@ -58,6 +58,12 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     private Long scheduleId;
     private boolean authorOwned;
     private boolean operatorOwned;
+    /** 予定専用権限テストが作った MEMBER ユーザー（後始末で消す）。 */
+    private Long createdMemberId;
+    /** このクラスが新規に足した permissions 行の名前（元から在った行は触らない）。 */
+    private final List<String> createdPermissionNames = new java.util.ArrayList<>();
+    /** このクラスが新規に足した MEMBER の role_permissions 行の権限名（元から在った行は触らない）。 */
+    private final List<String> createdMemberCeilingNames = new java.util.ArrayList<>();
 
     @BeforeEach
     void setup() {
@@ -80,7 +86,20 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
     void cleanup() {
         if (!authorOwned && !operatorOwned) return;
         tx.executeWithoutResult(status -> {
+            // 先に足した天井（role_permissions）→ 権限（permissions）の順で、自分が足した行だけを消す。
+            // 残すと後続クラスの天井用意（ON DUPLICATE KEY UPDATE）と組み合わさり、is_default=0 の行が
+            // 他クラスの前提を崩す（CI で AdminScopeControllersAuthzContractIT の member-permissions が 500）。
+            for (String name : createdMemberCeilingNames) {
+                em.createNativeQuery("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name='MEMBER' AND p.name=:name")
+                        .setParameter("name", name).executeUpdate();
+            }
+            for (String name : createdPermissionNames) {
+                em.createNativeQuery("DELETE FROM permissions WHERE name=:name").setParameter("name", name).executeUpdate();
+            }
             if (authorOwned) {
+                // member-permissions の PUT が commit したスコープ上書きと認可キャッシュ世代を消す。
+                em.createNativeQuery("DELETE FROM team_role_permissions WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
+                em.createNativeQuery("DELETE FROM role_permission_cache_generations WHERE scope_type='TEAM' AND scope_id=:id").setParameter("id", teamId).executeUpdate();
                 em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN (SELECT id FROM activity_results WHERE schedule_id=:id)").setParameter("id", scheduleId).executeUpdate();
                 em.createNativeQuery("DELETE FROM activity_results WHERE schedule_id=:id").setParameter("id", scheduleId).executeUpdate();
                 em.createNativeQuery("DELETE FROM schedules WHERE id=:id").setParameter("id", scheduleId).executeUpdate();
@@ -93,12 +112,18 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
                         .setParameter("id", OPERATOR).executeUpdate();
                 em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", OPERATOR).executeUpdate();
             }
+            if (createdMemberId != null) {
+                em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", createdMemberId).executeUpdate();
+            }
             if (authorOwned) {
                 em.createNativeQuery("DELETE FROM users WHERE id=:id").setParameter("id", AUTHOR).executeUpdate();
             }
         });
         authorOwned = false;
         operatorOwned = false;
+        createdMemberId = null;
+        createdPermissionNames.clear();
+        createdMemberCeilingNames.clear();
     }
 
     private void insertOwnedUser(long userId) {
@@ -192,13 +217,16 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
         JsonNode activity = create();
         long member = 940200102L;
         tx.executeWithoutResult(status -> {
-            MembershipTestHelper.insertActiveUser(em, member);
+            insertOwnedUser(member);
+            createdMemberId = member;
             MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             for (String permission : List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
-                em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
+                int permissionInserted = em.createNativeQuery("INSERT INTO permissions(name,display_name,scope,created_at,updated_at) SELECT :name,:name,'TEAM',NOW(),NOW() FROM DUAL WHERE NOT EXISTS(SELECT 1 FROM permissions WHERE name=:name)")
                         .setParameter("name", permission).executeUpdate();
-                em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
+                if (permissionInserted > 0) createdPermissionNames.add(permission);
+                int ceilingInserted = em.createNativeQuery("INSERT INTO role_permissions(role_id,permission_id,is_default,created_at) SELECT r.id,p.id,0,NOW() FROM roles r CROSS JOIN permissions p WHERE r.name='MEMBER' AND p.name=:name AND NOT EXISTS(SELECT 1 FROM role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id=p.id)")
                         .setParameter("name", permission).executeUpdate();
+                if (ceilingInserted > 0) createdMemberCeilingNames.add(permission);
             }
             activities.findById(activity.path("id").asLong()).orElseThrow().publish();
         });

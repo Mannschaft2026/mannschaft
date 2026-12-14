@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  isAcceptedDatePickerManualInput,
+  keepInvalidDatePickerText,
+  normalizeManualDateInput,
+} from '~/utils/primevueDatePickerManualInput'
 import type {
   ShiftScheduleResponse,
   ShiftScheduleStatus,
@@ -87,7 +92,7 @@ async function load() {
   loading.value = true
   try {
     schedules.value = await listSchedules(
-      String(selectedTeamId.value),
+      selectedTeamId.value,
       fromDate.value || undefined,
       toDate.value || undefined,
     )
@@ -153,37 +158,20 @@ const createForm = ref<CreateForm>({
 const deadlineInvalid = ref(false)
 // カレンダー選択直前の値（日付だけ選んだ初回かを判定する）
 let deadlineBeforeSelect: Date | null = null
-const DEADLINE_TEXT = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/
-
-/** 手入力文字列が実在する日時なら true（空は「締切なし」で有効）。 */
-function isValidDeadlineText(text: string): boolean {
-  const trimmed = text.trim()
-  if (trimmed === '') return true
-  const m = DEADLINE_TEXT.exec(trimmed)
-  if (!m) return false
-  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4] ?? '0', m[5] ?? '0'].map(Number) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-  ]
-  if (h > 23 || mi > 59) return false
-  const date = new Date(y, mo - 1, d, h, mi)
-  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d
-}
-
-function onDeadlineTextInput(text: string) {
-  deadlineInvalid.value = !isValidDeadlineText(text)
-}
+const DEADLINE_TEXT = /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}$/
 
 function onDeadlineInput(event: Event) {
-  onDeadlineTextInput((event.target as HTMLInputElement | null)?.value ?? '')
+  const text = (event.target as HTMLInputElement).value
+  deadlineInvalid.value = !isAcceptedDatePickerManualInput(event)
+    || (text !== '' && !DEADLINE_TEXT.test(normalizeManualDateInput(text, 'yy/mm/dd').trim()))
 }
 
-function onDeadlineBlur(event: { value?: string }) {
-  onDeadlineTextInput(event.value ?? '')
-}
+watch(showCreateDialog, (visible) => {
+  if (!visible && deadlineInvalid.value) {
+    createForm.value.requestDeadline = null
+    deadlineInvalid.value = false
+  }
+})
 
 function onDeadlineUpdate(value: Date | Date[] | (Date | null)[] | null | undefined) {
   deadlineBeforeSelect = createForm.value.requestDeadline
@@ -221,7 +209,7 @@ async function handleCreate() {
         : undefined,
       note: createForm.value.note.trim() || undefined,
     }
-    await createSchedule(String(selectedTeamId.value), payload)
+    await createSchedule(selectedTeamId.value, payload)
     success(t('shift.index.createSuccess'))
     showCreateDialog.value = false
     createForm.value = { title: '', startDate: '', endDate: '', requestDeadline: null, note: '' }
@@ -372,7 +360,7 @@ function openDetail(scheduleId: number) {
             @update:model-value="onDeadlineUpdate"
             @date-select="onDeadlineDateSelect"
             @input="onDeadlineInput"
-            @blur="onDeadlineBlur"
+            @blur="keepInvalidDatePickerText($event, deadlineInvalid)"
           />
           <small v-if="deadlineInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
             t('shift.index.formDeadlineInvalid')

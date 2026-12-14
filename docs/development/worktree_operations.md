@@ -31,7 +31,7 @@ git worktree list
 # 既定は dry-run（7日超）。対象・保持理由を確認する
 node scripts/worktree-cleanup.mjs --days 7
 
-# clean な agent-* / worktree-agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）
+# clean な agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）。対象は worktree-agent-* と、PR が MERGED かつ HEAD 一致の業務ブランチ
 node scripts/worktree-cleanup.mjs --days 7 --apply
 
 # 凱旋後の必須ゲート（1日超staleと総数60超は非0）
@@ -39,6 +39,8 @@ node scripts/worktree-cleanup.mjs --days 1 --check --limit 60
 ```
 
 > `/陣払い` は上記スクリプトへ委譲する。dirty/locked/index.lock/Git検査失敗、prunable登録、未登録ディレクトリ、junction は自動で消さず、理由を出して保持する。`frontend/node_modules` を含むjunctionはリンクだけを先に外し、リンク先は削除しない。
+
+> 業務ブランチ（`feature/*` 等）の worktree は、期限超過・clean・lock/index.lock/nested junction なしに加え、PR が MERGED かつ headRefOid がローカル HEAD と一致（または HEAD が `origin/main` の祖先）のときだけ撤去候補（`pr-merged-clean`）とする。PR は `gh pr list --state all` を `Mannschaft2026/mannschaft` と旧 `kenta-0420/mannschaft` で1回ずつまとめ取りして照合し、worktree ごとに API を叩かない。OPEN / 未マージ CLOSED / PR なし / HEAD 不一致 / 照合失敗は `pr-open` / `pr-closed-unmerged` / `pr-none` / `pr-head-mismatch` / `pr-lookup-failed` として温存する。出力末尾に理由別集計が出る。日本語出力が cp932 コンソールで化ける場合は `--out <file>`（BOM 付き UTF-8）を使う。
 
 ### 注意事項
 

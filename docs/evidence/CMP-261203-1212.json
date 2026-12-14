@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1212",
+  "scope": "app",
+  "implementation": {
+    "pr": 5543,
+    "sha": "bae2b60f71cc6ff214cf45f00cf142e5678655ab",
+    "note": "sha は実装 PR #5543 の head。main 上の squash commit は a3678fd8d",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48003216967,
+        "baseEvidenceRunIds": [
+          48002576922,
+          47995860834
+        ],
+        "fixPr": 5508,
+        "reason": "Frontend — CI の Install ジョブの npm audit が「許可されない脆弱性: high @mapbox/node-pre-gyp」（tar の新しい high 脆弱性）で main 由来で一斉に落ちた。同じ時間帯に main の push run と別ブランチ feature/CMP-261010-1814-shift-scope-not-found の run も同じステップで失敗している。PR の変更（FE のシフト画面）とは無関係。tar の監査免除を追加した #5508（2026-12-08T08:39:50Z に main へマージ）で修正"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト詳細画面（/shift/{id}）の「確定公開」は確認ダイアログを経てから公開する。キャンセル・×・Esc では公開しない（遷移 API を呼ばない）",
+      "tests": [
+        {
+          "name": "確定公開は confirmPublish に取得済みの枠を渡し、承認で遷移する",
+          "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts"
+        },
+        {
+          "name": "確定公開の確認をキャンセルすると遷移しない",
+          "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts"
+        },
+        {
+          "name": "× やマスククリックで閉じた（onHide のみ）ときは false",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "1 詳細・公開: 定員割れの枠があると警告付きの確認が出る。キャンセルと Esc では公開されず、「公開する」で公開される",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開の確認に、人員不足の枠（isSlotUnderStaffed）の件数を警告として添える。不足が無ければ添えない",
+      "tests": [
+        {
+          "name": "人員不足の枠が無ければ警告を出さず、承認で true を返す",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "isSlotUnderStaffed の枠の件数を警告に出す（割当が伏せられた枠は数えない）",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "2 詳細・公開: 定員割れの無い表では警告を添えない（通常のアイコン）。キャンセルで閉じる",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チーム一覧（ShiftScheduleList）の公開も、詳細画面と同じ確認（同じ見出し・本文・定員割れの警告）を経る。一覧では枠を取得してから判定し、取得に失敗したら確認なしで進めない",
+      "tests": [
+        {
+          "name": "枠を渡されない（一覧画面）ときは API から取得して判定する",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "枠の取得に失敗したらエラーを見せ、確認を出さず false を返す",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "公開は枠を取得して確認（定員割れの警告つき）を出し、承認で遷移する",
+          "evidence": "frontend/app/components/shift/ShiftScheduleList.spec.ts"
+        },
+        {
+          "name": "4 一覧・公開: 一覧の公開ボタンも詳細と同じ確認（同じ見出し・本文・定員割れの警告）を出す。キャンセルでは公開せず、「公開する」で公開される",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "詳細画面のアーカイブも、取り消される ToDo の件数を見せる確認を経る。キャンセルでは実行しない",
+      "tests": [
+        {
+          "name": "アーカイブは confirmArchive を通り、承認で遷移する",
+          "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts"
+        },
+        {
+          "name": "アーカイブの確認をキャンセルすると何も変わらない",
+          "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts"
+        },
+        {
+          "name": "ARCHIVE の影響件数を取得し、取り消される ToDo の件数を見せる",
+          "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+        },
+        {
+          "name": "3 詳細・アーカイブ: 取り消される ToDo の件数付きの確認が出る。キャンセルではアーカイブせず、「アーカイブする」で実行される",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "権限なし（MANAGE_SHIFTS 無しの副管理者・MEMBER）には公開・アーカイブの操作を出さず、遷移 API は 403。他テナントには表を出さず、遷移 API は 404",
+      "tests": [
+        {
+          "name": "5 権限なし（MANAGE_SHIFTS 無しの副管理者）: 詳細にも一覧にも公開・アーカイブの操作が出ない。URL 直打ちでも同じで、遷移 API は 403",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        },
+        {
+          "name": "5 権限なし（MEMBER）: 詳細にも一覧にも公開・アーカイブの操作が出ない。URL 直打ちでも同じで、遷移 API は 403",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        },
+        {
+          "name": "6 他テナント（別チームの ADMIN）: 詳細・一覧の URL 直打ちで A の表は出ず、公開・アーカイブの操作も出ない。遷移 API は 404",
+          "evidence": "frontend/tests/e2e/real/cmp-261203-1212-shift-publish-confirm.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48003216914
+    },
+    {
+      "runId": 48003216938
+    },
+    {
+      "runId": 48003216933
+    },
+    {
+      "runId": 48003216884
+    },
+    {
+      "runId": 48003216934
+    },
+    {
+      "runId": 48003217075
+    },
+    {
+      "runId": 48003216930
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5543"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/cmp-261203-1212-shift-real-e2e-20261210.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1212-exploratory.md"
+    }
+  },
+  "regressions": []
+}

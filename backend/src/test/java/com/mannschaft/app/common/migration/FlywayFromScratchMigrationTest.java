@@ -298,6 +298,61 @@ class FlywayFromScratchMigrationTest {
 
     @Test
     @Order(2)
+    @DisplayName("CMP-261021-1328: フレンドのペア一意制約と操作の所有・期限条件")
+    void friendFollowOperationSchemaPreservesPairAndOperationConstraints() throws SQLException {
+        migrateFromScratch();
+        try (Connection conn = connect();
+             var pair = conn.prepareStatement("""
+                     INSERT INTO team_friend_pair_states
+                          (id, team_a_id, team_b_id, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """);
+             var invalidOperation = conn.prepareStatement("""
+                     INSERT INTO team_friend_follow_operations
+                          (id, pair_state_id, actor_user_id, a_to_b, cancel_generation, created_follow,
+                           expires_at, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 1, TRUE, 0, TRUE,
+                             UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """)) {
+            conn.setAutoCommit(false);
+            try {
+                String pairId = UUID.randomUUID().toString();
+                pair.setString(1, pairId);
+                pair.setLong(2, 902801);
+                pair.setLong(3, 902802);
+                assertThat(pair.executeUpdate()).isEqualTo(1);
+                pair.setString(1, UUID.randomUUID().toString());
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("uk_team_friend_pair_state");
+                pair.setLong(2, 902803);
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_pair_state_order");
+                invalidOperation.setString(1, UUID.randomUUID().toString());
+                invalidOperation.setString(2, pairId);
+                assertThatThrownBy(invalidOperation::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_follow_operation_created");
+
+                try (var st = conn.createStatement();
+                     var indexes = st.executeQuery("""
+                             SELECT COLUMN_NAME FROM information_schema.STATISTICS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'team_friend_follow_operations'
+                                AND INDEX_NAME = 'idx_team_friend_follow_operation_expiry'
+                              ORDER BY SEQ_IN_INDEX
+                             """)) {
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("expires_at");
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("id");
+                    assertThat(indexes.next()).isFalse();
+                }
+            } finally {
+                conn.rollback();
+            }
+        }
+    }
+
+    @Test
+    @Order(2)
     @DisplayName("全Entityのマッピング列がFlyway実スキーマに存在する（Unknown column 事故の番人）")
     void 全Entityのマッピング列がFlywayスキーマに存在する() throws Exception {
         // given: Flyway 実スキーマ（単独実行にも耐えるよう冪等に再適用。適用済みなら no-op）
@@ -952,6 +1007,66 @@ class FlywayFromScratchMigrationTest {
                     assertThat(row.getString("COLLATION_NAME")).as("%s.%s 照合順序", table, column).isEqualTo("utf8mb4_0900_ai_ci");
                 }
                 assertThat(row.next()).isFalse();
+            }
+        }
+    }
+
+    /**
+     * CMP-261208-0559: ブログ本文の入力上限（50000 字）を和文（3 バイト/字）でも保存できるよう、本文2列が MEDIUMTEXT である。
+     * TEXT（65535 バイト）のままだと 21846 字を超える和文の作成・PUT・自動保存・リビジョン保存が 500 になる。
+     * NOT NULL・文字セット・照合順序と、本文を含む FULLTEXT 索引は変えない。
+     */
+    @Test
+    @Order(20)
+    @DisplayName("CMP-261208-0559: blog_posts.body / blog_post_revisions.body が MEDIUMTEXT で和文 50000 字を保存できる")
+    void ブログ本文2列はMEDIUMTEXTで和文50000字を保存できる() throws SQLException {
+        migrateFromScratch();
+        try (Connection conn = connect()) {
+            for (String table : List.of("blog_posts", "blog_post_revisions")) {
+                try (var statement = conn.prepareStatement("SELECT DATA_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, "
+                        + "COLLATION_NAME FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'body'")) {
+                    statement.setString(1, table);
+                    try (ResultSet row = statement.executeQuery()) {
+                        assertThat(row.next()).as("%s.body が実在する", table).isTrue();
+                        assertThat(row.getString("DATA_TYPE")).as("%s.body DATA_TYPE", table).isEqualTo("mediumtext");
+                        assertThat(row.getString("IS_NULLABLE")).as("%s.body NULL可否", table).isEqualTo("NO");
+                        assertThat(row.getString("CHARACTER_SET_NAME")).as("%s.body 文字セット", table)
+                                .isEqualTo("utf8mb4");
+                        assertThat(row.getString("COLLATION_NAME")).as("%s.body 照合順序", table)
+                                .isEqualTo("utf8mb4_0900_ai_ci");
+                    }
+                }
+            }
+            List<String> fulltextColumns = new ArrayList<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COLUMN_NAME, INDEX_TYPE FROM information_schema.STATISTICS "
+                         + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'blog_posts' "
+                         + "AND INDEX_NAME = 'ft_bp_title_body' ORDER BY SEQ_IN_INDEX")) {
+                while (rs.next()) {
+                    assertThat(rs.getString("INDEX_TYPE")).isEqualTo("FULLTEXT");
+                    fulltextColumns.add(rs.getString("COLUMN_NAME"));
+                }
+            }
+            assertThat(fulltextColumns).as("本文を含む FULLTEXT 索引は残る").containsExactly("title", "body");
+
+            String body = "あ".repeat(50_000);
+            try (Statement st = conn.createStatement()) {
+                st.execute("SET FOREIGN_KEY_CHECKS = 0");
+                st.executeUpdate("INSERT INTO blog_posts (id, user_id, title, slug, body, status, allow_comments, pinned, "
+                        + "cross_post_to_timeline, created_at, updated_at) VALUES (9905590, 1, 't', 'cmp-0559', '"
+                        + body + "', 'DRAFT', 0, 0, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+                st.executeUpdate("INSERT INTO blog_post_revisions (blog_post_id, revision_number, title, body) "
+                        + "VALUES (9905590, 1, 't', '" + body + "')");
+                try (ResultSet rs = st.executeQuery("SELECT CHAR_LENGTH(p.body), CHAR_LENGTH(r.body) FROM blog_posts p "
+                        + "JOIN blog_post_revisions r ON r.blog_post_id = p.id WHERE p.id = 9905590")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getInt(1)).as("blog_posts.body の字数").isEqualTo(50_000);
+                    assertThat(rs.getInt(2)).as("blog_post_revisions.body の字数").isEqualTo(50_000);
+                }
+                st.executeUpdate("DELETE FROM blog_post_revisions WHERE blog_post_id = 9905590");
+                st.executeUpdate("DELETE FROM blog_posts WHERE id = 9905590");
+                st.execute("SET FOREIGN_KEY_CHECKS = 1");
             }
         }
     }

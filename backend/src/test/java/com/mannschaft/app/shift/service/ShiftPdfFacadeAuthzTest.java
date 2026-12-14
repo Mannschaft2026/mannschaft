@@ -171,7 +171,7 @@ class ShiftPdfFacadeAuthzTest {
         void userRolesのみのADMINは403() {
             given(scheduleService.resolveScope(SCHEDULE_ID)).willReturn(publishedScope());
             given(manageGate.canView(REQUESTER, TEAM_ID)).willReturn(true);
-            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(false);
+            given(manageGate.canAccessContent(REQUESTER, TEAM_ID)).willReturn(false);
 
             Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
                     () -> facade.generateTeamPdf(SCHEDULE_ID, REQUESTER));
@@ -199,7 +199,7 @@ class ShiftPdfFacadeAuthzTest {
             given(scheduleService.resolveScope(SCHEDULE_ID))
                     .willReturn(scope(ShiftScheduleStatus.DRAFT, null));
             given(manageGate.canView(REQUESTER, TEAM_ID)).willReturn(true);
-            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageGate.canAccessContent(REQUESTER, TEAM_ID)).willReturn(true);
             given(accessControlService.isSupporter(REQUESTER, TEAM_ID, "TEAM")).willReturn(false);
             given(pdfService.generatePersonalPdf(SCHEDULE_ID, REQUESTER, true)).willReturn(expected);
 
@@ -229,7 +229,7 @@ class ShiftPdfFacadeAuthzTest {
             given(scheduleService.resolveScope(SCHEDULE_ID))
                     .willReturn(scope(ShiftScheduleStatus.DRAFT, null));
             given(manageGate.canView(REQUESTER, TEAM_ID)).willReturn(true);
-            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageGate.canAccessContent(REQUESTER, TEAM_ID)).willReturn(true);
             given(accessControlService.isSupporter(REQUESTER, TEAM_ID, "TEAM")).willReturn(false);
             given(pdfService.generateTeamPdf(SCHEDULE_ID, REQUESTER, true)).willReturn(expected);
 

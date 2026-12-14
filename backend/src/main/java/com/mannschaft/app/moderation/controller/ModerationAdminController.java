@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.moderation.dto.ReportResponse;
 import com.mannschaft.app.moderation.service.ContentReportService;
@@ -35,6 +36,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/admin/moderation/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/moderation/reports")
 @Tag(name = "モデレーション管理", description = "F04.5 管理者向け通報レビュー")

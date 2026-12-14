@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 
 /**
  * F03.12 Phase10 §16 DismissalDialog.vue のユニットテスト。
@@ -51,6 +52,32 @@ afterEach(() => {
 })
 
 describe('DismissalDialog.vue', () => {
+  it('不正な解散日時では通知を送らず、修正した日時だけを送信する', async () => {
+    const wrapper = await mountSuspended(DismissalDialog, {
+      props: { teamId: '10', eventId: 20, open: true },
+    })
+    const input = document.body.querySelector<HTMLInputElement>('input[role="combobox"]')!
+    const button = findByTestId<HTMLButtonElement>('dismissal-submit')!
+    input.value = '2026/12/14 13:25'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    input.value = '2026/12/14 28:25'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    button.click()
+    await flushPromises()
+    expect(mockSubmit).not.toHaveBeenCalled()
+
+    input.value = '2026/12/15 13:25'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    button.click()
+    await flushPromises()
+    expect(mockSubmit).toHaveBeenCalledExactlyOnceWith({
+      message: undefined, notifyGuardians: true, actualEndAt: new Date(2026, 11, 15, 13, 25).toISOString(),
+    })
+  })
+
   it('open=true で開いたとき notifyGuardians がデフォルト true', async () => {
     const wrapper = await mountSuspended(DismissalDialog, {
       props: { teamId: '1', eventId: 2, open: true },

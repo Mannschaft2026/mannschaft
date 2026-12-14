@@ -88,6 +88,8 @@ describe('シフト表詳細 — 削除導線', () => {
     deleteSchedule.mockResolvedValue(undefined)
     const wrapper = await mountPage()
 
+    expect(wrapper.find('[data-testid="shift-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('削除対象シフト')
     const button = wrapper.get('[data-testid="shift-schedule-delete"]')
     await button.trigger('click')
     expect(deleteSchedule).not.toHaveBeenCalled()
@@ -104,6 +106,8 @@ describe('シフト表詳細 — 削除導線', () => {
     role = 'MEMBER'
     const wrapper = await mountPage()
 
+    expect(wrapper.find('[data-testid="shift-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('削除対象シフト')
     expect(wrapper.find('[data-testid="shift-schedule-delete"]').exists()).toBe(false)
   })
 })

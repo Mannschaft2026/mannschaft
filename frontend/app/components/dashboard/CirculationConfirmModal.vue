@@ -27,12 +27,14 @@ const { t } = useI18n()
 const { showError, showSuccess } = useNotification()
 const authStore = useAuthStore()
 const { getSeals } = useSealApi()
-const { stampDocument } = useCirculationApi()
+const { skipStamp, stampDocument } = useCirculationApi()
 
 const userId = computed(() => authStore.currentUser?.id ?? null)
 const seals = ref<ElectronicSeal[]>([])
 const loadingSeals = ref(false)
 const stamping = ref(false)
+const confirmingSkip = ref(false)
+const skipping = ref(false)
 const { formatDate } = useDatetime()
 
 /** 印鑑が1つ以上あるか */
@@ -42,7 +44,13 @@ const hasSeal = computed(() => seals.value.length > 0)
 const defaultSeal = computed(() => seals.value[0] ?? null)
 
 function close() {
+  if (skipping.value) return
   emit('update:visible', false)
+}
+
+function onDialogVisibleChange(value: boolean) {
+  if (!value && skipping.value) return
+  emit('update:visible', value)
 }
 
 async function loadSeals() {
@@ -58,7 +66,7 @@ async function loadSeals() {
 }
 
 async function onConfirm() {
-  if (!defaultSeal.value) return
+  if (!defaultSeal.value || stamping.value || skipping.value) return
   stamping.value = true
   try {
     const documentId = Number(props.item.id)
@@ -76,15 +84,42 @@ async function onConfirm() {
   }
 }
 
+function openSkipConfirmation() {
+  if (stamping.value || skipping.value) return
+  confirmingSkip.value = true
+}
+
+function cancelSkipConfirmation() {
+  if (skipping.value) return
+  confirmingSkip.value = false
+}
+
+async function onSkipConfirm() {
+  if (!confirmingSkip.value || stamping.value || skipping.value) return
+  skipping.value = true
+  try {
+    await skipStamp(Number(props.item.id))
+    showSuccess(t('circulation.detail.skip.success'))
+    emit('confirmed')
+    emit('update:visible', false)
+  } catch {
+    showError(t('circulation.detail.skip.failed'))
+  } finally {
+    skipping.value = false
+  }
+}
+
 // immediate: true が必須。利用側（ScopeActionRequiredWidget / WidgetCommandCenter）は
 // v-if="item" と visible=true を同時にセットするため、初回マウント時に visible の
 // false→true 遷移が発生せず、immediate なしでは watch が不発になり印鑑ロードが走らない
 // （印鑑登録済みでも「印鑑が設定されていません」誤表示・実機E2Eで捕捉）。
-// visible=false でマウントされた場合は if (val) ガードによりロードしない。
+// visible=false でマウントされた場合は if (visible) ガードによりロードしない。再表示または
+// 別アイテムへの切替時には、前の文書のスキップ確認を残さない。
 watch(
-  () => props.visible,
-  (val) => {
-    if (val) {
+  [() => props.visible, () => props.item.id],
+  ([visible]) => {
+    if (!skipping.value) confirmingSkip.value = false
+    if (visible) {
       loadSeals()
     }
   },
@@ -98,7 +133,9 @@ watch(
     :header="$t('swipeWidgets.actionRequired.circulationModal.title')"
     modal
     class="w-full max-w-md"
-    @update:visible="emit('update:visible', $event)"
+    :closable="!skipping"
+    :close-on-escape="!skipping"
+    @update:visible="onDialogVisibleChange"
   >
     <div class="space-y-3">
       <div>
@@ -137,21 +174,52 @@ watch(
           {{ $t('swipeWidgets.actionRequired.circulationModal.goToSealSettings') }}
         </NuxtLink>
       </div>
+
+      <div v-if="confirmingSkip" class="rounded border border-surface-200 p-3 text-sm dark:border-surface-700">
+        <p>{{ $t('circulation.detail.skip.confirm_self') }}</p>
+      </div>
     </div>
 
     <template #footer>
-      <Button
-        :label="$t('button.cancel')"
-        severity="secondary"
-        @click="close"
-      />
-      <Button
-        v-if="hasSeal"
-        :label="$t('swipeWidgets.actionRequired.circulationModal.confirm')"
-        :loading="stamping"
-        icon="pi pi-verified"
-        @click="onConfirm"
-      />
+      <template v-if="confirmingSkip">
+        <Button
+          data-testid="circulation-skip-cancel"
+          :label="$t('circulation.detail.cancel')"
+          severity="secondary"
+          :disabled="skipping"
+          @click="cancelSkipConfirmation"
+        />
+        <Button
+          data-testid="circulation-skip-confirm"
+          :label="$t('circulation.detail.skip.confirm')"
+          :loading="skipping"
+          :disabled="skipping"
+          @click="onSkipConfirm"
+        />
+      </template>
+      <template v-else>
+        <Button
+          :label="$t('button.cancel')"
+          severity="secondary"
+          :disabled="skipping"
+          @click="close"
+        />
+        <Button
+          data-testid="circulation-skip-self"
+          :label="$t('circulation.detail.skip.button')"
+          severity="secondary"
+          :disabled="stamping || skipping"
+          @click="openSkipConfirmation"
+        />
+        <Button
+          v-if="hasSeal"
+          :label="$t('swipeWidgets.actionRequired.circulationModal.confirm')"
+          :loading="stamping"
+          :disabled="skipping"
+          icon="pi pi-verified"
+          @click="onConfirm"
+        />
+      </template>
     </template>
   </Dialog>
 </template>

@@ -19,6 +19,9 @@ const emit = defineEmits<{
 const formApi = useFormApi()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
+const { t } = useI18n()
+const { invalid: deadlineInvalid, listeners: deadlineListeners, reset: resetDeadlineValidation }
+  = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
 
 const submitting = ref(false)
 const serverErrors = ref<Record<string, string>>({})
@@ -72,6 +75,7 @@ const fieldTypeOptions = [
 watch(
   () => [props.visible, props.templateId],
   async ([visible, templateId]) => {
+    if (visible) resetDeadlineValidation()
     if (visible && templateId) {
       try {
         const res = await formApi.getTemplate(props.scopeType, props.scopeId, templateId as number)
@@ -121,7 +125,8 @@ function removeField(index: number) {
   })
 }
 
-const submit = handleSubmit(async (values) => {
+const submitValidated = handleSubmit(async (values) => {
+  if (deadlineInvalid.value) return
   submitting.value = true
   serverErrors.value = {}
 
@@ -160,7 +165,13 @@ const submit = handleSubmit(async (values) => {
   }
 })
 
+function submit(event?: Event) {
+  if (deadlineInvalid.value) return
+  return submitValidated(event)
+}
+
 function resetForm() {
+  resetDeadlineValidation()
   resetValidation({
     values: {
       name: '',
@@ -218,7 +229,10 @@ function close() {
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
+            :invalid="deadlineInvalid"
+            v-on="deadlineListeners"
           />
+          <small v-if="deadlineInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">目標提出数</label>

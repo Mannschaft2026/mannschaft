@@ -1,5 +1,6 @@
 package com.mannschaft.app.role;
 
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.LeaveReason;
@@ -75,6 +76,10 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
 
     private static final AtomicInteger SEQ = new AtomicInteger(0);
 
+    /** 運営アカウントの判定（取引の外）。本番の Controller と同じく判定してから呼ぶ（戦役 Z-A PR2・D-3T）。 */
+    @Autowired
+    private PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
     @Autowired private RoleService roleService;
     @Autowired private MembershipService membershipService;
     @Autowired private AccessControlService accessControlService;
@@ -136,10 +141,14 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long saveTeam() {
+        return saveTeam(TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+    }
+
+    private Long saveTeam(TeamEntity.Visibility visibility) {
         return teamRepository.save(TeamEntity.builder()
                 .slug("team-" + SEQ.incrementAndGet())
                 .name("契約テスト用チーム")
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
+                .visibility(visibility)
                 .supporterEnabled(true)
                 .build()).getId();
     }
@@ -185,7 +194,8 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
         request.setScopeId(scopeId);
         request.setRoleKind(roleKind);
         request.setSource("CONTRACT_TEST");
-        membershipService.join(request);
+        PlatformAccountAffiliationPolicy.callJudged(platformAccountAffiliationPolicy.judge(java.util.List.of(userId)),
+                () -> membershipService.join(request));
     }
 
     private Optional<MembershipEntity> membershipOf(Long userId, ScopeType scopeType, Long scopeId) {
@@ -372,7 +382,9 @@ class RoleMembershipLeaveContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC8: user_roles無しのSUPPORTERは会員退会経路を使えない（CMP-261001-0835 でROLE_015/422へ仕様変更）")
         void ac8_bareSupporterCannotUseMemberLeave() {
-            Long teamId = saveTeam();
+            // CMP-261124-0159: 非公開チーム（MEMBERS_AND_ABOVE）にはサポーター在籍を作れない（入口の関所 TEAM_073）。
+            // サポーターが在籍できる公開範囲のチームで、自主退会経路の拒否だけを確かめる。
+            Long teamId = saveTeam(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
             Long user = 9054L;
             enrollBare(user, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
 

@@ -7,6 +7,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { fetchTeamPublicSettings, updateTeamPublicSettings } = usePublicApi()
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { handleApiError } = useErrorHandler()
@@ -71,60 +72,68 @@ async function save() {
   }
 }
 
-onMounted(loadSettings)
-watch(teamSlug, loadSettings)
+onGateOk(loadSettings)
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl space-y-6 p-4">
-    <h1 class="text-2xl font-bold">
-      {{ t('public.publicSettings.title') }}
-    </h1>
-
-    <div v-if="loading" class="flex items-center justify-center py-10">
-      <ProgressSpinner />
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div class="mx-auto max-w-2xl space-y-6 p-4">
+        <h1 class="text-2xl font-bold">
+          {{ t('public.publicSettings.title') }}
+        </h1>
 
-    <DashboardErrorState v-if="!loading && loadError" :error="loadError" @retry="loadSettings" />
-
-    <SlugRenameField
-      v-if="!loading && !loadError && settings && isAdminOrDeputy"
-      entity-type="team"
-      :current-slug="teamSlug"
-      @renamed="onSlugRenamed"
-    />
-
-    <form
-      v-if="!loading && !loadError && settings && isAdminOrDeputy"
-      data-testid="team-public-settings-form"
-      class="space-y-6 rounded-lg border border-surface-200 p-6 dark:border-surface-700"
-      @submit.prevent="save"
-    >
-      <div class="flex items-start justify-between gap-4">
-        <div class="flex-1">
-          <label class="block text-sm font-medium" for="timeline-posts-public">
-            {{ t('public.publicSettings.timelinePostsPublic') }}
-          </label>
-          <p class="mt-1 text-xs text-surface-500">
-            {{ t('public.publicSettings.timelinePostsPublicDescription') }}
-          </p>
+        <div v-if="loading" class="flex items-center justify-center py-10">
+          <ProgressSpinner />
         </div>
-        <ToggleSwitch
-          id="timeline-posts-public"
-          v-model="timelinePostsPublic"
-          data-testid="toggle-timeline-posts-public"
-        />
-      </div>
 
-      <div class="flex justify-end">
-        <Button
-          type="submit"
-          class="min-h-11"
-          :loading="saving"
-          :label="t('common.save')"
-          data-testid="save-public-settings"
+        <DashboardErrorState v-if="!loading && loadError" :error="loadError" @retry="loadSettings" />
+
+        <SlugRenameField
+          v-if="!loading && !loadError && settings && isAdminOrDeputy"
+          entity-type="team"
+          :current-slug="teamSlug"
+          @renamed="onSlugRenamed"
         />
+
+        <form
+          v-if="!loading && !loadError && settings && isAdminOrDeputy"
+          data-testid="team-public-settings-form"
+          class="space-y-6 rounded-lg border border-surface-200 p-6 dark:border-surface-700"
+          @submit.prevent="save"
+        >
+          <div class="flex items-start justify-between gap-4">
+            <div class="flex-1">
+              <label class="block text-sm font-medium" for="timeline-posts-public">
+                {{ t('public.publicSettings.timelinePostsPublic') }}
+              </label>
+              <p class="mt-1 text-xs text-surface-500">
+                {{ t('public.publicSettings.timelinePostsPublicDescription') }}
+              </p>
+            </div>
+            <ToggleSwitch
+              id="timeline-posts-public"
+              v-model="timelinePostsPublic"
+              data-testid="toggle-timeline-posts-public"
+            />
+          </div>
+
+          <div class="flex justify-end">
+            <Button
+              type="submit"
+              class="min-h-11"
+              :loading="saving"
+              :label="t('common.save')"
+              data-testid="save-public-settings"
+            />
+          </div>
+        </form>
       </div>
-    </form>
+    </template>
   </div>
 </template>

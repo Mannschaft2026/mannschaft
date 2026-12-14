@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ShiftScheduleResponse, ShiftRequestSummaryResponse } from '~/types/shift'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 const props = defineProps<{
   schedule: ShiftScheduleResponse
@@ -10,7 +11,7 @@ const emit = defineEmits<{
   click: [id: number]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { formatDate } = useDatetime()
 
 /** 提出率（%）: submittedCount / totalMembers */
@@ -18,10 +19,6 @@ const submissionRate = computed<number>(() => {
   if (!props.summary || props.summary.totalMembers === 0) return 0
   return Math.round((props.summary.submittedCount / props.summary.totalMembers) * 100)
 })
-
-function formatScheduleDate(dateStr: string): string {
-  return formatDate(dateStr)
-}
 </script>
 
 <template>
@@ -39,7 +36,7 @@ function formatScheduleDate(dateStr: string): string {
 
     <!-- 期間 -->
     <p class="mb-3 text-xs text-surface-500">
-      {{ formatScheduleDate(schedule.period.startDate) }} 〜 {{ formatScheduleDate(schedule.period.endDate) }}
+      {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
     </p>
 
     <!-- 提出率 -->
@@ -57,7 +54,7 @@ function formatScheduleDate(dateStr: string): string {
 
     <!-- 締切 -->
     <p v-if="schedule.period.requestDeadline" class="mt-2 text-xs text-surface-400">
-      {{ t('shift.index.deadline') }}: {{ formatScheduleDate(schedule.period.requestDeadline) }}
+      {{ t('shift.index.deadline') }}: {{ formatDate(schedule.period.requestDeadline) }}
     </p>
   </div>
 </template>

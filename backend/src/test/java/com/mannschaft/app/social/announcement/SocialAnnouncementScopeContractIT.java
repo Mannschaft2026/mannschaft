@@ -903,7 +903,7 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
         Long permissionId = resolveOrInsertPermissionId(permissionName);
         em.createNativeQuery(
                         "INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                                + "VALUES (:rid, :pid, 1, NOW())")
+                                + "VALUES (:rid, :pid, 1, NOW()) ON DUPLICATE KEY UPDATE is_default = 1")
                 .setParameter("rid", roleId)
                 .setParameter("pid", permissionId)
                 .executeUpdate();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 // TODO: i18n キーへの移行が必要
 import type { ContactResult, MonitoringVisitCreateRequest } from '~/types/residenceStatus'
 
@@ -10,7 +11,11 @@ const orgSlug = computed(() => String(route.params.slug))
 const { createVisit } = useMonitoringVisitApi()
 
 // フォーム状態
-const visitedAt = ref<Date>(new Date())
+const visitedAt = ref<Date | null>(new Date())
+const { invalid: visitedAtInvalid, listeners: visitedAtListeners } =
+  useDatePickerManualValidation('mm/dd/yy', { showTime: true })
+const { invalid: nextVisitInvalid, listeners: nextVisitListeners } =
+  useDatePickerManualValidation('mm/dd/yy')
 const contactResult = ref<ContactResult>('MET')
 const considerationMemo = ref<string>('')
 const nextVisitRecommendedAt = ref<Date | null>(null)
@@ -33,6 +38,8 @@ const contactResultOptions: { label: string; value: ContactResult }[] = [
 
 // 送信処理
 async function handleSubmit() {
+  const date = visitedAt.value
+  if (!date || visitedAtInvalid.value || nextVisitInvalid.value) return
   if (!residentRegistryIdInput.value || !dwellingUnitIdInput.value || !committeeIdInput.value) {
     return
   }
@@ -45,7 +52,7 @@ async function handleSubmit() {
       dwellingUnitId: Number(dwellingUnitIdInput.value),
       subjectUserId: 0, // TODO: 実際のサブジェクトユーザーIDを設定できるよう拡張予定
       visitorUserId: 0, // TODO: 実際の訪問者ユーザーIDを設定できるよう拡張予定
-      visitedAt: visitedAt.value ? visitedAt.value.toISOString() : new Date().toISOString(),
+      visitedAt: date.toISOString(),
       contactResult: contactResult.value,
       considerationMemo: considerationMemo.value || null,
       // BE の nextVisitRecommendedAt は LocalDate。UTC 基準の toISOString() では日付が 1 日ずれる
@@ -68,6 +75,8 @@ async function handleSubmit() {
 function handleCancel() {
   navigateTo(`/organizations/${orgSlug.value}/residence-status/dashboard`)
 }
+const monitoringVisitedAtDescription = datePickerInputDescription('monitoring-visited-at-error')
+const monitoringNextVisitDescription = datePickerInputDescription('monitoring-next-visit-error')
 </script>
 
 <template>
@@ -94,7 +103,13 @@ function handleCancel() {
           show-time
           hour-format="24"
           class="w-full"
+          :invalid="visitedAtInvalid || !visitedAt"
+          :pt="monitoringVisitedAtDescription"
+          v-on="visitedAtListeners"
         />
+        <small v-if="visitedAtInvalid || !visitedAt" id="monitoring-visited-at-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateTimeInputInvalid') }}
+        </small>
       </div>
 
       <!-- 接触結果 -->
@@ -143,7 +158,13 @@ function handleCancel() {
           v-model="nextVisitRecommendedAt"
           class="w-full"
           show-button-bar
+          :invalid="nextVisitInvalid"
+          :pt="monitoringNextVisitDescription"
+          v-on="nextVisitListeners"
         />
+        <small v-if="nextVisitInvalid" id="monitoring-next-visit-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -2,6 +2,7 @@ package com.mannschaft.app.translation.service;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.translation.TranslationErrorCode;
 import com.mannschaft.app.translation.entity.ContentTranslationEntity;
 import com.mannschaft.app.translation.entity.TranslationAssignmentEntity;
@@ -29,6 +30,12 @@ public class TranslationAssignmentService {
 
     private final TranslationAssignmentRepository translationAssignmentRepository;
     private final ContentTranslationRepository contentTranslationRepository;
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 原文種別が範囲外パッケージ（ナレッジベース）の翻訳 ID を指定した
+     * アサインの作成・一覧は、閉鎖中はスコープの所属者（見える人）に 403 {@code FEATURE_GATE_001}。
+     * 翻訳が見えない（不在・越境）ときは従来どおり TRANSLATION_002。
+     */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     // ========================================
     // リクエスト DTO
@@ -102,6 +109,7 @@ public class TranslationAssignmentService {
         ContentTranslationEntity translation = contentTranslationRepository
                 .findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(req.getTranslationId(), scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(TranslationErrorCode.TRANSLATION_002));
+        extendedScopeTypeGuard.requireContentTypeInScope(translation.getSourceType());
 
         String language = translation.getLanguage();
 
@@ -156,9 +164,11 @@ public class TranslationAssignmentService {
             String scopeType, Long scopeId, Long translationId) {
         // BOLA是正: translationId は path scope 配下でのみ解決する（他scopeの translationId で
         // 自スコープのアサイン一覧を覗き見/自スコープの translationId で他スコープのアサインを覗くのを防ぐ）
-        contentTranslationRepository
+        ContentTranslationEntity translation = contentTranslationRepository
                 .findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(translationId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(TranslationErrorCode.TRANSLATION_002));
+        // 閉鎖中は範囲外の原文種別（ナレッジベース）の翻訳 ID を足掛かりにさせない（陣 A3-5b）
+        extendedScopeTypeGuard.requireContentTypeInScope(translation.getSourceType());
 
         List<TranslationAssignmentEntity> assignments =
                 translationAssignmentRepository.findByScopeTypeAndScopeIdAndIsActiveTrue(scopeType, scopeId);

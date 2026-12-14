@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.moderation.dto.CreateUnflagRequest;
 import com.mannschaft.app.moderation.dto.YabaiUnflagResponse;
 import com.mannschaft.app.moderation.service.YabaiUnflagService;
@@ -21,6 +22,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ヤバいやつ解除コントローラー（ユーザー用）。解除申請・状態確認APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/yabai")
 @Tag(name = "ヤバいやつ解除", description = "F10.2 ヤバいやつ解除申請")

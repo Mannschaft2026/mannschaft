@@ -23,6 +23,8 @@ const perm = {
 }
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {} }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: mocks.notifySuccess }))
 mockNuxtImport('useTeamShiftSettingsApi', () => () => ({
   getShiftSettings: mocks.getShiftSettings,
@@ -81,6 +83,17 @@ describe('シフト設定: 副管理者への閲覧許可の切替', () => {
     const rate = wrapper.get('[data-testid="deputy-hourly-rate-view-toggle"]').element as HTMLInputElement
     expect(shift.checked).toBe(false)
     expect(rate.checked).toBe(true)
+  })
+
+  // CMP-261125-2114: 説明文が長いと flex でトグルが縮み（28px/36px）ノブがはみ出すため、トグルは縮めず説明側を伸縮させる
+  it.each(['deputy-shift-view-toggle', 'deputy-hourly-rate-view-toggle'])('%s は縮まない（shrink-0）で、説明側が伸縮する', async (testId) => {
+    const wrapper = await mountPage()
+    const row = wrapper.get(`[data-testid="${testId}"]`).element.closest('div.flex.items-start') as HTMLElement
+    expect(row).not.toBeNull()
+    expect(row.querySelector('.shrink-0')).not.toBeNull()
+    const text = row.firstElementChild as HTMLElement
+    expect(text.classList.contains('flex-1')).toBe(true)
+    expect(text.classList.contains('min-w-0')).toBe(true)
   })
 
   it('切替を変えて保存すると、PATCH に副管理者の2項目を載せて送る', async () => {

@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.MyConfirmedSlotResponse;
 import com.mannschaft.app.shift.service.ShiftMyService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,6 +22,7 @@ import java.util.List;
  * <p>GET /api/v1/shifts/my/** に対応するユーザー向けシフト照会APIを提供する。
  * 全エンドポイントは認証済みユーザーのみアクセス可能（SecurityConfig の authenticated() により保護）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/my")
 @Tag(name = "マイシフト", description = "F03.5 ログインユーザー自身の確定シフト照会")

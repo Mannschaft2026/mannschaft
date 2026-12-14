@@ -69,6 +69,7 @@ export interface PublicSharedFileMeta {
   fileSize?: number
   contentType?: string
   description?: string | null
+  /** このリンクで DL 不可か（リンクが閲覧専用 OR ファイル/フォルダ DL 禁止。BE が合成） */
   downloadDisabled?: boolean
   updatedAt?: string
 }

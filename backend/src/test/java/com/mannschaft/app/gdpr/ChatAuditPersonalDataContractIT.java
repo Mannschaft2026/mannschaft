@@ -209,7 +209,13 @@ class ChatAuditPersonalDataContractIT extends AbstractMySqlIntegrationTest {
 
     private JsonNode collect(String category, String file, long userId) throws Exception {
         var result = collector.collect(userId, Set.of(category), prefetcher.prefetch(userId, Set.of(category)));
-        assertThat(result.keySet()).containsExactly(file);
+        if ("audit_logs".equals(category)) {
+            assertThat(result.keySet()).containsExactlyInAnyOrder(file, "module_event_resume_audits.json", "module_event_resume_actor_states.json");
+            assertThat(objectMapper.readTree(result.get("module_event_resume_audits.json")).isEmpty()).isTrue();
+            assertThat(objectMapper.readTree(result.get("module_event_resume_actor_states.json")).isEmpty()).isTrue();
+        } else {
+            assertThat(result.keySet()).containsExactly(file);
+        }
         return objectMapper.readTree(result.get(file));
     }
 

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
  *   WSAUTH-005: 更新成功で RETRY、更新が 401 ならログアウトして LOGGED_OUT、通信断は TRANSIENT
  *   WSAUTH-006: 複数接続から同時に UNAUTHENTICATED が来ても refresh API は 1 回だけ（single-flight）
  *   WSAUTH-007: 更新直後（窓内）の再拒否は更新を繰り返さず EXHAUSTED
- *   WSAUTH-008: handleStompErrorFrame — FORBIDDEN/INVALID_DESTINATION は onDenied、未知は何もしない
+ *   WSAUTH-008: handleStompErrorFrame — FORBIDDEN/INVALID_DESTINATION/FEATURE_DISABLED は onDenied、未知は何もしない
  */
 
 const mockOfetch = vi.fn()
@@ -82,10 +82,11 @@ describe('buildStompConnectHeaders — 空 Bearer 禁止', () => {
 })
 
 describe('readStompErrorCode — x-error-code の読み分け', () => {
-  it('WSAUTH-003: 3 コードと未知を区別する', () => {
+  it('WSAUTH-003: 4 コードと未知を区別する', () => {
     expect(readStompErrorCode({ headers: { 'x-error-code': 'UNAUTHENTICATED' } })).toBe('UNAUTHENTICATED')
     expect(readStompErrorCode({ headers: { 'x-error-code': 'FORBIDDEN' } })).toBe('FORBIDDEN')
     expect(readStompErrorCode({ headers: { 'x-error-code': 'INVALID_DESTINATION' } })).toBe('INVALID_DESTINATION')
+    expect(readStompErrorCode({ headers: { 'x-error-code': 'FEATURE_DISABLED' } })).toBe('FEATURE_DISABLED')
     expect(readStompErrorCode({ headers: { 'x-error-code': 'SOMETHING_NEW' } })).toBe('UNKNOWN')
     expect(readStompErrorCode({ headers: { message: 'boom' } })).toBe('UNKNOWN')
   })
@@ -161,9 +162,9 @@ describe('handleStompErrorFrame — 専用接続の ERROR 振り分け', () => {
     return { onDenied: vi.fn(), onUnauthenticated: vi.fn() }
   }
 
-  it('WSAUTH-008a: FORBIDDEN / INVALID_DESTINATION は onDenied（回復しない）', () => {
+  it('WSAUTH-008a: FORBIDDEN / INVALID_DESTINATION / FEATURE_DISABLED は onDenied（回復しない・再接続を止める）', () => {
     const recovery = { recover: vi.fn() }
-    for (const code of ['FORBIDDEN', 'INVALID_DESTINATION']) {
+    for (const code of ['FORBIDDEN', 'INVALID_DESTINATION', 'FEATURE_DISABLED']) {
       const h = handlers()
       const result = handleStompErrorFrame({ headers: { 'x-error-code': code } }, recovery, h)
       expect(result).toBeNull()

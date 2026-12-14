@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.dto;
 
 import com.mannschaft.app.recruitment.RecruitmentParticipationType;
 import com.mannschaft.app.recruitment.RecruitmentVisibility;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -69,5 +70,6 @@ public class RecruitmentTemplateCreateRequest {
     @Size(max = 500)
     private final String defaultImageUrl;
 
+    @Schema(description = "同じスコープの有効なテンプレート用ポリシーID。未設定は省略")
     private final Long defaultCancellationPolicyId;
 }
