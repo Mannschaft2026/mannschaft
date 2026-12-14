@@ -139,4 +139,36 @@ class NotificationCreditCheckoutServiceTest {
         // クレジット加算は Webhook 完了時に行われるため、Checkout 作成時には呼ばれない
         verify(creditService, times(0)).addCredits(anyLong());
     }
+    @Test
+    @DisplayName("同一組織の管理者交代では同じ Customer を使い、別組織では分離する")
+    void createCheckout_組織ごとにCustomerを分離し購入者を記録する() {
+        var pkg = NotificationCreditPackageEntity.builder().name("標準").credits(100L)
+                .priceJpy(BigDecimal.valueOf(1000)).stripePriceId("price_1").build();
+        given(packageRepository.findById(10L)).willReturn(Optional.of(pkg));
+        given(userRepository.findById(anyLong())).willAnswer(inv -> Optional.of(
+                UserEntity.builder().email("admin@example.com").build()));
+        given(stripeCustomerRepository.findByUserId(100L)).willReturn(Optional.of(
+                StripeCustomerEntity.builder().userId(100L).stripeCustomerId("cus_person_a").build()));
+        given(stripeCustomerRepository.findByUserId(200L)).willReturn(Optional.of(
+                StripeCustomerEntity.builder().userId(200L).stripeCustomerId("cus_person_b").build()));
+        given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
+                .willAnswer(inv -> inv.getArgument(0));
+        given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString()))
+                .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_1", "https://example.test", LocalDateTime.now().plusHours(1)));
+
+        service.createCheckout(1L, 10L, 100L);
+        service.createCheckout(1L, 10L, 200L);
+        service.createCheckout(2L, 10L, 100L);
+
+        var customers = ArgumentCaptor.forClass(String.class);
+        verify(stripePaymentProvider, times(3)).createNotificationCreditCheckoutSession(
+                anyString(), customers.capture(), any(), anyString(), anyString());
+        assertThat(customers.getAllValues().get(0)).isEqualTo(customers.getAllValues().get(1));
+        assertThat(customers.getAllValues().get(0)).isNotEqualTo(customers.getAllValues().get(2));
+        var purchases = ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);
+        verify(purchaseRepository, times(6)).save(purchases.capture());
+        assertThat(purchases.getAllValues().get(0).getPurchasedByUserId()).isEqualTo(100L);
+        assertThat(purchases.getAllValues().get(2).getPurchasedByUserId()).isEqualTo(200L);
+    }
+
 }
