@@ -71,6 +71,9 @@ const issueSubmitting = ref(false)
 const members = ref<MemberResponse[]>([])
 const memberError = ref(false)
 const membersLoaded = ref(false)
+const membersLoading = ref(false)
+const membersPage = ref(0)
+const membersTotalPages = ref(0)
 const selectedMember = ref<number | null>(null)
 const defaultsError = ref(false)
 const defaultsLoading = ref(false)
@@ -83,9 +86,10 @@ const { findMyAffiliation } = useMyAffiliationLookup()
 const { getAllMembers: getTeamMembers } = useTeamMembers()
 const { getMembers: getOrgMembers } = useOrganizationApi()
 
-async function loadMembers() {
+async function loadMembers(append = false) {
   memberError.value = false
-  membersLoaded.value = false
+  if (!append) { membersLoaded.value = false; membersPage.value = 0 }
+  membersLoading.value = true
   const serial = ++membersSerial
   const key = currentScopeKey()
   const type = scopeType.value
@@ -94,24 +98,25 @@ async function loadMembers() {
     const slug = /^\d+$/.test(scope)
       ? (await findMyAffiliation(type === 'TEAM' ? 'team' : 'organization', scope))?.slug
       : scope
+    if (serial !== membersSerial || key !== currentScopeKey() || !showIssueDialog.value) return
     if (!slug) throw new Error('所属が見つかりません')
     if (type === 'TEAM') {
       const result = await getTeamMembers(slug)
       if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) { members.value = result.data; membersLoaded.value = true }
     } else {
-      const all: MemberResponse[] = []
-      let page = 0
-      let totalPages = 1
-      while (page < totalPages) {
-        const result = await getOrgMembers(slug, { page, size: 100 })
-        all.push(...result.data)
-        totalPages = result.meta.totalPages
-        page++
+      const page = append ? membersPage.value + 1 : 0
+      const result = await getOrgMembers(slug, { page, size: 100 })
+      if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) {
+        members.value = append ? [...members.value, ...result.data] : result.data
+        membersPage.value = page
+        membersTotalPages.value = result.meta.totalPages
+        membersLoaded.value = true
       }
-      if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) { members.value = all; membersLoaded.value = true }
     }
   } catch {
     if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) memberError.value = true
+  } finally {
+    if (serial === membersSerial) membersLoading.value = false
   }
 }
 
@@ -584,8 +589,9 @@ function statusLabel(status: string): string {
             <option :value="null">{{ t('receipt.list.dialog.externalRecipient') }}</option>
             <option v-for="member in members" :key="member.userId" :value="member.userId">{{ member.displayName }}</option>
           </select>
+          <Button v-if="scopeType === 'ORGANIZATION' && membersLoaded && membersPage + 1 < membersTotalPages" :label="t('receipt.list.dialog.moreMembers')" :loading="membersLoading" @click="loadMembers(true)" />
           <div v-if="membersLoaded && members.length === 0">{{ t('receipt.list.dialog.noMembers') }}</div>
-          <div v-if="memberError">{{ t('receipt.list.dialog.memberError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadMembers" /></div>
+          <div v-if="memberError">{{ t('receipt.list.dialog.memberError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadMembers(false)" /></div>
           <div v-if="defaultsError">{{ t('receipt.list.dialog.defaultsError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadDefaults" /></div>
         </div>
         <div>

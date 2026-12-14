@@ -30,6 +30,7 @@
         "sendEmail": "Send Email"
       },
       "dialog": {
+        "moreMembers": "Show more",
         "noMembers": "No registered recipients",
         "recipientSelect": "Registered recipient",
         "externalRecipient": "External recipient (manual entry)",

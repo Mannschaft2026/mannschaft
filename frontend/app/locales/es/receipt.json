@@ -30,6 +30,7 @@
         "sendEmail": "Enviar correo electrónico"
       },
       "dialog": {
+        "moreMembers": "Mostrar más",
         "noMembers": "No hay destinatarios registrados",
         "recipientSelect": "Destinatario registrado",
         "externalRecipient": "Destinatario externo (entrada manual)",

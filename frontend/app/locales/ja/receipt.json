@@ -30,6 +30,7 @@
         "sendEmail": "メール送信"
       },
       "dialog": {
+        "moreMembers": "さらに表示",
         "noMembers": "登録受領者がいません",
         "recipientSelect": "登録受領者",
         "externalRecipient": "外部受領者（手入力）",

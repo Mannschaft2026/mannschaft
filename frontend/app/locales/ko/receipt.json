@@ -30,6 +30,7 @@
         "sendEmail": "이메일 전송"
       },
       "dialog": {
+        "moreMembers": "더 보기",
         "noMembers": "등록된 수신인이 없습니다",
         "recipientSelect": "등록된 수신인",
         "externalRecipient": "외부 수신인 (직접 입력)",
