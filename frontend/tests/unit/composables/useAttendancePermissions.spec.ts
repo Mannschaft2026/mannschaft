@@ -16,7 +16,7 @@ vi.mock('~/composables/useAttendancePermissionsApi', () => ({
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError, handleError: handleApiError }))
 
-const { useAttendancePermissions, isForbiddenError } = await import(
+const { useAttendancePermissions, isAttendanceForbiddenError } = await import(
   '~/composables/useAttendancePermissions'
 )
 
@@ -101,10 +101,10 @@ describe('useAttendancePermissions', () => {
     expect(p.canView.value).toBe(true)
   })
 
-  it('isForbiddenError は statusCode / status の 403 のみ true', () => {
-    expect(isForbiddenError({ statusCode: 403 })).toBe(true)
-    expect(isForbiddenError({ status: 403 })).toBe(true)
-    expect(isForbiddenError({ statusCode: 404 })).toBe(false)
-    expect(isForbiddenError(null)).toBe(false)
+  it('isAttendanceForbiddenError は statusCode / status の 403 のみ true', () => {
+    expect(isAttendanceForbiddenError({ statusCode: 403 })).toBe(true)
+    expect(isAttendanceForbiddenError({ status: 403 })).toBe(true)
+    expect(isAttendanceForbiddenError({ statusCode: 404 })).toBe(false)
+    expect(isAttendanceForbiddenError(null)).toBe(false)
   })
 })
