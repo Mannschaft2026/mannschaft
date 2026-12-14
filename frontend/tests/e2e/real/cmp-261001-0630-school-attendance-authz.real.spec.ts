@@ -1,4 +1,5 @@
 /* eslint-disable no-empty-pattern -- Playwright は test 関数の第 1 引数に分割代入パターンを要求する（fixture を使わないテストは空パターンになる） */
+import { readFile } from 'node:fs/promises'
 import { test, expect, type Browser, type Page, type Response } from '@playwright/test'
 import JA from '../../../app/locales/ja/school.json' with { type: 'json' }
 import { loginViaApi } from '../fixtures/auth'
@@ -363,21 +364,30 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await page.getByTestId('statistics-tab-term').click()
       const csvBtn = page.getByTestId('statistics-export-csv')
       await expect(csvBtn).toBeEnabled()
-      // CSV: 画面のボタンが export URL へのダウンロードを開始する。
-      // 注: FE は href を相対パス（/api/v1/...）に固定しているため、API が別オリジンの開発構成（FE:3001 / BE:8081、
-      //     NUXT_API_PROXY なし）ではダウンロード自体は FE 側で 404 になる（本番は FE/BE 同一オリジンで該当しない）。
-      //     そのためここでは「ダウンロード要求が正しい URL・ファイル名で出ること」を画面操作で確かめ、CSV の中身は同じ権限の BE 直接取得で確かめる。
-      const dlP = page.waitForEvent('download', { timeout: 20_000 })
-      await csvBtn.click()
-      const dl = await dlP
-      expect(dl.url()).toContain(`/api/v1/teams/${teamSlug}/attendance/export?from=`)
-      expect(dl.suggestedFilename()).toMatch(/^attendance_.*\.csv$/)
-      const csvRes = await api(page, 'GET', `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`)
+      const exportPath = `/api/v1/teams/${teamSlug}/attendance/export`
+      const [csvRes, download] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url())
+          return url.origin === new URL(API).origin
+            && url.pathname === exportPath
+            && response.request().method() === 'GET'
+        }, { timeout: 20_000 }),
+        page.waitForEvent('download', { timeout: 20_000 }),
+        csvBtn.click(),
+      ])
+
       expect(csvRes.status(), await csvRes.text()).toBe(200)
-      expect(csvRes.headers()['content-type']).toContain('csv')
-      const csv = await csvRes.text()
-      expect(csv.length, 'CSV が空').toBeGreaterThan(0)
-      expect(csv, 'CSV に HTML が返っている').not.toMatch(/<!doctype html|<html/i)
+      expect(csvRes.headers()['content-type']).toContain('text/csv')
+      const { searchParams } = new URL(csvRes.url())
+      const from = searchParams.get('from')
+      const to = searchParams.get('to')
+      expect(from).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      expect(to).toBe(TODAY)
+      expect(download.suggestedFilename()).toBe(`attendance_${from}_${to}.csv`)
+      const downloadedCsv = await readFile(await download.path(), 'utf8')
+      expect(downloadedCsv).toBe(await csvRes.text())
+      expect(downloadedCsv.split('\n')).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
+      expect(downloadedCsv.split('\n')).toContain(`${STUDENT_USER_ID},${TODAY},UNDECIDED,,,,`)
       await shot(page, testInfo, `${role}-statistics`)
     })
   }
