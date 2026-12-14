@@ -70,6 +70,7 @@ const issueForm = ref({
 const issueSubmitting = ref(false)
 const members = ref<MemberResponse[]>([])
 const memberError = ref(false)
+const memberRetryAppend = ref(false)
 const membersLoaded = ref(false)
 const membersLoading = ref(false)
 const membersPage = ref(0)
@@ -88,6 +89,7 @@ const { getMembers: getOrgMembers } = useOrganizationApi()
 
 async function loadMembers(append = false) {
   memberError.value = false
+  memberRetryAppend.value = append
   if (!append) { membersLoaded.value = false; membersPage.value = 0 }
   membersLoading.value = true
   const serial = ++membersSerial
@@ -591,7 +593,7 @@ function statusLabel(status: string): string {
           </select>
           <Button v-if="scopeType === 'ORGANIZATION' && membersLoaded && membersPage + 1 < membersTotalPages" :label="t('receipt.list.dialog.moreMembers')" :loading="membersLoading" @click="loadMembers(true)" />
           <div v-if="membersLoaded && members.length === 0">{{ t('receipt.list.dialog.noMembers') }}</div>
-          <div v-if="memberError">{{ t('receipt.list.dialog.memberError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadMembers(false)" /></div>
+          <div v-if="memberError">{{ t('receipt.list.dialog.memberError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadMembers(memberRetryAppend)" /></div>
           <div v-if="defaultsError">{{ t('receipt.list.dialog.defaultsError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadDefaults" /></div>
         </div>
         <div>
