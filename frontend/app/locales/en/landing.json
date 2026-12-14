@@ -600,14 +600,14 @@
     },
     "vision": {
       "name": "Mannschaft",
-      "motto_segments": ["From cradle to grave."],
+      "motto_segments": ["From cradle ", "to grave."],
       "journey": "Throughout life, we belong to different organizations, meet many people, and gain experience.",
       "purpose": "Mannschaft aims to accompany each person through life, connecting their plans, activities, experiences, efforts and memories.",
       "focus": "To ease the anxiety of forgetting and focus on what matters now.",
       "growth": "To look back and recognize our own growth.",
       "thinking": "In an age of advancing AI, to nurture the ability to think and express ourselves in our own words.",
       "ownership": "Even when our organizations change, our life records remain our own.",
-      "connection_segments": ["Bringing the chapters of your life together."],
+      "connection_segments": ["Bringing the chapters of your life ", "together."],
       "closing": "That is Mannschaft."
     },
     "v2": {
