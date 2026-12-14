@@ -191,6 +191,69 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
     expect(createCalled).toBe(true)
   })
 
+  test('登録受領者の候補を編集し、失敗した発行を同じIDで再試行する', async ({ page }) => {
+    const requests: Record<string, unknown>[] = []
+    let defaultsCalls = 0
+    await page.route('**/api/v1/organizations/receipt-test-org/members**', route => route.fulfill({ json: { data: [{ userId: 42, displayName: '受領者', roleName: 'MEMBER' }], meta: { totalPages: 1 } } }))
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      const url = route.request().url()
+      if (url.includes('/recipient-defaults')) {
+        defaultsCalls++
+        return route.fulfill(defaultsCalls === 1 ? { status: 500, json: {} } : { json: { data: { recipientName: '記憶された名前', recipientPostalCode: '123', recipientAddress: '住所' } } })
+      }
+      if (url.includes('/manual-issue')) {
+        requests.push(route.request().postDataJSON())
+        return route.fulfill(requests.length === 1 ? { status: 500, json: {} } : { status: 201, json: { data: MOCK_RECEIPTS[0] } })
+      }
+      return route.fulfill({ json: { data: [], meta: { total: 0 } } })
+    })
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    await page.getByTestId('receipt-issue-button').click()
+    await expect(page.getByTestId('recipient-select').locator('option')).toHaveCount(2)
+    await page.getByTestId('recipient-select').selectOption('42')
+    await expect(page.getByText('候補を取得できませんでした')).toBeVisible()
+    await page.getByRole('button', { name: '再試行' }).click()
+    await expect(page.getByTestId('recipient-name')).toHaveValue('記憶された名前')
+    await page.getByTestId('recipient-postal-code').fill('')
+    await page.getByPlaceholder('例: 10000').fill('5000')
+    await page.getByTestId('issue-submit').click()
+    await expect.poll(() => requests.length).toBe(1)
+    await page.getByTestId('issue-submit').click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests[0]).toMatchObject({ recipientUserId: 42, recipientPostalCode: '', amount: 5000 })
+    expect(requests[0]?.requestId).toBe(requests[1]?.requestId)
+  })
+
+  test('候補取得中の手入力を遅い応答が上書きしない', async ({ page }) => {
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    let requested = false
+    let completed!: () => void
+    const responseCompleted = new Promise<void>(resolve => { completed = resolve })
+    await page.route('**/api/v1/organizations/receipt-test-org/members**', route => route.fulfill({ json: { data: [{ userId: 42, displayName: '受領者', roleName: 'MEMBER' }], meta: { totalPages: 1 } } }))
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      if (route.request().url().includes('/recipient-defaults')) {
+        requested = true
+        await pending
+        await route.fulfill({ json: { data: { recipientName: '古い候補', recipientPostalCode: null, recipientAddress: null } } })
+        completed()
+        return
+      }
+      return route.fulfill({ json: { data: [], meta: { total: 0 } } })
+    })
+    await page.goto('/admin/receipts')
+    await waitForHydration(page)
+    await page.getByTestId('receipt-issue-button').click()
+    await expect(page.getByTestId('recipient-select').locator('option')).toHaveCount(2)
+    await page.getByTestId('recipient-select').selectOption('42')
+    await expect.poll(() => requested).toBe(true)
+    await page.getByTestId('recipient-name').fill('手入力')
+    release()
+    await responseCompleted
+    await expect(page.getByTestId('recipient-name')).toHaveValue('手入力')
+  })
+
   test('RECEIPT-004: 領収書をダウンロードできる（GET /pdf）— クリックでPDF実体を保存すること', async ({
     page,
   }) => {

@@ -30,6 +30,14 @@
         "sendEmail": "E-Mail senden"
       },
       "dialog": {
+        "noMembers": "Keine registrierten Empfänger",
+        "recipientSelect": "Registrierter Empfänger",
+        "externalRecipient": "Externer Empfänger (manuell)",
+        "memberError": "Mitglieder konnten nicht geladen werden",
+        "defaultsError": "Vorgaben konnten nicht geladen werden",
+        "retry": "Erneut versuchen",
+        "postalCode": "Postleitzahl",
+        "address": "Adresse",
         "issueTitle": "Quittung ausstellen",
         "recipientName": "Quittungsempfänger",
         "recipientNamePlaceholder": "z. B. Taro Yamada",
