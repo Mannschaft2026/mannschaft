@@ -67432,6 +67432,7 @@ export interface components {
         SwapRequestResponse: {
             /** Format: int64 */
             accepterId?: number;
+            accepterName?: string;
             adminNote?: string;
             /** Format: date-time */
             claimedAt?: string;
@@ -67439,18 +67440,26 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
             /** Format: int64 */
             id?: number;
             reason?: string;
             recipientMode?: string;
             /** Format: int64 */
             requesterId?: number;
+            requesterName?: string;
             /** Format: date-time */
             resolvedAt?: string;
             /** Format: int64 */
             resolvedBy?: number;
+            /** Format: date */
+            slotDate?: string;
             /** Format: int64 */
             slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
             status?: string;
             targetUserIds?: number[];
         };
@@ -82918,10 +82927,34 @@ export interface components {
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
         };
-        FilterProvider: Record<string, never>;
-        MappingJacksonValue: {
-            filters?: components["schemas"]["FilterProvider"];
-            value?: Record<string, never>;
+        ConsumptionSummaryResponse: {
+            alerts?: components["schemas"]["AlertResponse"][];
+            allocated_amount?: number;
+            /** Format: int64 */
+            allocation_id?: number;
+            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            by_user?: components["schemas"]["UserConsumptionDto"][];
+            confirmed_amount?: number;
+            consumed_amount?: number;
+            consumption_rate?: number;
+            flags?: string[];
+            planned_amount?: number;
+            remaining_amount?: number;
+            status?: string;
+        };
+        HourlyRateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+        };
+        UserConsumptionDto: {
+            amount?: number;
+            currency?: string | null;
+            hours?: number;
+            rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
+            /** Format: int64 */
+            user_id?: number;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];
@@ -169222,13 +169255,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 消化サマリ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["MappingJacksonValue"];
+                    "application/json": {
+                        data?: components["schemas"]["ConsumptionSummaryResponse"];
+                    };
                 };
             };
         };

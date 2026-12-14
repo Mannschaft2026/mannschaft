@@ -508,6 +508,7 @@ POST	/api/v1/organizations/{orgId}/announcement-templates	in	social	Announcement
 POST	/api/v1/organizations/{orgId}/announcements/read-batch	in	social	AnnouncementFeedOrgController		2
 POST	/api/v1/organizations/{orgId}/broadcast	in	social	AnnouncementBroadcastController		2
 POST	/api/v1/organizations/{orgId}/broadcast/audience-preview	in	social	AnnouncementBroadcastController		2
+DELETE	/api/v1/teams/{id}/friend-feed/forwards/{forwardId}	in	social	FriendContentForwardController		1
 POST	/api/v1/teams/{id}/friend-feed/{postId}/forward	in	social	FriendContentForwardController		2
 GET	/api/v1/teams/{id}/friend-folders	in	social	FriendFolderController		1
 POST	/api/v1/teams/{id}/friend-folders	in	social	FriendFolderController		1

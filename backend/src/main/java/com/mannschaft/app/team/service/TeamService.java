@@ -453,7 +453,7 @@ public class TeamService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    @Cacheable(value = "team-detail", key = "#slug")
+    @Cacheable(value = "team-detail", keyGenerator = "detailCacheKeyGenerator")
     public ApiResponse<TeamResponse> getTeam(String slug) {
         TeamEntity team = findTeamBySlugOrThrow(slug);
         Long teamId = team.getId();
