@@ -174,6 +174,31 @@ public class ReceiptService {
         return buildReceiptResponse(saved, lineItems, warnings);
     }
 
+    /** 呼び出し元が認可・受領者の確定を済ませた手動発行。取引は呼び出し元が管理する。 */
+    ReceiptResponse createManualReceipt(ReceiptScopeType scopeType, Long scopeId, Long userId,
+                                        com.mannschaft.app.receipt.dto.ManualIssueReceiptRequest request,
+                                        String recipientName, ReceiptIssuerSettingsEntity settings) {
+        BigDecimal taxRate = new BigDecimal("10.00");
+        BigDecimal taxAmount = calculateTaxAmount(request.amount(), taxRate);
+        int number = settings.incrementReceiptNumber(1);
+        issuerSettingsRepository.save(settings);
+        ReceiptEntity receipt = ReceiptEntity.builder()
+                .scopeType(scopeType).scopeId(scopeId).status(ReceiptStatus.ISSUED)
+                .receiptNumber(formatReceiptNumber(settings.getReceiptNumberPrefix(), number))
+                .recipientUserId(request.recipientUserId()).recipientName(recipientName)
+                .recipientPostalCode(request.recipientPostalCode()).recipientAddress(request.recipientAddress())
+                .issuerName(settings.getIssuerName()).issuerPostalCode(settings.getPostalCode())
+                .issuerAddress(settings.getAddress()).issuerPhone(settings.getPhone())
+                .isQualifiedInvoice(settings.getIsQualifiedInvoicer())
+                .invoiceRegistrationNumber(Boolean.TRUE.equals(settings.getIsQualifiedInvoicer())
+                        ? settings.getInvoiceRegistrationNumber() : null)
+                .description(request.description() != null ? request.description() : "")
+                .amount(request.amount()).taxRate(taxRate).taxAmount(taxAmount)
+                .amountExclTax(request.amount().subtract(taxAmount))
+                .paymentDate(LocalDate.now()).issuedAt(LocalDateTime.now()).issuedBy(userId).build();
+        return buildReceiptResponse(receiptRepository.save(receipt), Collections.emptyList(), Collections.emptyList());
+    }
+
     /**
      * 領収書を一括発行する。
      * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）発行可能。
