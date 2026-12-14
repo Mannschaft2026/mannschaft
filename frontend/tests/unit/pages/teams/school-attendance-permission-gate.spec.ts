@@ -358,16 +358,27 @@ describe.each([
     }
   })
 
-  it('提出時に権限が変わって403になった場合は閲覧表示へ戻す', async () => {
+  it('提出途中にタブ復帰し、提出が403なら登録を再許可せず閲覧表示へ戻す', async () => {
     const { w, vm } = await mountWithDraft()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     try {
       mockGetPermissions.mockResolvedValue(ALL_TRUE)
+      let finishPost: () => void = () => {}
       submit.mockImplementationOnce((...args: unknown[]) => {
         const rejectWrite = args.at(-1) as () => void
-        rejectWrite()
-        return null
+        return new Promise((resolve) => {
+          finishPost = () => {
+            rejectWrite()
+            resolve(null)
+          }
+        })
       })
-      await vm.onSubmit()
+      const pending = vm.onSubmit()
+      await flush()
+      expect(submit).toHaveBeenCalledTimes(1)
+      document.dispatchEvent(new Event('visibilitychange'))
+      finishPost()
+      await pending
       await flush()
       expect(submit).toHaveBeenCalledTimes(1)
       expect(mockGetPermissions).toHaveBeenCalledTimes(3)
@@ -375,6 +386,7 @@ describe.each([
       expect(vm.changedStudentIds.size).toBe(0)
       expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
     } finally {
+      visibility.mockRestore()
       w.unmount()
     }
   })

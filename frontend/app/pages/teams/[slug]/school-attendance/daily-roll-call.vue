@@ -184,6 +184,8 @@ async function onSubmit(): Promise<void> {
     if (writeDenied.value) {
       clearRoster()
       await refreshPermissions(false)
+      // 403 に伴う再照会は保留していた可視復帰の照会も兼ねる。
+      refreshPending = false
     } else if (result) {
       changedStudentIds.value = new Set()
       await reload()
