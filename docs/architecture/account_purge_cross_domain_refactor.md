@@ -1194,4 +1194,5 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `workflow_request_approvers` | `approver_user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `workflow_request_comments` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
 | `yabai_unflag_requests` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `receipt_recipient_defaults` | `recipient_user_id` | 弱消去 | 退会時に次回入力用の宛名を削除し、強消去時にも再試行。領収書原本は法定保存する |
 <!-- PERSONAL_OWNER_TABLE_LEDGER_END -->
