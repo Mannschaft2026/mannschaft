@@ -5,6 +5,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.ReceiptRecipientDefaultsResponse;
 import com.mannschaft.app.receipt.repository.ReceiptRecipientDefaultsRepository;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ReceiptRecipientDefaultsService {
     private final AccessControlService access;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final UserOperationRunner users;
     private final NameResolverService names;
     private final ReceiptRecipientDefaultsRepository defaults;
@@ -30,7 +32,7 @@ public class ReceiptRecipientDefaultsService {
     }
 
     public void requireRecipient(ReceiptScopeType type, Long scopeId, Long recipientId) {
-        if (!access.isActiveUser(recipientId) || !access.isMember(recipientId, scopeId, type.name())) {
+        if (!access.isActiveUser(recipientId) || !scopeContentAccessGate.isMemberForWrite(recipientId, scopeId, type.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
