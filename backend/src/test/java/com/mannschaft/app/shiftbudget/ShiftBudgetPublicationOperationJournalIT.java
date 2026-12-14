@@ -53,7 +53,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @BeforeAll
     static void createJournal(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
         new ResourceDatabasePopulator(new ClassPathResource(
-                "db/migration/V295.20261208044533__create_shift_budget_publication_operations.sql")).execute(dataSource);
+                "db/migration/V296.20261208044533__create_shift_budget_publication_operations.sql")).execute(dataSource);
         jdbc.execute("CREATE TABLE it_sb_publication_write (id VARCHAR(36) PRIMARY KEY, amount BIGINT NOT NULL)");
     }
 
@@ -61,7 +61,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     static void dropJournal(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
         jdbc.execute("DROP TABLE it_sb_publication_write");
         new ResourceDatabasePopulator(new ClassPathResource(
-                "db/rollback/V295.20261208044533_rollback.sql")).execute(dataSource);
+                "db/rollback/V296.20261208044533_rollback.sql")).execute(dataSource);
     }
 
     @Test
