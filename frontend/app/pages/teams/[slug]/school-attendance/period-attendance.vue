@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PeriodAttendanceEntry, PeriodAttendanceResponse, PeriodAttendanceSummary, AttendanceStatus } from '~/types/school'
 
 definePageMeta({
@@ -44,19 +44,23 @@ const {
   loadPermissions,
 } = useAttendancePermissions(teamSlug)
 
+const writeDenied = ref(false)
+const checkingAndSubmitting = ref(false)
+const canWrite = computed(() => canRecordPeriod.value && !writeDenied.value)
+
 // 判定は BE の権限判定 API のみ。教科担任は閲覧権限が無くても時限登録権限で入れる。
 // 403 は握りつぶさず「権限がありません」を明示する（AC-18）
 const denied = computed(
   () =>
     permissionsForbidden.value ||
     forbidden.value ||
-    (permissionsReady.value && !canView.value && !canRecordPeriod.value),
+    (permissionsReady.value && !canView.value && !canWrite.value),
 )
 
 // 一覧取得・操作は「照会完了かつ該当権限が true」のときだけ許可する（fail-closed）。
 // 照会中・取得失敗・拒否の間は候補一覧 API を呼ばず、日付・時限の操作も封じる。
 const canQuery = computed(
-  () => permissionsReady.value && !denied.value && (canView.value || canRecordPeriod.value),
+  () => permissionsReady.value && !denied.value && (canView.value || canWrite.value),
 )
 
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
@@ -71,6 +75,14 @@ const PERIOD_OPTIONS = Array.from({ length: 15 }, (_, i) => ({
 const showSummary = ref(false)
 const page = ref(0)
 const changedStudentIds = ref(new Set<number>())
+// 選択が元に戻った場合も、途中で画面の対象が変わった提出を取り消す。
+let selectionVersion = 0
+let rosterSelectionVersion = -1
+let rosterWritable = false
+let active = true
+let refreshPending = false
+watch([teamSlug, selectedDate, selectedPeriod, page], () => { selectionVersion++ }, { flush: 'sync' })
+
 const PAGE_SIZE = 50
 type StartPeriodEntry = PeriodEntry & {
   latestRecord?: PeriodAttendanceResponse | null
@@ -79,7 +91,7 @@ type StartPeriodEntry = PeriodEntry & {
 const entries = ref<StartPeriodEntry[]>([])
 
 function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<number>): void {
-  if (canRecordPeriod.value && startCandidates.value) {
+  if (canWrite.value && startCandidates.value) {
     const previousByStudentId = new Map((preservedEntries ?? []).map((entry) => [entry.studentUserId, entry]))
     entries.value = startCandidates.value.items.map((candidate) => {
       const current = previousByStudentId.get(candidate.studentUserId)
@@ -114,6 +126,11 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
 
 async function reload(preserveDraft = false): Promise<void> {
   if (!canQuery.value) return
+  const version = selectionVersion
+  const writable = canWrite.value
+  const isCurrent = () => active && version === selectionVersion && canQuery.value && writable === canWrite.value
+  rosterSelectionVersion = version
+  rosterWritable = writable
   showSummary.value = false
   const previousEntries = preserveDraft ? entries.value : undefined
   const previousIds = preserveDraft ? new Set(changedStudentIds.value) : undefined
@@ -121,40 +138,61 @@ async function reload(preserveDraft = false): Promise<void> {
     entries.value = []
     changedStudentIds.value = new Set()
   }
-  if (canRecordPeriod.value) {
-    const loaded = await loadStartCandidates(selectedPeriod.value, selectedDate.value, page.value, PAGE_SIZE)
-    if (loaded) initEntries(previousEntries, previousIds)
-  } else {
-    await loadCandidates(selectedPeriod.value, selectedDate.value)
-    initEntries()
+  try {
+    if (writable) {
+      const loaded = await loadStartCandidates(selectedPeriod.value, selectedDate.value, page.value, PAGE_SIZE)
+      if (loaded && isCurrent()) initEntries(previousEntries, previousIds)
+    } else {
+      await loadCandidates(selectedPeriod.value, selectedDate.value)
+      if (isCurrent()) initEntries()
+    }
+  } finally {
+    flushPendingRefresh()
   }
 }
 
 async function onSubmit(): Promise<void> {
-  const requestedTeamSlug = teamSlug.value
+  if (
+    !canQuery.value || !canWrite.value || changedStudentIds.value.size === 0
+    || loading.value || submitting.value || checkingAndSubmitting.value
+  ) return
+  checkingAndSubmitting.value = true
+  const version = selectionVersion
   const requestedDate = selectedDate.value
   const requestedPeriod = selectedPeriod.value
-  const requestedPage = page.value
-  const isCurrent = () =>
-    requestedTeamSlug === teamSlug.value
-    && requestedDate === selectedDate.value
-    && requestedPeriod === selectedPeriod.value
-    && requestedPage === page.value
-  const result: PeriodAttendanceSummary | null = await submitPeriodAttendance(
-    requestedPeriod,
-    requestedDate,
-    entries.value
-      .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
-      .map(toSubmitEntry),
-    isCurrent,
-  )
-  if (!isCurrent()) return
-  if (result) {
-    changedStudentIds.value = new Set()
-    await reload()
-    if (isCurrent()) showSummary.value = true
-  } else if (conflict.value) {
-    await reload(true)
+  const isCurrent = () => active && version === selectionVersion && gateState.value === 'ok'
+  try {
+    const refreshed = await refreshPermissions()
+    if (
+      !isCurrent() || !refreshed?.isCurrent() || !refreshed.permissions?.canRecordPeriod
+      || !canQuery.value || !canWrite.value || changedStudentIds.value.size === 0
+    ) return
+
+    const result: PeriodAttendanceSummary | null = await submitPeriodAttendance(
+      requestedPeriod,
+      requestedDate,
+      entries.value
+        .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
+        .map(toSubmitEntry),
+      isCurrent,
+      () => { writeDenied.value = true },
+    )
+    if (!isCurrent()) return
+    if (writeDenied.value) {
+      clearRoster()
+      await refreshPermissions(false)
+      // 403 に伴う再照会は保留していた可視復帰の照会も兼ねる。
+      refreshPending = false
+    } else if (result) {
+      changedStudentIds.value = new Set()
+      await reload()
+      if (isCurrent() && canQuery.value) showSummary.value = true
+    } else if (conflict.value) {
+      await reload(true)
+    }
+  } finally {
+    checkingAndSubmitting.value = false
+    flushPendingRefresh()
   }
 }
 
@@ -181,17 +219,56 @@ function toSubmitEntry(entry: StartPeriodEntry): PeriodAttendanceEntry {
   }
 }
 
-async function loadPage(): Promise<void> {
-  await loadPermissions()
-  await reload()
-}
-
-onGateOk(loadPage)
-
-watch(teamSlug, () => {
+function clearRoster(): void {
   resetForScope()
   entries.value = []
   changedStudentIds.value = new Set()
+  rosterSelectionVersion = -1
+  rosterWritable = false
+  showSummary.value = false
+}
+
+async function refreshPermissions(allowWrite = true) {
+  const refreshed = await loadPermissions()
+  if (!active || !refreshed?.isCurrent() || permissionsFailed.value || gateState.value !== 'ok') return
+
+  if (allowWrite && refreshed.permissions) writeDenied.value = false
+  if (!canQuery.value) {
+    clearRoster()
+    if (canQuery.value) await reload()
+  } else if (rosterSelectionVersion !== selectionVersion || rosterWritable !== canWrite.value) {
+    if (rosterWritable !== canWrite.value) clearRoster()
+    await reload()
+  }
+  return refreshed
+}
+
+function refreshOnVisible(): void {
+  if (!active || document.visibilityState !== 'visible' || gateState.value !== 'ok') return
+  // 候補の反映と提出後の再取得を終えてから権限を更新する。
+  if (checkingAndSubmitting.value || loading.value) {
+    refreshPending = true
+    return
+  }
+  void refreshPermissions()
+}
+
+function flushPendingRefresh(): void {
+  if (!refreshPending || checkingAndSubmitting.value || loading.value) return
+  refreshPending = false
+  refreshOnVisible()
+}
+
+onGateOk(() => refreshPermissions())
+onMounted(() => document.addEventListener('visibilitychange', refreshOnVisible))
+onUnmounted(() => {
+  active = false
+  document.removeEventListener('visibilitychange', refreshOnVisible)
+})
+
+watch(teamSlug, () => {
+  clearRoster()
+  writeDenied.value = false
   page.value = 0
 })
 </script>
@@ -217,7 +294,7 @@ watch(teamSlug, () => {
       :title="$t('school.attendance.permissionError.title')"
       :message="$t('school.attendance.permissionError.message')"
       testid="school-attendance-permission-error"
-      @retry="loadPage"
+      @retry="refreshPermissions()"
     />
 
     <SchoolAttendanceForbidden v-else-if="denied" />
@@ -267,6 +344,7 @@ watch(teamSlug, () => {
           {{ $t('school.attendance.startCandidates.conflict') }}
         </div>
         <PeriodAttendanceSheet
+          :readonly="!canWrite || checkingAndSubmitting"
           :entries="entries"
           :period-number="selectedPeriod"
           :date="selectedDate"
@@ -311,8 +389,8 @@ watch(teamSlug, () => {
         <div class="mt-6">
           <Button
             :label="$t('school.attendance.period.submit')"
-            :loading="submitting"
-            :disabled="!canRecordPeriod || changedStudentIds.size === 0 || submitting || loading"
+            :loading="checkingAndSubmitting || submitting"
+            :disabled="!canWrite || changedStudentIds.size === 0 || checkingAndSubmitting || submitting || loading"
             class="w-full"
             data-testid="period-attendance-submit"
             @click="onSubmit"

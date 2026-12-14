@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { isForbiddenError } from '~/composables/useAttendancePermissions'
+import { isAttendanceForbiddenError } from '~/composables/useAttendancePermissions'
 import { createLatestGuard } from '~/utils/latestRequest'
 import type {
   CandidateItem,
@@ -36,7 +36,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
       forbidden.value = false
     } catch (e) {
       if (!isLatest() || requestedTeamId !== teamId.value) return
-      if (isForbiddenError(e)) {
+      if (isAttendanceForbiddenError(e)) {
         forbidden.value = true
         return
       }
@@ -48,6 +48,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
 
   function resetForScope(): void {
     latestRequest.next()
+    loading.value = false
     candidates.value = []
     startCandidates.value = null
     forbidden.value = false
@@ -74,7 +75,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
       return true
     } catch (e) {
       if (!isLatest() || requestedTeamId !== teamId.value) return false
-      if (isForbiddenError(e)) {
+      if (isAttendanceForbiddenError(e)) {
         forbidden.value = true
         return false
       }
@@ -91,6 +92,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
     date: string,
     entries: PeriodAttendanceEntry[],
     isCurrent: () => boolean = () => true,
+    onForbidden?: () => void,
   ): Promise<PeriodAttendanceSummary | null> {
     // 二重送信防止: 提出中の再呼び出しは API を叩かない
     if (submitting.value) return null
@@ -107,6 +109,7 @@ export function usePeriodAttendance(teamId: Ref<string>) {
       return summary
     } catch (e) {
       if (!isCurrent()) return null
+      if (isAttendanceForbiddenError(e)) onForbidden?.()
       if (isConflictError(e)) {
         conflict.value = true
         return null

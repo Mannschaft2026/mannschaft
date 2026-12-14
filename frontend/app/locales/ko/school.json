@@ -151,6 +151,7 @@
       "earlyLeaveCount": "조퇴",
       "subjectBreakdown": "과목별 출석률",
       "exportCsv": "CSV 내보내기",
+      "exportError": "CSV를 다운로드할 수 없습니다. 다시 시도해 주세요.",
       "noData": "데이터가 없습니다"
     },
     "guardianAttendance": {

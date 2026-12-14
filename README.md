@@ -243,6 +243,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 フレンド申請の再送は発行済みの操作IDを使い、取消が確定した申請を再送しても復活しません。取消後は新しい申請操作でフォローできます。[フレンド関係とAPI仕様](docs/features/F01.5_team_friend_relationships.md)
 
+フレンド管理者フィードでは、一覧の続きを読み込み、転送済みの投稿を確認付きで取り消せます。
+
 > 📄 詳細設計: [docs/features/F01.1_auth.md](docs/features/F01.1_auth.md) | [docs/features/F01.2_org_team_member_role.md](docs/features/F01.2_org_team_member_role.md) | [docs/features/F01.2.1_org_team_groups.md](docs/features/F01.2.1_org_team_groups.md)（チーム加盟の双方向化・チームグループ／🟢 実装済み。全部隊が main に着地済みで、実機E2E・アリシゼーションは未実施） | [docs/features/F01.5_team_friend_relationships.md](docs/features/F01.5_team_friend_relationships.md)
 
 - **多要素認証 (2FA)**: TOTP（Google Authenticator等）・メールのワンタイムコード・バックアップコード・WebAuthn対応（SMSは非採用）。ログイン時の試行はセッション単位5回・ユーザー単位10回/30分で制限。SYSTEM_ADMIN・ADMINには必須化
@@ -1030,6 +1032,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 組織の管理向けGETはスコープのADMIN/DEPUTY_ADMINで認可する（CMP-260917-1350）。領収書の管理一覧・詳細・PDF、サイネージの画面一覧・詳細も対象。本人用`/api/v1/my/receipts`、TEAM会員の既存閲覧、端末トークンによる表示は維持する。組織アクセス解析の拒否は、採用済みの存在秘匿契約に従い403ではなく404を返す。
 
 領収書の管理詳細/PDFと画面詳細は、非TXの認可Facadeで、自ドメインのscope解決→既存ACL→業務TXで再取得の順に処理する。scope解決はscalarだけを返し、入力scope不一致・不在の既存404を認可前に維持する。管理一覧の PDF 操作は `application/pdf` の実ファイル保存を開始する。無効化済み領収書の再発行は、発行・送信・採番を伴わない確認用プレビューとして表示する。
+
+団体が現役メンバーに領収書を手動で発行すると、宛名・郵便番号・住所をその発行スコープ内で記憶し、次回の編集可能な初期値にする。外部受領者は手入力で発行できる。詳細は [F08.4 領収書](docs/features/F08.4_receipt.md) を参照。
 
 組織・TEAMのサイネージ画面はroute slugを既存の正規detail APIのnumericIdへ解決し、一覧queryと作成bodyへ数値で渡す。所属一覧に依存せず、未解決時やルート切替中は管理componentを外し、古い解決応答を破棄する。管理画面は画面・スロットの更新とトークン操作をADMIN/DEPUTY_ADMINにだけ表示し（TEAM会員は一覧・スロットの閲覧のみ）、トークン発行フォームで許可IP（単一IP/CIDR、未入力＝制限なし）を設定できる。チームの入口はサイドバー「施設」のデジタルサイネージ（`digital_signage` モジュール有効時・ADMIN/DEPUTY_ADMIN）（CMP-261127-1814）。
 

@@ -151,6 +151,7 @@
       "earlyLeaveCount": "Salidas anticipadas",
       "subjectBreakdown": "Desglose por materia",
       "exportCsv": "Exportar CSV",
+      "exportError": "No se pudo descargar el archivo CSV. Inténtalo de nuevo.",
       "noData": "Sin datos disponibles"
     },
     "guardianAttendance": {

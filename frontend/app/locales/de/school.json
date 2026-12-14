@@ -151,6 +151,7 @@
       "earlyLeaveCount": "Frühzeitige Abgänge",
       "subjectBreakdown": "Aufschlüsselung nach Fach",
       "exportCsv": "CSV exportieren",
+      "exportError": "Die CSV-Datei konnte nicht heruntergeladen werden. Bitte versuche es erneut.",
       "noData": "Keine Daten verfügbar"
     },
     "guardianAttendance": {
