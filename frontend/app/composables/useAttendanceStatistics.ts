@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { downloadBlob } from '~/utils/downloadBlob'
 import type { MonthlyStatisticsResponse, StudentTermStatisticsResponse } from '~/types/school'
 
 export function useAttendanceStatistics(teamId: Ref<string>) {
@@ -35,10 +36,14 @@ export function useAttendanceStatistics(teamId: Ref<string>) {
     }
   }
 
-  function downloadCsv(from: string, to: string): void {
+  async function downloadCsv(from: string, to: string): Promise<void> {
+    if (exporting.value) return
     exporting.value = true
     try {
-      api.exportCsv(teamId.value, from, to)
+      const blob = await api.exportCsv(teamId.value, from, to)
+      downloadBlob(blob, `attendance_${from}_${to}.csv`)
+    } catch {
+      notifyError(t('school.statistics.exportError'))
     } finally {
       exporting.value = false
     }

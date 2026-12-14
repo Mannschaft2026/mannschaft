@@ -151,6 +151,7 @@
       "earlyLeaveCount": "Early Leave",
       "subjectBreakdown": "Subject Breakdown",
       "exportCsv": "Export CSV",
+      "exportError": "The CSV could not be downloaded. Please try again.",
       "noData": "No data available"
     },
     "guardianAttendance": {

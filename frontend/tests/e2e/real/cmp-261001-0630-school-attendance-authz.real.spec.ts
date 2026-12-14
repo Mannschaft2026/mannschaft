@@ -364,6 +364,10 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await page.getByTestId('statistics-tab-term').click()
       const csvBtn = page.getByTestId('statistics-export-csv')
       await expect(csvBtn).toBeEnabled()
+      const from = jstDate(-30)
+      const dates = page.getByTestId('statistics-page').locator('input[type="date"]')
+      await dates.nth(0).fill(from)
+      await dates.nth(1).fill(TODAY)
       const exportPath = `/api/v1/teams/${teamSlug}/attendance/export`
       const [csvRes, download] = await Promise.all([
         page.waitForResponse((response) => {
@@ -379,11 +383,9 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       expect(csvRes.status(), await csvRes.text()).toBe(200)
       expect(csvRes.headers()['content-type']).toContain('text/csv')
       const { searchParams } = new URL(csvRes.url())
-      const from = searchParams.get('from')
-      const to = searchParams.get('to')
-      expect(from).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-      expect(to).toBe(TODAY)
-      expect(download.suggestedFilename()).toBe(`attendance_${from}_${to}.csv`)
+      expect(searchParams.get('from')).toBe(from)
+      expect(searchParams.get('to')).toBe(TODAY)
+      expect(download.suggestedFilename()).toBe(`attendance_${from}_${TODAY}.csv`)
       const downloadedCsv = await readFile(await download.path(), 'utf8')
       expect(downloadedCsv).toBe(await csvRes.text())
       expect(downloadedCsv.split('\n')).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
