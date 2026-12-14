@@ -26,6 +26,8 @@ const loadMonthlyStatistics = vi.fn()
 const loadTermStatistics = vi.fn()
 const downloadCsv = vi.fn()
 const loadAlerts = vi.fn()
+const submitRollCall = vi.fn()
+const submitPeriodAttendance = vi.fn()
 
 vi.mock('~/composables/useAttendancePermissionsApi', () => ({
   useAttendancePermissionsApi: () => ({ getPermissions: mockGetPermissions }),
@@ -41,8 +43,11 @@ mockNuxtImport('useDailyRollCall', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadRecords,
+  startCandidates: ref(null),
+  conflict: ref(false),
+  resetForScope: vi.fn(),
   loadStartCandidates: loadDailyStartCandidates,
-  submitRollCall: vi.fn(),
+  submitRollCall,
 }))
 mockNuxtImport('usePeriodAttendance', () => () => ({
   candidates: ref([]),
@@ -51,8 +56,11 @@ mockNuxtImport('usePeriodAttendance', () => () => ({
   lastSummary: ref(null),
   forbidden: ref(false),
   loadCandidates,
+  startCandidates: ref(null),
+  conflict: ref(false),
+  resetForScope: vi.fn(),
   loadStartCandidates: loadPeriodStartCandidates,
-  submitPeriodAttendance: vi.fn(),
+  submitPeriodAttendance,
 }))
 mockNuxtImport('useAttendanceStatistics', () => () => ({
   monthlyStats: ref(null),
@@ -144,7 +152,7 @@ const pages: PageCase[] = [
 beforeEach(() => {
   mockGetPermissions.mockReset()
   handleApiError.mockReset()
-  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts]) {
+  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts, submitRollCall, submitPeriodAttendance]) {
     m.mockReset()
   }
 })
@@ -226,5 +234,136 @@ describe.each([
     await flush()
     expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
     expect(w.find(`[data-testid="${submitTestId}"]`).exists()).toBe(false)
+  })
+})
+
+describe.each([
+  {
+    name: '日次点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
+    submit: submitRollCall,
+    viewList: loadRecords,
+    submitId: 'daily-roll-call-submit',
+  },
+  {
+    name: '時限点呼',
+    load: () => import('~/pages/teams/[slug]/school-attendance/period-attendance.vue'),
+    submit: submitPeriodAttendance,
+    viewList: loadCandidates,
+    submitId: 'period-attendance-submit',
+  },
+])('$name の提出直前の権限確認', ({ load, submit, viewList, submitId }) => {
+  async function mountWithDraft() {
+    mockGetPermissions.mockResolvedValueOnce(ALL_TRUE)
+    const w = await mountSuspended((await load()).default, { global: { stubs } })
+    await flush()
+    const vm = w.vm as unknown as {
+      changedStudentIds: Set<number>
+      entries: Array<{ studentUserId: number; status: string }>
+      selectedDate: string
+      onSubmit: () => Promise<void>
+    }
+    vm.changedStudentIds = new Set([8])
+    vm.entries = [{ studentUserId: 8, status: 'ATTENDING' }]
+    return { w, vm }
+  }
+
+  it.each([{ statusCode: 403 }, { statusCode: 500 }])('確認に失敗した場合は提出しない %o', async (error) => {
+    const { w, vm } = await mountWithDraft()
+    try {
+      mockGetPermissions.mockRejectedValueOnce(error)
+      await vm.onSubmit()
+      expect(mockGetPermissions).toHaveBeenCalledTimes(2)
+      expect(submit).not.toHaveBeenCalled()
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('提出直前の確認中に重ねて操作しても一回だけ送信する', async () => {
+    const { w, vm } = await mountWithDraft()
+    try {
+      let confirm: (value: typeof ALL_TRUE) => void = () => {}
+      mockGetPermissions.mockReturnValueOnce(new Promise((resolve) => { confirm = resolve }))
+      const pending = vm.onSubmit()
+      await vm.onSubmit()
+      expect(submit).not.toHaveBeenCalled()
+      confirm(ALL_TRUE)
+      await pending
+      expect(mockGetPermissions).toHaveBeenCalledTimes(2)
+      expect(submit).toHaveBeenCalledTimes(1)
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('提出の確認中に日付が変わると送信しない', async () => {
+    const { w, vm } = await mountWithDraft()
+    try {
+      let confirm: (value: typeof ALL_TRUE) => void = () => {}
+      mockGetPermissions.mockReturnValueOnce(new Promise((resolve) => { confirm = resolve }))
+      const pending = vm.onSubmit()
+      vm.selectedDate = '2026-04-01'
+      confirm(ALL_TRUE)
+      await pending
+      expect(submit).not.toHaveBeenCalled()
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('タブ復帰時に書込権限を失っていれば、下書きを消して閲覧を維持する', async () => {
+    const { w, vm } = await mountWithDraft()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      mockGetPermissions.mockResolvedValueOnce({ ...ALL_FALSE, canView: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flush()
+      expect(mockGetPermissions).toHaveBeenCalledTimes(2)
+      expect(vm.changedStudentIds.size).toBe(0)
+      expect(viewList).toHaveBeenCalledTimes(1)
+      expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
+      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+    } finally {
+      visibility.mockRestore()
+      w.unmount()
+    }
+  })
+
+  it('タブ復帰時に権限を維持していれば下書きを保持する', async () => {
+    const { w, vm } = await mountWithDraft()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      mockGetPermissions.mockResolvedValueOnce(ALL_TRUE)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flush()
+      expect(mockGetPermissions).toHaveBeenCalledTimes(2)
+      expect(vm.changedStudentIds).toEqual(new Set([8]))
+      expect(vm.entries).toEqual([{ studentUserId: 8, status: 'ATTENDING' }])
+    } finally {
+      visibility.mockRestore()
+      w.unmount()
+    }
+  })
+
+  it('提出時に権限が変わって403になった場合は閲覧表示へ戻す', async () => {
+    const { w, vm } = await mountWithDraft()
+    try {
+      mockGetPermissions.mockResolvedValue(ALL_TRUE)
+      submit.mockImplementationOnce((...args: unknown[]) => {
+        const rejectWrite = args.at(-1) as () => void
+        rejectWrite()
+        return null
+      })
+      await vm.onSubmit()
+      await flush()
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(mockGetPermissions).toHaveBeenCalledTimes(3)
+      expect(viewList).toHaveBeenCalledTimes(1)
+      expect(vm.changedStudentIds.size).toBe(0)
+      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+    } finally {
+      w.unmount()
+    }
   })
 })

@@ -3,7 +3,7 @@ import type { AttendancePermissions } from '~/composables/useAttendancePermissio
 import { createLatestGuard } from '~/utils/latestRequest'
 
 /** API エラーが HTTP 403 かを判定する（ofetch の statusCode / status の両方を見る）。 */
-export function isForbiddenError(e: unknown): boolean {
+export function isAttendanceForbiddenError(e: unknown): boolean {
   const err = e as { statusCode?: number; status?: number } | null
   return err?.statusCode === 403 || err?.status === 403
 }
@@ -34,30 +34,32 @@ export function useAttendancePermissions(teamId: Ref<string>) {
   const canRecordPeriod = computed(() => permissions.value?.canRecordPeriod === true)
   const latestRequest = createLatestGuard()
 
-  async function loadPermissions(): Promise<void> {
+  async function loadPermissions() {
     const isLatest = latestRequest.next()
     const requestedTeamId = teamId.value
+    const isCurrent = () => isLatest() && requestedTeamId === teamId.value
     loaded.value = false
     loadFailed.value = false
     permissions.value = null
     forbidden.value = false
     try {
       const response = await api.getPermissions(requestedTeamId)
-      if (!isLatest() || requestedTeamId !== teamId.value) return
+      if (!isCurrent()) return
       permissions.value = response
-      forbidden.value = false
+      return { permissions: response, isCurrent }
     } catch (e) {
-      if (!isLatest() || requestedTeamId !== teamId.value) return
+      if (!isCurrent()) return
       permissions.value = null
-      if (isForbiddenError(e)) {
+      if (isAttendanceForbiddenError(e)) {
         forbidden.value = true
       } else {
         loadFailed.value = true
         handleApiError(e, 'school.attendance.permissions.load')
       }
     } finally {
-      if (isLatest() && requestedTeamId === teamId.value) loaded.value = true
+      if (isCurrent()) loaded.value = true
     }
+    return { permissions: null, isCurrent }
   }
 
   return {

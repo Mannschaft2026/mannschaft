@@ -322,13 +322,14 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await expect(page.getByTestId('school-attendance-forbidden')).toHaveCount(0)
       await expect(page.getByTestId(`roll-call-row-${STUDENT_USER_ID}`)).toBeVisible()
       const submit = page.getByTestId('daily-roll-call-submit')
-      if (canRecord) await expect(submit).toBeEnabled()
-      else {
+      const dailyStatus = page.getByTestId(`roll-call-row-${STUDENT_USER_ID}-absent`)
+      if (canRecord) {
+        await expect(dailyStatus).toBeEnabled()
+        await dailyStatus.click()
+        await expect(submit).toBeEnabled()
+      } else {
+        await expect(dailyStatus).toBeDisabled()
         await expect(submit).toBeDisabled()
-        // 閲覧のみ: 状態ボタンを押しても提出はできない（FE の仕様は提出ボタン非活性）。ボタン自体は表示される点を記録する。
-        await page.getByTestId(`roll-call-row-${STUDENT_USER_ID}-absent`).click()
-        await expect(submit).toBeDisabled()
-        testInfo.annotations.push({ type: 'view-only-status-buttons', description: 'delegate: 状態ボタンは表示・クリック可能だが提出は非活性' })
       }
       await shot(page, testInfo, `${role}-daily`)
 
@@ -338,8 +339,15 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await expect(page.getByTestId('school-attendance-forbidden')).toHaveCount(0)
       await expect(page.getByTestId(`period-row-${STUDENT_USER_ID}`)).toBeVisible()
       const psubmit = page.getByTestId('period-attendance-submit')
-      if (canRecord) await expect(psubmit).toBeEnabled()
-      else await expect(psubmit).toBeDisabled()
+      const periodStatus = page.getByTestId(`period-row-${STUDENT_USER_ID}-absent`)
+      if (canRecord) {
+        await expect(periodStatus).toBeEnabled()
+        await periodStatus.click()
+        await expect(psubmit).toBeEnabled()
+      } else {
+        await expect(periodStatus).toBeDisabled()
+        await expect(psubmit).toBeDisabled()
+      }
 
       // 移動検知アラート
       await visit(page, 'transition-alerts')
