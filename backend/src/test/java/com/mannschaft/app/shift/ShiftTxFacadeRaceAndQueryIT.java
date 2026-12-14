@@ -2,6 +2,7 @@ package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.shift.entity.ShiftAssignmentRunEntity;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRunRepository;
 import org.awaitility.Awaitility;
@@ -551,17 +552,19 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
     /** Facade 1 回分の SQL 本数。業務例外（403/404/409）で終わる経路も数える。 */
     private long countFacadeStatements(ConcealedRead ep, Long userId) {
-        return countStatements(() -> {
+        // 保存後の非同期通知など、別スレッドの SQL は Facade 自体の本数に含めない。
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
             try {
                 callFacade(ep, userId);
             } catch (BusinessException expected) {
                 // 拒否・状態不一致の経路も本数を固定する対象（例外の種類は他の IT が固定する）
             }
-        });
+            return capture.totalCount();
+        }
     }
 
     /**
-     * 期待本数（Hibernate の PrepareStatement 数）。[ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]。
+     * 期待本数（Facade を呼び出すスレッドで発行する SQL 数）。[ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]。
      *
      * <ul>
      *   <li>scope の解決は各 EP で 1 回（M2）。</li>
