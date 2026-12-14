@@ -206,6 +206,7 @@ mockNuxtImport('useNotification', () => () => ({
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
     team: { value: null }, displayName: { value: '' }, effectiveViewerRole: { value: null },
+    roleResolved: { value: false }, roleLoadFailed: { value: false },
     adminLens: { value: false }, isAdminOrDeputy: { value: false }, widgetVisibilitySettings: { value: null },
   }),
 }))

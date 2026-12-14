@@ -30,6 +30,8 @@ vi.mock('~/composables/useTeamShellContext', () => ({
     team: ref({ numericId: 1, location: {} }),
     displayName: ref('T'),
     effectiveViewerRole: ref('MEMBER'),
+    roleResolved: ref(true),
+    roleLoadFailed: ref(false),
     adminLens: ref(false),
     isAdminOrDeputy: ref(false),
     widgetVisibilitySettings: computed(() => ({})),

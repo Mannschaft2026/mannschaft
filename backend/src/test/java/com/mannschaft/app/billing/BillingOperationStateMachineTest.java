@@ -247,7 +247,7 @@ class BillingOperationStateMachineTest {
     class StepColumn {
 
         @Test
-        @DisplayName("AC-11: step の値集合は12値で固定され、全ての値が VARCHAR(32) に収まる")
+        @DisplayName("AC-11: step の値集合は13値で固定され、全ての値が VARCHAR(32) に収まる")
         void stepValueSetIsFixedAndFitsColumn() {
             assertThat(BillingOperationStep.values()).extracting(Enum::name)
                     .containsExactlyInAnyOrder(
@@ -256,6 +256,7 @@ class BillingOperationStateMachineTest {
                             "STRIPE_RESUME_SUBSCRIPTION",
                             "STRIPE_SCHEDULE_DOWNGRADE",
                             "STRIPE_APPLY_PLAN_CHANGE",
+                            "STRIPE_VOID_PLAN_CHANGE",
                             "STRIPE_MIGRATION_SETUP",
                             "STRIPE_MIGRATION_CUTOVER",
                             "STRIPE_REPRICE_SCHEDULE",
@@ -301,6 +302,14 @@ class BillingOperationStateMachineTest {
             assertThat(BillingOperationTransitions.stepFor(
                     BillingOperationKind.DOWNGRADE_TO_CANCEL, BillingOperationStatus.CALLING_STRIPE))
                     .isEqualTo(BillingOperationStep.STRIPE_SCHEDULE_DOWNGRADE);
+        }
+
+        @Test
+        @DisplayName("AC-11: PLAN_CHANGE_VOID の CALLING_STRIPE は STRIPE_VOID_PLAN_CHANGE")
+        void planChangeVoidCallingStripeStep() {
+            assertThat(BillingOperationTransitions.stepFor(
+                    BillingOperationKind.PLAN_CHANGE_VOID, BillingOperationStatus.CALLING_STRIPE))
+                    .isEqualTo(BillingOperationStep.STRIPE_VOID_PLAN_CHANGE);
         }
 
         @Test
