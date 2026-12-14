@@ -598,6 +598,18 @@
         "welcome_message": "★ Mannschaft에 오신 것을 환영합니다！팀의 힘을 극대화하는 플랫폼입니다 ★"
       }
     },
+    "vision": {
+      "name": "Mannschaft",
+      "motto_segments": ["요람에서 ", "무덤까지."],
+      "journey": "사람은 평생 다양한 조직에 속하고 많은 사람을 만나며 경험을 쌓습니다.",
+      "purpose": "Mannschaft는 일정, 활동, 경험, 노력, 추억을 연결하며 삶과 함께하는 플랫폼을 지향합니다.",
+      "focus": "잊어버릴 걱정을 덜고 지금 해야 할 일에 집중할 수 있도록.",
+      "growth": "과거의 자신을 돌아보고 스스로의 성장을 발견할 수 있도록.",
+      "thinking": "AI가 발전하는 시대이기에 스스로 생각하고 자신의 말로 표현하는 힘을 기를 수 있도록.",
+      "ownership": "소속 조직이 바뀌어도 삶의 기록은 계속 자신의 것으로 남습니다.",
+      "connection_segments": ["한 사람 한 사람의 삶을 ", "하나로 잇습니다."],
+      "closing": "그것이 Mannschaft입니다."
+    },
     "v2": {
       "seo_title": "Mannschaft — 당신의 입구는 어디인가요?",
       "hero": {
