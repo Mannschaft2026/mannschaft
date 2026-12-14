@@ -75,6 +75,9 @@ public interface StripePaymentProvider {
      */
     String createCustomer(String email, Long userId);
 
+    /** 通知クレジット専用の組織 Customer を冪等に作成する。 */
+    String createNotificationCreditCustomer(Long organizationId, String idempotencyKey);
+
     /**
      * Stripe Checkout Session を作成する（一回払い）。
      *

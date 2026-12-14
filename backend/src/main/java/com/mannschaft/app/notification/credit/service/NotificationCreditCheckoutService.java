@@ -1,8 +1,6 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.AuditEventType;
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
@@ -14,8 +12,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
-import com.mannschaft.app.payment.entity.StripeCustomerEntity;
-import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,11 +35,10 @@ public class NotificationCreditCheckoutService {
 
     private final NotificationCreditPackageRepository packageRepository;
     private final NotificationCreditPurchaseRepository purchaseRepository;
-    private final StripeCustomerRepository stripeCustomerRepository;
+    private final NotificationCreditCustomerService customerService;
     private final StripePaymentProvider stripePaymentProvider;
     private final NotificationCreditService creditService;
     private final AuditLogService auditLogService;
-    private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.base-url}")
@@ -60,7 +55,7 @@ public class NotificationCreditCheckoutService {
      * <ol>
      *   <li>パッケージ取得・検証</li>
      *   <li>{@code stripe_price_id} が null の場合は Stripe へ Product/Price を遅延登録</li>
-     *   <li>購入ユーザーの Stripe Customer を取得 or 生成</li>
+     *   <li>組織の通知クレジット専用 Customer を取得 or 生成</li>
      *   <li>{@code notification_credit_purchases} に PENDING レコードを作成</li>
      *   <li>Stripe Checkout Session を作成し URL を返す</li>
      * </ol>
@@ -92,20 +87,8 @@ public class NotificationCreditCheckoutService {
             }
         }
 
-        // 購入ユーザーの Stripe Customer 取得 or 生成
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_999));
-
-        StripeCustomerEntity stripeCustomer = stripeCustomerRepository.findByUserId(userId)
-                .orElseGet(() -> {
-                    String stripeCustomerId = stripePaymentProvider.createCustomer(
-                            user.getEmail(), userId);
-                    StripeCustomerEntity newCustomer = StripeCustomerEntity.builder()
-                            .userId(userId)
-                            .stripeCustomerId(stripeCustomerId)
-                            .build();
-                    return stripeCustomerRepository.save(newCustomer);
-                });
+        // 通知クレジット専用の組織 Customer を利用する。
+        String stripeCustomerId = customerService.resolve(orgId);
 
         // 購入レコードを PENDING で作成
         NotificationCreditPurchaseEntity purchase = NotificationCreditPurchaseEntity.builder()
@@ -130,7 +113,7 @@ public class NotificationCreditCheckoutService {
             StripePaymentProvider.CheckoutSessionInfo sessionInfo =
                     stripePaymentProvider.createNotificationCreditCheckoutSession(
                             pkg.getStripePriceId(),
-                            stripeCustomer.getStripeCustomerId(),
+                            stripeCustomerId,
                             purchase.getId(),
                             successUrl,
                             cancelUrl

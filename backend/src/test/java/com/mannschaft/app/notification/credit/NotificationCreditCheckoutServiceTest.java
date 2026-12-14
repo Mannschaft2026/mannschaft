@@ -1,7 +1,5 @@
 package com.mannschaft.app.notification.credit;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
@@ -9,9 +7,8 @@ import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseE
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
+import com.mannschaft.app.notification.credit.service.NotificationCreditCustomerService;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
-import com.mannschaft.app.payment.entity.StripeCustomerEntity;
-import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +52,7 @@ class NotificationCreditCheckoutServiceTest {
     private NotificationCreditPurchaseRepository purchaseRepository;
 
     @Mock
-    private StripeCustomerRepository stripeCustomerRepository;
+    private NotificationCreditCustomerService customerService;
 
     @Mock
     private StripePaymentProvider stripePaymentProvider;
@@ -65,9 +62,6 @@ class NotificationCreditCheckoutServiceTest {
 
     @Mock
     private AuditLogService auditLogService;
-
-    @Mock
-    private UserRepository userRepository;
 
     @InjectMocks
     private NotificationCreditCheckoutService service;
@@ -88,14 +82,7 @@ class NotificationCreditCheckoutServiceTest {
                 .build();
         given(packageRepository.findById(packageId)).willReturn(Optional.of(pkg));
 
-        UserEntity user = UserEntity.builder().email("admin@example.com").build();
-        given(userRepository.findById(userId)).willReturn(Optional.of(user));
-
-        StripeCustomerEntity customer = StripeCustomerEntity.builder()
-                .userId(userId)
-                .stripeCustomerId("cus_123")
-                .build();
-        given(stripeCustomerRepository.findByUserId(userId)).willReturn(Optional.of(customer));
+        given(customerService.resolve(orgId)).willReturn("cus_123");
 
         // purchaseRepository.save は渡されたインスタンスをそのまま返す（id 採番済みの managed entity を模す）
         given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
@@ -145,12 +132,8 @@ class NotificationCreditCheckoutServiceTest {
         var pkg = NotificationCreditPackageEntity.builder().name("標準").credits(100L)
                 .priceJpy(BigDecimal.valueOf(1000)).stripePriceId("price_1").build();
         given(packageRepository.findById(10L)).willReturn(Optional.of(pkg));
-        given(userRepository.findById(anyLong())).willAnswer(inv -> Optional.of(
-                UserEntity.builder().email("admin@example.com").build()));
-        given(stripeCustomerRepository.findByUserId(100L)).willReturn(Optional.of(
-                StripeCustomerEntity.builder().userId(100L).stripeCustomerId("cus_person_a").build()));
-        given(stripeCustomerRepository.findByUserId(200L)).willReturn(Optional.of(
-                StripeCustomerEntity.builder().userId(200L).stripeCustomerId("cus_person_b").build()));
+        given(customerService.resolve(1L)).willReturn("cus_org_a");
+        given(customerService.resolve(2L)).willReturn("cus_org_b");
         given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
         given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString()))

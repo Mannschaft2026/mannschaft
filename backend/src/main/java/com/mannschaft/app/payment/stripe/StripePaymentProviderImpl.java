@@ -343,6 +343,20 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public String createNotificationCreditCustomer(Long organizationId, String idempotencyKey) {
+        try {
+            CustomerCreateParams params = CustomerCreateParams.builder()
+                    .putMetadata("notificationCreditOrganizationId", organizationId.toString())
+                    .build();
+            return Customer.create(params, RequestOptions.builder()
+                    .setIdempotencyKey(idempotencyKey).build()).getId();
+        } catch (StripeException e) {
+            log.error("通知クレジット Customer 作成失敗: organizationId={}", organizationId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
     public CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                                      Long memberPaymentId, String successUrl, String cancelUrl) {
         try {
