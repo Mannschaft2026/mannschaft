@@ -49,6 +49,7 @@ class ReceiptRecipientDefaultsPersistenceIT extends AbstractMySqlIntegrationTest
         var receipt = transaction.issue(ReceiptScopeType.TEAM, SCOPE, 921003553L, first, "宛名一", "hash1");
         var retry = transaction.issue(ReceiptScopeType.TEAM, SCOPE, 921003553L, first, "宛名一", "hash1");
         assertThat(retry.getId()).isEqualTo(receipt.getId());
+        assertThat(receipt.getPaymentDate()).isEqualTo(receipt.getIssuedAt().toLocalDate());
         assertThatThrownBy(() -> transaction.issue(ReceiptScopeType.TEAM, SCOPE, 921003553L, first, "宛名一", "other"))
                 .isInstanceOf(BusinessException.class);
         var second = new ManualIssueReceiptRequest(UUID.randomUUID(), RECIPIENT, "宛名二", "", "", "会費", BigDecimal.TEN);

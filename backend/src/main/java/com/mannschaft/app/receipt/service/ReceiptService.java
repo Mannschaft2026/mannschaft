@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
@@ -42,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -182,6 +184,7 @@ public class ReceiptService {
         BigDecimal taxAmount = calculateTaxAmount(request.amount(), taxRate);
         int number = settings.incrementReceiptNumber(1);
         issuerSettingsRepository.save(settings);
+        LocalDateTime issuedAt = LocalDateTime.ofInstant(Instant.now(), UserZoneLocalDateTimeParser.SERVER_ZONE);
         ReceiptEntity receipt = ReceiptEntity.builder()
                 .scopeType(scopeType).scopeId(scopeId).status(ReceiptStatus.ISSUED)
                 .receiptNumber(formatReceiptNumber(settings.getReceiptNumberPrefix(), number))
@@ -195,7 +198,7 @@ public class ReceiptService {
                 .description(request.description() != null ? request.description() : "")
                 .amount(request.amount()).taxRate(taxRate).taxAmount(taxAmount)
                 .amountExclTax(request.amount().subtract(taxAmount))
-                .paymentDate(LocalDate.now()).issuedAt(LocalDateTime.now()).issuedBy(userId).build();
+                .paymentDate(issuedAt.toLocalDate()).issuedAt(issuedAt).issuedBy(userId).build();
         return buildReceiptResponse(receiptRepository.save(receipt), Collections.emptyList(), Collections.emptyList());
     }
 
