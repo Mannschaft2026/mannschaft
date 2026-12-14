@@ -80,6 +80,7 @@ let selectionVersion = 0
 let rosterSelectionVersion = -1
 let rosterWritable = false
 let active = true
+let refreshPending = false
 watch([teamSlug, selectedDate, selectedPeriod, page], () => { selectionVersion++ }, { flush: 'sync' })
 
 const PAGE_SIZE = 50
@@ -125,8 +126,11 @@ function initEntries(preservedEntries?: StartPeriodEntry[], preservedIds?: Set<n
 
 async function reload(preserveDraft = false): Promise<void> {
   if (!canQuery.value) return
-  rosterSelectionVersion = selectionVersion
-  rosterWritable = canWrite.value
+  const version = selectionVersion
+  const writable = canWrite.value
+  const isCurrent = () => active && version === selectionVersion && canQuery.value && writable === canWrite.value
+  rosterSelectionVersion = version
+  rosterWritable = writable
   showSummary.value = false
   const previousEntries = preserveDraft ? entries.value : undefined
   const previousIds = preserveDraft ? new Set(changedStudentIds.value) : undefined
@@ -134,12 +138,16 @@ async function reload(preserveDraft = false): Promise<void> {
     entries.value = []
     changedStudentIds.value = new Set()
   }
-  if (canWrite.value) {
-    const loaded = await loadStartCandidates(selectedPeriod.value, selectedDate.value, page.value, PAGE_SIZE)
-    if (loaded) initEntries(previousEntries, previousIds)
-  } else {
-    await loadCandidates(selectedPeriod.value, selectedDate.value)
-    initEntries()
+  try {
+    if (writable) {
+      const loaded = await loadStartCandidates(selectedPeriod.value, selectedDate.value, page.value, PAGE_SIZE)
+      if (loaded && isCurrent()) initEntries(previousEntries, previousIds)
+    } else {
+      await loadCandidates(selectedPeriod.value, selectedDate.value)
+      if (isCurrent()) initEntries()
+    }
+  } finally {
+    flushPendingRefresh()
   }
 }
 
@@ -182,6 +190,7 @@ async function onSubmit(): Promise<void> {
     }
   } finally {
     checkingAndSubmitting.value = false
+    flushPendingRefresh()
   }
 }
 
@@ -233,9 +242,19 @@ async function refreshPermissions(allowWrite = true) {
 }
 
 function refreshOnVisible(): void {
-  if (document.visibilityState === 'visible' && gateState.value === 'ok') {
-    void refreshPermissions()
+  if (!active || document.visibilityState !== 'visible' || gateState.value !== 'ok') return
+  // 候補の反映と提出後の再取得を終えてから権限を更新する。
+  if (checkingAndSubmitting.value || loading.value) {
+    refreshPending = true
+    return
   }
+  void refreshPermissions()
+}
+
+function flushPendingRefresh(): void {
+  if (!refreshPending || checkingAndSubmitting.value || loading.value) return
+  refreshPending = false
+  refreshOnVisible()
 }
 
 onGateOk(() => refreshPermissions())

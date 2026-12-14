@@ -28,6 +28,10 @@ const downloadCsv = vi.fn()
 const loadAlerts = vi.fn()
 const submitRollCall = vi.fn()
 const submitPeriodAttendance = vi.fn()
+const startCandidates = ref<{ items: Array<{ studentUserId: number; displayName: string; record: null }>; total: number; size: number } | null>(null)
+const conflict = ref(false)
+const rosterLoading = ref(false)
+const lastSummary = ref<unknown>(null)
 
 vi.mock('~/composables/useAttendancePermissionsApi', () => ({
   useAttendancePermissionsApi: () => ({ getPermissions: mockGetPermissions }),
@@ -38,26 +42,26 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 't1' } }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useDailyRollCall', () => () => ({
   records: ref([]),
-  loading: ref(false),
+  loading: rosterLoading,
   submitting: ref(false),
-  lastSummary: ref(null),
+  lastSummary,
   forbidden: ref(false),
   loadRecords,
-  startCandidates: ref(null),
-  conflict: ref(false),
+  startCandidates,
+  conflict,
   resetForScope: vi.fn(),
   loadStartCandidates: loadDailyStartCandidates,
   submitRollCall,
 }))
 mockNuxtImport('usePeriodAttendance', () => () => ({
   candidates: ref([]),
-  loading: ref(false),
+  loading: rosterLoading,
   submitting: ref(false),
-  lastSummary: ref(null),
+  lastSummary,
   forbidden: ref(false),
   loadCandidates,
-  startCandidates: ref(null),
-  conflict: ref(false),
+  startCandidates,
+  conflict,
   resetForScope: vi.fn(),
   loadStartCandidates: loadPeriodStartCandidates,
   submitPeriodAttendance,
@@ -152,6 +156,10 @@ const pages: PageCase[] = [
 beforeEach(() => {
   mockGetPermissions.mockReset()
   handleApiError.mockReset()
+  startCandidates.value = null
+  rosterLoading.value = false
+  conflict.value = false
+  lastSummary.value = null
   for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts, submitRollCall, submitPeriodAttendance]) {
     m.mockReset()
   }
@@ -244,6 +252,8 @@ describe.each([
     submit: submitRollCall,
     viewList: loadRecords,
     submitId: 'daily-roll-call-submit',
+    summaryId: 'daily-roll-call-summary',
+    loadRoster: loadDailyStartCandidates,
   },
   {
     name: '時限点呼',
@@ -251,8 +261,10 @@ describe.each([
     submit: submitPeriodAttendance,
     viewList: loadCandidates,
     submitId: 'period-attendance-submit',
+    summaryId: 'period-attendance-summary',
+    loadRoster: loadPeriodStartCandidates,
   },
-])('$name の提出直前の権限確認', ({ load, submit, viewList, submitId }) => {
+])('$name の提出直前の権限確認', ({ load, submit, viewList, submitId, summaryId, loadRoster }) => {
   async function mountWithDraft() {
     mockGetPermissions.mockResolvedValueOnce(ALL_TRUE)
     const w = await mountSuspended((await load()).default, { global: { stubs } })
@@ -363,6 +375,80 @@ describe.each([
       expect(vm.changedStudentIds.size).toBe(0)
       expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
     } finally {
+      w.unmount()
+    }
+  })
+
+  it.each(['success', 'conflict'] as const)('候補再取得と %s の後処理をタブ復帰より先に完了する', async (outcome) => {
+    const { w, vm } = await mountWithDraft()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      startCandidates.value = { items: [{ studentUserId: 8, displayName: '試験生徒', record: null }], total: 1, size: 50 }
+      loadRoster.mockResolvedValue(true)
+      mockGetPermissions.mockResolvedValue(ALL_TRUE)
+      let finishPost: (result: unknown) => void = () => {}
+      submit.mockReturnValueOnce(new Promise((resolve) => { finishPost = resolve }))
+      const pending = vm.onSubmit()
+      await flush()
+      expect(submit).toHaveBeenCalledTimes(1)
+
+      let finishRefresh: (permissions: typeof ALL_TRUE) => void = () => {}
+      mockGetPermissions.mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve }))
+      document.dispatchEvent(new Event('visibilitychange'))
+      if (outcome === 'success') {
+        lastSummary.value = { total: 1, attending: 1 }
+        finishPost(lastSummary.value)
+      } else {
+        conflict.value = true
+        finishPost(null)
+      }
+      await flush()
+      finishRefresh(ALL_TRUE)
+      await pending
+      await flush()
+
+      expect(mockGetPermissions).toHaveBeenCalledTimes(3)
+      expect(loadRoster).toHaveBeenCalledTimes(2)
+      expect(w.find(`[data-testid="${summaryId}"]`).exists()).toBe(outcome === 'success')
+      if (outcome === 'conflict') {
+        expect(vm.changedStudentIds).toEqual(new Set([8]))
+        expect(vm.entries[0]?.status).toBe('ATTENDING')
+      }
+    } finally {
+      visibility.mockRestore()
+      w.unmount()
+    }
+  })
+
+  it('候補取得中のタブ復帰でも候補生徒をシートに反映する', async () => {
+    startCandidates.value = { items: [{ studentUserId: 8, displayName: '試験生徒', record: null }], total: 1, size: 50 }
+    const pendingRoster = Promise.withResolvers<boolean>()
+    loadRoster.mockImplementationOnce(async () => {
+      rosterLoading.value = true
+      try {
+        return await pendingRoster.promise
+      } finally {
+        rosterLoading.value = false
+      }
+    })
+    mockGetPermissions.mockResolvedValueOnce(ALL_TRUE)
+    const w = await mountSuspended((await load()).default, { global: { stubs } })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      await flush()
+      expect(loadRoster).toHaveBeenCalledTimes(1)
+      const pendingRefresh = Promise.withResolvers<typeof ALL_TRUE>()
+      mockGetPermissions.mockReturnValueOnce(pendingRefresh.promise)
+      document.dispatchEvent(new Event('visibilitychange'))
+      pendingRoster.resolve(true)
+      await flush()
+      pendingRefresh.resolve(ALL_TRUE)
+      await flush()
+      const vm = w.vm as unknown as { entries: Array<{ studentUserId: number }> }
+      expect(mockGetPermissions).toHaveBeenCalledTimes(2)
+      expect(vm.entries.map((entry) => entry.studentUserId)).toEqual([8])
+    } finally {
+      visibility.mockRestore()
       w.unmount()
     }
   })
