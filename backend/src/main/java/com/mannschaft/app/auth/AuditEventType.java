@@ -14,6 +14,10 @@ public enum AuditEventType {
     WEBAUTHN_LOGIN_FAILED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REGISTERED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REMOVED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: パスキー登録・削除／F18 提示モード前の再認証の成功。 */
+    REAUTH_SUCCEEDED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: 同・失敗（失敗 TX のロールバックでも残る）。 */
+    REAUTH_FAILED(AuditEventCategory.AUTH),
     LOGOUT(AuditEventCategory.AUTH),
     LOGOUT_SESSION(AuditEventCategory.AUTH),
     LOGOUT_ALL_SESSIONS(AuditEventCategory.AUTH),
@@ -654,6 +658,10 @@ public enum AuditEventType {
      * <b>例外メッセージ本文は含めない</b>（AC-139）。
      */
     BILLING_PLAN_CHANGE_FAILED(AuditEventCategory.BILLING),
+    /** 未確定アップグレードの取消受付（変更開始者と取消担当者を区別）。 */
+    BILLING_PLAN_CHANGE_CANCEL_REQUESTED(AuditEventCategory.BILLING),
+    /** 取消の決着。利用者 void・自然失効・支払い成立は metadata の理由で区別。 */
+    BILLING_PLAN_CHANGE_CANCEL_SETTLED(AuditEventCategory.BILLING),
 
     // ─── BILLING (価格改定 price-revisions・L群) ──────────────────────────────
     /**

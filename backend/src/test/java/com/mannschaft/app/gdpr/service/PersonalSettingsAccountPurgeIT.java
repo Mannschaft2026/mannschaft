@@ -540,7 +540,7 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             Runnable ownedBlocker = () -> {
                 active.countDown();
                 try {
-                    release.await(90, TimeUnit.SECONDS);
+                    release.await();
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }
@@ -557,7 +557,14 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(rejected).as("新pool設定ではなく既存実queueの拒否境界").isTrue();
             assertThat(active.await(10, TimeUnit.SECONDS)).as("自隊blockerが既存max workerを占有").isTrue();
+            // 最初の拒否後、全workerの占有までにqueueから取り出されて空きが生じ得る。
+            int remaining = pool.getThreadPoolExecutor().getQueue().remainingCapacity();
+            for (int submitted = 0; submitted < remaining; submitted++) {
+                pool.execute(ownedBlocker);
+            }
             assertThat(pool.getThreadPoolExecutor().getQueue().remainingCapacity()).isZero();
+            assertThat(catchThrowable(() -> pool.execute(() -> {})))
+                    .as("業務投入の直前も実queueが拒否する").isInstanceOf(TaskRejectedException.class);
             accountPurgeService.purgeExpiredAccounts();
             assertThat(count("SELECT COUNT(*) FROM users WHERE id = " + target)).isZero();
             Map<String, Long> pending = new LinkedHashMap<>();

@@ -147,7 +147,7 @@ async function onWithdraw(id: number): Promise<void> {
         <PageLoading v-else-if="loading" />
 
         <template v-else>
-          <!-- 変更依頼作成フォーム。受付外（PUBLISHED 以降）は出さず案内に替える -->
+          <!-- 変更依頼作成フォーム。受付外（DRAFT・PUBLISHED 以降）は出さず案内に替える -->
           <ShiftChangeRequestForm
             v-if="canCreate"
             :schedule-id="scheduleId"
@@ -158,7 +158,7 @@ async function onWithdraw(id: number): Promise<void> {
             data-testid="change-request-closed-notice"
             class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-600"
           >
-            {{ $t('shift.changeRequest.closedForNew') }}
+            {{ $t(schedule?.status.status === 'DRAFT' ? 'shift.changeRequest.closedForNewUnpublished' : 'shift.changeRequest.closedForNew') }}
           </p>
 
           <!-- 変更依頼一覧 -->

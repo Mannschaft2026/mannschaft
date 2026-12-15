@@ -74,6 +74,22 @@ public interface ConfirmableNotificationRecipientRepository
     List<ConfirmableNotificationRecipientEntity> findByUserIdAndIsConfirmedFalseAndExcludedAtIsNull(Long userId);
 
     /**
+     * 保留中一覧 API（{@code GET /api/v1/me/confirmable-notifications/pending}）用: 未確認かつ除外されていない受信者一覧を、
+     * 親 {@code confirmableNotification}（親チーム上限の判定に使う）と受信者 {@code user}（応答の表示名・アバターに使う）の
+     * 両方を JOIN FETCH して 1 本で取得する（CMP-261124-0159 PR-N）。open-in-view が無効のため、トランザクションの外の
+     * Mapper が遅延ロードに触れないようにする（LazyInitializationException の防止）。親・受信者の件数に比例して
+     * 問い合わせを増やさない。
+     *
+     * @param userId 対象ユーザーID
+     * @return 未確認受信者リスト（親 confirmableNotification・user 付き）
+     */
+    @Query("SELECT r FROM ConfirmableNotificationRecipientEntity r " +
+           "JOIN FETCH r.confirmableNotification " +
+           "JOIN FETCH r.user " +
+           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL")
+    List<ConfirmableNotificationRecipientEntity> findPendingByUserIdWithNotificationAndUser(@Param("userId") Long userId);
+
+    /**
      * ユーザーの未確認かつ除外されていない受信者一覧を、親 {@code confirmableNotification} を
      * JOIN FETCH して一括取得する（インボックス表示用・N+1 防止）。
      *
