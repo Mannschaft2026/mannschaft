@@ -30,6 +30,15 @@
         "sendEmail": "Send Email"
       },
       "dialog": {
+        "moreMembers": "Show more",
+        "noMembers": "No registered recipients",
+        "recipientSelect": "Registered recipient",
+        "externalRecipient": "External recipient (manual entry)",
+        "memberError": "Could not load members",
+        "defaultsError": "Could not load defaults",
+        "retry": "Retry",
+        "postalCode": "Postal code",
+        "address": "Address",
         "issueTitle": "Issue Receipt",
         "recipientName": "Addressee",
         "recipientNamePlaceholder": "e.g. Taro Yamada",

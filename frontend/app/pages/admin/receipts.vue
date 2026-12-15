@@ -6,6 +6,8 @@
  * 現在スコープが確定するまで API を叩かない（空の scopeId を Long へ送ると 400 になる。
  * 発行者設定画面 `receipt-settings.vue` と同じ作法）。
  */
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import type { MemberResponse } from '~/types/member'
 import type { ReceiptResponse } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
@@ -17,6 +19,8 @@ const { t, locale } = useI18n()
 const {
   getReceipts,
   issueReceipt,
+  getRecipientDefaults,
+  issueManualReceipt,
   approveReceipt,
   voidReceipt,
   reissueReceipt,
@@ -58,10 +62,107 @@ const showIssueDialog = ref(false)
 // フォームのキーも BE に揃えて、送信時の写し違いが起きないようにする（CMP-260907-0915）。
 const issueForm = ref({
   recipientName: '',
+  recipientPostalCode: '',
+  recipientAddress: '',
   amount: '',
   description: '',
 })
 const issueSubmitting = ref(false)
+const members = ref<MemberResponse[]>([])
+const memberError = ref(false)
+const memberRetryAppend = ref(false)
+const membersLoaded = ref(false)
+const membersLoading = ref(false)
+const membersPage = ref(0)
+const membersTotalPages = ref(0)
+const selectedMember = ref<number | null>(null)
+const defaultsError = ref(false)
+const defaultsLoading = ref(false)
+let defaultsSerial = 0
+let membersSerial = 0
+let issueDialogSerial = 0
+let requestId: string | null = null
+let requestBody = ''
+const { findMyAffiliation } = useMyAffiliationLookup()
+const { getAllMembers: getTeamMembers } = useTeamMembers()
+const { getMembers: getOrgMembers } = useOrganizationApi()
+
+async function loadMembers(append = false) {
+  memberError.value = false
+  memberRetryAppend.value = append
+  if (!append) { membersLoaded.value = false; membersPage.value = 0 }
+  membersLoading.value = true
+  const serial = ++membersSerial
+  const key = currentScopeKey()
+  const type = scopeType.value
+  const scope = scopeId.value
+  try {
+    const slug = /^\d+$/.test(scope)
+      ? (await findMyAffiliation(type === 'TEAM' ? 'team' : 'organization', scope))?.slug
+      : scope
+    if (serial !== membersSerial || key !== currentScopeKey() || !showIssueDialog.value) return
+    if (!slug) throw new Error('所属が見つかりません')
+    if (type === 'TEAM') {
+      const result = await getTeamMembers(slug)
+      if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) { members.value = result.data; membersLoaded.value = true }
+    } else {
+      const page = append ? membersPage.value + 1 : 0
+      const result = await getOrgMembers(slug, { page, size: 100 })
+      if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) {
+        members.value = append ? [...members.value, ...result.data] : result.data
+        membersPage.value = page
+        membersTotalPages.value = result.meta.totalPages
+        membersLoaded.value = true
+      }
+    }
+  } catch {
+    if (serial === membersSerial && key === currentScopeKey() && showIssueDialog.value) memberError.value = true
+  } finally {
+    if (serial === membersSerial) membersLoading.value = false
+  }
+}
+
+async function loadDefaults() {
+  const id = selectedMember.value
+  if (!id) return
+  const serial = ++defaultsSerial
+  const key = currentScopeKey()
+  defaultsError.value = false
+  defaultsLoading.value = true
+  try {
+    const result = await getRecipientDefaults(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), id)
+    if (serial !== defaultsSerial || key !== currentScopeKey() || !showIssueDialog.value) return
+    issueForm.value.recipientName = result.data.recipientName
+    issueForm.value.recipientPostalCode = result.data.recipientPostalCode ?? ''
+    issueForm.value.recipientAddress = result.data.recipientAddress ?? ''
+  } catch {
+    if (serial === defaultsSerial && key === currentScopeKey() && showIssueDialog.value) defaultsError.value = true
+  } finally {
+    if (serial === defaultsSerial) defaultsLoading.value = false
+  }
+}
+function selectRecipient() {
+  requestId = null
+  requestBody = ''
+  defaultsSerial++
+  defaultsLoading.value = false
+  defaultsError.value = false
+  const member = members.value.find(m => m.userId === selectedMember.value)
+  issueForm.value.recipientName = member?.displayName ?? ''
+  issueForm.value.recipientPostalCode = ''
+  issueForm.value.recipientAddress = ''
+  if (member) void loadDefaults()
+}
+function editRecipient() {
+  requestId = null
+  requestBody = ''
+  defaultsSerial++
+  defaultsLoading.value = false
+}
+watch(() => [issueForm.value.amount, issueForm.value.description], () => { requestId = null; requestBody = '' }, { flush: 'sync' })
+watch(showIssueDialog, (open) => { if (!open) { defaultsSerial++; membersSerial++; issueDialogSerial++; defaultsLoading.value = false } }, { flush: 'sync' })
+watch([scopeId, scopeType], () => { showIssueDialog.value = false; defaultsSerial++ }, { flush: 'sync' })
+
 
 // 無効化ダイアログ（BE `VoidReceiptRequest.reason` は @NotBlank なので理由を必ず取る）
 const showVoidDialog = ref(false)
@@ -245,20 +346,36 @@ async function handleSendEmail(id: number) {
 }
 
 function openIssueDialog() {
-  issueForm.value = { recipientName: '', amount: '', description: '' }
+  issueForm.value = { recipientName: '', recipientPostalCode: '', recipientAddress: '', amount: '', description: '' }
+  selectedMember.value = null
+  members.value = []
+  defaultsError.value = false
+  requestId = null
+  requestBody = ''
   showIssueDialog.value = true
+  void loadMembers()
 }
 
 async function submitIssue() {
   const amount = Number(issueForm.value.amount)
-  if (!issueForm.value.recipientName || !amount || !scopeReady.value) return
+  if ((!selectedMember.value && !issueForm.value.recipientName.trim()) || !amount || !scopeReady.value || defaultsLoading.value || defaultsError.value) return
   issueSubmitting.value = true
+  const key = currentScopeKey()
+  const serial = issueDialogSerial
+  const type = scopeType.value
+  const scope = scopeId.value
   try {
-    await issueReceipt(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
-      recipientName: issueForm.value.recipientName,
-      amount,
-      description: issueForm.value.description,
-    })
+    const numericId = await resolveScopeNumericId(type, scope)
+    if (key !== currentScopeKey() || serial !== issueDialogSerial || !showIssueDialog.value) return
+    if (selectedMember.value) {
+      const payload = { recipientUserId: selectedMember.value, recipientName: issueForm.value.recipientName, recipientPostalCode: issueForm.value.recipientPostalCode, recipientAddress: issueForm.value.recipientAddress, amount, description: issueForm.value.description }
+      const fingerprint = JSON.stringify([scopeType.value, numericId, payload])
+      if (requestBody !== fingerprint) { requestId = crypto.randomUUID(); requestBody = fingerprint }
+      await issueManualReceipt(type, numericId, { ...payload, requestId: requestId! })
+    } else {
+      await issueReceipt(type, numericId, { recipientName: issueForm.value.recipientName, amount, description: issueForm.value.description })
+    }
+    if (serial !== issueDialogSerial || key !== currentScopeKey()) return
     success(t('receipt.list.toast.issued'))
     showIssueDialog.value = false
     load()
@@ -467,16 +584,36 @@ function statusLabel(status: string): string {
       modal
       :draggable="false"
     >
-      <div class="flex flex-col gap-4">
+      <fieldset :disabled="issueSubmitting" class="flex flex-col gap-4">
+        <div>
+          <label for="recipient-select">{{ t('receipt.list.dialog.recipientSelect') }}</label>
+          <select id="recipient-select" v-model.number="selectedMember" data-testid="recipient-select" class="w-full" @change="selectRecipient">
+            <option :value="null">{{ t('receipt.list.dialog.externalRecipient') }}</option>
+            <option v-for="member in members" :key="member.userId" :value="member.userId">{{ member.displayName }}</option>
+          </select>
+          <Button v-if="scopeType === 'ORGANIZATION' && membersLoaded && membersPage + 1 < membersTotalPages" :label="t('receipt.list.dialog.moreMembers')" :loading="membersLoading" @click="loadMembers(true)" />
+          <div v-if="membersLoaded && members.length === 0">{{ t('receipt.list.dialog.noMembers') }}</div>
+          <div v-if="memberError">{{ t('receipt.list.dialog.memberError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadMembers(memberRetryAppend)" /></div>
+          <div v-if="defaultsError">{{ t('receipt.list.dialog.defaultsError') }} <Button :label="t('receipt.list.dialog.retry')" @click="loadDefaults" /></div>
+        </div>
         <div>
           <label class="mb-1 block text-sm font-medium"
-            >{{ t('receipt.list.dialog.recipientName') }} <span class="text-red-500">*</span></label
+            >{{ t('receipt.list.dialog.recipientName') }} <span v-if="!selectedMember" class="text-red-500">*</span></label
           >
           <InputText
             v-model="issueForm.recipientName"
+            data-testid="recipient-name"
+            maxlength="200"
             class="w-full"
             :placeholder="t('receipt.list.dialog.recipientNamePlaceholder')"
+            @input="editRecipient"
           />
+        </div>
+        <div v-if="selectedMember">
+          <label for="recipient-postal-code">{{ t('receipt.list.dialog.postalCode') }}</label>
+          <InputText id="recipient-postal-code" v-model="issueForm.recipientPostalCode" data-testid="recipient-postal-code" maxlength="10" class="w-full" @input="editRecipient" />
+          <label for="recipient-address">{{ t('receipt.list.dialog.address') }}</label>
+          <InputText id="recipient-address" v-model="issueForm.recipientAddress" data-testid="recipient-address" maxlength="500" class="w-full" @input="editRecipient" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium"
@@ -499,7 +636,7 @@ function statusLabel(status: string): string {
             :placeholder="t('receipt.list.dialog.descriptionPlaceholder')"
           />
         </div>
-      </div>
+      </fieldset>
       <template #footer>
         <Button
           :label="t('receipt.list.dialog.cancel')"
@@ -511,7 +648,8 @@ function statusLabel(status: string): string {
           :label="t('receipt.list.dialog.submit')"
           icon="pi pi-check"
           :loading="issueSubmitting"
-          :disabled="!issueForm.recipientName || !Number(issueForm.amount)"
+          data-testid="issue-submit"
+          :disabled="(!selectedMember && !issueForm.recipientName.trim()) || !Number(issueForm.amount) || defaultsLoading || defaultsError"
           @click="submitIssue"
         />
       </template>

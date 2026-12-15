@@ -25,11 +25,11 @@ import java.util.List;
  * <pre>
  * 主体＼EP                    実行/確定/破棄(schedule)   履歴一覧(schedule)  詳細・目視確認(runId)
  * 部外者(非メンバー)          404 SHIFT_001/SHIFT_024*   404 SHIFT_001       404 SHIFT_024
- * 同チーム一般メンバー        実行 403 COMMON_002／確定・破棄 404 SHIFT_024(run の実在を隠す)  403 COMMON_002  404 SHIFT_024(同チームでも隠す)
+ * 同チーム一般メンバー        実行 403 COMMON_002／確定・破棄 404 SHIFT_024(run の実在を隠す)  403 COMMON_002（未公開は 404 SHIFT_001）  404 SHIFT_024(同チームでも隠す)
  * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  200/201/204(状態次第)  200  200(状態次第)
- * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  実行 403／確定・破棄 404 SHIFT_024  403 COMMON_002  404 SHIFT_024（一般メンバーと同じ。閲覧切替でも広がらない）
+ * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  実行 403／確定・破棄 404 SHIFT_024  403 COMMON_002（切替 OFF なら未公開は 404 SHIFT_001）  404 SHIFT_024（閲覧切替でも操作・履歴は広がらない）
  * SYSTEM_ADMIN(チームロール無し)  部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない）
- * user_roles のみの ADMIN     200/201/204(状態次第)      200                 200(状態次第)
+ * user_roles のみの ADMIN     403 COMMON_002／確定・破棄 404 SHIFT_024  403 COMMON_002  404 SHIFT_024（在籍を要求。CMP-261125-2114）
  * 他チームの ADMIN            404 SHIFT_001/SHIFT_024*   404 SHIFT_001       404 SHIFT_024
  * 対象不在                    404 SHIFT_001/SHIFT_024*   404 SHIFT_001       404 SHIFT_024
  * 親だけ不在(スケジュール)    404 SHIFT_001/SHIFT_024*   404 SHIFT_001       404 SHIFT_024
@@ -54,9 +54,9 @@ public class ShiftAutoAssignFacade {
      * @return 実行ログレスポンス
      */
     public AssignmentRunResponse runAutoAssign(Long scheduleId, AutoAssignRequest request, Long triggeredBy) {
-        Long teamId = autoAssignService.resolveScheduleTeamId(scheduleId);
+        ShiftScheduleScope scope = autoAssignService.resolveScheduleScope(scheduleId);
         // 越境は兄弟（ShiftScheduleService）と同じく不在（SHIFT_SCHEDULE_NOT_FOUND）と同一応答へ畳む。
-        manageGate.requireManageOrConceal(triggeredBy, teamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireManageOrConceal(triggeredBy, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         return autoAssignService.runAutoAssign(scheduleId, request, triggeredBy);
     }
 
@@ -92,8 +92,13 @@ public class ShiftAutoAssignFacade {
      * @return 実行ログ一覧
      */
     public List<AssignmentRunResponse> getAssignmentRuns(Long scheduleId, Long userId) {
-        Long teamId = autoAssignService.resolveScheduleTeamId(scheduleId);
-        manageGate.requireManageOrConceal(userId, teamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftScheduleScope scope = autoAssignService.resolveScheduleScope(scheduleId);
+        // CMP-260905-1630: 管理者専用でも、未公開への 403 と不在の 404 が割れると実在を読める。閲覧権限の無い
+        // 一般メンバーには未公開を不在と同じ 404 で隠してから管理者ゲートを掛ける（閲覧切替 ON の DEPUTY は 403 のまま）。
+        // 秘匿ゲートで評価した結果（canManage を含む）を後段へ渡し、同じ判定を 2 回評価しない。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
         return autoAssignService.getAssignmentRuns(scheduleId);
     }
 

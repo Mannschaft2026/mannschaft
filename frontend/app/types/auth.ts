@@ -83,6 +83,8 @@ export interface WebAuthnLoginCompleteRequest {
   clientDataJson: string
   signature: string
   signCount: number
+  loginChallenge?: string
+  userHandle?: string
 }
 
 export interface UpdateWebAuthnCredentialRequest {

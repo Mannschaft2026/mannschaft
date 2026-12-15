@@ -43,7 +43,8 @@ const auth = useAuthStore()
 const { relativeTime } = useRelativeTime()
 const { addReaction, removeReaction, getReplies, createReply } = useTimelineApi()
 const { showError } = useNotification()
-const { filterAvailable } = useRouteAvailability()
+
+const { isRouteAvailable } = useRouteAvailability()
 
 /**
  * 投稿元バッジ。個人集約タイムライン（所属 team/org 横断）で BE が scope.name を enrich したときのみ表示する。
@@ -54,9 +55,11 @@ const sourceBadge = computed(() => {
   const scope = props.post.scope
   if (!scope?.name) return null
   let to: string | null = null
+  // 村（先行リリースの範囲外）へのリンクは、閉鎖中・閉鎖状態が未取得のときは出さず名前だけを表示する（A4-2）
   if (scope.scopeType === 'VILLAGE' && scope.scopeVillageId) {
-    // 村は範囲外。遷移先が出せないとき（閉鎖中）はリンクにしない（A4-2）
-    to = filterAvailable([`/villages/${scope.scopeVillageId}`], (path) => path)[0] ?? null
+    if (isRouteAvailable(`/villages/${scope.scopeVillageId}`)) {
+      to = `/villages/${scope.scopeVillageId}`
+    }
   } else if (scope.slug) {
     if (scope.scopeType === 'TEAM') to = `/teams/${scope.slug}`
     else if (scope.scopeType === 'ORGANIZATION') to = `/organizations/${scope.slug}`

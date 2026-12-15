@@ -54,6 +54,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "school-attendance/statistics.vue": { api: ["/teams/a/attendance/statistics/monthly"] },
   "school-attendance/transition-alerts.vue": { api: ["/teams/a/attendance/transition-alerts"] },
   "service-records.vue": { api: ["/teams/a/service-records"] },
+  "activity-stats.vue": { api: ["/teams/a/me/permissions"], ui: ["activity-stats-panel-stub","scopeid=\"42\""] },
   "activity-templates.vue": { api: ["/teams/a/me/permissions","/activity-templates"], ui: ["activity-template-form-stub","scopeid=\"42\""] },
   "admin/index.vue": { api: ["/teams/a/me/permissions","/dashboard/team/a/admin-action-required"] },
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
@@ -205,6 +206,7 @@ mockNuxtImport('useNotification', () => () => ({
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
     team: { value: null }, displayName: { value: '' }, effectiveViewerRole: { value: null },
+    roleResolved: { value: false }, roleLoadFailed: { value: false },
     adminLens: { value: false }, isAdminOrDeputy: { value: false }, widgetVisibilitySettings: { value: null },
   }),
 }))
@@ -245,13 +247,16 @@ beforeEach(() => {
   mocks.parentOrg = true
   setActivePinia(createPinia())
   // 権限 API（useRoleAccess）は成功させ、権限を得た後に走る本文固有の初回取得・本文フォームの描画まで進ませる。
-  // それ以外の本文 API は応答させず（対象外）、呼び出しだけを観測する。
+  // 本文の描画に成功応答が必要な一覧は空の結果を返し、それ以外の本文 API は呼び出しだけを観測する。
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
       return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
     }
     if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/permissions')) {
       return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }
+    }
+    if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/requirements/at-risk')) {
+      return { data: [] }
     }
     // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。
     if (typeof url === 'string' && url.split('?')[0] === '/api/v1/me/teams') {
