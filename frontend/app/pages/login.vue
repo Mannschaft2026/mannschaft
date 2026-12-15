@@ -34,7 +34,7 @@ const googleLoading = ref(false)
 const passkeyLoading = ref(false)
 let passwordPending = false
 const busy = computed(() => loading.value || googleLoading.value || passkeyLoading.value)
-const { loginWithPasskey } = useWebAuthnLogin()
+const { loginWithPasskey, prefetchPasskeyLogin } = useWebAuthnLogin()
 
 const api = useApi()
 const { completeLogin } = useLoginSession()
@@ -47,6 +47,7 @@ const route = useRoute()
 const { t } = useI18n()
 
 onMounted(async () => {
+  prefetchPasskeyLogin()
   const form = document.getElementById('login-form') as HTMLFormElement | null
   const shouldReplaySubmit = form?.dataset.preHydrationSubmit === 'pending'
 
@@ -95,13 +96,14 @@ async function loginWithGoogle() {
 
 async function handlePasskeyLogin() {
   if (busy.value) return
-  // パスワード欄のrequiredを評価せず、共用メール欄のみブラウザ検証する。
+  // メールが入力された場合だけ、既存のメール指定フローで検証する。
   const emailInput = document.getElementById('email') as HTMLInputElement | null
-  if (!emailInput?.reportValidity()) return
+  const loginEmail = email.value.trim()
+  if (loginEmail && !emailInput?.reportValidity()) return
   passkeyLoading.value = true
   let navigationTarget: string | null = null
   try {
-    const tokens = await loginWithPasskey(email.value)
+    const tokens = await loginWithPasskey(loginEmail || undefined)
     if (tokens) navigationTarget = await completeLogin(tokens)
   } catch (error: unknown) {
     const detail = error instanceof PasskeyLoginError

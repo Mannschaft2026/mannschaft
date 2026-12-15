@@ -340,9 +340,16 @@ public class ChartRecordService {
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         Page<ChartRecordEntity> page = recordRepository.findByTeamIdAndCustomerUserIdOrderByIsPinnedDescVisitDateDesc(
                 teamId, customerUserId, pageable);
+        List<Long> ids = page.getContent().stream().map(ChartRecordEntity::getId).toList();
+        Map<Long, Long> photoCounts = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (Object[] row : photoRepository.countAllGroupedByChartRecordIds(ids)) {
+                photoCounts.put((Long) row[0], (Long) row[1]);
+            }
+        }
         return page.map(entity -> chartMapper.toSummaryResponse(
                 entity, null, null,
-                (int) photoRepository.countByChartRecordId(entity.getId())
+                photoCounts.getOrDefault(entity.getId(), 0L).intValue()
         ));
     }
 

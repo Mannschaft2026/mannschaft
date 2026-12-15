@@ -22331,6 +22331,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 未確定の上位プラン変更を取り消す */
+        post: operations["cancelPendingBillingPlanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
         parameters: {
             query?: never;
@@ -25109,6 +25126,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/webauthn/reauthenticate-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** パスキー登録・削除前の再認証（パスワード／2FA／メールOTP） */
+        post: operations["reauthenticateByFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/webauthn/reauthenticate-email-otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** パスキー登録・削除前の再認証用メールOTP送信 */
+        post: operations["sendReauthenticateEmailOtp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/webauthn/reauthenticate-complete": {
         parameters: {
             query?: never;
@@ -25118,7 +25169,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WebAuthn 再認証完了（提示モード追加保護用） */
+        /** WebAuthn 再認証完了 */
         post: operations["completeReauthenticate"];
         delete?: never;
         options?: never;
@@ -25135,7 +25186,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WebAuthn 再認証開始（提示モード追加保護用） */
+        /** WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE） */
         post: operations["beginReauthenticate"];
         delete?: never;
         options?: never;
@@ -48238,6 +48289,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/webauthn/reauthenticate-method": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** パスキー登録・削除前の再認証手段取得 */
+        get: operations["getReauthenticateMethod"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/webauthn/credentials": {
         parameters: {
             query?: never;
@@ -71106,6 +71174,26 @@ export interface components {
             /** @enum {string} */
             status?: "PENDING_PAYMENT" | "REQUIRES_ACTION" | "CREATING_SCHEDULE" | "SCHEDULED" | "APPLIED" | "FAILED" | "CANCELLED";
         };
+        /** @description 解約・解約撤回リクエスト */
+        BillingCancelRequest: {
+            /**
+             * Format: int64
+             * @description 契約の version（楽観ロックの期待値）
+             * @example 0
+             */
+            version: number;
+        };
+        ApiResponseBillingPlanChangeCancellationResponse: {
+            data?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+        };
+        BillingPlanChangeCancellationResponse: {
+            /** Format: uuid */
+            changeId?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
+        };
         BillingChangePreviewRequest: {
             toProductKey?: string;
             /** @enum {string} */
@@ -71126,15 +71214,6 @@ export interface components {
             kind?: "UPGRADE" | "DOWNGRADE";
             /** Format: uuid */
             previewId?: string;
-        };
-        /** @description 解約・解約撤回リクエスト */
-        BillingCancelRequest: {
-            /**
-             * Format: int64
-             * @description 契約の version（楽観ロックの期待値）
-             * @example 0
-             */
-            version: number;
         };
         ApiResponseBillingContractCancelResponse: {
             data?: components["schemas"]["BillingContractCancelResponse"];
@@ -72994,13 +73073,11 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        WebAuthnReauthenticateCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
-            /** Format: int64 */
-            signCount?: number;
-            signature?: string;
+        PasskeyManageReauthRequest: {
+            code?: string;
+            currentPassword?: string;
+            /** @enum {string} */
+            method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
         };
         ApiResponseWebAuthnReauthenticateCompleteResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateCompleteResponse"];
@@ -73009,9 +73086,30 @@ export interface components {
             /** Format: date-time */
             verifiedUntil?: string;
         };
+        ApiResponseMfaEmailSendResponse: {
+            data?: components["schemas"]["MfaEmailSendResponse"];
+        };
+        MfaEmailSendResponse: {
+            /** Format: int64 */
+            expiresInSeconds?: number;
+            maskedEmail?: string;
+            /** Format: int64 */
+            resendAfterSeconds?: number;
+        };
+        WebAuthnReauthenticateCompleteRequest: {
+            authenticatorData?: string;
+            clientDataJson?: string;
+            credentialId?: string;
+            /** Format: int64 */
+            signCount?: number;
+            signature?: string;
+        };
         WebAuthnReauthenticateBeginRequest: {
-            /** @enum {string} */
-            purpose: "POINTCARD_PRESENT";
+            /**
+             * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
+             * @enum {string}
+             */
+            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER";
         };
         ApiResponseWebAuthnReauthenticateBeginResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
@@ -73029,9 +73127,11 @@ export interface components {
             authenticatorData?: string;
             clientDataJson?: string;
             credentialId?: string;
+            loginChallenge?: string;
             /** Format: int64 */
             signCount?: number;
             signature?: string;
+            userHandle?: string;
         };
         ApiResponseTokenResponse: {
             data?: components["schemas"]["TokenResponse"];
@@ -73133,16 +73233,6 @@ export interface components {
         };
         ConfirmMfaRecoveryRequest: {
             token?: string;
-        };
-        ApiResponseMfaEmailSendResponse: {
-            data?: components["schemas"]["MfaEmailSendResponse"];
-        };
-        MfaEmailSendResponse: {
-            /** Format: int64 */
-            expiresInSeconds?: number;
-            maskedEmail?: string;
-            /** Format: int64 */
-            resendAfterSeconds?: number;
         };
         MfaEmailSendRequest: {
             mfaSessionToken?: string;
@@ -79547,6 +79637,8 @@ export interface components {
             featureKey?: string;
             /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
             pendingChange?: components["schemas"]["BillingPendingChange"];
+            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
@@ -79609,6 +79701,8 @@ export interface components {
         };
         /** @description F20.1 進行中のプラン変更（upgrade）の内容 */
         BillingPendingChange: {
+            /** @description 呼び出し元がこの変更を取り消せるか */
+            canCancelPendingChange?: boolean;
             /**
              * @description 変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う
              * @example 0198aaaa-bbbb-cccc-dddd-eeeeeeeeeeee
@@ -79631,6 +79725,8 @@ export interface components {
              * @example REQUIRES_ACTION
              */
             status?: string;
+            /** @description 変更先のプランキー */
+            toPlanKey?: string;
         };
         /** @description F20.1 解約予約の内容 */
         BillingScheduledCancel: {
@@ -88392,6 +88488,16 @@ export interface components {
              * @example true
              */
             purchasable?: boolean;
+        };
+        ApiResponsePasskeyManageReauthMethodResponse: {
+            data?: components["schemas"]["PasskeyManageReauthMethodResponse"];
+        };
+        PasskeyManageReauthMethodResponse: {
+            /**
+             * @description 再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）
+             * @enum {string}
+             */
+            method?: "PASSKEY" | "PASSWORD" | "PASSWORD_AND_EMAIL_OTP" | "PASSWORD_AND_SECOND_FACTOR" | "SECOND_FACTOR" | "EMAIL_OTP";
         };
         ApiResponseListWebAuthnCredentialResponse: {
             data?: components["schemas"]["WebAuthnCredentialResponse"][];
@@ -138205,6 +138311,35 @@ export interface operations {
             };
         };
     };
+    cancelPendingBillingPlanChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                contractId: string;
+                changeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPlanChangeCancellationResponse"];
+                };
+            };
+        };
+    };
     preview_6: {
         parameters: {
             query?: never;
@@ -143275,6 +143410,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMessageResponse"];
                 };
             };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     beginRegister: {
@@ -143293,6 +143435,61 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWebAuthnRegisterBeginResponse"];
+                };
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reauthenticateByFactor: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyManageReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description 再認証成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateCompleteResponse"];
+                };
+            };
+        };
+    };
+    sendReauthenticateEmailOtp: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 送信成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
@@ -143371,8 +143568,8 @@ export interface operations {
     };
     beginLogin: {
         parameters: {
-            query: {
-                email: string;
+            query?: {
+                email?: string;
             };
             header?: never;
             path?: never;
@@ -157806,6 +158003,13 @@ export interface operations {
         responses: {
             /** @description 削除成功 */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -180233,6 +180437,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBillingEntitlementCheckResponse"];
+                };
+            };
+        };
+    };
+    getReauthenticateMethod: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePasskeyManageReauthMethodResponse"];
                 };
             };
         };
