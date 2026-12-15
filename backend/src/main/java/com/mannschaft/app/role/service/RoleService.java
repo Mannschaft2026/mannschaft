@@ -298,7 +298,8 @@ public class RoleService {
         joinMembershipForRoleGrant(targetUserId, scopeId, scopeType, grantedBy, "ROLE_ASSIGN");
         if (alreadyMember) {
             eventPublisher.publishEvent(new MembershipChangedEvent(
-                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION && currentAdmin && !requestedAdmin));
         }
         rolePermissionCleanupService.removeMismatched(targetUserId, scopeId, scopeType, assignedRole.getName());
     }
@@ -1057,7 +1058,8 @@ public class RoleService {
         eventPublisher.publishEvent(new MembershipChangedEvent(
                 targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
         eventPublisher.publishEvent(new MembershipChangedEvent(
-                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION));
     }
 
     // ========================================
