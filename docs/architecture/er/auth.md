@@ -500,8 +500,10 @@ erDiagram
 | [ranch](ranch.md) | `ranch_room_placements` | `user_id` | ID参照 | `users` |
 | [ranch](ranch.md) | `ranch_week_budgets` | `user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_issuer_settings` | `default_seal_user_id` | ID参照 | `users` |
+| [receipt](receipt.md) | `receipt_manual_requests` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_presets` | `created_by` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_queue` | `recipient_user_id` | ID参照 | `users` |
+| [receipt](receipt.md) | `receipt_recipient_defaults` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `issued_by` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `voided_by` | ID参照 | `users` |

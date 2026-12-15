@@ -36,6 +36,7 @@ import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.ScopeMemberCalendarSettingService;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
@@ -452,11 +453,14 @@ public class TeamService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    @Cacheable(value = "team-detail", key = "#slug")
+    @Cacheable(value = "team-detail", keyGenerator = "detailCacheKeyGenerator")
     public ApiResponse<TeamResponse> getTeam(String slug) {
         TeamEntity team = findTeamBySlugOrThrow(slug);
         Long teamId = team.getId();
-        int memberCount = (int) userRoleRepository.countByTeamId(teamId);
+        List<Long> scopeIds = new ArrayList<>(1);
+        scopeIds.add(teamId);
+        int memberCount = ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(scopeIds))
+                .getOrDefault(teamId, 0L).intValue();
         long teamFriendCount = teamFriendRepository.countFriendsByTeamId(teamId);
         // F00.5 Phase 5: SUPPORTER カウントを memberships 経由に切替
         long supporterCount = membershipRepository.countActiveByScopeAndRoleKind(
@@ -980,7 +984,7 @@ public class TeamService {
         // ヒット数に依らず 3 本に抑える。結果に現れないチームは 0 件として扱う（是正前の COUNT と同じ）。
         List<Long> teamIds = page.getContent().stream().map(TeamEntity::getId).toList();
         Map<Long, Long> memberCounts = teamIds.isEmpty()
-                ? Map.of() : toCountMap(userRoleRepository.countGroupByTeamIdIn(teamIds));
+                ? Map.of() : ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(teamIds));
         Map<Long, Long> friendCounts = teamIds.isEmpty()
                 ? Map.of() : toCountMap(teamFriendRepository.countFriendsGroupByTeamIdIn(teamIds));
         // F00.5 Phase 5: SUPPORTER カウントを memberships 経由に切替
@@ -1156,10 +1160,8 @@ public class TeamService {
         List<Long> organizationIds = memberships.stream().map(TeamOrgMembershipEntity::getOrganizationId).toList();
         Map<Long, OrganizationEntity> organizations = new HashMap<>();
         organizationRepository.findAllById(organizationIds).forEach(o -> organizations.put(o.getId(), o));
-        Map<Long, Long> memberCounts = new HashMap<>();
-        for (Object[] row : userRoleRepository.countGroupByOrganizationIdIn(organizationIds)) {
-            memberCounts.put((Long) row[0], (Long) row[1]);
-        }
+        Map<Long, Long> memberCounts = ScopeMemberCountSql.toCountMap(
+                teamOrgMembershipRepository.countLiveOrganizationMembersByScopeIds(organizationIds));
 
         List<TeamOrgMembershipSummary> result = new ArrayList<>(memberships.size());
         for (TeamOrgMembershipEntity m : memberships) {

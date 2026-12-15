@@ -267,7 +267,7 @@ test('AC-9: workflowはfilter all・paginate・世代判定・previous_filename�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /github\.paginate\(github\.rest\.checks\.listForRef, \{ owner, repo, ref: implementationPr\.head\.sha, filter: 'all', per_page: 100 \}\)/);
   assert.match(workflow, /github\.paginate\(github\.rest\.repos\.listCommitStatusesForRef/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks \}\)/);
   assert.match(workflow, /previous_filename: file\.previous_filename/);
   assert.match(workflow, /implementationFiles\.length !== implementationPr\.changed_files/);
   assert.doesNotMatch(workflow, /latestChecks/);
@@ -868,7 +868,7 @@ test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ 
   assert.match(workflow, /createdAt: run\.created_at/);
   assert.match(workflow, /checkSuiteId: run\.check_suite_id/);
   assert.match(workflow, /mergedAt: fixPull\.merged_at/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks \}\)/);
 });
 
 // ---------------------------------------------------------------------------
@@ -972,4 +972,97 @@ test('CMP-261210-0003 R-6: 失敗 run の最新試行が実装PRのマージ後�
   assert.doesNotThrow(() => verifyWaivers(rerunInput({ failed: rerunRun({ startedAt: '2026-12-09T11:41:14Z' }) })));
   // 比較 run は最新試行の開始を問わない（窓・修正前は作成時刻で判定済み）
   assert.doesNotThrow(() => verifyWaivers(rerunInput({ baseRuns: [rerunBaseRun({ startedAt: '2026-12-09T12:00:00Z' })] })));
+});
+
+test('同一PR・head・suiteの後続の正式な台帳チェック成功だけが古い未完了チェックを置き換える', async () => {
+  const repository = 'Mannschaft2026/mannschaft';
+  const headSha = 'a'.repeat(40);
+  const mergedAt = '2026-12-13T05:00:00Z';
+  const start = '2026-12-13T04:00:07Z';
+  const finish = '2026-12-13T04:00:27Z';
+  const pending = {
+    id: 10, name: 'Task-List PR Gate', status: 'in_progress', conclusion: null,
+    head_sha: headSha, app: { id: 3, slug: 'github-actions' }, check_suite: { id: 4 },
+    started_at: '2026-12-13T04:00:01Z', completed_at: null,
+    output: { summary: 'PR #56 の台帳登録・完了証拠を検査している。' },
+  };
+  const success = {
+    ...pending, id: 11, status: 'completed', conclusion: 'success', started_at: start, completed_at: finish,
+    details_url: 'https://github.com/Mannschaft2026/mannschaft/runs/11',
+    output: { summary: 'PR #56 の台帳登録・完了証拠の検査に合格した。\n\n詳細: https://github.com/Mannschaft2026/mannschaft/actions/runs/12' },
+  };
+  const run = {
+    id: 12, html_url: 'https://github.com/Mannschaft2026/mannschaft/actions/runs/12',
+    run_attempt: 1, repository: { full_name: repository }, head_repository: { full_name: repository },
+    path: '.github/workflows/task-list-pr-gate.yml', head_branch: 'main', event: 'workflow_run', head_sha: 'b'.repeat(40),
+    status: 'completed', conclusion: 'success', run_started_at: start, updated_at: finish,
+  };
+  const job = {
+    run_id: 12, run_attempt: 1, head_sha: run.head_sha, name: 'Task-List PR Gate (evaluate)', conclusion: 'success',
+    steps: [
+      { name: 'Start check run', conclusion: 'success', started_at: start, completed_at: start },
+      { name: 'Validate registration and completion evidence', conclusion: 'success' },
+      { name: 'Report check run', conclusion: 'success', started_at: finish, completed_at: finish },
+    ],
+  };
+  const verify = (checkRuns, officialRun = run, jobs = [job]) => validator.verifySupersededTaskListGateChecks({
+    checkRuns, repository, prNumber: 56, headSha, mergedAt,
+    getRun: async id => {
+      assert.equal(id, 12);
+      return officialRun;
+    },
+    listJobs: async id => {
+      assert.equal(id, 12);
+      return jobs;
+    },
+  });
+  const summarize = (checkRuns, supersededTaskListGateChecks) =>
+    summarizeChecks({ checkRuns, statuses: [], mergedAt, supersededTaskListGateChecks });
+  const checks = [pending, success];
+  const superseded = await verify(checks);
+  assert.deepEqual(superseded, new Set([10]));
+  assert.deepEqual(summarize(checks, superseded), ['success']);
+  for (const rejected of [
+    { ...success, head_sha: 'b'.repeat(40) },
+    { ...success, app: { ...success.app, id: 99 } },
+    { ...success, check_suite: { id: 99 } },
+    { ...success, output: { summary: success.output.summary.replace('#56', '#57') } },
+    { ...success, started_at: mergedAt, completed_at: '2026-12-13T05:01:00Z' },
+    { ...success, started_at: pending.started_at },
+    { ...success, details_url: 'https://github.com/Mannschaft2026/mannschaft/actions/runs/99' },
+    { ...success, conclusion: 'failure' },
+  ]) {
+    const inputs = [pending, rejected];
+    const result = await verify(inputs);
+    assert.equal(result.size, 0);
+    assert.throws(() => summarize(inputs, result), /実行中/);
+  }
+  for (const rejected of [
+    { ...run, path: '.github/workflows/other.yml' },
+    { ...run, head_branch: 'other' },
+    { ...run, conclusion: 'cancelled' },
+    { ...run, updated_at: start },
+  ]) {
+    assert.equal((await verify(checks, rejected)).size, 0);
+  }
+  assert.equal((await verify(checks, run, [{ ...job, steps: job.steps.slice(0, 2) }])).size, 0);
+  for (const later of [
+    { ...pending, id: 12, started_at: finish },
+    { ...pending, id: 13, name: '別の必須チェック' },
+  ]) {
+    const inputs = [...checks, later];
+    assert.throws(() => summarize(inputs, superseded), /実行中/);
+  }
+  const failure = { ...success, id: 12, completed_at: mergedAt, conclusion: 'failure' };
+  assert.deepEqual(summarize([...checks, failure], superseded), ['failure']);
+  const misleading = { ...success, id: 13, completed_at: mergedAt, check_suite: { id: 99 } };
+  const conflictingChecks = [...checks, failure, misleading];
+  const conflict = await verify(conflictingChecks);
+  assert.equal(conflict.size, 0);
+  assert.throws(() => summarize(conflictingChecks, conflict), /実行中/);
+  const overlaps = [{ ...failure, started_at: '2026-12-13T04:00:08Z', completed_at: '2026-12-13T04:00:09Z' }, ...checks];
+  const overlap = await verify(overlaps);
+  assert.equal(overlap.size, 0);
+  assert.throws(() => summarize(overlaps, overlap), /実行中/);
+  assert.deepEqual(await verify(checks, { ...run, updated_at: '2026-12-13T05:00:01Z' }), superseded);
 });

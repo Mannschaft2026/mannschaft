@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2343",
+  "scope": "app",
+  "implementation": {
+    "pr": 4732,
+    "sha": "a315f3bec9bdc2affa09e22cbce3cee896ca985c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理画面を必要な入口条件で分類し、運営専用23ページすべてに認証、運営権限の順で入口ガードを適用する。",
+      "tests": [
+        {
+          "name": "admin-pages-guard の分類網羅と運営専用ページのミドルウェア順序",
+          "evidence": "frontend/tests/unit/middleware/admin-pages-guard.spec.ts"
+        },
+        {
+          "name": "管理画面の入口ガード棚卸し",
+          "evidence": "docs/security/admin_pages_fe_guard_inventory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "運営者が通常のメニューから到達でき、一般会員・チーム管理者・未ログイン利用者は運営専用ページの本体に到達できない。",
+      "tests": [
+        {
+          "name": "運営専用23ページを対象としたロール横断の実機検証",
+          "evidence": "docs/evidence/CMP-261012-2343-real.md"
+        },
+        {
+          "name": "現行製品での3役の独立探索と拒否時の再試験",
+          "evidence": "docs/evidence/CMP-261012-2343-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44903119104,
+      "note": "実装headのFrontend CI"
+    },
+    {
+      "runId": 44903119036,
+      "note": "実装headのSmoke E2E"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4732"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2343-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2343-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "運営専用の管理画面に運営権限の入口ガードが欠けていた。",
+      "test": "admin-pages-guard の棚卸し・入口ガード番人",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4732",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/44903119104"
+    }
+  ]
+}
