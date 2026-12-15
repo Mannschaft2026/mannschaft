@@ -1023,6 +1023,17 @@ public class OrganizationService {
         return organizationRepository.findById(id).map(o -> o.getSlug()).orElse(null);
     }
 
+    /** 新しい購入を受け付ける組織を副作用の前に確認する。 */
+    public Optional<String> findActiveSlugById(Long id) {
+        return activeSlug(organizationRepository.findById(id));
+    }
+
+    private static Optional<String> activeSlug(Optional<OrganizationEntity> organization) {
+        return organization.filter(org -> org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.ACTIVE
+                        && org.getArchivedAt() == null && org.getDeletedAt() == null)
+                .map(OrganizationEntity::getSlug);
+    }
+
     // ========================================
     // ヘルパー（private）
     // ========================================
