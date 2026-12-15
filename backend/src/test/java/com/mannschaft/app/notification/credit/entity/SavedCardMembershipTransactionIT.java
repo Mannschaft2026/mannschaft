@@ -1,6 +1,10 @@
 package com.mannschaft.app.notification.credit.entity;
 
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
+import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
+import java.time.Instant;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.Test;
@@ -15,6 +19,7 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SavedCardRepository cards;
     @Autowired private ApplicationEventPublisher events;
     @Autowired private TransactionTemplate tx;
+    @Autowired private SavedCardDetachTransactions detach;
 
     @Test
     void 除名と同じトランザクションで停止しロールバックも連動する() {
@@ -30,12 +35,50 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
                 events.publishEvent(new MembershipChangedEvent(3003L, "ORGANIZATION", 3001L, MembershipChangedEvent.ChangeType.REMOVED));
                 status.setRollbackOnly();
             });
-            assertThat(cards.findById(ids.get(0)).orElseThrow().isUsable()).isTrue();
+            var active = cards.findById(ids.get(0)).orElseThrow();
+            assertThat(active.isUsable()).isTrue();
+            assertThat(active.getNextDetachAt()).isNull();
             tx.executeWithoutResult(status -> events.publishEvent(new MembershipChangedEvent(3003L, "ORGANIZATION", 3001L, MembershipChangedEvent.ChangeType.REMOVED)));
-            assertThat(cards.findById(ids.get(0)).orElseThrow().isUsable()).isFalse();
+            var revoked = cards.findById(ids.get(0)).orElseThrow();
+            assertThat(revoked.isUsable()).isFalse();
+            assertThat(revoked.getNextDetachAt()).isNotNull();
+            assertThat(cards.findById(ids.get(1)).orElseThrow().getNextDetachAt()).isNull();
             assertThat(cards.findById(ids.get(1)).orElseThrow().isUsable()).isTrue();
         } finally {
             tx.executeWithoutResult(status -> cards.deleteAllById(ids));
+        }
+    }
+
+    @Test
+    void 中断した取り外しを再確保し古い処理からの完了通知は反映しない() {
+        var now = Instant.parse("2026-12-15T02:00:00Z");
+        var id = tx.execute(status -> {
+            var card = SavedCardEntity.managedBy(3001L, 3002L, "pm_tx_detach_retry", 3003L);
+            card.revoke(now);
+            return cards.saveAndFlush(card).getId();
+        });
+
+        try {
+            var first = CompletableFuture.supplyAsync(() -> detach.claim(id, now));
+            var second = CompletableFuture.supplyAsync(() -> detach.claim(id, now));
+            var claims = java.util.stream.Stream.of(first.join(), second.join()).flatMap(java.util.Optional::stream).toList();
+            assertThat(claims).hasSize(1);
+            var oldClaim = claims.getFirst();
+            assertThat(cards.findById(id).orElseThrow().isUsable()).isFalse();
+            assertThat(detach.claim(id, oldClaim.leaseUntil().minusSeconds(1))).isEmpty();
+
+            var retryAt = oldClaim.leaseUntil().plusSeconds(1);
+            var retry = detach.claim(id, retryAt).orElseThrow();
+            detach.complete(oldClaim, retryAt);
+            assertThat(cards.findById(id).orElseThrow().getDetachedAt()).isNull();
+
+            detach.complete(retry, retryAt);
+            var detached = cards.findById(id).orElseThrow();
+            assertThat(detached.getDetachedAt()).isEqualTo(retryAt);
+            assertThat(detached.isUsable()).isFalse();
+            assertThat(detach.claim(id, retryAt.plus(Duration.ofHours(1)))).isEmpty();
+        } finally {
+            tx.executeWithoutResult(status -> cards.deleteById(id));
         }
     }
 }

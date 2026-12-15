@@ -16,7 +16,7 @@ class SavedCardEntityTest {
         assertThat(card.getConfirmedAt()).isEqualTo(confirmedAt);
         assertThat(card.getEvidence()).isEqualTo(SavedCardLifecycle.Evidence.CONTRACT);
         assertThat(card.getConsentVersion()).isEqualTo("v1");
-        card.revoke();
+        card.revoke(java.time.Instant.parse("2026-12-15T02:00:00Z"));
         assertThat(card.isUsable()).isFalse();
         assertThatThrownBy(() -> card.confirm(SavedCardLifecycle.Evidence.PORTAL, true, 3L, confirmedAt, "v1"))
                 .isInstanceOf(IllegalStateException.class);

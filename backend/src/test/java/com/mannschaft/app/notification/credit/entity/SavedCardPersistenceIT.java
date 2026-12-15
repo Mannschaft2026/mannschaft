@@ -31,7 +31,7 @@ class SavedCardPersistenceIT extends AbstractMySqlIntegrationTest {
         assertThat(card.getDelegated()).isTrue();
         assertThat(card.getEvidence()).isEqualTo(SavedCardLifecycle.Evidence.PORTAL);
         assertThat(cards.findByIdAndOrganizationId(id, 999L)).isEmpty();
-        card.revoke();
+        card.revoke(java.time.Instant.parse("2026-12-15T02:00:00Z"));
         cards.flush();
         em.clear();
         var revoked = cards.findByIdAndOrganizationId(id, 101L).orElseThrow();
