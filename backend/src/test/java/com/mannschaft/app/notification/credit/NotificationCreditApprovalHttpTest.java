@@ -39,6 +39,7 @@ class NotificationCreditApprovalHttpTest {
     private static final String ROOT = "/api/v1/organizations/10/notification-credits";
     @Mock private NotificationCreditService credits;
     @Mock private NotificationCreditCheckoutService checkout;
+    @Mock private NotificationCreditPaymentMode mode;
     @Mock private AccessControlService access;
     @Mock private ExtendedScopeGate gate;
     @Mock private NotificationCreditPackageRepository packages;
@@ -51,7 +52,7 @@ class NotificationCreditApprovalHttpTest {
     @BeforeEach
     void prepare() {
         var approvals = new PaymentApprovalService(store, passkey, email, users);
-        var adapter = new NotificationCreditApprovalService(packages, approvals, access, gate, checkout);
+        var adapter = new NotificationCreditApprovalService(packages, approvals, access, gate, checkout, mode, null);
         mvc = MockMvcBuilders.standaloneSetup(new NotificationCreditController(credits, adapter, access))
                 .setControllerAdvice(new GlobalExceptionHandler(new StaticMessageSource())).build();
         var auth = new UsernamePasswordAuthenticationToken("1", "", List.of());

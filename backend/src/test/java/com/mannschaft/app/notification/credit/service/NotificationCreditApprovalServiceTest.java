@@ -32,6 +32,8 @@ class NotificationCreditApprovalServiceTest {
     @Mock private AccessControlService access;
     @Mock private ExtendedScopeGate gate;
     @Mock private NotificationCreditCheckoutService checkout;
+    @Mock private NotificationCreditPaymentMode mode;
+    @Mock private NotificationCreditPaymentCards cards;
     @InjectMocks private NotificationCreditApprovalService service;
     private NotificationCreditPackageEntity pkg;
 
@@ -53,7 +55,7 @@ class NotificationCreditApprovalServiceTest {
         allow();
         var id = UUID.randomUUID();
         given(approvals.prepare(any())).willReturn(id);
-        var result = service.prepare(10L, 20L, 1L, "session");
+        var result = service.prepare(10L, 20L, 1L, "session", null);
         assertThat(result.transactionId()).isEqualTo(id);
         assertThat(result.amount()).isEqualTo(1000);
         var binding = org.mockito.ArgumentCaptor.forClass(PaymentApprovalStore.Binding.class);
@@ -63,6 +65,22 @@ class NotificationCreditApprovalServiceTest {
         assertThat(binding.getValue().user()).isEqualTo("1");
         assertThat(binding.getValue().session()).isEqualTo("session");
         verifyNoInteractions(checkout);
+    }
+
+    @Test
+    void 保存カードはStripe参照の代わりに組織内カードIDを束縛する() {
+        allow();
+        var cardId = UUID.randomUUID();
+        given(mode.usesPaymentElement()).willReturn(true);
+        given(approvals.prepare(any())).willReturn(UUID.randomUUID());
+
+        var result = service.prepare(10L, 20L, 1L, "session", cardId);
+
+        verify(cards).requireAvailable(10L, cardId, false);
+        var binding = org.mockito.ArgumentCaptor.forClass(PaymentApprovalStore.Binding.class);
+        verify(approvals).prepare(binding.capture());
+        assertThat(result.savedCardId()).isEqualTo(cardId);
+        assertThat(binding.getValue().paymentMethod()).isEqualTo("STRIPE_SAVED_CARD:" + cardId);
     }
 
     @Test
@@ -88,11 +106,11 @@ class NotificationCreditApprovalServiceTest {
     @Test
     void 閉鎖や別組織や権限剥奪では準備前に拒否する() {
         given(gate.isOpen()).willReturn(false);
-        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session"))
+        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session", null))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(access, packages, approvals, checkout);
         given(gate.isOpen()).willReturn(true);
-        assertThatThrownBy(() -> service.prepare(11L, 20L, 1L, "session"))
+        assertThatThrownBy(() -> service.prepare(11L, 20L, 1L, "session", null))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(packages, approvals, checkout);
     }
@@ -101,10 +119,10 @@ class NotificationCreditApprovalServiceTest {
     void 販売終了やゼロ金額では準備できない() {
         allow();
         given(packages.findById(20L)).willReturn(Optional.of(pkg.toBuilder().isActive(false).build()));
-        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session"))
+        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session", null))
                 .isInstanceOf(BusinessException.class);
         given(packages.findById(20L)).willReturn(Optional.of(pkg.toBuilder().priceJpy(BigDecimal.ZERO).build()));
-        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session"))
+        assertThatThrownBy(() -> service.prepare(10L, 20L, 1L, "session", null))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(approvals, checkout);
     }

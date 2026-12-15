@@ -10,5 +10,6 @@ import java.util.UUID;
  */
 public record NotificationCreditCheckoutRequest(
         @NotNull Long packageId,
-        UUID transactionId
+        UUID transactionId,
+        UUID savedCardId
 ) {}

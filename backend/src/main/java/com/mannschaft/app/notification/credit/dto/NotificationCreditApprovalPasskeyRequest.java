@@ -7,4 +7,4 @@ import java.util.UUID;
 
 /** 購入内容と本人のパスキー署名を確認する。 */
 public record NotificationCreditApprovalPasskeyRequest(@NotNull Long packageId, @NotNull UUID transactionId,
-                                                       @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion) { }
+                                                       @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion, UUID savedCardId) { }

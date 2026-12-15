@@ -29,42 +29,54 @@ public class NotificationCreditApprovalService {
     private final AccessControlService access;
     private final ExtendedScopeGate gate;
     private final NotificationCreditCheckoutService checkout;
+    private final NotificationCreditPaymentMode mode;
+    private final NotificationCreditPaymentCards cards;
 
     /** 確認画面へ返すサーバー確定の購入情報。金額は JPY の整数。 */
     public record Prepared(UUID transactionId, Long organizationId, Long packageId, long amount,
-                           String currency, long credits, String stripePriceId) { }
+                           String currency, long credits, String stripePriceId, UUID savedCardId) { }
 
-    public Prepared prepare(Long orgId, Long packageId, Long userId, String session) {
+    public Prepared prepare(Long orgId, Long packageId, Long userId, String session, UUID savedCardId) {
         var pkg = resolve(orgId, packageId, userId, session);
-        var binding = binding(orgId, pkg, userId, session);
+        var binding = binding(orgId, pkg, userId, session, savedCardId);
         UUID id = approvals.prepare(binding);
-        return new Prepared(id, orgId, pkg.getId(), binding.amount(), "JPY", pkg.getCredits(), pkg.getStripePriceId());
+        return new Prepared(id, orgId, pkg.getId(), binding.amount(), "JPY", pkg.getCredits(),
+                pkg.getStripePriceId(), savedCardId);
     }
 
     public ApiResponse<WebAuthnReauthenticateBeginResponse> beginPasskey(
-            Long orgId, Long packageId, Long userId, String session, UUID id) {
-        return approvals.beginPasskey(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session));
+            Long orgId, Long packageId, Long userId, String session, UUID id, UUID savedCardId) {
+        return approvals.beginPasskey(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session, savedCardId));
     }
 
     public void completePasskey(Long orgId, Long packageId, Long userId, String session, UUID id,
-                                WebAuthnReauthenticateCompleteRequest request) {
-        approvals.completePasskey(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session), request);
+                                WebAuthnReauthenticateCompleteRequest request, UUID savedCardId) {
+        approvals.completePasskey(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session, savedCardId), request);
     }
 
-    public MfaEmailSendResponse sendEmail(Long orgId, Long packageId, Long userId, String session, UUID id) {
-        return approvals.sendEmail(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session));
+    public MfaEmailSendResponse sendEmail(Long orgId, Long packageId, Long userId, String session, UUID id, UUID savedCardId) {
+        return approvals.sendEmail(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session, savedCardId));
     }
 
-    public void verifyEmail(Long orgId, Long packageId, Long userId, String session, UUID id, String code) {
-        approvals.verifyEmail(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session), code);
+    public void verifyEmail(Long orgId, Long packageId, Long userId, String session, UUID id, String code, UUID savedCardId) {
+        approvals.verifyEmail(id, binding(orgId, resolve(orgId, packageId, userId, session), userId, session, savedCardId), code);
     }
 
     public NotificationCreditCheckoutResponse checkout(
             Long orgId, Long packageId, Long userId, String session, UUID id) {
         var pkg = resolve(orgId, packageId, userId, session);
-        approvals.consumeForRetry(id, binding(orgId, pkg, userId, session));
+        mode.requireHostedCheckout(orgId);
+        approvals.consumeForRetry(id, binding(orgId, pkg, userId, session, null));
         // 同じ承認IDを一つの購入予約に束縛し、確認した価格・通数を再読込せずに渡す。
         return checkout.createApprovedCheckout(orgId, pkg, userId, id);
+    }
+
+    NotificationCreditPackageEntity consumePaymentElement(Long orgId, Long packageId, Long userId, String session,
+                                                          UUID transactionId, UUID savedCardId) {
+        var pkg = resolve(orgId, packageId, userId, session);
+        if (!mode.usesPaymentElement()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        approvals.consumeForRetry(transactionId, binding(orgId, pkg, userId, session, savedCardId));
+        return pkg;
     }
 
     private NotificationCreditPackageEntity resolve(Long orgId, Long packageId, Long userId, String session) {
@@ -80,10 +92,17 @@ public class NotificationCreditApprovalService {
     }
 
     private PaymentApprovalStore.Binding binding(Long orgId, NotificationCreditPackageEntity pkg,
-                                                  Long userId, String session) {
+                                                  Long userId, String session, UUID savedCardId) {
+        if (savedCardId != null) {
+            if (!mode.usesPaymentElement()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            cards.requireAvailable(orgId, savedCardId, false);
+        }
+        String paymentMethod = savedCardId == null
+                ? (mode.usesPaymentElement() ? "STRIPE_ELEMENT_ONE_TIME" : "STRIPE_CHECKOUT")
+                : "STRIPE_SAVED_CARD:" + savedCardId;
         return new PaymentApprovalStore.Binding(userId.toString(), session, "NOTIFICATION_CREDIT_PURCHASE",
                 orgId.toString(), pkg.getId().toString(), pkg.getPriceJpy().longValueExact(), "JPY",
                 pkg.getCredits() + ":" + (pkg.getStripePriceId() == null ? "UNASSIGNED" : pkg.getStripePriceId()),
-                "STRIPE_CHECKOUT");
+                paymentMethod);
     }
 }

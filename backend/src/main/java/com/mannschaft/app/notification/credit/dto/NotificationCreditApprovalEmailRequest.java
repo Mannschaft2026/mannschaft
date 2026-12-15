@@ -7,4 +7,4 @@ import java.util.UUID;
 
 /** 購入の登録メールOTPを照合する。 */
 public record NotificationCreditApprovalEmailRequest(@NotNull Long packageId, @NotNull UUID transactionId,
-                                                     @NotBlank @Pattern(regexp = "\\d{6}") String code) { }
+                                                     @NotBlank @Pattern(regexp = "\\d{6}") String code, UUID savedCardId) { }

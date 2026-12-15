@@ -17,6 +17,7 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -557,6 +558,19 @@ public class DefaultAccessControlService implements AccessControlService {
             return false;
         }
         return findUserRole(userId, scopeId, scopeType)
+                .flatMap(userRole -> roleRepository.findById(userRole.getRoleId()))
+                .map(RoleEntity::getName)
+                .filter("ADMIN"::equals)
+                .isPresent();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockOrganizationAdmin(Long userId, Long organizationId) {
+        if (userRoleRepository.lockActiveUserId(userId).isEmpty()) {
+            return false;
+        }
+        return userRoleRepository.findByUserIdAndOrganizationIdForUpdate(userId, organizationId)
                 .flatMap(userRole -> roleRepository.findById(userRole.getRoleId()))
                 .map(RoleEntity::getName)
                 .filter("ADMIN"::equals)

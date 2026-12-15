@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * 通知プリペイドクレジット購入履歴エンティティ。
@@ -70,6 +71,20 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
     /** Stripe Payment Intent ID */
     @Column(length = 200)
     private String stripePaymentIntentId;
+
+    /** 手動確認方式の購入だけが保持する支払手段とログインセッションのダイジェスト。 */
+    private UUID savedCardId;
+
+    @Column(length = 200)
+    private String paymentMethodRef;
+
+    @Column(length = 64)
+    private String paymentSessionDigest;
+
+    private Integer paymentConfirmationStep;
+
+    @Column(length = 64)
+    private String paymentActionDigest;
 
     /** 決済ステータス */
     @Enumerated(EnumType.STRING)
@@ -138,6 +153,17 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
      */
     public void assignCheckoutSession(String checkoutSessionId) {
         this.stripeCheckoutSessionId = checkoutSessionId;
+    }
+
+    public void assignPaymentIntent(String paymentIntentId) {
+        this.stripePaymentIntentId = paymentIntentId;
+    }
+
+    public void recordPaymentActionRequested(String digest) {
+        if (!digest.equals(paymentActionDigest)) {
+            paymentActionDigest = digest;
+            paymentConfirmationStep++;
+        }
     }
 
     /**

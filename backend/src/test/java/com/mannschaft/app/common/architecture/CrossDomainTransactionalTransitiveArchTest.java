@@ -87,6 +87,12 @@ class CrossDomainTransactionalTransitiveArchTest {
             "com.mannschaft.app.organization.repository.OrganizationRepository.findByIdForShare(java.lang.Long)");
     private static final String DIAGNOSTICS_PROPERTY = "archunit.d3t.diagnostics";
 
+    private static final String NOTIFICATION_PAYMENT_EXECUTION =
+            "com.mannschaft.app.notification.credit.service.NotificationCreditPaymentIntentExecution.";
+    private static final Set<String> NOTIFICATION_PAYMENT_AUTHORIZATION = Set.of(
+            "com.mannschaft.app.role.repository.UserRoleRepository",
+            "com.mannschaft.app.role.repository.RoleRepository");
+
     /**
      * 設計書が 1 トランザクションに閉じることを定めた越境トランザクションの監査済み例外（入口メソッド → 到達してよい Repository）。
      *
@@ -121,7 +127,19 @@ class CrossDomainTransactionalTransitiveArchTest {
             // social: 既存の TeamService#updateTeam が応答に載せるフレンドチーム数
             "com.mannschaft.app.social.repository.TeamFriendRepository",
             // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
-            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"));
+            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"),
+        // CMP-260902-1454 / F09.13。退会、降格、カード失効と Stripe 手動確定を直列化する。
+        // 認可先のロールを更新する経路は追加しない。
+        NOTIFICATION_PAYMENT_EXECUTION + "reserve(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
+                + "com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        NOTIFICATION_PAYMENT_EXECUTION + "ensureIntent(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "java.lang.Long)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        NOTIFICATION_PAYMENT_EXECUTION + "confirm(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "java.lang.Long, java.lang.String)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION);
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。

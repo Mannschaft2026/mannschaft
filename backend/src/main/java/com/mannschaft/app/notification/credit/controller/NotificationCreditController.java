@@ -140,7 +140,7 @@ public class NotificationCreditController {
     public ResponseEntity<ApiResponse<NotificationCreditApprovalService.Prepared>> prepareApproval(
             @PathVariable Long orgId, @Valid @RequestBody NotificationCreditCheckoutRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(orgId, request.packageId(),
-                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash())));
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.savedCardId())));
     }
 
     /** 当該組織のADMINだけが、準備した購入のパスキー確認を開始できる。 */
@@ -150,7 +150,8 @@ public class NotificationCreditController {
     public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginApprovalPasskey(
             @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalRequest request) {
         return ResponseEntity.ok(approvalService.beginPasskey(orgId, request.packageId(),
-                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId()));
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId(),
+                request.savedCardId()));
     }
 
     /** 当該組織のADMIN・購入内容を再検証し、DB確定後に本人確認済みにする。 */
@@ -160,7 +161,7 @@ public class NotificationCreditController {
     public ResponseEntity<ApiResponse<String>> completeApprovalPasskey(
             @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalPasskeyRequest request) {
         approvalService.completePasskey(orgId, request.packageId(), SecurityUtils.getCurrentUserId(),
-                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.assertion());
+                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.assertion(), request.savedCardId());
         return ResponseEntity.ok(ApiResponse.of("success"));
     }
 
@@ -171,7 +172,7 @@ public class NotificationCreditController {
     public ResponseEntity<ApiResponse<MfaEmailSendResponse>> sendApprovalEmail(
             @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(orgId, request.packageId(),
-                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId())));
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.savedCardId())));
     }
 
     /** 組織ADMIN・取引内容と現在の登録先に対してメールOTPを照合する。 */
@@ -181,7 +182,7 @@ public class NotificationCreditController {
     public ResponseEntity<ApiResponse<String>> verifyApprovalEmail(
             @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalEmailRequest request) {
         approvalService.verifyEmail(orgId, request.packageId(), SecurityUtils.getCurrentUserId(),
-                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.code());
+                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.code(), request.savedCardId());
         return ResponseEntity.ok(ApiResponse.of("success"));
     }
 }

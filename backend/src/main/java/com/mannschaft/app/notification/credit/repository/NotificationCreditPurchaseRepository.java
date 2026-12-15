@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 通知クレジット購入履歴リポジトリ。
@@ -37,6 +38,13 @@ public interface NotificationCreditPurchaseRepository extends JpaRepository<Noti
             ON DUPLICATE KEY UPDATE idempotency_key = idempotency_key
             """, nativeQuery = true)
     void reserveHostedIfAbsent(@Param("purchase") NotificationCreditPurchaseEntity purchase);
+    @Query("""
+            SELECT p.stripePaymentIntentId FROM NotificationCreditPurchaseEntity p
+            WHERE p.savedCardId = :savedCardId
+              AND p.paymentStatus = com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus.PENDING
+              AND p.stripePaymentIntentId IS NOT NULL
+            """)
+    List<String> findPendingPaymentIntentIdsForSavedCard(@Param("savedCardId") UUID savedCardId);
 
     /** Session だけを更新し、同時に反映された決済状態を上書きしない。 */
     @Modifying
