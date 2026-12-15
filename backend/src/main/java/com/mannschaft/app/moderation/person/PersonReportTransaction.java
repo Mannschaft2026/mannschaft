@@ -6,7 +6,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import static com.mannschaft.app.moderation.person.PersonReportDtos.*;
 
@@ -16,20 +17,21 @@ import static com.mannschaft.app.moderation.person.PersonReportDtos.*;
 public class PersonReportTransaction {
     private final PersonReportRepository reports;
     private final PersonReportHistoryRepository history;
+    private final Clock clock;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Created create(Long actor, Long target, String type, Long scope, Create request) {
         var report = new PersonReportEntity();
         report.setScopeType(type); report.setScopeId(scope); report.setReporterUserId(actor); report.setTargetUserId(target);
         report.setReason(request.reason().name()); report.setDescription(request.description()); report.setStatus("OPEN");
-        var now = LocalDateTime.now(); report.setCreatedAt(now); report.setUpdatedAt(now);
+        Instant now = clock.instant(); report.setCreatedAt(now); report.setUpdatedAt(now);
         reports.saveAndFlush(report);
         return new Created(report.getId().toString(), report.getStatus());
     }
 
     /** 対応結果の表示に必要な値だけをトランザクション外へ渡す。 */
     public record OutcomeResult(UUID id, String status, String reason, String description, Long targetUserId,
-                                LocalDateTime createdAt, LocalDateTime reviewedAt) { }
+                                Instant createdAt, Instant reviewedAt) { }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public OutcomeResult outcome(Long actor, String type, Long scope, UUID id, String status) {
@@ -38,7 +40,7 @@ public class PersonReportTransaction {
         if (!report.getStatus().equals("OPEN") && !report.getStatus().equals(status))
             throw new BusinessException(ModerationErrorCode.INVALID_REPORT_STATUS);
         if (report.getStatus().equals("OPEN")) {
-            var now = LocalDateTime.now(); report.setStatus(status); report.setReviewedAt(now); report.setUpdatedAt(now);
+            Instant now = clock.instant(); report.setStatus(status); report.setReviewedAt(now); report.setUpdatedAt(now);
             var action = new PersonReportHistoryEntity(); action.setReportId(id); action.setActorUserId(actor);
             action.setAction(status); action.setCreatedAt(now); action.setUpdatedAt(now); history.save(action);
         }

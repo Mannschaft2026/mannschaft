@@ -11,6 +11,7 @@ import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.paging.PageRequests;
+import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.moderation.ModerationErrorCode;
@@ -24,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -130,7 +133,7 @@ public class PersonReportService {
         Long target = report.getTargetUserId();
         Boolean blocked = target == null ? null : ("TEAM".equals(type) ? teamBlocks.isBlocked(scope, target) : organizationBlocks.isBlocked(scope, target));
         var events = history.findByReportIdOrderByCreatedAtAscIdAsc(id).stream()
-                .map(event -> new HistoryEntry(event.getAction(), event.getCreatedAt())).toList();
+                .map(event -> new HistoryEntry(event.getAction(), atUserOffset(event.getCreatedAt()))).toList();
         return item(report, target == null ? null : names.resolveUserDisplayName(target), blocked, events);
     }
     public Item outcome(Long actor, String type, String key, UUID id, Outcome request) {
@@ -144,15 +147,20 @@ public class PersonReportService {
         Long target = report.targetUserId();
         return new Item(report.id().toString(), report.status(), report.reason(), report.description(),
                 target == null ? null : target.toString(), target == null ? null : names.resolveUserDisplayName(target),
-                target == null ? null : report.createdAt(), report.reviewedAt(), null, null);
+                target == null ? null : atUserOffset(report.createdAt()), atUserOffset(report.reviewedAt()), null, null);
     }
     private static Item item(PersonReportEntity r, String name, Boolean blocked) {
         return item(r, name, blocked, null);
     }
     private static Item item(PersonReportEntity r, String name, Boolean blocked, List<HistoryEntry> history) {
         return new Item(r.getId().toString(), r.getStatus(), r.getReason(), r.getDescription(),
-                r.getTargetUserId() == null ? null : r.getTargetUserId().toString(), name, r.getTargetUserId() == null ? null : r.getCreatedAt(), r.getReviewedAt(), blocked, history);
+                r.getTargetUserId() == null ? null : r.getTargetUserId().toString(), name,
+                r.getTargetUserId() == null ? null : atUserOffset(r.getCreatedAt()), atUserOffset(r.getReviewedAt()), blocked, history);
     }
+    private static OffsetDateTime atUserOffset(Instant instant) {
+        return instant == null ? null : OffsetDateTime.ofInstant(instant, TimezoneContextHolder.get());
+    }
+
     private static BusinessException missingTarget() { return new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND); }
     private static BusinessException missingReport() { return new BusinessException(ModerationErrorCode.REPORT_NOT_FOUND); }
 }

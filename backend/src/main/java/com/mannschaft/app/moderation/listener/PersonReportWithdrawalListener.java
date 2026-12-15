@@ -33,13 +33,13 @@ public class PersonReportWithdrawalListener {
             var id = UuidV7.generate();
             byte[] idBytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits())
                     .putLong(id.getLeastSignificantBits()).array();
-            jdbc.update("INSERT INTO person_report_history (id, report_id, actor_user_id, action, created_at, updated_at) VALUES (?, ?, NULL, 'WITHDRAWN', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))", idBytes, reportId);
+            jdbc.update("INSERT INTO person_report_history (id, report_id, actor_user_id, action, created_at, updated_at) VALUES (?, ?, NULL, 'WITHDRAWN', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))", idBytes, reportId);
         }
         jdbc.update("""
                 UPDATE person_reports SET reporter_user_id = NULL, target_user_id = NULL,
                     reason = NULL, description = NULL,
                     status = CASE WHEN status = 'OPEN' THEN 'WITHDRAWN' ELSE status END,
-                    updated_at = CURRENT_TIMESTAMP(6)
+                    updated_at = UTC_TIMESTAMP(6)
                 WHERE reporter_user_id = ? OR target_user_id = ?
                 """, userId, userId);
     }
