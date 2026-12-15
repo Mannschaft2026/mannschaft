@@ -112,6 +112,7 @@
         }
       },
       "fetchFailed": "无法获取问卷详情",
+      "staleSummary": "无法刷新回答数等详情。当前显示的是上次加载的信息。",
       "back": "返回",
       "answeredBadge": "已回答",
       "deadline": "截止",

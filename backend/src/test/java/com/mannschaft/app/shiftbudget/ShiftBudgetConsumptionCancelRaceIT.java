@@ -11,6 +11,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -277,6 +278,8 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
 
     private void awaitLockWait(Connection observer, String table, Long id) {
         await().atMost(LIMIT).pollInterval(Duration.ofMillis(50)).untilAsserted(() -> {
+            // LOCK_DATA はページがバッファプールに無いと NULL になる。観測の直前に対象行を読み、ページを載せ直す。
+            LockDataPageResidency.touch(observer, table, id);
             try (var query = observer.prepareStatement("""
                     SELECT COUNT(*) FROM performance_schema.data_lock_waits w
                     JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE
@@ -330,6 +333,12 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
      * 親PKで待つ。どちらで待っても「2つの取消TXが同時に進行中」という前提は同じ。
      */
     private WaitSnapshot cancellationWaits(Connection observer, long blockerConnectionId) throws SQLException {
+        // 待機中に対象行のページが追い出されると LOCK_DATA が NULL になり、続いている待機が数えられない
+        // （CMP-261212-0237）。観測の直前に 4 種の対象行を読み、ページを載せ直す。
+        LockDataPageResidency.touch(observer, "shift_budget_allocations", fixture.allocationId());
+        LockDataPageResidency.touch(observer, "shift_budget_consumptions",
+                fixture.targetIds().getFirst(), fixture.targetIds().getLast());
+        LockDataPageResidency.touch(observer, "shift_schedules", fixture.shiftId());
         try (var query = observer.prepareStatement("""
                 SELECT w.REQUESTING_ENGINE_TRANSACTION_ID AS requesting_tx,
                        w.BLOCKING_ENGINE_TRANSACTION_ID AS blocking_tx,

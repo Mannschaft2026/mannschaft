@@ -8,13 +8,14 @@ import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogMediaUploadRepository;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.acl.MultipartContentTarget;
 import com.mannschaft.app.common.storage.acl.MultipartContentTargetResolver;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
+import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
     private final BlogMediaUploadRepository mediaRepository;
     private final BlogPostRepository postRepository;
     private final AccessControlService accessControlService;
+    private final ContentVisibilityChecker contentVisibilityChecker;
     /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final BlogBodyMediaResolver bodyMediaResolver;
@@ -45,7 +47,9 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
         }
         if (request.getBlogPostId() != null) {
             BlogPostEntity post = findPost(request.getBlogPostId());
-            checkWriteAccess(post, uploaderId);
+            BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, uploaderId,
+                    BlogPostViewAccessGuard.canWrite(accessControlService, post, uploaderId),
+                    CommonErrorCode.COMMON_002, StorageErrorCode.ACL_NOT_FOUND);
             BlogMediaScope actual = scopeOf(post);
             if (!actual.equals(requested)) {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);

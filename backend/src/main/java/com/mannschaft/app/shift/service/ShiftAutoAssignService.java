@@ -58,7 +58,7 @@ import java.util.stream.Stream;
  * （D-3T 番人と {@code ShiftTxFacadeArchTest} が固定）。</p>
  *
  * <p><b>BOLA 封鎖:</b> スコープ（チーム）は<b>パス変数ではなく実体由来</b>で解決する。
- * Facade は認可の前に {@link #resolveScheduleTeamId} / {@link #resolveRunTeamId}（readOnly・ロックなし）で
+ * Facade は認可の前に {@link #resolveScheduleScope} / {@link #resolveRunTeamId}（readOnly・ロックなし）で
  * run 実体 → {@code scheduleId} → スケジュール実体 → {@code teamId} とたどる。パスの {@code scheduleId} と
  * run 実体の {@code scheduleId} が食い違う場合は<b>存在を秘匿して 404</b>（{@code ASSIGNMENT_RUN_NOT_FOUND}）。</p>
  *
@@ -413,13 +413,18 @@ public class ShiftAutoAssignService {
     // ═════════════════════════════════════════════════════════════════════
 
     /**
-     * スケジュール ID から所属チーム ID を解決する。不在・論理削除済みなら {@code SHIFT_SCHEDULE_NOT_FOUND}。
+     * スケジュール ID から scope（所属チーム ID・公開状態）を解決する。不在・論理削除済みなら {@code SHIFT_SCHEDULE_NOT_FOUND}。
+     *
+     * <p>CMP-260905-1630: 履歴一覧の未公開の存在秘匿に公開状態が要るため、チーム ID だけでなく
+     * {@link ShiftScheduleScope} を返す（Facade は 1 回だけ解決し、秘匿と管理者ゲートの両方に使う）。</p>
      *
      * @param scheduleId スケジュール ID
-     * @return 所属チーム ID
+     * @return scope
      */
-    public Long resolveScheduleTeamId(Long scheduleId) {
-        return findScheduleOrThrow(scheduleId).getTeamId();
+    public ShiftScheduleScope resolveScheduleScope(Long scheduleId) {
+        ShiftScheduleEntity schedule = findScheduleOrThrow(scheduleId);
+        return new ShiftScheduleScope(schedule.getId(), schedule.getTeamId(), schedule.getStatus(),
+                schedule.getPublishedAt() != null);
     }
 
     /**

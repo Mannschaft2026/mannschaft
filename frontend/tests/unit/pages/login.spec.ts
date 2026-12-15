@@ -36,7 +36,10 @@ const { mockPasskeyLogin, mockSetTokens, mockSetUser, mockSyncSettings, mockServ
   mockArmProactiveRefresh: vi.fn(),
 }))
 const authState = vi.hoisted(() => ({ isSystemAdmin: false }))
-mockNuxtImport('useWebAuthnLogin', () => () => ({ loginWithPasskey: mockPasskeyLogin }))
+mockNuxtImport('useWebAuthnLogin', () => () => ({
+  loginWithPasskey: mockPasskeyLogin,
+  prefetchPasskeyLogin: vi.fn(),
+}))
 mockNuxtImport('navigateTo', () => mockNavigate)
 mockNuxtImport('useServerHead', () => () => {})
 mockNuxtImport('useRuntimeConfig', () => () => ({ public: {} }))
@@ -283,13 +286,18 @@ describe('pages/login.vue パスキーでログイン', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/system-admin')
   })
 
-  it('メール未入力では開始しない', async () => {
+  it('メール未入力でもパスキーでログインできる', async () => {
+    mockPasskeyLogin.mockResolvedValue(tokenResponse)
+    mockApi.mockResolvedValue({ data: profile })
     const wrapper = await mountPasskeyPage()
     await wrapper.find('#email').setValue('')
 
     await wrapper.find('[data-passkey-login]').trigger('click')
 
-    expect(mockPasskeyLogin).not.toHaveBeenCalled()
+    await flush(8)
+    expect(mockPasskeyLogin).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(mockSetTokens).toHaveBeenCalledWith('access', 'refresh')
+    expect(mockApi).not.toHaveBeenCalledWith('/api/v1/auth/login', expect.anything())
   })
 
   it('キャンセル後は通知せず操作できる状態へ戻る', async () => {

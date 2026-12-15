@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useFriendFeed } from './useFriendFeed'
+import type { FriendFeedResponse } from '~/types/friendFeed'
 import { useFriendForwardApi } from './useFriendForwardApi'
 
 const { api, handleApiError } = vi.hoisted(() => ({ api: vi.fn(), handleApiError: vi.fn() }))
 mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
 
-/** UIの存在しない続きを読む・転送取消はcomposableの現契約だけを固定する。 */
+/** 管理者フィードの取得・転送取消 API の契約を固定する。 */
 describe('CMP-261014-2035 K1 フィード・転送取消の契約', () => {
   beforeEach(() => { api.mockReset(); handleApiError.mockReset() })
   it('cursor=10&limit=20で取得しnextCursorとhasNextを保存する', async () => {
@@ -35,5 +36,47 @@ describe('CMP-261014-2035 K1 フィード・転送取消の契約', () => {
     api.mockResolvedValue(undefined)
     await useFriendForwardApi().revokeForward('t', 7)
     expect(api).toHaveBeenCalledExactlyOnceWith('/api/v1/teams/t/friend-feed/forwards/7', { method: 'DELETE' })
+  })
+})
+
+describe('CMP-261021-1329 転送状態の再取得との競合', () => {
+  function page(forwardId: number): FriendFeedResponse {
+    return {
+      data: [{
+        postId: 1,
+        sourceTeam: { id: 9, name: 'Friend FC' },
+        content: '投稿',
+        receivedAt: '2026-10-01T00:00:00Z',
+        forwardStatus: { isForwarded: true, forwardId, forwardedAt: null },
+      }],
+      meta: { nextCursor: null, limit: 20, hasNext: false },
+    }
+  }
+
+  beforeEach(() => { api.mockReset(); handleApiError.mockReset() })
+
+  it('転送成功で受け取った新しいIDを画面に残る古いIDより優先する', async () => {
+    api.mockResolvedValueOnce(page(7))
+    const feed = useFriendFeed('t')
+    await feed.fetchFeed()
+
+    feed.markAsForwarded(1, 8)
+
+    expect(feed.posts.value[0]?.forwardStatus.forwardId).toBe(8)
+  })
+
+  it.each([[7, 8], [9, 9]])('同時再取得が返した転送ID %i を現在のID %i に整合する', async (serverId, expectedId) => {
+    let complete!: (value: FriendFeedResponse) => void
+    const delayed = new Promise<FriendFeedResponse>(resolve => { complete = resolve })
+    api.mockResolvedValueOnce(page(7)).mockReturnValueOnce(delayed)
+    const feed = useFriendFeed('t')
+    await feed.fetchFeed()
+
+    const refreshing = feed.fetchFeed()
+    feed.markAsForwarded(1, 8)
+    complete(page(serverId))
+    await refreshing
+
+    expect(feed.posts.value[0]?.forwardStatus.forwardId).toBe(expectedId)
   })
 })

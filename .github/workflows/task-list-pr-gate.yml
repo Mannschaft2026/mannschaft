@@ -352,11 +352,21 @@ jobs:
                     });
                     core.info(`Implementation PR #${prNumber}: base failure waiver verified for ${waivedFailures.map(waiver => `${waiver.check} (run ${waiver.failedRunId})`).join(', ')}.`);
                   }
+                  const supersededTaskListGateChecks = implementationPr.merged_at
+                    ? await trustedValidator.verifySupersededTaskListGateChecks({
+                      checkRuns, repository: `${owner}/${repo}`, prNumber, headSha: implementationPr.head.sha,
+                      mergedAt: implementationPr.merged_at,
+                      getRun: async run_id => (await github.rest.actions.getWorkflowRun({ owner, repo, run_id })).data,
+                      listJobs: run_id => github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id, filter: 'latest', per_page: 100 }),
+                    }) : new Set();
+                  if (supersededTaskListGateChecks.size) {
+                    core.info(`Implementation PR #${prNumber}: later official Task-List PR Gate success supersedes historical check records ${[...supersededTaskListGateChecks].join(', ')}.`);
+                  }
                   implementations[prNumber] = {
                     repository: implementationPr.base.repo?.full_name,
                     merged: Boolean(implementationPr.merged_at),
                     sha: implementationPr.head.sha,
-                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures }) : [],
+                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures, supersededTaskListGateChecks }) : [],
                     files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
                   };
                 }

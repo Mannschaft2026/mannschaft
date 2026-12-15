@@ -2,6 +2,7 @@
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import dayjs from 'dayjs'
+import ConsumptionSummaryDialog from '~/components/shift-budget/ConsumptionSummaryDialog.vue'
 import { parseApiError } from '~/utils/apiError'
 import type {
   AllocationResponse,
@@ -46,6 +47,7 @@ const { ready } = useShiftBudgetViewGuard(budgetAccess)
 
 const allocations = ref<AllocationResponse[]>([])
 const loading = ref(false)
+const summaryAllocation = ref<AllocationResponse | null>(null)
 /** 取得の失敗。空配列のまま空状態・KPI 0 件に化けさせないために保持する。 */
 const loadError = ref<unknown>(null)
 const loadFailed = ref(false)
@@ -432,8 +434,12 @@ async function executeMonthlyClose() {
 watch(organizationId, () => {
   // 旧組織の締めダイアログ（期間一覧・選択・期間表示）を破棄してから新組織を取得する
   scopeGeneration++
+  summaryAllocation.value = null
   resetMonthlyClose()
   load()
+})
+watch(canManageBudget, (allowed) => {
+  if (!allowed) summaryAllocation.value = null
 })
 whenAdminGuardReady(ready, load)
 </script>
@@ -557,6 +563,19 @@ whenAdminGuardReady(ready, load)
                 <ConsumptionRateBadge :rate="consumptionRate(data)" />
               </template>
             </Column>
+            <!-- 列幅の下限を持たせる。mobile の共通 CSS がボタン文言の折返しを許すため、自動幅の表では
+                 「人別内訳」が 1 文字ずつ縦に並んでいた（CMP-260910-1559 アリシゼーション、390/360px） -->
+            <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="min-width: 8rem">
+              <template #body="{ data }: { data: AllocationResponse }">
+                <Button
+                  :label="t('shiftBudget.consumption.openByUser')"
+                  :data-testid="`consumption-summary-open-${data.id}`"
+                  severity="secondary"
+                  class="min-h-11 min-w-11"
+                  @click="summaryAllocation = data"
+                />
+              </template>
+            </Column>
           </DataTable>
         </template>
       </Card>
@@ -595,6 +614,13 @@ whenAdminGuardReady(ready, load)
         </NuxtLink>
       </div>
     </template>
+
+    <ConsumptionSummaryDialog
+      v-if="organizationId && canManageBudget"
+      :organization-id="organizationId"
+      :allocation="summaryAllocation"
+      @close="summaryAllocation = null"
+    />
 
     <!-- 月次締め実行モーダル -->
     <Dialog

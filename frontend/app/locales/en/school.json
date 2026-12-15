@@ -151,7 +151,15 @@
       "earlyLeaveCount": "Early Leave",
       "subjectBreakdown": "Subject Breakdown",
       "exportCsv": "Export CSV",
+      "exportError": "The CSV could not be downloaded. Please try again.",
       "noData": "No data available"
+    },
+    "guardianAttendance": {
+      "title": "Children’s School Attendance",
+      "cardDescription": "View attendance by period and report an absence or late arrival",
+      "writeNotice": "Report an Absence or Late Arrival",
+      "selectClass": "Select the class to notify",
+      "noClasses": "There are no enrolled classes you can notify."
     },
     "timeline": {
       "title": "Daily Attendance Timeline",

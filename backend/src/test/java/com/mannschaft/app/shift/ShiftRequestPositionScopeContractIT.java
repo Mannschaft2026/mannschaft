@@ -57,11 +57,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <h2>EP 別許可主体表（本クラスが固定する契約）</h2>
  * <pre>
  * EP                               | 許可                                         | 同チーム権限不足 | 越境・不在・親削除済み
- * GET  /shifts/requests?scheduleId | SYSTEM_ADMIN / ADMIN・DEPUTY_ADMIN            | 403 COMMON_002   | 404 SHIFT_001
+ * GET  /shifts/requests?scheduleId | ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_001
  * GET  /shifts/requests/summary    | 同上                                          | 403 COMMON_002   | 404 SHIFT_001
- * POST /shifts/requests            | SYSTEM_ADMIN / 在籍メンバー（SUPPORTER 除く） | 403 COMMON_002 ※ | 404 SHIFT_001
- * PATCH・DELETE /shifts/requests/id | SYSTEM_ADMIN / 提出者本人 / ADMIN・DEPUTY     | 403 COMMON_002   | 404 SHIFT_003
- * PATCH・DELETE /shifts/positions/id| SYSTEM_ADMIN / ADMIN・DEPUTY_ADMIN            | 403 COMMON_002   | 404 SHIFT_004
+ * POST /shifts/requests            | 在籍メンバー（SUPPORTER 除く）               | 403 COMMON_002 ※ | 404 SHIFT_001
+ * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 403 COMMON_002   | 404 SHIFT_003
+ * PATCH・DELETE /shifts/positions/id| ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_004
  * GET・POST /shifts/positions?teamId| 変更なし                                      | 403 COMMON_002   | 常に同一の 403 COMMON_002
  * ※ user_roles のみの ADMIN（在籍なし）は提出を許可しないが 403（404 に化けない）
  * </pre>
