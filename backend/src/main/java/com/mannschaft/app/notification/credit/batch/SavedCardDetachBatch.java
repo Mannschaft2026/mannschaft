@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.credit.batch;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.State;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
@@ -13,7 +14,6 @@ import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -47,7 +47,8 @@ public class SavedCardDetachBatch {
     public void runBatch() {
         var now = clock.instant();
         var until = now.plus(RUN_BUDGET);
-        for (UUID cardId : registrations.findExpiredRegistrationCardIds(now, State.REGISTERING, PageRequest.of(0, BATCH_SIZE))) {
+        var firstPage = PageRequests.of(0, BATCH_SIZE, BATCH_SIZE);
+        for (UUID cardId : registrations.findExpiredRegistrationCardIds(now, State.REGISTERING, firstPage)) {
             if (!clock.instant().isBefore(until)) {
                 return;
             }
@@ -57,7 +58,7 @@ public class SavedCardDetachBatch {
                 log.warn("期限切れカード登録の失効を再試行します: cardId={}, errorType={}", cardId, e.getClass().getSimpleName());
             }
         }
-        for (UUID cardId : cards.findDueDetachIds(now, PageRequest.of(0, BATCH_SIZE))) {
+        for (UUID cardId : cards.findDueDetachIds(now, firstPage)) {
             if (!clock.instant().isBefore(until)) {
                 break;
             }
