@@ -61,7 +61,7 @@ const dialogVisible = ref(false)
         severity="secondary"
         outlined
         rounded
-        class="mt-10"
+        class="mt-10 field-bordered"
         @click="dialogVisible = true"
       />
     </div>

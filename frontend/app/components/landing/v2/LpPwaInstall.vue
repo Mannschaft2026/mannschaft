@@ -76,7 +76,7 @@ const points = computed(() => {
           </p>
 
           <!-- ネイティブプロンプト可能: 追加ボタン＋追加方法リンク -->
-          <!-- ボタンの見た目は「想いを読む」と同じ（副ボタン: secondary・outlined・rounded）にそろえる -->
+          <!-- ボタンの見た目は「想いを読む」と同じ（副ボタン: secondary・outlined・rounded＋共通の太枠 field-bordered）にそろえる -->
           <div v-else-if="canInstall" class="mt-6 flex flex-wrap items-center gap-3">
             <Button
               :label="t('landing.v2.pwa.button')"
@@ -91,6 +91,7 @@ const points = computed(() => {
               severity="secondary"
               outlined
               rounded
+              class="field-bordered"
               @click="openGuide"
             />
           </div>
@@ -103,6 +104,7 @@ const points = computed(() => {
               severity="secondary"
               outlined
               rounded
+              class="field-bordered"
               @click="openGuide"
             />
           </div>
