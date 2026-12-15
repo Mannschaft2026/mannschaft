@@ -148,11 +148,24 @@ describe('CMP1017: 領収書無効化の表示と送信境界', () => {
     wrapper.unmount()
   })
 
-  it('プラットフォームSYSとscopeADMINの兼任も、新UIの無効化操作は非表示（BEの兼任許可とは別契約）', async () => {
-    selectScope('team', 'ADMIN')
+  it('プラットフォームSYSの資格だけ（BE の権限応答が scopeAdmin=false・管理権限なし）なら一覧も無効化操作も出さない', async () => {
+    selectScope('team', 'MEMBER')
     useAuthStore().user!.systemRole = 'SYSTEM_ADMIN'
+    permissionOverride = { roleName: 'SYSTEM_ADMIN', permissions: [], scopeAdmin: false }
     const wrapper = await mountPage()
     expect(voidButtons(wrapper)).toHaveLength(0)
+    expect(api.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/receipts?'))).toBe(false)
+    expect(api.mock.calls.some(([path]) => path.includes('/void?'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('プラットフォームSYSとscopeADMINの兼任は、BE の権限応答（scopeAdmin=true）どおり無効化操作を出す（BE も兼任 ADMIN の無効化を許可する）', async () => {
+    selectScope('team', 'ADMIN')
+    useAuthStore().user!.systemRole = 'SYSTEM_ADMIN'
+    // BE の getRoleName は SYSTEM_ADMIN を最強ロールとして返すが、scopeAdmin はスコープの ADMIN 割当を直接見る
+    permissionOverride = { roleName: 'SYSTEM_ADMIN', permissions: [], scopeAdmin: true }
+    const wrapper = await mountPage()
+    expect(voidButtons(wrapper)).toHaveLength(1)
     wrapper.unmount()
   })
 

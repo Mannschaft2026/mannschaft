@@ -8,11 +8,11 @@
  *  - member / foreign … 一般会員・他団体の ADMIN（403）
  *  - system  … 運営専用アカウント e2e-operator（SYSTEM_ADMIN。どこにも所属しない。非所属の拒否ケースとして 403）
  *
- * SYSTEM_ADMIN と同スコープ ADMIN の兼任（BE は無効化を許可・UI は非表示）は、ここでは作らない。運営アカウントは
+ * SYSTEM_ADMIN と同スコープ ADMIN の兼任（BE は無効化を許可し、UI も /me/permissions の scopeAdmin どおり表示）は、ここでは作らない。運営アカウントは
  * テナントに所属できず（docs/security/03_role_authority_model.md §3.6「運営アカウントは専用、テナントに所属しない」。
  * 団体作成も作成者所属を作るため 403）、実機では兼任データを正規の経路で用意できないため。兼任の契約は
- * BE が ReceiptAuthzContractTest#voidReceipt_scopeAdminOnly（SYSTEM_SCOPE_ADMIN の 200）、UI 非表示が
- * ReceiptVoidAccess.spec.ts とモック E2E の RECEIPT-005b で検証する。
+ * BE が ReceiptAuthzContractTest#voidReceipt_scopeAdminOnly（SYSTEM_SCOPE_ADMIN の 200）、UI の表示が
+ * ReceiptVoidAccess.spec.ts とモック E2E の RECEIPT-005b／005c で検証する。
  */
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'

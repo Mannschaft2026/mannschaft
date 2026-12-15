@@ -75,9 +75,11 @@ let refreshSequence = 0
 const approvingIds = ref<ReadonlySet<number>>(new Set())
 
 // 同じスコープの一覧取得が成功して表示中のときだけ true（取得中・失敗・別スコープの一覧では操作を出さない）。
-// SYS の兼任も UI では対象外（BE は兼任 ADMIN の無効化を許可するが、新 UI では出さない。F08.4 §2）。
+// プラットフォームのシステム管理者かどうかは FE で見ない（docs/security/03 §3.6。SYSTEM_ADMIN はテナントのアカウントではない）。
+// 操作の可否は BE の /me/permissions（canManage・scopeAdmin）だけで決まる。SYSTEM_ADMIN 資格だけなら BE が false を返し、
+// 同スコープの ADMIN を併有すれば BE は無効化も許可する（F08.4 §2）ので、その結果どおりに出す。
 const listReady = computed(() =>
-  !!authStore.user && !authStore.isSystemAdmin && !loading.value
+  !!authStore.user && !loading.value
   && !!scopeKey.value && loadedScopeKey.value === scopeKey.value,
 )
 

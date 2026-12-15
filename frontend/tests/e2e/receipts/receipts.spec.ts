@@ -55,7 +55,7 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
           id: 1,
           email: 'receipt-admin@example.invalid',
           displayName: '領収書管理者',
-          // 無効化は所属ADMIN限定でSYSTEM_ADMIN兼任は非表示（CMP-260902-1017）。既定は兼任なしの組織ADMIN。
+          // 無効化は所属ADMIN限定（CMP-260902-1017）。表示可否は /me/permissions だけで決まり、systemRole は画面の判定に使わない。既定は兼任なしの組織ADMIN。
           systemRole: new URLSearchParams(location.search).get('receiptTestSystemRole') ?? 'USER',
           // テスト単位でクエリから明示する。addInitScript の登録順には依存しない。
           timezone: new URLSearchParams(location.search).get('receiptTestTimezone') ?? 'Asia/Tokyo',
@@ -344,7 +344,35 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
     await expect.poll(() => voidCalled).toBe(true)
   })
 
-  test('RECEIPT-005b: SYSTEM_ADMIN 兼任者には無効化ボタンを出さない（CMP-260902-1017）', async ({ page }) => {
+  test('RECEIPT-005b: SYSTEM_ADMIN 資格だけ（BE が管理権限を返さない）なら一覧も無効化ボタンも出さない（CMP-260902-1017）', async ({ page }) => {
+    let listRequested = false
+    await page.route('**/api/v1/admin/receipts**', async (route) => {
+      listRequested = true
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
+      })
+    })
+    // 後から登録したルートが優先される。BE の getRoleName は SYSTEM_ADMIN を返し、スコープ ADMIN 割当は無い
+    await page.route('**/api/v1/organizations/*/me/permissions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { roleName: 'SYSTEM_ADMIN', permissions: [], scopeAdmin: false } }),
+      })
+    })
+
+    await page.goto('/admin/receipts?receiptTestSystemRole=SYSTEM_ADMIN')
+    await waitForHydration(page)
+
+    await expect(page.getByTestId('receipt-forbidden')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('山田 太郎')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '無効化' })).toHaveCount(0)
+    expect(listRequested).toBe(false)
+  })
+
+  test('RECEIPT-005c: SYSTEM_ADMIN と同スコープ ADMIN の兼任は BE の判定（scopeAdmin=true）どおり無効化ボタンを出す（CMP-260902-1017）', async ({ page }) => {
     await page.route('**/api/v1/admin/receipts**', async (route) => {
       await route.fulfill({
         status: 200,
@@ -352,12 +380,19 @@ test.describe('RECEIPT-001〜005: 領収書発行', () => {
         body: JSON.stringify({ data: MOCK_RECEIPTS, meta: { total: 2 } }),
       })
     })
+    await page.route('**/api/v1/organizations/*/me/permissions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { roleName: 'SYSTEM_ADMIN', permissions: [], scopeAdmin: true } }),
+      })
+    })
 
     await page.goto('/admin/receipts?receiptTestSystemRole=SYSTEM_ADMIN')
     await waitForHydration(page)
 
     await expect(page.getByText('山田 太郎')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByRole('button', { name: '無効化' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '無効化' }).first()).toBeVisible()
   })
 
   test('RECEIPT-006: 無効化済み領収書だけ再発行プレビューを表示し、発行しない', async ({
