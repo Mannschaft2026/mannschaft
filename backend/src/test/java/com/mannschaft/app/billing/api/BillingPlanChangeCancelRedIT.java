@@ -19,6 +19,7 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -260,6 +261,56 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         assertThat(pointerCount()).isZero();
         await().during(Duration.ofMillis(250)).atMost(Duration.ofSeconds(5)).untilAsserted(() ->
                 assertThat(settlementAuditCount(operation.getId(), settlementReason)).isEqualTo(1L));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("取消予約後に Stripe が回収不能と確定した場合は、回収経路とWebhook経路の両方で旧権限を維持する")
+    void uncollectibleInvoiceSettlesCancellationWithoutClaimingUserVoid(boolean webhookFirst) throws Exception {
+        UUID changeId = startChange("open", true);
+        org.mockito.BDDMockito.given(planChangeGateway.voidPendingChange(
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .willThrow(new IllegalStateException("外部Stripeの応答喪失"));
+        cancel(managerId, changeId, contractVersion(), newKey()).andExpect(status().isAccepted());
+        var cancellation = cancellationOperations().getFirst();
+        UUID originalId = requireSingleChange().getOperationId();
+        String invoiceRef = "in_cancel_" + userId;
+        String customerRef = "cus_pr6b1_" + teamId;
+        var stillPending = new PlanChangeInvoiceSnapshot(invoiceRef, subscriptionRef, customerRef, customerRef,
+                invoiceRef, "uncollectible", false, "subscription_update", List.of(TO_STRIPE_PRICE_REF),
+                true, "requires_payment_method");
+        var definitivelyUncollectible = new PlanChangeInvoiceSnapshot(invoiceRef, subscriptionRef, customerRef,
+                customerRef, invoiceRef, "uncollectible", false, "subscription_update", List.of(TO_STRIPE_PRICE_REF),
+                false, "requires_payment_method");
+        org.mockito.BDDMockito.given(planChangeGateway.inspectCancellation(subscriptionRef, invoiceRef))
+                .willReturn(stillPending, definitivelyUncollectible);
+
+        assertThat(recoveryService.recoverOperation(cancellation.getId())).isFalse();
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.REQUIRES_ACTION);
+        assertThat(cancellationOperations().getFirst().getCancellationStatus())
+                .isEqualTo(BillingPlanChangeCancellationStatus.RETRY_REQUIRED);
+        assertThat(pointerCount()).isEqualTo(1L);
+
+        if (webhookFirst) {
+            postWebhook("invoice.payment_failed", invoice(invoiceRef, "uncollectible"), null);
+        } else {
+            assertThat(recoveryService.recoverOperation(cancellation.getId())).isTrue();
+            postWebhook("invoice.payment_failed", invoice(invoiceRef, "uncollectible"), null);
+        }
+
+        assertThat(requireSingleChange().getStatus()).isEqualTo(BillingContractChangeStatus.FAILED);
+        assertThat(operationRepository.findById(originalId).orElseThrow().getStatus())
+                .isEqualTo(BillingOperationStatus.FAILED);
+        assertThat(cancellationOperations().getFirst().getCancellationStatus())
+                .isEqualTo(BillingPlanChangeCancellationStatus.EXPIRED);
+        assertThat(cancellationOperations().getFirst().getErrorCode()).isEqualTo("PROVIDER_INVOICE_UNCOLLECTIBLE");
+        assertThat(pointerCount()).isZero();
+        assertThat(reloadContract().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
+        assertThat(activeEntitlementCount()).isEqualTo(1L);
+        assertThat(recoveryService.recoverOperation(cancellation.getId())).isFalse();
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(settlementAuditCount(cancellation.getId(), "PROVIDER_INVOICE_UNCOLLECTIBLE")).isEqualTo(1L));
     }
 
     @ParameterizedTest

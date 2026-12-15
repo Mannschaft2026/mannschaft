@@ -346,6 +346,8 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 差額請求の `invoice.payment_failed` を受けた場合は、契約と照合した Stripe の最新 Invoice・Subscription・PaymentIntent を参照する。追加認証が必要なら変更を `REQUIRES_ACTION` にし、保留更新中なら既存の操作ポインタを維持する。支払済みなら確定イベントに処理を委ね、照合不能なら再送を要求する。
 
+追加認証待ちへの更新は、DB 上の状態が `PENDING_PAYMENT` の場合だけ行う。取消確定後に追加認証イベントが届いても取消済みの状態が続き、次の契約操作を受け付けられる。
+
 **E8 upgrade 請求と契約本体の状態遷移を混ぜない**: upgrade の差額請求 invoice の成否を契約本体（`billing_contracts`）の状態遷移に流用しない。`billing_contract_changes` の `payment_failed`（`pending_update` 消滅）で契約を `PAST_DUE` にしてはならず（`PAST_DUE` は renewal invoice 専用の遷移である。§4）、`billing_contract_changes` の `paid` で契約の `current_period_end`/`valid_until` を延長してもならない（期間延長は renewal invoice の役目であり、upgrade invoice は差額請求に閉じる）。
 
 **E9' `APPLIED` を確定できるのは webhook だけ**: upgrade `PLAN_CHANGE` change の `APPLIED` 確定は、`invoice.paid`（及びそれを再確認する `customer.subscription.pending_update_applied`）webhook のハンドラだけが行う。回収 worker、同期 API レスポンスパス、他の operation（cancel/resume/migration 等）のハンドラは `APPLIED` へ CAS してはならない。
@@ -399,6 +401,8 @@ Stripeの照合・書き込みはDBロックの外で行う。保存済みinvoic
 成功応答は202で `{changeId, operationId, status}` を返す。`status` は `PROCESSING` / `CANCELLED` / `PAID` / `EXPIRED` / `RETRY_REQUIRED`。summaryの `pendingChangeCancellation` にも直近の取消を残し、再読込後の決着を表示する。取消APIの同一キー再送は保存済みHTTP応答を返すため、最新状態はsummaryを再取得する。
 
 取消受付（`BILLING_PLAN_CHANGE_CANCEL_REQUESTED`）と決着（`BILLING_PLAN_CHANGE_CANCEL_SETTLED`）を分け、変更開始者と取消担当者を記録する。同期void応答が確認できた場合、または保存済み対象invoiceの `invoice.voided` の `request.idempotency_key` が取消operationのキーと一致した場合だけ `USER_PLAN_CHANGE_VOID` / `CANCELLED` にする。明示の `request:null` または別リクエストによるvoidは `PROVIDER_INVOICE_VOIDED` / `EXPIRED` とし、request欄欠落など帰属不明なら再照合待ちにする。取消中の `pending_update_expired` / `invoice.payment_failed` だけでは帰属を確定しない。別invoiceのpaid/voidedは取消対象を変更しない。支払成立は `PLAN_CHANGE_PAYMENT_WON` / `PAID` とし、権利切替は既存の `invoice.paid` と保存済み変更先の照合による確定に委ねる。
+
+回収処理または `invoice.payment_failed` の処理で Stripe の現在状態を取得し、対象の差額請求が `uncollectible`、保留中の変更がなく、PaymentIntent が未作成・取消済み・支払方法待ちのいずれかと照合できた場合は `PROVIDER_INVOICE_UNCOLLECTIBLE` / `EXPIRED` とする。旧プランと旧権限を維持して操作ポインタを解放する。
 
 ## 6. legacy Customer 移行 Saga
 

@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
@@ -120,7 +121,7 @@ public class BillingPlanChangeConfirmationService {
     }
 
     enum PaymentFailureDisposition {
-        KEEP_PENDING, REQUIRES_ACTION, TERMINAL
+        KEEP_PENDING, REQUIRES_ACTION, TERMINAL, PROVIDER_UNCOLLECTIBLE
     }
 
     /** 差額の試行失敗と確定失敗を、Stripe の現在の請求・Subscription で区別する。 */
@@ -148,7 +149,11 @@ public class BillingPlanChangeConfirmationService {
         if ("paid".equals(snapshot.status()) || "succeeded".equals(snapshot.paymentIntentStatus())) {
             return PaymentFailureDisposition.KEEP_PENDING;
         }
-        if ("void".equals(snapshot.status()) || "uncollectible".equals(snapshot.status())) {
+        if ("uncollectible".equals(snapshot.status())) {
+            return BillingPlanChangeCancellationService.isDefinitivelyUncollectible(snapshot)
+                    ? PaymentFailureDisposition.PROVIDER_UNCOLLECTIBLE : PaymentFailureDisposition.KEEP_PENDING;
+        }
+        if ("void".equals(snapshot.status())) {
             return PaymentFailureDisposition.TERMINAL;
         }
         if ("requires_action".equals(snapshot.paymentIntentStatus())) {
@@ -300,15 +305,10 @@ public class BillingPlanChangeConfirmationService {
         if (change.getStatus() == BillingContractChangeStatus.REQUIRES_ACTION) {
             return; // 冪等（AC-86）。
         }
-        BillingContractChangeEntity locked = changeRepository
-                .findByOperationIdAndDeletedAtIsNull(change.getOperationId())
-                .orElseThrow(() -> new IllegalStateException(
-                        "change が見つからない: " + change.getOperationId()));
-        if (locked.getStatus() != BillingContractChangeStatus.PENDING_PAYMENT) {
-            return; // すでに他イベントで進んでいれば触らない（単調維持）。
-        }
-        locked.setStatus(BillingContractChangeStatus.REQUIRES_ACTION);
-        changeRepository.save(locked);
+        // 先行読取が古い場合も DB の現在状態で判定する。change 行だけの更新であり、
+        // 取消が使う operation → contract → change のロック順を逆転させない。
+        changeRepository.transitionStatus(change.getId(), BillingContractChangeStatus.PENDING_PAYMENT,
+                BillingContractChangeStatus.REQUIRES_ACTION, Instant.now());
     }
 
     /**
@@ -433,7 +433,7 @@ public class BillingPlanChangeConfirmationService {
         confirmFailed(change, errorCode, null, null);
     }
 
-    /** invoice.voided の署名検証済み request key を取消の帰属判定に渡す。 */
+    /** Stripe で照合済みの請求書と署名検証済み request key を取消の決着判定に渡す。 */
     void confirmFailed(BillingContractChangeEntity change, String errorCode, String requestKey, String invoiceRef) {
         if (cancellationService != null && cancellationService.failed(change, errorCode, requestKey, invoiceRef)) {
             return;

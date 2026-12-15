@@ -370,6 +370,9 @@ public class BillingSubscriptionWebhookService {
                     switch (paymentFailure) {
                         case TERMINAL -> planChangeConfirmationService.confirmFailed(
                                 planChange.get(), "INVOICE_PAYMENT_FAILED");
+                        case PROVIDER_UNCOLLECTIBLE -> planChangeConfirmationService.confirmFailed(
+                                planChange.get(), BillingPlanChangeCancellationService.PROVIDER_UNCOLLECTIBLE,
+                                null, invoiceRef);
                         case REQUIRES_ACTION -> planChangeConfirmationService.confirmRequiresAction(planChange.get());
                         case KEEP_PENDING -> { /* 支払試行の失敗だけでは進行中の変更を閉じない。 */ }
                     }

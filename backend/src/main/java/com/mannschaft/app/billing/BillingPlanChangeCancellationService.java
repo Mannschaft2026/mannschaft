@@ -22,14 +22,13 @@ import java.util.UUID;
 /**
  * 未確定アップグレードの取消。元 operation → 契約 → change の順でロックする。
  * Stripe の読み書きは予約・決着トランザクションの外で行う。
- * 元 PLAN_CHANGE の pointer は、支払いまたは照合済み void の決着まで保持する。
+ * 元 PLAN_CHANGE の pointer は、支払いまたは照合済みの確定失敗まで保持する。
  */
 @Service
 public class BillingPlanChangeCancellationService {
     private static final Set<BillingContractChangeStatus> PENDING = Set.of(
             BillingContractChangeStatus.PENDING_PAYMENT, BillingContractChangeStatus.REQUIRES_ACTION);
-    private static final String USER_VOID = "USER_PLAN_CHANGE_VOID";
-    private static final String PROVIDER_VOID = "PROVIDER_INVOICE_VOIDED";
+    static final String PROVIDER_UNCOLLECTIBLE = "PROVIDER_INVOICE_UNCOLLECTIBLE";
     private static final String PAYMENT_WON = "PLAN_CHANGE_PAYMENT_WON";
 
     private final BillingContractChangeRepository changes;
@@ -156,8 +155,10 @@ public class BillingPlanChangeCancellationService {
         }
         if (!matches(inspection, snapshot)) {
             retryRequired(operationId);
-        } else if ("paid".equals(snapshot.status())) {
+        } else if (paymentObserved(snapshot)) {
             observePaid(operationId);
+        } else if (isDefinitivelyUncollectible(snapshot)) {
+            settledStatus = transaction.execute(tx -> finish(operationId, inspection, Settlement.UNCOLLECTIBLE));
         } else if ("open".equals(snapshot.status())) {
             PlanChangeInvoiceSnapshot result;
             try {
@@ -170,8 +171,8 @@ public class BillingPlanChangeCancellationService {
                 return new ProcessResult(response(operationId), null);
             }
             if (matches(inspection, result) && "void".equals(result.status()) && result.userVoidConfirmed()) {
-                settledStatus = transaction.execute(tx -> finishVoid(operationId, true));
-            } else if (matches(inspection, result) && "paid".equals(result.status())) {
+                settledStatus = transaction.execute(tx -> finish(operationId, inspection, Settlement.USER_VOID));
+            } else if (matches(inspection, result) && paymentObserved(result)) {
                 observePaid(operationId);
             } else {
                 retryRequired(operationId);
@@ -181,6 +182,17 @@ public class BillingPlanChangeCancellationService {
             retryRequired(operationId);
         }
         return new ProcessResult(response(operationId), settledStatus);
+    }
+
+    private boolean paymentObserved(PlanChangeInvoiceSnapshot snapshot) {
+        return "paid".equals(snapshot.status()) || "succeeded".equals(snapshot.paymentIntentStatus());
+    }
+
+    static boolean isDefinitivelyUncollectible(PlanChangeInvoiceSnapshot snapshot) {
+        String intentStatus = snapshot.paymentIntentStatus();
+        return "subscription_update".equals(snapshot.billingReason()) && "uncollectible".equals(snapshot.status())
+                && !snapshot.pendingUpdatePresent()
+                && (intentStatus == null || "requires_payment_method".equals(intentStatus) || "canceled".equals(intentStatus));
     }
 
     private Inspection inspection(UUID operationId) {
@@ -216,7 +228,7 @@ public class BillingPlanChangeCancellationService {
 
     /**
      * void と pending_update_expired の到着順には依存しない。
-     * expiry/payment_failed は取消の決着根拠にせず、対象 invoice の void 帰属が確定するまで待つ。
+     * expiry や支払試行の失敗では、対象 invoice の void 帰属または現在状態の照合を待つ。
      */
     boolean failed(BillingContractChangeEntity change, String reason, String requestKey, String invoiceRef) {
         BillingContractOperationEntity original = lockOperation(change.getOperationId());
@@ -226,12 +238,14 @@ public class BillingPlanChangeCancellationService {
         if (operation == null) {
             return false;
         }
-        if ("INVOICE_VOIDED".equals(reason) && !"UNKNOWN_REQUEST".equals(requestKey)
-                && invoiceRef != null && invoiceRef.equals(locked.getStripeInvoiceRef())
-                && !BillingOperationTransitions.isTerminal(operation.getStatus())) {
-            boolean ownRequest = BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId())
-                    .equals(requestKey);
-            finishVoidLocked(original, locked, operation, ownRequest);
+        if (invoiceRef != null && invoiceRef.equals(locked.getStripeInvoiceRef())) {
+            if (PROVIDER_UNCOLLECTIBLE.equals(reason)) {
+                finishLocked(original, locked, operation, Settlement.UNCOLLECTIBLE);
+            } else if ("INVOICE_VOIDED".equals(reason) && !"UNKNOWN_REQUEST".equals(requestKey)) {
+                boolean ownRequest = BillingContractOperationSagaService.stripeIdempotencyKeyOf(operation.getId())
+                        .equals(requestKey);
+                finishLocked(original, locked, operation, ownRequest ? Settlement.USER_VOID : Settlement.PROVIDER_VOID);
+            }
         }
         return true;
     }
@@ -241,17 +255,26 @@ public class BillingPlanChangeCancellationService {
         return cancellation(changeId) != null;
     }
 
-    private BillingPlanChangeCancellationStatus finishVoid(UUID operationId, boolean ownRequest) {
+    private BillingPlanChangeCancellationStatus finish(UUID operationId, Inspection inspection, Settlement settlement) {
         BillingContractOperationEntity initial = operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow();
         BillingContractChangeEntity change = changes.findByIdAndDeletedAtIsNull(initial.getTargetChangeId()).orElseThrow();
         BillingContractOperationEntity original = lockOperation(change.getOperationId());
-        entityManager.find(BillingContractEntity.class, change.getContractId(), LockModeType.PESSIMISTIC_WRITE);
-        return finishVoidLocked(original, lockChange(change.getId()), operations.findById(operationId).orElseThrow(), ownRequest);
+        BillingContractEntity contract = entityManager.find(
+                BillingContractEntity.class, change.getContractId(), LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(contract);
+        BillingContractChangeEntity locked = lockChange(change.getId());
+        if (!inspection.invoiceRef().equals(locked.getStripeInvoiceRef())
+                || !inspection.subscriptionRef().equals(locked.getStripeSubscriptionRef())
+                || !inspection.subscriptionRef().equals(contract.getPspSubscriptionRef())
+                || !inspection.customerRef().equals(contract.getPspCustomerRef())) {
+            return null;
+        }
+        return finishLocked(original, locked, operations.findById(operationId).orElseThrow(), settlement);
     }
 
-    private BillingPlanChangeCancellationStatus finishVoidLocked(
+    private BillingPlanChangeCancellationStatus finishLocked(
                                   BillingContractOperationEntity original, BillingContractChangeEntity change,
-                                  BillingContractOperationEntity operation, boolean ownRequest) {
+                                  BillingContractOperationEntity operation, Settlement settlement) {
         if (BillingOperationTransitions.isTerminal(operation.getStatus())) {
             return null;
         }
@@ -263,7 +286,8 @@ public class BillingPlanChangeCancellationService {
         if (!PENDING.contains(change.getStatus()) || original.getStatus() != BillingOperationStatus.CALLING_STRIPE) {
             return null;
         }
-        String reason = ownRequest ? USER_VOID : PROVIDER_VOID;
+        boolean ownRequest = settlement == Settlement.USER_VOID;
+        String reason = settlement.reason;
         change.setStatus(ownRequest ? BillingContractChangeStatus.CANCELLED : BillingContractChangeStatus.FAILED);
         change.setVersion(change.getVersion() + 1);
         terminal(original, ownRequest ? BillingOperationStatus.CANCELLED : BillingOperationStatus.FAILED, reason);
@@ -368,6 +392,18 @@ public class BillingPlanChangeCancellationService {
     }
 
     private record Inspection(String invoiceRef, String subscriptionRef, String customerRef, boolean finished) {}
+
+    private enum Settlement {
+        USER_VOID("USER_PLAN_CHANGE_VOID"),
+        PROVIDER_VOID("PROVIDER_INVOICE_VOIDED"),
+        UNCOLLECTIBLE(PROVIDER_UNCOLLECTIBLE);
+
+        private final String reason;
+
+        Settlement(String reason) {
+            this.reason = reason;
+        }
+    }
 
     private record ProcessResult(BillingPlanChangeCancellationResponse response,
                                  BillingPlanChangeCancellationStatus settledStatus) {}

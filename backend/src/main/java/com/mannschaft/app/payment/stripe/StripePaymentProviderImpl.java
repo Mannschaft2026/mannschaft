@@ -1884,10 +1884,13 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         List<String> priceRefs = invoice.getLines() == null ? List.of()
                 : invoice.getLines().getData().stream().filter(line -> line.getPrice() != null)
                         .map(line -> line.getPrice().getId()).toList();
+        PaymentIntent intent = invoice.getPaymentIntentObject();
+        // 展開が無い PaymentIntent を「存在しない」とみなすと確定失敗に誤分類しうる。
+        String intentStatus = intent == null || intent.getStatus() == null
+                ? (invoice.getPaymentIntent() == null ? null : "unknown") : intent.getStatus();
         return new PlanChangeInvoiceSnapshot(invoice.getId(), invoice.getSubscription(), invoice.getCustomer(),
                 subscription.getCustomer(), subscription.getLatestInvoice(), invoice.getStatus(), userVoidConfirmed,
-                invoice.getBillingReason(), priceRefs, subscription.getPendingUpdate() != null,
-                invoice.getPaymentIntentObject() == null ? null : invoice.getPaymentIntentObject().getStatus());
+                invoice.getBillingReason(), priceRefs, subscription.getPendingUpdate() != null, intentStatus);
     }
 
     /**
