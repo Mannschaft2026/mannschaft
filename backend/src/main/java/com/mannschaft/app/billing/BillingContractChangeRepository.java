@@ -1,7 +1,11 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.common.repository.AbstractTenantAwareRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +23,18 @@ public interface BillingContractChangeRepository
 
     /** operation 単位で取得する（{@code uk_bcc_operation}・1:1 対応）。 */
     Optional<BillingContractChangeEntity> findByOperationIdAndDeletedAtIsNull(UUID operationId);
+
+    /** 永続化コンテキストが古くても終端状態を上書きしない条件付き更新。 */
+    @Modifying
+    @Query("""
+            update BillingContractChangeEntity c
+               set c.status = :next, c.version = c.version + 1, c.updatedAt = :updatedAt
+             where c.id = :id and c.deletedAt is null and c.status = :expected
+            """)
+    int transitionStatus(@Param("id") UUID id,
+                         @Param("expected") BillingContractChangeStatus expected,
+                         @Param("next") BillingContractChangeStatus next,
+                         @Param("updatedAt") Instant updatedAt);
 
     /** 契約×冪等キーで取得する（{@code uk_bcc_idempotency}・冪等リトライの既存行解決に使用）。 */
     Optional<BillingContractChangeEntity> findByContractIdAndIdempotencyKeyAndDeletedAtIsNull(
