@@ -86,7 +86,10 @@ class ReceiptScopeTypeContractTest {
 
     @BeforeEach
     void setUp() {
-        adminMvc = build(new ReceiptAdminController(receiptService, readFacade, exportService));
+        adminMvc = build(new ReceiptAdminController(receiptService,
+                org.mockito.Mockito.mock(com.mannschaft.app.receipt.service.ReceiptManualIssueService.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.receipt.service.ReceiptRecipientDefaultsService.class),
+                readFacade, exportService));
         queueMvc = build(new ReceiptQueueController(queueService));
         presetMvc = build(new ReceiptPresetController(presetService));
         myMvc = build(new ReceiptMyController(receiptMyService));

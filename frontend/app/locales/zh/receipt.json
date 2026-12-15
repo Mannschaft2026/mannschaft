@@ -30,6 +30,15 @@
         "sendEmail": "发送邮件"
       },
       "dialog": {
+        "moreMembers": "显示更多",
+        "noMembers": "没有已注册受领人",
+        "recipientSelect": "已注册受领人",
+        "externalRecipient": "外部受领人（手动输入）",
+        "memberError": "无法加载成员",
+        "defaultsError": "无法加载默认值",
+        "retry": "重试",
+        "postalCode": "邮政编码",
+        "address": "地址",
         "issueTitle": "开具收据",
         "recipientName": "抬头",
         "recipientNamePlaceholder": "例如：山田太郎",

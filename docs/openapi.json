@@ -93429,6 +93429,56 @@
         }
       }
     },
+    "/api/v1/admin/receipts/manual-issue": {
+      "post": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "登録受領者への手動発行",
+        "operationId": "manualIssue",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualIssueReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/receipts/download-zip": {
       "post": {
         "tags": [
@@ -155662,6 +155712,55 @@
                 "schema": {
                   "type": "string",
                   "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/receipts/recipient-defaults": {
+      "get": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "受領者の入力候補取得",
+        "operationId": "recipientDefaults",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "recipientUserId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptRecipientDefaultsResponse"
                 }
               }
             }
@@ -221586,6 +221685,47 @@
           }
         }
       },
+      "ManualIssueReceiptRequest": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientName": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "recipientPostalCode": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 0
+          },
+          "recipientUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "amount",
+          "recipientUserId",
+          "requestId"
+        ]
+      },
       "DownloadZipRequest": {
         "type": "object",
         "properties": {
@@ -261946,6 +262086,28 @@
           },
           "sealStamped": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReceiptRecipientDefaultsResponse"
+          }
+        }
+      },
+      "ReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "recipientAddress": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPostalCode": {
+            "type": "string"
           }
         }
       },
