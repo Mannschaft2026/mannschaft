@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
@@ -34,6 +35,7 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private ApplicationEventPublisher events;
     @Autowired private TransactionTemplate tx;
     @Autowired private SavedCardDetachTransactions detach;
+    @Autowired private JdbcTemplate jdbc;
 
     @Test
     void 除名と同じトランザクションで停止しロールバックも連動する() {
@@ -176,10 +178,14 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
                     assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                     return null;
                 })
-                .when(gateway).detach(eq("pm_tx_batch_retry"), anyString());
+                .when(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
         var batch = new SavedCardDetachBatch(cards, registrations, detach, gateway, clock);
         var id = tx.execute(status -> {
-            var card = SavedCardEntity.managedBy(3001L, 3002L, "pm_tx_batch_retry", 3003L);
+            jdbc.update("""
+                    INSERT INTO notification_credit_customers (id, organization_id, stripe_customer_id, idempotency_key)
+                    VALUES (UUID_TO_BIN(UUID()), 3077, 'cus_card_membership_retry', 'card_membership_retry')
+                    """);
+            var card = SavedCardEntity.managedBy(3077L, 3002L, "pm_tx_batch_retry", 3003L);
             card.revoke(now.get());
             return cards.saveAndFlush(card).getId();
         });
@@ -191,15 +197,18 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
             assertThat(pending.isUsable()).isFalse();
 
             batch.runBatch();
-            verify(gateway).detach(eq("pm_tx_batch_retry"), anyString());
+            verify(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
 
             now.set(pending.getNextDetachAt());
             batch.runBatch();
             assertThat(cards.findById(id).orElseThrow().getDetachedAt()).isEqualTo(now.get());
             batch.runBatch();
-            verify(gateway, times(2)).detach(eq("pm_tx_batch_retry"), anyString());
+            verify(gateway, times(2)).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
         } finally {
-            tx.executeWithoutResult(status -> cards.deleteById(id));
+            tx.executeWithoutResult(status -> {
+                cards.deleteById(id);
+                jdbc.update("DELETE FROM notification_credit_customers WHERE organization_id = 3077");
+            });
         }
     }
 }
