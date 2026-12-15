@@ -7,6 +7,10 @@ import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
 import com.mannschaft.app.moderation.person.PersonReportTransaction;
 import com.mannschaft.app.moderation.person.PersonReportDtos;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import java.time.Duration;
+import static org.awaitility.Awaitility.await;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +54,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     @Autowired UserOperationRunner userOperations;
     @Autowired PersonReportTransaction reportTransaction;
     @Autowired JdbcTemplate jdbc;
+    @Autowired @Qualifier("event-pool") ThreadPoolTaskExecutor eventPool;
 
     @BeforeEach void seed() {
         new TransactionTemplate(txManager).executeWithoutResult(status -> seedInTransaction());
@@ -67,6 +72,9 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         em.flush();
     }
     @AfterEach void cleanup() {
+        var executor = eventPool.getThreadPoolExecutor();
+        await().atMost(Duration.ofSeconds(30)).until(() -> executor.getActiveCount() == 0
+                && executor.getQueue().isEmpty() && executor.getCompletedTaskCount() == executor.getTaskCount());
         new TransactionTemplate(txManager).executeWithoutResult(status -> {
             Number table = (Number) em.createNativeQuery("select count(*) from information_schema.tables where table_schema = database() and table_name = 'person_reports'").getSingleResult();
             if (table.longValue() != 0) {
@@ -75,6 +83,8 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                 em.createNativeQuery("delete from person_reports where scope_type = 'TEAM' and scope_id = :team")
                     .setParameter("team", teamId).executeUpdate();
             }
+            em.createNativeQuery("delete from audit_logs where user_id = :target and event_type = 'WITHDRAWAL_REQUESTED'")
+                    .setParameter("target", TARGET).executeUpdate();
             em.createNativeQuery("delete from user_roles where user_id in (:actor, :target)").setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
             em.createNativeQuery("delete from memberships where user_id in (:actor, :target)").setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
             em.createNativeQuery("delete from teams where id = :team").setParameter("team", teamId).executeUpdate();
@@ -116,8 +126,10 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
             Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM performance_schema.data_lock_waits w
                 JOIN performance_schema.threads t ON t.THREAD_ID = w.BLOCKING_THREAD_ID
-                WHERE t.PROCESSLIST_ID = ?
-                """, Integer.class, blockingConnection);
+                JOIN performance_schema.data_locks b ON b.ENGINE = w.ENGINE AND b.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                WHERE t.PROCESSLIST_ID = ? AND b.OBJECT_SCHEMA = DATABASE()
+                  AND b.OBJECT_NAME = 'users' AND b.INDEX_NAME = 'PRIMARY' AND b.LOCK_DATA = CAST(? AS CHAR)
+                """, Integer.class, blockingConnection, TARGET);
             if (count != null && count > 0) return;
             Thread.onSpinWait();
         }
@@ -135,7 +147,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                 var created = reportTransaction.create(ACTOR, TARGET, "TEAM", teamId,
                         new PersonReportDtos.Create("USER", String.valueOf(TARGET), "TEAM", String.valueOf(teamId), ReportReason.HARASSMENT, "補足"));
                 holding.countDown();
-                try { if (!release.await(30, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
+                try { if (!release.await(60, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException(e); }
                 return created;
             }));
@@ -167,7 +179,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                 userService.requestWithdrawal(TARGET, new RequestWithdrawalRequest(null));
                 connection.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
                 holding.countDown();
-                try { if (!release.await(30, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
+                try { if (!release.await(60, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException(e); }
             }));
             try {
