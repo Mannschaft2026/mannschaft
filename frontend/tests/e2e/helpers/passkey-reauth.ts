@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 /**
  * パスキー登録・削除前の再認証（CMP-261021-1338）の E2E 共通手順。
- * 登録・削除は用途 PASSKEY_MANAGE の再認証（5分以内・同一セッション・1回限り）が無いと 403 AUTH_087。
+ * 削除は用途 PASSKEY_MANAGE、登録は PASSKEY_REGISTER の再認証（5分以内・同一セッション・1回限り）が無いと 403 AUTH_087。
  * CDP 仮想認証器は hasUserVerification=true / isUserVerified=true で UV 必須の assertion を満たす。
  */
 
@@ -15,7 +15,7 @@ export interface ReauthOptions {
 }
 
 /**
- * 用途 PASSKEY_MANAGE の再認証を API で行う（フラグは 5 分・同一セッション・1 回限り。登録 complete / 削除で消費される）。
+ * 用途 PASSKEY_MANAGE の再認証を API で行う（フラグは 5 分・同一セッション・1 回限り。削除で消費される）。
  * パスキー保有者はパスキー（UV 必須）、パスワードのみの利用者は /reauthenticate-factor。FE オリジンのページ上で呼ぶこと。
  */
 export async function reauthenticateForPasskeyManage(page: Page, opts: ReauthOptions): Promise<void> {
@@ -95,4 +95,42 @@ export async function deleteAllCredentials(page: Page, opts: ReauthOptions): Pro
     const del = await page.request.delete(`${apiBase}/api/v1/auth/webauthn/credentials/${cred.id}`)
     expect(del.ok(), `credentials 削除失敗: ${del.status()}`).toBeTruthy()
   }
+}
+
+
+/** 実機試験専用のメール受信箱から、今回の追加確認コードを読む。 */
+export async function waitForPasskeyRegistrationCode(page: Page, email: string, sentAt: number): Promise<string> {
+  const inboxUrl = process.env.MAIL_INBOX_URL ?? 'http://127.0.0.1:4599/inbox'
+  let code = ''
+  await expect.poll(async () => {
+    const response = await page.request.get(inboxUrl)
+    if (!response.ok()) return false
+    const mail = (await response.json() as { to?: string[]; at: string; subject?: string; html?: string }[])
+      .filter(item => item.to?.includes(email) && Date.parse(item.at) >= sentAt
+        && item.subject?.includes('パスキー追加の確認コード'))
+      .at(-1)
+    code = mail?.html?.replace(/<[^>]+>/g, ' ').match(/\b\d{6}\b/)?.[0] ?? ''
+    return Boolean(code)
+  }, { timeout: 30_000, message: '試験用受信箱にパスキー追加のメールが届くこと' }).toBe(true)
+  return code
+}
+
+export async function reauthenticateForPasskeyRegistration(page: Page, opts: ReauthOptions & { email: string }): Promise<void> {
+  const base = `${opts.apiBase}/api/v1/auth/webauthn`
+  let sentAt = Date.now()
+  let sent = await page.request.post(`${base}/reauthenticate-email-otp?forRegistration=true`)
+  if (sent.status() === 429) {
+    const retryAfter = Number(sent.headers()['retry-after'])
+    if (retryAfter > 0 && retryAfter <= 60) {
+      await new Promise(resolve => setTimeout(resolve, retryAfter * 1000 + 500))
+      sentAt = Date.now()
+      sent = await page.request.post(`${base}/reauthenticate-email-otp?forRegistration=true`)
+    }
+  }
+  expect(sent.ok(), `パスキー追加のメール送信: ${sent.status()}`).toBeTruthy()
+  const code = await waitForPasskeyRegistrationCode(page, opts.email, sentAt)
+  const verified = await page.request.post(`${base}/reauthenticate-factor?forRegistration=true`, {
+    data: { currentPassword: opts.password, method: 'EMAIL', code },
+  })
+  expect(verified.ok(), `パスキー追加の本人確認: ${verified.status()}`).toBeTruthy()
 }

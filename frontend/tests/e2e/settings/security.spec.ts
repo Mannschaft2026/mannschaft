@@ -147,20 +147,20 @@ async function mockSecurityApis(page: import('@playwright/test').Page) {
  */
 async function mockPasskeyManageReauth(
   page: import('@playwright/test').Page,
-  method: 'PASSKEY' | 'PASSWORD' | 'PASSWORD_AND_SECOND_FACTOR' | 'SECOND_FACTOR' | 'EMAIL_OTP',
+  method: 'PASSKEY' | 'PASSWORD' | 'PASSWORD_AND_EMAIL_OTP' | 'PASSWORD_AND_SECOND_FACTOR' | 'SECOND_FACTOR' | 'EMAIL_OTP',
   opts: { factorStatus?: number; factorCode?: string } = {},
 ) {
-  await page.route('**/api/v1/auth/webauthn/reauthenticate-method', async (route) => {
+  await page.route(/\/api\/v1\/auth\/webauthn\/reauthenticate-method(?:\?.*)?$/, async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { method } }) })
   })
-  await page.route('**/api/v1/auth/webauthn/reauthenticate-email-otp', async (route) => {
+  await page.route(/\/api\/v1\/auth\/webauthn\/reauthenticate-email-otp(?:\?.*)?$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ data: { maskedEmail: 't***@example.com', expiresInSeconds: 600, resendAfterSeconds: 60 } }),
     })
   })
-  await page.route('**/api/v1/auth/webauthn/reauthenticate-factor', async (route) => {
+  await page.route(/\/api\/v1\/auth\/webauthn\/reauthenticate-factor(?:\?.*)?$/, async (route) => {
     if (opts.factorStatus && opts.factorStatus >= 400) {
       await route.fulfill({
         status: opts.factorStatus,
@@ -198,11 +198,13 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
       ;(window as any).PublicKeyCredential = class {}
     })
     await mockSecurityApis(page)
+    await mockPasskeyManageReauth(page, 'PASSWORD_AND_EMAIL_OTP')
     await page.goto('/settings/security')
     await waitForHydration(page)
     await page.getByRole('button', { name: /パスキーを登録/i }).click()
-    await expect(page.getByText(/パスキーを登録/i).first()).toBeVisible({ timeout: 5_000 })
-    await expect(page.getByPlaceholder(/Touch ID/i)).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('passkey-reauth-dialog')).toBeVisible()
+    await expect(page.getByTestId('passkey-reauth-send-email')).toBeVisible()
+    await expect(page.getByTestId('passkey-reauth-submit')).toBeDisabled()
   })
 
   test('WEBAUTHN-UI-003: 登録成功後にトーストが表示される', async ({ page }) => {
@@ -253,7 +255,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
       })
     })
     // 登録前の再認証（CMP-261021-1338）: 手段はパスワード
-    await mockPasskeyManageReauth(page, 'PASSWORD')
+    await mockPasskeyManageReauth(page, 'PASSWORD_AND_EMAIL_OTP')
 
     await page.goto('/settings/security')
     await waitForHydration(page)
@@ -265,6 +267,10 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
     await expect(reauthDialog).toBeVisible({ timeout: 5_000 })
     await expect(page.getByRole('dialog', { name: /パスキーを登録/ })).toHaveCount(0)
     await reauthDialog.locator('#passkeyReauthPassword').fill('TestPass2026!')
+    await expect(page.getByTestId('passkey-reauth-submit')).toBeDisabled()
+    await page.getByTestId('passkey-reauth-send-email').click()
+    await expect(page.getByTestId('passkey-reauth-email-sent')).toBeVisible()
+    await page.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially('123456')
     await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
 
     // 本人確認が済んでからデバイス名ダイアログが開く
@@ -286,7 +292,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
       registerBegun = true
       await route.fulfill({ status: 403, contentType: 'application/json', body: '{}' })
     })
-    await mockPasskeyManageReauth(page, 'PASSWORD', { factorStatus: 400, factorCode: 'AUTH_080' })
+    await mockPasskeyManageReauth(page, 'PASSWORD_AND_EMAIL_OTP', { factorStatus: 400, factorCode: 'AUTH_080' })
 
     await page.goto('/settings/security')
     await waitForHydration(page)
@@ -294,6 +300,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
 
     const reauthDialog = page.getByRole('dialog', { name: '本人確認', exact: true })
     await reauthDialog.locator('#passkeyReauthPassword').fill('wrong-password')
+    await page.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially('123456')
     await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
 
     await expect(reauthDialog.getByText('本人確認に失敗しました。入力内容を確認してください。')).toBeVisible({ timeout: 5_000 })

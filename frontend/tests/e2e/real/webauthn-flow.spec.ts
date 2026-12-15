@@ -13,9 +13,9 @@
  *   WebAuthnRegisterBeginResponse: { challenge, rpId, rpName, userId, userDisplayName }
  *   WebAuthnLoginBeginResponse:    { challenge, rpId, allowCredentials: string[], timeout }
  *
- * パスキーの登録・削除は、事前に用途 PASSKEY_MANAGE の再認証（5分以内・同一セッション・1回限り）が必要
+ * パスキーの登録・削除は、それぞれ用途 PASSKEY_REGISTER / PASSKEY_MANAGE の再認証（5分以内・同一セッション・1回限り）が必要
  * （無いと 403 AUTH_087。CMP-261021-1338）。再認証手段は GET /reauthenticate-method で決まる:
- *   パスキー保有→パスキー（UV 必須）／パスワードのみ→POST /reauthenticate-factor。
+ *   登録ではパスワードとメール確認コードを使用し、削除では登録済みパスキーで確認する。
  * 本スペックの E2E ユーザーは 2FA 無効・パスワードあり（手段 PASSWORD）を前提とする。
  * 再認証・登録・ログインの assertion/attestation はすべて userVerification='required'（CDP 仮想認証器は
  * hasUserVerification=true / isUserVerified=true で UV を満たす）。
@@ -28,7 +28,7 @@
 import { test, expect } from '@playwright/test'
 import type { Page, CDPSession } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
-import { deleteAllCredentials, reauthenticateForPasskeyManage } from '../helpers/passkey-reauth'
+import { deleteAllCredentials, reauthenticateForPasskeyRegistration } from '../helpers/passkey-reauth'
 
 const USER_EMAIL = process.env.TEST_USER_EMAIL ?? 'e2e-user@test.mannschaft.local'
 const USER_PASSWORD = process.env.TEST_USER_PASSWORD ?? 'TestPass2026!'
@@ -87,7 +87,7 @@ async function setupApiRoute(page: Page): Promise<void> {
 // ----------------------------------------------------------------------------------
 
 test.describe('WEBAUTHN: パスキー登録・ログインフロー', () => {
-  test.describe.configure({ mode: 'serial' })
+  test.describe.configure({ mode: 'serial', timeout: 150_000 })
 
   test.beforeEach(async ({ page }) => {
     // 毎テスト前に API ログインで再認証（serial テスト間のトークンローテーション対策）
@@ -112,8 +112,8 @@ test.describe('WEBAUTHN: パスキー登録・ログインフロー', () => {
       // FE に移動して clientDataJSON.origin = FE オリジンを確立
       await page.goto('/')
 
-      // 0. 登録前の再認証（用途 PASSKEY_MANAGE）。無いと register/begin は 403 AUTH_087
-      await reauthenticateForPasskeyManage(page, REAUTH)
+      // 0. 登録前の再認証（用途 PASSKEY_REGISTER）。無いと register/begin は 403 AUTH_087
+      await reauthenticateForPasskeyRegistration(page, { ...REAUTH, email: USER_EMAIL })
 
       // 1. 登録開始 → チャレンジ取得
       const beginRes = await page.request.post(`${API_BASE}/api/v1/auth/webauthn/register/begin`)
@@ -200,7 +200,7 @@ test.describe('WEBAUTHN: パスキー登録・ログインフロー', () => {
     try {
       // === 資格情報登録（WEBAUTHN-001 と同じ手順） ===
       await page.goto('/')
-      await reauthenticateForPasskeyManage(page, REAUTH)
+      await reauthenticateForPasskeyRegistration(page, { ...REAUTH, email: USER_EMAIL })
       const beginRegRes = await page.request.post(`${API_BASE}/api/v1/auth/webauthn/register/begin`)
       expect(beginRegRes.ok(), `register/begin 失敗: ${beginRegRes.status()} ${await beginRegRes.text()}`).toBeTruthy()
       const bd = (await beginRegRes.json()).data as {

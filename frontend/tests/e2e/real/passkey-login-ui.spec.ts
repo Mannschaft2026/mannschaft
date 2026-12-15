@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
-import { reauthenticateForPasskeyManage } from '../helpers/passkey-reauth'
+import { reauthenticateForPasskeyManage, waitForPasskeyRegistrationCode } from '../helpers/passkey-reauth'
 
 const email = process.env.TEST_USER_EMAIL ?? 'e2e-user@test.mannschaft.local'
 const password = process.env.TEST_USER_PASSWORD ?? 'TestPass2026!'
@@ -57,12 +57,16 @@ for (const settingsPath of ['/settings/security', '/settings/account']) {
       const registerButton = page.getByRole('button', { name: 'パスキーを登録', exact: true })
       const registerButtonBounds = await registerButton.boundingBox()
       await registerButton.click()
-      // 登録前の本人確認（CMP-261021-1338）が先。このユーザーはパスキー未保有・2FA 無効なのでパスワード手段。
+      // 登録前の本人確認（CMP-261021-1338）が先。このユーザーは 2FA 無効なのでパスワードと登録メールで確認する。
       // 本人確認ダイアログとデバイス名ダイアログは重ならない（モーダル on モーダルにしない）
       const reauthDialog = page.getByRole('dialog', { name: '本人確認', exact: true })
       await expect(reauthDialog, '登録前に本人確認ダイアログが開くこと').toBeVisible()
       await expect(page.getByRole('dialog', { name: 'パスキーを登録' })).toHaveCount(0)
       await reauthDialog.locator('#passkeyReauthPassword').fill(password)
+      const sentAt = Date.now()
+      await reauthDialog.getByTestId('passkey-reauth-send-email').click()
+      const code = await waitForPasskeyRegistrationCode(page, email, sentAt)
+      await reauthDialog.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially(code)
       await reauthDialog.getByRole('button', { name: '本人確認する', exact: true }).click()
       await expect(reauthDialog).toBeHidden()
       const dialog = page.getByRole('dialog', { name: 'パスキーを登録' })

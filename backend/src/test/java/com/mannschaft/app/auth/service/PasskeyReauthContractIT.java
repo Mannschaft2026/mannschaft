@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -165,13 +166,16 @@ class PasskeyReauthContractIT extends MfaItSupport {
     void B3_B8_再認証後の登録は1回限りでUVなしattestationは拒否される() throws Exception {
         credentials.deleteAll(credentials.findByUserId(userId));
         reauthFactorOk(sessionA, Map.of("currentPassword", PASSWORD));
+        assert4xx(perform(post(REGISTER_BEGIN), sessionA, null));
+        registrationReauthOk();
 
         String challenge = data(perform(post(REGISTER_BEGIN), sessionA, null)).path("challenge").asText();
         PasskeyAssertionFixture noUv = new PasskeyAssertionFixture();
         assert4xx(perform(post(REGISTER_COMPLETE), sessionA, noUv.attestation(challenge, origin, rpId, UP)));
         assertThat(credentials.findByUserId(userId)).isEmpty();
 
-        reauthFactorOk(sessionA, Map.of("currentPassword", PASSWORD));
+        valkey.advance(Duration.ofSeconds(61));
+        registrationReauthOk();
         String second = data(perform(post(REGISTER_BEGIN), sessionA, null)).path("challenge").asText();
         MvcResult registered = perform(post(REGISTER_COMPLETE), sessionA,
                 new PasskeyAssertionFixture().attestation(second, origin, rpId, UP | UV));
@@ -266,6 +270,20 @@ class PasskeyReauthContractIT extends MfaItSupport {
     private void reauthFactorOk(String token, Map<String, ?> factorBody) throws Exception {
         MvcResult result = perform(post(REAUTH_FACTOR), token, factorBody);
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+    }
+
+    private void registrationReauthOk() throws Exception {
+        var sent = perform(post(BASE + "/reauthenticate-email-otp").param("forRegistration", "true"), sessionA, null);
+        assertThat(sent.getResponse().getStatus()).as(body(sent)).isEqualTo(200);
+        byte[] payload = jdbcTemplate.queryForObject(
+                "SELECT payload_json FROM email_outbox WHERE user_id = ? AND template_kind = 'MFA_EMAIL_OTP' "
+                        + "ORDER BY id DESC LIMIT 1",
+                byte[].class, userId);
+        var message = objectMapper.readTree(encryptionService.decryptBytes(payload));
+        assertThat(message.path("purpose").asText()).isEqualTo("PASSKEY_REGISTER");
+        var verified = perform(post(REAUTH_FACTOR).param("forRegistration", "true"), sessionA,
+                Map.of("currentPassword", PASSWORD, "method", "EMAIL", "code", message.path("code").asText()));
+        assertThat(verified.getResponse().getStatus()).as(body(verified)).isEqualTo(200);
     }
 
     private MvcResult deleteCredential(String token, Long id) throws Exception {
