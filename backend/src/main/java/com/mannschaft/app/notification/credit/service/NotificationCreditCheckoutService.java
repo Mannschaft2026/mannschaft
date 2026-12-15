@@ -71,6 +71,14 @@ public class NotificationCreditCheckoutService {
         NotificationCreditPackageEntity pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new BusinessException(NotificationCreditErrorCode.CREDIT_PACKAGE_NOT_FOUND));
 
+        return createApprovedCheckout(orgId, pkg, userId);
+    }
+
+    /** 承認消費済みの呼出し元が確定した価格・通数のスナップショットで Checkout を作る。 */
+    @Transactional
+    public NotificationCreditCheckoutResponse createApprovedCheckout(
+            Long orgId, NotificationCreditPackageEntity pkg, Long userId) {
+        Long packageId = pkg.getId();
         // Stripe Price の遅延生成
         if (pkg.getStripePriceId() == null) {
             try {
