@@ -83,6 +83,7 @@ public class SurveyUniverseResolver {
         if ("ORGANIZATION".equals(scopeType)) {
             return organizationMembershipService.resolveOrgDistributionUserIds(scopeId, includeSupporters);
         }
+        // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームのアンケートの母集団に正式メンバー未満を入れない
         return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
     }
 

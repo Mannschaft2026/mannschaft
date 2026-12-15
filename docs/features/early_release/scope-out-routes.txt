@@ -84,6 +84,7 @@
 /my/resume                                                       # api: 機械判定
 /my/resume/*                                                     # api: 機械判定
 /my/resume/*/preview                                             # api: 機械判定
+/my/school-attendance/*                                          # api: 機械判定
 /my/service-records                                              # api: 機械判定
 /my/shift                                                        # api: 機械判定
 /my/shift-availability                                           # api: 機械判定

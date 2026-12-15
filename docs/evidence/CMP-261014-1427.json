@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1427",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5794,
+    "sha": "2063bed3255ea1dc19f0207bf5f0c002206cd804"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "先行して待機していたワーカーが最初の拒否後にキューから処理を取り出しても、全ワーカー占有後の補充で残容量0を安定して確保し、実際の拒否を確認する。",
+      "tests": [
+        {
+          "name": "容量付きLinkedBlockingQueueを使ったJDK 21の決定的再現20回（旧残1、補充後0、実拒否）",
+          "evidence": "docs/evidence/CMP-261014-1427-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実MySQLの統合テストで、拒否後の27ドメインの処理待ち、解放後の実再試行、本人の削除と別所有者の保持を検証し、バックエンドCIを通過する。",
+      "tests": [
+        {
+          "name": "rejectedPurgeQueueRetainsPendingForRealRetry と同クラス全9件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/PersonalSettingsAccountPurgeIT.java"
+        },
+        {
+          "name": "実MySQLの結果と最終headのバックエンド8分割の成功",
+          "evidence": "docs/evidence/CMP-261014-1427-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49223927436
+    },
+    {
+      "runId": 49223927531
+    },
+    {
+      "runId": 49223927461
+    },
+    {
+      "runId": 49223927417
+    },
+    {
+      "runId": 49223927416
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1427-verification.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "利用者向け製品やAPIを変更せず、テスト固定のみのため実機対象がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "利用者向け製品の導線や操作を変更せず、テスト固定のみのため探索対象がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "最初の拒否から全ワーカー開始までの間に残容量が増え、満杯のアサーションがタイミングによって失敗する。",
+      "test": "rejectedPurgeQueueRetainsPendingForRealRetry",
+      "redEvidence": "docs/evidence/CMP-261014-1427-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261014-1427-verification.md"
+    }
+  ]
+}

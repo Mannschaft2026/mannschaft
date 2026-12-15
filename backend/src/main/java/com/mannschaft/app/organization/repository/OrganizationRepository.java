@@ -2,6 +2,7 @@ package com.mannschaft.app.organization.repository;
 
 import com.mannschaft.app.common.ScopeClosureState;
 
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.visibility.OrganizationVisibilityProjection;
 import org.springframework.data.domain.Page;
@@ -24,6 +25,12 @@ import java.util.stream.Collectors;
  * 組織リポジトリ。
  */
 public interface OrganizationRepository extends JpaRepository<OrganizationEntity, Long> {
+
+    @Query(value = ScopeMemberCountSql.ORGANIZATION, nativeQuery = true)
+    List<Object[]> countLiveMembersByScopeIds(@Param("scopeIds") Collection<Long> scopeIds);
+
+    @Query(value = ScopeMemberCountSql.TEAM, nativeQuery = true)
+    List<Object[]> countLiveAffiliatedTeamMembersByScopeIds(@Param("scopeIds") Collection<Long> scopeIds);
 
     /**
      * 指定 ID のうち ACTIVE（承諾済み）かつ未アーカイブ・未削除の組織 ID だけを返す

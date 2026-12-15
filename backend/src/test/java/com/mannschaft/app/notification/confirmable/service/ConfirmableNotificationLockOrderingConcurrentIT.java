@@ -13,6 +13,7 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.confirmable.support.ConfirmableFanoutFixture;
 import com.mannschaft.app.notification.fanout.NotificationFanoutJobRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -643,6 +644,9 @@ class ConfirmableNotificationLockOrderingConcurrentIT extends AbstractMySqlInteg
      * 行の値（LOCK_DATA）まで絞る（読み取り権限は AbstractMySqlIntegrationTest が付与する）。
      */
     private int parentRowLockWaiters(Long id) {
+        // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機が数えられない
+        // （CMP-261212-0237）。観測の直前に親行を読み、ページを載せ直す。
+        LockDataPageResidency.touch(jdbc, "confirmable_notifications", id);
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits w "
                 + "JOIN performance_schema.data_locks r ON r.ENGINE = w.ENGINE "
                 + "AND r.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "

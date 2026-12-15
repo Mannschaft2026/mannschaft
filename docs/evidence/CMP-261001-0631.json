@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261001-0631",
+  "scope": "app",
+  "implementation": { "pr": 5741, "sha": "3b28f5f72fb0a14f9ecdc8b654a056b3ad638e0c" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "保護者本人がマイページで有効なケアリンク中の複数の児童を識別し、児童別の時限出欠を開く。閉鎖中は出欠カードを表示せず、受信者一覧を取得しない",
+      "tests": [
+        { "name": "保護者ダッシュボードと児童詳細の回帰試験", "evidence": "frontend/tests/unit/pages/my/guardianSchoolAttendance.spec.ts" },
+        { "name": "保護者の通常導線と閉鎖時の実機試験", "evidence": "docs/evidence/CMP-261001-0631-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "保護者本人が対象の学校・学級を選んで欠席・遅刻を送信し、履歴と教職員の受信画面で通知を確認できる",
+      "tests": [
+        { "name": "保護者の学校出欠サービスの回帰試験", "evidence": "backend/src/test/java/com/mannschaft/app/school/service/GuardianSchoolAttendanceFacadeTest.java" },
+        { "name": "欠席・遅刻の送受信と実MySQLの永続化", "evidence": "docs/evidence/CMP-261001-0631-real.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "本人用画面と保護者本人の認証を維持し、対象外の利用者に児童情報や連絡導線を表示しない",
+      "tests": [
+        { "name": "ケアリンク応答の回帰試験", "evidence": "backend/src/test/java/com/mannschaft/app/family/controller/CareLinkControllerTest.java" },
+        { "name": "保護者・生徒本人・無関係アカウントの独立探索", "evidence": "docs/evidence/CMP-261001-0631-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49064631332, "note": "Backend — CI" },
+    { "runId": 49064631284, "note": "Frontend — CI" },
+    { "runId": 49064631299, "note": "Frontend — E2E" },
+    { "runId": 49064631279, "note": "PR 軽量検査" },
+    { "runId": 49064631262, "note": "OpenAPI Drift Check" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5741" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0631-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0631-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "旧候補では有効な児童リンクでも児童名が空で、同じ文言のカードを識別できなかった",
+      "test": "ケアリンクの児童ニックネームを扱う回帰試験",
+      "redEvidence": "docs/evidence/CMP-261001-0631-real.md",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/family/controller/CareLinkControllerTest.java"
+    }
+  ]
+}

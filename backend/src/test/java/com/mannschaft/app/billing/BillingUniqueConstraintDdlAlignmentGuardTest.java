@@ -59,9 +59,6 @@ class BillingUniqueConstraintDdlAlignmentGuardTest {
 
     private static final Path MIGRATION_DIR = Paths.get("src/main/resources/db/migration");
 
-    /** テーブル名を含むが billing ドメイン対象外のファイルを避けるための除外語。 */
-    private static final List<String> EXCLUDE_KEYWORDS = List.of("promotion_billing_records");
-
     /** テーブル名 -> 対応する Entity クラス。 */
     private static final Map<String, Class<?>> TABLE_TO_ENTITY = Map.ofEntries(
             Map.entry("billing_contracts", BillingContractEntity.class),
@@ -81,12 +78,10 @@ class BillingUniqueConstraintDdlAlignmentGuardTest {
             Map.entry("billing_checkout_reconciliations", BillingCheckoutReconciliationEntity.class)
     );
 
-    private static List<Path> billingMigrationFiles() {
+    private static List<Path> migrationFiles() {
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(MIGRATION_DIR, "*.sql")) {
+            // 機能名で命名した migration もあるため、対象テーブルは SQL 本文から特定する。
             return StreamSupport.stream(stream.spliterator(), false)
-                    .filter(p -> p.getFileName().toString().contains("billing")
-                            || p.getFileName().toString().contains("payer_handover"))
-                    .filter(p -> EXCLUDE_KEYWORDS.stream().noneMatch(p.getFileName().toString()::contains))
                     .sorted()
                     .collect(Collectors.toList());
         } catch (IOException e) {
@@ -107,7 +102,7 @@ class BillingUniqueConstraintDdlAlignmentGuardTest {
 
     @TestFactory
     Stream<DynamicTest> uniqueKeysMatchEntityDeclarations() {
-        List<Path> migrations = billingMigrationFiles();
+        List<Path> migrations = migrationFiles();
         return TABLE_TO_ENTITY.entrySet().stream().map(entry -> {
             String tableName = entry.getKey();
             Class<?> entityType = entry.getValue();
@@ -119,7 +114,7 @@ class BillingUniqueConstraintDdlAlignmentGuardTest {
                         Map<String, TreeSet<String>> entityKeys = entityUniqueConstraints(entityType);
 
                         assertThat(entityKeys.keySet())
-                                .as(tableName + ": Entity に無いのに migration には在る UNIQUE KEY（宣言漏れ）")
+                                .as(tableName + ": Entity と migration の UNIQUE KEY 名が一致すること")
                                 .containsExactlyInAnyOrderElementsOf(ddlKeys.keySet());
 
                         for (String name : ddlKeys.keySet()) {

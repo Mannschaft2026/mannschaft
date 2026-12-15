@@ -111,8 +111,9 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
         doReturn(true).when(accessGuard)
                 .isScopeMember(any(Authentication.class), anyLong(), eq("TEAM"));
         // CMP-261124-0159 PR-W9: マッチングの自チーム一覧の @PreAuthorize は親チーム上限つきの判定へ移った
+        // （戦役 Z-A PR3 で SYSTEM_ADMIN の短絡つきの判定を撤去し、canAccessScopeContent へ一本化）
         doReturn(true).when(accessGuard)
-                .canAccessScopeContentOrSystemAdmin(any(Authentication.class), anyLong(), eq("TEAM"));
+                .canAccessScopeContent(any(Authentication.class), anyLong(), eq("TEAM"));
         doNothing().when(accessControlService).checkMembership(anyLong(), anyLong(), any());
         // 代表経路が共通の門（ScopeContentAccessGate）を通るようになった経路（CMP-261124-0159）は、門が isMember /
         // isRegularMemberOrAbove を呼ぶ。checkMembership だけのスタブでは在籍なし＝403 になるため、同じ前提を足す
@@ -254,7 +255,7 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
             case MATCHING -> doReturn(Page.empty()).when(matchProposalService)
                     .listTeamProposals(eq(1L), any(), any());
             case BILLING_PAYMENT -> doReturn(mock(EntitlementSummaryResponse.class))
-                    .when(billingEntitlementQueryService).getSummary(EntitlementScopeKind.USER, 1L);
+                    .when(billingEntitlementQueryService).getSummary(1L, EntitlementScopeKind.USER, 1L);
             case PROMOTION -> doReturn(mock(RateSimulatorResponse.class)).when(rateSimulatorService)
                     .simulate(any(), any(), eq(PricingModel.CPM), any(), any(), any());
             case MARKET -> doReturn(Page.empty()).when(marketQueryService)
