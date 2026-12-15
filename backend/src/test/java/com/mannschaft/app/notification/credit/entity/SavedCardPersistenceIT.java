@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import static org.assertj.core.api.Assertions.*;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -23,7 +23,7 @@ class SavedCardPersistenceIT extends AbstractMySqlIntegrationTest {
         em.clear();
         card = cards.findByIdAndOrganizationId(id, 101L).orElseThrow();
         assertThat(card.isUsable()).isFalse();
-        card.confirm(SavedCardLifecycle.Evidence.PORTAL, true, 103L, LocalDateTime.of(2026, 12, 15, 1, 0), "v1");
+        card.confirm(SavedCardLifecycle.Evidence.PORTAL, true, 103L, Instant.parse("2026-12-15T01:00:00Z"), "v1");
         cards.flush();
         em.clear();
         card = cards.findByIdAndOrganizationId(id, 101L).orElseThrow();
@@ -31,12 +31,12 @@ class SavedCardPersistenceIT extends AbstractMySqlIntegrationTest {
         assertThat(card.getDelegated()).isTrue();
         assertThat(card.getEvidence()).isEqualTo(SavedCardLifecycle.Evidence.PORTAL);
         assertThat(cards.findByIdAndOrganizationId(id, 999L)).isEmpty();
-        card.revoke();
+        card.revoke(Instant.parse("2026-12-15T02:00:00Z"));
         cards.flush();
         em.clear();
         var revoked = cards.findByIdAndOrganizationId(id, 101L).orElseThrow();
         assertThat(revoked.isUsable()).isFalse();
-        assertThatThrownBy(() -> revoked.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 103L, LocalDateTime.now(), "v1"))
+        assertThatThrownBy(() -> revoked.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 103L, Instant.parse("2026-12-15T01:00:00Z"), "v1"))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

@@ -2565,6 +2565,8 @@ public class GlobalExceptionHandler {
             Map.entry("NC_002", HttpStatus.PAYMENT_REQUIRED),            // CREDIT_INSUFFICIENT（残高不足・課金ゲート）
             Map.entry("NC_003", HttpStatus.NOT_FOUND),                   // PURCHASE_NOT_FOUND
             // NC_004（Stripe Checkout Session 作成失敗）は Severity.ERROR 既定の 500 のため変更なし。
+            Map.entry("NC_005", HttpStatus.NOT_FOUND),
+            Map.entry("NC_006", HttpStatus.CONFLICT),
 
             // 村コミュニティ機能（VillageErrorCode）: VILLAGE_003（村名重複）/ VILLAGE_005
             // （スラッグ重複）を 409 に統一する。従来は設計書 F17.1_village_community.md §10 が

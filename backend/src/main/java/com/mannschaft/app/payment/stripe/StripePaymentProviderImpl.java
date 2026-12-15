@@ -1139,6 +1139,82 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     // ========================================
+    private static final String NOTIFICATION_CARD_REGISTRATION = "notificationCreditCardRegistration";
+
+    @Override
+    public SetupIntentInfo createNotificationCardSetup(String registrationId) {
+        try {
+            var intent = SetupIntent.create(SetupIntentCreateParams.builder()
+                    .addPaymentMethodType("card")
+                    .setUsage(SetupIntentCreateParams.Usage.ON_SESSION)
+                    .putMetadata(NOTIFICATION_CARD_REGISTRATION, registrationId)
+                    .build(), notificationCardOptions("notification-card-setup-" + registrationId));
+            return new SetupIntentInfo(intent.getId(), intent.getClientSecret(), intent.getStatus());
+        } catch (StripeException e) {
+            throw notificationCardApiError("setup creation", e);
+        }
+    }
+
+    @Override
+    public NotificationCardSetup getNotificationCardSetup(String setupId) {
+        try {
+            var intent = SetupIntent.retrieve(setupId, notificationCardOptions(null));
+            return new NotificationCardSetup(intent.getMetadata() == null ? null : intent.getMetadata().get(NOTIFICATION_CARD_REGISTRATION),
+                    intent.getCustomer(), intent.getStatus(), intent.getPaymentMethod());
+        } catch (StripeException e) {
+            throw notificationCardApiError("setup lookup", e);
+        }
+    }
+
+    @Override
+    public NotificationCardMethod getNotificationCardMethod(String paymentMethodId) {
+        try {
+            var method = PaymentMethod.retrieve(paymentMethodId, notificationCardOptions(null));
+            var card = method.getCard();
+            return new NotificationCardMethod(method.getCustomer(), method.getType(),
+                    card == null ? null : card.getBrand(), card == null ? null : card.getLast4());
+        } catch (StripeException e) {
+            throw notificationCardApiError("method lookup", e);
+        }
+    }
+
+    @Override
+    public void attachNotificationCardMethod(String paymentMethodId, String customerId, String registrationId) {
+        try {
+            var method = PaymentMethod.retrieve(paymentMethodId, notificationCardOptions(null));
+            if (!paymentMethodId.equals(method.getId()) || !"card".equals(method.getType())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            if (customerId.equals(method.getCustomer())) {
+                return;
+            }
+            if (method.getCustomer() != null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var attached = method.attach(PaymentMethodAttachParams.builder().setCustomer(customerId).build(),
+                    notificationCardOptions("notification-card-attach-" + registrationId));
+            if (!paymentMethodId.equals(attached.getId()) || !customerId.equals(attached.getCustomer())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+        } catch (StripeException e) {
+            throw notificationCardApiError("method attachment", e);
+        }
+    }
+
+    private static RequestOptions notificationCardOptions(String idempotencyKey) {
+        var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000).setMaxNetworkRetries(0);
+        if (idempotencyKey != null) {
+            options.setIdempotencyKey(idempotencyKey);
+        }
+        return options.build();
+    }
+
+    private BusinessException notificationCardApiError(String operation, StripeException e) {
+        // Stripeの例外本文には支払手段やSetupIntentの機密値が含まれ得る。
+        log.warn("Stripe notification card API failed: operation={}, status={}", operation, e.getStatusCode());
+        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+    }
+
     // F08.9 P5 継続課金（SetupIntent 基盤＋Subscription 実装）
     // ========================================
 
