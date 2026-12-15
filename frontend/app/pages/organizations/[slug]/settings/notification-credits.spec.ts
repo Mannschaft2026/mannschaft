@@ -136,6 +136,21 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     expect(mocks.listPurchases).toHaveBeenCalledWith('42')
   })
 
+  it('決済済みの購入履歴の金額・付与通数・状態を表に表示する', async () => {
+    mocks.open.value = false
+    mocks.listPurchases.mockResolvedValue({ data: [{
+      id: 17, packageName: 'S パッケージ', creditsGranted: 1000, priceJpy: 500,
+      paymentStatus: 'PAID', paidAt: null, expiresAt: null,
+    }] })
+    const wrapper = await mountPage()
+
+    const row = wrapper.get('table tbody tr')
+    expect(row.text()).toContain('S パッケージ')
+    expect(row.text()).toContain('¥500')
+    expect(row.text()).toContain('1,000')
+    expect(row.text()).toMatch(/Payment complete|Completed|Paid|決済完了/i)
+  })
+
   it('（回帰）決済が開いていればパッケージを表示し購入ボタンを出す', async () => {
     mocks.open.value = true
     const wrapper = await mountPage()
@@ -324,10 +339,14 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     await wrapper.get('[data-testid="credit-register-card"]').trigger('click')
     const panel = wrapper.getComponent({ name: 'NotificationCreditSavedCards' })
     const form = panel.get('form')
+    const submit = form.get('button[data-testid="credit-register-submit"]')
+    expect(submit.attributes('type')).toBe('submit')
+    expect(submit.attributes('disabled')).toBeDefined()
     await form.trigger('submit')
     expect(mocks.setupSavedCard).not.toHaveBeenCalled()
     await form.get('input[type="radio"][value="ORGANIZATION"]').setValue(true)
     await form.get('input[type="checkbox"]').setValue(true)
+    expect(submit.attributes('disabled')).toBeUndefined()
     await form.trigger('submit')
     await flushPromises()
     expect(mocks.setupSavedCard).toHaveBeenCalledWith('42', 'ORGANIZATION')

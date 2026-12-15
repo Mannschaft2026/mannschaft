@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Button from 'primevue/button'
+import Tag from 'primevue/tag'
 import type {
   NotificationCreditBalance,
   NotificationCreditPurchase, NotificationCreditSavedCard,
@@ -227,14 +229,14 @@ function statusLabel(status: NotificationCreditPurchase['paymentStatus']): strin
   return map[status] ?? status
 }
 
-function statusColor(status: NotificationCreditPurchase['paymentStatus']): string {
+function statusSeverity(status: NotificationCreditPurchase['paymentStatus']): string {
   const map: Record<string, string> = {
-    PENDING: 'yellow',
-    PAID: 'green',
-    CANCELLED: 'gray',
-    REFUNDED: 'orange',
+    PENDING: 'warn',
+    PAID: 'success',
+    CANCELLED: 'secondary',
+    REFUNDED: 'info',
   }
-  return map[status] ?? 'gray'
+  return map[status] ?? 'secondary'
 }
 
 function formatDate(dateStr: string | null): string {
@@ -260,7 +262,7 @@ function formatNumber(n: number): string {
 
     <!-- ローディング中 -->
     <div v-if="loading" class="flex justify-center py-12">
-      <UIcon name="i-heroicons-arrow-path" class="animate-spin w-8 h-8 text-gray-400" />
+      <i class="pi pi-spin pi-spinner text-2xl text-gray-400" aria-hidden="true" />
     </div>
 
     <template v-else>
@@ -291,7 +293,7 @@ function formatNumber(n: number): string {
 
         <!-- クレジット残高 -->
         <div class="flex items-center gap-3 pt-2">
-          <UIcon name="i-heroicons-credit-card" class="w-5 h-5 text-primary-500" />
+          <i class="pi pi-credit-card text-primary-500" aria-hidden="true" />
           <div>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ $t('notificationCredit.creditBalance') }}</p>
             <p
@@ -331,16 +333,16 @@ function formatNumber(n: number): string {
               </p>
             </div>
             <div class="mt-auto pt-2">
-              <UButton
-                block
+              <Button
+                class="w-full"
+                type="button"
                 data-testid="credit-purchase-button"
-                color="primary"
                 :loading="purchasingId === pkg.id"
                 :disabled="purchasingId !== null || checkingPurchaseId !== null || paymentMode === 'unavailable'"
                 @click="openPurchase(pkg.id)"
               >
                 {{ $t('notificationCredit.purchaseButton') }}
-              </UButton>
+              </Button>
             </div>
           </div>
         </div>
@@ -369,22 +371,22 @@ function formatNumber(n: number): string {
           ref="cardElement" :amount="payingPackage.priceJpy" @ready="cardReady = $event"
         />
         <div v-if="paymentMode === 'embedded' && payingPackage && !prepared && !paymentNeedsRetry" class="flex flex-wrap gap-2">
-          <UButton
+          <Button
             type="button" data-testid="credit-verify-purchase" :loading="preparingPurchase"
             :disabled="(!selectedCardId && !cardReady) || finishingPayment"
             @click="preparePurchase(payingPackage.id)"
           >
             {{ t('notificationCredit.verifyPurchase') }}
-          </UButton>
-          <UButton type="button" variant="outline" :disabled="finishingPayment" @click="invalidatePurchase">
+          </Button>
+          <Button type="button" severity="secondary" outlined :disabled="finishingPayment" @click="invalidatePurchase">
             {{ t('payment.purchaseReauth.cancel') }}
-          </UButton>
+          </Button>
         </div>
         <div v-if="paymentNeedsRetry" class="space-y-2">
           <p role="status">{{ t('notificationCredit.paymentCheckNeeded') }}</p>
-          <UButton type="button" data-testid="credit-retry-payment" :loading="finishingPayment" @click="retryPendingPayment">
+          <Button type="button" data-testid="credit-retry-payment" :loading="finishingPayment" @click="retryPendingPayment">
             {{ t(checkingPurchaseId === null ? 'notificationCredit.retrySamePurchase' : 'notificationCredit.checkPayment') }}
-          </UButton>
+          </Button>
         </div>
       </section>
 
@@ -405,36 +407,33 @@ function formatNumber(n: number): string {
           {{ $t('notificationCredit.noHistory') }}
         </div>
 
-        <UTable
-          v-else
-          :rows="purchases"
-          :columns="[
-            { key: 'paidAt', label: $t('notificationCredit.table.paidAt') },
-            { key: 'packageName', label: $t('notificationCredit.table.packageName') },
-            { key: 'priceJpy', label: $t('notificationCredit.table.priceJpy') },
-            { key: 'creditsGranted', label: $t('notificationCredit.table.credits') },
-            { key: 'expiresAt', label: $t('notificationCredit.table.expiresAt') },
-            { key: 'paymentStatus', label: $t('notificationCredit.table.status') },
-          ]"
-        >
-          <template #paidAt-data="{ row }">
-            {{ formatDate(row.paidAt) }}
-          </template>
-          <template #priceJpy-data="{ row }">
-            ¥{{ formatNumber(row.priceJpy) }}
-          </template>
-          <template #creditsGranted-data="{ row }">
-            {{ formatNumber(row.creditsGranted) }} {{ $t('notificationCredit.unit') }}
-          </template>
-          <template #expiresAt-data="{ row }">
-            {{ formatDate(row.expiresAt) }}
-          </template>
-          <template #paymentStatus-data="{ row }">
-            <UBadge :color="statusColor(row.paymentStatus)" size="sm">
-              {{ statusLabel(row.paymentStatus) }}
-            </UBadge>
-          </template>
-        </UTable>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">{{ t('notificationCredit.historyTitle') }}</caption>
+            <thead class="border-b border-gray-200 dark:border-gray-700">
+              <tr>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.paidAt') }}</th>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.packageName') }}</th>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.priceJpy') }}</th>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.credits') }}</th>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.expiresAt') }}</th>
+                <th scope="col" class="p-3">{{ t('notificationCredit.table.status') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="purchase in purchases" :key="purchase.id" class="border-b border-gray-200 dark:border-gray-700">
+                <td class="p-3 whitespace-nowrap">{{ formatDate(purchase.paidAt) }}</td>
+                <td class="p-3">{{ purchase.packageName }}</td>
+                <td class="p-3 whitespace-nowrap">¥{{ formatNumber(purchase.priceJpy) }}</td>
+                <td class="p-3 whitespace-nowrap">{{ formatNumber(purchase.creditsGranted) }} {{ t('notificationCredit.unit') }}</td>
+                <td class="p-3 whitespace-nowrap">{{ formatDate(purchase.expiresAt) }}</td>
+                <td class="p-3 whitespace-nowrap">
+                  <Tag :severity="statusSeverity(purchase.paymentStatus)" :value="statusLabel(purchase.paymentStatus)" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </template>
   </div>

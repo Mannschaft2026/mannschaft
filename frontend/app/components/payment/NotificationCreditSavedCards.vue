@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Button from 'primevue/button'
 import type {
   NotificationCreditCardAttestation, NotificationCreditCardOwnership, NotificationCreditSavedCard,
 } from '~/types/notification-credit'
@@ -189,12 +190,12 @@ async function removeCard(cardId: string) {
           <span v-else>{{ t('notificationCredit.cardUnavailable') }}</span>
           <span>{{ t(card.ownership === 'ORGANIZATION' ? 'notificationCredit.organizationCard' : 'notificationCredit.managerCard') }}</span>
           <span v-if="card.state === 'PENDING'">{{ t('notificationCredit.cardPending') }}</span>
-          <UButton v-if="card.available && card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" data-testid="credit-verify-organization-card" variant="outline" :disabled="busy" @click="requestConfirm(card.id)">
+          <Button v-if="card.available && card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" data-testid="credit-verify-organization-card" severity="secondary" outlined :disabled="busy" @click="requestConfirm(card.id)">
             {{ t('notificationCredit.verifyOrganizationCard') }}
-          </UButton>
-          <UButton v-if="removing !== card.id" type="button" variant="outline" :disabled="busy" @click="removeCard(card.id)">
+          </Button>
+          <Button v-if="removing !== card.id" type="button" severity="secondary" outlined :disabled="busy" @click="removeCard(card.id)">
             {{ t('notificationCredit.removeCard') }}
-          </UButton>
+          </Button>
         </div>
         <form v-if="confirming === card.id" class="space-y-3" @submit.prevent="confirmCard(card.id)">
           <p>{{ t('notificationCredit.cardEvidenceHelp') }}</p>
@@ -209,17 +210,17 @@ async function removeCard(cardId: string) {
             <input v-model="checked" type="checkbox" :value="attestation.field" :disabled="busy" class="mt-1">
             {{ t(attestation.label) }}
           </label>
-          <UButton type="submit" :loading="busy" :disabled="checked.length !== attestations.length">{{ t('notificationCredit.verifyOrganizationCard') }}</UButton>
-          <UButton type="button" variant="ghost" :disabled="busy" @click="confirming = null">{{ t('notificationCredit.closeCardForm') }}</UButton>
+          <Button type="submit" :loading="busy" :disabled="checked.length !== attestations.length">{{ t('notificationCredit.verifyOrganizationCard') }}</Button>
+          <Button type="button" severity="secondary" text :disabled="busy" @click="confirming = null">{{ t('notificationCredit.closeCardForm') }}</Button>
         </form>
         <div v-if="removing === card.id" class="space-y-2">
           <p>{{ t('notificationCredit.confirmRemoveCard') }}</p>
-          <UButton type="button" :loading="busy" @click="removeCard(card.id)">{{ t('notificationCredit.removeCard') }}</UButton>
-          <UButton type="button" variant="ghost" :disabled="busy" @click="removing = null">{{ t('payment.purchaseReauth.cancel') }}</UButton>
+          <Button type="button" :loading="busy" @click="removeCard(card.id)">{{ t('notificationCredit.removeCard') }}</Button>
+          <Button type="button" severity="secondary" text :disabled="busy" @click="removing = null">{{ t('payment.purchaseReauth.cancel') }}</Button>
         </div>
       </li>
     </ul>
-    <UButton v-if="registrationEnabled && !adding" type="button" data-testid="credit-register-card" @click="resetFeedback(); adding = true">{{ t('notificationCredit.registerCard') }}</UButton>
+    <Button v-if="registrationEnabled && !adding" type="button" data-testid="credit-register-card" @click="resetFeedback(); adding = true">{{ t('notificationCredit.registerCard') }}</Button>
     <form v-if="registrationEnabled && adding" class="space-y-3" @submit.prevent="setupId ? saveRegistration() : prepareRegistration()">
       <fieldset v-if="!setupId" class="space-y-2" :disabled="busy">
         <legend class="font-medium">{{ t('notificationCredit.registerCard') }}</legend>
@@ -237,10 +238,10 @@ async function removeCard(cardId: string) {
         </label>
       </fieldset>
       <div v-if="setupId && !setupAccepted" :id="elementHost" />
-      <UButton type="submit" data-testid="credit-register-submit" :loading="busy" :disabled="!consent && !setupId">
+      <Button type="submit" data-testid="credit-register-submit" :loading="busy" :disabled="!consent && !setupId">
         {{ t(setupId ? 'notificationCredit.saveCard' : 'notificationCredit.enterCardDetails') }}
-      </UButton>
-      <UButton type="button" variant="ghost" :disabled="busy" @click="clearRegistration">{{ t('notificationCredit.closeCardForm') }}</UButton>
+      </Button>
+      <Button type="button" severity="secondary" text :disabled="busy" @click="clearRegistration">{{ t('notificationCredit.closeCardForm') }}</Button>
     </form>
   </section>
 </template>
