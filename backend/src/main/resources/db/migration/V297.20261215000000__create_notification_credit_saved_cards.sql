@@ -2,7 +2,7 @@ CREATE TABLE notification_credit_saved_cards (
     id BINARY(16) NOT NULL PRIMARY KEY,
     organization_id BIGINT UNSIGNED NOT NULL,
     registered_by_user_id BIGINT UNSIGNED NOT NULL,
-    stripe_payment_method_id VARCHAR(200) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    stripe_payment_method_id VARBINARY(200) NOT NULL,
     ownership VARCHAR(20) NOT NULL,
     owner_id BIGINT UNSIGNED NULL,
     state VARCHAR(20) NOT NULL,

@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.credit.entity;
 
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -22,8 +23,12 @@ public class SavedCardRegistrationEntity extends UuidV7Entity {
     @Column(nullable = false) private Long actorId;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private SavedCardLifecycle.Ownership ownership;
     @Column(nullable = false, length = 100) private String consentVersion;
-    @Column(nullable = false, length = 200) private String stripeCustomerId;
-    @Column(length = 200) private String stripeSetupId;
+    @Convert(converter = StripeReferenceBytesConverter.class)
+    @Column(nullable = false, length = 200, columnDefinition = "VARBINARY(200)")
+    private String stripeCustomerId;
+    @Convert(converter = StripeReferenceBytesConverter.class)
+    @Column(length = 200, unique = true, columnDefinition = "VARBINARY(200)")
+    private String stripeSetupId;
     private UUID savedCardId;
     @Column(nullable = false) private Instant expiresAt;
     @Column(nullable = false) private boolean cancelled;

@@ -18,7 +18,9 @@ import java.util.Objects;
 public class SavedCardEntity extends UuidV7Entity {
     @Column(nullable = false) private Long organizationId;
     @Column(nullable = false) private Long registeredByUserId;
-    @Column(nullable = false, length = 200, unique = true) private String stripePaymentMethodId;
+    @Convert(converter = StripeReferenceBytesConverter.class)
+    @Column(nullable = false, length = 200, unique = true, columnDefinition = "VARBINARY(200)")
+    private String stripePaymentMethodId;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private SavedCardLifecycle.Ownership ownership;
     private Long ownerId;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private SavedCardLifecycle.State state;
