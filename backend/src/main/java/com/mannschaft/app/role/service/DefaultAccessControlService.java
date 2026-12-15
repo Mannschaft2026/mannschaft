@@ -4,7 +4,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembershipScopeQueryService;
-import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
@@ -18,7 +17,6 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -35,7 +33,7 @@ import java.util.Set;
  */
 @Service("accessControlService")
 @Transactional(readOnly = true)
-public class DefaultAccessControlService implements AccessControlService, OrganizationAdminLock {
+public class DefaultAccessControlService implements AccessControlService {
 
     /**
      * 候補ページのTEAM在籍資格を2照会で返す。本人activeはUserServiceの公開状態とANDする。
@@ -559,19 +557,6 @@ public class DefaultAccessControlService implements AccessControlService, Organi
             return false;
         }
         return findUserRole(userId, scopeId, scopeType)
-                .flatMap(userRole -> roleRepository.findById(userRole.getRoleId()))
-                .map(RoleEntity::getName)
-                .filter("ADMIN"::equals)
-                .isPresent();
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public boolean lockOrganizationAdmin(Long userId, Long organizationId) {
-        if (userRoleRepository.lockActiveUserId(userId).isEmpty()) {
-            return false;
-        }
-        return userRoleRepository.findByUserIdAndOrganizationIdForUpdate(userId, organizationId)
                 .flatMap(userRole -> roleRepository.findById(userRole.getRoleId()))
                 .map(RoleEntity::getName)
                 .filter("ADMIN"::equals)
