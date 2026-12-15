@@ -314,6 +314,7 @@ const isScopeAdmin = computed(
 - 代理中は**閲覧のみ**（書換・投稿・削除・送信は不可）。ダウンロード（署名 URL）・CSV/PDF 等の書き出し、認証系・決済系、承認依頼・許可の操作（自己許可の抜け道）、運営 API は代理中に使えない。権限は本人のロールだけで、運営者の SYSTEM_ADMIN 権限は引き継がない。
 - 閲覧の開始・終了・各リクエストは記録され、本人も設定画面で閲覧できる（保存1年。依頼・許可は3年）。遷移はすべて監査ログに残る（actor=運営者）。
 - 旧「管理者変身」（承認なし・書換可・権限を引き継ぐ）は本機能に置き換えて廃止した。詳細は [F10.9 サポート閲覧](../features/F10.9_support_access.md)。
+- 番人 `SysAdminBypassGuardTest` の扱い（2026-12-15 マスター承認）: 本機能の入口確認・拒否型の SYSTEM_ADMIN 判定を持つ 4 クラス（`SupportAccessFilter`・`SupportAccessGrantService`・`SupportAccessGrantValidator`・`SupportAccessUserDirectoryAdapter`）は、基準線ではなく **allowlist（`backend/src/test/resources/sysadmin_bypass/allowlist.txt`）に理由付きで載せた恒久例外**とする。いずれも「運営者が SYSTEM_ADMIN であること（入口確認）」「対象者・保護者が運営アカウントでないこと（拒否型）」の判定とその材料の取得だけで、本人の明示許可（取り消し可・監査記録あり）なしにチーム・組織のデータへ入る分岐ではない。旧 `AdminImpersonationFilter` の基準線行は、同クラスの廃止に伴い削除した（縮小のみ）。
 
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
 
