@@ -9,7 +9,6 @@ import java.util.Map;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -66,13 +65,6 @@ public class OrganizationQueryService {
             return java.util.Set.of();
         }
         return java.util.Set.copyOf(organizationRepository.findActiveIdsByIdIn(orgIds));
-    }
-
-    /** 組織アーカイブとの競合を防ぎ、現在利用可能な組織かを返す。 */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public boolean lockActiveOrganizationForUse(Long orgId) {
-        return organizationRepository.findByIdForShare(orgId)
-                .filter(org -> org.getArchivedAt() == null && !org.isProvisioned()).isPresent();
     }
 
     /**

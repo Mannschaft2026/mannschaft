@@ -1,6 +1,5 @@
 package com.mannschaft.app.notification.credit.service;
 
-import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -51,27 +50,29 @@ class NotificationCreditSavedCardServiceTest {
     private final NotificationCreditCustomerService customers = mock(NotificationCreditCustomerService.class);
     private final StripePaymentProvider stripe = mock(StripePaymentProvider.class);
     private final AccessControlService access = mock(AccessControlService.class);
-    private final UserRowLockService users = mock(UserRowLockService.class);
     private final OrganizationQueryService organizations = mock(OrganizationQueryService.class);
+    private final NotificationCreditOrganizationScopeLock organizationScopeLock =
+            mock(NotificationCreditOrganizationScopeLock.class);
     private final ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
     private final PlatformTransactionManager transaction = mock(PlatformTransactionManager.class);
     private final NotificationCreditSavedCardService service = new NotificationCreditSavedCardService(
-            registrations, cards, customers, stripe, access, users, organizations, gate, transaction, CLOCK, true, true);
+            registrations, cards, customers, stripe, access, organizations, organizationScopeLock, gate, transaction, CLOCK,
+            true, true);
 
     @BeforeEach
     void enableFeature() {
         when(gate.isOpen()).thenReturn(true);
         when(organizations.findActiveIds(List.of(ORG))).thenReturn(Set.of(ORG));
-        when(organizations.lockActiveOrganizationForUse(ORG)).thenReturn(true);
+        when(organizationScopeLock.lockActiveSlugById(ORG)).thenReturn(Optional.of("our-org"));
     }
 
     @Test
     void aDifferentOrganizationCannotUseRegistration() {
         long otherOrg = 12L;
         when(organizations.findActiveIds(List.of(otherOrg))).thenReturn(Set.of(otherOrg));
-        when(organizations.lockActiveOrganizationForUse(otherOrg)).thenReturn(true);
+        when(organizationScopeLock.lockActiveSlugById(otherOrg)).thenReturn(Optional.of("other-org"));
         when(access.isAdmin(ACTOR, otherOrg, "ORGANIZATION")).thenReturn(true);
-        when(users.lock(ACTOR)).thenReturn(UserRowLockService.UserState.ACTIVE);
+        when(access.lockOrganizationAdmin(ACTOR, otherOrg)).thenReturn(true);
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         var id = UUID.randomUUID();
         when(registrations.lockRegistration(id, otherOrg, ACTOR)).thenReturn(Optional.empty());
@@ -85,12 +86,25 @@ class NotificationCreditSavedCardServiceTest {
     @Test
     void checksActiveAdminAgainBeforeRecordingRegistration() {
         when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
-        when(users.lock(ACTOR)).thenReturn(UserRowLockService.UserState.INELIGIBLE_EXISTING);
+        when(access.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(false);
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
         assertThatThrownBy(() -> service.start(ORG, ACTOR, Ownership.MANAGER, true))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
                         .isEqualTo(CommonErrorCode.COMMON_002));
+        verifyNoInteractions(stripe, cards, registrations, customers);
+    }
+
+    @Test
+    void refusesRegistrationWhenOrganizationClosesAfterInitialCheck() {
+        when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
+        when(organizationScopeLock.lockActiveSlugById(ORG)).thenReturn(Optional.empty());
+        when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThatThrownBy(() -> service.start(ORG, ACTOR, Ownership.MANAGER, true))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                        .isEqualTo(CommonErrorCode.COMMON_002));
+        verify(access, never()).lockOrganizationAdmin(ACTOR, ORG);
         verifyNoInteractions(stripe, cards, registrations, customers);
     }
 
@@ -200,7 +214,7 @@ class NotificationCreditSavedCardServiceTest {
 
     private void allowMutation() {
         when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
-        when(users.lock(ACTOR)).thenReturn(UserRowLockService.UserState.ACTIVE);
+        when(access.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(true);
         when(transaction.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 

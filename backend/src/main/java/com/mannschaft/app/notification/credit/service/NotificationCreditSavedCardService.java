@@ -1,6 +1,5 @@
 package com.mannschaft.app.notification.credit.service;
 
-import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -40,8 +39,8 @@ public class NotificationCreditSavedCardService {
     private final NotificationCreditCustomerService customers;
     private final StripePaymentProvider stripe;
     private final AccessControlService access;
-    private final UserRowLockService users;
     private final OrganizationQueryService organizations;
+    private final NotificationCreditOrganizationScopeLock organizationScopeLock;
     private final ExtendedScopeGate gate;
     private final TransactionTemplate transaction;
     private final Clock clock;
@@ -50,7 +49,8 @@ public class NotificationCreditSavedCardService {
 
     NotificationCreditSavedCardService(SavedCardRegistrationRepository registrations, SavedCardRepository cards,
                                        NotificationCreditCustomerService customers, StripePaymentProvider stripe,
-                                       AccessControlService access, UserRowLockService users, OrganizationQueryService organizations,
+                                       AccessControlService access, OrganizationQueryService organizations,
+                                       NotificationCreditOrganizationScopeLock organizationScopeLock,
                                        ExtendedScopeGate gate,
                                        PlatformTransactionManager transactionManager, @Qualifier("wallClock") Clock clock,
                                        @Value("${mannschaft.notification-credit.payment-element-enabled:false}")
@@ -62,8 +62,8 @@ public class NotificationCreditSavedCardService {
         this.customers = customers;
         this.stripe = stripe;
         this.access = access;
-        this.users = users;
         this.organizations = organizations;
+        this.organizationScopeLock = organizationScopeLock;
         this.gate = gate;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -81,7 +81,8 @@ public class NotificationCreditSavedCardService {
     public record Card(UUID id, Ownership ownership, State state, String brand, String last4, boolean available) {}
 
     public Setup start(Long orgId, Long actorId, Ownership ownership, boolean acceptedConsent) {
-        requireRegistrationEnabled(orgId, actorId);
+        requireRegistrationEnabled();
+        requireOpenAndAdmin(orgId, actorId);
         if (ownership == null || !acceptedConsent) {
             throw invalid();
         }
@@ -101,7 +102,8 @@ public class NotificationCreditSavedCardService {
     }
 
     public Card complete(Long orgId, Long actorId, UUID setupId) {
-        requireRegistrationEnabled(orgId, actorId);
+        requireRegistrationEnabled();
+        requireOpenAndAdmin(orgId, actorId);
         transaction.executeWithoutResult(status -> {
             lockAndRequireAdmin(orgId, actorId);
             reservePaymentMethod(lockRegistration(orgId, actorId, setupId));
@@ -220,29 +222,27 @@ public class NotificationCreditSavedCardService {
         return cards.lockCard(id, orgId).orElseThrow(NotificationCreditSavedCardService::notFound);
     }
 
-    private void requireRegistrationEnabled(Long orgId, Long actorId) {
+    private void requireRegistrationEnabled() {
         if (!registrationEnabled) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
-        requireOpenAndAdmin(orgId, actorId);
     }
 
     private void requireOpenAndAdmin(Long orgId, Long actorId) {
         if (!gate.isOpen() || !paymentElementEnabled) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
-        requireAdmin(orgId, actorId);
-        if (!organizations.findActiveIds(List.of(orgId)).contains(orgId)) {
+        if (!access.isAdmin(actorId, orgId, "ORGANIZATION")
+                || !organizations.findActiveIds(List.of(orgId)).contains(orgId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 
     private void lockAndRequireAdmin(Long orgId, Long actorId) {
-        if (users.lock(actorId) != UserRowLockService.UserState.ACTIVE
-                || !organizations.lockActiveOrganizationForUse(orgId)) {
+        if (organizationScopeLock.lockActiveSlugById(orgId).isEmpty()
+                || !access.lockOrganizationAdmin(actorId, orgId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        requireAdmin(orgId, actorId);
     }
 
     private void requireAdmin(Long orgId, Long actorId) {
