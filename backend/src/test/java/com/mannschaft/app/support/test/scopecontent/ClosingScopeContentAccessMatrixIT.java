@@ -138,11 +138,13 @@ class ClosingScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixIT 
     }
 
     @Test
-    @DisplayName("チームタグ一覧: SYSTEM_ADMIN は従来どおり 200（F00 §20.2 規則 6）")
-    void タグ一覧のSYSTEM_ADMIN() throws Exception {
-        Response sysAdmin = RoleOnlyAdminSupport.getAs(mvc, objectMapper,
-                "/api/v1/teams/" + fixture.teamId + "/tags", fixture.user(Actor.SYSTEM_ADMIN));
-        assertThat(sysAdmin.status()).as("%s", sysAdmin).isEqualTo(200);
+    @DisplayName("§3.6 に従い運用管理者は業務データを読めない: チームタグ一覧は在籍の無い SYSTEM_ADMIN に部外者と同一応答（docs/security/03 §3.6・#4965）")
+    void タグ一覧の運用管理者は部外者と同一() throws Exception {
+        String path = "/api/v1/teams/" + fixture.teamId + "/tags";
+        Response sysAdmin = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.SYSTEM_ADMIN));
+        Response outsider = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(sysAdmin, outsider)).as("actual=%s outsider=%s", sysAdmin, outsider).isTrue();
     }
 
     private Response anonymous(String path) throws Exception {
