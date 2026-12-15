@@ -56,6 +56,7 @@ public final class MfaEmailOtpKeys {
             case LOGIN -> PREFIX + "mfa_email_otp:" + subject;
             case SETUP -> PREFIX + "mfa_email_setup:" + subject;
             case REAUTH -> PREFIX + "mfa_email_reauth:" + subject;
+            case PASSKEY_REGISTER -> PREFIX + "mfa_email_passkey_register:" + subject;
         };
     }
 

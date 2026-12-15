@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -89,6 +88,7 @@ class AuthWebAuthnReauthStrictTest {
         challenge = "support-access-reauth-challenge".getBytes(StandardCharsets.UTF_8);
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
         given(valueOperations.getAndDelete(anyString())).willReturn("SUPPORT_ACCESS_GRANT:" + b64(challenge));
+        org.mockito.Mockito.lenient().when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-15T03:00:00Z"));
     }
 
     private static String b64(byte[] bytes) {
@@ -128,12 +128,13 @@ class AuthWebAuthnReauthStrictTest {
     @Test
     @DisplayName("UV=false（在席のタップだけ）のアサーションは、署名が正しくても AUTH_024 で拒否し、カウンタを更新しない")
     void UVが無いと拒否() throws Exception {
-        storedCredential(0L);
+        WebAuthnCredentialEntity credential = storedCredential(0L);
 
         assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion(FLAG_UP, 0, 99L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_024"));
-        verify(webAuthnCredentialRepository, never()).save(any());
+        assertThat(credential.getSignCount()).isZero();
+        assertThat(credential.getLastUsedAt()).isNull();
     }
 
     @Test
@@ -149,38 +150,37 @@ class AuthWebAuthnReauthStrictTest {
     @Test
     @DisplayName("UV・UP ありで、カウンタを実装しない同期パスキー（保存値0・authenticatorData 0）は成功する")
     void 同期パスキーの0と0は成功() throws Exception {
-        storedCredential(0L);
+        WebAuthnCredentialEntity credential = storedCredential(0L);
 
         authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L));
 
-        ArgumentCaptor<WebAuthnCredentialEntity> saved = ArgumentCaptor.forClass(WebAuthnCredentialEntity.class);
-        verify(webAuthnCredentialRepository).save(saved.capture());
-        assertThat(saved.getValue().getSignCount()).isZero();
+        // 管理エンティティの更新（recordAuthentication）で永続化される: 最終使用日時が記録され、sign_count は 0 のまま
+        assertThat(credential.getSignCount()).isZero();
+        assertThat(credential.getLastUsedAt()).isNotNull();
     }
 
     @Test
     @DisplayName("sign_count はクライアント申告ではなく authenticatorData の値で判定する（保存値5・authenticatorData 5 は AUTH_026。申告値 100 は無視）")
     void カウンタはauthenticatorDataで判定() throws Exception {
-        storedCredential(5L);
+        WebAuthnCredentialEntity credential = storedCredential(5L);
 
         assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 5, 100L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_026"));
-        verify(webAuthnCredentialRepository, never()).save(any());
+        assertThat(credential.getSignCount()).isEqualTo(5L);
+        assertThat(credential.getLastUsedAt()).isNull();
     }
 
     @Test
     @DisplayName("カウンタが増えていれば成功し、保存値は authenticatorData の値に更新する（申告値ではない）")
     void カウンタ増加は成功() throws Exception {
-        storedCredential(5L);
+        WebAuthnCredentialEntity credential = storedCredential(5L);
 
         authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 6, 1000L));
 
-        ArgumentCaptor<WebAuthnCredentialEntity> saved = ArgumentCaptor.forClass(WebAuthnCredentialEntity.class);
-        verify(webAuthnCredentialRepository).save(saved.capture());
-        assertThat(saved.getValue().getSignCount()).isEqualTo(6L);
+        assertThat(credential.getSignCount()).isEqualTo(6L);
     }
 
     @Test
@@ -197,12 +197,24 @@ class AuthWebAuthnReauthStrictTest {
     @Test
     @DisplayName("用途の分離: F18 提示モード用に発行されたチャレンジではサポート閲覧を許可できない（AUTH_027）")
     void 別用途のチャレンジは拒否() throws Exception {
-        storedCredential(0L);
+        WebAuthnCredentialEntity credential = storedCredential(0L);
         given(valueOperations.getAndDelete(anyString())).willReturn("POINTCARD_PRESENT:" + b64(challenge));
 
         assertThatThrownBy(() -> authWebAuthnService.verifyReauthenticationAssertionOnly(USER_ID, SESSION,
                 assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L)))
                 .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_027"));
-        verify(webAuthnCredentialRepository, never()).save(any());
+        assertThat(credential.getLastUsedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("用途の分離: サポート閲覧用に発行されたチャレンジで再認証済みフラグを立てる完了（completeReauthenticate）はできない（AUTH_027）")
+    void サポート閲覧のチャレンジで再認証済みフラグは立たない() throws Exception {
+        WebAuthnCredentialEntity credential = storedCredential(0L);
+
+        assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(USER_ID, SESSION,
+                assertion((byte) (FLAG_UP | FLAG_UV), 0, 0L)))
+                .satisfies(t -> assertThat(codeOf(t)).isEqualTo("AUTH_027"));
+        assertThat(credential.getLastUsedAt()).isNull();
+        verify(valueOperations, never()).set(anyString(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any());
     }
 }

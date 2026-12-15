@@ -74,7 +74,11 @@ DELETE	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 PATCH	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/login/begin	in	auth	AuthWebAuthnController		1
 POST	/api/v1/auth/webauthn/login/complete	in	auth	AuthWebAuthnController		1
-POST	/api/v1/auth/webauthn/reauthenticate-begin	in	auth	AuthWebAuthnController		1
+POST	/api/v1/auth/webauthn/reauthenticate-begin	in	auth	AuthWebAuthnController		3
+POST	/api/v1/auth/webauthn/reauthenticate-complete	in	auth	AuthWebAuthnController		2
+POST	/api/v1/auth/webauthn/reauthenticate-email-otp	in	auth	AuthWebAuthnController		2
+POST	/api/v1/auth/webauthn/reauthenticate-factor	in	auth	AuthWebAuthnController		2
+GET	/api/v1/auth/webauthn/reauthenticate-method	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/register/begin	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/register/complete	in	auth	AuthWebAuthnController		2
 GET	/api/v1/me/guardianship/children/{childUserId}/announcements	in	auth	GuardianChildViewController		1
