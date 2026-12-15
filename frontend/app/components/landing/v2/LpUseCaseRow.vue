@@ -55,7 +55,7 @@ function openUseCase(p: LpUseCase) {
         <li v-for="p in presets" :key="p.key">
           <button
             type="button"
-            class="flex h-full w-full items-center gap-2.5 rounded-2xl border border-surface-200 bg-white px-2.5 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md md:flex-col md:justify-center md:gap-3 md:px-4 md:py-5 md:text-center dark:border-surface-700 dark:bg-surface-800"
+            class="flex h-full w-full items-center gap-2.5 rounded-2xl field-bordered bg-white px-2.5 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md md:flex-col md:justify-center md:gap-3 md:px-4 md:py-5 md:text-center dark:bg-surface-800"
             @click="openUseCase(p)"
           >
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 md:h-12 md:w-12">

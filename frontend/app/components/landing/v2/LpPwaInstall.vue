@@ -111,7 +111,7 @@ const points = computed(() => {
         <!-- CSSミニUIモック: ホーム画面に Mannschaft のアイコンが並んでいる様子（入り口セクションのモックと同じ枠） -->
         <div
           aria-hidden="true"
-          class="rounded-2xl border border-surface-200 bg-surface-50 p-3 shadow-sm dark:border-surface-700 dark:bg-surface-800"
+          class="rounded-2xl field-bordered bg-surface-50 p-3 shadow-sm dark:bg-surface-800"
         >
           <div class="mb-3 flex items-center gap-1.5 px-1">
             <span class="h-2.5 w-2.5 rounded-full bg-surface-300 dark:bg-surface-600" />

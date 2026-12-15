@@ -31,7 +31,7 @@ const badges = [
         <li
           v-for="badge in badges"
           :key="badge.key"
-          class="inline-flex items-center gap-2 rounded-full border border-surface-200 bg-surface-50 px-4 py-2 text-xs font-medium text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300"
+          class="inline-flex items-center gap-2 rounded-full field-bordered bg-surface-50 px-4 py-2 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
         >
           <i :class="[badge.icon, 'text-primary']" />
           {{ t(`landing.v2.trust.badges.${badge.key}`) }}

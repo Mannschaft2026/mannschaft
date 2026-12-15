@@ -51,7 +51,7 @@ function openFeature(f: LpFeature) {
           v-for="f in features"
           :key="f.key"
           type="button"
-          class="inline-flex items-center gap-2 rounded-full border border-surface-200 bg-white px-4 py-2 text-sm font-medium text-surface-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary hover:shadow-sm dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200"
+          class="inline-flex items-center gap-2 rounded-full field-bordered bg-white px-4 py-2 text-sm font-medium text-surface-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary hover:shadow-sm dark:bg-surface-800 dark:text-surface-200"
           @click="openFeature(f)"
         >
           <i :class="[f.icon, 'text-primary']" />

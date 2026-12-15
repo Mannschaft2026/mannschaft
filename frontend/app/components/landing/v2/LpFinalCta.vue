@@ -42,7 +42,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
           <details
             v-for="id in faqIds"
             :key="id"
-            class="group rounded-xl border border-surface-200 bg-white px-4 py-3 dark:border-surface-700 dark:bg-surface-800"
+            class="group rounded-xl field-bordered bg-white px-4 py-3 dark:bg-surface-800"
           >
             <summary
               class="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-surface-800 dark:text-surface-100"
