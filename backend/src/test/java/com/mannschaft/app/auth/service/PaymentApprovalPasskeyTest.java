@@ -141,7 +141,7 @@ class PaymentApprovalPasskeyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"uv", "origin", "rp", "challenge", "counter"})
+    @ValueSource(strings = {"up", "uv", "origin", "rp", "challenge", "counter"})
     void 不正な署名コンテキストとcounterを拒否する(String invalid) throws Exception {
         String challenge = begin();
         prepareComplete();
@@ -149,7 +149,7 @@ class PaymentApprovalPasskeyTest {
         given(credentials.findByCredentialId(authenticator.credentialId())).willReturn(Optional.of(credential));
         var request = assertion(invalid.equals("challenge") ? "b3RoZXItY2hhbGxlbmdl" : challenge,
                 invalid.equals("origin") ? "https://other.example" : ORIGIN,
-                invalid.equals("rp") ? "other.example" : RP_ID, invalid.equals("uv") ? 1 : 5, 1);
+                invalid.equals("rp") ? "other.example" : RP_ID, invalid.equals("uv") ? 1 : invalid.equals("up") ? 4 : 5, 1);
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
         verify(credentials, never()).save(any());
