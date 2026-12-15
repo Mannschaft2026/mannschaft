@@ -5,6 +5,7 @@
  * セクションごとの点と、スクロール量に比例して伸びる線で現在地を示す。点を押すとそのセクションへ移動する。
  * 現在地はセクションの実際の位置から計算する（画面中央での交差判定だと短いセクションを取りこぼすため）。
  * 画面の左端に置く。lg 以上は現在地のラベルを常に出し（他はホバーで表示）、それより狭い幅は点だけの細いレールにする。
+ * 点（8〜12px）のタップ領域は WCAG 2.2 のターゲットサイズ（24px 以上）を満たすよう、リンク側（24px 四方）で確保する。
  */
 const { t } = useI18n()
 
@@ -108,24 +109,24 @@ function jump(idx: number) {
 <template>
   <nav
     :aria-label="t('landing.v2.sections.nav_label')"
-    class="fixed left-0.5 top-1/2 z-40 -translate-y-1/2 md:left-6"
+    class="fixed left-0 top-1/2 z-40 -translate-y-1/2 md:left-6"
   >
-    <ol class="relative flex flex-col gap-4 md:gap-5">
+    <ol class="relative flex flex-col gap-0 md:gap-2">
       <!-- レール（背景）と進んだ分の線 -->
       <span
         aria-hidden="true"
-        class="absolute bottom-1 left-[3px] top-1 w-0.5 rounded-full bg-surface-300/70 md:left-[5px] dark:bg-surface-600"
+        class="absolute bottom-3 left-[5px] top-3 w-0.5 rounded-full bg-surface-300/70 dark:bg-surface-600"
       />
       <span
         aria-hidden="true"
-        class="absolute left-[3px] top-1 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-150 ease-out md:left-[5px] motion-reduce:transition-none"
-        :style="{ height: `calc((100% - 0.5rem) * ${progress})` }"
+        class="absolute left-[5px] top-3 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-150 ease-out motion-reduce:transition-none"
+        :style="{ height: `calc((100% - 1.5rem) * ${progress})` }"
       />
       <li v-for="(item, idx) in items" :key="item.id" class="group relative flex items-center justify-start">
         <a
           :href="`#${item.id}`"
           :aria-current="idx === activeIndex ? 'location' : undefined"
-          class="flex items-center gap-3 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+          class="flex h-6 min-w-6 items-center gap-3 rounded-full pl-0.5 md:pl-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
           @click.prevent="jump(idx)"
         >
           <span class="sr-only lg:hidden">{{ item.label }}</span>
