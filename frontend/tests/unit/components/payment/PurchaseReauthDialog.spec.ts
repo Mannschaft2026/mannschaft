@@ -1,0 +1,30 @@
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
+
+describe('購入再認証', () => {
+  const props = () => ({ open: true, organization: 'Example Org', item: 'Credit', amount: '¥1,000', passkeyAvailable: true, emailAvailable: true, authenticatePasskey: vi.fn().mockResolvedValue(true), sendEmailCode: vi.fn().mockResolvedValue(undefined), authenticateEmail: vi.fn().mockResolvedValue(true) })
+  it('購入内容を表示し、利用者の操作でパスキーを認証する', async () => {
+    const p = props(); const w = await mountSuspended(PurchaseReauthDialog, { props: p })
+    expect(w.text()).toContain('Example Org'); expect(w.text()).toContain('Credit'); expect(w.text()).toContain('¥1,000')
+    expect(p.authenticatePasskey).not.toHaveBeenCalled()
+    await w.get('[data-testid="passkey"]').trigger('click'); await flushPromises()
+    expect(p.authenticatePasskey).toHaveBeenCalledTimes(1); expect(w.emitted('authenticated')).toHaveLength(1)
+  })
+  it('メールOTPは明示選択時のみ送信し、コード照合後に成功を通知する', async () => {
+    const p = { ...props(), passkeyAvailable: false }; const w = await mountSuspended(PurchaseReauthDialog, { props: p })
+    expect(p.sendEmailCode).not.toHaveBeenCalled()
+    await w.get('[data-testid="email"]').trigger('click'); await flushPromises()
+    expect(p.sendEmailCode).toHaveBeenCalledTimes(1)
+    await w.get('input').setValue('123456'); await w.get('form').trigger('submit'); await flushPromises()
+    expect(p.authenticateEmail).toHaveBeenCalledWith('123456'); expect(w.emitted('authenticated')).toHaveLength(1)
+  })
+  it('キャンセルは認証せず、処理中の重複操作を防ぐ', async () => {
+    const p = props(); const w = await mountSuspended(PurchaseReauthDialog, { props: p })
+    await w.get('[data-testid="cancel"]').trigger('click'); expect(w.emitted('cancel')).toHaveLength(1); expect(p.authenticatePasskey).not.toHaveBeenCalled()
+    let finish!: (value: boolean) => void
+    p.authenticatePasskey.mockReturnValue(new Promise<boolean>(resolve => { finish = resolve }))
+    await w.get('[data-testid="passkey"]').trigger('click'); await w.get('[data-testid="passkey"]').trigger('click')
+    expect(p.authenticatePasskey).toHaveBeenCalledTimes(1); finish(true); await flushPromises()
+  })
+})

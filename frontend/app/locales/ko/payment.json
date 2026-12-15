@@ -297,6 +297,19 @@
     },
     "ticket": {
       "create_success": "상품을 추가했습니다"
+    },
+    "purchaseReauth": {
+      "title": "구매 본인 확인",
+      "organization": "조직",
+      "item": "품목",
+      "amount": "금액",
+      "passkey": "패스키로 확인",
+      "email": "등록된 이메일로 코드 받기",
+      "code": "확인 코드",
+      "verify": "확인",
+      "error": "본인 확인에 실패했습니다. 다시 시도해 주세요.",
+      "unavailable": "사용 가능한 확인 방법이 없습니다.",
+      "cancel": "취소"
     }
   }
 }

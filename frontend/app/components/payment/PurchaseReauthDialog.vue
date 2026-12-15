@@ -1,0 +1,80 @@
+<script setup lang="ts">
+interface Props {
+  open: boolean
+  organization: string
+  item: string
+  amount: string
+  passkeyAvailable: boolean
+  emailAvailable: boolean
+  authenticatePasskey: () => Promise<boolean>
+  sendEmailCode: () => Promise<void>
+  authenticateEmail: (code: string) => Promise<boolean>
+}
+const props = defineProps<Props>()
+const emit = defineEmits<{ cancel: []; authenticated: [] }>()
+const { t } = useI18n()
+const busy = ref(false)
+const emailSent = ref(false)
+const code = ref('')
+const error = ref(false)
+const completed = ref(false)
+let generation = 0
+watch(() => [props.open, props.organization, props.item, props.amount], () => {
+  generation++
+  emailSent.value = false
+  code.value = ''
+  error.value = false
+  completed.value = false
+})
+async function run(action: () => Promise<boolean>, success: () => void) {
+  if (busy.value || completed.value || !props.open) return
+  busy.value = true
+  error.value = false
+  const current = generation
+  try {
+    const ok = await action()
+    if (current !== generation || !props.open) return
+    if (ok) success()
+    else error.value = true
+  } catch {
+    if (current === generation && props.open) error.value = true
+  } finally {
+    busy.value = false
+  }
+}
+function authenticated() {
+  completed.value = true
+  code.value = ''
+  emit('authenticated')
+}
+function sendEmail() {
+  return run(async () => { await props.sendEmailCode(); return true }, () => { emailSent.value = true })
+}
+function cancel() {
+  if (busy.value) return
+  generation++
+  code.value = ''
+  emit('cancel')
+}
+</script>
+
+<template>
+  <div v-if="open" role="dialog" aria-modal="true" aria-labelledby="purchase-reauth-title" @keydown.esc.prevent="cancel">
+    <h2 id="purchase-reauth-title">{{ t('payment.purchaseReauth.title') }}</h2>
+    <dl>
+      <dt>{{ t('payment.purchaseReauth.organization') }}</dt><dd>{{ organization }}</dd>
+      <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
+      <dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd>
+    </dl>
+    <p v-if="error" role="alert">{{ t('payment.purchaseReauth.error') }}</p>
+    <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="run(authenticatePasskey, authenticated)">{{ t('payment.purchaseReauth.passkey') }}</button>
+    <button v-if="emailAvailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
+    <form v-if="emailSent" @submit.prevent="run(() => authenticateEmail(code), authenticated)">
+      <label for="purchase-reauth-code">{{ t('payment.purchaseReauth.code') }}</label>
+      <input id="purchase-reauth-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" :disabled="busy || completed">
+      <button type="submit" :disabled="busy || completed || !code.trim()">{{ t('payment.purchaseReauth.verify') }}</button>
+    </form>
+    <p v-if="!passkeyAvailable && !emailAvailable">{{ t('payment.purchaseReauth.unavailable') }}</p>
+    <button type="button" data-testid="cancel" :disabled="busy" @click="cancel">{{ t('payment.purchaseReauth.cancel') }}</button>
+  </div>
+</template>

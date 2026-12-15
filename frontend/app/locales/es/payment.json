@@ -297,6 +297,19 @@
     },
     "ticket": {
       "create_success": "Producto añadido"
+    },
+    "purchaseReauth": {
+      "title": "Verificar compra",
+      "organization": "Organización",
+      "item": "Artículo",
+      "amount": "Importe",
+      "passkey": "Verificar con clave de acceso",
+      "email": "Enviar código al correo registrado",
+      "code": "Código de verificación",
+      "verify": "Verificar",
+      "error": "Error de verificación. Inténtalo de nuevo.",
+      "unavailable": "No hay ningún método de verificación disponible.",
+      "cancel": "Cancelar"
     }
   }
 }

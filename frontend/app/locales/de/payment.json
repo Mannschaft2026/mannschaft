@@ -297,6 +297,19 @@
     },
     "ticket": {
       "create_success": "Produkt hinzugefügt"
+    },
+    "purchaseReauth": {
+      "title": "Kauf bestätigen",
+      "organization": "Organisation",
+      "item": "Artikel",
+      "amount": "Betrag",
+      "passkey": "Mit Passkey bestätigen",
+      "email": "Code an registrierte E-Mail senden",
+      "code": "Bestätigungscode",
+      "verify": "Bestätigen",
+      "error": "Bestätigung fehlgeschlagen. Bitte erneut versuchen.",
+      "unavailable": "Keine Bestätigungsmethode verfügbar.",
+      "cancel": "Abbrechen"
     }
   }
 }
