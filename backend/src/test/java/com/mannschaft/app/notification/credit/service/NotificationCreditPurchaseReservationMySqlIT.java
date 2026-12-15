@@ -63,10 +63,10 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
         var reserved = reservations.reserve(purchase);
         jdbc.update("UPDATE notification_credit_purchases SET payment_status = 'PAID' WHERE id = ?", reserved.getId());
         var transaction = new TransactionTemplate(transactionManager);
-        assertThat(transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_1")))
-                .isEqualTo(1);
-        assertThat(transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_other")))
-                .isZero();
+        Integer firstUpdate = transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_1"));
+        Integer conflictingUpdate = transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_other"));
+        assertThat(firstUpdate).isEqualTo(1);
+        assertThat(conflictingUpdate).isZero();
         var row = jdbc.queryForMap("SELECT payment_status, stripe_checkout_session_id FROM notification_credit_purchases WHERE id = ?",
                 reserved.getId());
         assertThat(row.get("payment_status")).isEqualTo("PAID");
