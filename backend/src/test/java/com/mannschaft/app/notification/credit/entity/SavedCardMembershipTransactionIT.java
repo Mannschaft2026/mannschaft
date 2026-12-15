@@ -4,13 +4,16 @@ import com.mannschaft.app.auth.event.UserAnonymizedEvent;
 import com.mannschaft.app.auth.event.WithdrawalCancelledEvent;
 import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.notification.credit.batch.SavedCardDetachBatch;
+import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
+import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
@@ -179,7 +182,9 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
                     return null;
                 })
                 .when(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
-        var batch = new SavedCardDetachBatch(cards, registrations, detach, gateway, clock);
+        var purchases = mock(NotificationCreditPurchaseRepository.class);
+        var paymentIntents = mock(StripeNotificationCreditPaymentIntents.class);
+        var batch = new SavedCardDetachBatch(cards, registrations, detach, gateway, purchases, paymentIntents, clock);
         var id = tx.execute(status -> {
             jdbc.update("""
                     INSERT INTO notification_credit_customers (id, organization_id, stripe_customer_id, idempotency_key)
@@ -191,19 +196,34 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
         });
 
         try {
+            when(purchases.findPendingPaymentIntentIdsForSavedCard(id)).thenReturn(List.of("pi_tx_pending"));
+            doThrow(new IllegalStateException("temporary cancellation failure")).doNothing()
+                    .when(paymentIntents).cancelIfUnsettled("pi_tx_pending");
+
             batch.runBatch();
             var pending = cards.findById(id).orElseThrow();
             assertThat(pending.getDetachedAt()).isNull();
             assertThat(pending.isUsable()).isFalse();
 
             batch.runBatch();
-            verify(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
+            verifyNoInteractions(gateway);
 
             now.set(pending.getNextDetachAt());
             batch.runBatch();
+            var retry = cards.findById(id).orElseThrow();
+            assertThat(retry.getDetachedAt()).isNull();
+            assertThat(retry.isUsable()).isFalse();
+            var ordered = inOrder(paymentIntents, gateway);
+            ordered.verify(paymentIntents, times(2)).cancelIfUnsettled("pi_tx_pending");
+            ordered.verify(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
+
+            now.set(retry.getNextDetachAt());
+            batch.runBatch();
             assertThat(cards.findById(id).orElseThrow().getDetachedAt()).isEqualTo(now.get());
             batch.runBatch();
-            verify(gateway, times(2)).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
+            ordered.verify(paymentIntents).cancelIfUnsettled("pi_tx_pending");
+            ordered.verify(gateway).detach(eq("pm_tx_batch_retry"), eq("cus_card_membership_retry"), anyString());
+            ordered.verifyNoMoreInteractions();
         } finally {
             tx.executeWithoutResult(status -> {
                 cards.deleteById(id);

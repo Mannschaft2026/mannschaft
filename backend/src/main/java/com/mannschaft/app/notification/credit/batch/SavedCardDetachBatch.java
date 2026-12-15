@@ -4,10 +4,12 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.State;
+import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
+import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -33,6 +35,8 @@ public class SavedCardDetachBatch {
     private final SavedCardRegistrationRepository registrations;
     private final SavedCardDetachTransactions transactions;
     private final SavedCardDetachGateway gateway;
+    private final NotificationCreditPurchaseRepository purchases;
+    private final StripeNotificationCreditPaymentIntents paymentIntents;
     private final Clock clock;
 
     @Scheduled(cron = "0 * * * * *")
@@ -68,6 +72,7 @@ public class SavedCardDetachBatch {
 
     private void runOne(UUID cardId) {
         transactions.claim(cardId, clock.instant()).ifPresent(claim -> {
+            purchases.findPendingPaymentIntentIdsForSavedCard(cardId).forEach(paymentIntents::cancelIfUnsettled);
             // lease ごとにキーを変え、Stripe が保持している前の試行の失敗結果を再利用しない。
             var key = "notification-credit-saved-card-detach:" + cardId + ":" + claim.leaseUntil();
             gateway.detach(claim.stripePaymentMethodId(), claim.stripeCustomerId(), key);
