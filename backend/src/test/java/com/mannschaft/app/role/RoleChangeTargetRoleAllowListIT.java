@@ -323,22 +323,17 @@ class RoleChangeTargetRoleAllowListIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long roleId(String name) {
-        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE BINARY name = :n")
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :n")
                 .setParameter("n", name).getSingleResult()).longValue();
     }
 
     /**
-     * 登録外の並行ロールを roles に置く（priority 1 = SYSTEM_ADMIN 相当の強さ）。大文字小文字だけが違う別名は
-     * uq_roles_name（大文字小文字を区別しない照合順序）で roles に共存できないので、ここでは別綴りの名前で確かめる。
+     * 登録外の並行ロールを roles に置く（roles への書き込みは RoleSeedSupport 経由に限る。seed に無い名前は最弱側の
+     * priority になるが、許可リストは名前で判定するので priority に依らず拒否されることを確かめる）。大文字小文字だけが
+     * 違う別名は uq_roles_name（大文字小文字を区別しない照合順序）で roles に共存できないので、別綴りの名前で確かめる。
      */
     private void insertParallelRole(String name) {
-        Number exists = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE BINARY name = :n")
-                .setParameter("n", name).getSingleResult();
-        if (exists.longValue() == 0) {
-            em.createNativeQuery("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                            + "VALUES (:n, :n, 1, 0, NOW(), NOW())")
-                    .setParameter("n", name).executeUpdate();
-        }
+        RoleSeedSupport.ensureCanonical(em, name);
         em.flush();
         em.clear();
     }
@@ -376,13 +371,15 @@ class RoleChangeTargetRoleAllowListIT extends AbstractMySqlIntegrationTest {
     }
 
     /**
-     * ユーザー作成＋MEMBER 在籍＋user_roles 行。MEMBER は実データの形（在籍＋暫定の user_roles MEMBER 行。
-     * F01.2 03 招待手順 8）に合わせて直接 INSERT する（MembershipTestHelper#insertUserRole は MEMBER を受け付けない）。
+     * ユーザー作成＋MEMBER 在籍＋（権限ロールなら）user_roles 行。MEMBER は所属ロールなので memberships だけで表す
+     * （user_roles に MEMBER 行を張らない。所属だけのメンバーも changeRole の対象になる。CMP-261124-0159 PR-RC）。
      */
     private Long seed(String email, ScopeType scope, Long scopeId, String roleName) {
         Long uid = insertUser(email);
         MembershipTestHelper.insertMembership(em, uid, scope, scopeId, RoleKind.MEMBER);
-        insertRoleRow(uid, scope, scopeId, roleName);
+        if (!"MEMBER".equals(roleName)) {
+            insertRoleRow(uid, scope, scopeId, roleName);
+        }
         return uid;
     }
 
@@ -397,16 +394,9 @@ class RoleChangeTargetRoleAllowListIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertRoleRow(Long uid, ScopeType scope, Long scopeId, String roleName) {
-        Long tid = scope == ScopeType.TEAM ? scopeId : null;
-        Long oid = scope == ScopeType.ORGANIZATION ? scopeId : null;
-        if ("MEMBER".equals(roleName)) {
-            RoleSeedSupport.ensureCanonical(em, "MEMBER");
-            em.createNativeQuery("INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, "
-                            + "updated_at) SELECT :u, id, :t, :o, NOW(), NOW() FROM roles WHERE name = 'MEMBER'")
-                    .setParameter("u", uid).setParameter("t", tid).setParameter("o", oid).executeUpdate();
-        } else {
-            MembershipTestHelper.insertUserRole(em, uid, roleName, tid, oid);
-        }
+        MembershipTestHelper.insertUserRole(em, uid, roleName,
+                scope == ScopeType.TEAM ? scopeId : null,
+                scope == ScopeType.ORGANIZATION ? scopeId : null);
     }
 
     private Long insertUser(String email) {
