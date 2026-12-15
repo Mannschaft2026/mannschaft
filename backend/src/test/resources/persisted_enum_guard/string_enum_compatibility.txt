@@ -7,16 +7,6 @@
 # F06.4.1 PR-3a 6定数（EffortTeamShareState・EffortShareDisposition）: 新設表 effort_team_shares と memberships の新列のみ。旧mainのEntityは列を写像せず読取経路なし。書込み開始は同PRの実装。配布済みの証明ではない。
 # CMP-261203-1211 TodoCancelReason 2定数: 新設列 todos.cancel_reason のみ（NULL許容・V284）。旧バイナリはこの列をマッピングしないため未知値を読まない（読取り互換性の問題なし）。書込み開始は同PRの実装。配布済みの証明ではない。
 # CMP-261204-2259 3定数: ShiftRequestInputSource（SELF/ADMIN）は新設列 shift_requests.input_source のみ（V286）。旧バイナリは列を写像せず未知値を読まない。ShiftRequestDeleteReason#ADMIN_DELETED は既存列 delete_reason の新値だが、論理削除行を実体へ読む経路は親削除（PARENT_DELETED）だけに絞った本人履歴のみで、旧バイナリが ADMIN_DELETED 行を読む経路は無い。本番未構築のため第1段階・第2段階の展開記録は初回本番展開の手順へ委ねる。配布済みの証明ではない。
-# PendingInviteStatus初回9定数（CMP-261107-1833）: 新設表 registration_pending_invites のみ、旧mainに読取経路なし。配布済みの証明ではない。
-# PendingInviteStatus#REISSUE_DECLINED（CMP-261107-1833 PR3）: 同じ新設表のみ。表ごと未配布（本番未構築・初回9定数と同じ campaign 内）のため二段階の第1段階に当たる旧版が無い。配布済みの証明ではない。
-# F18.1: 新設 team_loyalty_* 6表だけへ保存する36定数（設計§10）。既存表への値追加なし。
-# programs: Audience/target_audience, SelfAwardMode/self_award_mode; rules: Frequency/frequency。
-# transactions: TransactionKind/kind, TransactionChannel/channel, RequestOperation/request_operation。
-# award_requests: RequestStatus/status, RequestReason/reason, RequestOperation/terminal_action。
-# 新表を読まない旧アプリと共存可能。書込開始は6表migration適用と新API配置の後。
-# L1-M初回5定数: 基盤をreader先配布し、全task旧版0の証跡後の別releaseでC/F業務writerを採用する。
-# 新表empty・実業務ReliableEvent/listener未採用が前提。運用文書「永続enumの二段階配布」参照。実展開済みの証明ではない。
-# CMP-260902-1454: 新設表 notification_credit_saved_cards のみ。旧バイナリに読取経路なし。配布済みの証明ではない。
 com.mannschaft.app.actionmemo.ActionMemoMood#BAD
 com.mannschaft.app.actionmemo.ActionMemoMood#GOOD
 com.mannschaft.app.actionmemo.ActionMemoMood#GREAT
@@ -206,6 +196,7 @@ com.mannschaft.app.auth.ParentalConsentLinkStatus#APPROVED
 com.mannschaft.app.auth.ParentalConsentLinkStatus#PENDING
 com.mannschaft.app.auth.ParentalConsentLinkStatus#REJECTED
 com.mannschaft.app.auth.ParentalConsentLinkStatus#REVOKED
+# PendingInviteStatus初回9定数（CMP-261107-1833）: 新設表 registration_pending_invites のみ、旧mainに読取経路なし。配布済みの証明ではない。
 com.mannschaft.app.auth.PendingInviteStatus#ACCEPTING
 com.mannschaft.app.auth.PendingInviteStatus#DECLINED
 com.mannschaft.app.auth.PendingInviteStatus#DISCARDED
@@ -213,8 +204,9 @@ com.mannschaft.app.auth.PendingInviteStatus#DISMISSED
 com.mannschaft.app.auth.PendingInviteStatus#EXPIRED
 com.mannschaft.app.auth.PendingInviteStatus#JOINED
 com.mannschaft.app.auth.PendingInviteStatus#PENDING
-com.mannschaft.app.auth.PendingInviteStatus#REISSUE_DECLINED
 com.mannschaft.app.auth.PendingInviteStatus#REISSUE_REQUESTED
+# PendingInviteStatus#REISSUE_DECLINED（CMP-261107-1833 PR3）: 同じ新設表のみ。表ごと未配布（本番未構築・初回9定数と同じ campaign 内）のため二段階の第1段階に当たる旧版が無い。配布済みの証明ではない。
+com.mannschaft.app.auth.PendingInviteStatus#REISSUE_DECLINED
 com.mannschaft.app.auth.PendingInviteStatus#UNAVAILABLE
 com.mannschaft.app.auth.TwoFactorMethod#EMAIL
 com.mannschaft.app.auth.TwoFactorMethod#TOTP
@@ -801,42 +793,6 @@ com.mannschaft.app.line.MessageStatus#SENT
 com.mannschaft.app.line.ScopeType#ORGANIZATION
 com.mannschaft.app.line.ScopeType#TEAM
 com.mannschaft.app.line.SnsProvider#INSTAGRAM
-com.mannschaft.app.loyalty.Audience#ALL_AUTHENTICATED
-com.mannschaft.app.loyalty.Audience#MEMBERS_AND_ABOVE
-com.mannschaft.app.loyalty.Audience#SUPPORTERS_AND_ABOVE
-com.mannschaft.app.loyalty.Frequency#EACH_STAFF_CONFIRMATION
-com.mannschaft.app.loyalty.Frequency#ONCE_PER_JST_DAY
-com.mannschaft.app.loyalty.RequestOperation#APPROVE
-com.mannschaft.app.loyalty.RequestOperation#CANCEL
-com.mannschaft.app.loyalty.RequestOperation#REDEEM
-com.mannschaft.app.loyalty.RequestOperation#REJECT
-com.mannschaft.app.loyalty.RequestOperation#SELF_SUBMIT
-com.mannschaft.app.loyalty.RequestOperation#STAFF_AWARD
-com.mannschaft.app.loyalty.RequestReason#DAILY_AWARDED
-com.mannschaft.app.loyalty.RequestReason#DAY_CHANGED
-com.mannschaft.app.loyalty.RequestReason#INELIGIBLE
-com.mannschaft.app.loyalty.RequestReason#LOCATION_INACTIVE
-com.mannschaft.app.loyalty.RequestReason#POINT_LIMIT
-com.mannschaft.app.loyalty.RequestReason#STAFF_REJECTED
-com.mannschaft.app.loyalty.RequestReason#TEAM_INACTIVE
-com.mannschaft.app.loyalty.RequestReason#TTL_EXPIRED
-com.mannschaft.app.loyalty.RequestReason#USER_CANCELLED
-com.mannschaft.app.loyalty.RequestReason#USER_INACTIVE
-com.mannschaft.app.loyalty.RequestReason#VERSION_CHANGED
-com.mannschaft.app.loyalty.RequestStatus#APPROVED
-com.mannschaft.app.loyalty.RequestStatus#CANCELLED
-com.mannschaft.app.loyalty.RequestStatus#EXPIRED
-com.mannschaft.app.loyalty.RequestStatus#INVALIDATED
-com.mannschaft.app.loyalty.RequestStatus#PENDING
-com.mannschaft.app.loyalty.RequestStatus#REJECTED
-com.mannschaft.app.loyalty.RequestStatus#SUPERSEDED
-com.mannschaft.app.loyalty.SelfAwardMode#AUTO
-com.mannschaft.app.loyalty.SelfAwardMode#STAFF_APPROVAL
-com.mannschaft.app.loyalty.TransactionChannel#SELF_APPROVED
-com.mannschaft.app.loyalty.TransactionChannel#SELF_AUTO
-com.mannschaft.app.loyalty.TransactionChannel#STAFF
-com.mannschaft.app.loyalty.TransactionKind#AWARD
-com.mannschaft.app.loyalty.TransactionKind#REDEEM
 com.mannschaft.app.match.domain.HomeAway#AWAY
 com.mannschaft.app.match.domain.HomeAway#HOME
 com.mannschaft.app.match.domain.HomeAway#NEUTRAL
@@ -992,8 +948,6 @@ com.mannschaft.app.membership.ScopeType#PLATFORM
 com.mannschaft.app.membership.ScopeType#TEAM
 com.mannschaft.app.membership.domain.ArchiveReason#DECEASED
 com.mannschaft.app.membership.domain.ArchiveReason#RELOCATED
-com.mannschaft.app.membership.domain.EffortShareDisposition#RETAINED_ACCOUNT_WITHDRAWAL
-com.mannschaft.app.membership.domain.EffortShareDisposition#REVOKED
 com.mannschaft.app.membership.domain.LeaveReason#DECEASED
 com.mannschaft.app.membership.domain.LeaveReason#GDPR
 com.mannschaft.app.membership.domain.LeaveReason#OTHER
@@ -1051,11 +1005,6 @@ com.mannschaft.app.moderation.ViolationType#CONTENT_DELETE
 com.mannschaft.app.moderation.ViolationType#TEMPORARY_FREEZE
 com.mannschaft.app.moderation.ViolationType#USER_FREEZE
 com.mannschaft.app.moderation.ViolationType#WARNING
-com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#IN_PROGRESS
-com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#PENDING
-com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#QUARANTINED
-com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#ORGANIZATION
-com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#TEAM
 com.mannschaft.app.notification.NotificationPriority#HIGH
 com.mannschaft.app.notification.NotificationPriority#LOW
 com.mannschaft.app.notification.NotificationPriority#NORMAL
@@ -1097,13 +1046,6 @@ com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus#R
 com.mannschaft.app.notification.credit.entity.NotificationSourceType#CONFIRMABLE
 com.mannschaft.app.notification.credit.entity.NotificationSourceType#DIRECT_MAIL
 com.mannschaft.app.notification.credit.entity.NotificationSourceType#NOTIFY_ALL
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#CONTRACT
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#PORTAL
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#MANAGER
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#ORGANIZATION
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#CONFIRMED
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#PENDING
-com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REVOKED
 com.mannschaft.app.notification.fanout.NotificationFanoutJobStatus#DEAD_LETTER
 com.mannschaft.app.notification.fanout.NotificationFanoutJobStatus#DONE
 com.mannschaft.app.notification.fanout.NotificationFanoutJobStatus#FAILED
@@ -1562,13 +1504,6 @@ com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest$RecruitmentAu
 com.mannschaft.app.reflection.RecallSelfRating#FORGOT
 com.mannschaft.app.reflection.RecallSelfRating#PARTIAL
 com.mannschaft.app.reflection.RecallSelfRating#REMEMBERED
-com.mannschaft.app.reflection.RecallSessionCommandType#ANSWERS
-com.mannschaft.app.reflection.RecallSessionCommandType#CANCEL
-com.mannschaft.app.reflection.RecallSessionCommandType#COMPLETE
-com.mannschaft.app.reflection.RecallSessionCommandType#START
-com.mannschaft.app.reflection.RecallSessionStatus#CANCELLED
-com.mannschaft.app.reflection.RecallSessionStatus#COMPLETED
-com.mannschaft.app.reflection.RecallSessionStatus#STARTED
 com.mannschaft.app.reflection.ReflectionLinkedSlotKind#PERSONAL
 com.mannschaft.app.reflection.ReflectionLinkedSlotKind#TEAM
 com.mannschaft.app.reflection.ReflectionReminderKind#PRE_EXAM
@@ -1976,8 +1911,6 @@ com.mannschaft.app.team.entity.TeamOrgAffiliationRestrictionReason#REJECTED
 com.mannschaft.app.team.entity.TeamOrgAffiliationRestrictionReason#WITHDRAWN
 com.mannschaft.app.team.entity.TeamOrgMembershipEntity$Status#ACTIVE
 com.mannschaft.app.team.entity.TeamOrgMembershipEntity$Status#PENDING
-com.mannschaft.app.template.FeatureDisplayScope#ORGANIZATION
-com.mannschaft.app.template.FeatureDisplayScope#TEAM
 com.mannschaft.app.template.entity.ModuleDefinitionEntity$ModuleType#DEFAULT
 com.mannschaft.app.template.entity.ModuleDefinitionEntity$ModuleType#OPTIONAL
 com.mannschaft.app.template.entity.ModuleLevelAvailabilityEntity$Level#ORGANIZATION
@@ -2265,3 +2198,71 @@ com.mannschaft.app.workflow.WorkflowStatus#IN_PROGRESS
 com.mannschaft.app.workflow.WorkflowStatus#PENDING
 com.mannschaft.app.workflow.WorkflowStatus#REJECTED
 com.mannschaft.app.workflow.WorkflowStatus#WITHDRAWN
+com.mannschaft.app.reflection.RecallSessionStatus#STARTED
+com.mannschaft.app.reflection.RecallSessionStatus#COMPLETED
+com.mannschaft.app.reflection.RecallSessionStatus#CANCELLED
+com.mannschaft.app.reflection.RecallSessionCommandType#START
+com.mannschaft.app.reflection.RecallSessionCommandType#ANSWERS
+com.mannschaft.app.reflection.RecallSessionCommandType#COMPLETE
+com.mannschaft.app.reflection.RecallSessionCommandType#CANCEL
+# F18.1: 新設 team_loyalty_* 6表だけへ保存する36定数（設計§10）。既存表への値追加なし。
+# programs: Audience/target_audience, SelfAwardMode/self_award_mode; rules: Frequency/frequency。
+# transactions: TransactionKind/kind, TransactionChannel/channel, RequestOperation/request_operation。
+# award_requests: RequestStatus/status, RequestReason/reason, RequestOperation/terminal_action。
+# 新表を読まない旧アプリと共存可能。書込開始は6表migration適用と新API配置の後。
+com.mannschaft.app.loyalty.Audience#ALL_AUTHENTICATED
+com.mannschaft.app.loyalty.Audience#MEMBERS_AND_ABOVE
+com.mannschaft.app.loyalty.Audience#SUPPORTERS_AND_ABOVE
+com.mannschaft.app.loyalty.SelfAwardMode#AUTO
+com.mannschaft.app.loyalty.SelfAwardMode#STAFF_APPROVAL
+com.mannschaft.app.loyalty.Frequency#EACH_STAFF_CONFIRMATION
+com.mannschaft.app.loyalty.Frequency#ONCE_PER_JST_DAY
+com.mannschaft.app.loyalty.RequestStatus#APPROVED
+com.mannschaft.app.loyalty.RequestStatus#CANCELLED
+com.mannschaft.app.loyalty.RequestStatus#EXPIRED
+com.mannschaft.app.loyalty.RequestStatus#INVALIDATED
+com.mannschaft.app.loyalty.RequestStatus#PENDING
+com.mannschaft.app.loyalty.RequestStatus#REJECTED
+com.mannschaft.app.loyalty.RequestStatus#SUPERSEDED
+com.mannschaft.app.loyalty.RequestReason#DAILY_AWARDED
+com.mannschaft.app.loyalty.RequestReason#DAY_CHANGED
+com.mannschaft.app.loyalty.RequestReason#INELIGIBLE
+com.mannschaft.app.loyalty.RequestReason#LOCATION_INACTIVE
+com.mannschaft.app.loyalty.RequestReason#POINT_LIMIT
+com.mannschaft.app.loyalty.RequestReason#STAFF_REJECTED
+com.mannschaft.app.loyalty.RequestReason#TEAM_INACTIVE
+com.mannschaft.app.loyalty.RequestReason#TTL_EXPIRED
+com.mannschaft.app.loyalty.RequestReason#USER_CANCELLED
+com.mannschaft.app.loyalty.RequestReason#USER_INACTIVE
+com.mannschaft.app.loyalty.RequestReason#VERSION_CHANGED
+com.mannschaft.app.loyalty.TransactionKind#AWARD
+com.mannschaft.app.loyalty.TransactionKind#REDEEM
+com.mannschaft.app.loyalty.TransactionChannel#SELF_APPROVED
+com.mannschaft.app.loyalty.TransactionChannel#SELF_AUTO
+com.mannschaft.app.loyalty.TransactionChannel#STAFF
+com.mannschaft.app.loyalty.RequestOperation#APPROVE
+com.mannschaft.app.loyalty.RequestOperation#CANCEL
+com.mannschaft.app.loyalty.RequestOperation#REDEEM
+com.mannschaft.app.loyalty.RequestOperation#REJECT
+com.mannschaft.app.loyalty.RequestOperation#SELF_SUBMIT
+com.mannschaft.app.loyalty.RequestOperation#STAFF_AWARD
+com.mannschaft.app.membership.domain.EffortShareDisposition#RETAINED_ACCOUNT_WITHDRAWAL
+com.mannschaft.app.membership.domain.EffortShareDisposition#REVOKED
+com.mannschaft.app.template.FeatureDisplayScope#TEAM
+com.mannschaft.app.template.FeatureDisplayScope#ORGANIZATION
+# L1-M初回5定数: 基盤をreader先配布し、全task旧版0の証跡後の別releaseでC/F業務writerを採用する。
+# 新表empty・実業務ReliableEvent/listener未採用が前提。運用文書「永続enumの二段階配布」参照。実展開済みの証明ではない。
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#IN_PROGRESS
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#PENDING
+com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#QUARANTINED
+com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#ORGANIZATION
+com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#TEAM
+
+# CMP-260902-1454: 新設表のみ。旧バイナリに読取経路なし。配布済みの証明ではない。
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#CONTRACT
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#PORTAL
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#MANAGER
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#ORGANIZATION
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#CONFIRMED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#PENDING
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REVOKED
