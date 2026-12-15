@@ -121,7 +121,13 @@ class CrossDomainTransactionalTransitiveArchTest {
             // social: 既存の TeamService#updateTeam が応答に載せるフレンドチーム数
             "com.mannschaft.app.social.repository.TeamFriendRepository",
             // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
-            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"));
+            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"),
+        // CMP-260929-2235: ブロック保存と同一スコープの在籍終了を同時に commit/rollback する。
+        // 正規退会窓口が在籍期間と現役役職を終了し、監査・終了イベントを発行する。
+        "com.mannschaft.app.role.service.BlockService.blockUser("
+                + "java.lang.Long, java.lang.String, com.mannschaft.app.role.dto.BlockRequest, java.lang.Long)",
+        Set.of("com.mannschaft.app.membership.repository.MembershipRepository",
+               "com.mannschaft.app.membership.repository.MemberPositionRepository"));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。
