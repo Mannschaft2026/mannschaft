@@ -63,7 +63,7 @@ public final class StripeWebhookPayloadFixture {
      *
      * @param linesJson {@code lines.data} の要素をカンマ区切りで並べた JSON 断片
      */
-    static String invoiceObject(String invoiceId, String customerRef, String subscriptionRef, String status,
+    public static String invoiceObject(String invoiceId, String customerRef, String subscriptionRef, String status,
                                 String currency, long subtotal, long discount, long tax, long total,
                                 String linesJson) {
         return invoiceObject(invoiceId, customerRef, subscriptionRef, status, currency,
@@ -96,7 +96,7 @@ public final class StripeWebhookPayloadFixture {
     }
 
     /** Stripe Invoice line（{@code line_item}）を組み立てる。 */
-    static String lineObject(String lineId, String description, long quantity, long amount,
+    public static String lineObject(String lineId, String description, long quantity, long amount,
                              long discountAmount, long taxAmount, boolean taxInclusive,
                              Integer taxRateBasisPoints) {
         String taxRates = taxRateBasisPoints == null

@@ -49,7 +49,6 @@ useHead({
     <LpUseCaseRow />
     <LpPwaInstall />
     <LpTrustBadges />
-    <LpVision />
     <LpFinalCta />
   </div>
 </template>

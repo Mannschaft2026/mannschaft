@@ -238,6 +238,7 @@ com.mannschaft.app.billing.BillingOperationKind#DOWNGRADE_TO_CANCEL
 com.mannschaft.app.billing.BillingOperationKind#MEMBER_REPRICE
 com.mannschaft.app.billing.BillingOperationKind#MIGRATION
 com.mannschaft.app.billing.BillingOperationKind#PLAN_CHANGE
+com.mannschaft.app.billing.BillingOperationKind#PLAN_CHANGE_VOID
 com.mannschaft.app.billing.BillingOperationKind#REFUND
 com.mannschaft.app.billing.BillingOperationKind#RESUME
 com.mannschaft.app.billing.BillingOperationStatus#APPLIED
@@ -258,6 +259,12 @@ com.mannschaft.app.billing.BillingOperationStep#STRIPE_REFUND_ISSUE
 com.mannschaft.app.billing.BillingOperationStep#STRIPE_REPRICE_SCHEDULE
 com.mannschaft.app.billing.BillingOperationStep#STRIPE_RESUME_SUBSCRIPTION
 com.mannschaft.app.billing.BillingOperationStep#STRIPE_SCHEDULE_DOWNGRADE
+com.mannschaft.app.billing.BillingOperationStep#STRIPE_VOID_PLAN_CHANGE
+com.mannschaft.app.billing.BillingPlanChangeCancellationStatus#CANCELLED
+com.mannschaft.app.billing.BillingPlanChangeCancellationStatus#EXPIRED
+com.mannschaft.app.billing.BillingPlanChangeCancellationStatus#PAID
+com.mannschaft.app.billing.BillingPlanChangeCancellationStatus#PROCESSING
+com.mannschaft.app.billing.BillingPlanChangeCancellationStatus#RETRY_REQUIRED
 com.mannschaft.app.billing.BillingPriceCreationSource#OPERATOR
 com.mannschaft.app.billing.BillingPriceCreationSource#SYSTEM_BACKFILL
 com.mannschaft.app.billing.BillingPriceVersionStatus#ACTIVE

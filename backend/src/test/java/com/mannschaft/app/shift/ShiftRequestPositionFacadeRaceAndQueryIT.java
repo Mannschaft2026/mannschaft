@@ -347,10 +347,15 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         switch (hook) {
             case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireMemberOrConceal(any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireManageOrConceal(any(), any(), any());
-            case GATE_VIEW -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireViewOrConceal(any(), any(), any());
+            // CMP-260905-1630: 未公開の秘匿ゲートが評価済みの結果を渡す 4 引数版（評価済みなら 3 引数版を経由しない）も掛ける。
+            case GATE_ADMIN -> {
+                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any(), any());
+            }
+            case GATE_VIEW -> {
+                Mockito.doAnswer(afterReal).when(manageGate).requireViewOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterReal).when(manageGate).requireViewOrConceal(any(), any(), any(), any());
+            }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireOwnerOrManageOrConceal(any(), any(), any(), any());
         }
