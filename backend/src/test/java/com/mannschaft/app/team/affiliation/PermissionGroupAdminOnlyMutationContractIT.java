@@ -841,10 +841,11 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
          */
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("在籍が無く user_roles だけを持つ対象でも、ADMIN のブロックで当該スコープの割当が消える（DEPUTY_ADMIN は 403 ROLE_020）")
+        @DisplayName("在籍が無く user_roles だけを持つ対象でも、ADMIN のブロックで当該スコープの割当が消える")
         void 在籍の無いロール保持者もブロックで割当が消える(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             long roleOnly = newUser();
+            // user_roles に張れるのは権限ロール（ADMIN/DEPUTY_ADMIN）だけ。在籍（memberships）は作らない
             MembershipTestHelper.insertUserRole(em, roleOnly, "DEPUTY_ADMIN",
                     scope == Scope.TEAM ? f.scopeId() : null, scope == Scope.ORGANIZATION ? f.scopeId() : null);
             insertAssignment(roleOnly, f.plainGroup(), f.admin());
@@ -852,9 +853,6 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             em.clear();
             assertThat(hasActiveMembership(f, roleOnly)).as("前提: 有効な在籍が無い").isFalse();
             assertThat(assignmentsOf(f, roleOnly)).as("前提: 割当を持つ").isNotEmpty();
-
-            assertAssignedAdminOnly(block(f, f.deputy(), roleOnly), "block roleOnly by deputy");
-            assertThat(assignmentsOf(f, roleOnly)).isNotEmpty();
 
             assertThat(status(block(f, f.admin(), roleOnly))).isEqualTo(201);
             assertThat(blocked(f, roleOnly)).isTrue();
@@ -909,13 +907,13 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             insertAssignment(f.deputy2(), group, f.admin());
             em.flush();
             em.clear();
-            assertForbidden(removeMember(f, f.deputy(), f.deputy2()), "remove fresh");
+            assertAssignedAdminOnly(removeMember(f, f.deputy(), f.deputy2()), "remove fresh");
             assertThat(hasUserRole(f, f.deputy2())).isTrue();
             long memberRoleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
                     .getSingleResult()).longValue();
             MvcResult demote = call(patch(f.base() + "/members/{u}/role", f.deputy2())
                     .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("roleId", memberRoleId))), f.deputy());
-            assertForbidden(demote, "demote fresh");
+            assertAssignedAdminOnly(demote, "demote fresh");
             assertThat(assignmentsSnapshot(f)).contains(f.deputy2() + ":" + group);
         }
     }

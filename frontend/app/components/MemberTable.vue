@@ -2,7 +2,7 @@
 import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
-import { classifyLoadError } from '~/utils/loadError'
+import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
@@ -227,9 +227,8 @@ function lockedByAssignment(member: Member): boolean {
 }
 /** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
 function forbiddenReason(error: unknown): string | null {
-  const err = error as { statusCode?: number, status?: number, data?: { error?: { code?: string } } } | null
-  const status = err?.statusCode ?? err?.status
-  return status === 403 && err?.data?.error?.code === 'COMMON_002'
+  // 割当起因の拒否（403 ROLE_020）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
+  return isAssignedMemberAdminOnlyError(error)
     ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
     : null
 }

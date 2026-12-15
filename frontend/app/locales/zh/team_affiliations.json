@@ -87,7 +87,7 @@
       "create": "创建权限组",
       "go_members": "在成员列表中分配",
       "admin_only_notice": "权限组的创建、更改、删除及分配给成员只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）",
-      "org_admin_only_notice": "只有组织管理员本人可以创建、修改、删除权限组或将其分配给成员（兼任 SYSTEM_ADMIN 时也不可以）"
+      "org_admin_only_notice": "只有组织管理员本人可以创建、修改、删除权限组或将其分配给成员（副管理员只能查看；兼任 SYSTEM_ADMIN 时也不可以）"
     },
     "permission_group_list": {
       "empty": "尚未创建权限组",

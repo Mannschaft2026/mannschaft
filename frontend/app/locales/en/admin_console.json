@@ -176,6 +176,7 @@
       "block": "Block",
       "blocked": "Already blocked",
       "blockFailed": "Block failed. The report outcome was not updated.",
+      "blockAssignedAdminOnly": "This person holds permission-group assignments, so only an administrator of this team/organization can block them.",
       "blockWarning": "Blocking removes this person from this scope.",
       "resolve": "Resolve",
       "dismiss": "Dismiss",

@@ -199,6 +199,7 @@ describe('MemberTable — 権限グループ', () => {
     apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } })
     apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
     vi.stubGlobal('confirm', vi.fn(() => true))
+    notificationMocks.error.mockClear()
     await w.get('[data-testid="member-remove-12"]').trigger('click')
     await flushPromises()
     const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')

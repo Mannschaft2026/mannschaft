@@ -26,6 +26,8 @@ import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -986,4 +988,215 @@ class PermissionGroupServiceTest {
         verify(permissionGroupRepository, never()).findByTeamId(anyLong());
     }
 
+}
+
+/**
+ * 戦役 Z-A PR3 の拒否型固定テスト（{@code DenyTypeTestsFrozenGuardTest}・{@code z_a_pr3/deny_type_tests_frozen.tsv}）のうち、
+ * CMP-261211-1354 の後も主張が成り立つ 3 件を、本体を main のまま 1 文字も変えずに置く。
+ *
+ * <p>主張は「敏感権限を含む更新・割当で checkScopeAdminOnly が呼ばれ、拒否時に保存しない」。CMP-261211-1354（2026-12-12 マスター
+ * 裁定）で権限グループの操作はすべて checkScopeAdminOnly になったため、主張はそのまま成り立つ。ただし実装は権限・割当を読む前に
+ * 拒否するようになり、本体が用意する読み取りのスタブが使われない。本体を変えずに残すため、このクラスだけ Mockito の strictness を
+ * LENIENT にする（未使用スタブを失敗にしない。検証している呼び出し・非呼び出しの主張は変わらない）。外側の
+ * {@link PermissionGroupServiceTest} は STRICT_STUBS のまま。権限名を問わない版は外側の CMP-261211-1354 のテストが持つ。</p>
+ *
+ * <p>番人の指紋は同じファイルの @BeforeEach・補助メソッドを名前で引く（先に現れる外側の定義）。このクラスの準備・補助は外側と
+ * 同名・同文の写しで、内容を変えるときは外側と揃えること。</p>
+ */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+@DisplayName("PermissionGroupService 単体テスト（Z-A PR3 の拒否型固定テスト）")
+class PermissionGroupServiceFrozenDenyTypeTest {
+
+    @Mock
+    private PermissionGroupRepository permissionGroupRepository;
+
+    @Mock
+    private PermissionGroupPermissionRepository permissionGroupPermissionRepository;
+
+    @Mock
+    private PermissionRepository permissionRepository;
+
+    @Mock
+    private UserPermissionGroupRepository userPermissionGroupRepository;
+
+    @Mock
+    private AccessControlService accessControlService;
+
+    @Mock
+    private RolePermissionCacheGenerationService cacheGenerationService;
+
+    @Mock
+    private UserRowLockService userRowLockService;
+
+    @Mock
+    private BillingPermissionGroupGuard billingPermissionGroupGuard;
+
+
+    @InjectMocks
+    private PermissionGroupService permissionGroupService;
+
+    @BeforeEach
+    void stubPessimisticGroupLocks() {
+        lenient().when(userRowLockService.lock(anyLong()))
+                .thenReturn(UserRowLockService.UserState.ACTIVE);
+        lenient().when(userRowLockService.lockAll(anyLong(), anyLong()))
+                .thenAnswer(invocation -> {
+                    Long[] userIds = new Long[] {
+                            invocation.getArgument(0, Long.class),
+                            invocation.getArgument(1, Long.class)
+                    };
+                    Map<Long, UserRowLockService.UserState> states = new LinkedHashMap<>();
+                    for (Long userId : userIds) {
+                        states.put(userId, UserRowLockService.UserState.ACTIVE);
+                    }
+                    return states;
+                });
+        lenient().when(accessControlService.isMember(anyLong(), anyLong(), anyString())).thenReturn(true);
+        // 既定は対象スコープの管理者（by-id 操作の存在秘匿判定 concealUnlessScopeAdmin を通す）。
+        lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
+        lenient().when(accessControlService.resolveEffectiveRoleName(anyLong(), anyLong(), anyString()))
+                .thenReturn("DEPUTY_ADMIN");
+        lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
+                .thenAnswer(invocation -> ((List<Long>) invocation.getArgument(0)).stream()
+                        .map(id -> createGroupEntity(id, "locked-" + id)).toList());
+    }
+
+    private static final Long SCOPE_ID = 1L;
+    private static final Long GROUP_ID = 10L;
+    private static final Long USER_ID = 100L;
+    private static final Long CREATED_BY = 200L;
+    private static final Long PERM_ID_1 = 301L;
+    private static final Long PERM_ID_2 = 302L;
+    private static final Long USER_ID_2 = 101L;
+    private static final Long NORMAL_PERM_ID = 303L;
+    private static final Long SENSITIVE_PERM_ID = 304L;
+
+    private PermissionGroupEntity createGroupEntity(Long id, String name) {
+        return PermissionGroupEntity.builder()
+                .id(id)
+                .teamId(SCOPE_ID)
+                .name(name)
+                .targetRole(PermissionGroupEntity.TargetRole.DEPUTY_ADMIN)
+                .createdBy(CREATED_BY)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    private PermissionEntity createPermissionEntity(Long id, String name) {
+        return PermissionEntity.builder()
+                .id(id)
+                .name(name)
+                .displayName(name + " 表示名")
+                .scope(PermissionEntity.Scope.TEAM)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    @Test
+    @DisplayName("F09.14: 既存の敏感権限を外す更新もADMIN専用")
+    void updateSensitivePermissionRemovalRequiresScopeAdmin() {
+        PermissionGroupEntity group = createGroupEntity(GROUP_ID, "paid");
+        PermissionGroupRequest request = new PermissionGroupRequest("paid", "MEMBER", List.of(PERM_ID_1));
+        given(permissionGroupRepository.findByIdForUpdate(GROUP_ID)).willReturn(Optional.of(group));
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_2).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(createPermissionEntity(PERM_ID_2, "SEND_PAID_TIMELINE")));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+        assertThatThrownBy(() -> permissionGroupService.updatePermissionGroup(GROUP_ID, request, USER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(accessControlService).checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+        verify(permissionGroupRepository, never()).save(any());
+        verify(permissionGroupPermissionRepository, never()).deleteByGroupId(anyLong());
+    }
+
+    @Test
+    @DisplayName("F09.14: update で敏感権限を追加する場合も strict ADMIN、拒否時は保存しない")
+    void updatePermissionGroup_sensitiveAdditionRequiresScopeAdminBeforeMutation() {
+        PermissionGroupEntity group = createGroupEntity(GROUP_ID, "normal");
+        PermissionGroupRequest request = new PermissionGroupRequest(
+                "paid", "MEMBER", List.of(SENSITIVE_PERM_ID));
+        given(permissionGroupRepository.findByIdForUpdate(GROUP_ID)).willReturn(Optional.of(group));
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID)
+                        .permissionId(NORMAL_PERM_ID).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(
+                createPermissionEntity(NORMAL_PERM_ID, "MEMBER_MANAGE"),
+                createPermissionEntity(SENSITIVE_PERM_ID, "VIEW_TIMELINE_COST")));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+
+        assertThatThrownBy(() -> permissionGroupService.updatePermissionGroup(GROUP_ID, request, USER_ID))
+                .isInstanceOf(BusinessException.class);
+
+        verify(accessControlService).checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+        verify(permissionGroupRepository, never()).save(any(PermissionGroupEntity.class));
+        verify(permissionGroupPermissionRepository, never()).deleteByGroupId(anyLong());
+    }
+
+    @Test
+    @DisplayName("F09.14: assign の敏感追加・敏感解除・空集合解除は strict ADMIN")
+    void assignPermissionGroups_sensitiveTransitionsRequireScopeAdmin() {
+        PermissionGroupEntity sensitiveGroup = createGroupEntity(GROUP_ID, "paid");
+        PermissionGroupEntity normalGroup = createGroupEntity(NORMAL_PERM_ID, "normal");
+        given(permissionGroupRepository.findByTeamId(SCOPE_ID))
+                .willReturn(List.of(sensitiveGroup, normalGroup));
+        given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
+                UserPermissionGroupEntity.builder().userId(USER_ID).groupId(NORMAL_PERM_ID).build()));
+        given(permissionGroupPermissionRepository.findByGroupId(NORMAL_PERM_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(NORMAL_PERM_ID)
+                        .permissionId(NORMAL_PERM_ID).build()));
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID)
+                        .permissionId(SENSITIVE_PERM_ID).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(
+                createPermissionEntity(NORMAL_PERM_ID, "MEMBER_MANAGE"),
+                createPermissionEntity(SENSITIVE_PERM_ID, "SEND_PAID_TIMELINE")));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+
+        // 通常→敏感（追加）
+        assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                USER_ID, SCOPE_ID, "TEAM",
+                new UserPermissionGroupAssignRequest(List.of(NORMAL_PERM_ID, GROUP_ID)), USER_ID))
+                .isInstanceOf(BusinessException.class);
+        // 敏感→通常（置換）
+        reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
+        given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup, normalGroup));
+        given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
+                UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID)
+                        .permissionId(SENSITIVE_PERM_ID).build()));
+        given(permissionGroupPermissionRepository.findByGroupId(NORMAL_PERM_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(NORMAL_PERM_ID)
+                        .permissionId(NORMAL_PERM_ID).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(
+                createPermissionEntity(NORMAL_PERM_ID, "MEMBER_MANAGE"),
+                createPermissionEntity(SENSITIVE_PERM_ID, "SEND_PAID_TIMELINE")));
+        assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                USER_ID, SCOPE_ID, "TEAM",
+                new UserPermissionGroupAssignRequest(List.of(NORMAL_PERM_ID)), USER_ID))
+                .isInstanceOf(BusinessException.class);
+        // 敏感→空集合（解除）
+        reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
+        given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup));
+        given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
+                UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
+        given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(GROUP_ID)
+                        .permissionId(SENSITIVE_PERM_ID).build()));
+        given(permissionRepository.findByIdIn(anyList())).willReturn(List.of(
+                createPermissionEntity(SENSITIVE_PERM_ID, "SEND_PAID_TIMELINE")));
+        assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of()), USER_ID))
+                .isInstanceOf(BusinessException.class);
+
+        verify(accessControlService, times(3)).checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+        verify(userPermissionGroupRepository, never()).deleteByUserIdAndGroupIdIn(anyLong(), anyList());
+        verify(userPermissionGroupRepository, never()).save(any(UserPermissionGroupEntity.class));
+    }
 }

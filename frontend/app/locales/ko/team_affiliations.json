@@ -87,7 +87,7 @@
       "create": "권한 그룹 만들기",
       "go_members": "멤버 목록에서 할당",
       "admin_only_notice": "권한 그룹의 생성·변경·삭제·멤버 할당은 팀 관리자 본인만 할 수 있습니다(부관리자는 열람만 가능. SYSTEM_ADMIN을 겸해도 불가)",
-      "org_admin_only_notice": "권한 그룹의 생성·변경·삭제와 멤버 할당은 조직 관리자 본인만 할 수 있습니다 (SYSTEM_ADMIN을 겸임하는 경우에도 불가)"
+      "org_admin_only_notice": "권한 그룹의 생성·변경·삭제와 멤버 할당은 조직 관리자 본인만 할 수 있습니다 (부관리자는 열람만 가능하며, SYSTEM_ADMIN을 겸임하는 경우에도 불가)"
     },
     "permission_group_list": {
       "empty": "아직 권한 그룹이 만들어지지 않았습니다",

@@ -573,6 +573,12 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
                 .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
+    /** 割当を持つ対象の除名・ロール変更を ADMIN 本人以外が試みたときの 403（割当起因の ROLE_020。CMP-261211-1354）。 */
+    private void assignedAdminOnly(ResultActions actions) throws Exception {
+        actions.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("ROLE_020"));
+    }
+
     private ResultActions myPermissions(Long userId) throws Exception {
         return mockMvc.perform(get("/api/v1/teams/{slug}/me/permissions", teamSlug)
                         .with(user(userId.toString())))
@@ -670,7 +676,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         void deputyChangeRoleRemovingAffiliationAssignment_forbidden() throws Exception {
             Long memberRoleId = seedDeputyHolding(affDeputyGroupId);
 
-            forbidden(changeRoleToMember(TD, memberRoleId));
+            assignedAdminOnly(changeRoleToMember(TD, memberRoleId));
 
             assertThat(assignedGroupIds(TX)).contains(affDeputyGroupId);
         }
@@ -690,7 +696,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         void deputyChangeRoleRemovingPlainAssignment_forbidden() throws Exception {
             Long memberRoleId = seedDeputyHolding(plainDeputyGroupId);
 
-            forbidden(changeRoleToMember(TD, memberRoleId));
+            assignedAdminOnly(changeRoleToMember(TD, memberRoleId));
 
             assertThat(assignedGroupIds(TX)).contains(plainDeputyGroupId);
         }
@@ -707,7 +713,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
                     .setParameter("pid", schedulesPermId).executeUpdate();
             Long memberRoleId = seedDeputyHolding(plainDeputyGroupId);
 
-            forbidden(changeRoleToMember(TD, memberRoleId));
+            assignedAdminOnly(changeRoleToMember(TD, memberRoleId));
 
             assertThat(assignedGroupIds(TX)).contains(plainDeputyGroupId);
         }

@@ -87,7 +87,7 @@
       "create": "Crear grupo de permisos",
       "go_members": "Asignar desde la lista de miembros",
       "admin_only_notice": "Solo el propio administrador del equipo puede crear, cambiar, eliminar o asignar grupos de permisos (los administradores adjuntos solo pueden verlos; tampoco si además es SYSTEM_ADMIN)",
-      "org_admin_only_notice": "Solo el propio administrador de la organización puede crear, modificar o eliminar grupos de permisos o asignarlos a miembros (tampoco es posible si además tiene SYSTEM_ADMIN)"
+      "org_admin_only_notice": "Solo el propio administrador de la organización puede crear, modificar o eliminar grupos de permisos o asignarlos a miembros (los administradores adjuntos solo pueden verlos; tampoco es posible si además tiene SYSTEM_ADMIN)"
     },
     "permission_group_list": {
       "empty": "Aún no se ha creado ningún grupo de permisos",

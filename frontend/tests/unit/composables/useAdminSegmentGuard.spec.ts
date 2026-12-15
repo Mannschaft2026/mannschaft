@@ -94,6 +94,7 @@ interface GuardState {
   adminLens: boolean
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  isScopeAdminOrDeputy?: boolean
 }
 
 function setup(initial: GuardState) {
@@ -102,6 +103,7 @@ function setup(initial: GuardState) {
   const adminLens = ref(initial.adminLens)
   const isAdmin = ref(initial.isAdmin)
   const isAdminOrDeputy = ref(initial.isAdminOrDeputy)
+  const isScopeAdminOrDeputy = ref(initial.isScopeAdminOrDeputy ?? false)
   const leave = vi.fn()
   const scope = effectScope()
   scope.run(() => useAdminSegmentGuard({
@@ -110,10 +112,11 @@ function setup(initial: GuardState) {
     adminLens: () => adminLens.value,
     isAdmin: () => isAdmin.value,
     isAdminOrDeputy: () => isAdminOrDeputy.value,
+    isScopeAdminOrDeputy: () => isScopeAdminOrDeputy.value,
     policy: ORG_ADMIN_SEGMENT_POLICY,
     leave,
   }))
-  return { tab, ready, adminLens, isAdmin, isAdminOrDeputy, leave, scope }
+  return { tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy, leave, scope }
 }
 
 describe('useAdminSegmentGuard（フルロード相当）', () => {
@@ -167,7 +170,8 @@ describe('useAdminSegmentGuard（フルロード相当）', () => {
     expect(s.leave).toHaveBeenCalledTimes(1)
     s.adminLens.value = true
     await nextTick()
-    s.isAdmin.value = false
+    // 権限グループはスコープの ADMIN・DEPUTY_ADMIN 割当で判定する（CMP-261211-1354）。その喪失で差し戻す
+    s.isScopeAdminOrDeputy.value = false
     await nextTick()
     expect(s.leave).toHaveBeenCalledTimes(2)
     s.scope.stop()

@@ -21,6 +21,7 @@ import com.mannschaft.app.role.repository.TeamRolePermissionRepository;
 import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.dto.ScopeRoleUserContact;
@@ -139,21 +140,16 @@ public class RoleService {
     }
 
     /**
-     * 束1 権限昇格根治（Service 層二重防御）: ロール変更・除名の操作者が当該スコープの
-     * ADMIN/DEPUTY_ADMIN であることを要求する。違反時は 403（COMMON_002）。
+     * 操作者が当該スコープの ADMIN 本人であることを要求する（{@code AccessControlService#checkScopeAdminOnly} と同じ意味。
+     * SYSTEM_ADMIN は兼任でも拒否）。権限グループの割当を持つ対象の除名・ロール変更の判定（CMP-261211-1354）に使う。
      *
-     * <p>本メソッドは {@link com.mannschaft.app.common.AccessControlService} を注入せずに
-     * {@code user_roles}＋{@code roles} を直接引く「ローカル私設ヘルパー」である。
-     * AccessControlService は RoleService に依存するため、逆に注入すると DI 循環が発生する。
-     * ADMIN/DEPUTY_ADMIN は {@code user_roles} 由来の権限ロールであり判定に memberships は不要
-     * （所属ロール MEMBER/SUPPORTER では権限昇格・除名を許可しない）。</p>
+     * <p>AccessControlService は RoleService に依存するため、注入すると DI 循環になる。そのため {@code user_roles}＋{@code roles} を
+     * 直接引くローカル私設ヘルパーとして持つ。</p>
      *
-     * @param scopeId     スコープ ID（チーム ID or 組織 ID）
-     * @param scopeType   スコープ種別（{@code TEAM} or {@code ORGANIZATION}）
-     * @param actorUserId 操作者ユーザー ID
-     * @throws BusinessException 操作者が ADMIN/DEPUTY_ADMIN でない場合（COMMON_002）
+     * @param deniedCode SYSTEM_ADMIN 以外を拒否するときのエラーコード（割当起因の拒否は ROLE_020）。SYSTEM_ADMIN（兼任を含む）は
+     *                   checkScopeAdminOnly と同じ COMMON_002 で拒否する（運用管理専用で、割当の有無が理由ではないため）
      */
-    private void requireActorScopeAdminOnly(Long scopeId, String scopeType, Long actorUserId) {
+    private void requireActorScopeAdminOnly(Long scopeId, String scopeType, Long actorUserId, ErrorCode deniedCode) {
         // checkScopeAdminOnly と同じ意味: SYSTEM_ADMIN（監査 read-only）は兼任でも無条件拒否。
         // AccessControlService#isSystemAdmin と同じ下位層の判定（existsSystemAdminByUserId）を使う。
         boolean systemAdmin = userRoleRepository.existsSystemAdminByUserId(actorUserId) > 0;
@@ -164,7 +160,7 @@ public class RoleService {
                 .filter("ADMIN"::equals)
                 .isPresent();
         if (!isAdmin) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
+            throw new BusinessException(systemAdmin ? CommonErrorCode.COMMON_002 : deniedCode);
         }
     }
 
@@ -218,7 +214,8 @@ public class RoleService {
     private void requireActorScopeAdminIfTargetHasAssignments(Long scopeId, String scopeType, Long targetUserId,
                                                               Long actorUserId) {
         if (rolePermissionCleanupService.hasAssignmentsInScope(targetUserId, scopeId, scopeType)) {
-            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId);
+            // 割当起因の拒否は ROLE_020（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）
+            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId, RoleErrorCode.ROLE_020);
         }
     }
 

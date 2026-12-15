@@ -87,7 +87,7 @@
       "create": "Create permission group",
       "go_members": "Assign from the member list",
       "admin_only_notice": "Only the team admin themselves can create, change, delete or assign permission groups (deputy admins can only view them; not possible when also a SYSTEM_ADMIN)",
-      "org_admin_only_notice": "Only the organization admin themselves can create, change, or delete permission groups or assign them to members (not possible when also holding SYSTEM_ADMIN)"
+      "org_admin_only_notice": "Only the organization admin themselves can create, change, or delete permission groups or assign them to members (deputy admins can only view them; not possible when also holding SYSTEM_ADMIN)"
     },
     "permission_group_list": {
       "empty": "No permission groups have been created yet",

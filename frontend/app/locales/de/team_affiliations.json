@@ -87,7 +87,7 @@
       "create": "Berechtigungsgruppe erstellen",
       "go_members": "In der Mitgliederliste zuweisen",
       "admin_only_notice": "Berechtigungsgruppen erstellen, ändern, löschen oder zuweisen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen; auch nicht, wer zugleich SYSTEM_ADMIN ist)",
-      "org_admin_only_notice": "Nur der Organisationsadministrator selbst kann Berechtigungsgruppen erstellen, ändern, löschen oder Mitgliedern zuweisen (auch nicht bei gleichzeitiger SYSTEM_ADMIN-Rolle)"
+      "org_admin_only_notice": "Nur der Organisationsadministrator selbst kann Berechtigungsgruppen erstellen, ändern, löschen oder Mitgliedern zuweisen (stellvertretende Administratoren können sie nur ansehen; auch nicht bei gleichzeitiger SYSTEM_ADMIN-Rolle)"
     },
     "permission_group_list": {
       "empty": "Es wurden noch keine Berechtigungsgruppen erstellt",

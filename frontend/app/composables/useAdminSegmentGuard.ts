@@ -9,15 +9,22 @@
  * ready 前は roleName=null で isAdmin=false に見えるため、ここで判定すると正当な管理者を追い返す。
  */
 
-/** 管理タブ key → 必要な権限（admin=ADMIN 限定 / adminOrDeputy=副管理者以上）。 */
-export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy'
+/**
+ * 管理タブ key → 必要な権限（admin=ADMIN 限定 / adminOrDeputy=副管理者以上 /
+ * scopeAdminOrDeputy=スコープの ADMIN・DEPUTY_ADMIN 割当がある者。SYSTEM_ADMIN 単独は不可）。
+ */
+export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy' | 'scopeAdminOrDeputy'
 export type AdminSegmentPolicy = Readonly<Record<string, AdminSegmentRequirement>>
 
-/** 組織: 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。 */
+/**
+ * 組織: 招待・参加申請は副管理者以上、権限グループはスコープの ADMIN・DEPUTY_ADMIN（チーム画面の canViewPermissionGroups と
+ * 同じ基準。閲覧は副管理者も可、操作は ADMIN 本人だけ。SYSTEM_ADMIN 単独は一覧 API が 403 なので出さない。CMP-261211-1354）、
+ * その他（サポーター/機能設定）は管理者のみ。
+ */
 export const ORG_ADMIN_SEGMENT_POLICY: AdminSegmentPolicy = {
   'invites': 'adminOrDeputy',
   'join-requests': 'adminOrDeputy',
-  'permission-groups': 'admin',
+  'permission-groups': 'scopeAdminOrDeputy',
   'supporters': 'admin',
   'modules': 'admin',
 }
@@ -41,6 +48,8 @@ export interface AdminSegmentGuardInput {
   adminLens: boolean
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  /** スコープの ADMIN・DEPUTY_ADMIN 割当があるか（SYSTEM_ADMIN 単独は false）。scopeAdminOrDeputy のタブで使う。 */
+  isScopeAdminOrDeputy?: boolean
   policy: AdminSegmentPolicy
 }
 
@@ -50,6 +59,7 @@ export function shouldLeaveAdminSegment(input: AdminSegmentGuardInput): boolean 
   const requirement = input.policy[input.tab]
   if (!requirement) return false
   if (!input.adminLens) return true
+  if (requirement === 'scopeAdminOrDeputy') return !input.isScopeAdminOrDeputy
   return requirement === 'admin' ? !input.isAdmin : !input.isAdminOrDeputy
 }
 
@@ -59,6 +69,8 @@ export interface UseAdminSegmentGuardOptions {
   adminLens: () => boolean
   isAdmin: () => boolean
   isAdminOrDeputy: () => boolean
+  /** スコープの ADMIN・DEPUTY_ADMIN 割当があるか（scopeAdminOrDeputy のタブを使う policy では必須）。 */
+  isScopeAdminOrDeputy?: () => boolean
   policy: AdminSegmentPolicy
   /** 差し戻し（ダッシュボードへの遷移）。 */
   leave: () => void
@@ -70,9 +82,10 @@ export interface UseAdminSegmentGuardOptions {
  */
 export function useAdminSegmentGuard(options: UseAdminSegmentGuardOptions): void {
   watch(
-    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy],
-    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy]) => {
-      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, policy: options.policy })) {
+    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy,
+      () => options.isScopeAdminOrDeputy?.() ?? false],
+    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy]) => {
+      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy, policy: options.policy })) {
         options.leave()
       }
     },
