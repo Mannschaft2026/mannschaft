@@ -208,7 +208,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     void 上限時間後には追加認証から戻っても新たな確定はしない() {
         var purchase = allowPurchase(null);
         purchase.assignPaymentIntent("pi_purchase");
-        ReflectionTestUtils.setField(purchase, "createdAt", LocalDateTime.now().minusMinutes(31));
+        ReflectionTestUtils.setField(purchase, "createdAt", LocalDateTime.now(wallClock).minusMinutes(31));
         given(stripe.retrieve("pi_purchase")).willReturn(intent("requires_confirmation", null));
 
         assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
