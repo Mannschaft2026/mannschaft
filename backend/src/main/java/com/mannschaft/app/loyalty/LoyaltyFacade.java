@@ -88,7 +88,8 @@ public class LoyaltyFacade {
         operatorRead(actor, team); policy.requireActiveTeam(team); return query.operationCatalog(team);
     }
     public ProgramSettings settings(Long actor, Long team) {
-        settingsAdmin(actor, team); policy.requireWithinContentCapForRead(actor, team); return query.settings(team);
+        policy.requireActiveActor(actor); policy.requireSettingsAdminForRead(actor, team); policy.requireActiveTeam(team);
+        return query.settings(team);
     }
     public ProgramSettings updateSettings(Long actor, Long team, UpdateProgramRequest body) {
         settingsAdmin(actor, team); return settingsWriter.updateProgram(team, body);
@@ -235,7 +236,7 @@ public class LoyaltyFacade {
     }
     /** スタッフ向けの読み取り: 受付権限に親チーム上限を AND する（CMP-261124-0159 PR-Z4。書き込みの operator は従来どおり）。 */
     private void operatorRead(Long actor, Long team) {
-        operator(actor, team); policy.requireWithinContentCapForRead(actor, team);
+        policy.requireActiveActor(actor); policy.requireOperatorForRead(actor, team);
     }
     private void settingsAdmin(Long actor, Long team) {
         policy.requireActiveActor(actor); policy.requireSettingsAdmin(actor, team); policy.requireActiveTeam(team);

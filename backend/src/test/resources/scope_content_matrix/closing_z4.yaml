@@ -1,5 +1,6 @@
 # CMP-261124-0159 PR-Z4: 締めで残った経路（行動メモ・管理モジュール・監査ログ・連絡先・ポイント・帰省予定・資格）の親チーム上限。
-# 権限あり=既存の認可どおり（ALLOW / 既存の追加認可の拒否は STATUS）、権限なし=部外者と同一応答（既定）。
+# 権限あり=既存の認可どおり（ALLOW）、権限なし=部外者と同一応答（既定。status・error.code・error.message の完全一致。
+# 連絡先は上限による拒否も既存の 403 CONTACT_007 のまま）。
 package: closing_z4
 routes:
   - id: R-actionmemo-1
@@ -9,7 +10,6 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: STATUS:403
   - id: R-admin-1
     method: GET
     path: /api/v1/teams/{teamId}/admin/modules
@@ -28,7 +28,6 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: STATUS:403
   - id: R-loyalty-2
     method: GET
     path: /api/v1/teams/{teamId}/loyalty/operation-catalog

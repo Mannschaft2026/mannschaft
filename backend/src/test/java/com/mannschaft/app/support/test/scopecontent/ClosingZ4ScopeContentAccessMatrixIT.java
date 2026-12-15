@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * CMP-261124-0159 PR-Z4: 締めで残った経路の親チーム上限 Matrix IT（AC-0159-25・F00 §20.5.7）。
  *
  * <p>表: {@code scope_content_matrix/closing_z4.yaml}。管理者・権限の判定が user_roles だけを見ていた読み取り（行動メモ・管理モジュール・
- * 監査ログ・連絡先・ポイントのスタッフ向け・資格の一覧）と、在籍だけを見ていた読み取り（帰省予定）に上限を AND した。非公開チームでは
+ * 監査ログ・連絡先・ポイントのスタッフ向け・資格の一覧）に上限を AND した。帰省予定は既存の判定（role_kind=MEMBER の在籍必須）で上限の内側。非公開チームでは
  * 正式メンバー以上だけが既存の認可どおり読め、在籍サポーター・ゲスト・部外者・他チーム・他組織・ロールだけ残った元管理者・非在籍の
  * 親組織 ADMIN は部外者と同一応答。</p>
  */
@@ -85,14 +85,19 @@ class ClosingZ4ScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixI
     }
 
     @Test
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの帰省予定の閲覧が本戦役前と同一（2xx）")
-    void 公開チームのサポーターは従来どおり() throws Exception {
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）でも帰省予定は本戦役前どおり: 正式メンバーは 2xx、在籍サポーターは部外者と同一の拒否（role_kind=MEMBER の在籍が必須の既存判定）")
+    void 公開チームの帰省予定は本戦役前どおり() throws Exception {
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
         String member = String.valueOf(fixture.user(Actor.MEMBER));
         for (String path : List.of("/api/v1/teams/" + fixture.teamSlug + "/members/" + member + "/return-stay-plans",
                 "/api/v1/teams/" + fixture.teamSlug + "/members/return-stay-plans?memberIds=" + member)) {
-            Response r = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.SUPPORTER));
-            assertThat(r.status()).as("%s 公開チームのサポーター: %s", path, r).isBetween(200, 299);
+            Response ok = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.MEMBER));
+            assertThat(ok.status()).as("%s 公開チームの正式メンバー: %s", path, ok).isBetween(200, 299);
+            Response supporter = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.SUPPORTER));
+            Response outsider = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+            assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider).isTrue();
+            assertThat(sameAsOutsider(supporter, outsider)).as("%s 公開チームの在籍サポーターも以前どおり拒否: actual=%s outsider=%s",
+                    path, supporter, outsider).isTrue();
         }
     }
 

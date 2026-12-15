@@ -3466,13 +3466,14 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 3. 置き換え後、ArchUnit `ScopeContentAccessGateCoverageTest` が全パッケージで緑（直呼び 0・許可リストは理由付き）であることを確認する。
 4. `ScopeContentAccessMatrixIT` は本節の表（門・Resolver の行）から読み取りエンドポイントを表駆動で生成し、§20.6 の検証を行う。
 
-**PR-Z4（締めで残った経路の判定。origin/main 2026-12-12）**: 管理者・権限の判定が `user_roles` だけを見る読み取りは、在籍を失ってロールだけが残った元管理者に非公開チームの中身を読ませていたため、上限を AND した（区分 (a)。従来の判定を通過する SYSTEM_ADMIN は免除）。構築子の署名が D-5 凍結ストアの照合キーになっている Service（`ActionMemoAdminService`・`ContactableMemberService`）と、テストへの波及が大きい `AuditLogQueryService` は、コントローラに `@PreAuthorize("@accessGuard.withinTeamContentCap(authentication, #teamId)")`（新設。公開側のチームでは常に真）を付けて AND した。固定は `ClosingZ4ScopeContentAccessMatrixIT`（`closing_z4.yaml`）。
+**PR-Z4（締めで残った経路の判定。origin/main 2026-12-12）**: 管理者・権限の判定が `user_roles` だけを見る読み取りは、在籍を失ってロールだけが残った元管理者に非公開チームの中身を読ませていたため、上限を AND した（区分 (a)。従来の判定を通過する SYSTEM_ADMIN は免除）。構築子の署名が D-5 凍結ストアの照合キーになっている Service（`ActionMemoAdminService`・`ContactableMemberService`）と、テストへの波及が大きい `AuditLogQueryService` は、コントローラで AND した（管理者専用の行動メモ・監査ログ・管理モジュールは既存の `@accessGuard.isScopeAdminWithinContentCap`、連絡先はコントローラで門の `isBeyondTeamContentCap` を見て既存と同一の 403 `CONTACT_007`）。SYSTEM_ADMIN の免除を新しい場所から直接呼ばない（`SysAdminBypassGuardTest` の基準線を増やさない。docs/security/03_role_authority_model.md）: 閲覧者本人の読み取りは門の承認済みの (a) 区分（`hasScopeAdminOrPermission`・`isScopeAdmin`）を通し、表せない経路は免除なし（区分 (b)）にした。固定は `ClosingZ4ScopeContentAccessMatrixIT`（`closing_z4.yaml`）。
 
 | 経路 | 判定 | 実装 |
 |---|---|---|
-| 行動メモ（メンバーの WORK メモ・R-actionmemo-1）・管理モジュール一覧（R-admin-1）・監査ログ（R-auth-1）・連絡先申請可能メンバー（R-contact-1） | 門（区分 (a)） | コントローラの `withinTeamContentCap` |
-| ポイントのスタッフ向け読み取り（受付操作・設定・承認申請の一覧と詳細。R-loyalty-2〜5） | 門（区分 (a)） | `LoyaltyAccessPolicy#requireWithinContentCapForRead`（書き込みの `requireOperator`・`requireSettingsAdmin` は従来どおり） |
-| 帰省予定（チームに共有された他メンバーの予定。R-returnstayplan-1・2） | 門（区分 (a)） | `ReturnStayPlanAccessGuard#requireAuthorizedTeamId`（在籍だけを見ていた。非公開チームでは在籍サポーターも非在籍と同一の TEAM_ACCESS_DENIED） |
+| 行動メモ（メンバーの WORK メモ・R-actionmemo-1）・管理モジュール一覧（R-admin-1）・監査ログ（R-auth-1） | 門 | コントローラの `@PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")`（既存の SYSTEM_ADMIN の扱いのまま） |
+| 連絡先申請可能メンバー（R-contact-1） | 門（区分 (b)） | コントローラで `isBeyondTeamContentCap` なら既存と同一の 403 `CONTACT_007`。在籍の無い SYSTEM_ADMIN は非公開チームでは拒否（新たな免除を足さないため） |
+| ポイントのスタッフ向け読み取り（受付操作・設定・承認申請の一覧と詳細。R-loyalty-2〜5） | 門（区分 (a)） | `LoyaltyAccessPolicy#requireOperatorForRead`（門の `hasScopeAdminOrPermission`）・`#requireSettingsAdminForRead`（門の `isScopeAdmin`）。書き込みの `requireOperator`・`requireSettingsAdmin` は従来どおり |
+| 帰省予定（チームに共有された他メンバーの予定。R-returnstayplan-1・2） | 門（既存で上限の内側） | `ReturnStayPlanAccessGuard#requireAuthorizedTeamId` は `role_kind='MEMBER'` の有効な在籍を必須にしており、サポーターは公開・非公開を問わず以前から拒否（コード変更なし） |
 | 資格（カテゴリ・自分の資格・資格詳細・証明書 URL・マトリクス・検索・CSV。R-skill-1〜7） | 門 | カテゴリ・自分の資格は既存の `checkRegularMemberOrAbove`（在籍必須）、詳細・証明書は既存の秘匿ゲート（AC-0159-94）、マトリクス・検索・CSV は `SkillViewerAccessGuard` に上限を AND |
 | 本人のポイント残高・履歴（R-loyalty-1・6） | 対象外 | 本人資産（本人が顧客として得たポイント。殿裁定の「本人資産は上限対象外」） |
 | 課金の権利サマリ・ベータ特典・運営の親組織候補（R-billing-1〜3） | 対象外 | 契約・運営の情報でチームの中身ではない |

@@ -55,13 +55,24 @@ public class LoyaltyAccessPolicy {
     }
 
     /**
-     * スタッフ・管理者向けの読み取り（受付操作の一覧・設定・承認申請の一覧と詳細）に親チーム上限を AND する（CMP-261124-0159 PR-Z4）。
-     * 管理者・権限の判定は user_roles だけを見るため、非公開チームでは在籍を失ってロールだけが残った元管理者を、権限の無い人と同一の
-     * LOYALTY_002 で拒否する。閲覧者本人の読み取り（区分 (a)）で、従来の判定を通過した SYSTEM_ADMIN は免除する。
-     * 書き込みの判定（{@link #requireOperator}・{@link #requireSettingsAdmin}）は本戦役前と同一のまま。
+     * スタッフ向けの読み取り（受付操作の一覧・承認申請の一覧と詳細）の受付権限（CMP-261124-0159 PR-Z4）。
+     * 判定は {@link #requireOperator} と同じ管理者・委任権限に、共通の門の管理権限照会（{@link ScopeContentAccessGate#hasScopeAdminOrPermission}。
+     * 非公開チームでは在籍の無いロールを管理者扱いしない）を使う。拒否は権限の無い人と同一の LOYALTY_002。書き込みは {@link #requireOperator} のまま。
      */
-    public void requireWithinContentCapForRead(Long actor, Long team) {
-        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(actor, team, "TEAM")) {
+    public void requireOperatorForRead(Long actor, Long team) {
+        if (actor == null || actor <= 0 || team == null || team <= 0
+                || !scopeContentAccessGate.hasScopeAdminOrPermission(actor, team, "TEAM", "TEAM_LOYALTY_OPERATE")) {
+            throw new BusinessException(LoyaltyErrorCode.LOYALTY_002);
+        }
+    }
+
+    /**
+     * 設定の読み取りの管理者判定（CMP-261124-0159 PR-Z4）。{@link #requireSettingsAdmin} と同じ管理者判定に、共通の門の
+     * {@link ScopeContentAccessGate#isScopeAdmin}（非公開チームでは在籍の無いロールを管理者扱いしない）を使う。書き込みは従来どおり。
+     */
+    public void requireSettingsAdminForRead(Long actor, Long team) {
+        if (actor == null || actor <= 0 || team == null || team <= 0
+                || !scopeContentAccessGate.isScopeAdmin(actor, team, "TEAM")) {
             throw new BusinessException(LoyaltyErrorCode.LOYALTY_002);
         }
     }
