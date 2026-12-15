@@ -516,9 +516,9 @@ R-ws-2	WS	convertAndSend	com.mannschaft.app.chat.service.ChatChannelEventPublish
 R-ws-3	WS	convertAndSend	com.mannschaft.app.chat.service.ChatMessagePublisher#send	WS	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	移行済み
 R-ws-4	WS	convertAndSend	com.mannschaft.app.corkboard.event.CorkboardEventListener#onCorkboardEvent	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-ws-5	WS	convertAndSend	com.mannschaft.app.match.live.MatchLiveBroadcastListener#onMatchLiveUpdate	WS	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
-R-ws-6	WS	convertAndSendToUser	com.mannschaft.app.notification.service.NotificationDispatchService#sendViaWebSocket	WS	PR-WS		未移行
+R-ws-6	WS	convertAndSendToUser	com.mannschaft.app.notification.service.NotificationDispatchService#sendViaWebSocket	WS	PR-WS	NotificationDispatchTeamContentCapTest	移行済み
 R-ws-7	WS	convertAndSend	com.mannschaft.app.reservation.EmergencyClosureBroadcastListener#onEmergencyClosureConfirmed	WS	PR-WS	TeamContentWebSocketRevocationIT#ロール変更の直後から届かない	移行済み
 R-ws-8	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishEmergency	WS	PR-WS	SignageWebSocketAuthorizationIT	移行済み
 R-ws-9	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishSlideUpdate	WS	PR-WS	SignageWebSocketAuthorizationIT	移行済み
 R-ws-10	WS	convertAndSend	com.mannschaft.app.village.service.VillageLobbyPresenceService#broadcast	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
-R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	WS	PR-WS		未移行
+R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	対象外	PR-WS	WebSocketRelayMultiNodeIntegrationTest	移行済み
