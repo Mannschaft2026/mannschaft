@@ -9,6 +9,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -54,6 +56,7 @@ class BillingContractServiceTest {
     @Mock private BillingOperationAuthorizer billingOperationAuthorizer;
     /** PR6a: 旧経路の pointer ガード（AC-20/21）・D3 の検疫貫通で新たに必要になった協調相手。 */
     @Mock private BillingContractOperationSagaService billingContractOperationSagaService;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private BillingContractService service;
 
@@ -68,7 +71,7 @@ class BillingContractServiceTest {
                 planRepository, planFeatureRepository, featureCatalogRepository, planPriceBandRepository,
                 scopeMemberCountService, cacheEvictor, FIXED_CLOCK, billingPaymentGateway,
                 billingPriceResolver, issuanceService, billingOperationAuthorizer,
-                billingContractOperationSagaService);
+                billingContractOperationSagaService, new TransactionTemplate(transactionManager));
     }
 
     private PlanEntity plan(String key, boolean enabled) {
@@ -328,12 +331,15 @@ class BillingContractServiceTest {
     void cancelContract_wrongScope_throwsNotFound() {
         UUID cid = UUID.randomUUID();
         BillingContractEntity contract = activeContract(cid, EntitlementScopeKind.TEAM, 99L, ContractKind.PLAN, "FULL");
+        contract.setPriceJpySnapshot(2000);
+        contract.setPspSubscriptionRef("sub_other_scope");
         given(billingContractRepository.findByIdAndDeletedAtIsNull(cid)).willReturn(Optional.of(contract));
 
         assertThatThrownBy(() -> service.cancelContract(EntitlementScopeKind.TEAM, 10L, cid, 7L))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(EntitlementErrorCode.CONTRACT_NOT_FOUND);
+        verify(billingContractOperationSagaService, never()).captureCustomerLink(any());
     }
 
     @Test
