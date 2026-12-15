@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { computed, defineComponent, ref, nextTick } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import PersonReportDialog from './PersonReportDialog.vue'
 const { api, state } = vi.hoisted(() => ({ api: vi.fn(), state: { open: true } }))
 mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => state.open))
@@ -10,12 +11,23 @@ mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 const stubs = { Button: { props: ['label', 'disabled'], template: '<button :disabled="disabled">{{ label }}</button>' }, Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' } }
 const page = (content: unknown[]) => ({ data: { content, number: 0, totalPages: 1 } })
-const mountDialog = () => mount(PersonReportDialog, { props: { targetType: 'USER', targetKey: '123' }, global: { stubs, mocks: { $t: (key: string) => key } } })
+const dialogOptions = {
+  props: { targetType: 'USER' as const, targetKey: '123' },
+  global: { stubs, mocks: { $t: (key: string) => key } },
+}
+const mountDialog = () => mount(PersonReportDialog, dialogOptions)
 describe('person reports', () => {
   beforeEach(() => { api.mockReset(); state.open = true })
-  it('does not allow submission without shared scopes', async () => {
+  it('loads the registered dialog and prevents submission without shared scopes', async () => {
     api.mockResolvedValue(page([]))
-    const wrapper = mountDialog()
+    const RegisteredPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
+    const host = defineComponent({
+      components: { RegisteredPersonReportDialog },
+      template: '<RegisteredPersonReportDialog target-type="USER" target-key="123" />',
+    })
+    const wrapper = mount(host, { global: dialogOptions.global })
+    await vi.dynamicImportSettled()
+    await flushPromises()
     await wrapper.get('[data-testid="person-report-open"]').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('adminConsole.personReports.emptyScopes')
     expect(wrapper.get('[data-testid="person-report-submit"]').attributes('disabled')).toBeDefined()

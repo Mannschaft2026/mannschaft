@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import PersonReportDialog from '~/components/person-report/PersonReportDialog.vue'
+import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import type { SocialProfile } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
 
 const extendedScopeOpen = useExtendedScopeOpen()
+const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
 const route = useRoute()
 const handle = computed(() => route.params.handle as string)
 const socialApi = useSocialProfileApi()
@@ -45,7 +46,7 @@ watch(handle, loadProfile)
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
+    <ExtendedPersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
 
     <template v-else-if="profile">

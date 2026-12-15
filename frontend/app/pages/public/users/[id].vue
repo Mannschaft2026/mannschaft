@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PersonReportDialog from '~/components/person-report/PersonReportDialog.vue'
+import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import dayjs from 'dayjs'
 import type { FetchError } from 'ofetch'
 import type { PublicUserPostSummary, PublicUserProfile, SpringPage } from '~/types/public'
@@ -20,6 +20,7 @@ definePageMeta({
 
 const authStore = useAuthStore()
 const extendedScopeOpen = useExtendedScopeOpen()
+const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
 const route = useRoute()
 const { t } = useI18n()
 const { fetchPublicUserProfile, fetchPublicUserPosts } = usePublicApi()
@@ -130,7 +131,7 @@ function formatMemberSince(dateStr: string): string {
 
 <template>
   <div v-if="userProfile" data-testid="public-user-profile" class="space-y-10">
-    <ClientOnly><PersonReportDialog v-if="authStore.isAuthenticated && extendedScopeOpen" :key="String(rawId)" target-type="USER" :target-key="String(rawId)" /></ClientOnly>
+    <ClientOnly><ExtendedPersonReportDialog v-if="authStore.isAuthenticated && extendedScopeOpen" :key="String(rawId)" target-type="USER" :target-key="String(rawId)" /></ClientOnly>
     <!-- プロフィールヘッダー -->
     <section class="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-6">
       <div class="shrink-0">
