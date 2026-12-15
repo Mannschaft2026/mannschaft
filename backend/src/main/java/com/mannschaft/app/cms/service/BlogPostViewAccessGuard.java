@@ -26,9 +26,9 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  *       DEPUTY_ADMIN。作者本人でも MEMBER は通さない。CMP-261207-0832）→ 通す。
  *       <b>閲覧判定はしない</b>（スコープ管理者は F00 上は他人の下書きを閲覧できないが、編集はできる。
  *       閲覧判定を前に置くと管理者の編集が壊れる）。</li>
- *   <li>書込不可で閲覧不可 → 不存在と同一の 404 CMS_001。「閲覧可」は読取の詳細経路と揃え、記事の属するスコープ
- *       （チーム/組織）を閲覧できること（論理削除・アーカイブ・不存在のスコープは閲覧不可）と記事自体を閲覧できることの
- *       両方を求める。</li>
+ *   <li>書込不可で閲覧不可 → 不存在と同一の 404（既定は CMS_001、メディアアップロード URL 発行は STORAGE_005）。
+ *       「閲覧可」は読取の詳細経路と揃え、記事の属するスコープ（チーム/組織）を閲覧できること（論理削除・アーカイブ・
+ *       不存在のスコープは閲覧不可）と記事自体を閲覧できることの両方を求める。</li>
  *   <li>書込不可で閲覧可 → 403（既定は COMMON_002。public-visible は PUBLIC_011）。</li>
  * </ol>
  * <p>書込可否の判定は本クラスの {@link #canWrite} が唯一の正本である（旧 {@code checkWriteAccess} の重複3か所を
@@ -145,11 +145,17 @@ final class BlogPostViewAccessGuard {
      */
     static void assertWritableOrHide(ContentVisibilityChecker checker, BlogPostEntity post, Long actorUserId,
                                      boolean writable, ErrorCode forbidden) {
+        assertWritableOrHide(checker, post, actorUserId, writable, forbidden, CmsErrorCode.POST_NOT_FOUND);
+    }
+
+    /** 書込の門。不存在のエラーコードが異なる経路にも同じ書込・可視性の判定順を適用する。 */
+    static void assertWritableOrHide(ContentVisibilityChecker checker, BlogPostEntity post, Long actorUserId,
+                                     boolean writable, ErrorCode forbidden, ErrorCode notFound) {
         if (writable) {
             return;
         }
         if (!isViewable(checker, post, actorUserId)) {
-            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+            throw new BusinessException(notFound);
         }
         throw new BusinessException(forbidden);
     }

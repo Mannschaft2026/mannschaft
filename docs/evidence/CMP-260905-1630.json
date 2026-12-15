@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260905-1630",
+  "scope": "app",
+  "implementation": {
+    "pr": 5700,
+    "sha": "9e32b4584f3ff803e9e74dd3552a3093bbbbb829"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "非表示のシフト表に対するサマリーと関連する参照系で可視性方針を揃え、公開側の既存の権限判定を維持する",
+      "tests": [
+        {"name": "シフト参照の可視性・応答契約", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentContractIT.java"},
+        {"name": "参照経路の網羅性", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentCoverageGuardTest.java"}
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "変更依頼の受付状態を画面に反映し、受付中の通常の送信と一覧表示を維持する",
+      "tests": [
+        {"name": "管理者の下書き・受付中の実機検証", "evidence": "docs/evidence/CMP-260905-1630-verification.md"},
+        {"name": "参照系と変更依頼のSQL件数", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java"}
+      ]
+    }
+  ],
+  "ci": [{"runId": 49183525464}],
+  "stages": {
+    "review": {"status": "passed", "evidence": "docs/evidence/CMP-260905-1630-verification.md"},
+    "real": {"status": "passed", "evidence": "docs/evidence/CMP-260905-1630-verification.md"},
+    "exploratory": {"status": "passed", "evidence": "docs/evidence/CMP-260905-1630-verification.md"}
+  },
+  "regressions": [
+    {
+      "description": "関連しない非同期SQLを対象操作の計測に含めず、既存の期待件数を検証する",
+      "test": "ShiftTxFacadeRaceAndQueryIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48927445066/job/150486558797",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49183525464/job/151303616915"
+    }
+  ]
+}

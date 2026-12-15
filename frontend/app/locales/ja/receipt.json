@@ -31,6 +31,15 @@
         "sendEmail": "メール送信"
       },
       "dialog": {
+        "moreMembers": "さらに表示",
+        "noMembers": "登録受領者がいません",
+        "recipientSelect": "登録受領者",
+        "externalRecipient": "外部受領者（手入力）",
+        "memberError": "メンバーを取得できませんでした",
+        "defaultsError": "候補を取得できませんでした",
+        "retry": "再試行",
+        "postalCode": "郵便番号",
+        "address": "住所",
         "issueTitle": "領収書を発行",
         "recipientName": "宛名",
         "recipientNamePlaceholder": "例: 山田 太郎",

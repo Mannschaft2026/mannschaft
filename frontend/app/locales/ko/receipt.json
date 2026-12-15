@@ -31,6 +31,15 @@
         "sendEmail": "이메일 전송"
       },
       "dialog": {
+        "moreMembers": "더 보기",
+        "noMembers": "등록된 수신인이 없습니다",
+        "recipientSelect": "등록된 수신인",
+        "externalRecipient": "외부 수신인 (직접 입력)",
+        "memberError": "멤버를 불러오지 못했습니다",
+        "defaultsError": "기본값을 불러오지 못했습니다",
+        "retry": "다시 시도",
+        "postalCode": "우편번호",
+        "address": "주소",
         "issueTitle": "영수증 발행",
         "recipientName": "수신인",
         "recipientNamePlaceholder": "예: 야마다 다로",

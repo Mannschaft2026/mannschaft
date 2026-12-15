@@ -15,11 +15,12 @@ const { t } = useI18n()
 const {
   atRiskStudents,
   loading,
+  listPhase,
   resolving,
   statusFilter,
   loadAtRiskStudents,
   resolveViolation,
-} = useAttendanceEvaluation()
+} = useAttendanceEvaluation(teamSlug)
 
 const evaluationApi = useAttendanceEvaluationApi()
 const { executeDisclose, executeWithhold } = useAttendanceDisclosure()
@@ -43,15 +44,29 @@ const filterOptions = computed(() => [
   { label: 'WARNING', value: 'WARNING' as EvaluationStatus },
 ])
 
-watch(selectedStatus, (val) => {
-  statusFilter.value = val ? [val] : []
-  void loadAtRiskStudents(teamSlug.value)
+async function reloadList(): Promise<void> {
+  if (gateState.value !== 'ok') return
+  await loadAtRiskStudents(teamSlug.value)
+}
+
+watch(selectedStatus, (status) => {
+  statusFilter.value = status ? [status] : []
+  void reloadList()
+})
+
+watch(teamSlug, () => {
+  showResolveModal.value = false
+  selectedEvaluationId.value = undefined
+  showDisclosureModal.value = false
+  selectedDisclosureEvaluationId.value = undefined
 })
 
 async function onResolve(student: AtRiskStudentResponse): Promise<void> {
+  const team = teamSlug.value
   resolvingStudent.value = true
   try {
     const evaluations = await evaluationApi.getStudentEvaluations(student.studentUserId)
+    if (team !== teamSlug.value || listPhase.value !== 'ready') return
     const target = evaluations.find(
       e => e.status === 'VIOLATION' && !e.resolvedAt,
     )
@@ -71,9 +86,11 @@ async function onResolveSubmit(evaluationId: number, req: ResolveEvaluationReque
 }
 
 async function onDisclose(student: AtRiskStudentResponse): Promise<void> {
+  const team = teamSlug.value
   disclosingStudent.value = true
   try {
     const evaluations = await evaluationApi.getStudentEvaluations(student.studentUserId)
+    if (team !== teamSlug.value || listPhase.value !== 'ready') return
     const target = evaluations.find(e => !e.resolvedAt)
     if (target) {
       selectedDisclosureEvaluationId.value = target.id
@@ -85,24 +102,24 @@ async function onDisclose(student: AtRiskStudentResponse): Promise<void> {
 }
 
 async function onDisclosed(evaluationId: number, req: DisclosureRequest): Promise<void> {
-  await executeDisclose(teamSlug.value, evaluationId, req, () => {
-    void loadAtRiskStudents(teamSlug.value)
+  const team = teamSlug.value
+  await executeDisclose(team, evaluationId, req, () => {
+    void loadAtRiskStudents(team)
   })
   showDisclosureModal.value = false
   selectedDisclosureEvaluationId.value = undefined
 }
 
 async function onWithheld(evaluationId: number, req: WithholdRequest): Promise<void> {
-  await executeWithhold(teamSlug.value, evaluationId, req, () => {
-    void loadAtRiskStudents(teamSlug.value)
+  const team = teamSlug.value
+  await executeWithhold(team, evaluationId, req, () => {
+    void loadAtRiskStudents(team)
   })
   showDisclosureModal.value = false
   selectedDisclosureEvaluationId.value = undefined
 }
 
-onGateOk(async () => {
-  await loadAtRiskStudents(teamSlug.value)
-})
+onGateOk(reloadList)
 </script>
 
 <template>
@@ -136,6 +153,15 @@ onGateOk(async () => {
       <!-- ローディング中 -->
       <PageLoading v-if="loading || resolvingStudent || disclosingStudent" />
 
+      <SchoolAttendanceForbidden v-else-if="listPhase === 'forbidden'" />
+
+      <DashboardErrorState
+        v-else-if="listPhase === 'error'"
+        :title="$t('school.requirements.loadError')"
+        testid="requirements-list-error"
+        @retry="reloadList"
+      />
+
       <!-- リスト -->
       <template v-else>
         <AtRiskStudentList
@@ -158,6 +184,7 @@ onGateOk(async () => {
 
       <!-- 解消モーダル -->
       <RequirementResolutionModal
+        v-if="listPhase === 'ready'"
         v-model:visible="showResolveModal"
         :evaluation-id="selectedEvaluationId"
         @resolve="onResolveSubmit"
@@ -165,6 +192,7 @@ onGateOk(async () => {
 
       <!-- 開示判断モーダル -->
       <RequirementDisclosureDecisionModal
+        v-if="listPhase === 'ready'"
         v-model:visible="showDisclosureModal"
         :evaluation-id="selectedDisclosureEvaluationId"
         :team-id="teamSlug"

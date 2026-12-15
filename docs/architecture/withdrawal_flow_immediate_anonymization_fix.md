@@ -193,6 +193,8 @@ public void withdrawUser(Long userId) {
 | UserAnonymizedEvent | `com.mannschaft.app.notification.event.NotificationAnonymizationEventListener` | notification | push・通知設定・通知本体・`notifications_archive` を物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.payment.event.PaymentPurgeEventListener` | payment | `member_payments.user_id` をセンチネル化し、`stripe_customers` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.pointcard.event.PointCardAnonymizationEventListener` | pointcard | `user_point_cards` を物理削除 |
+| UserAnonymizedEvent | `com.mannschaft.app.receipt.listener.ReceiptRecipientDefaultsAnonymizationListener` | receipt | 次回入力値と手動発行の再送照合記録を物理削除 |
+| AccountPurgedEvent | `com.mannschaft.app.receipt.listener.ReceiptRecipientDefaultsAnonymizationListener` | receipt | 次回入力値と手動発行の再送照合記録を再度物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.pointcard.event.PointCardAnonymizationEventListener` | pointcard | `point_card_groups`、`point_card_user_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.proxy.event.ProxyPurgeEventListener` | proxy | `proxy_input_records` を物理削除し、`proxy_input_consents` を論理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.reservation.event.ReservationAnonymizationEventListener` | reservation | `emergency_closure_confirmations` を物理削除 |

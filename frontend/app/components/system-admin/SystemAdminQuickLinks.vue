@@ -259,6 +259,10 @@ const quickLinks: QuickLink[] = [
     bg: 'bg-blue-50 dark:bg-blue-900/20',
   },
 ]
+
+// 先行リリースの範囲外（広告・牧場・課金・村など）の導線は、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）
+const { filterAvailable } = useRouteAvailability()
+const visibleQuickLinks = computed(() => filterAvailable(quickLinks, (link) => link.to))
 </script>
 
 <template>
@@ -270,7 +274,7 @@ const quickLinks: QuickLink[] = [
     </h2>
     <div class="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
       <NuxtLink
-        v-for="link in quickLinks"
+        v-for="link in visibleQuickLinks"
         :key="link.to"
         :to="link.to"
         class="flex flex-col items-center gap-2 rounded-xl border border-surface-300 bg-surface-0 p-4 text-center transition-all hover:shadow-md dark:border-surface-600 dark:bg-surface-800"
