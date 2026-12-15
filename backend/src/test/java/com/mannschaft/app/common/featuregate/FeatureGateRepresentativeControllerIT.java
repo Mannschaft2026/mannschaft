@@ -254,7 +254,7 @@ class FeatureGateRepresentativeControllerIT extends AbstractMySqlIntegrationTest
             case MATCHING -> doReturn(Page.empty()).when(matchProposalService)
                     .listTeamProposals(eq(1L), any(), any());
             case BILLING_PAYMENT -> doReturn(mock(EntitlementSummaryResponse.class))
-                    .when(billingEntitlementQueryService).getSummary(EntitlementScopeKind.USER, 1L);
+                    .when(billingEntitlementQueryService).getSummary(1L, EntitlementScopeKind.USER, 1L);
             case PROMOTION -> doReturn(mock(RateSimulatorResponse.class)).when(rateSimulatorService)
                     .simulate(any(), any(), eq(PricingModel.CPM), any(), any(), any());
             case MARKET -> doReturn(Page.empty()).when(marketQueryService)

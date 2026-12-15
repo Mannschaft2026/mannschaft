@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3831);   // 3831 = 3819 + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3832);   // 3832 = 3820 + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
                                     // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
                                     //   （ReceiptAdminController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|15 → 0|17）。
                                     // 3817 = 3816 + CMP-261001-0631 児童別学校出欠 GET 1本。

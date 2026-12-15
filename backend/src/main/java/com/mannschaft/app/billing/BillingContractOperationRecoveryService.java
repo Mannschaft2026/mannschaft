@@ -174,6 +174,14 @@ public class BillingContractOperationRecoveryService {
     @Autowired(required = false)
     private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser payloadParser;
 
+    /** 取消は元 operation の pointer を保持するため、専用の照合・決着へ委譲する。 */
+    @Autowired(required = false)
+    private BillingPlanChangeCancellationService cancellationService;
+
+    /** 既存 constructor 契約を保ったまま、古い回収と取消予約を同じ行ロックで直列化する。 */
+    @Autowired(required = false)
+    private jakarta.persistence.EntityManager entityManager;
+
     /**
      * 回収1周の結果（成果物で測るための内訳）。
      *
@@ -184,7 +192,12 @@ public class BillingContractOperationRecoveryService {
      */
     public record RecoveryOutcome(
             int scanned, int cancelledStale, int appliedFromStripe, int quarantined,
-            int failedPlanChanges) {
+            int failedPlanChanges, int cancelledPlanChanges, int expiredPlanChanges) {
+
+        public RecoveryOutcome(int scanned, int cancelledStale, int appliedFromStripe, int quarantined,
+                               int failedPlanChanges) {
+            this(scanned, cancelledStale, appliedFromStripe, quarantined, failedPlanChanges, 0, 0);
+        }
 
         /**
          * Billing Center PR6b-1（AC-92）: 失敗確定を数えない従来の4項目版。
@@ -201,7 +214,8 @@ public class BillingContractOperationRecoveryService {
 
         /** 何かしら回収したか。 */
         public int recovered() {
-            return cancelledStale + appliedFromStripe + quarantined + failedPlanChanges;
+            return cancelledStale + appliedFromStripe + quarantined + failedPlanChanges
+                    + cancelledPlanChanges + expiredPlanChanges;
         }
     }
 
@@ -226,6 +240,8 @@ public class BillingContractOperationRecoveryService {
         int appliedFromStripe = 0;
         int quarantined = 0;
         int failedPlanChanges = 0;
+        int cancelledPlanChanges = 0;
+        int expiredPlanChanges = 0;
         for (BillingContractOperationEntity operation : stale) {
             Optional<RecoveryWindow> window = recoverInternal(operation.getId());
             if (window.isEmpty()) {
@@ -236,6 +252,8 @@ public class BillingContractOperationRecoveryService {
                 case B_APPLIED -> appliedFromStripe++;
                 case C_QUARANTINED -> quarantined++;
                 case D_PLAN_CHANGE_FAILED -> failedPlanChanges++;
+                case E_PLAN_CHANGE_CANCELLED -> cancelledPlanChanges++;
+                case F_PLAN_CHANGE_EXPIRED -> expiredPlanChanges++;
             }
         }
         if (cancelledStale + appliedFromStripe + quarantined + failedPlanChanges > 0) {
@@ -244,7 +262,7 @@ public class BillingContractOperationRecoveryService {
                     stale.size(), cancelledStale, appliedFromStripe, quarantined, failedPlanChanges);
         }
         return new RecoveryOutcome(stale.size(), cancelledStale, appliedFromStripe, quarantined,
-                failedPlanChanges);
+                failedPlanChanges, cancelledPlanChanges, expiredPlanChanges);
     }
 
     /**
@@ -339,7 +357,11 @@ public class BillingContractOperationRecoveryService {
          * <p>pending_update が失効し items も切り替わっていない＝Stripe 側でも何も起きていない
          * ことが確定した場合だけ。検疫（人手の reconcile 待ち）ではなく通常の失敗である。</p>
          */
-        D_PLAN_CHANGE_FAILED
+        D_PLAN_CHANGE_FAILED,
+        /** 利用者による差額請求書 void の決着。 */
+        E_PLAN_CHANGE_CANCELLED,
+        /** 取消受付後に provider による自然失効が先着した決着。 */
+        F_PLAN_CHANGE_EXPIRED
     }
 
     /**
@@ -359,6 +381,19 @@ public class BillingContractOperationRecoveryService {
             // 既に terminal／検疫。再入で二度触らない（AC-82）。
             return Optional.empty();
         }
+        if (operation.getKind() == BillingOperationKind.PLAN_CHANGE_VOID && cancellationService != null) {
+            BillingPlanChangeCancellationStatus settled = cancellationService.recover(operationId);
+            return settled == BillingPlanChangeCancellationStatus.CANCELLED
+                    ? Optional.of(RecoveryWindow.E_PLAN_CHANGE_CANCELLED)
+                    : settled == BillingPlanChangeCancellationStatus.EXPIRED
+                            ? Optional.of(RecoveryWindow.F_PLAN_CHANGE_EXPIRED) : Optional.empty();
+        }
+        if (hasCancellation(operation)) {
+            return Optional.empty();
+        }
+        // Entity は外側RRトランザクション内で managed の場合がある。refresh から独立した観測世代を保持する。
+        long observedVersion = operation.getVersion();
+        BillingOperationStatus observedStatus = operation.getStatus();
 
         StripeTrace trace = inspectStripe(operation);
         if (trace == null) {
@@ -373,7 +408,7 @@ public class BillingContractOperationRecoveryService {
         }
         return switch (verdict.get()) {
             case A_CANCELLED -> inTransaction(() -> casAndRelease(
-                    operation, BillingOperationStatus.CANCELLED,
+                    operation, observedVersion, observedStatus, BillingOperationStatus.CANCELLED,
                     ERROR_STALE_BEFORE_STRIPE, true, null));
             case B_APPLIED -> {
                 // Codex 検分 P2: 期末を解決できないまま APPLIED にすると、operation は成功なのに
@@ -383,19 +418,21 @@ public class BillingContractOperationRecoveryService {
                 LocalDateTime endAt = resolveRecoveredPeriodEnd(operation, trace);
                 yield endAt == null
                         ? inTransaction(() -> casAndRelease(
-                                operation, BillingOperationStatus.RECONCILIATION_REQUIRED,
+                                operation, observedVersion, observedStatus, BillingOperationStatus.RECONCILIATION_REQUIRED,
                                 ERROR_PERIOD_END_UNRESOLVED, false, null))
                         : inTransaction(() -> casAndRelease(
-                                operation, BillingOperationStatus.APPLIED, null, true, endAt));
+                                operation, observedVersion, observedStatus, BillingOperationStatus.APPLIED, null, true, endAt));
             }
             case C_QUARANTINED -> inTransaction(() -> casAndRelease(
-                    operation, BillingOperationStatus.RECONCILIATION_REQUIRED,
+                    operation, observedVersion, observedStatus, BillingOperationStatus.RECONCILIATION_REQUIRED,
                     ERROR_STRIPE_MISMATCH, false, null));
             // AC-92: 失敗確定。applyEndAt が null なので applyRecoveredReflection は呼ばれない
             // （回収が権利を切り替えることはない・AC-94）。change 行の確定は webhook の専管。
             case D_PLAN_CHANGE_FAILED -> inTransaction(() -> casAndRelease(
-                    operation, BillingOperationStatus.FAILED,
+                    operation, observedVersion, observedStatus, BillingOperationStatus.FAILED,
                     ERROR_PLAN_CHANGE_PENDING_UPDATE_EXPIRED, true, null));
+            case E_PLAN_CHANGE_CANCELLED, F_PLAN_CHANGE_EXPIRED -> throw new IllegalStateException(
+                    "取消専用の決着を通常回収へ流用できません");
         };
     }
 
@@ -544,15 +581,26 @@ public class BillingContractOperationRecoveryService {
      * @return 勝者なら回収先・敗者なら空
      */
     private Optional<RecoveryWindow> casAndRelease(
-            BillingContractOperationEntity operation, BillingOperationStatus to,
+            BillingContractOperationEntity operation, long observedVersion, BillingOperationStatus observedStatus,
+            BillingOperationStatus to,
             String errorCode, boolean releasePointer, LocalDateTime applyEndAt) {
 
-        BillingOperationStatus from = operation.getStatus();
+        if (entityManager != null && operation.getKind() == BillingOperationKind.PLAN_CHANGE) {
+            BillingContractOperationEntity locked = entityManager.find(BillingContractOperationEntity.class,
+                    operation.getId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(locked);
+            if (locked.getVersion() != observedVersion
+                    || locked.getStatus() != observedStatus || hasCancellation(locked)) {
+                return Optional.empty();
+            }
+        }
+        BillingOperationStatus from = observedStatus;
         BillingOperationTransitions.requireAllowed(from, to);
-        int updated = operationRepository.compareAndSetStatus(
-                operation.getId(), from, to,
-                BillingOperationTransitions.stepFor(operation.getKind(), to),
-                errorCode, Instant.now(clock));
+        int updated = operation.getKind() == BillingOperationKind.PLAN_CHANGE
+                ? operationRepository.compareAndSetStatusAndVersion(operation.getId(), from, observedVersion, to,
+                        BillingOperationTransitions.stepFor(operation.getKind(), to), errorCode, Instant.now(clock))
+                : operationRepository.compareAndSetStatus(operation.getId(), from, to,
+                        BillingOperationTransitions.stepFor(operation.getKind(), to), errorCode, Instant.now(clock));
         if (updated == 0) {
             // 他の回収（または通常経路）が先に進めた。二重に効かせない（AC-82）。
             return Optional.empty();
@@ -572,6 +620,15 @@ public class BillingContractOperationRecoveryService {
             case FAILED -> RecoveryWindow.D_PLAN_CHANGE_FAILED;
             default -> RecoveryWindow.C_QUARANTINED;
         });
+    }
+
+    private boolean hasCancellation(BillingContractOperationEntity operation) {
+        if (operation.getKind() != BillingOperationKind.PLAN_CHANGE || changeRepository == null) {
+            return false;
+        }
+        return changeRepository.findByOperationIdAndDeletedAtIsNull(operation.getId())
+                .map(change -> operationRepository.existsByTargetChangeIdAndKindAndDeletedAtIsNull(
+                        change.getId(), BillingOperationKind.PLAN_CHANGE_VOID)).orElse(false);
     }
 
     /**
