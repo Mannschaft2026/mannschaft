@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,793 件（総数の内訳は下記の定数コメント）、
+ * HTTP の総数は下記の実測値と対応する、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3820);   // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
+                .isEqualTo(3833);   // 3833 = 3820 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
+                                    //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。
+                                    // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
                                     // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
                                     //   （ReceiptAdminController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|15 → 0|17）。
                                     // 3817 = 3816 + CMP-261001-0631 児童別学校出欠 GET 1本。
