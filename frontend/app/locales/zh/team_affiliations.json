@@ -86,7 +86,8 @@
       "load_error": "无法加载权限组列表，请稍后再试",
       "create": "创建权限组",
       "go_members": "在成员列表中分配",
-      "admin_only_notice": "权限组的创建、更改、删除及分配给成员只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）"
+      "admin_only_notice": "权限组的创建、更改、删除及分配给成员只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）",
+      "org_admin_only_notice": "只有组织管理员本人可以创建、修改、删除权限组或将其分配给成员（兼任 SYSTEM_ADMIN 时也不可以）"
     },
     "permission_group_list": {
       "empty": "尚未创建权限组",
@@ -110,7 +111,9 @@
       "current_unknown": "无法获取当前分配，为避免删除现有分配，无法保存。请重新加载成员列表后再试。",
       "admin_only_locked": "权限组的分配与解除只能由团队管理员本人进行（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可）",
       "role_mismatch": "对象角色不匹配（该成员为 {role}）",
-      "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）"
+      "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）",
+      "assigned_admin_only": "该成员已分配权限组，只有管理员可以将其移除或更改角色",
+      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人"
     },
     "group_form": {
       "create_title": "创建权限组",
@@ -121,7 +124,6 @@
       "target_role_deputy": "副管理员",
       "target_role_member": "成员",
       "permissions": "权限",
-      "admin_only": "委派权限",
       "load_error": "无法加载权限列表，请稍后再试",
       "save": "保存",
       "save_error": "无法保存，请稍后再试",

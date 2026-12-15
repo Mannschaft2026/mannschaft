@@ -64,7 +64,6 @@ export interface PermissionGroupResponse {
   targetRole: 'DEPUTY_ADMIN' | 'MEMBER'
   permissions: string[]
   createdAt: string
-  containsAdminOnlyPermission?: boolean
 }
 
 export interface CreatePermissionGroupRequest {

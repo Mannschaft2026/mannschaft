@@ -129,6 +129,34 @@
     },
     "settingsHub": {
       "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas."
+    },
+    "permissionGroups": {
+      "title": "Grupos de permisos",
+      "create": "Crear",
+      "loadError": "No se pudieron cargar los grupos de permisos",
+      "saved": "Grupo de permisos guardado",
+      "saveError": "No se pudo guardar",
+      "duplicated": "Grupo de permisos duplicado",
+      "duplicateError": "No se pudo duplicar",
+      "deleted": "Grupo de permisos eliminado",
+      "deleteError": "No se pudo eliminar",
+      "deleteConfirm": "¿Eliminar «{name}»?",
+      "assigned": "Grupo de permisos asignado al usuario",
+      "assignError": "No se pudo asignar",
+      "adminOnlyNotice": "Solo el propio administrador de este equipo/organización puede crear, editar, duplicar, asignar o eliminar grupos de permisos (los subadministradores solo pueden verlos; tampoco es posible si además tiene SYSTEM_ADMIN)",
+      "empty": "No hay grupos de permisos",
+      "colName": "Nombre del grupo",
+      "colPermissions": "Permisos",
+      "permissionCount": "{count}",
+      "colCreatedAt": "Creado",
+      "colActions": "Acciones",
+      "edit": "Editar",
+      "duplicate": "Duplicar",
+      "assign": "Asignar",
+      "delete": "Eliminar",
+      "cancel": "Cancelar",
+      "assignTitle": "Asignar a usuario: {name}",
+      "userId": "ID de usuario"
     }
   },
   "deletedTeams": {

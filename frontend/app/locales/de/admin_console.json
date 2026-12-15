@@ -129,6 +129,34 @@
     },
     "settingsHub": {
       "readOnly": "Nur Ansicht. Nur Administratoren können diese Bezeichnungen bearbeiten."
+    },
+    "permissionGroups": {
+      "title": "Berechtigungsgruppen",
+      "create": "Erstellen",
+      "loadError": "Berechtigungsgruppen konnten nicht geladen werden",
+      "saved": "Berechtigungsgruppe gespeichert",
+      "saveError": "Speichern fehlgeschlagen",
+      "duplicated": "Berechtigungsgruppe dupliziert",
+      "duplicateError": "Duplizieren fehlgeschlagen",
+      "deleted": "Berechtigungsgruppe gelöscht",
+      "deleteError": "Löschen fehlgeschlagen",
+      "deleteConfirm": "„{name}“ löschen?",
+      "assigned": "Berechtigungsgruppe dem Benutzer zugewiesen",
+      "assignError": "Zuweisen fehlgeschlagen",
+      "adminOnlyNotice": "Nur der Administrator dieses Teams/dieser Organisation selbst kann Berechtigungsgruppen erstellen, bearbeiten, duplizieren, zuweisen oder löschen (stellvertretende Administratoren können sie nur ansehen; auch nicht bei gleichzeitiger SYSTEM_ADMIN-Rolle)",
+      "empty": "Keine Berechtigungsgruppen",
+      "colName": "Gruppenname",
+      "colPermissions": "Berechtigungen",
+      "permissionCount": "{count}",
+      "colCreatedAt": "Erstellt",
+      "colActions": "Aktionen",
+      "edit": "Bearbeiten",
+      "duplicate": "Duplizieren",
+      "assign": "Zuweisen",
+      "delete": "Löschen",
+      "cancel": "Abbrechen",
+      "assignTitle": "Benutzer zuweisen: {name}",
+      "userId": "Benutzer-ID"
     }
   },
   "deletedTeams": {

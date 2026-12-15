@@ -208,25 +208,17 @@ public class RoleService {
     }
 
     /**
-     * F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
-     * 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
+     * 対象が当該スコープの権限グループの割当を 1 件でも持つなら、操作者にスコープの ADMIN 本人（SYSTEM_ADMIN 不可）を要求する
+     * （CMP-261211-1354・マスター裁定 2026-12-15）。降格・昇格（ロール変更・上書き付与）・除名に共通で使い、
+     * 割当の権限の中身は問わない（割当は ADMIN だけが付けられるので、DEPUTY_ADMIN がロール操作で ADMIN の委譲を剥がせないようにする）。
+     * 割当の除去は不可逆なので、副作用（delete / 割当除去）より前に判定する。
      * AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
      * AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
      */
-    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
-                                                              RoleEntity requestedRole, Long changedBy) {
-        requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole.getName(), changedBy);
-    }
-
-    /**
-     * {@code requestedRoleName} が null のときは除名（スコープ内の全割当が外れる）として判定する（CMP-261211-1354）。
-     * 委譲権限は DEPUTY_ADMIN の既定付与に無い権限（{@link DelegatedPermissionPolicy}）。
-     */
-    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
-                                                              String requestedRoleName, Long changedBy) {
-        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                targetUserId, scopeId, scopeType, requestedRoleName)) {
-            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+    private void requireActorScopeAdminIfTargetHasAssignments(Long scopeId, String scopeType, Long targetUserId,
+                                                              Long actorUserId) {
+        if (rolePermissionCleanupService.hasAssignmentsInScope(targetUserId, scopeId, scopeType)) {
+            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId);
         }
     }
 
@@ -258,6 +250,10 @@ public class RoleService {
         Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
         if (existingRole.isPresent() && isAdminRole(existingRole.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
+        }
+        if (existingRole.isPresent()) {
+            // 上書き付与はロール変更と同じ（CMP-261211-1354）: 割当を持つ対象のロールを変えるのはスコープの ADMIN だけ。
+            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, grantedBy);
         }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
 
@@ -395,7 +391,7 @@ public class RoleService {
         boolean entryGated = "TEAM".equals(scopeType)
                 && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName());
         if (entryGated) {
-            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
+            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, changedBy);
         }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
@@ -428,7 +424,8 @@ public class RoleService {
         }
 
         if (!entryGated) {
-            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
+            // CMP-261211-1354（裁定 2026-12-15）: 割当を持つ対象の降格・昇格はスコープの ADMIN だけ（割当の中身を問わない）。
+            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, changedBy);
         }
 
         // 既存を削除して新規作成
@@ -514,10 +511,10 @@ public class RoleService {
         UserRoleEntity current = findUserRole(targetUserId, scopeId, scopeType)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
 
-        // CMP-261211-1354（マスター裁定 2026-12-12）: 委譲権限を含むグループを持つメンバーの除名は、ロール変更で
-        // その割当が外れる場合と同じ条件で ADMIN だけに許す（DEPUTY_ADMIN が ADMIN の委譲を除名で剥がせないように）。
-        // 除名一般は従来どおり ADMIN/DEPUTY_ADMIN。副作用（delete / 割当除去）より前に判定する。
-        requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, (String) null, operatorUserId);
+        // CMP-261211-1354（マスター裁定 2026-12-15）: 権限グループの割当を 1 件でも持つメンバーの除名は ADMIN だけ
+        // （ロール変更・ブロックと同じ条件。DEPUTY_ADMIN が ADMIN の委譲を除名で剥がせないように）。
+        // 割当の無いメンバーの除名は従来どおり ADMIN/DEPUTY_ADMIN。副作用（delete / 割当除去）より前に判定する。
+        requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, operatorUserId);
 
         // 最後のADMIN保護
         checkLastAdmin(scopeId, scopeType, current);

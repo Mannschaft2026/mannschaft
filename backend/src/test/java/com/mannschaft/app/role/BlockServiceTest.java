@@ -64,6 +64,12 @@ class BlockServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private com.mannschaft.app.role.service.RolePermissionCleanupService rolePermissionCleanupService;
+
+    @Mock
+    private com.mannschaft.app.role.service.RolePermissionCacheGenerationService cacheGenerationService;
+
     @InjectMocks
     private BlockService blockService;
 
@@ -187,6 +193,29 @@ class BlockServiceTest {
             assertThat(response.getData().getReason()).isEqualTo(BLOCK_REASON);
             verify(teamBlockRepository).save(any(TeamBlockEntity.class));
             verify(userRoleRepository).delete(targetUserRole);
+            // F01.2 04 精査②（CMP-261211-1354）: ブロック時に当該スコープの権限グループ割当も消し、認可キャッシュの世代を進める
+            verify(rolePermissionCleanupService).removeMismatched(TARGET_USER_ID, TEAM_ID, "TEAM", null);
+            verify(cacheGenerationService).incrementGeneration("TEAM", TEAM_ID);
+            // 割当が無い対象は ADMIN 専用の追加判定をしない（DEPUTY_ADMIN でもブロックできる）
+            verify(accessControlService, never()).checkScopeAdminOnly(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("異常系: 権限グループの割当を持つ対象のブロックはスコープの ADMIN 本人だけ（checkScopeAdminOnly が 403 ならブロック行も削除も無い）")
+        void blockUser_割当持ちはADMIN専用() {
+            BlockRequest req = createBlockRequest();
+            stubRoleHierarchy_blockerIsHigher("TEAM");
+            given(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .given(accessControlService).checkScopeAdminOnly(ADMIN_USER_ID, TEAM_ID, "TEAM");
+
+            assertThatThrownBy(() -> blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(teamBlockRepository, never()).save(any());
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+            verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
         }
 
         @Test
@@ -216,6 +245,7 @@ class BlockServiceTest {
             assertThat(response.getData().getReason()).isEqualTo(BLOCK_REASON);
             verify(organizationBlockRepository).save(any(OrganizationBlockEntity.class));
             verify(userRoleRepository).delete(targetUserRole);
+            verify(rolePermissionCleanupService).removeMismatched(TARGET_USER_ID, ORG_ID, "ORGANIZATION", null);
         }
 
         @Test

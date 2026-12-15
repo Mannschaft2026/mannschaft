@@ -129,6 +129,34 @@
     },
     "settingsHub": {
       "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。"
+    },
+    "permissionGroups": {
+      "title": "権限グループ管理",
+      "create": "新規作成",
+      "loadError": "権限グループの取得に失敗しました",
+      "saved": "権限グループを保存しました",
+      "saveError": "保存に失敗しました",
+      "duplicated": "権限グループを複製しました",
+      "duplicateError": "複製に失敗しました",
+      "deleted": "権限グループを削除しました",
+      "deleteError": "削除に失敗しました",
+      "deleteConfirm": "「{name}」を削除しますか？",
+      "assigned": "ユーザーに権限グループを割り当てました",
+      "assignError": "割り当てに失敗しました",
+      "adminOnlyNotice": "権限グループの作成・編集・複製・割当・削除は、このチーム／組織の管理者本人だけができます（副管理者は閲覧のみ。SYSTEM_ADMIN を兼任している場合もできません）",
+      "empty": "権限グループがありません",
+      "colName": "グループ名",
+      "colPermissions": "権限数",
+      "permissionCount": "{count}件",
+      "colCreatedAt": "作成日",
+      "colActions": "操作",
+      "edit": "編集",
+      "duplicate": "複製",
+      "assign": "割り当て",
+      "delete": "削除",
+      "cancel": "キャンセル",
+      "assignTitle": "ユーザー割り当て: {name}",
+      "userId": "ユーザーID"
     }
   },
   "deletedTeams": {

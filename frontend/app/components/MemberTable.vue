@@ -12,6 +12,12 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /**
+   * 権限グループの割当を持つメンバーの除名・ロール変更ができる操作者か（スコープの ADMIN 本人。BE の checkScopeAdminOnly と同じ
+   * canGrantAdminOnlyPermissions）。false のとき、割当（permissionGroups）が分かっている行は操作を出さず理由を出す
+   * （CMP-261211-1354・マスター裁定 2026-12-15）。未指定は従来どおり（行ごとの出し分けをしない）。
+   */
+  canManageAssignedMembers?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -215,6 +221,18 @@ const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.i
  * 所属だけのサポーターや ADMIN の行には出さない。
  */
 const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUEST: 6 }
+/** 権限グループの割当を持つため、この操作者には除名・ロール変更を出さない行か（ADMIN 本人だけが操作できる）。 */
+function lockedByAssignment(member: Member): boolean {
+  return props.canManageAssignedMembers === false && (member.permissionGroups?.length ?? 0) > 0
+}
+/** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
+function forbiddenReason(error: unknown): string | null {
+  const err = error as { statusCode?: number, status?: number, data?: { error?: { code?: string } } } | null
+  const status = err?.statusCode ?? err?.status
+  return status === 403 && err?.data?.error?.code === 'COMMON_002'
+    ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    : null
+}
 function currentRoleId(roleName: string): number | null {
   return OPERABLE_ROLES[roleName] ?? null
 }
@@ -241,7 +259,7 @@ async function onChangeRole(userId: number, roleId: number) {
     // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
-    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? 'ロール変更に失敗しました')
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -259,8 +277,8 @@ async function onRemoveMember(userId: number, displayName: string) {
     await loadMembers()
     emit('memberRemoved')
   }
-  catch {
-    notification.error('メンバー除外に失敗しました')
+  catch (error) {
+    notification.error(forbiddenReason(error) ?? 'メンバー除外に失敗しました')
   }
   finally {
     removingMemberId.value = null
@@ -349,7 +367,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
           <Select
-            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !lockedByAssignment(data)"
             :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
             :disabled="changingRoleUserIds.includes(data.userId)"
             :model-value="currentRoleId(data.roleName)"
@@ -363,6 +381,11 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :data-testid="`member-role-select-${data.userId}`"
             @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
           />
+          <span
+            v-if="(canChangeRole || canRemove) && lockedByAssignment(data)"
+            class="text-xs text-surface-500"
+            :data-testid="`member-assigned-admin-only-${data.userId}`"
+          >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</span>
         </div>
       </template>
     </Column>
@@ -432,7 +455,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups })"
           />
           <Button
-            v-if="canRemove"
+            v-if="canRemove && !lockedByAssignment(data)"
             icon="pi pi-trash"
             severity="danger"
             text

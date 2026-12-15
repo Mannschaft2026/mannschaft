@@ -43,6 +43,8 @@ public class BlockService {
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    private final RolePermissionCleanupService rolePermissionCleanupService;
+    private final RolePermissionCacheGenerationService cacheGenerationService;
 
     /**
      * ユーザーをブロックする。上位ロールのユーザーはブロック不可。ブロック時は自動除名。
@@ -55,6 +57,12 @@ public class BlockService {
 
         // 上位ロール不可チェック
         checkCanBlock(scopeId, scopeType, req.getUserId(), blockedBy);
+
+        // CMP-261211-1354（マスター裁定 2026-12-15）: ブロックは除名と同じ扱い。権限グループの割当を 1 件でも持つ対象の
+        // ブロックはスコープの ADMIN 本人だけ（SYSTEM_ADMIN 不可。DEPUTY_ADMIN は 403）。副作用より前に判定する。
+        if (rolePermissionCleanupService.hasAssignmentsInScope(req.getUserId(), scopeId, scopeType)) {
+            accessControlService.checkScopeAdminOnly(blockedBy, scopeId, scopeType);
+        }
 
         BlockResponse response;
         if ("TEAM".equals(scopeType)) {
@@ -82,6 +90,10 @@ public class BlockService {
         // 自動除名（UserRoleを削除）
         findUserRole(req.getUserId(), scopeId, scopeType)
                 .ifPresent(userRoleRepository::delete);
+        // F01.2 04_security_operations.md（2026-03-10 精査②）: ブロック時に当該スコープの権限グループ割当も削除する。
+        // 消さないと、ブロック解除→再加入で古い割当（ADMIN が以前に委譲した権限）が復活する（CMP-261211-1354 で是正）。
+        rolePermissionCleanupService.removeMismatched(req.getUserId(), scopeId, scopeType, null);
+        cacheGenerationService.incrementGeneration(scopeType, scopeId);
 
         // 監査ログ用イベント発行
         if ("TEAM".equals(scopeType)) {

@@ -25,6 +25,9 @@ mockNuxtImport('useAdminScopeGuard', async () => {
   const { ref } = await import('vue')
   return () => ({ ready: ref(true) })
 })
+mockNuxtImport('useMyAffiliationLookup', () => () => ({
+  findMyAffiliation: vi.fn(async () => ({ slug: 'team-12', role: canGrant ? 'ADMIN' : 'DEPUTY_ADMIN' })),
+}))
 
 const GROUP = {
   id: 5,
@@ -44,7 +47,7 @@ function routeApi(url: string, opts?: { method?: string }) {
   if (url === '/api/v1/admin/permission-groups' && (!opts?.method || opts.method === 'GET')) {
     return Promise.resolve({ data: [GROUP] })
   }
-  if (url.startsWith('/api/v1/teams/12/me/permissions')) {
+  if (url.startsWith('/api/v1/teams/team-12/me/permissions')) {
     return Promise.resolve({
       data: { roleName: canGrant ? 'ADMIN' : 'DEPUTY_ADMIN', permissions: [], scopeAdmin: canGrant, canGrantAdminOnlyPermissions: canGrant },
     })

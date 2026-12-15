@@ -30,9 +30,6 @@ class PermissionCatalogServiceTest {
     @Mock
     private PermissionRepository permissionRepository;
 
-    @Mock
-    private DelegatedPermissionPolicy delegatedPermissionPolicy;
-
     @InjectMocks
     private PermissionCatalogService service;
 
@@ -51,8 +48,6 @@ class PermissionCatalogServiceTest {
                 permission(2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM),
                 permission(4, "MANAGE_FILES", PermissionEntity.Scope.ORGANIZATION),
                 permission(1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM)));
-        // CMP-261211-1354: adminOnlyGrantable ＝ DEPUTY_ADMIN の既定付与に無い権限（委譲権限）。名前の一覧は使わない。
-        given(delegatedPermissionPolicy.deputyDefaultPermissionIds()).willReturn(java.util.Set.of(2L, 3L, 4L));
 
         List<PermissionCatalogItemResponse> forTeam = service.list("TEAM");
         List<PermissionCatalogItemResponse> forOrg = service.list("ORGANIZATION");
@@ -62,8 +57,6 @@ class PermissionCatalogServiceTest {
         // 組織向けにも TEAM 分類の MANAGE_CONTENT が出る（組織 DEPUTY_ADMIN への委任に必要）
         assertThat(forOrg).extracting(PermissionCatalogItemResponse::getName).isEqualTo(
                 forTeam.stream().map(PermissionCatalogItemResponse::getName).toList());
-        assertThat(forTeam.get(2).isAdminOnlyGrantable()).isTrue();
-        assertThat(forTeam.get(0).isAdminOnlyGrantable()).isFalse();
         assertThat(forTeam.get(2).getId()).isEqualTo(1L);
         assertThat(forTeam.get(2).getDisplayName()).isEqualTo("MANAGE_ORG_AFFILIATION 表示名");
         assertThat(forTeam.get(2).getScope()).isEqualTo("TEAM");

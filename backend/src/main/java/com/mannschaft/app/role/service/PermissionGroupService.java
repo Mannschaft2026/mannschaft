@@ -50,7 +50,6 @@ public class PermissionGroupService {
     private final RolePermissionCacheGenerationService cacheGenerationService;
     private final UserRowLockService userRowLockService;
     private final BillingPermissionGroupGuard billingPermissionGroupGuard;
-    private final DelegatedPermissionPolicy delegatedPermissionPolicy;
 
     /**
      * 権限グループを作成する。
@@ -225,10 +224,7 @@ public class PermissionGroupService {
      * スコープ内の権限グループ一覧を取得する。
      */
     public List<PermissionGroupResponse> getPermissionGroups(Long scopeId, String scopeType) {
-        return findByScope(scopeId, scopeType)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        return toResponses(findByScope(scopeId, scopeType));
     }
 
     /**
@@ -548,18 +544,35 @@ public class PermissionGroupService {
     }
 
     private PermissionGroupResponse toResponse(PermissionGroupEntity group) {
-        List<PermissionEntity> entities = permissionGroupPermissionRepository
-                .findByGroupId(group.getId())
-                .stream()
-                .map(pgp -> permissionRepository.findById(pgp.getPermissionId()).orElse(null))
-                .filter(p -> p != null)
-                .toList();
-        List<String> permissions = entities.stream().map(PermissionEntity::getName).toList();
+        return toResponses(List.of(group)).get(0);
+    }
 
-        // 委譲権限（DEPUTY_ADMIN の既定付与に無い権限）を含むか。割当を外すロール変更・除名は ADMIN だけになる。
-        return new PermissionGroupResponse(
-                group.getId(), group.getName(), group.getTargetRole().name(),
-                permissions, group.getCreatedAt(),
-                delegatedPermissionPolicy.containsDelegated(entities.stream().map(PermissionEntity::getId).toList()));
+    /**
+     * グループごとに読まず、グループ→権限の対応と権限名をそれぞれ 1 クエリで解決する（一覧の N+1 回避。CMP-261211-1354）。
+     * 権限の並びは permission_group_permissions の取得順（従来の 1 件ずつの解決と同じ）。
+     */
+    private List<PermissionGroupResponse> toResponses(List<PermissionGroupEntity> groups) {
+        if (groups.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<Long>> permissionIdsByGroup = new HashMap<>();
+        for (PermissionGroupPermissionEntity pgp : permissionGroupPermissionRepository
+                .findByGroupIdIn(groups.stream().map(PermissionGroupEntity::getId).toList())) {
+            permissionIdsByGroup.computeIfAbsent(pgp.getGroupId(), id -> new ArrayList<>()).add(pgp.getPermissionId());
+        }
+        List<Long> allPermissionIds = permissionIdsByGroup.values().stream().flatMap(List::stream).distinct().toList();
+        Map<Long, String> namesById = new HashMap<>();
+        if (!allPermissionIds.isEmpty()) {
+            permissionRepository.findByIdIn(allPermissionIds).forEach(p -> namesById.put(p.getId(), p.getName()));
+        }
+        return groups.stream()
+                .map(group -> new PermissionGroupResponse(
+                        group.getId(), group.getName(), group.getTargetRole().name(),
+                        permissionIdsByGroup.getOrDefault(group.getId(), List.of()).stream()
+                                .map(namesById::get)
+                                .filter(java.util.Objects::nonNull)
+                                .toList(),
+                        group.getCreatedAt()))
+                .toList();
     }
 }

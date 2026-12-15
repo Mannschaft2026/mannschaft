@@ -40,10 +40,10 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
 
 const BOTH = ['DEPUTY_ADMIN', 'MEMBER']
 const catalog = [
-  { id: 1, name: 'MANAGE_ORG_AFFILIATION', displayName: '組織への加盟操作', scope: 'TEAM', adminOnlyGrantable: true, assignableTargetRoles: BOTH },
-  { id: 2, name: 'MANAGE_SCHEDULES', displayName: '予定管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
-  { id: 3, name: 'MANAGE_TEAM_BILLING', displayName: 'チーム課金管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN'] },
-  { id: 4, name: 'MANAGE_SHIFTS', displayName: 'シフトの管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
+  { id: 1, name: 'MANAGE_ORG_AFFILIATION', displayName: '組織への加盟操作', scope: 'TEAM', assignableTargetRoles: BOTH },
+  { id: 2, name: 'MANAGE_SCHEDULES', displayName: '予定管理', scope: 'TEAM', assignableTargetRoles: BOTH },
+  { id: 3, name: 'MANAGE_TEAM_BILLING', displayName: 'チーム課金管理', scope: 'TEAM', assignableTargetRoles: ['DEPUTY_ADMIN'] },
+  { id: 4, name: 'MANAGE_SHIFTS', displayName: 'シフトの管理', scope: 'TEAM', assignableTargetRoles: BOTH },
 ]
 
 const stubs = { ...primeStubs, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }
@@ -65,12 +65,12 @@ describe('TeamPermissionGroupFormDialog', () => {
     listPermissionCatalog.mockResolvedValue(catalog)
   })
 
-  it('PF-01: カタログを取得して出し、ADMIN 専用の権限に印を付ける', async () => {
+  it('PF-01: カタログを取得して出す。権限ごとの「ADMIN 専用」の印は出さない（CMP-261211-1354: 操作自体が権限名を問わず ADMIN 専用）', async () => {
     const w = await mountDialog()
     expect(listPermissionCatalog).toHaveBeenCalledWith('TEAM', 77)
     expect(w.find('[data-testid="pf-perm-1"]').exists()).toBe(true)
     expect(w.find('[data-testid="pf-perm-2"]').exists()).toBe(true)
-    expect(w.find('[data-testid="pf-admin-only-1"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pf-admin-only-1"]').exists()).toBe(false)
     expect(w.find('[data-testid="pf-admin-only-2"]').exists()).toBe(false)
   })
 
@@ -241,7 +241,7 @@ describe('TeamPermissionGroupFormDialog', () => {
   it('PF-14（CMP-261205-2113）: 「カルテの管理」は対象ロールがメンバーのときだけ「副管理者のグループでのみ有効」の注記が出る', async () => {
     listPermissionCatalog.mockResolvedValue([
       ...catalog,
-      { id: 5, name: 'MANAGE_CHARTS', displayName: 'カルテの管理', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
+      { id: 5, name: 'MANAGE_CHARTS', displayName: 'カルテの管理', scope: 'TEAM', assignableTargetRoles: BOTH },
     ])
     const w = await mountDialog()
     expect(w.find('[data-testid="pf-chart-role-notice"]').exists()).toBe(false)
@@ -280,8 +280,8 @@ describe('TeamPermissionGroupFormDialog — 権限名の表示（ALIC-2）', () 
   beforeEach(() => {
     listPermissionCatalog.mockReset()
     listPermissionCatalog.mockResolvedValue([
-      { id: 2, name: 'MANAGE_SCHEDULES', displayName: 'X', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
-      { id: 9, name: 'jobs.manage', displayName: 'X', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: BOTH },
+      { id: 2, name: 'MANAGE_SCHEDULES', displayName: 'X', scope: 'TEAM', assignableTargetRoles: BOTH },
+      { id: 9, name: 'jobs.manage', displayName: 'X', scope: 'TEAM', assignableTargetRoles: BOTH },
     ])
   })
 

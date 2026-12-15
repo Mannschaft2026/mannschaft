@@ -71,8 +71,6 @@ class PermissionGroupServiceTest {
     @Mock
     private BillingPermissionGroupGuard billingPermissionGroupGuard;
 
-    @Mock
-    private DelegatedPermissionPolicy delegatedPermissionPolicy;
 
     @InjectMocks
     private PermissionGroupService permissionGroupService;
@@ -212,10 +210,11 @@ class PermissionGroupServiceTest {
                     });
             given(permissionGroupPermissionRepository.save(any(PermissionGroupPermissionEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
-            given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+            given(permissionGroupPermissionRepository.findByGroupIdIn(List.of(GROUP_ID))).willReturn(List.of(
                     PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_1).build()
             ));
-            given(permissionRepository.findById(PERM_ID_1)).willReturn(Optional.of(createPermissionEntity(PERM_ID_1, "MEMBER_MANAGE")));
+            given(permissionRepository.findByIdIn(List.of(PERM_ID_1)))
+                    .willReturn(List.of(createPermissionEntity(PERM_ID_1, "MEMBER_MANAGE")));
 
             // When
             ApiResponse<PermissionGroupResponse> response =
@@ -224,6 +223,7 @@ class PermissionGroupServiceTest {
             // Then
             assertThat(response.getData()).isNotNull();
             assertThat(response.getData().getName()).isEqualTo("管理者グループ");
+            assertThat(response.getData().getPermissions()).containsExactly("MEMBER_MANAGE");
             verify(permissionGroupRepository).save(any(PermissionGroupEntity.class));
             verify(permissionGroupPermissionRepository, times(2)).save(any(PermissionGroupPermissionEntity.class));
         }
@@ -272,27 +272,23 @@ class PermissionGroupServiceTest {
         }
 
         @Test
-        @DisplayName("一覧の各グループに containsAdminOnlyPermission を載せる（委譲権限を含むか。ロール変更・除名の可否の表示に使う）")
-        void listFlagsGroupsContainingAdminOnlyPermission() {
+        @DisplayName("一覧はグループ数によらず、グループ→権限の対応と権限名をそれぞれ 1 クエリで解決する（N+1 にしない。CMP-261211-1354）")
+        void listResolvesPermissionsInBatch() {
             given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
                     createGroupEntity(10L, "加盟担当"), createGroupEntity(11L, "予定担当")));
-            given(permissionGroupPermissionRepository.findByGroupId(10L)).willReturn(List.of(
-                    PermissionGroupPermissionEntity.builder().groupId(10L).permissionId(PERM_ID_1).build()));
-            given(permissionGroupPermissionRepository.findByGroupId(11L)).willReturn(List.of(
+            given(permissionGroupPermissionRepository.findByGroupIdIn(List.of(10L, 11L))).willReturn(List.of(
+                    PermissionGroupPermissionEntity.builder().groupId(10L).permissionId(PERM_ID_1).build(),
                     PermissionGroupPermissionEntity.builder().groupId(11L).permissionId(PERM_ID_2).build()));
-            given(permissionRepository.findById(PERM_ID_1)).willReturn(Optional.of(
-                    scoped(PERM_ID_1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM)));
-            given(permissionRepository.findById(PERM_ID_2)).willReturn(Optional.of(
+            given(permissionRepository.findByIdIn(List.of(PERM_ID_1, PERM_ID_2))).willReturn(List.of(
+                    scoped(PERM_ID_1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM),
                     scoped(PERM_ID_2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM)));
-
-            // CMP-261211-1354: 委譲権限（DEPUTY_ADMIN の既定付与に無い権限）を含むか。判定は DelegatedPermissionPolicy に委ねる。
-            given(delegatedPermissionPolicy.containsDelegated(List.of(PERM_ID_1))).willReturn(true);
-            given(delegatedPermissionPolicy.containsDelegated(List.of(PERM_ID_2))).willReturn(false);
 
             List<PermissionGroupResponse> result = permissionGroupService.getPermissionGroups(SCOPE_ID, "TEAM");
 
-            assertThat(result.get(0).isContainsAdminOnlyPermission()).isTrue();
-            assertThat(result.get(1).isContainsAdminOnlyPermission()).isFalse();
+            assertThat(result).extracting(PermissionGroupResponse::getPermissions)
+                    .containsExactly(List.of("MANAGE_ORG_AFFILIATION"), List.of("MANAGE_SCHEDULES"));
+            verify(permissionGroupPermissionRepository, never()).findByGroupId(any());
+            verify(permissionRepository, never()).findById(any());
         }
 
         @Test
@@ -358,10 +354,10 @@ class PermissionGroupServiceTest {
             given(permissionGroupRepository.save(any(PermissionGroupEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
             given(permissionGroupPermissionRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
-            given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of(
+            // 応答の権限名解決は findByIdIn(List.of(PERM_ID_1)) を再利用する（上のスタブと同じ引数）
+            given(permissionGroupPermissionRepository.findByGroupIdIn(List.of(GROUP_ID))).willReturn(List.of(
                     PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_1).build()
             ));
-            given(permissionRepository.findById(PERM_ID_1)).willReturn(Optional.of(createPermissionEntity(PERM_ID_1, "VIEW")));
 
             // When
             ApiResponse<PermissionGroupResponse> response =
@@ -369,6 +365,7 @@ class PermissionGroupServiceTest {
 
             // Then
             assertThat(response.getData().getName()).isEqualTo("新グループ名");
+            assertThat(response.getData().getPermissions()).containsExactly("VIEW");
             verify(permissionGroupPermissionRepository).deleteByGroupId(GROUP_ID);
         }
 
@@ -474,7 +471,7 @@ class PermissionGroupServiceTest {
             // Given
             PermissionGroupEntity group = createGroupEntity(GROUP_ID, "グループA");
             given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(group));
-            given(permissionGroupPermissionRepository.findByGroupId(GROUP_ID)).willReturn(List.of());
+            given(permissionGroupPermissionRepository.findByGroupIdIn(List.of(GROUP_ID))).willReturn(List.of());
 
             // When
             List<PermissionGroupResponse> result = permissionGroupService.getPermissionGroups(SCOPE_ID, "TEAM");

@@ -696,8 +696,8 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         }
 
         @Test
-        @DisplayName("AC-P11(c') 回帰: DEPUTY_ADMIN の既定付与にある権限だけの割当なら TD でも 200 で割当が外れる")
-        void deputyChangeRoleRemovingDeputyDefaultAssignment_ok() throws Exception {
+        @DisplayName("AC-P11(c') 2026-12-15 裁定: DEPUTY_ADMIN の既定付与にある権限だけの割当でも、割当を持つメンバーの TD による降格は 403 で割当は残る")
+        void deputyChangeRoleRemovingDeputyDefaultAssignment_forbidden() throws Exception {
             em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
                             + "SELECT r.id, :pid, 1, NOW() FROM roles r WHERE r.name = 'DEPUTY_ADMIN' AND NOT EXISTS ("
                             + "SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = :pid)")
@@ -707,9 +707,9 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
                     .setParameter("pid", schedulesPermId).executeUpdate();
             Long memberRoleId = seedDeputyHolding(plainDeputyGroupId);
 
-            changeRoleToMember(TD, memberRoleId).andExpect(status().isOk());
+            forbidden(changeRoleToMember(TD, memberRoleId));
 
-            assertThat(assignedGroupIds(TX)).doesNotContain(plainDeputyGroupId);
+            assertThat(assignedGroupIds(TX)).contains(plainDeputyGroupId);
         }
 
         @Test

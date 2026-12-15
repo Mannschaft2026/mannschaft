@@ -163,8 +163,8 @@ describe('TeamMemberPermissionGroupsDialog', () => {
   })
 
   const adminOnlyGroups = [
-    { id: 1, name: '加盟担当', targetRole: 'MEMBER', permissions: ['MANAGE_ORG_AFFILIATION'], containsAdminOnlyPermission: true },
-    { id: 2, name: '予定担当', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'], containsAdminOnlyPermission: false },
+    { id: 1, name: '加盟担当', targetRole: 'MEMBER', permissions: ['MANAGE_ORG_AFFILIATION'] },
+    { id: 2, name: '予定担当', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] },
     { id: 3, name: '領収書担当', targetRole: 'MEMBER', permissions: ['RECEIPT_MANAGE'] },
   ]
 

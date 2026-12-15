@@ -129,6 +129,34 @@
     },
     "settingsHub": {
       "readOnly": "View only. Only an administrator can edit these labels."
+    },
+    "permissionGroups": {
+      "title": "Permission groups",
+      "create": "Create",
+      "loadError": "Failed to load permission groups",
+      "saved": "Permission group saved",
+      "saveError": "Failed to save",
+      "duplicated": "Permission group duplicated",
+      "duplicateError": "Failed to duplicate",
+      "deleted": "Permission group deleted",
+      "deleteError": "Failed to delete",
+      "deleteConfirm": "Delete \"{name}\"?",
+      "assigned": "Permission group assigned to the user",
+      "assignError": "Failed to assign",
+      "adminOnlyNotice": "Only the admin of this team/organization themselves can create, edit, duplicate, assign, or delete permission groups (deputy admins can only view; not possible when also holding SYSTEM_ADMIN)",
+      "empty": "No permission groups",
+      "colName": "Group name",
+      "colPermissions": "Permissions",
+      "permissionCount": "{count}",
+      "colCreatedAt": "Created",
+      "colActions": "Actions",
+      "edit": "Edit",
+      "duplicate": "Duplicate",
+      "assign": "Assign",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "assignTitle": "Assign to user: {name}",
+      "userId": "User ID"
     }
   },
   "deletedTeams": {

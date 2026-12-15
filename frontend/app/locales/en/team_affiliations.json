@@ -86,7 +86,8 @@
       "load_error": "Could not load the permission groups. Please try again later.",
       "create": "Create permission group",
       "go_members": "Assign from the member list",
-      "admin_only_notice": "Only the team admin themselves can create, change, delete or assign permission groups (deputy admins can only view them; not possible when also a SYSTEM_ADMIN)"
+      "admin_only_notice": "Only the team admin themselves can create, change, delete or assign permission groups (deputy admins can only view them; not possible when also a SYSTEM_ADMIN)",
+      "org_admin_only_notice": "Only the organization admin themselves can create, change, or delete permission groups or assign them to members (not possible when also holding SYSTEM_ADMIN)"
     },
     "permission_group_list": {
       "empty": "No permission groups have been created yet",
@@ -110,7 +111,9 @@
       "current_unknown": "The current assignment could not be loaded, so saving is disabled to avoid removing existing groups. Reload the member list and try again.",
       "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them; not possible when also a SYSTEM_ADMIN)",
       "role_mismatch": "Target role mismatch (this member is {role})",
-      "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)"
+      "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
+      "assigned_admin_only": "This member has permission groups assigned, so only an admin can remove them or change their role",
+      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves"
     },
     "group_form": {
       "create_title": "Create permission group",
@@ -121,7 +124,6 @@
       "target_role_deputy": "Deputy admin",
       "target_role_member": "Member",
       "permissions": "Permissions",
-      "admin_only": "Delegated permission",
       "load_error": "Could not load the permissions. Please try again later.",
       "save": "Save",
       "save_error": "Could not save. Please try again later.",
