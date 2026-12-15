@@ -102,6 +102,36 @@ class ClosingZ4ScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixI
     }
 
     @Test
+    @DisplayName("行動メモ: 利用停止（FROZEN）・論理削除の管理者は、有効な JWT と管理者ロールが残っていても公開チーム・非公開チームとも 403 で WORK メモを読めない（有効な管理者は 2xx、非管理職は従来どおり ACTION_MEMO_024）")
+    void 行動メモは利用停止と論理削除の管理者を拒否する() throws Exception {
+        String path = "/api/v1/teams/" + fixture.teamId + "/members/" + fixture.user(Actor.MEMBER) + "/action-memos";
+        Long admin = fixture.user(Actor.ADMIN);
+        for (String visibility : List.of("SUPPORTERS_AND_ABOVE", "MEMBERS_AND_ABOVE")) {
+            setTeamVisibility(visibility);
+            assertThat(RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, admin).status())
+                    .as("%s 有効な管理者は 2xx", visibility).isBetween(200, 299);
+            Response nonManager = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.MEMBER));
+            assertThat(nonManager.status()).as("%s 非管理職: %s", visibility, nonManager).isEqualTo(403);
+            assertThat(nonManager.code()).as(visibility).isEqualTo("ACTION_MEMO_024");
+            for (String state : List.of("FROZEN", "DELETED")) {
+                new TransactionTemplate(tm).executeWithoutResult(t -> em.createNativeQuery("DELETED".equals(state)
+                                ? "UPDATE users SET deleted_at = UTC_TIMESTAMP() WHERE id = :id"
+                                : "UPDATE users SET status = 'FROZEN' WHERE id = :id")
+                        .setParameter("id", admin).executeUpdate());
+                try {
+                    Response r = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, admin);
+                    assertThat(r.status()).as("%s %s の管理者は拒否: %s", visibility, state, r).isEqualTo(403);
+                    assertThat(r.body()).as("%s %s", visibility, state).doesNotContain("\"data\"");
+                } finally {
+                    new TransactionTemplate(tm).executeWithoutResult(t -> em.createNativeQuery(
+                                    "UPDATE users SET status = 'ACTIVE', deleted_at = NULL WHERE id = :id")
+                            .setParameter("id", admin).executeUpdate());
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("管理者ロールを兼ねる SYSTEM_ADMIN（在籍なし）は行動メモ・監査ログ・管理モジュールを本戦役前どおり読める（区分 (a)）")
     void 管理者ロールを兼ねるSYSTEM_ADMINは本戦役前どおり() throws Exception {
         Long sysAdmin = new TransactionTemplate(tm).execute(t -> {

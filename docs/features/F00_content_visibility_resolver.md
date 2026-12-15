@@ -3470,7 +3470,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 | 経路 | 判定 | 実装 |
 |---|---|---|
-| 行動メモ（メンバーの WORK メモ・R-actionmemo-1） | 門（区分 (a)） | コントローラの `@PreAuthorize("@accessGuard.withinTeamContentCapForRead(authentication, #teamId)")`（公開側のチームでは常に真で、非管理職の 403 ACTION_MEMO_024 は従来どおり） |
+| 行動メモ（メンバーの WORK メモ・R-actionmemo-1） | 門（区分 (a)） | コントローラの `@PreAuthorize("@accessGuard.withinTeamContentCapForRead(authentication, #teamId) and @accessGuard.isActiveAccount(authentication)")`。公開側のチームでは上限は常に真で、非管理職の 403 ACTION_MEMO_024 は従来どおり。Service の管理職の判定は `user_roles` の行の有無だけを見るため、利用停止・論理削除の後も有効な JWT と管理者ロールが残っている人を入口で拒否する（`isActiveUser`。`isAdminOrAbove` と同じ有効性の条件） |
 | 管理モジュール一覧（R-admin-1）・監査ログ（R-auth-1） | 門 | コントローラの `@PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")`（非管理者の応答は従来と同一の 403 COMMON_002） |
 | 連絡先申請可能メンバー（R-contact-1） | 門（区分 (b)） | コントローラで `isBeyondTeamContentCap` なら既存と同一の 403 `CONTACT_007`。在籍の無い SYSTEM_ADMIN は非公開チームでは拒否（新たな免除を足さないため） |
 | ポイントのスタッフ向け読み取り（受付操作・設定・承認申請の一覧と詳細。R-loyalty-2〜5） | 門（区分 (a)） | `LoyaltyAccessPolicy#requireOperatorForRead`（門の `hasScopeAdminOrPermission`）・`#requireSettingsAdminForRead`（門の `isScopeAdmin`）。書き込みの `requireOperator`・`requireSettingsAdmin` は従来どおり |

@@ -199,6 +199,21 @@ public class AccessGuard {
     }
 
     /**
+     * 認証主体のアカウントが有効（未削除かつ ACTIVE）なら true（CMP-261124-0159 PR-Z4）。
+     *
+     * <p>管理者の判定が {@code user_roles} の行の有無だけを見る経路（Service の構築子の署名が凍結されていて判定を差し替えられないもの）で、
+     * 利用停止・論理削除の後も有効な JWT と管理者ロールが残っている人を通さないために、{@code @PreAuthorize} で AND する。
+     * 判定は {@link AccessControlService#isActiveUser}（{@code isAdminOrAbove} と同じ有効性の条件）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @return 有効なアカウントなら true（未認証は false）
+     */
+    public boolean isActiveAccount(Authentication authentication) {
+        Long userId = resolveUserId(authentication);
+        return userId != null && accessControlService.isActiveUser(userId);
+    }
+
+    /**
      * チームの親チーム上限の内側なら true（CMP-261124-0159 PR-Z4。管理者・所属の判定は呼び出し先の既存の認可に任せる入口用）。
      *
      * <p>公開側のチームでは常に true（既存の認可の応答コードを変えない）。非公開チーム（{@code MEMBERS_AND_ABOVE}）の読み取りでは、

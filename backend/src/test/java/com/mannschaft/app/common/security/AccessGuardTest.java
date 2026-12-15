@@ -188,6 +188,21 @@ class AccessGuardTest {
     }
 
     @Nested
+    @DisplayName("isActiveAccount（CMP-261124-0159 PR-Z4）")
+    class IsActiveAccount {
+
+        @Test
+        @DisplayName("未削除かつ ACTIVE なら true、利用停止・論理削除（isActiveUser=false）・未認証は false")
+        void 有効なアカウントだけ真() {
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(true);
+            assertThat(accessGuard.isActiveAccount(authedAs(USER_ID))).isTrue();
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(false);
+            assertThat(accessGuard.isActiveAccount(authedAs(USER_ID))).isFalse();
+            assertThat(accessGuard.isActiveAccount(null)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("isScopeMember")
     class IsScopeMember {
 

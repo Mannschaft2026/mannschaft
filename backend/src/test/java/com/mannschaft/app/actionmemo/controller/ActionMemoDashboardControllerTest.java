@@ -97,7 +97,7 @@ class ActionMemoDashboardControllerTest {
                 method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
         org.assertj.core.api.Assertions.assertThat(pre).as("@PreAuthorize が無い").isNotNull();
         org.assertj.core.api.Assertions.assertThat(pre.value())
-                .isEqualTo("@accessGuard.withinTeamContentCapForRead(authentication, #teamId)");
+                .isEqualTo("@accessGuard.withinTeamContentCapForRead(authentication, #teamId) and @accessGuard.isActiveAccount(authentication)");
     }
 
     @Test
