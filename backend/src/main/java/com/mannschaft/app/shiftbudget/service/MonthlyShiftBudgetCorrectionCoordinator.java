@@ -8,7 +8,7 @@ import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionView;
 import com.mannschaft.app.budget.entity.BudgetMonthlyCloseCorrectionEntity;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionCommandService;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
@@ -57,7 +57,7 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
     private final ShiftBudgetCorrectionSnapshotService snapshotService;
     private final ShiftBudgetCorrectionCommandService commandService;
     private final ShiftBudgetCorrectionQueryService queryService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     private final ShiftBudgetFailedEventService failedEventService;
@@ -76,7 +76,8 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
 
         ShiftBudgetCorrectionSnapshotService.Facts facts = loadClosedFacts(organizationId, allocationId, month);
         if (add) {
-            if (!accessControlService.isMember(request.userId(), organizationId, "ORGANIZATION")) {
+            // 追加する勤務者（操作者本人ではない対象者）が組織に在籍するかの資格判定。F00 §20.5.1 の区分 (b)（免除なし）
+            if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(request.userId(), organizationId, "ORGANIZATION")) {
                 throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_USER_NOT_FOUND);
             }
             if (request.slotId() != null) {
