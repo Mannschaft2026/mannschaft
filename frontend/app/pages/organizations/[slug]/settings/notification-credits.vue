@@ -7,7 +7,11 @@ import type {
 } from '~/types/notification-credit'
 import { parseApiError } from '~/utils/apiError'
 
-definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
+definePageMeta({
+  layout: 'organization',
+  middleware: ['auth', 'org-role-guard'],
+  requiresOrgScopeAdmin: true,
+})
 
 /**
  * F09.13 通知クレジット管理画面。
