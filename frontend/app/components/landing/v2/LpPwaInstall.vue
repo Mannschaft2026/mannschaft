@@ -39,7 +39,7 @@ const points = computed(() => {
 </script>
 
 <template>
-  <!-- 他セクションと同じ「小見出し → 見出し → 説明 → 本文」の形にそろえ、入り口と同じく左に説明・右に絵を置く -->
+  <!-- 他セクションと同じ「小見出し → 見出し → 説明 → 本文」の形。本文は中央そろえの流れ図＋要点＋導線 -->
   <section id="lp-pwa" aria-labelledby="lp-pwa-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4">
       <div class="mb-8 text-center">
@@ -52,32 +52,98 @@ const points = computed(() => {
         </p>
       </div>
 
-      <div class="grid items-center gap-8 md:grid-cols-2">
-        <!-- 説明＋導線 -->
-        <div>
-          <ul class="space-y-2.5">
-            <li
-              v-for="(point, i) in points"
-              :key="i"
-              class="flex items-start gap-2.5 text-sm text-surface-600 dark:text-surface-300"
+      <!-- 「ブラウザで開いたページ」→「＋ ホーム画面に追加」→「ホーム画面のアプリ」を1本の流れで見せる。
+           想いセクションと同じ「緑の丸を線でつなぐ」表現にそろえ、絵を枠で囲まない -->
+      <div
+        aria-hidden="true"
+        class="flex flex-col items-center justify-center gap-3 md:flex-row md:gap-0"
+      >
+        <!-- ブラウザで開いたページ -->
+        <div class="w-44 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-surface-200 dark:bg-surface-800 dark:ring-surface-700">
+          <div class="flex items-center gap-1 bg-surface-100 px-2 py-1.5 dark:bg-surface-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-surface-300 dark:bg-surface-500" />
+            <span class="h-1.5 w-1.5 rounded-full bg-surface-300 dark:bg-surface-500" />
+            <span class="h-1.5 w-1.5 rounded-full bg-surface-300 dark:bg-surface-500" />
+            <span class="ml-1.5 h-2.5 flex-1 rounded-full bg-white dark:bg-surface-600" />
+          </div>
+          <div class="flex items-center gap-2 p-3">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-black text-white">M</span>
+            <span class="flex flex-1 flex-col gap-1.5">
+              <span class="h-1.5 w-full rounded-full bg-surface-200 dark:bg-surface-600" />
+              <span class="h-1.5 w-2/3 rounded-full bg-surface-200 dark:bg-surface-600" />
+            </span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 px-3 pb-3">
+            <span v-for="n in 3" :key="n" class="h-6 rounded-md bg-primary/10" />
+          </div>
+        </div>
+
+        <!-- ＋ ホーム画面に追加（線でつなぐ） -->
+        <div class="flex flex-col items-center md:flex-row">
+          <span class="h-5 w-0.5 bg-gradient-to-b from-primary/20 to-primary md:h-0.5 md:w-10 md:bg-gradient-to-r" />
+          <span class="flex flex-col items-center gap-1.5 md:mt-6">
+            <span
+              class="flex h-10 w-10 items-center justify-center rounded-full border-2 border-primary bg-white text-primary shadow-sm dark:bg-surface-800"
             >
-              <i class="pi pi-check-circle mt-0.5 shrink-0 text-primary" />
-              <span>{{ point }}</span>
-            </li>
-          </ul>
+              <i class="pi pi-plus text-sm" />
+            </span>
+            <span class="text-xs font-medium text-surface-600 dark:text-surface-300">
+              {{ t('landing.v2.pwa.button') }}
+            </span>
+          </span>
+          <span class="h-5 w-0.5 bg-gradient-to-b from-primary to-primary/20 md:h-0.5 md:w-10 md:bg-gradient-to-r" />
+        </div>
+
+        <!-- ホーム画面に並んだアプリ -->
+        <div
+          class="w-28 rounded-[1.5rem] border-4 border-surface-800 bg-gradient-to-b from-primary/20 to-primary/5 px-2 pb-1.5 pt-2 dark:border-surface-600"
+        >
+          <div class="mx-auto mb-2.5 h-1 w-8 rounded-full bg-surface-800/80 dark:bg-surface-600" />
+          <div class="grid grid-cols-3 gap-1.5">
+            <template v-for="n in 12" :key="n">
+              <span
+                v-if="n === 5"
+                class="relative flex aspect-square w-full items-center justify-center rounded-md bg-primary text-[0.6rem] font-black text-white shadow-md ring-2 ring-primary/30"
+              >
+                M
+                <span class="absolute -right-1 -top-1 h-2 w-2 rounded-full border border-white bg-red-500" />
+              </span>
+              <span
+                v-else
+                class="aspect-square w-full rounded-md"
+                :class="n % 3 === 0 ? 'bg-white/90 dark:bg-surface-700' : 'bg-white/60 dark:bg-surface-700/60'"
+              />
+            </template>
+          </div>
+          <div class="mx-auto mt-2.5 h-1 w-8 rounded-full bg-surface-800/70 dark:bg-surface-500" />
+        </div>
+      </div>
+
+      <!-- 要点と導線 -->
+      <div class="mt-8 text-center">
+        <ul class="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center md:gap-x-6">
+          <li
+            v-for="(point, i) in points"
+            :key="i"
+            class="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-300"
+          >
+            <i class="pi pi-check-circle shrink-0 text-primary" />
+            <span>{{ point }}</span>
+          </li>
+        </ul>
 
           <!-- インストール済み: バッジのみ -->
           <p
             v-if="isInstalled"
-            class="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary"
+            class="mt-8 inline-flex items-center gap-1.5 text-sm font-medium text-primary"
           >
             <i class="pi pi-check-circle" />
             {{ t('pwa.installed') }}
           </p>
 
           <!-- ネイティブプロンプト可能: 追加ボタン＋追加方法リンク -->
-          <!-- 副ボタンは「想いを読む」と同じ「淡い緑の塗り・枠なし」にそろえる（主ボタン「ホーム画面に追加」は塗り） -->
-          <div v-else-if="canInstall" class="mt-6 flex flex-wrap items-center gap-3">
+          <!-- 副ボタンは「想いを読む」と同じ「淡い緑の塗り＋細い線」にそろえる（主ボタン「ホーム画面に追加」は塗り） -->
+          <div v-else-if="canInstall" class="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Button
               :label="t('landing.v2.pwa.button')"
               icon="pi pi-plus"
@@ -96,7 +162,7 @@ const points = computed(() => {
           </div>
 
           <!-- 未発火（PC Chrome/Edge・iOS 等）: 必ず「追加方法」モーダル導線を出す -->
-          <div v-else class="mt-6">
+          <div v-else class="mt-8">
             <Button
               :label="t('landing.v2.pwa.guide.guide_button')"
               icon="pi pi-mobile"
@@ -106,52 +172,6 @@ const points = computed(() => {
               @click="openGuide"
             />
           </div>
-        </div>
-
-        <!-- CSSミニUIモック: スマホのホーム画面に Mannschaft のアイコンが並んでいる様子。
-             ブラウザ窓の飾り（3つの点）は付けない（窓の中にスマホがあると不自然なため）。枠は入り口セクションと同じ -->
-        <div
-          aria-hidden="true"
-          class="flex flex-col items-center rounded-2xl field-bordered bg-surface-50 px-3 py-6 shadow-sm dark:bg-surface-800"
-        >
-          <!-- スマホ本体（縦長） -->
-          <div
-            class="w-40 rounded-[2rem] border-4 border-surface-800 bg-gradient-to-b from-primary/20 to-primary/5 px-3 pb-2 pt-2 dark:border-surface-600"
-          >
-            <!-- ステータスバー -->
-            <div class="mb-4 flex items-center justify-between px-1">
-              <span class="h-1.5 w-5 rounded-full bg-surface-800/70 dark:bg-surface-500" />
-              <span class="h-1.5 w-10 rounded-full bg-surface-800/80 dark:bg-surface-600" />
-              <span class="h-1.5 w-5 rounded-full bg-surface-800/70 dark:bg-surface-500" />
-            </div>
-            <div class="grid grid-cols-4 gap-2">
-              <template v-for="n in 20" :key="n">
-                <!-- 10番目に Mannschaft のアイコン -->
-                <div
-                  v-if="n === 10"
-                  class="relative flex aspect-square w-full items-center justify-center rounded-lg bg-primary text-xs font-black text-white shadow-md ring-2 ring-primary/30 ring-offset-1 ring-offset-transparent"
-                >
-                  M
-                  <span class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-500" />
-                </div>
-                <div
-                  v-else
-                  class="aspect-square w-full rounded-lg"
-                  :class="n % 3 === 0 ? 'bg-white/90 dark:bg-surface-700' : 'bg-white/60 dark:bg-surface-700/60'"
-                />
-              </template>
-            </div>
-            <!-- ドック -->
-            <div class="mt-5 grid grid-cols-4 gap-2 rounded-xl bg-white/50 p-1.5 dark:bg-surface-700/50">
-              <div v-for="n in 4" :key="n" class="aspect-square w-full rounded-lg bg-white/80 dark:bg-surface-600" />
-            </div>
-            <!-- ホームインジケーター -->
-            <div class="mx-auto mt-2 h-1 w-12 rounded-full bg-surface-800/70 dark:bg-surface-500" />
-          </div>
-          <span class="mt-3 text-xs font-medium text-surface-400">
-            {{ t('landing.v2.pwa.mock_caption') }}
-          </span>
-        </div>
       </div>
     </div>
 
