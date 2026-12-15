@@ -10,6 +10,7 @@ import com.mannschaft.app.auth.MfaEmailOtpPurpose;
  *   <li>{@link MfaEmailOtpPurpose#LOGIN}: MFA セッションの sessionHash（{@link MfaSessionService.MfaSession#sessionHash()}）。
  *       セッション A のコードはセッション B で使えない（AC-23）。</li>
  *   <li>{@link MfaEmailOtpPurpose#SETUP} / {@link MfaEmailOtpPurpose#REAUTH}: userId の 10 進文字列（{@link #subjectOf(Long)}）。</li>
+ *   <li>{@link MfaEmailOtpPurpose#PAYMENT_APPROVAL}: 支払い承認取引に固有の主体文字列。</li>
  * </ul>
  *
  * <h2>キー一覧（{@code mannschaft:auth:} 配下）</h2>
@@ -56,6 +57,7 @@ public final class MfaEmailOtpKeys {
             case LOGIN -> PREFIX + "mfa_email_otp:" + subject;
             case SETUP -> PREFIX + "mfa_email_setup:" + subject;
             case REAUTH -> PREFIX + "mfa_email_reauth:" + subject;
+            case PAYMENT_APPROVAL -> PREFIX + "mfa_email_payment_approval:" + subject;
         };
     }
 

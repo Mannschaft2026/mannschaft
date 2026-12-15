@@ -71,6 +71,7 @@ final class MfaEmailOtpMailRenderer {
         LOGIN("【Mannschaft】ログインの確認コード", "ログイン"),
         SETUP("【Mannschaft】2段階認証の設定の確認コード", "メールによる2段階認証の設定"),
         REAUTH("【Mannschaft】本人確認の確認コード", "2段階認証の設定変更に伴う本人確認"),
+        PAYMENT_APPROVAL("【Mannschaft】支払い承認の確認コード", "支払い承認に伴う本人確認"),
         /** 用途が読めない payload（旧形式等）。用途を偽らない汎用文面にする。 */
         UNKNOWN("【Mannschaft】確認コード", "ご本人確認");
 

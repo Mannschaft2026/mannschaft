@@ -10,5 +10,7 @@ public enum MfaEmailOtpPurpose {
     /** メール 2FA の有効化（設定用）。 */
     SETUP,
     /** 無効化・バックアップコード再生成時の本人確認（認証済み・本人固定）。 */
-    REAUTH
+    REAUTH,
+    /** 支払い承認の取引単位の本人確認。 */
+    PAYMENT_APPROVAL
 }
