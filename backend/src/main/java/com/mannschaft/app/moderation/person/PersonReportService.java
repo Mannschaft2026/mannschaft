@@ -149,7 +149,7 @@ public class PersonReportService {
     }
     private static Item item(PersonReportEntity r, String name, Boolean blocked, List<HistoryEntry> history) {
         return new Item(r.getId().toString(), r.getStatus(), r.getReason(), r.getDescription(),
-                r.getTargetUserId() == null ? null : r.getTargetUserId().toString(), name, r.getCreatedAt(), r.getReviewedAt(), blocked, history);
+                r.getTargetUserId() == null ? null : r.getTargetUserId().toString(), name, r.getTargetUserId() == null ? null : r.getCreatedAt(), r.getReviewedAt(), blocked, history);
     }
     private static BusinessException missingTarget() { return new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND); }
     private static BusinessException missingReport() { return new BusinessException(ModerationErrorCode.REPORT_NOT_FOUND); }
