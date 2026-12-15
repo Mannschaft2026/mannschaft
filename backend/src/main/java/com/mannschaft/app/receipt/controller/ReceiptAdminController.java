@@ -11,6 +11,10 @@ import com.mannschaft.app.receipt.dto.BulkResultResponse;
 import com.mannschaft.app.receipt.dto.BulkVoidReceiptRequest;
 import com.mannschaft.app.receipt.dto.BulkVoidResultResponse;
 import com.mannschaft.app.receipt.dto.CreateReceiptRequest;
+import com.mannschaft.app.receipt.dto.ManualIssueReceiptRequest;
+import com.mannschaft.app.receipt.dto.ReceiptRecipientDefaultsResponse;
+import com.mannschaft.app.receipt.service.ReceiptManualIssueService;
+import com.mannschaft.app.receipt.service.ReceiptRecipientDefaultsService;
 import com.mannschaft.app.receipt.dto.DescriptionSuggestionResponse;
 import com.mannschaft.app.receipt.dto.DownloadZipRequest;
 import com.mannschaft.app.receipt.dto.DownloadZipResponse;
@@ -74,9 +78,29 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ReceiptAdminController {
 
     private final ReceiptService receiptService;
+    private final ReceiptManualIssueService manualIssueService;
+    private final ReceiptRecipientDefaultsService recipientDefaultsService;
     private final ReceiptManagementReadFacade readFacade;
     private final ReceiptExportService exportService;
 
+
+    @GetMapping("/recipient-defaults")
+    @Operation(summary = "受領者の入力候補取得")
+    public ResponseEntity<ApiResponse<ReceiptRecipientDefaultsResponse>> recipientDefaults(
+            @RequestParam String scopeType, @RequestParam Long scopeId, @RequestParam Long recipientUserId) {
+        return ResponseEntity.ok(ApiResponse.of(recipientDefaultsService.getDefaults(
+                ReceiptScopeType.fromTenantScope(scopeType), scopeId, SecurityUtils.getCurrentUserId(), recipientUserId)));
+    }
+
+    @PostMapping("/manual-issue")
+    @Operation(summary = "登録受領者への手動発行")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "発行成功")
+    public ResponseEntity<ApiResponse<ReceiptResponse>> manualIssue(
+            @RequestParam String scopeType, @RequestParam Long scopeId,
+            @Valid @RequestBody ManualIssueReceiptRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(manualIssueService.issue(
+                ReceiptScopeType.fromTenantScope(scopeType), scopeId, SecurityUtils.getCurrentUserId(), request)));
+    }
 
     /**
      * 領収書を発行する。

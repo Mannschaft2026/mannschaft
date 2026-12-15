@@ -70,6 +70,7 @@
     "lineSettings": "LINE设置",
     "snsSettings": "社交媒体设置",
     "scheduleSettings": "日程设置",
-    "bulletinCategories": "公告栏分类管理"
+    "bulletinCategories": "公告栏分类管理",
+    "blogSettings": "博客设置"
   }
 }

@@ -40,9 +40,14 @@ const hasReservations = computed(() => summary.value?.newReservations !== undefi
  *   予約ページ（範囲外）へ誘導せず /teams/{slug}/admin（管理コンソール）へ
  * - ORGANIZATION: /organizations/{slug}/admin（組織に予約ページは無いため管理コンソールへ）
  */
+const { isRouteAvailable } = useRouteAvailability()
 const reservationsRoute = computed(() => {
   if (props.scopeType === 'TEAM') {
-    return hasReservations.value ? `/teams/${props.slug}/reservations` : `/teams/${props.slug}/admin`
+    // 閉鎖状態が未取得・閉鎖中は、予約ページ（範囲外）へ向けず管理コンソールへ
+    if (hasReservations.value && isRouteAvailable(`/teams/${props.slug}/reservations`)) {
+      return `/teams/${props.slug}/reservations`
+    }
+    return `/teams/${props.slug}/admin`
   }
   return `/organizations/${props.slug}/admin`
 })

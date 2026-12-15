@@ -5,6 +5,7 @@ import com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeRecipient;
 import com.mannschaft.app.moduleevent.notice.ModuleEventNoticeOutboxEntity;
 import com.mannschaft.app.notification.service.ModuleEventNoticeArchiveTestBridge;
 import com.mannschaft.app.notification.service.NotificationCleanupBatchService;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -244,6 +245,9 @@ class ModuleEventNoticeFanoutChunkSinkIT extends ModuleEventNoticeNotificationTe
     }
 
     private long ownNotificationWaits(Connection observer, long blocker, long rowId) throws SQLException {
+        // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+        // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+        LockDataPageResidency.touch(observer, "notifications", rowId);
         try (PreparedStatement query = observer.prepareStatement("""
                 SELECT COUNT(*) FROM performance_schema.data_lock_waits waits
                 JOIN performance_schema.data_locks requested ON requested.ENGINE = waits.ENGINE

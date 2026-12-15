@@ -13,9 +13,14 @@ import org.springframework.stereotype.Component;
 public class PrivateSelfAccessGuard {
     public Long requireSelfAccess(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        if (SupportAccessContextHolder.isActive()) {
+        if (isSupportAccess()) {
             throw new BusinessException(UserOperationErrorCode.NOT_ALLOWED);
         }
         return SecurityUtils.getCurrentUserId();
+    }
+
+    /** SupportAccessFilter だけが設定するサポート閲覧（代理）の文脈が有効か判定する。 */
+    public boolean isSupportAccess() {
+        return SupportAccessContextHolder.isActive();
     }
 }
