@@ -1,6 +1,10 @@
 package com.mannschaft.app.payment.stripe;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 
 /**
@@ -743,7 +747,30 @@ public interface StripePaymentProvider {
                             String memberPaymentId, String subscriptionId,
                             BigDecimal amountReceived, String receiptUrl, String refundId,
                             BigDecimal refundAmount, BigDecimal paymentIntentAmount,
-                            Long notificationCreditPurchaseId) {}
+                            Long notificationCreditPurchaseId, WebhookPaymentDetails paymentDetails) {
+        public WebhookEventInfo(String type, String sessionId, String paymentIntentId,
+                                String memberPaymentId, String subscriptionId,
+                                BigDecimal amountReceived, String receiptUrl, String refundId,
+                                BigDecimal refundAmount, BigDecimal paymentIntentAmount,
+                                Long notificationCreditPurchaseId) {
+            this(type, sessionId, paymentIntentId, memberPaymentId, subscriptionId, amountReceived,
+                    receiptUrl, refundId, refundAmount, paymentIntentAmount, notificationCreditPurchaseId, null);
+        }
+    }
+
+    /** Stripe の署名済み Session または PaymentIntent から取得する通知購入の照合項目。 */
+    record WebhookPaymentDetails(String customerId, String currency, Long amount,
+                                 String status, String checkoutMode, String checkoutReference) {}
+
+    /** Session の保存前に到着したイベントを、同じ購入予約に限って復旧するための照合参照。 */
+    static String notificationCreditCheckoutReference(String reservationKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(reservationKey.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     // ========================================
     // F20.1 実決済（自社受取×月額サブスク・D-1〜D-4・2026-07-10 御裁可。既存メソッドは破壊しない追加）

@@ -2,18 +2,26 @@ package com.mannschaft.app.notification.credit.repository;
 
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 通知クレジット購入履歴リポジトリ。
  */
 public interface NotificationCreditPurchaseRepository extends JpaRepository<NotificationCreditPurchaseEntity, Long> {
+
+    /** 同じ購入を指す複数の Stripe イベントによる付与を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM NotificationCreditPurchaseEntity p WHERE p.id = :purchaseId")
+    Optional<NotificationCreditPurchaseEntity> findByIdForUpdate(@Param("purchaseId") Long purchaseId);
 
     /** Session だけを更新し、同時に反映された決済状態を上書きしない。 */
     @Modifying

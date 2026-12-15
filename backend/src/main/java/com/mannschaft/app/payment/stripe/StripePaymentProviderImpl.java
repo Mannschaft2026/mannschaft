@@ -405,7 +405,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                                                                        String cancelUrl,
                                                                        String idempotencyKey) {
         try {
-            SessionCreateParams params = SessionCreateParams.builder()
+            SessionCreateParams.Builder params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.PAYMENT)
                     .setCustomer(stripeCustomerId)
                     .setSuccessUrl(successUrl)
@@ -414,10 +414,15 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .setPrice(stripePriceId)
                             .setQuantity(1L)
                             .build())
-                    .putMetadata("notificationCreditPurchaseId", notificationCreditPurchaseId.toString())
-                    .build();
-            Session session = idempotencyKey == null ? Session.create(params)
-                    : Session.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+                    .putMetadata("notificationCreditPurchaseId", notificationCreditPurchaseId.toString());
+            Session session;
+            if (idempotencyKey == null) {
+                session = Session.create(params.build());
+            } else {
+                params.setClientReferenceId(StripePaymentProvider.notificationCreditCheckoutReference(idempotencyKey));
+                session = Session.create(params.build(), RequestOptions.builder()
+                        .setIdempotencyKey(idempotencyKey).build());
+            }
 
             LocalDateTime expiresAt = LocalDateTime.ofInstant(
                     Instant.ofEpochSecond(session.getExpiresAt()),
@@ -632,6 +637,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         BigDecimal refundAmount = null;
         BigDecimal paymentIntentAmount = null;
         Long notificationCreditPurchaseId = null;
+        WebhookPaymentDetails paymentDetails = null;
 
         if (stripeObject instanceof Session session) {
             sessionId = session.getId();
@@ -640,28 +646,29 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             Map<String, String> metadata = session.getMetadata();
             if (metadata != null) {
                 memberPaymentId = metadata.get("memberPaymentId");
-                // F09.13: 通知クレジット購入のメタデータを取得
-                String ncpId = metadata.get("notificationCreditPurchaseId");
-                if (ncpId != null) {
-                    try {
-                        notificationCreditPurchaseId = Long.parseLong(ncpId);
-                    } catch (NumberFormatException e) {
-                        log.warn("notificationCreditPurchaseId のパース失敗: value={}", ncpId);
-                    }
+                notificationCreditPurchaseId = notificationCreditPurchaseId(metadata);
+                if (notificationCreditPurchaseId != null) {
+                    paymentDetails = new WebhookPaymentDetails(session.getCustomer(), session.getCurrency(),
+                            session.getAmountTotal(), session.getPaymentStatus(), session.getMode(),
+                            session.getClientReferenceId());
                 }
             }
-        } else if (stripeObject instanceof com.stripe.model.PaymentIntent pi) {
+        } else if (stripeObject instanceof PaymentIntent pi) {
             paymentIntentId = pi.getId();
-            paymentIntentAmount = BigDecimal.valueOf(pi.getAmount());
-            amountReceived = BigDecimal.valueOf(pi.getAmountReceived());
+            paymentIntentAmount = pi.getAmount() == null ? null : BigDecimal.valueOf(pi.getAmount());
+            amountReceived = pi.getAmountReceived() == null ? null : BigDecimal.valueOf(pi.getAmountReceived());
             Map<String, String> metadata = pi.getMetadata();
             if (metadata != null) {
                 memberPaymentId = metadata.get("memberPaymentId");
+                notificationCreditPurchaseId = notificationCreditPurchaseId(metadata);
             }
-            // 最新 Charge から receipt_url を取得
-            if (pi.getLatestCharge() != null) {
+            if (notificationCreditPurchaseId != null) {
+                paymentDetails = new WebhookPaymentDetails(pi.getCustomer(), pi.getCurrency(),
+                        pi.getAmountReceived(), pi.getStatus(), null, null);
+            } else if (pi.getLatestCharge() != null) {
+                // 最新 Charge から receipt_url を取得
                 try {
-                    com.stripe.model.Charge charge = com.stripe.model.Charge.retrieve(pi.getLatestCharge());
+                    Charge charge = Charge.retrieve(pi.getLatestCharge());
                     receiptUrl = charge.getReceiptUrl();
                 } catch (StripeException e) {
                     log.warn("Charge 取得失敗（receipt_url 省略）: chargeId={}", pi.getLatestCharge());
@@ -679,7 +686,20 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
         return new WebhookEventInfo(eventType, sessionId, paymentIntentId,
                 memberPaymentId, subscriptionId, amountReceived, receiptUrl,
-                refundId, refundAmount, paymentIntentAmount, notificationCreditPurchaseId);
+                refundId, refundAmount, paymentIntentAmount, notificationCreditPurchaseId, paymentDetails);
+    }
+
+    private Long notificationCreditPurchaseId(Map<String, String> metadata) {
+        String value = metadata.get("notificationCreditPurchaseId");
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            log.warn("notificationCreditPurchaseId を数値として読み取れませんでした");
+            return null;
+        }
     }
 
     // ========================================

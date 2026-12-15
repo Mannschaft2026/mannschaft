@@ -19,13 +19,13 @@ import java.nio.charset.StandardCharsets;
  * {@code EventDataObjectDeserializer#getObject()} が空になり、実装が Stripe API へ
  * retrieve しに行って（ネットワーク不在で）テストの意図と無関係に落ちるため。</p>
  */
-final class StripeWebhookPayloadFixture {
+public final class StripeWebhookPayloadFixture {
 
     private StripeWebhookPayloadFixture() {
     }
 
     /** {@code Stripe-Signature} ヘッダ（{@code t=<epoch>,v1=<hex hmac-sha256>}）を組み立てる。 */
-    static String signature(String payload, String secret) {
+    public static String signature(String payload, String secret) {
         return signature(payload, secret, System.currentTimeMillis() / 1000L);
     }
 
@@ -45,7 +45,7 @@ final class StripeWebhookPayloadFixture {
     }
 
     /** Stripe Event 封筒を組み立てる（{@code created} は現在時刻）。 */
-    static String event(String eventId, String type, String dataObjectJson) {
+    public static String event(String eventId, String type, String dataObjectJson) {
         return event(eventId, type, dataObjectJson, System.currentTimeMillis() / 1000L);
     }
 

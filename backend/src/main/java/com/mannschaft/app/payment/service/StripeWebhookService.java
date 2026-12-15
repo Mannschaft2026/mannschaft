@@ -92,6 +92,15 @@ public class StripeWebhookService {
         // 先に判定したドメインが「自分のものだ」と言えば、後段のドメインには渡らない。
         // ─────────────────────────────────────────────────────────────────
 
+        if (event.notificationCreditPurchaseId() != null) {
+            switch (event.type()) {
+                case "checkout.session.completed", "checkout.session.async_payment_succeeded",
+                        "payment_intent.succeeded" -> handleNotificationCreditPayment(event);
+                default -> log.debug("通知購入の決済確定対象外イベント: type={}", event.type());
+            }
+            return;
+        }
+
         // F22.1: 与信系（Destination Charge の PaymentIntent）は platform 上に作られ platform Webhook で届く。
         // event_id 冪等＋escrow 特定は EscrowWebhookService に委譲する（設計書 02 §4.2・専用 record で再パース）。
         if (event.type() != null && event.type().startsWith(ESCROW_EVENT_PREFIX)) {
@@ -170,17 +179,9 @@ public class StripeWebhookService {
     /**
      * checkout.session.completed を処理する。
      *
-     * <p>F09.13: {@code notificationCreditPurchaseId} が含まれる場合は通知クレジット購入として
-     * {@link NotificationCreditCheckoutService#handlePurchaseCompleted} に委譲する。
-     * それ以外は通常の会員費支払いとして処理する。</p>
+     * <p>Billing と通知クレジットの専用イベントは振り分け済みなので、通常の会員費支払いを処理する。</p>
      */
     private void handleCheckoutCompleted(StripePaymentProvider.WebhookEventInfo event) {
-        // F09.13: 通知クレジット購入の場合は専用サービスへ委譲
-        if (event.notificationCreditPurchaseId() != null) {
-            notificationCreditCheckoutService.handlePurchaseCompleted(event);
-            return;
-        }
-
         if (event.memberPaymentId() == null) {
             log.warn("memberPaymentId が metadata に含まれていません");
             return;
@@ -221,6 +222,16 @@ public class StripeWebhookService {
 
         log.info("Checkout 完了: memberPaymentId={}, paymentIntentId={}",
                 memberPaymentId, event.paymentIntentId());
+    }
+
+    /** 通知購入の反映が失敗した場合は、200 で受理せず Stripe の再送で復旧する。 */
+    private void handleNotificationCreditPayment(StripePaymentProvider.WebhookEventInfo event) {
+        try {
+            notificationCreditCheckoutService.handlePurchaseCompleted(event);
+        } catch (RuntimeException e) {
+            throw new StripeWebhookRetryableException(
+                    "通知クレジットの決済反映に失敗しました: purchaseId=" + event.notificationCreditPurchaseId(), e);
+        }
     }
 
     /**

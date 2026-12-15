@@ -1,21 +1,34 @@
 package com.mannschaft.app.notification.credit.service;
 
+import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
+import com.mannschaft.app.payment.controller.StripeWebhookController;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.receipt.ReceiptScopeType;
+import com.mannschaft.app.receipt.ReceiptScopes;
+import com.mannschaft.app.receipt.entity.ReceiptIssuerSettingsEntity;
+import com.mannschaft.app.receipt.repository.ReceiptIssuerSettingsRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /** 外側の処理が失敗しても購入予約が先に確定することを検証する。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -24,11 +37,37 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private NotificationCreditPurchaseRepository purchases;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private StripeWebhookController stripeWebhook;
+    @Autowired private ReceiptIssuerSettingsRepository issuerSettings;
+    @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
     private final String key = UUID.randomUUID().toString();
+    private Long organizationId;
+    private Long purchaseId;
+    private Long testIssuerId;
 
     @AfterEach
     void cleanup() {
+        if (purchaseId != null) {
+            jdbc.update("DELETE FROM receipts WHERE source_type = 'NOTIFICATION_CREDIT_PURCHASE' AND source_ref = ?",
+                    purchaseId.toString());
+            jdbc.update("""
+                    DELETE a FROM event_publication_attempts a JOIN event_publication p ON a.publication_id = p.id
+                    WHERE p.listener_id = 'receipt.notification-credit-purchase-paid'
+                      AND JSON_EXTRACT(p.serialized_event, '$.purchaseId') = ?
+                    """, purchaseId);
+            jdbc.update("""
+                    DELETE FROM event_publication WHERE listener_id = 'receipt.notification-credit-purchase-paid'
+                      AND JSON_EXTRACT(serialized_event, '$.purchaseId') = ?
+                    """, purchaseId);
+        }
         jdbc.update("DELETE FROM notification_credit_purchases WHERE idempotency_key = ?", key);
+        if (organizationId != null) {
+            jdbc.update("DELETE FROM organization_notification_balances WHERE organization_id = ?", organizationId);
+            jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
+        }
+        if (testIssuerId != null) {
+            issuerSettings.deleteById(testIssuerId);
+        }
     }
 
     @Test
@@ -71,6 +110,134 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
                 reserved.getId());
         assertThat(row.get("payment_status")).isEqualTo("PAID");
         assertThat(row.get("stripe_checkout_session_id")).isEqualTo("cs_1");
+    }
+
+    @Test
+    void 支払済み組織Sessionだけを保存前にも確定し並行再送で残高と領収書を重複させない() throws Exception {
+        reserveWebhookPurchase("cus_org", null, null);
+        initializeIssuerSettings();
+        String reference = StripePaymentProvider.notificationCreditCheckoutReference(key);
+
+        sendSession("checkout.session.completed", "cs_expected", "cus_org", "jpy", 1000, "unpaid", reference);
+        sendSession("checkout.session.completed", "cs_expected", "cus_other", "jpy", 1000, "paid", reference);
+        sendSession("checkout.session.completed", "cs_expected", "cus_org", "usd", 1000, "paid", reference);
+        sendSession("checkout.session.completed", "cs_expected", "cus_org", "jpy", 999, "paid", reference);
+        sendSession("checkout.session.completed", "cs_other", "cus_org", "jpy", 1000, "paid", "unrelated");
+        assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isZero();
+
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                start.await();
+                sendSession("checkout.session.async_payment_succeeded", "cs_expected", "cus_org",
+                        "jpy", 1000, "paid", reference);
+                return null;
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                sendSession("checkout.session.completed", "cs_expected", "cus_org", "jpy", 1000, "paid", reference);
+                return null;
+            });
+            start.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        }
+        sendSession("checkout.session.completed", "cs_other", "cus_org", "jpy", 1000, "paid", reference);
+
+        assertThat(purchases.findById(purchaseId).orElseThrow().getStripeCheckoutSessionId()).isEqualTo("cs_expected");
+        assertGrantedOnlyOnce();
+    }
+
+    @Test
+    void 旧取引は保存済みSessionと円額が一致した場合に限り確定する() {
+        reserveWebhookPurchase(null, "cs_legacy", null);
+        initializeIssuerSettings();
+        sendSession("checkout.session.completed", "cs_other", "cus_personal", "jpy", 1000, "paid", null);
+        assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isZero();
+
+        sendSession("checkout.session.completed", "cs_legacy", "cus_personal", "jpy", 1000, "paid", null);
+        assertGrantedOnlyOnce();
+    }
+
+    @Test
+    void PaymentIntentの参照と受領金額を照合して付与する() {
+        reserveWebhookPurchase("cus_org", null, "pi_expected");
+        initializeIssuerSettings();
+        sendIntent("pi_other", "cus_org", 1000);
+        sendIntent("pi_expected", "cus_other", 1000);
+        sendIntent("pi_expected", "cus_org", 999);
+        assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isZero();
+
+        sendIntent("pi_expected", "cus_org", 1000);
+        sendIntent("pi_expected", "cus_org", 1000);
+        assertGrantedOnlyOnce();
+    }
+
+    private void reserveWebhookPurchase(String customer, String session, String intent) {
+        String slug = "ncp-" + key.substring(0, 12);
+        jdbc.update("""
+                INSERT INTO organizations
+                  (name, org_type, visibility, hierarchy_visibility, supporter_enabled, version, slug)
+                VALUES (?, 'OTHER', 'PUBLIC', 'NONE', 1, 0, ?)
+                """, "通知購入試験", slug);
+        organizationId = jdbc.queryForObject("SELECT id FROM organizations WHERE slug = ?", Long.class, slug);
+        var purchase = NotificationCreditPurchaseEntity.builder()
+                .organizationId(organizationId).packageId(2L).purchasedByUserId(1L)
+                .creditsGranted(100L).remainingCredits(0L).priceJpy(BigDecimal.valueOf(1000))
+                .stripeCustomerRef(customer).customerScope(customer == null ? null : "ORGANIZATION")
+                .stripeCheckoutSessionId(session).stripePaymentIntentId(intent).idempotencyKey(key)
+                .build();
+        purchaseId = reservations.reserve(purchase).getId();
+    }
+
+    private void initializeIssuerSettings() {
+        if (issuerSettings.findByScopeTypeAndScopeId(ReceiptScopeType.PLATFORM, ReceiptScopes.PLATFORM_SCOPE_ID)
+                .isEmpty()) {
+            testIssuerId = issuerSettings.saveAndFlush(ReceiptIssuerSettingsEntity.builder()
+                    .scopeType(ReceiptScopeType.PLATFORM).scopeId(ReceiptScopes.PLATFORM_SCOPE_ID)
+                    .issuerName("試験発行者").build()).getId();
+        }
+    }
+
+    private void sendSession(String type, String session, String customer, String currency,
+                             long amount, String status, String reference) {
+        String object = """
+                {"object":"checkout.session","id":"%s","mode":"payment","payment_intent":"pi_fixture",
+                 "customer":"%s","currency":"%s","amount_total":%d,"payment_status":"%s",
+                 "client_reference_id":"%s","metadata":{"notificationCreditPurchaseId":"%d"}}
+                """.formatted(session, customer, currency, amount, status, reference, purchaseId);
+        sendEvent(type, object);
+    }
+
+    private void sendIntent(String intent, String customer, long amount) {
+        String object = """
+                {"object":"payment_intent","id":"%s","status":"succeeded","customer":"%s",
+                 "currency":"jpy","amount":1000,"amount_received":%d,
+                 "metadata":{"notificationCreditPurchaseId":"%d"}}
+                """.formatted(intent, customer, amount, purchaseId);
+        sendEvent("payment_intent.succeeded", object);
+    }
+
+    private void sendEvent(String type, String object) {
+        String payload = StripeWebhookPayloadFixture.event("evt_" + UUID.randomUUID(), type, object);
+        var result = stripeWebhook.handleWebhook(payload, StripeWebhookPayloadFixture.signature(payload, webhookSecret));
+        assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
+    }
+
+    private void assertGrantedOnlyOnce() {
+        assertThat(jdbc.queryForObject("SELECT credit_balance FROM organization_notification_balances WHERE organization_id = ?",
+                Long.class, organizationId)).isEqualTo(100L);
+        assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isEqualTo(100L);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM event_publication
+                    WHERE listener_id = 'receipt.notification-credit-purchase-paid'
+                      AND JSON_EXTRACT(serialized_event, '$.purchaseId') = ? AND completion_date IS NOT NULL
+                    """, Long.class, purchaseId)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM receipts WHERE source_type = 'NOTIFICATION_CREDIT_PURCHASE' AND source_ref = ?
+                    """, Long.class, purchaseId.toString())).isEqualTo(1L);
+        });
     }
 
 }

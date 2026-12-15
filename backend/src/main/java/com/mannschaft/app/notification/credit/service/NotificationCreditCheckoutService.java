@@ -17,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -32,6 +34,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class NotificationCreditCheckoutService {
+
+    private static final String ORGANIZATION_CUSTOMER = "ORGANIZATION";
 
     private final NotificationCreditPackageRepository packageRepository;
     private final NotificationCreditPurchaseRepository purchaseRepository;
@@ -103,7 +107,7 @@ public class NotificationCreditCheckoutService {
         NotificationCreditPurchaseEntity purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(orgId)
                 .stripeCustomerRef(stripeCustomerId)
-                .customerScope("ORGANIZATION")
+                .customerScope(ORGANIZATION_CUSTOMER)
                 .packageId(pkg.getId())
                 .purchasedByUserId(userId)
                 .creditsGranted(pkg.getCredits())
@@ -154,31 +158,32 @@ public class NotificationCreditCheckoutService {
     // ─────────────────────────────────────────────────────────
 
     /**
-     * {@code checkout.session.completed} Webhook イベントから購入完了を処理する。
-     *
-     * <p>冪等性: {@code idempotency_key} の UNIQUE 制約により二重処理を防ぐ。
-     * 既に PAID 済みの購入レコードはスキップする。</p>
-     *
-     * @param event Webhook イベント情報（{@code notificationCreditPurchaseId} を含む）
+     * 署名検証済みイベントを、購入行と照合して確定する。
+     * Webhook の応答前にコミットし、同じ購入に対する並行配送は行ロックで直列化する。
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void handlePurchaseCompleted(StripePaymentProvider.WebhookEventInfo event) {
-        if (event.notificationCreditPurchaseId() == null) {
-            log.warn("notificationCreditPurchaseId が metadata に含まれていません");
+        if (event.notificationCreditPurchaseId() == null || !isConfirmedPayment(event)) {
             return;
         }
 
         NotificationCreditPurchaseEntity purchase =
-                purchaseRepository.findById(event.notificationCreditPurchaseId()).orElse(null);
+                purchaseRepository.findByIdForUpdate(event.notificationCreditPurchaseId()).orElse(null);
         if (purchase == null) {
             log.warn("通知クレジット購入記録が見つかりません: purchaseId={}", event.notificationCreditPurchaseId());
             return;
         }
 
-        // 冪等処理: PAID 済みはスキップ
-        if (purchase.getPaymentStatus() == NotificationCreditPurchaseStatus.PAID) {
-            log.info("既にPAID済み。スキップ: purchaseId={}", purchase.getId());
+        if (purchase.getPaymentStatus() != NotificationCreditPurchaseStatus.PENDING) {
             return;
+        }
+        if (!matchesPurchase(purchase, event)) {
+            log.warn("Stripe の決済が通知クレジット購入と一致しません: purchaseId={}, type={}",
+                    purchase.getId(), event.type());
+            return;
+        }
+        if (event.sessionId() != null && purchase.getStripeCheckoutSessionId() == null) {
+            purchase.assignCheckoutSession(event.sessionId());
         }
 
         // 購入レコードをPAIDに更新
@@ -189,8 +194,8 @@ public class NotificationCreditCheckoutService {
         creditService.addCredits(purchase.getId());
 
         // 運営領収書の発行契機（F08.12 §5.2）。ID だけを載せてドメイン境界を越える。
-        // 受け手は AFTER_COMMIT で受けるため、本トランザクションが落ちれば発行も起きない。
-        eventPublisher.publishEvent(new NotificationCreditPurchasePaidEvent(purchase.getId()));
+        // 配信記録も同時に確定し、領収書の発行失敗は決済完了を取り消さず再処理できる。
+        eventPublisher.publishEvent(new NotificationCreditPurchasePaidEvent(purchase.getId(), purchase.getPaidAt()));
 
         // 監査ログ記録
         auditLogService.record(
@@ -207,5 +212,56 @@ public class NotificationCreditCheckoutService {
 
         log.info("通知クレジット購入完了: purchaseId={}, organizationId={}, credits={}",
                 purchase.getId(), purchase.getOrganizationId(), purchase.getCreditsGranted());
+    }
+
+    private boolean isConfirmedPayment(StripePaymentProvider.WebhookEventInfo event) {
+        var payment = event.paymentDetails();
+        if (payment == null || !StringUtils.hasText(event.paymentIntentId())
+                || payment.amount() == null || !"jpy".equalsIgnoreCase(payment.currency())) {
+            return false;
+        }
+
+        return switch (event.type()) {
+            case "checkout.session.completed", "checkout.session.async_payment_succeeded" ->
+                    "paid".equals(payment.status()) && "payment".equals(payment.checkoutMode())
+                            && StringUtils.hasText(event.sessionId());
+            case "payment_intent.succeeded" -> "succeeded".equals(payment.status()) && event.sessionId() == null;
+            default -> false;
+        };
+    }
+
+    private boolean matchesPurchase(NotificationCreditPurchaseEntity purchase,
+                                    StripePaymentProvider.WebhookEventInfo event) {
+        var payment = event.paymentDetails();
+        if (purchase.getPriceJpy().compareTo(BigDecimal.valueOf(payment.amount())) != 0) {
+            return false;
+        }
+
+        String savedSession = purchase.getStripeCheckoutSessionId();
+        String savedCustomer = purchase.getStripeCustomerRef();
+        // 旧レコードは Customer を保持していない。発行後に保存した Session ID でだけ照合する。
+        if (purchase.getCustomerScope() == null && savedCustomer == null) {
+            return savedSession != null && savedSession.equals(event.sessionId());
+        }
+        if (!ORGANIZATION_CUSTOMER.equals(purchase.getCustomerScope())
+                || !StringUtils.hasText(savedCustomer) || !savedCustomer.equals(payment.customerId())) {
+            return false;
+        }
+        if ("payment_intent.succeeded".equals(event.type())) {
+            return savedSession == null && event.paymentIntentId().equals(purchase.getStripePaymentIntentId());
+        }
+        if (purchase.getStripePaymentIntentId() != null
+                && !purchase.getStripePaymentIntentId().equals(event.paymentIntentId())) {
+            return false;
+        }
+        if (savedSession != null) {
+            return savedSession.equals(event.sessionId());
+        }
+
+        // Stripe は Session 発行直後、DB への ID 書き込み前にも通知できる。
+        // 発行時に埋めた予約固有の参照まで一致した Session のみ、この購入に採用する。
+        return purchase.getStripePaymentIntentId() == null && purchase.getIdempotencyKey() != null
+                && StripePaymentProvider.notificationCreditCheckoutReference(purchase.getIdempotencyKey())
+                .equals(payment.checkoutReference());
     }
 }
