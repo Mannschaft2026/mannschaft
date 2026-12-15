@@ -177,6 +177,8 @@ class BlockServiceTest {
         @Test
         @DisplayName("ロール行のない組織メンバーも同じ組織の在籍を終了する")
         void blockOrganizationMemberWithoutRoleEndsMembership() {
+            org.mockito.Mockito.doReturn(Optional.empty()).when(userRoleRepository)
+                    .findByUserIdAndOrganizationId(TARGET_USER_ID, ORG_ID);
             given(userRoleRepository.findByUserIdAndOrganizationId(ADMIN_USER_ID, ORG_ID))
                     .willReturn(Optional.of(createUserRole(ADMIN_USER_ID, ADMIN_ROLE_ID, null, ORG_ID)));
             given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
