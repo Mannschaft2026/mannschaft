@@ -22,13 +22,15 @@ public class SavedCardDetachTransactions {
     private static final Duration LEASE_DURATION = Duration.ofMinutes(5);
 
     private final SavedCardRepository cards;
+    private final NotificationCreditCustomerService customers;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claim(UUID cardId, Instant now) {
         Instant leaseUntil = now.plus(LEASE_DURATION).truncatedTo(ChronoUnit.MICROS);
         return cards.lockForDetach(cardId)
                 .filter(card -> card.claimDetach(now, leaseUntil))
-                .map(card -> new Claim(cardId, card.getStripePaymentMethodId(), leaseUntil));
+                .map(card -> new Claim(cardId, card.getStripePaymentMethodId(),
+                        customers.findExisting(card.getOrganizationId()).orElse(null), leaseUntil));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -43,5 +45,5 @@ public class SavedCardDetachTransactions {
                 .ifPresent(card -> card.revoke(now, null, RevocationReason.REGISTRATION_EXPIRED));
     }
 
-    public record Claim(UUID cardId, String stripePaymentMethodId, Instant leaseUntil) {}
+    public record Claim(UUID cardId, String stripePaymentMethodId, String stripeCustomerId, Instant leaseUntil) {}
 }

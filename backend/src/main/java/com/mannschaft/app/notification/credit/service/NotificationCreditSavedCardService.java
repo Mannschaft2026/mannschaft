@@ -125,7 +125,7 @@ public class NotificationCreditSavedCardService {
 
     public List<Card> list(Long orgId, Long actorId) {
         requireOpenAndAdmin(orgId, actorId);
-        String customer = customers.findExisting(orgId);
+        String customer = customers.findExisting(orgId).orElse(null);
         var result = new ArrayList<Card>();
         for (var card : cards.findByOrganizationId(orgId)) {
             if (card.getState() == State.PENDING || card.getState() == State.CONFIRMED) {
@@ -166,7 +166,7 @@ public class NotificationCreditSavedCardService {
                 throw invalid();
             }
             var method = requireAttached(stripe.getNotificationCardMethod(card.getStripePaymentMethodId()),
-                    customers.findExisting(orgId));
+                    customers.findExisting(orgId).orElse(null));
             card.confirm(evidence, true, actorId, clock.instant(), CONFIRMATION_VERSION);
             return view(card, method);
         });

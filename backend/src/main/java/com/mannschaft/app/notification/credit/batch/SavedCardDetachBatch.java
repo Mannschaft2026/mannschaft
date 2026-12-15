@@ -70,7 +70,7 @@ public class SavedCardDetachBatch {
         transactions.claim(cardId, clock.instant()).ifPresent(claim -> {
             // lease ごとにキーを変え、Stripe が保持している前の試行の失敗結果を再利用しない。
             var key = "notification-credit-saved-card-detach:" + cardId + ":" + claim.leaseUntil();
-            gateway.detach(claim.stripePaymentMethodId(), key);
+            gateway.detach(claim.stripePaymentMethodId(), claim.stripeCustomerId(), key);
             transactions.complete(claim, Instant.now(clock));
         });
     }

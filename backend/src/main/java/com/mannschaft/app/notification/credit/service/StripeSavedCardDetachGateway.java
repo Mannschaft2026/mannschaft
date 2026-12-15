@@ -10,10 +10,13 @@ import org.springframework.stereotype.Component;
 class StripeSavedCardDetachGateway implements SavedCardDetachGateway {
 
     @Override
-    public void detach(String paymentMethodId, String idempotencyKey) {
+    public void detach(String paymentMethodId, String expectedCustomerId, String idempotencyKey) {
         try {
             var method = PaymentMethod.retrieve(paymentMethodId, requestOptions().build());
             if (method.getCustomer() != null) {
+                if (!method.getCustomer().equals(expectedCustomerId)) {
+                    throw new IllegalStateException("Stripe の保存カードが組織 Customer と一致しません");
+                }
                 var detached = method.detach(requestOptions().setIdempotencyKey(idempotencyKey).build());
                 if (detached.getCustomer() != null) {
                     throw new IllegalStateException("Stripe の保存カードが取り外されていません");

@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.ByteBuffer;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 通知クレジット専用 Customer の作成と再利用を直列化する。 */
@@ -60,12 +61,12 @@ public class NotificationCreditCustomerService {
         });
     }
 
-    String findExisting(Long organizationId) {
+    /** 保存カードの取り外しは、作成や再紐付けを伴わずに既存 Customer を照合する。 */
+    Optional<String> findExisting(Long organizationId) {
         return jdbc.query("""
-                SELECT stripe_customer_id FROM notification_credit_customers WHERE organization_id = ?
-                """, (rs, row) -> rs.getString(1), organizationId).stream()
-                .filter(java.util.Objects::nonNull)
-                .findFirst().orElse(null);
+                SELECT stripe_customer_id FROM notification_credit_customers
+                WHERE organization_id = ? AND stripe_customer_id IS NOT NULL
+                """, (rs, row) -> rs.getString(1), organizationId).stream().findFirst();
     }
 
     private record CustomerRow(String customerId, String key, LocalDateTime createdAt) { }

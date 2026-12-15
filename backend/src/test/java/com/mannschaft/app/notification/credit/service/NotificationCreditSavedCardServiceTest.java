@@ -156,7 +156,7 @@ class NotificationCreditSavedCardServiceTest {
 
         when(stripe.getNotificationCardMethod(METHOD)).thenReturn(
                 new NotificationCardMethod(CUSTOMER, "card", "visa", "4242"));
-        when(customers.findExisting(ORG)).thenReturn(CUSTOMER);
+        when(customers.findExisting(ORG)).thenReturn(Optional.of(CUSTOMER));
         assertThatThrownBy(() -> service.confirmOrganizationCard(ORG, ACTOR, view.id(), Evidence.CONTRACT,
                 true, false, true, true, true)).isInstanceOf(BusinessException.class);
         var confirmed = service.confirmOrganizationCard(ORG, ACTOR, view.id(), Evidence.CONTRACT,
@@ -178,7 +178,7 @@ class NotificationCreditSavedCardServiceTest {
     @Test
     void hidesUnavailableCardFromPurchaseWithoutLosingItsRemovalReference() {
         when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
-        when(customers.findExisting(ORG)).thenReturn(CUSTOMER);
+        when(customers.findExisting(ORG)).thenReturn(Optional.of(CUSTOMER));
         var badCard = SavedCardEntity.managedBy(ORG, ACTOR, "pm_unavailable", ACTOR);
         badCard.setId(UUID.randomUUID());
         var goodCard = SavedCardEntity.managedBy(ORG, ACTOR, METHOD, ACTOR);
