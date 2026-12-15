@@ -34,6 +34,12 @@ mockNuxtImport('useScopeTabApi', () => () => ({
   getAdminActionRequired: vi.fn().mockResolvedValue({ totalPending: 0, domains: [] }),
 }))
 
+const createTestI18n = () => createI18n({
+  legacy: false,
+  locale: 'en',
+  messages: { ja: {}, en, zh: {}, ko: {}, es: {}, de: {} },
+})
+
 describe('管理コンソール設定カード', () => {
   it.each([
     ['teams', TeamAdmin],
@@ -44,11 +50,7 @@ describe('管理コンソール設定カード', () => {
       global: {
         plugins: [
           router,
-          createI18n({
-            legacy: false,
-            locale: 'en',
-            messages: { ja: {}, en, zh: {}, ko: {}, es: {}, de: {} },
-          }),
+          createTestI18n(),
         ],
       },
     })
@@ -60,7 +62,7 @@ describe('管理コンソール設定カード', () => {
     useFeatureFlagStore().closureState = 'closed'
     const component = scope === 'teams' ? TeamAdmin : OrganizationAdmin
     const router = createRouter({ history: createMemoryHistory(), routes: [] })
-    const wrapper = mount(component, { global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+    const wrapper = mount(component, { global: { plugins: [router, createTestI18n()] } })
     await flushPromises()
     expect(wrapper.find(`a[href="/${scope}/sample/admin/person-reports"]`).exists()).toBe(false)
     expect(wrapper.find(`a[href="/${scope}/sample/admin/settings"]`).exists()).toBe(true)

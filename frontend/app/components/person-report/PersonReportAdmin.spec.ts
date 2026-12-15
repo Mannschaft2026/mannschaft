@@ -26,7 +26,9 @@ describe('person report administration', () => {
     await wrapper.get('[data-testid="person-report-block-confirm"] button').trigger('click'); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('adminConsole.personReports.blockFailed')
     expect(api.mock.calls.some(call => call[1]?.method === 'PATCH')).toBe(false)
-    expect(api.mock.calls[2][1].body.userId).toBe(item.targetUserId)
+    expect(api).toHaveBeenNthCalledWith(3, expect.stringMatching(/\/blocks$/), expect.objectContaining({
+      body: expect.objectContaining({ userId: item.targetUserId }),
+    }))
   })
   it('disables outcome controls for a closed report', async () => {
     const closed = { ...item, status: 'RESOLVED' }
@@ -40,7 +42,7 @@ describe('person report administration', () => {
     api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 2 } }).mockRejectedValueOnce({ response: { status: 403 } })
     const wrapper = wrapperFor(); await flushPromises()
     await wrapper.get('[aria-label="adminConsole.personReports.next"]').trigger('click'); await flushPromises()
-    expect(wrapper.get('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="person-report-list"]').text()).not.toContain('Target')
   })
 

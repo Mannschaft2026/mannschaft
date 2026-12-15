@@ -29,7 +29,9 @@ describe('person reports', () => {
     await wrapper.get('[data-testid="person-report-reason"]').setValue('HARASSMENT')
     await wrapper.get('[data-testid="person-report-submit"]').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('adminConsole.personReports.unavailable')
-    expect(api.mock.calls[1][1].body.scopeId).toBe('123456789012345678')
+    expect(api).toHaveBeenNthCalledWith(2, '/api/v1/person-reports', expect.objectContaining({
+      body: expect.objectContaining({ scopeId: '123456789012345678' }),
+    }))
   })
   it('rejects details longer than 1000 characters', async () => {
     api.mockResolvedValueOnce(page([{ scopeType: 'TEAM', scopeId: '1', name: 'Team' }]))
@@ -53,8 +55,9 @@ describe('person reports', () => {
     await wrapper.get('[data-testid="person-report-scope"]').setValue('ORGANIZATION:2')
     await wrapper.get('[data-testid="person-report-reason"]').setValue('OTHER')
     await wrapper.get('[data-testid="person-report-submit"]').trigger('click'); await flushPromises()
-    expect(api.mock.calls[2][1].body.scopeId).toBe('2')
-    expect(api.mock.calls[2][1].body.scopeType).toBe('ORGANIZATION')
+    expect(api).toHaveBeenNthCalledWith(3, '/api/v1/person-reports', expect.objectContaining({
+      body: expect.objectContaining({ scopeId: '2', scopeType: 'ORGANIZATION' }),
+    }))
   })
 
   it('discards candidate responses from an earlier target on keyed navigation', async () => {
