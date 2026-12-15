@@ -20,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,14 +35,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-/**
- * {@link NotificationCreditCheckoutService} の単体テスト。
- *
- * <p>主眼は「Checkout Session ID 後付け保存」が同一行 UPDATE になることの回帰防止。
- * 旧実装は save 済み（id 採番済み）の purchase を toBuilder().build() で作り直して再 save しており、
- * 継承フィールド id が引き継がれず id=null の新インスタンスを INSERT → idempotency_key の
- * UNIQUE 制約違反で 500 になる二重 save 構造だった。直接ミューテートに直したことを検証する。</p>
- */
+/** Checkout の購入予約、Customer と Session の受け渡しを検証する。 */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("NotificationCreditCheckoutService 単体テスト")
@@ -80,8 +74,8 @@ class NotificationCreditCheckoutServiceTest {
     }
 
     @Test
-    @DisplayName("回帰: Checkout作成時のsession id後付けが同一purchaseのUPDATEになる（toBuilderで二重INSERTしない）")
-    void createCheckout_sessionId後付け_同一インスタンスUPDATE() {
+    @DisplayName("予約した購入に Session と Customer と冪等キーを結び付ける")
+    void createCheckout_予約した購入にSessionを結び付ける() {
         // given
         Long orgId = 1L;
         Long packageId = 10L;
@@ -99,7 +93,11 @@ class NotificationCreditCheckoutServiceTest {
 
         // 独立トランザクションで予約された購入を返す。
         given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+                .willAnswer(inv -> {
+                    NotificationCreditPurchaseEntity reserved = inv.getArgument(0);
+                    ReflectionTestUtils.setField(reserved, "id", 42L);
+                    return reserved;
+                });
         given(purchaseRepository.assignSessionIfCompatible(any(), anyString())).willReturn(1);
 
         StripePaymentProvider.CheckoutSessionInfo sessionInfo =
@@ -121,18 +119,17 @@ class NotificationCreditCheckoutServiceTest {
                 ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);
         verify(reservationService).reserve(captor.capture());
         NotificationCreditPurchaseEntity firstSaved = captor.getValue();
-        NotificationCreditPurchaseEntity secondSaved = firstSaved;
-        verify(purchaseRepository).assignSessionIfCompatible(firstSaved.getId(), "cs_test_123");
+        verify(purchaseRepository).assignSessionIfCompatible(42L, "cs_test_123");
         // idempotencyKey は PENDING 作成時に採番されており、書き換わっていない（UNIQUE 維持）
-        assertThat(secondSaved.getIdempotencyKey()).isNotNull();
-        assertThat(secondSaved.getStripeCustomerRef()).isEqualTo("cus_123");
-        assertThat(secondSaved.getCustomerScope()).isEqualTo("ORGANIZATION");
+        assertThat(firstSaved.getIdempotencyKey()).isNotNull();
+        assertThat(firstSaved.getStripeCustomerRef()).isEqualTo("cus_123");
+        assertThat(firstSaved.getCustomerScope()).isEqualTo("ORGANIZATION");
         verify(stripePaymentProvider).createNotificationCreditCheckoutSession(
                 anyString(), eq("cus_123"), any(), anyString(), anyString(), eq(firstSaved.getIdempotencyKey()));
         // 業務フィールドが維持されている（packageId は pkg.getId() 由来＝UT では未採番のため検証しない）
-        assertThat(secondSaved.getOrganizationId()).isEqualTo(orgId);
-        assertThat(secondSaved.getCreditsGranted()).isEqualTo(100_000L);
-        assertThat(secondSaved.getPurchasedByUserId()).isEqualTo(userId);
+        assertThat(firstSaved.getOrganizationId()).isEqualTo(orgId);
+        assertThat(firstSaved.getCreditsGranted()).isEqualTo(100_000L);
+        assertThat(firstSaved.getPurchasedByUserId()).isEqualTo(userId);
 
         // クレジット加算は Webhook 完了時に行われるため、Checkout 作成時には呼ばれない
         verify(creditService, times(0)).addCredits(anyLong());
@@ -146,7 +143,11 @@ class NotificationCreditCheckoutServiceTest {
         given(customerService.resolve(1L)).willReturn("cus_org_a");
         given(customerService.resolve(2L)).willReturn("cus_org_b");
         given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+                .willAnswer(inv -> {
+                    NotificationCreditPurchaseEntity reserved = inv.getArgument(0);
+                    ReflectionTestUtils.setField(reserved, "id", 42L);
+                    return reserved;
+                });
         given(purchaseRepository.assignSessionIfCompatible(any(), anyString())).willReturn(1);
         given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString(), anyString()))
                 .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_1", "https://example.test", LocalDateTime.now().plusHours(1)));
