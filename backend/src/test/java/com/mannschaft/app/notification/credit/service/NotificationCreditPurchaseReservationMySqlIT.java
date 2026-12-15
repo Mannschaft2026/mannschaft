@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
+import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrationTest {
     @Autowired private NotificationCreditPurchaseReservationService reservations;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private NotificationCreditPurchaseRepository purchases;
     @Autowired private JdbcTemplate jdbc;
     private final String key = UUID.randomUUID().toString();
 
@@ -51,4 +53,24 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
         assertThat(rows.get(0).get("customer_scope")).isEqualTo("ORGANIZATION");
         assertThat(rows.get(0).get("stripe_checkout_session_id")).isNull();
     }
+    @Test
+    void Session保存は決済状態を変えず別Sessionへの変更を拒否する() {
+        var purchase = NotificationCreditPurchaseEntity.builder()
+                .organizationId(1L).packageId(2L).purchasedByUserId(3L)
+                .creditsGranted(100L).remainingCredits(0L).priceJpy(BigDecimal.valueOf(1000))
+                .stripeCustomerRef("cus_org_1").customerScope("ORGANIZATION")
+                .idempotencyKey(key).build();
+        var reserved = reservations.reserve(purchase);
+        jdbc.update("UPDATE notification_credit_purchases SET payment_status = 'PAID' WHERE id = ?", reserved.getId());
+        var transaction = new TransactionTemplate(transactionManager);
+        assertThat(transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_1")))
+                .isEqualTo(1);
+        assertThat(transaction.execute(status -> purchases.assignSessionIfCompatible(reserved.getId(), "cs_other")))
+                .isZero();
+        var row = jdbc.queryForMap("SELECT payment_status, stripe_checkout_session_id FROM notification_credit_purchases WHERE id = ?",
+                reserved.getId());
+        assertThat(row.get("payment_status")).isEqualTo("PAID");
+        assertThat(row.get("stripe_checkout_session_id")).isEqualTo("cs_1");
+    }
+
 }
