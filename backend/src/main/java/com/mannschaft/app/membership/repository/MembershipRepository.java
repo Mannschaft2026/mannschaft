@@ -738,5 +738,5 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
     Page<CommonScopeRow> findCommonActiveScopes(@Param("actor") Long actor, @Param("target") Long target, Pageable pageable);
     @Query(value = "select case when :type = 'TEAM' then exists(select 1 from teams t where t.id = :scope and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE') "
             + "else exists(select 1 from organizations o where o.id = :scope and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE') end", nativeQuery = true)
-    boolean isReportScopeActive(@Param("type") String type, @Param("scope") Long scope);
+    Long isReportScopeActive(@Param("type") String type, @Param("scope") Long scope);
 }

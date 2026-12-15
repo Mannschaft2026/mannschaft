@@ -114,6 +114,6 @@ public class MembershipScopeQueryService {
     public record CommonScope(String scopeType, Long scopeId) { }
     /** 通報先スコープが現在利用可能か。 */
     public boolean isReportScopeActive(String type, Long scopeId) {
-        return membershipRepository.isReportScopeActive(type, scopeId);
+        return Long.valueOf(1L).equals(membershipRepository.isReportScopeActive(type, scopeId));
     }
 }
