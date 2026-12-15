@@ -72,6 +72,7 @@ describe('organizations/[slug]/settings/notification-credits', () => {
 
     expect(mocks.ensureLoaded).toHaveBeenCalled()
     expect(mocks.listPackages).not.toHaveBeenCalled()
+    expect(mocks.prepare).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="credit-packages"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="credit-purchase-button"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="quota-remaining"]').exists()).toBe(true)
