@@ -75351,7 +75351,7 @@ export interface components {
             /** @enum {string} */
             decision: "OPEN" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | "EXPIRED";
             reviewComment?: string;
-            /** Format: int32 */
+            /** Format: int64 */
             version: number;
         };
         ResolveDisputeRequest: {
