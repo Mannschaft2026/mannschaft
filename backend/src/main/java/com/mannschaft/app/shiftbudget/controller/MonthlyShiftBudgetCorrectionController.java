@@ -42,7 +42,7 @@ public class MonthlyShiftBudgetCorrectionController {
 
     @PostMapping("/corrections")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ShiftBudgetCorrectionView> correct(
+    public ApiResponse<ShiftBudgetCorrectionView> createMonthlyCloseCorrection(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long allocationId,
             @PathVariable String yearMonth,
@@ -52,7 +52,7 @@ public class MonthlyShiftBudgetCorrectionController {
 
     @PostMapping("/corrections/{correctionId}/reversals")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ShiftBudgetCorrectionView> reverse(
+    public ApiResponse<ShiftBudgetCorrectionView> reverseMonthlyCloseCorrection(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long allocationId,
             @PathVariable String yearMonth,
@@ -62,7 +62,7 @@ public class MonthlyShiftBudgetCorrectionController {
     }
 
     @GetMapping("/corrections")
-    public ApiResponse<ShiftBudgetCorrectionHistoryView> history(
+    public ApiResponse<ShiftBudgetCorrectionHistoryView> listMonthlyCloseCorrectionHistory(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long allocationId,
             @PathVariable String yearMonth,

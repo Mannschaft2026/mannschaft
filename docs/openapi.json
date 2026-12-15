@@ -62716,7 +62716,7 @@
         "tags": [
           "monthly-shift-budget-correction-controller"
         ],
-        "operationId": "history",
+        "operationId": "listMonthlyCloseCorrectionHistory",
         "parameters": [
           {
             "name": "X-Organization-Id",
@@ -62782,7 +62782,7 @@
         "tags": [
           "monthly-shift-budget-correction-controller"
         ],
-        "operationId": "correct",
+        "operationId": "createMonthlyCloseCorrection",
         "parameters": [
           {
             "name": "X-Organization-Id",
@@ -62840,7 +62840,7 @@
         "tags": [
           "monthly-shift-budget-correction-controller"
         ],
-        "operationId": "reverse",
+        "operationId": "reverseMonthlyCloseCorrection",
         "parameters": [
           {
             "name": "X-Organization-Id",
@@ -90554,7 +90554,7 @@
         "tags": [
           "budget-transaction-controller"
         ],
-        "operationId": "reverse_1",
+        "operationId": "reverse",
         "parameters": [
           {
             "name": "transactionId",
@@ -148213,7 +148213,7 @@
           "巡礼 (F17.1 Phase 3-β)"
         ],
         "summary": "自分の巡礼履歴を取得する（推薦日降順）",
-        "operationId": "history_1",
+        "operationId": "history",
         "parameters": [
           {
             "name": "page",

@@ -20,6 +20,8 @@ const scope = reactive({
   loadFromStorage: vi.fn(),
 })
 const canManageBudget = ref(true)
+// main の入口ガード（useShiftBudgetViewGuard・CMP-261121-2127）は BUDGET_VIEW で判定するため閲覧権限も与える
+const canViewBudget = ref(true)
 const ensureLoaded = vi.fn(async () => {})
 const listAllocations = vi.fn()
 const listUncountedShifts = vi.fn()
@@ -37,7 +39,7 @@ mockNuxtImport('useShiftBudgetApi', () => () => ({
   createMonthlyCloseCorrection,
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget, ensureLoaded }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget, ensureLoaded }),
 }))
 
 const InlineDialog = defineComponent({
@@ -89,7 +91,7 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     await open.trigger('click')
     await flushPromises()
 
-    expect(listUncountedShifts).toHaveBeenCalledWith('10', 1, '2026-06')
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
     const disabled = wrapper.find('[data-testid="uncounted-shift-add-502-7"]')
     expect(disabled.exists()).toBe(true)
@@ -117,7 +119,7 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     await flushPromises()
 
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
-    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith('10', 1, '2026-06', expect.objectContaining({
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 1, '2026-06', expect.objectContaining({
       kind: 'ADD', slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06', hours: 8, hourly_rate: 1200,
       reason: '再公開でスキップされた勤務',
     }))
@@ -137,7 +139,7 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     await wrapper.find('[data-testid="uncounted-shifts-open-2"]').trigger('click')
     await flushPromises()
     // 既定は開始月
-    expect(listUncountedShifts).toHaveBeenLastCalledWith('10', 2, '2026-04')
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 2, '2026-04')
 
     const select = wrapper.findComponent(Select)
     expect(select.exists()).toBe(true)
@@ -145,14 +147,14 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
       .toEqual(['2026-04', '2026-05', '2026-06'])
     select.vm.$emit('update:modelValue', '2026-06')
     await flushPromises()
-    expect(listUncountedShifts).toHaveBeenLastCalledWith('10', 2, '2026-06')
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 2, '2026-06')
 
     await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('6月締めの追加')
     await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
     await flushPromises()
-    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith('10', 2, '2026-06', expect.objectContaining({
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 2, '2026-06', expect.objectContaining({
       kind: 'ADD', slot_id: 501,
     }))
   })

@@ -350,7 +350,7 @@ export function useShiftBudgetApi() {
    * @param yearMonth YYYY-MM
    */
   async function listUncountedShifts(
-    organizationId: string,
+    organizationId: number,
     allocationId: number,
     yearMonth: string,
   ): Promise<UncountedShiftsResponse> {
@@ -366,7 +366,7 @@ export function useShiftBudgetApi() {
    * 同じ command_id の再送は冪等（保存済みの結果が返る）。
    */
   async function createMonthlyCloseCorrection(
-    organizationId: string,
+    organizationId: number,
     allocationId: number,
     yearMonth: string,
     request: MonthlyCloseCorrectionRequest,
