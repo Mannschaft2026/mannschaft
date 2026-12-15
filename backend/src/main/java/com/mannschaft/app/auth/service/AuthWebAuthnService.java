@@ -54,6 +54,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -477,6 +478,23 @@ public class AuthWebAuthnService {
         if (sessionHash == null || sessionHash.isBlank() || purpose != ReauthPurpose.POINTCARD_PRESENT) {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
+        return beginReauthentication(userId, purpose, reauthenticationChallengeKey(userId, sessionHash, purpose));
+    }
+
+    /**
+     * 支払取引用の内部 API。呼び出し元は取引の本人・セッション・有効性を先に検証する。
+     * 組織や金額の束縛と支払承認状態の管理は呼び出し元が担当する。
+     */
+    @Transactional
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginPaymentApproval(
+            Long userId, String sessionHash, UUID transactionId) {
+        validatePaymentApprovalScope(userId, sessionHash, transactionId);
+        return beginReauthentication(userId, ReauthPurpose.PAYMENT_APPROVAL,
+                paymentApprovalChallengeKey(userId, sessionHash, transactionId));
+    }
+
+    private ApiResponse<WebAuthnReauthenticateBeginResponse> beginReauthentication(
+            Long userId, ReauthPurpose purpose, String challengeKey) {
         UserEntity user = findUserOrThrow(userId);
 
         // 登録済み credential が無いとそもそも再認証できない。明確に AUTH_024 で失敗させる。
@@ -490,7 +508,6 @@ public class AuthWebAuthnService {
                 .collect(Collectors.toList());
 
         String challenge = generateChallenge();
-        String challengeKey = reauthenticationChallengeKey(userId, sessionHash, purpose);
         redisTemplate.opsForValue().set(challengeKey, purpose.name() + ":" + challenge,
                 CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
 
@@ -517,14 +534,35 @@ public class AuthWebAuthnService {
      * @param req    再認証完了リクエスト
      * @return 期限 (verifiedUntil) のみを含むレスポンス
      */
-    @SuppressWarnings("deprecation")
     @Transactional
     public ApiResponse<WebAuthnReauthenticateCompleteResponse> completeReauthenticate(
             Long userId, String sessionHash, WebAuthnReauthenticateCompleteRequest req) {
         if (sessionHash == null || sessionHash.isBlank()) {
             throw new BusinessException(AuthErrorCode.AUTH_024);
         }
+        verifyReauthentication(userId, ReauthPurpose.POINTCARD_PRESENT,
+                reauthenticationChallengeKey(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT), req);
+        markReauthenticated(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT);
+        OffsetDateTime verifiedUntil = OffsetDateTime.now().plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
+        return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
+    }
 
+    /**
+     * 支払取引用 assertion を検証する内部 API。成功時は正常終了し、失敗時は例外を返す。
+     * F18 フラグ・支払承認・AT/RT は発行しない。呼び出し元が本トランザクションの確定後に
+     * 支払承認を記録し、期限切れ・消費済み取引への遅延完了を拒否する。
+     */
+    @Transactional
+    public void completePaymentApproval(Long userId, String sessionHash, UUID transactionId,
+                                        WebAuthnReauthenticateCompleteRequest req) {
+        validatePaymentApprovalScope(userId, sessionHash, transactionId);
+        verifyReauthentication(userId, ReauthPurpose.PAYMENT_APPROVAL,
+                paymentApprovalChallengeKey(userId, sessionHash, transactionId), req);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void verifyReauthentication(Long userId, ReauthPurpose expectedPurpose,
+                                        String challengeKey, WebAuthnReauthenticateCompleteRequest req) {
         // 1. credential_id 検索 + 所有者確認。無関係な credential では challenge を消費させない。
         WebAuthnCredentialEntity credential = webAuthnCredentialRepository
                 .findByCredentialId(req.getCredentialId())
@@ -535,8 +573,7 @@ public class AuthWebAuthnService {
         }
 
         // 2. challenge を原子的に 1 回だけ消費し、用途を復元する。
-        String stored = redisTemplate.opsForValue().getAndDelete(
-                reauthenticationChallengeKey(userId, sessionHash, ReauthPurpose.POINTCARD_PRESENT));
+        String stored = redisTemplate.opsForValue().getAndDelete(challengeKey);
         if (stored == null) {
             throw new BusinessException(AuthErrorCode.AUTH_027);
         }
@@ -546,6 +583,9 @@ public class AuthWebAuthnService {
         try {
             purpose = ReauthPurpose.valueOf(stored.substring(0, separator));
             storedChallenge = stored.substring(separator + 1);
+            if (purpose != expectedPurpose || storedChallenge.isBlank()) {
+                throw new BusinessException(AuthErrorCode.AUTH_027);
+            }
         } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
             throw new BusinessException(AuthErrorCode.AUTH_027, e);
         }
@@ -607,13 +647,17 @@ public class AuthWebAuthnService {
                 .build();
         updated.updateLastUsedAt();
         webAuthnCredentialRepository.save(updated);
+    }
 
-        // 5. 再認証済みフラグを 5 分 TTL で記録
-        markReauthenticated(userId, sessionHash, purpose);
+    private void validatePaymentApprovalScope(Long userId, String sessionHash, UUID transactionId) {
+        if (userId == null || sessionHash == null || sessionHash.isBlank() || transactionId == null) {
+            throw new BusinessException(AuthErrorCode.AUTH_024);
+        }
+    }
 
-        OffsetDateTime verifiedUntil =
-                OffsetDateTime.now().plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
-        return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
+    private String paymentApprovalChallengeKey(Long userId, String sessionHash, UUID transactionId) {
+        return reauthenticationChallengeKey(userId, sessionHash, ReauthPurpose.PAYMENT_APPROVAL)
+                + ":" + transactionId;
     }
 
     /**

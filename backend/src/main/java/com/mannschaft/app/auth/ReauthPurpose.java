@@ -5,5 +5,7 @@ package com.mannschaft.app.auth;
  */
 public enum ReauthPurpose {
     /** F18 ポイントカード提示モードの開始。 */
-    POINTCARD_PRESENT
+    POINTCARD_PRESENT,
+    /** 支払取引ごとの本人確認（取引 UUID への束縛が必須）。 */
+    PAYMENT_APPROVAL
 }
