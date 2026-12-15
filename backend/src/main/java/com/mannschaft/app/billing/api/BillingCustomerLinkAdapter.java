@@ -27,14 +27,9 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
     private final BillingCustomerJpaRepository billingCustomerJpaRepository;
     private final BillingCustomerProvisioner billingCustomerProvisioner;
 
-    /**
-     * {@inheritDoc}
-     *
-     * <p>{@code MANDATORY}: 呼び出し元（Saga の tx1）で契約行が {@code FOR UPDATE} 済みであることを
-     * 前提にする。読み取りと書き戻しは tx1 に属し、INSERT だけが独立 tx で行われる。</p>
-     */
+    /** 呼び出し元にトランザクションがないことを確認する。 */
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.NEVER)
     public UUID resolveOrProvision(
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId, String pspCustomerRef) {
 

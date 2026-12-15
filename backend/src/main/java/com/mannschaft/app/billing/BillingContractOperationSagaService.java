@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -163,7 +164,57 @@ public class BillingContractOperationSagaService {
      *         契約が検疫中（AC-8）のとき
      * @throws IllegalArgumentException actor_kind と actorUserId の組合せが CHECK 制約に反するとき（AC-13）
      */
+    /** 予約前の契約スナップショット。生成はこのサービスだけが行う。 */
+    public static final class PreparedCustomerLink {
+        private final UUID contractId;
+        private final EntitlementScopeKind scopeKind;
+        private final Long scopeId;
+        private final Long organizationId;
+        private final String pspCustomerRef;
+        private final UUID customerId;
+
+        private PreparedCustomerLink(UUID contractId, EntitlementScopeKind scopeKind, Long scopeId,
+                Long organizationId, String pspCustomerRef, UUID customerId) {
+            this.contractId = contractId;
+            this.scopeKind = scopeKind;
+            this.scopeId = scopeId;
+            this.organizationId = organizationId;
+            this.pspCustomerRef = pspCustomerRef;
+            this.customerId = customerId;
+        }
+    }
+
+    /** 顧客解決中は予約トランザクションの接続を保持しない。 */
+    public PreparedCustomerLink prepareCustomerLink(UUID contractId) {
+        Objects.requireNonNull(contractId, "contractId は必須である");
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("顧客解決はトランザクション開始前に行う必要がある");
+        }
+        PreparedCustomerLink snapshot = transactionTemplate.execute(tx -> {
+            BillingContractEntity contract = entityManager.find(BillingContractEntity.class, contractId);
+            if (contract == null || contract.getDeletedAt() != null) {
+                throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
+            }
+            return new PreparedCustomerLink(contractId, contract.getScopeKind(), contract.getScopeId(),
+                    contract.getOrganizationId(), contract.getPspCustomerRef(), contract.getBillingCustomerId());
+        });
+        if (snapshot.customerId != null) return snapshot;
+        UUID customerId = billingCustomerLinkPort.resolveOrProvision(snapshot.scopeKind, snapshot.scopeId,
+                snapshot.organizationId, snapshot.pspCustomerRef);
+        return new PreparedCustomerLink(snapshot.contractId, snapshot.scopeKind, snapshot.scopeId,
+                snapshot.organizationId, snapshot.pspCustomerRef, customerId);
+    }
+
     public OperationReservation reserve(ReserveCommand command) {
+        Objects.requireNonNull(command, "command は必須である");
+        requireValidActor(command.actorKind(), command.actorUserId());
+        PreparedCustomerLink prepared = TransactionSynchronizationManager.isActualTransactionActive()
+                ? null : prepareCustomerLink(command.contractId());
+        return reserve(command, prepared);
+    }
+
+    public OperationReservation reserve(ReserveCommand command, PreparedCustomerLink prepared) {
+
         Objects.requireNonNull(command, "command は必須である");
         Objects.requireNonNull(command.contractId(), "contractId は必須である");
         Objects.requireNonNull(command.kind(), "kind は必須である");
@@ -209,7 +260,7 @@ public class BillingContractOperationSagaService {
                 throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
             }
 
-            UUID billingCustomerId = resolveBillingCustomerId(contract);
+            UUID billingCustomerId = resolveBillingCustomerId(contract, prepared);
 
             BillingContractOperationEntity operation = BillingContractOperationEntity.builder()
                     .contractId(contract.getId())
@@ -634,18 +685,22 @@ public class BillingContractOperationSagaService {
      * @param contract ロック済みの契約
      * @return 非 NULL の {@code billing_customers.id}
      */
-    private UUID resolveBillingCustomerId(BillingContractEntity contract) {
-        UUID linked = contract.getBillingCustomerId();
-        if (linked != null) {
-            return linked;
+    private UUID resolveBillingCustomerId(BillingContractEntity contract, PreparedCustomerLink prepared) {
+        if (prepared != null && (!Objects.equals(prepared.contractId, contract.getId())
+                || prepared.scopeKind != contract.getScopeKind()
+                || !Objects.equals(prepared.scopeId, contract.getScopeId())
+                || !Objects.equals(prepared.organizationId, contract.getOrganizationId())
+                || !Objects.equals(prepared.pspCustomerRef, contract.getPspCustomerRef()))) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
         }
-        UUID resolved = billingCustomerLinkPort.resolveOrProvision(
-                contract.getScopeKind(), contract.getScopeId(),
-                contract.getOrganizationId(), contract.getPspCustomerRef());
-        // 欠けていた紐付けを修復する（症状を隠さず、原因である NULL そのものを解消する）。
-        contract.setBillingCustomerId(resolved);
+        UUID linked = contract.getBillingCustomerId();
+        if (linked != null) return linked;
+        if (prepared == null || prepared.customerId == null) {
+            throw new IllegalStateException("顧客の事前解決が必要である");
+        }
+        contract.setBillingCustomerId(prepared.customerId);
         entityManager.flush();
-        return resolved;
+        return prepared.customerId;
     }
 
     /**
