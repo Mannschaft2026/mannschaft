@@ -12,6 +12,7 @@ interface StudentEntry extends DailyRollCallEntry {
 const props = defineProps<{
   entries: StudentEntry[]
   date: string
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const REASON_OPTIONS = computed(() =>
 )
 
 function updateEntry(index: number, patch: Partial<StudentEntry>): void {
+  if (props.readonly) return
   const updated = props.entries.map((e, i) => (i === index ? { ...e, ...patch } : e))
   emit('change', updated)
   emit('touch', props.entries[index]!.studentUserId)
@@ -76,6 +78,7 @@ function needsTimes(entry: StudentEntry): boolean {
               v-for="opt in STATUS_OPTIONS"
               :key="opt.value"
               type="button"
+              :disabled="readonly"
               class="px-2 py-1 rounded text-xs font-medium transition-colors"
               :class="
                 entry.status === opt.value
@@ -96,6 +99,7 @@ function needsTimes(entry: StudentEntry): boolean {
               {{ $t('school.attendance.label.reason') }}
             </label>
             <Select
+              :disabled="readonly"
               :model-value="entry.absenceReason"
               :options="REASON_OPTIONS"
               option-label="label"
@@ -112,6 +116,7 @@ function needsTimes(entry: StudentEntry): boolean {
                 {{ $t('school.attendance.dailyRollCall.arrivalTime') }}
               </label>
               <InputText
+                :disabled="readonly"
                 :model-value="entry.arrivalTime ?? ''"
                 type="time"
                 class="w-full text-sm"
@@ -123,6 +128,7 @@ function needsTimes(entry: StudentEntry): boolean {
                 {{ $t('school.attendance.dailyRollCall.leaveTime') }}
               </label>
               <InputText
+                :disabled="readonly"
                 :model-value="entry.leaveTime ?? ''"
                 type="time"
                 class="w-full text-sm"
@@ -134,6 +140,7 @@ function needsTimes(entry: StudentEntry): boolean {
 
         <div class="mt-2">
           <InputText
+            :disabled="readonly"
             :model-value="entry.comment ?? ''"
             :placeholder="$t('school.attendance.dailyRollCall.comment')"
             class="w-full text-sm"

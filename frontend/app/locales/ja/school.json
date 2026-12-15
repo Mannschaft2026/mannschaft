@@ -111,6 +111,7 @@
       "attendanceDate": "対象日",
       "expectedArrivalTime": "登校予定時刻",
       "expectedLeaveTime": "早退予定時刻",
+      "lateReasonLabel": "遅刻理由",
       "reasonDetail": "詳細（任意）",
       "unacknowledged": "未確認 {count}件",
       "noNotices": "連絡はありません",
@@ -150,7 +151,15 @@
       "earlyLeaveCount": "早退",
       "subjectBreakdown": "教科別出席率",
       "exportCsv": "CSVエクスポート",
+      "exportError": "CSVをダウンロードできませんでした。もう一度お試しください。",
       "noData": "データがありません"
+    },
+    "guardianAttendance": {
+      "title": "子どもの学校出欠",
+      "cardDescription": "時限別出欠と欠席・遅刻連絡",
+      "writeNotice": "欠席・遅刻を連絡",
+      "selectClass": "送信先のクラスを選択",
+      "noClasses": "連絡を送れる在籍クラスはありません。"
     },
     "timeline": {
       "title": "1日の出欠タイムライン",

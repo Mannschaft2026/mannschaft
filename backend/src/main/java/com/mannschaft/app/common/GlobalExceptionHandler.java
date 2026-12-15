@@ -368,6 +368,8 @@ public class GlobalExceptionHandler {
             Map.entry("AUTH_084", HttpStatus.NOT_FOUND),         // 自分の保留が無い → 404
             Map.entry("AUTH_085", HttpStatus.CONFLICT),          // 保留の状態不正 → 409
             Map.entry("AUTH_086", HttpStatus.CONFLICT),          // 保留の参加処理が進行中 → 409
+            // CMP-261021-1339/1338 パスキー再認証
+            Map.entry("AUTH_087", HttpStatus.FORBIDDEN),         // 再認証が必要（未実施・期限切れ・別セッション・別用途）→ 403
             Map.entry("AUTH_088", HttpStatus.CONFLICT),          // 保護者招待は同意待ちの本人のみ → 409
             Map.entry("AUTH_089", HttpStatus.FORBIDDEN),         // 承認者は招待先メールのアカウントのみ → 403
             // F03.3 カレンダー同期: 非メンバーの同期トグルは IDOR 対策で 403 ではなく 404（存在秘匿）
@@ -1828,6 +1830,8 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_027", HttpStatus.CONFLICT),
             // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
             Map.entry("CMS_028", HttpStatus.SERVICE_UNAVAILABLE),
+            // CMS_029（閲覧できない状態の記事へのプレビュー発行）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_029", HttpStatus.CONFLICT),
             // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
             Map.entry("CMS_030", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。

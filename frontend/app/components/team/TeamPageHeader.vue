@@ -43,7 +43,18 @@ const props = defineProps<{
 const { t } = useI18n()
 const waiverSlug = computed(() => props.team.slug)
 const waiver = useNoShowWaiverHeader('team', waiverSlug, computed(() => props.isAdminOrDeputy))
-const waiverPath = computed(() => `/scopes/TEAM/` + props.team.numericId + '/no-show-waivers')
+
+// 範囲外（先行リリースの閉鎖先）への導線は、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
+/** 免除申請ページへの導線。閉鎖中・閉鎖状態が未取得のときは null（出さない）。 */
+const waiverPath = computed<string | null>(() => {
+  if (isRouteAvailable(`/scopes/TEAM/${props.team.numericId}/no-show-waivers`)) {
+    return `/scopes/TEAM/${props.team.numericId}/no-show-waivers`
+  }
+  return null
+})
+const canOpenMarket = computed(() => isRouteAvailable(`/teams/${props.team.slug}/market`))
+const canOpenListingNew = computed(() => isRouteAvailable(`/teams/${props.team.slug}/recruitment-listings/new`))
 
 const route = useRoute()
 // slug 切替中に残る旧ヘッダーの操作を無効化する。
@@ -68,6 +79,8 @@ const memberCountText = computed(() => {
     ? t('common.scopeShell.memberCount', { count: '—' }, 2)
     : t('common.scopeShell.memberCount', count)
 })
+/** フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はボタン・状態表示・サポーター数を出さない（陣 A4-2 T5）。 */
+const extendedScopeOpen = useExtendedScopeOpen()
 const supporterCountText = computed(() => {
   const count = props.team.social?.supporterCount
   return count === null || count === undefined
@@ -85,19 +98,21 @@ function toggleOverflowMenu(event: Event) {
   overflowMenu.value.toggle(event)
 }
 const overflowMenuItems = computed(() => {
-  const items: { label: string, icon: string, command: () => void, disabled?: boolean }[] = []
-  if (waiver.allowed.value && props.team.numericId != null) {
-    items.push({ label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value) })
+  const items: { key?: string, label: string, icon: string, command: () => void, disabled?: boolean }[] = []
+  if (waiver.allowed.value && props.team.numericId != null && waiverPath.value) {
+    items.push({ key: 'waiver', label: t('recruitment.waiver.title'), icon: 'pi pi-check-circle', command: () => navigateTo(waiverPath.value!) })
   }
-  if (props.roleName) {
+  if (props.roleName && canOpenMarket.value) {
     items.push({
+      key: 'market',
       label: t('market.management.title'),
       icon: 'pi pi-shopping-bag',
       command: () => navigateTo(`/teams/${props.team.slug}/market`),
     })
   }
-  if (props.isAdminOrDeputy) {
+  if (props.isAdminOrDeputy && canOpenListingNew.value) {
     items.push({
+      key: 'listing-new',
       label: t('market.action.post'),
       icon: 'pi pi-tag',
       command: () => navigateTo(`/teams/${props.team.slug}/recruitment-listings/new`),
@@ -154,7 +169,7 @@ const overflowMenuItems = computed(() => {
             {{ memberCountText }}
           </span>
           <span
-            v-if="team.visibility?.supporterEnabled"
+            v-if="extendedScopeOpen && team.visibility?.supporterEnabled"
             class="flex items-center gap-1 whitespace-nowrap"
             data-testid="scope-header-supporter-count"
           >
@@ -172,7 +187,7 @@ const overflowMenuItems = computed(() => {
           :entity-id="String(team.numericId)"
           :entity-name="displayName"
         />
-        <NuxtLink v-if="waiver.allowed.value && team.numericId != null" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" >
+        <NuxtLink v-if="waiver.allowed.value && team.numericId != null && waiverPath" :to="waiverPath" class="hidden md:inline-flex rounded border px-3 py-2 text-sm" data-testid="team-waiver-link">
           {{ $t('recruitment.waiver.title') }}
         </NuxtLink>
         <div v-if="waiver.moduleState.value === 'error'" data-testid="waiver-module-error" role="alert">
@@ -180,7 +195,7 @@ const overflowMenuItems = computed(() => {
           <button type="button" class="min-h-11 min-w-11" data-testid="waiver-module-retry" @click="waiver.retry">{{ $t('recruitment.waiver.retry') }}</button>
         </div>
         <Button
-          v-if="roleName"
+          v-if="roleName && canOpenMarket"
           :label="$t('market.management.title')"
           icon="pi pi-shopping-bag"
           severity="secondary"
@@ -198,79 +213,82 @@ const overflowMenuItems = computed(() => {
           かつ同期エラーが無いときだけ出す。
           AC-6: UNKNOWN/LOADING の間は押せる状態を一切出さない（fail-close）。
         -->
-        <template v-if="followStatus === 'APPROVED'">
+        <!-- フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中（未取得・取得失敗を含む）は出さない（陣 A4-2 T5・CMP-261201-2347）。 -->
+        <template v-if="extendedScopeOpen">
+          <template v-if="followStatus === 'APPROVED'">
+            <Button
+              icon="pi pi-heart-fill"
+              :label="$t('common.scopeShell.follow_approved_badge')"
+              :aria-label="$t('common.scopeShell.follow_unfollow_aria')"
+              size="small"
+              data-testid="follow-unfollow-button"
+              :loading="followLoading"
+              class="border-red-400 bg-red-50 text-red-500 hover:bg-red-100"
+              outlined
+              @click="emit('showCancelConfirm')"
+            />
+          </template>
+          <!--
+            検分修繕: PENDING の「取消」は SUPPORTER 以外の正規所属ロールを持つ人には出さない
+            （MEMBER/ADMIN 等の正規所属に PENDING 申請が併存していても、BE はそれを解除対象として
+            扱わないため、取消ボタンを出すと誤操作導線になる）。
+          -->
+          <span
+            v-else-if="followStatus === 'PENDING' && (!roleName || roleName === 'SUPPORTER')"
+            class="flex items-center gap-2 text-sm text-orange-500"
+          >
+            <i class="pi pi-clock" />{{ $t('common.scopeShell.follow_pending_label') }}
+            <Button
+              :label="$t('common.scopeShell.follow_pending_cancel_button')"
+              size="small"
+              severity="secondary"
+              text
+              data-testid="follow-pending-cancel-button"
+              :loading="followLoading"
+              @click="emit('cancelSupporter')"
+            />
+          </span>
+          <span
+            v-else-if="followStatus === 'ERROR'"
+            class="flex items-center gap-2 text-sm text-red-500"
+            data-testid="follow-fetch-error"
+          >
+            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_fetch_error') }}
+            <Button
+              :label="$t('common.scopeShell.retry')"
+              text
+              size="small"
+              data-testid="follow-retry-button"
+              @click="emit('retryFollowStatus')"
+            />
+          </span>
+          <!-- AC-9: 解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。 -->
+          <span
+            v-else-if="followPermissionSyncError"
+            class="flex items-center gap-2 text-sm text-red-500"
+            data-testid="follow-permission-sync-error"
+          >
+            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
+            <Button
+              :label="$t('common.scopeShell.retry')"
+              text
+              size="small"
+              data-testid="follow-permission-sync-retry-button"
+              @click="emit('retryFollowPermissionSync')"
+            />
+          </span>
           <Button
-            icon="pi pi-heart-fill"
-            :label="$t('common.scopeShell.follow_approved_badge')"
-            :aria-label="$t('common.scopeShell.follow_unfollow_aria')"
-            size="small"
-            data-testid="follow-unfollow-button"
-            :loading="followLoading"
-            class="border-red-400 bg-red-50 text-red-500 hover:bg-red-100"
+            v-else-if="followStatus === 'NONE' && team.visibility?.supporterEnabled && !roleName"
+            :label="$t('common.scopeShell.follow_apply_button')"
+            icon="pi pi-heart"
+            severity="secondary"
             outlined
-            @click="emit('showCancelConfirm')"
+            size="small"
+            data-testid="follow-apply-button"
+            :loading="followLoading"
+            @click="emit('applySupporter')"
           />
         </template>
-        <!--
-          検分修繕: PENDING の「取消」は SUPPORTER 以外の正規所属ロールを持つ人には出さない
-          （MEMBER/ADMIN 等の正規所属に PENDING 申請が併存していても、BE はそれを解除対象として
-          扱わないため、取消ボタンを出すと誤操作導線になる）。
-        -->
-        <span
-          v-else-if="followStatus === 'PENDING' && (!roleName || roleName === 'SUPPORTER')"
-          class="flex items-center gap-2 text-sm text-orange-500"
-        >
-          <i class="pi pi-clock" />{{ $t('common.scopeShell.follow_pending_label') }}
-          <Button
-            :label="$t('common.scopeShell.follow_pending_cancel_button')"
-            size="small"
-            severity="secondary"
-            text
-            data-testid="follow-pending-cancel-button"
-            :loading="followLoading"
-            @click="emit('cancelSupporter')"
-          />
-        </span>
-        <span
-          v-else-if="followStatus === 'ERROR'"
-          class="flex items-center gap-2 text-sm text-red-500"
-          data-testid="follow-fetch-error"
-        >
-          <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_fetch_error') }}
-          <Button
-            :label="$t('common.scopeShell.retry')"
-            text
-            size="small"
-            data-testid="follow-retry-button"
-            @click="emit('retryFollowStatus')"
-          />
-        </span>
-        <!-- AC-9: 解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。 -->
-        <span
-          v-else-if="followPermissionSyncError"
-          class="flex items-center gap-2 text-sm text-red-500"
-          data-testid="follow-permission-sync-error"
-        >
-          <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
-          <Button
-            :label="$t('common.scopeShell.retry')"
-            text
-            size="small"
-            data-testid="follow-permission-sync-retry-button"
-            @click="emit('retryFollowPermissionSync')"
-          />
-        </span>
-        <Button
-          v-else-if="followStatus === 'NONE' && team.visibility?.supporterEnabled && !roleName"
-          :label="$t('common.scopeShell.follow_apply_button')"
-          icon="pi pi-heart"
-          severity="secondary"
-          outlined
-          size="small"
-          data-testid="follow-apply-button"
-          :loading="followLoading"
-          @click="emit('applySupporter')"
-        />
         <template v-if="team.visibility?.visibility === 'PUBLIC' && !roleName">
           <JoinRequestSelfStatusControl
             :status="joinRequestStatus"
@@ -284,13 +302,14 @@ const overflowMenuItems = computed(() => {
         <!-- 低頻度アクション（市場出品導線・チーム内告知・チームから退出）:
              デスクトップ(sm以上)は従来どおりインライン表示 -->
         <Button
-          v-if="isAdminOrDeputy"
+          v-if="isAdminOrDeputy && canOpenListingNew"
           :label="$t('market.action.post')"
           icon="pi pi-tag"
           severity="secondary"
           outlined
           size="small"
           class="hidden md:inline-flex"
+          data-testid="team-listing-new-link"
           @click="navigateTo(`/teams/${team.slug}/recruitment-listings/new`)"
         />
         <Button

@@ -2183,6 +2183,10 @@
       "description": "F03.9 時間割のCRUD・ステータス遷移・複製"
     },
     {
+      "name": "ブログ設定（チーム・組織）",
+      "description": "F06.1 掲載申請の承認不要設定"
+    },
+    {
       "name": "チームコルクボード",
       "description": "F09.8 チームコルクボードCRUD"
     },
@@ -13311,6 +13315,78 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/blog/settings": {
+      "get": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "チームのブログ設定取得",
+        "operationId": "getTeamBlogSettings",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "チームのブログ設定更新",
+        "operationId": "updateTeamBlogSettings",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBlogScopeSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/billing/contracts/{contractId}": {
       "put": {
         "tags": [
@@ -24153,6 +24229,78 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseConfirmableNotificationSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/blog/settings": {
+      "get": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "組織のブログ設定取得",
+        "operationId": "getOrganizationBlogSettings",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ブログ設定（チーム・組織）"
+        ],
+        "summary": "組織のブログ設定更新",
+        "operationId": "updateOrganizationBlogSettings",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBlogScopeSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogScopeSettingsResponse"
                 }
               }
             }
@@ -83373,6 +83521,67 @@
         }
       }
     },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+      "post": {
+        "tags": [
+          "billing-plan-change-cancel-controller"
+        ],
+        "summary": "未確定の上位プラン変更を取り消す",
+        "operationId": "cancelPendingBillingPlanChange",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPlanChangeCancellationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
       "post": {
         "tags": [
@@ -83618,7 +83827,7 @@
           "学校出欠管理"
         ],
         "summary": "保護者連絡送信",
-        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。",
+        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。",
         "operationId": "submitNotice",
         "requestBody": {
           "content": {
@@ -91023,7 +91232,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewTokenResponse"
                 }
               }
             }
@@ -91170,6 +91379,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       }
@@ -91191,6 +91403,83 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-factor": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証（パスワード／2FA／メールOTP）",
+        "operationId": "reauthenticateByFactor",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyManageReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "再認証成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateCompleteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-email-otp": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証用メールOTP送信",
+        "operationId": "sendReauthenticateEmailOtp",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "送信成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -91200,7 +91489,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証完了（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証完了",
         "operationId": "completeReauthenticate",
         "requestBody": {
           "content": {
@@ -91231,7 +91520,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証開始（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE）",
         "operationId": "beginReauthenticate",
         "requestBody": {
           "content": {
@@ -91298,7 +91587,7 @@
           {
             "name": "email",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -93274,6 +93563,56 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReceiptPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/receipts/manual-issue": {
+      "post": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "登録受領者への手動発行",
+        "operationId": "manualIssue",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualIssueReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptResponse"
                 }
               }
             }
@@ -114882,6 +115221,9 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       },
@@ -135291,11 +135633,16 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "消化サマリ",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MappingJacksonValue"
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConsumptionSummaryResponse"
+                    }
+                  }
                 }
               }
             }
@@ -138630,6 +138977,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListPublicFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/blog-posts/preview/{token}": {
+      "get": {
+        "tags": [
+          "ブログ プレビュー閲覧 API（ログイン不要）"
+        ],
+        "summary": "ブログ記事プレビュー取得（ログイン不要）",
+        "description": "プレビュートークンを知る者だけが下書きを読める。無効・期限切れ・公開済み・削除済みはすべて 404 CMS_001。",
+        "operationId": "getBlogPostPreview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewResponse"
                 }
               }
             }
@@ -149568,6 +149947,48 @@
         }
       }
     },
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "ケア対象児童の学校出欠タイムライン",
+        "description": "保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。",
+        "operationId": "getChildTimeline",
+        "parameters": [
+          {
+            "name": "studentUserId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseGuardianSchoolAttendanceTimelineResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/attendance-stats": {
       "get": {
         "tags": [
@@ -153860,14 +154281,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "previewToken",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -154072,6 +154485,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingEntitlementCheckResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-method": {
+      "get": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証手段取得",
+        "operationId": "getReauthenticateMethod",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePasskeyManageReauthMethodResponse"
                 }
               }
             }
@@ -155443,6 +155888,55 @@
                 "schema": {
                   "type": "string",
                   "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/receipts/recipient-defaults": {
+      "get": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "受領者の入力候補取得",
+        "operationId": "recipientDefaults",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "recipientUserId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptRecipientDefaultsResponse"
                 }
               }
             }
@@ -171023,6 +171517,43 @@
           },
           "scopeType": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateBlogScopeSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "publicationAutoApprove": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "publicationAutoApprove",
+          "version"
+        ]
+      },
+      "ApiResponseBlogScopeSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogScopeSettingsResponse"
+          }
+        }
+      },
+      "BlogScopeSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "publicationAutoApprove": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -204597,6 +205128,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "accepterName": {
+            "type": "string"
+          },
           "adminNote": {
             "type": "string"
           },
@@ -204612,6 +205146,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "endTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -204626,6 +205167,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "requesterName": {
+            "type": "string"
+          },
           "resolvedAt": {
             "type": "string",
             "format": "date-time"
@@ -204634,9 +205178,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
           "slotId": {
             "type": "integer",
             "format": "int64"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "14:30:00"
           },
           "status": {
             "type": "string"
@@ -214781,6 +215333,52 @@
           }
         }
       },
+      "BillingCancelRequest": {
+        "type": "object",
+        "description": "解約・解約撤回リクエスト",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "契約の version（楽観ロックの期待値）",
+            "example": 0
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "ApiResponseBillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse"
+          }
+        }
+      },
+      "BillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROCESSING",
+              "CANCELLED",
+              "PAID",
+              "EXPIRED",
+              "RETRY_REQUIRED"
+            ]
+          }
+        }
+      },
       "BillingChangePreviewRequest": {
         "type": "object",
         "properties": {
@@ -214839,21 +215437,6 @@
             "format": "uuid"
           }
         }
-      },
-      "BillingCancelRequest": {
-        "type": "object",
-        "description": "解約・解約撤回リクエスト",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "契約の version（楽観ロックの期待値）",
-            "example": 0
-          }
-        },
-        "required": [
-          "version"
-        ]
       },
       "ApiResponseBillingContractCancelResponse": {
         "type": "object",
@@ -219913,6 +220496,33 @@
           }
         }
       },
+      "ApiResponseBlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewTokenResponse"
+          }
+        }
+      },
+      "BlogPreviewTokenResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "postId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previewToken": {
+            "type": "string"
+          },
+          "previewUrl": {
+            "type": "string"
+          }
+        }
+      },
       "BlogMediaUploadUrlRequest": {
         "type": "object",
         "properties": {
@@ -220038,6 +220648,66 @@
           }
         }
       },
+      "PasskeyManageReauthRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "currentPassword": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TOTP",
+              "BACKUP_CODE",
+              "EMAIL"
+            ]
+          }
+        }
+      },
+      "ApiResponseWebAuthnReauthenticateCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteResponse"
+          }
+        }
+      },
+      "WebAuthnReauthenticateCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "verifiedUntil": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApiResponseMfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MfaEmailSendResponse"
+          }
+        }
+      },
+      "MfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maskedEmail": {
+            "type": "string"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "WebAuthnReauthenticateCompleteRequest": {
         "type": "object",
         "properties": {
@@ -220063,30 +220733,16 @@
           }
         }
       },
-      "ApiResponseWebAuthnReauthenticateCompleteResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteResponse"
-          }
-        }
-      },
-      "WebAuthnReauthenticateCompleteResponse": {
-        "type": "object",
-        "properties": {
-          "verifiedUntil": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "WebAuthnReauthenticateBeginRequest": {
         "type": "object",
         "properties": {
           "purpose": {
             "type": "string",
+            "description": "再認証の用途（POINTCARD_PRESENT\u003dポイントカード提示モード / PASSKEY_MANAGE\u003dパスキーの登録・削除）",
             "enum": [
-              "POINTCARD_PRESENT"
+              "POINTCARD_PRESENT",
+              "PASSKEY_MANAGE",
+              "PASSKEY_REGISTER"
             ]
           }
         },
@@ -220142,6 +220798,10 @@
             "type": "string",
             "minLength": 1
           },
+          "loginChallenge": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{43}"
+          },
           "signCount": {
             "type": "integer",
             "format": "int64"
@@ -220149,6 +220809,10 @@
           "signature": {
             "type": "string",
             "minLength": 1
+          },
+          "userHandle": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{11}"
           }
         }
       },
@@ -220455,30 +221119,6 @@
         "properties": {
           "token": {
             "type": "string"
-          }
-        }
-      },
-      "ApiResponseMfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/MfaEmailSendResponse"
-          }
-        }
-      },
-      "MfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "expiresInSeconds": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "maskedEmail": {
-            "type": "string"
-          },
-          "resendAfterSeconds": {
-            "type": "integer",
-            "format": "int64"
           }
         }
       },
@@ -221281,6 +221921,47 @@
             }
           }
         }
+      },
+      "ManualIssueReceiptRequest": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientName": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "recipientPostalCode": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 0
+          },
+          "recipientUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "amount",
+          "recipientUserId",
+          "requestId"
+        ]
       },
       "DownloadZipRequest": {
         "type": "object",
@@ -238075,6 +238756,10 @@
             "$ref": "#/components/schemas/BillingPendingChange",
             "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
           },
+          "pendingChangeCancellation": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
+            "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+          },
           "planKey": {
             "type": "string",
             "description": "プランキー（PLAN 契約時）。ADDON 時は null",
@@ -238158,6 +238843,10 @@
         "type": "object",
         "description": "F20.1 進行中のプラン変更（upgrade）の内容",
         "properties": {
+          "canCancelPendingChange": {
+            "type": "boolean",
+            "description": "呼び出し元がこの変更を取り消せるか"
+          },
           "changeId": {
             "type": "string",
             "description": "変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う",
@@ -238181,6 +238870,10 @@
             "type": "string",
             "description": "変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）",
             "example": "REQUIRES_ACTION"
+          },
+          "toPlanKey": {
+            "type": "string",
+            "description": "変更先のプランキー"
           }
         }
       },
@@ -247036,17 +247729,96 @@
           }
         }
       },
-      "FilterProvider": {
-        "type": "object"
-      },
-      "MappingJacksonValue": {
+      "ConsumptionSummaryResponse": {
         "type": "object",
         "properties": {
-          "filters": {
-            "$ref": "#/components/schemas/FilterProvider"
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertResponse"
+            }
           },
-          "value": {
-            "type": "object"
+          "allocated_amount": {
+            "type": "number"
+          },
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "by_user": {
+            "type": "array",
+            "description": "予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。",
+            "items": {
+              "$ref": "#/components/schemas/UserConsumptionDto"
+            }
+          },
+          "confirmed_amount": {
+            "type": "number"
+          },
+          "consumed_amount": {
+            "type": "number"
+          },
+          "consumption_rate": {
+            "type": "number"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planned_amount": {
+            "type": "number"
+          },
+          "remaining_amount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "HourlyRateConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "hourly_rate_snapshot": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          }
+        }
+      },
+      "UserConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "type": "number"
+          },
+          "rate_breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyRateConsumptionDto"
+            }
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -249684,6 +250456,29 @@
           "totalPages": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ApiResponseBlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewResponse"
+          }
+        }
+      },
+      "BlogPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -257116,6 +257911,80 @@
           }
         }
       },
+      "ApiResponseGuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GuardianSchoolAttendanceTimelineResponse"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceClass": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          }
+        }
+      },
+      "GuardianSchoolAttendancePeriod": {
+        "type": "object",
+        "properties": {
+          "lateMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periodNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ATTENDING",
+              "PARTIAL",
+              "ABSENT",
+              "UNDECIDED"
+            ]
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "attendanceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendanceClass"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendancePeriod"
+            }
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PagedResponseJobApplicationResponse": {
         "type": "object",
         "properties": {
@@ -260813,6 +261682,31 @@
           }
         }
       },
+      "ApiResponsePasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PasskeyManageReauthMethodResponse"
+          }
+        }
+      },
+      "PasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）",
+            "enum": [
+              "PASSKEY",
+              "PASSWORD",
+              "PASSWORD_AND_EMAIL_OTP",
+              "PASSWORD_AND_SECOND_FACTOR",
+              "SECOND_FACTOR",
+              "EMAIL_OTP"
+            ]
+          }
+        }
+      },
       "ApiResponseListWebAuthnCredentialResponse": {
         "type": "object",
         "properties": {
@@ -261466,6 +262360,28 @@
           },
           "sealStamped": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReceiptRecipientDefaultsResponse"
+          }
+        }
+      },
+      "ReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "recipientAddress": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPostalCode": {
+            "type": "string"
           }
         }
       },

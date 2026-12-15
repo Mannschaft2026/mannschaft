@@ -2,6 +2,9 @@ import type { BlogPostResponse, BlogReactionResponse, BlogTag, BlogSeries, BlogR
 import type { components } from '~/types/generated'
 import { parseBlogPostReadQuery } from '~/utils/blogPostReadQuery'
 
+/** プレビュー用リンクの発行応答（BE `BlogPreviewTokenResponse`。生成型が正準）。 */
+export type BlogPreviewToken = components['schemas']['BlogPreviewTokenResponse']
+
 /** BE `PublishRequest`（生成型が正準）。 */
 export type BlogPublishRequest = components['schemas']['PublishRequest']
 
@@ -155,8 +158,9 @@ export function useBlogApi() {
     })
   }
 
+  /** プレビュー用リンクを発行する（平文トークンは応答の1回だけ。再発行で旧リンクは失効する。CMP-261202-1736）。 */
   async function createPreviewToken(postId: number) {
-    return api<{ data: { token: string } }>(`/api/v1/blog/posts/${postId}/preview-token`, {
+    return api<{ data: BlogPreviewToken }>(`/api/v1/blog/posts/${postId}/preview-token`, {
       method: 'POST',
     })
   }

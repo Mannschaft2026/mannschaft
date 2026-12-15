@@ -1,7 +1,8 @@
 import { createError, defineEventHandler } from 'h3'
 import {
+  EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY,
   createClosureStateReader,
-  isExtendedScopeClosurePageRequest,
+  decideClosureContext,
 } from '../utils/extendedScopeClosure'
 
 /**
@@ -11,8 +12,11 @@ import {
  * （詳細は `server/utils/extendedScopeClosure.ts`）。SSR が動く経路でも同じ判定を先にここで行う
  * （Vue 側の feature-gate middleware は SPA 内遷移とクライアント判定を担う）。
  *
- * - 閉鎖状態は公開フラグ API（匿名可）から取り、5 秒だけ使い回す。
+ * - 閉鎖状態は公開フラグ API（匿名可）から取り、5 秒だけ使い回す（タイムアウト 5 秒）。
  * - 取得失敗は素通し＋サーバーログ（クライアント側の判定に任せる。拒否にも開放にも誤変換しない）。
+ * - 先行リリース A4-2: ページ要求ごとに閉鎖状態を `event.context` に置き、Vue 側の起動時プラグイン
+ *   （`app/plugins/extended-scope-closure.ts`）が SSR でそれを読む（Nitro と Vue で二重に取得しない）。
+ *   範囲内ページは取得を待たず、最後に取れた値を置く（古ければ裏で取り直す。未取得・直近失敗なら unknown = 導線は隠す）。
  */
 const CLOSURE_STATE_TTL_MS = 5_000
 
@@ -37,7 +41,8 @@ const readClosureState = createClosureStateReader({
 })
 
 export default defineEventHandler(async (event) => {
-  if (!isExtendedScopeClosurePageRequest(event.method, event.path)) return
-  if ((await readClosureState()) !== 'closed') return
-  throw createError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
+  const decision = await decideClosureContext(event.method, event.path, readClosureState)
+  if (decision === null) return
+  event.context[EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY] = decision.state
+  if (decision.deny) throw createError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
 })

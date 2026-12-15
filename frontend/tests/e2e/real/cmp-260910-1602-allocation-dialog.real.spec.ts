@@ -528,17 +528,32 @@ test('ALLOC-08 (閲覧のみ MEMBER): 一覧は見えるが新規割当の導線
   await page.screenshot({ path: SHOT + '/alloc-08-viewer.png' })
 })
 
-test('ALLOC-09 (非所属): 導線が無く、専用組織スコープで直打ちしても一覧を取得できない', async () => {
+test('ALLOC-09 (非所属): 専用組織スコープで直打ちしても拒否通知付きでダッシュボードへ戻り、一覧取得を起動しない', async () => {
   const page = outsiderPage
-  await gotoAllocations(page)
-
-  const errorState = page.getByTestId('shift-budget-allocations-error-state')
-  const scopeWarning = page.getByText('シフト予算管理は組織スコープでのみ利用できます')
-  await expect(errorState.or(scopeWarning), '取得失敗またはスコープ誘導のどちらかになる').toBeVisible({ timeout: 30_000 })
-  const shown = (await errorState.or(scopeWarning).first().innerText()).replace(/\s+/g, ' ')
-  await page.screenshot({ path: SHOT + '/alloc-08-outsider.png' })
-  console.log(`[ALLOC-08 他テナントの画面文言] ${shown}`)
-  await expect(page.getByText('割当が登録されていません')).toHaveCount(0)
-  await expect(page.getByText(`${PERIOD_START} 〜 ${PERIOD_END}`), '非所属者に専用組織の割当は見えない').toHaveCount(0)
-  await expect(page.getByRole('button', { name: '新規割当' }), '「新規割当」の導線が出ない').toHaveCount(0)
+  const listRequests: string[] = []
+  const captureListRequest = (request: { method(): string; url(): string }) => {
+    // HTML の直打ちは含めず、実際の一覧 API だけを観測する。
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/v1/shift-budget/allocations') {
+      listRequests.push(request.url())
+    }
+  }
+  page.on('request', captureListRequest)
+  try {
+    // 5 秒間の拒否トーストを捉えるため、別の hydration 待ちは挟まず遷移と表示を直接待つ。
+    await page.goto('/admin/shift-budget/allocations')
+    await expect(page, '閲覧権限がない非所属者はダッシュボードへ戻る').toHaveURL(/\/dashboard(?:\?|$)/, { timeout: 30_000 })
+    const denialTitle = page.getByText('アクセスできません', { exact: true })
+    const denialBody = page.getByText('管理者権限が必要です', { exact: true })
+    await expect(denialTitle, '権限不足の拒否通知が出る').toBeVisible()
+    await expect(denialBody, '拒否理由が表示される').toBeVisible()
+    console.log(`[ALLOC-09 非所属の画面文言] ${page.url()} / ${await denialTitle.innerText()} / ${await denialBody.innerText()}`)
+    await page.screenshot({ path: SHOT + '/alloc-09-outsider.png' })
+    await expect(page.getByText('割当が登録されていません')).toHaveCount(0)
+    await expect(page.getByText(`${PERIOD_START} 〜 ${PERIOD_END}`), '非所属者に専用組織の割当は見えない').toHaveCount(0)
+    await expect(page.getByRole('button', { name: '新規割当' }), '「新規割当」の導線が出ない').toHaveCount(0)
+    expect(listRequests, '入口ガードで拒否し、専用組織の割当一覧取得を起動しない').toEqual([])
+  }
+  finally {
+    page.off('request', captureListRequest)
+  }
 })

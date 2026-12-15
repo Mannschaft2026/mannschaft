@@ -60,15 +60,19 @@ const emit = defineEmits<{
 }>()
 
 const route = useRoute()
+const { filterAvailable } = useRouteAvailability()
 
-/** 描画対象のタブ（visible が明示的に false のものを除外）。 */
+/**
+ * 描画対象のタブ（visible が明示的に false のもの、遷移先が閉鎖中・機能別キー OFF のものを除外）。
+ * 閉鎖先の判定は共通部品に一本化している（先行リリース A4-2。CMP-261201-2347）。
+ */
 const visibleTabs = computed<ScopeTab[]>(() =>
-  props.tabs.filter(tab => tab.visible !== false),
+  filterAvailable(props.tabs.filter(tab => tab.visible !== false), tab => tab.to),
 )
 
-/** 親が許可したメンバー導線だけを描画する。片方だけでも行き止まりを作らない。 */
+/** 親が許可したメンバー導線だけを描画する（閉鎖先は除く）。片方だけでも行き止まりを作らない。 */
 const visibleMemberTabs = computed<ScopeTab[]>(() =>
-  props.memberTabs.filter(tab => tab.visible !== false),
+  filterAvailable(props.memberTabs.filter(tab => tab.visible !== false), tab => tab.to),
 )
 
 /** サイドバー Drawer の開閉。ルート変更時に閉じる（layouts/team.vue L13-15 のパターン）。 */

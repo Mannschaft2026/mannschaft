@@ -94,11 +94,11 @@ class BlogPostDelegatedWriteTxIT extends AbstractMySqlIntegrationTest {
     void プレビュートークンは書き込める() {
         blogPostService.issuePreviewToken(postId, userId);
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT preview_token FROM blog_posts WHERE id = ?", String.class, postId)).isNotBlank();
+                "SELECT preview_token_hash FROM blog_posts WHERE id = ?", String.class, postId)).isNotBlank();
 
         blogPostService.revokePreviewToken(postId, userId);
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT preview_token FROM blog_posts WHERE id = ?", String.class, postId)).isNull();
+                "SELECT preview_token_hash FROM blog_posts WHERE id = ?", String.class, postId)).isNull();
     }
 
     private Long persistUser() {

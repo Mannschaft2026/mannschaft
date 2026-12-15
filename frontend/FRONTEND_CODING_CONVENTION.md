@@ -55,6 +55,18 @@
 | トースト通知 | `useNotification()` | `useToast()` の直接呼び出し |
 | ページネーション状態 | `usePagination()`（未実装なら作って共通化） | `page`, `rows`, `totalRecords` を各ページで個別管理 |
 
+### 範囲外・未公開機能への導線は共通部品を通す **【必須】**（CMP-261201-2347 A4-2）
+
+先行リリースの閉鎖表（`constants/extendedScopeRoutes.generated.ts`）や機能別キー（`GATE_ROUTE_MAP`）の対象へ向く可能性があるリンク・タブ・カード・ナビ項目は、次の共通部品を通して出し分ける。閉鎖中・閉鎖状態が未取得（取得失敗を含む）・機能別キーが OFF の先には導線を出さない（押すと閉鎖表示・ダッシュボードへ戻される導線を作らない）。
+
+| 用途 | 使う部品 | 禁止パターン |
+|---|---|---|
+| 単独のリンク | `<GuardedLink :to>`（`NuxtLink` のラッパ。不可ならリンクごと描かない） | 範囲外へ向く `<NuxtLink>` の直書き |
+| 配列で並べる導線・囲み要素ごと消す場合 | `useRouteAvailability().filterAvailable(items, getPath)` / `isRouteAvailable(to)` | `matchGateKey`・`matchesExtendedScopeClosure`・`useFeatureFlagStore().isEnabled` を画面で組み合わせる判定 |
+| リンク以外の範囲外要素（ボタン・取得処理） | `useExtendedScopeOpen()`（閉鎖状態が `open` のときだけ `true`） | `closureState` の直接参照 |
+
+`matchGateKey` を直接使ってよいのは定義元 `constants/featureGates.ts` だけ（番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。閉鎖状態は起動時プラグイン `plugins/extended-scope-closure.ts` が SSR・クライアントの両方で取る。詳細は `docs/features/early_release/README.md` の「A4-2」節。
+
 ### 判断基準
 - **同じコードが2箇所以上に出現したら共通化する**。コピペで済ませない。
 - 共通コンポーネントが要件に合わない場合は、直書きせずコンポーネント自体を拡張する（props を追加するなど）。
@@ -208,6 +220,7 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 
 ## 7. セキュリティ (Security)
 - **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
+- **URL パスにトークンを載せるページ（CMP-261212-1303）**: 招待・共有・プレビューのように capability をパスで受けるページは、パラメータを `[token]` と名付ける（`[id]`・`[slug]` で受けない）。ページを足したら BE の `CapabilityUrlPaths` のルート表にも足す。CSP 違反レポートの URL からトークンを伏せる表で、漏れると番人 `CapabilityPageRouteCoverageGuardTest`（BE）が赤になる。詳細は `docs/security/03_security_headers_and_csp.md` §4.1。
 - **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。
 - **Environment Variables**: APIキー等の機密情報は `runtimeConfig` を介し、ブラウザに公開するもの（public）とサーバー側限定のもの（private）を厳密に区別する。

@@ -22,7 +22,6 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
-import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * ブログ記事・お知らせエンティティ。
@@ -182,9 +181,9 @@ public class BlogPostEntity extends BaseEntity {
     @Builder.Default
     private boolean publicVisible = true;
 
-    @PlaintextTokenDebt(cmp = "CMP-261125-0945")
-    @Column(length = 64)
-    private String previewToken;
+    /** プレビュートークンの SHA-256 ハッシュ(hex64)。平文は保存せず、発行応答の1回だけ返す（CMP-261202-1736）。 */
+    @Column(name = "preview_token_hash", length = 64, unique = true)
+    private String previewTokenHash;
 
     private LocalDateTime previewTokenExpiresAt;
 
@@ -323,7 +322,7 @@ public class BlogPostEntity extends BaseEntity {
         }
 
         this.status = PostStatus.PUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -337,7 +336,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void markUnpublished() {
         this.status = PostStatus.UNPUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -354,7 +353,7 @@ public class BlogPostEntity extends BaseEntity {
             this.publishedAt = baseTime;
         }
         this.status = PostStatus.PUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -366,7 +365,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void completeScheduledPublish() {
         this.status = PostStatus.PUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -394,11 +393,18 @@ public class BlogPostEntity extends BaseEntity {
     }
 
     /**
-     * プレビュートークンを設定する。
+     * プレビュートークンのハッシュと期限を設定する（再発行は上書きなので旧トークンは失効する）。
+     * 無効化は {@link #clearPreviewToken()}。
      */
-    public void setPreviewToken(String token, LocalDateTime expiresAt) {
-        this.previewToken = token;
+    public void issuePreviewToken(String tokenHash, LocalDateTime expiresAt) {
+        this.previewTokenHash = tokenHash;
         this.previewTokenExpiresAt = expiresAt;
+    }
+
+    /** プレビュートークンを無効化する（ハッシュと期限を消す）。 */
+    public void clearPreviewToken() {
+        this.previewTokenHash = null;
+        this.previewTokenExpiresAt = null;
     }
 
     /**
@@ -417,6 +423,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void softDelete() {
         this.deletedAt = LocalDateTime.now();
+        clearPreviewToken(); // 論理削除後に有効なプレビュートークンを残さない（CMP-261202-1736）
     }
     /** 新rowだけに既知履歴の開始を宣言する。Entity内の時計・配送・Service呼出はない。 */
     @PrePersist

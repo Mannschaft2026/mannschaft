@@ -62,7 +62,8 @@
       "snsSettings": "SNS Settings",
       "scheduleSettings": "Schedule Settings",
       "bulletinCategories": "Bulletin Categories",
-      "signage": "Digital Signage"
+      "signage": "Digital Signage",
+      "blogSettings": "Blog Settings"
     }
   }
 }

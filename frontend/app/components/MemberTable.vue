@@ -161,7 +161,22 @@ async function loadReturnStayPlans() {
   finally { if (sequence === returnStayRequestSequence) returnStayLoading.value = false }
 }
 
-async function loadMembers() {
+// 最新の一覧取得。後の loadMembers() が先の取得を中断しても、ロールの変更中ロックは最後の取得が終わるまで解かない。
+let latestMembersLoad: Promise<void> = Promise.resolve()
+async function awaitLatestMembersLoad() {
+  let observed: Promise<void>
+  do {
+    observed = latestMembersLoad
+    await observed
+  } while (observed !== latestMembersLoad)
+}
+
+function loadMembers(): Promise<void> {
+  latestMembersLoad = fetchMembers()
+  return latestMembersLoad
+}
+
+async function fetchMembers() {
   const sequence = ++memberRequestSequence
   memberController?.abort()
   memberController = new AbortController()
@@ -186,7 +201,31 @@ async function loadMembers() {
   }
 }
 
+// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。
+// DEPUTY_ADMIN ⇔ MEMBER だけにする。SUPPORTER・GUEST への降格は、BE の RoleService#changeRole が
+// memberships.role_kind を書き換えない欠陥の修正まで UI に出さない（メンバー限定の 60d 契約もこの形で満たす）。
+const ROLE_CHOICES = [
+  { name: 'DEPUTY_ADMIN', id: 3 },
+  { name: 'MEMBER', id: 4 },
+] as const
+const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+/**
+ * 「現在のロール」（操作対象になるか）は「変更先の候補」とは別に判定する。
+ * Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN / GUEST）にだけ出す。GUEST は昇格の導線のために操作対象に含める。
+ * 所属だけのサポーターや ADMIN の行には出さない。
+ */
+const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUEST: 6 }
+function currentRoleId(roleName: string): number | null {
+  return OPERABLE_ROLES[roleName] ?? null
+}
+/** 変更中（PATCH〜一覧の再同期）の行。その行の Select は無効にする。 */
+const changingRoleUserIds = ref<number[]>([])
+/** 失敗時に Select を確定済みのロールへ戻すための再描画キー（PrimeVue の Select は内部値を持つため）。 */
+const roleSelectRevisions = ref<Record<number, number>>({})
+
 async function onChangeRole(userId: number, roleId: number) {
+  if (changingRoleUserIds.value.includes(userId)) return
+  changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/role`, {
@@ -195,10 +234,17 @@ async function onChangeRole(userId: number, roleId: number) {
     })
     notification.success('ロールを変更しました')
     await loadMembers()
+    await awaitLatestMembersLoad()
     emit('roleChanged')
   }
-  catch {
-    notification.error('ロール変更に失敗しました')
+  catch (error) {
+    // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
+    roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
+    const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+  }
+  finally {
+    changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
   }
 }
 
@@ -300,7 +346,24 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <Column header="ロール" field="roleName" style="width: 160px">
       <template #body="{ data }">
-        <RoleBadge :role="data.roleName" />
+        <div class="flex flex-col gap-1">
+          <RoleBadge :role="data.roleName" />
+          <Select
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
+            :disabled="changingRoleUserIds.includes(data.userId)"
+            :model-value="currentRoleId(data.roleName)"
+            :options="roleChoices"
+            :placeholder="t(`role.${data.roleName}`)"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-full"
+            :aria-label="t('inviteToken.role')"
+            :data-testid="`member-role-select-${data.userId}`"
+            @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
+          />
+        </div>
       </template>
     </Column>
     <Column :header="t('schedule.memberColor.column')" style="width: 170px">

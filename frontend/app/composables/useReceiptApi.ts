@@ -87,6 +87,18 @@ export function useReceiptApi() {
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts?${qs}`, { method: 'POST', body })
   }
 
+  async function getRecipientDefaults(scopeType: ReceiptScopeType, scopeId: number, recipientUserId: number) {
+    const qs = buildQuery({ scopeType, scopeId, recipientUserId })
+    return api<{ data: { recipientName: string; recipientPostalCode: string | null; recipientAddress: string | null } }>(`/api/v1/admin/receipts/recipient-defaults?${qs}`)
+  }
+
+  async function issueManualReceipt(scopeType: ReceiptScopeType, scopeId: number, body: {
+    requestId: string; recipientUserId: number; recipientName?: string; recipientPostalCode?: string; recipientAddress?: string; description?: string; amount: number
+  }) {
+    const qs = buildQuery({ scopeType, scopeId })
+    return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/manual-issue?${qs}`, { method: 'POST', body })
+  }
+
   async function bulkIssueReceipts(
     scopeType: ReceiptScopeType,
     scopeId: number,
@@ -297,6 +309,8 @@ export function useReceiptApi() {
     getReceipts,
     getReceipt,
     issueReceipt,
+    getRecipientDefaults,
+    issueManualReceipt,
     bulkIssueReceipts,
     previewReceipt,
     approveReceipt,
