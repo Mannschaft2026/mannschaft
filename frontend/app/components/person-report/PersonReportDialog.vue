@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const props = defineProps<{ targetType: 'USER' | 'SOCIAL_PROFILE'; targetKey: string }>()
 const api = useApi()
+const extendedScopeOpen = useExtendedScopeOpen()
 const { t } = useI18n()
 const visible = ref(false)
 const options = ref<{ scopeType: string; scopeId: string; name: string }[]>([])
@@ -13,6 +14,7 @@ const message = ref('')
 const busy = ref(false)
 const reasons = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'VIOLENCE', 'MISINFORMATION', 'COPYRIGHT', 'OTHER']
 async function load(next: number) {
+  if (!extendedScopeOpen.value) return
   busy.value = true
   try {
     const result = await api<{ data: { content: typeof options.value; number: number; totalPages: number } }>('/api/v1/person-reports/eligible-scopes', { query: { targetType: props.targetType, targetKey: props.targetKey, page: next, size: 20 } })
@@ -21,10 +23,10 @@ async function load(next: number) {
     totalPages.value = result.data.totalPages
   } catch { message.value = t('adminConsole.personReports.error') } finally { busy.value = false }
 }
-function open() { visible.value = true; selected.value = ''; reason.value = ''; description.value = ''; message.value = ''; void load(0) }
+function open() { if (!extendedScopeOpen.value) return; visible.value = true; selected.value = ''; reason.value = ''; description.value = ''; message.value = ''; void load(0) }
 async function submit() {
   const scope = options.value.find(o => `${o.scopeType}:${o.scopeId}` === selected.value)
-  if (!scope || !reason.value || description.value.length > 1000 || busy.value) return
+  if (!extendedScopeOpen.value || !scope || !reason.value || description.value.length > 1000 || busy.value) return
   busy.value = true
   try {
     await api('/api/v1/person-reports', { method: 'POST', body: { targetType: props.targetType, targetKey: props.targetKey, scopeType: scope.scopeType, scopeId: scope.scopeId, reason: reason.value, description: description.value || undefined } })
@@ -37,7 +39,7 @@ async function submit() {
 }
 </script>
 <template>
-  <div>
+  <div v-if="extendedScopeOpen">
     <Button data-testid="person-report-open" :label="$t('adminConsole.personReports.report')" severity="secondary" @click="open" />
     <Dialog v-model:visible="visible" modal :header="$t('adminConsole.personReports.report')">
       <p>{{ $t('adminConsole.personReports.privacy') }}</p>

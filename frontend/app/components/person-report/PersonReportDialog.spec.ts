@@ -1,17 +1,18 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { defineComponent, ref, nextTick } from 'vue'
+import { computed, defineComponent, ref, nextTick } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import PersonReportDialog from './PersonReportDialog.vue'
-const { api } = vi.hoisted(() => ({ api: vi.fn() }))
+const { api, state } = vi.hoisted(() => ({ api: vi.fn(), state: { open: true } }))
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => state.open))
 mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 const stubs = { Button: { props: ['label', 'disabled'], template: '<button :disabled="disabled">{{ label }}</button>' }, Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' } }
 const page = (content: unknown[]) => ({ data: { content, number: 0, totalPages: 1 } })
 const mountDialog = () => mount(PersonReportDialog, { props: { targetType: 'USER', targetKey: '123' }, global: { stubs, mocks: { $t: (key: string) => key } } })
 describe('person reports', () => {
-  beforeEach(() => api.mockReset())
+  beforeEach(() => { api.mockReset(); state.open = true })
   it('does not allow submission without shared scopes', async () => {
     api.mockResolvedValue(page([]))
     const wrapper = mountDialog()
@@ -66,6 +67,14 @@ describe('person reports', () => {
     target.value = 'second'; await nextTick()
     finish(page([{ scopeType: 'TEAM', scopeId: '1', name: 'Old Scope' }])); await flushPromises()
     expect(wrapper.text()).not.toContain('Old Scope')
+  })
+
+  it('hides the entry and makes no report request while scope is closed', async () => {
+    state.open = false
+    const wrapper = mountDialog()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="person-report-open"]').exists()).toBe(false)
+    expect(api).not.toHaveBeenCalled()
   })
 
 })

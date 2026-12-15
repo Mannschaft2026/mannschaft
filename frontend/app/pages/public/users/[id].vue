@@ -19,6 +19,7 @@ definePageMeta({
 })
 
 const authStore = useAuthStore()
+const extendedScopeOpen = useExtendedScopeOpen()
 const route = useRoute()
 const { t } = useI18n()
 const { fetchPublicUserProfile, fetchPublicUserPosts } = usePublicApi()
@@ -129,7 +130,7 @@ function formatMemberSince(dateStr: string): string {
 
 <template>
   <div v-if="userProfile" data-testid="public-user-profile" class="space-y-10">
-    <ClientOnly><PersonReportDialog v-if="authStore.isAuthenticated" :key="String(rawId)" target-type="USER" :target-key="String(rawId)" /></ClientOnly>
+    <ClientOnly><PersonReportDialog v-if="authStore.isAuthenticated && extendedScopeOpen" :key="String(rawId)" target-type="USER" :target-key="String(rawId)" /></ClientOnly>
     <!-- プロフィールヘッダー -->
     <section class="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-6">
       <div class="shrink-0">

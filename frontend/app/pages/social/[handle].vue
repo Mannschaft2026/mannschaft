@@ -4,6 +4,7 @@ import type { SocialProfile } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
 
+const extendedScopeOpen = useExtendedScopeOpen()
 const route = useRoute()
 const handle = computed(() => route.params.handle as string)
 const socialApi = useSocialProfileApi()
@@ -44,7 +45,7 @@ watch(handle, loadProfile)
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PersonReportDialog v-if="profile" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
+    <PersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
 
     <template v-else-if="profile">
