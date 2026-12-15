@@ -379,7 +379,8 @@ public class ScopeContentAccessGate {
      */
     public void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
-        if (isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
+        // 承認済みの (a) 区分の管理権限照会に寄せる（免除の呼び出しを新しい場所に増やさない。SysAdminBypassGuardTest の基準線）
+        if (!isScopeAdminOrAbove(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

@@ -107,6 +107,7 @@ class ScopeContentAccessGateSystemAdminRuleTest {
     @DisplayName("PR-Z: 管理者専用の読み取り（checkScopeAdminOrAboveContentAccess）は、管理者ロールを兼ねる SYSTEM_ADMIN に上限を課さない（区分 (a)）")
     void 管理者専用の読み取りはSYSTEM_ADMINを免除する() {
         membersOnly(true);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
         when(accessControlService.getTeamMembershipStates(anyCollection())).thenReturn(Map.of());
         when(accessControlService.isRegularMemberOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
         when(accessControlService.isSystemAdmin(USER)).thenReturn(true);
@@ -121,6 +122,7 @@ class ScopeContentAccessGateSystemAdminRuleTest {
     @DisplayName("PR-Z: 管理者専用の読み取りで、ロールだけが残った元管理者（SYSTEM_ADMIN でない）は部外者と同一の 403 COMMON_002")
     void 管理者専用の読み取りはロールだけの元管理者を拒否する() {
         membersOnly(true);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
         when(accessControlService.getTeamMembershipStates(anyCollection())).thenReturn(Map.of());
         when(accessControlService.isRegularMemberOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
         when(accessControlService.isSystemAdmin(USER)).thenReturn(false);
@@ -136,6 +138,7 @@ class ScopeContentAccessGateSystemAdminRuleTest {
     @DisplayName("PR-Z: 管理者専用の読み取りで、公開側のチームでは SYSTEM_ADMIN を照会しない")
     void 管理者専用の読み取りは公開側で照会しない() {
         membersOnly(false);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
         gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM");
         verify(accessControlService, never()).isSystemAdmin(anyLong());
     }
