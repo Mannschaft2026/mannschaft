@@ -7,7 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -71,10 +71,9 @@ class ModuleEventExecutorWiringTest {
             var qualified = h.context.getBean(QualifiedConsumer.class);
             assertThat(qualified.executor).isSameAs(own);
             AsyncProbe probe = h.context.getBean(AsyncProbe.class);
-            CountDownLatch ran = new CountDownLatch(1);
-            probe.run(ran);
-            assertThat(ran.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(own.getThreadPoolExecutor().getTaskCount()).isEqualTo(1);
+            assertThat(probe.workerThreadName().get(5, TimeUnit.SECONDS))
+                    .as("名前付き @Async を実行したスレッド")
+                    .startsWith(own.getThreadNamePrefix());
         }
     }
 
@@ -153,7 +152,9 @@ class ModuleEventExecutorWiringTest {
     }
     public static class AsyncProbe {
         @Async("module-event-pool")
-        public void run(CountDownLatch ran) { ran.countDown(); }
+        public CompletableFuture<String> workerThreadName() {
+            return CompletableFuture.completedFuture(Thread.currentThread().getName());
+        }
     }
 
     private static final class BrokerProbe extends AbstractMessageBrokerConfiguration {

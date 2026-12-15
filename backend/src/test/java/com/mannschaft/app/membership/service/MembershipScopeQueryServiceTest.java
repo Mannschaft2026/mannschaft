@@ -79,6 +79,19 @@ class MembershipScopeQueryServiceTest {
         }
 
         @Test
+        @DisplayName("現役の正式 TEAM 在籍だけを重複なく返しサポーターを除く")
+        void currentRegularTeamsExcludeSupporters() {
+            LocalDateTime joinedAt = LocalDateTime.parse("2026-08-20T12:00:00");
+            given(membershipRepository.findActiveByUserAndScopeType(7L, ScopeType.TEAM))
+                    .willReturn(List.of(
+                            membership(10L, joinedAt, RoleKind.MEMBER),
+                            membership(20L, joinedAt, RoleKind.SUPPORTER),
+                            membership(10L, joinedAt, RoleKind.MEMBER)));
+
+            assertThat(service.findCurrentRegularTeamIds(7L)).containsExactly(10L);
+        }
+
+        @Test
         @DisplayName("表示用DTOはscopeIdだけを返しEntityを漏らさない")
         void returnsMinimalDisplayProjection() {
             LocalDateTime joinedAt = LocalDateTime.parse("2026-08-20T12:00:00");

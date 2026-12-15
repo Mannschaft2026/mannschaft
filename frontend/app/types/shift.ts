@@ -204,7 +204,13 @@ export interface SwapRequestResponse {
   id: number
   slotId: number
   requesterId: number
+  requesterName?: string | null
   accepterId: number | null
+  accepterName?: string | null
+  slotDate?: string | null
+  startTime?: string | null
+  endTime?: string | null
+  endsNextDay?: boolean | null
   status: SwapRequestStatus
   reason: string | null
   adminNote: string | null

@@ -383,6 +383,25 @@ describe('SurveyRespondentsList.vue — 検分対応（CMP-261125-2221）', () =
   })
 })
 
+describe('SurveyRespondentsList.vue — 回答数同期の再読込通知（CMP-261003-0121）', () => {
+  it('手動再読込の失敗では親に通知せず、再試行が成功したときだけ通知する', async () => {
+    const wrapper = await mountList()
+
+    mockGetRespondents.mockRejectedValueOnce(new Error('network'))
+    await wrapper.get('[data-testid="respondents-refresh"]').trigger('click')
+    await flush()
+
+    expect(wrapper.emitted('refresh')).toBeUndefined()
+    expect(mockShowError).toHaveBeenCalledWith(t('surveys.respondents.loadFailed'))
+
+    mockGetRespondents.mockResolvedValueOnce({ data: RESPONDENTS })
+    await wrapper.get('[data-testid="respondents-refresh"]').trigger('click')
+    await flush()
+
+    expect(wrapper.emitted('refresh')).toHaveLength(1)
+  }, 30_000)
+})
+
 describe('SurveyRespondentsList.vue — アリシゼーション対応（CMP-261125-2221）', () => {
   function apiFailure(statusCode: number, code: string, message: string) {
     return Object.assign(new Error(message), { statusCode, data: { error: { code, message } } })

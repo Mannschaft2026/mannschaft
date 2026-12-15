@@ -90,13 +90,13 @@ const customFieldsError = computed(() => customFieldsResult.value.error)
         </button>
         <div class="col-span-2 flex flex-wrap items-center justify-end gap-1 empty:hidden sm:col-span-1">
           <!-- F08.10 §G.9: メンバー別 試合分析への導線（userId を持つ行のみ） -->
-          <NuxtLink
+          <GuardedLink
             v-if="teamId && profile.userId"
             :to="`/teams/${teamId}/members/${profile.userId}/match-analytics`"
             :aria-label="t('match.analytics.member_title')"
           >
             <Button icon="pi pi-chart-bar" size="small" text severity="secondary" />
-          </NuxtLink>
+          </GuardedLink>
           <template v-if="editable">
             <Button
               icon="pi pi-pencil"

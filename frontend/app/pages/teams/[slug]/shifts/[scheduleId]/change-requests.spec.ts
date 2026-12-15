@@ -51,6 +51,7 @@ let permissionError: boolean
 let listError: boolean
 let membersError: boolean
 let reviewFailure: unknown
+let scheduleStatus: string
 let wrapper: VueWrapper | undefined
 function respond(url: string, options?: { body?: { decision: ChangeRequestStatus } }) {
   if (url.endsWith('/me/permissions')) {
@@ -61,7 +62,7 @@ function respond(url: string, options?: { body?: { decision: ChangeRequestStatus
   // MANAGE_SHIFTS 無しの副管理者の閲覧切替（既定 OFF）
   if (url.endsWith('/shift-settings')) return Promise.resolve({ deputyShiftViewEnabled: false, deputyHourlyRateViewEnabled: false })
   // PR 版の page が呼ぶシフト表・チーム取得（チーム一致検証）。teamId と numericId を一致させる。
-  if (/\/shifts\/schedules\/\d+$/.test(url)) return Promise.resolve({ data: { id: 425, teamId: 12, status: { status: 'COLLECTING' } } })
+  if (/\/shifts\/schedules\/\d+$/.test(url)) return Promise.resolve({ data: { id: 425, teamId: 12, status: { status: scheduleStatus } } })
   if (/\/api\/v1\/teams\/[^/]+$/.test(url)) return Promise.resolve({ data: { numericId: 12 } })
   if (url.endsWith('/members/all')) {
     return membersError ? Promise.reject(new Error('members unavailable')) : Promise.resolve({ data: [{ userId: 2, displayName: '山田花子' }] })
@@ -110,6 +111,7 @@ beforeEach(() => {
   listError = false
   membersError = false
   reviewFailure = undefined
+  scheduleStatus = 'COLLECTING'
   mocks.api.mockImplementation(respond)
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
@@ -380,5 +382,32 @@ describe('申請者への審査結果の表示', () => {
     renderPage()
     await flushPromises()
     expect(wrapper!.find('[data-testid="change-request-review-7"]').exists()).toBe(false)
+  })
+})
+
+describe('変更依頼の受付状態（CMP-260905-1630）', () => {
+  it.each(['COLLECTING', 'ADJUSTING'])('%s は作成フォームを出す', async (status) => {
+    scheduleStatus = status
+    renderPage()
+    await flushPromises()
+    expect(wrapper!.find('shift-change-request-form-stub').exists()).toBe(true)
+    expect(wrapper!.find('[data-testid="change-request-closed-notice"]').exists()).toBe(false)
+  })
+
+  it('DRAFT（未公開）は作成フォームを出さず、準備中のため受け付けない旨を案内する', async () => {
+    scheduleStatus = 'DRAFT'
+    renderPage()
+    await flushPromises()
+    expect(wrapper!.find('shift-change-request-form-stub').exists()).toBe(false)
+    expect(wrapper!.get('[data-testid="change-request-closed-notice"]').text())
+      .toBe('shift.changeRequest.closedForNewUnpublished')
+  })
+
+  it('PUBLISHED は従来どおり公開済みのため受け付けない旨を案内する', async () => {
+    scheduleStatus = 'PUBLISHED'
+    renderPage()
+    await flushPromises()
+    expect(wrapper!.find('shift-change-request-form-stub').exists()).toBe(false)
+    expect(wrapper!.get('[data-testid="change-request-closed-notice"]').text()).toBe('shift.changeRequest.closedForNew')
   })
 })
