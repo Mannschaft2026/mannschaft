@@ -649,9 +649,7 @@
         "users": "Users",
         "teams": "Teams",
         "organizations": "Organizations",
-        "heading_segments": [
-          "This many people are already on board"
-        ]
+        "heading_segments": ["People using Mannschaft"]
       },
       "features": {
         "detail_link": "Learn more",

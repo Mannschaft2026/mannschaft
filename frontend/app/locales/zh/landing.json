@@ -652,9 +652,7 @@
         "users": "注册用户",
         "teams": "团队",
         "organizations": "组织",
-        "heading_segments": [
-          "现在已有这么多伙伴在用"
-        ]
+        "heading_segments": ["正在使用 Mannschaft 的伙伴"]
       },
       "features": {
         "detail_link": "了解更多",

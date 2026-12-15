@@ -76,6 +76,9 @@ const titleSegments = computed(() => {
         </div>
       </div>
 
+      <!-- 利用者数（主CTAの後押し。取得できないときは出さない） -->
+      <LpStatsCounter class="mt-10" />
+
     </div>
   </section>
 </template>

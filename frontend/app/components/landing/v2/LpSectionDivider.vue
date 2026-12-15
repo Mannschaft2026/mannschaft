@@ -7,7 +7,7 @@
 </script>
 
 <template>
-  <div aria-hidden="true" class="mx-auto max-w-4xl px-6">
+  <div aria-hidden="true" class="mx-auto my-6 max-w-4xl px-6">
     <svg class="block h-[3px] w-full overflow-visible text-primary/40 dark:text-primary/30">
       <!-- 丸い線端は線幅の半分ずつ両端に伸びるため、見た目は 短い線9px・間9px・長い線25px・間9px になる -->
       <line

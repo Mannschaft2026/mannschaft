@@ -649,9 +649,7 @@
         "users": "가입 사용자",
         "teams": "팀",
         "organizations": "조직",
-        "heading_segments": [
-          "지금 이만큼의 사람들이 함께하고 있습니다"
-        ]
+        "heading_segments": ["Mannschaft를 함께 쓰는 사람들"]
       },
       "features": {
         "detail_link": "자세히 보기",

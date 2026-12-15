@@ -649,9 +649,7 @@
         "users": "Usuarios",
         "teams": "Equipos",
         "organizations": "Organizaciones",
-        "heading_segments": [
-          "Ya somos esta gente"
-        ]
+        "heading_segments": ["Quienes ya usan Mannschaft"]
       },
       "features": {
         "detail_link": "Ver más",

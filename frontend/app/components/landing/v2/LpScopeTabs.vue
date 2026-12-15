@@ -152,10 +152,6 @@ function featureList(scope: ScopeKey): string[] {
       </div>
     </Transition>
 
-    <!-- 登録数カウンタ（控えめに統合） -->
-    <div class="mt-10 border-t border-surface-200 pt-6 dark:border-surface-700">
-      <LpStatsCounter />
-    </div>
   </div>
 </template>
 

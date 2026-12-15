@@ -649,9 +649,7 @@
         "users": "Nutzer",
         "teams": "Teams",
         "organizations": "Organisationen",
-        "heading_segments": [
-          "So viele sind schon dabei"
-        ]
+        "heading_segments": ["Wer Mannschaft schon nutzt"]
       },
       "features": {
         "detail_link": "Mehr erfahren",

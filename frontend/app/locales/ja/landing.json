@@ -448,10 +448,7 @@
         "users": "登録ユーザー",
         "teams": "チーム",
         "organizations": "組織",
-        "heading_segments": [
-          "いま、これだけの仲間が",
-          "使っています"
-        ]
+        "heading_segments": ["Mannschaft を使っている仲間"]
       },
       "features": {
         "detail_link": "詳しく見る",
