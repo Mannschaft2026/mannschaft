@@ -2,7 +2,9 @@ package com.mannschaft.app.common.architecture.fixtures.eventpayload.api;
 
 import com.mannschaft.app.common.event.DomainEvent;
 import com.mannschaft.app.common.event.ReliableEvent;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,6 +14,11 @@ public final class PayloadFixtureEvents {
     public interface TransitiveReliable extends ReliableEvent { }
     public record TransitiveReliableEvent(Long contractId, Long organizationId, LocalDateTime occurredAt) implements TransitiveReliable { }
     public record ValidReliableEvent(Long contractId, UUID operationId, Long organizationId, ScopeKind scopeKind, LocalDateTime occurredAt, boolean replay) implements ReliableEvent { }
+    public record InstantTimestampEvent(Long organizationId, Instant occurredAtInstant) implements ReliableEvent {
+        @Override public LocalDateTime occurredAt() { return LocalDateTime.ofInstant(occurredAtInstant, ZoneOffset.UTC); }
+    }
+    public record UnrelatedInstantEvent(Long organizationId, LocalDateTime occurredAt, Instant expiresAt)
+            implements ReliableEvent { }
     public enum ScopeKind { TEAM }
     public record StringAndTokenEvent(Long contractId, Long organizationId, String displayName, UUID resumeToken, LocalDateTime occurredAt) implements ReliableEvent { }
     public static class ReliableBase implements ReliableEvent {
