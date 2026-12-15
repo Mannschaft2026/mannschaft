@@ -126,6 +126,7 @@
       "rejectSuccess": "Solicitud de cambio rechazada",
       "withdrawSuccess": "Solicitud de cambio retirada",
       "closedForNew": "Este turno ya está publicado, por lo que ya no se aceptan nuevas solicitudes de cambio.",
+      "closedForNewUnpublished": "Este turno todavía está en preparación y aún no se ha abierto, por lo que no se aceptan solicitudes de cambio. Se aceptarán cuando pase a recopilación o ajuste.",
       "reviewedAt": "Revisado el",
       "reviewConflict": "Otra persona actualizó la solicitud antes. Se recargó la lista; revise el estado más reciente"
     },

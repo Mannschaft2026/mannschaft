@@ -258,7 +258,8 @@ class ShiftW5ScopeContentCapTest {
         private ShiftChangeRequestFacade facade(ShiftManageAccessGate gate) {
             when(changeRequestService.resolveHead(REQUEST_ID))
                     .thenReturn(new ShiftChangeRequestService.ChangeRequestHead(USER_ID, SCHEDULE_ID));
-            when(changeRequestService.resolveScheduleTeamId(SCHEDULE_ID)).thenReturn(TEAM_ID);
+            when(changeRequestService.resolveScheduleScope(SCHEDULE_ID)).thenReturn(new ShiftScheduleScope(
+                    SCHEDULE_ID, TEAM_ID, com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING, false));
             when(changeRequestService.resolveAuthzTeamId(SCHEDULE_ID)).thenReturn(Optional.of(TEAM_ID));
             return new ShiftChangeRequestFacade(changeRequestService, gate, nameResolverService);
         }
@@ -306,7 +307,7 @@ class ShiftW5ScopeContentCapTest {
         void 親が論理削除済み() {
             givenEnrolledSupporter(USER_ID);
             ShiftChangeRequestFacade capped = facade(cappedGate);
-            when(changeRequestService.resolveScheduleTeamId(SCHEDULE_ID))
+            when(changeRequestService.resolveScheduleScope(SCHEDULE_ID))
                     .thenThrow(new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
             assertThatThrownBy(() -> capped.get(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
