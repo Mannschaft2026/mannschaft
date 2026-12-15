@@ -17,7 +17,7 @@ CREATE TABLE person_reports (
     KEY ix_person_reports_scope (scope_type, scope_id, status, created_at, id),
     KEY ix_person_reports_reporter (reporter_user_id),
     KEY ix_person_reports_target (target_user_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE person_report_history (
     id BINARY(16) NOT NULL PRIMARY KEY,
@@ -29,4 +29,4 @@ CREATE TABLE person_report_history (
     KEY ix_person_report_history_report (report_id, created_at, id),
     KEY ix_person_report_history_actor (actor_user_id),
     CONSTRAINT fk_person_report_history_report FOREIGN KEY (report_id) REFERENCES person_reports(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -718,7 +718,7 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
     }
 
     /** 双方の現役所属を種別とIDで重複排除し、公開中のスコープのみページングする。 */
-    @Query(value = "select distinct a.scope_type as scopeType, a.scope_id as scopeId from memberships a "
+    @Query(value = "select a.scope_type as scopeType, a.scope_id as scopeId, min(a.id) as id from memberships a "
             + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
             + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
             + "and b.scope_type = a.scope_type and b.scope_id = a.scope_id) "
@@ -726,7 +726,7 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             + "and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE')) "
             + "or (a.scope_type = 'ORGANIZATION' and exists (select 1 from organizations o where o.id = a.scope_id "
             + "and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE'))) "
-            + "order by a.scope_type, a.scope_id",
+            + "group by a.scope_type, a.scope_id order by a.scope_type, a.scope_id, id",
             countQuery = "select count(distinct a.scope_type, a.scope_id) from memberships a "
             + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
             + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
