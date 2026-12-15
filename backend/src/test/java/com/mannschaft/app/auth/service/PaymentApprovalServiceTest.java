@@ -69,6 +69,18 @@ class PaymentApprovalServiceTest {
     }
 
     @Test
+    void 有効なアカウントでも登録メールの確認証拠がなければコードを送信も照合もしない() {
+        given(store.isPending(id.toString(), binding)).willReturn(true);
+        given(users.findByIdForUpdate(1L)).willReturn(Optional.of(UserEntity.builder().email("buyer@example.com")
+                .status(UserEntity.UserStatus.ACTIVE).build()));
+
+        assertThatThrownBy(() -> service.sendEmail(id, binding)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.verifyEmail(id, binding, "123456")).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(emailOtp);
+        verify(store, never()).verify(anyString(), any());
+    }
+
+    @Test
     void 登録メール変更後に古い送信のコードを利用できない() {
         given(store.isPending(id.toString(), binding)).willReturn(true);
         var user = UserEntity.builder().email("old@example.com").status(UserEntity.UserStatus.ACTIVE).build();
