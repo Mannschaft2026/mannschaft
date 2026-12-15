@@ -40,7 +40,7 @@ public interface BudgetMonthlyCloseCorrectionRepository
             UUID closeRecordId, UUID addedLineId);
 
     /** 履歴の1ページ（revision 昇順）。 */
-    Page<BudgetMonthlyCloseCorrectionEntity> findByCloseRecordIdOrderByRevisionAsc(UUID closeRecordId, Pageable pageable);
+    Page<BudgetMonthlyCloseCorrectionEntity> findByCloseRecordIdOrderByRevisionAscIdAsc(UUID closeRecordId, Pageable pageable);
 
     /** 同じ勤務枠・同じ人で追加した明細の ADD 行（復活・追加時の重複検査用）。 */
     List<BudgetMonthlyCloseCorrectionEntity> findByCloseRecordIdAndKindAndSlotIdAndUserId(

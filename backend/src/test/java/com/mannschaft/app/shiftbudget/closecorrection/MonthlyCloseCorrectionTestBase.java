@@ -3,7 +3,7 @@ package com.mannschaft.app.shiftbudget.closecorrection;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
-import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
+import com.mannschaft.app.budget.service.ShiftBudgetMonthlyJournalService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
@@ -20,6 +20,8 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetBusinessDateProvider;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetCloseStageService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockStepHooks;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
 import org.springframework.http.MediaType;
 import java.util.LinkedHashMap;
@@ -118,8 +120,12 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
     @Autowired protected MonthlyShiftBudgetCloseCoordinator closeCoordinator;
     @Autowired protected ShiftBudgetClosePeriodResolver periodResolver;
     /** 締め日変更の受理条件（今日を含む期間以降）と締めの終了判定の業務日を差し替える（α の試練と同じ）。 */
+    // BeanOverride の組は α の ClosePeriodTestBase と同一に揃え、Spring TestContext（構成キー）を共有する
+    // （CMP-261111-0508 の distinct key ラチェット）。stage / journal / hooks は β の試練では振る舞いを変えない。
+    @MockitoSpyBean protected ShiftBudgetCloseStageService stage;
+    @MockitoSpyBean protected ShiftBudgetMonthlyJournalService journal;
+    @MockitoSpyBean protected ShiftBudgetLockStepHooks hooks;
     @MockitoSpyBean protected ShiftBudgetBusinessDateProvider dateProvider;
-    @MockitoSpyBean protected BudgetTransactionRepository budgetTransactionRepository;
     @PersistenceContext protected EntityManager em;
 
     /** 試験対象の組織・チーム（チームは組織に加盟済み）。 */
@@ -156,7 +162,7 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
         SecurityContextHolder.clearContext();
         // authentication() 後処理が積んだテスト用の認証が次の試験の未認証リクエストへ漏れないようにする
         org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
-        Mockito.reset(budgetTransactionRepository, dateProvider);
+        Mockito.reset(stage, journal, hooks, dateProvider);
     }
 
     // ───────────────────────── フィクスチャ ─────────────────────────

@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionHistoryView;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.common.BusinessException;
@@ -35,7 +36,12 @@ public class MonthlyShiftBudgetCorrectionHistoryFacade {
         scopePolicy.requireBudgetView(SecurityUtils.getCurrentUserId(), organizationId);
         YearMonth month = parseMonth(yearMonth);
         ShiftBudgetCorrectionSnapshotService.Facts facts = snapshotService.snapshot(organizationId, allocationId, month);
-        return queryService.history(allocationId, month.toString(), month.atEndOfMonth(), page, size, facts.snapshot());
+        if (!facts.closeEventPresent()) {
+            // α の締めイベント（CLOSED）が無ければ未締め（α の BUDGET_024）
+            throw new BusinessException(BudgetErrorCode.BUDGET_024);
+        }
+        // 原月次仕訳の日付は締めイベントが持つ（α: min(締め期間の終了日, 割当の終了日)。暦月末とは限らない）
+        return queryService.history(allocationId, month.toString(), facts.journalDate(), page, size, facts.snapshot());
     }
 
     private static YearMonth parseMonth(String yearMonth) {

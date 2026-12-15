@@ -16,7 +16,7 @@ import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
+import com.mannschaft.app.common.paging.PageRequests;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -148,7 +148,7 @@ public class ShiftBudgetCorrectionQueryService {
             }
         }
         Page<BudgetMonthlyCloseCorrectionEntity> items = correctionRepository
-                .findByCloseRecordIdOrderByRevisionAsc(record.getId(), PageRequest.of(safePage, safeSize));
+                .findByCloseRecordIdOrderByRevisionAscIdAsc(record.getId(), PageRequests.of(safePage, safeSize, MAX_PAGE_SIZE));
         ShiftBudgetCloseView close = new ShiftBudgetCloseView(record.getOriginalAmount(), record.getOriginalLineCount(),
                 record.getClosedAt(), record.getCloseActorKind(), record.getCloseActorUserId(), record.getRevision(),
                 record.getPostedTotal(), addedCount, addedAmount.setScale(2, java.math.RoundingMode.HALF_UP),

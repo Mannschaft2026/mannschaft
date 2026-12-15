@@ -22,8 +22,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -176,9 +174,11 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
     @DisplayName("試練03 同slot同人の CANCELLED 行が併存しても締め済み明細を取消でき、消化行の状態は書き換えない")
     void 試練03_CANCELLED併存でも取消できる() throws Exception {
         Long allocationId = allocation("50000");
-        long slot = nextSlot();
-        consumption(allocationId, slot, workerId, "1200", "4", ShiftBudgetConsumptionStatus.CANCELLED);
-        Long lineA = consumption(allocationId, slot, workerId, "1200", "4", ShiftBudgetConsumptionStatus.PLANNED);
+        // α の Prepare は実在しない勤務枠の PLANNED を確定しないため、公開済みの実在の勤務枠に紐付ける
+        long[] slot = publishedSlot(teamId, JUNE_1, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(13, 0), workerId);
+        consumption(allocationId, slot[0], slot[1], workerId, "1200", "4", ShiftBudgetConsumptionStatus.CANCELLED, JUNE_1);
+        Long lineA = consumption(allocationId, slot[0], slot[1], workerId, "1200", "4",
+                ShiftBudgetConsumptionStatus.PLANNED, JUNE_1);
         planned(allocationId, workerId, "1300", "4");
         closeJune();
         List<Map<String, Object>> rowsBefore = consumptionRows(allocationId);
@@ -243,16 +243,16 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
         Long allocationId = closedTenThousand();
         Long lineA = consumptionIdOf(allocationId, "1200");
         Map<String, Object> body = modify(lineA, "1.5", "1200", 0, "退勤打刻の誤り");
-        doThrow(new IllegalStateException("CMP-260909-2152: 訂正仕訳 INSERT 失敗を模す"))
-                .when(budgetTransactionRepository).save(argThat((BudgetTransactionEntity e) ->
-                        e != null && SOURCE_CORRECTION.equals(e.getSourceType())));
-        doThrow(new IllegalStateException("CMP-260909-2152: 訂正仕訳 INSERT 失敗を模す"))
-                .when(budgetTransactionRepository).saveAndFlush(argThat((BudgetTransactionEntity e) ->
-                        e != null && SOURCE_CORRECTION.equals(e.getSourceType())));
+        // 訂正仕訳の INSERT だけを実 DB のトリガで失敗させる（BeanOverride を増やさず、実 DB の失敗として模す）
+        jdbc.execute("CREATE TRIGGER trg_test_fail_correction_journal BEFORE INSERT ON budget_transactions FOR EACH ROW "
+                + "BEGIN IF NEW.source_type = '" + SOURCE_CORRECTION + "' THEN "
+                + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-260909-2152: 訂正仕訳 INSERT 失敗を模す'; END IF; END");
+        try {
+            postCorrection(adminId, allocationId, body).andExpect(status().is5xxServerError());
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS trg_test_fail_correction_journal");
+        }
 
-        postCorrection(adminId, allocationId, body).andExpect(status().is5xxServerError());
-
-        org.mockito.Mockito.reset(budgetTransactionRepository);
         assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
         JsonNode h = data(history(adminId, allocationId).andExpect(status().isOk()));
         assertThat(h.path("items").isArray()).isTrue();
@@ -364,13 +364,14 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
         assertThat(deltas).hasSize(2);
         BigDecimal sum = deltas.stream().map(m -> (BigDecimal) m.get("amount")).reduce(BigDecimal.ZERO, BigDecimal::add);
         assertThat(sum).as("訂正の重ね相殺で丸め誤差を累積させない").isEqualByComparingTo("0");
-        assertAllocationAmounts(adminId, allocationId, "301", "301", "0");
+        // main（CMP-260910-1558）の reader は確定額を生存 CONFIRMED 明細の合計（端数込み）で返す。訂正の差額合計は0
+        assertAllocationAmounts(adminId, allocationId, "301.47", "301.47", "0");
     }
 
     // ───────────── 試練12 0件締め（AC7） ─────────────
 
     @Test
-    @DisplayName("試練12 0件締め月の履歴は空で安定し、存在しない明細の訂正と未締め月の訂正は404")
+    @DisplayName("試練12 0件締め月の履歴は空で安定し、存在しない明細の訂正は404、未締め月の訂正は α の 409 BUDGET_024")
     void 試練12_0件締めと未締め月() throws Exception {
         Long allocationId = allocation("50000");
         closeJune();
@@ -383,8 +384,10 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
         }
         postCorrection(adminId, allocationId, modify(999_999_999L, "1", "1000", 0, "存在しない明細"))
                 .andExpect(status().isNotFound());
+        // 未締めの期間は α の BUDGET_024（409「期間が未締め」）に一本化した（β の旧 404 は持たない）
         postCorrection(adminId, orgId, allocationId, "2026-05", modify(999_999_999L, "1", "1000", 0, "未締め月"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_024"));
         assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
     }
 

@@ -41,25 +41,4 @@ public class ShiftBudgetScopeAccessPolicy {
             throw new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED);
         }
     }
-
-    /**
-     * 割当の一覧・詳細の事前確認（CMP-260909-2152 β の段取り役）。旧来の割当 API と同じく SYSTEM_ADMIN は通し、
-     * それ以外は組織の BUDGET_VIEW を要る。業務 TX（{@code ShiftBudgetAllocationService}）側の同じ確認は残る（二重防壁）。
-     */
-    public void requireAllocationView(Long userId, Long organizationId) {
-        if (!accessControlService.isSystemAdmin(userId)
-                && !(scopeContentAccessGate.canAccessScopeContent(userId, organizationId, ORGANIZATION)
-                && accessControlService.hasPermission(userId, organizationId, ORGANIZATION, "BUDGET_VIEW"))) {
-            throw new BusinessException(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED);
-        }
-    }
-
-    /** 割当の更新・削除の事前確認（CMP-260909-2152 β）。SYSTEM_ADMIN は通し、それ以外は組織の BUDGET_ADMIN を要る。 */
-    public void requireAllocationAdmin(Long userId, Long organizationId) {
-        if (!accessControlService.isSystemAdmin(userId)
-                && !(scopeContentAccessGate.canAccessScopeContent(userId, organizationId, ORGANIZATION)
-                && accessControlService.hasPermission(userId, organizationId, ORGANIZATION, "BUDGET_ADMIN"))) {
-            throw new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED);
-        }
-    }
 }

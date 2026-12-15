@@ -95,7 +95,7 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
         UUID addedLineId = request.addedLineId() == null || request.addedLineId().isBlank() ? null
                 : parseUuid(request.addedLineId());
         ShiftBudgetCorrectionCommand command = new ShiftBudgetCorrectionCommand(commandId, allocationId,
-                month.toString(), month.atEndOfMonth(), request.expectedRevision(), kind, lineKind,
+                month.toString(), facts.journalDate(), request.expectedRevision(), kind, lineKind,
                 request.consumptionId(), addedLineId, null, request.userId(), request.workDate(), request.slotId(),
                 request.shiftId(), request.hours(), request.hourlyRate(), emptyToNull(request.content()),
                 request.reason(), actorId, facts.snapshot());
@@ -122,7 +122,7 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
         }
         ShiftBudgetCorrectionSnapshotService.Facts facts = loadClosedFacts(organizationId, allocationId, month);
         ShiftBudgetCorrectionCommand command = new ShiftBudgetCorrectionCommand(parseUuid(request.commandId()),
-                allocationId, month.toString(), month.atEndOfMonth(), request.expectedRevision(),
+                allocationId, month.toString(), facts.journalDate(), request.expectedRevision(),
                 BudgetMonthlyCloseCorrectionEntity.KIND_REVERSAL, null, null, null, target, null, null, null, null,
                 null, null, null, request.reason(), actorId, facts.snapshot());
         return finish(command, facts, organizationId);

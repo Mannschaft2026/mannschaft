@@ -1,14 +1,9 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
-import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
-import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -23,7 +18,7 @@ import java.util.Map;
  * <p>shiftbudget の読取・更新 TX（{@link ShiftBudgetAllocationService}）の結果を値で受け取り、
  * budget の読取 TX から訂正差額合計を取得して合成する。割当数に依らず budget へのクエリは1本。
  * 金額欄（consumed_amount / confirmed_amount）は訂正後の値になり、{@code correction_delta_total} を添える。
- * 割当の削除は、締め済みの月がある割当を拒否するため、旧締めの締めイベントを補完してから行う。</p>
+ * 機能・権限の確認と締め済み割当の削除拒否は、委譲先の割当サービス（業務 TX・α）が行う。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -31,13 +26,11 @@ public class ShiftBudgetAllocationReadFacade {
 
     private final ShiftBudgetAllocationService allocationService;
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
-    private final ShiftBudgetScopeAccessPolicy scopePolicy;
-    private final ShiftBudgetFeatureService featureService;
-    private final ShiftBudgetAllocationRepository allocationRepository;
 
+    // 機能・権限の確認は割当サービスの既存の判定（SYSTEM_ADMIN の扱いも既存どおり）をそのまま先に呼ぶ。
+    // 判定を複製しない（SYSTEM_ADMIN 短絡の直書きを増やさない。docs/security/03 §3.6）。業務 TX 側の同じ確認も残る。
     public AllocationListResponse list(Long organizationId, int page, int size) {
-        featureService.requireEnabled(organizationId);
-        scopePolicy.requireAllocationView(SecurityUtils.getCurrentUserId(), organizationId);
+        allocationService.requireBudgetView(organizationId);
         AllocationListResponse base = allocationService.listAllocations(organizationId, page, size);
         List<Long> ids = base.items().stream().map(AllocationResponse::id).toList();
         Map<Long, BigDecimal> deltas = correctionQueryService.correctionDeltaTotals(ids);
@@ -52,14 +45,12 @@ public class ShiftBudgetAllocationReadFacade {
     }
 
     public AllocationResponse get(Long organizationId, Long allocationId) {
-        featureService.requireEnabled(organizationId);
-        scopePolicy.requireAllocationView(SecurityUtils.getCurrentUserId(), organizationId);
+        allocationService.requireBudgetView(organizationId);
         return withCorrection(allocationService.getAllocation(organizationId, allocationId));
     }
 
     public AllocationResponse update(Long organizationId, Long allocationId, AllocationUpdateRequest request) {
-        featureService.requireEnabled(organizationId);
-        scopePolicy.requireAllocationAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+        allocationService.requireAllocationCreationAccess(organizationId);
         return withCorrection(allocationService.updateAllocation(organizationId, allocationId, request));
     }
 
@@ -68,10 +59,7 @@ public class ShiftBudgetAllocationReadFacade {
      * 旧締めは α の移行で締めイベントとして取り込み済みのため、ここで補完しない。
      */
     public void delete(Long organizationId, Long allocationId) {
-        featureService.requireEnabled(organizationId);
-        scopePolicy.requireAllocationAdmin(SecurityUtils.getCurrentUserId(), organizationId);
-        allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
-                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND));
+        allocationService.requireAllocationCreationAccess(organizationId);
         allocationService.deleteAllocation(organizationId, allocationId);
     }
 

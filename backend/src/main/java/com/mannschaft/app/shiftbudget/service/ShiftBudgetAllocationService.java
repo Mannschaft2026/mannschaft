@@ -385,8 +385,10 @@ public class ShiftBudgetAllocationService {
     /**
      * 一覧/詳細など参照系の権限要件: {@code BUDGET_VIEW}（V11.034 で全 MEMBER に自動付与済）。
      * <p>{@code BUDGET_ADMIN} 保有者は階層上 {@code BUDGET_VIEW} も持つため通過する。</p>
+     * <p>CMP-260909-2152 β: 訂正後の値を重ねる段取り役（{@code ShiftBudgetAllocationReadFacade}）が、budget 側の読取の前に
+     * 同じ判定を呼べるよう public にする（判定を複製しない）。</p>
      */
-    private void requireBudgetView(Long organizationId) {
+    public void requireBudgetView(Long organizationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_VIEW")) {

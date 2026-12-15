@@ -48,8 +48,11 @@ public class ShiftBudgetCorrectionSnapshotService {
      *
      * @param closeEventPresent 締めイベント (c) があるか（無ければ旧締めまたは未締め）
      */
+    /**
+     * @param journalDate 締めイベントの原月次仕訳の日付（α: min(締め期間の終了日, 割当の終了日)）。未締めなら null
+     */
     public record Facts(Long allocationId, Long organizationId, Long teamId, LocalDate periodStart, LocalDate periodEnd,
-                        boolean closeEventPresent, Snapshot snapshot) {
+                        boolean closeEventPresent, LocalDate journalDate, Snapshot snapshot) {
     }
 
     /** 割当の現在のキャッシュ（訂正後の消化額の計算用）。 */
@@ -80,7 +83,8 @@ public class ShiftBudgetCorrectionSnapshotService {
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
                 lines, planned);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
-                allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null, snapshot);
+                allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null,
+                event == null ? null : event.getJournalDate(), snapshot);
     }
 
     /**

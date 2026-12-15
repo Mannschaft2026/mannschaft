@@ -140,10 +140,12 @@ class MonthlyCloseCorrectionReaderIT extends MonthlyCloseCorrectionTestBase {
         planned(allocationId, workerId, "100.49", "1");
         closeJune();
 
-        assertAllocationAmounts(adminId, allocationId, "301", "301", "0");
+        // main（CMP-260910-1558）の reader は確定額を生存 CONFIRMED 明細の合計（端数込み 301.47）で返す。
+        // 消化額のキャッシュ（300）より大きいので、消化額は max で 301.47 になる。
+        assertAllocationAmounts(adminId, allocationId, "301.47", "301.47", "0");
         JsonNode s = data(summary(adminId, allocationId).andExpect(status().isOk()));
-        assertNumber(s, "consumed_amount", "301");
-        assertNumber(s, "confirmed_amount", "301");
+        assertNumber(s, "consumed_amount", "301.47");
+        assertNumber(s, "confirmed_amount", "301.47");
     }
 
     // ───────────── 試練13 クエリ数（AC12） ─────────────
@@ -199,6 +201,8 @@ class MonthlyCloseCorrectionReaderIT extends MonthlyCloseCorrectionTestBase {
                     + "approval_status, recorded_by, version, created_at, updated_at) VALUES (?, ?, 'TEAM', ?, 'EXPENSE', "
                     + "4000, '2026-06-30', '2026年6月 シフト人件費（自動集計）', 1, ?, ?, 'APPROVED', ?, 0, NOW(), NOW())",
                     fy, cat, teamId, SOURCE_MONTHLY, other, adminId);
+            // α の移行が旧締めを取り込んだ状態（LEGACY_IMPORT の締めイベント）にする（α では締めイベントが無ければ未締め）
+            legacyCloseEvent(other, JUNE_KEY, JUNE_1, JUNE_END, JUNE_END, originalJournalId(other));
             postCorrection(adminId, other, modify(line, "3", "1000", 0, "訂正")).andExpect(status().isCreated());
         }
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
