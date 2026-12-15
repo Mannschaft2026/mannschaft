@@ -628,7 +628,12 @@ public interface StripePaymentProvider {
      *
      * <p>{@code clientSecret} は払い手本人のみへ返す（他人へ漏らさない・03 §1）。</p>
      */
-    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {}
+    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {
+        @Override
+        public String toString() {
+            return "SetupIntentInfo[setupIntentId=" + setupIntentId + ", clientSecret=redacted, status=" + status + "]";
+        }
+    }
 
     /**
      * Stripe Subscription 情報（設計書 F08.9 02 §4.1）。

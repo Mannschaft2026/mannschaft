@@ -71,7 +71,13 @@ public class NotificationCreditSavedCardService {
         this.registrationEnabled = registrationEnabled;
     }
 
-    public record Setup(UUID setupId, String clientSecret) {}
+    public record Setup(UUID setupId, String clientSecret) {
+        @Override
+        public String toString() {
+            return "Setup[setupId=" + setupId + ", clientSecret=redacted]";
+        }
+    }
+
     public record Card(UUID id, Ownership ownership, State state, String brand, String last4, boolean available) {}
 
     public Setup start(Long orgId, Long actorId, Ownership ownership, boolean acceptedConsent) {
