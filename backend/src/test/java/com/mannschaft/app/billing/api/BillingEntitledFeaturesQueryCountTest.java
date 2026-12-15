@@ -1,6 +1,7 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingContractChangeRepository;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.EntitlementQueryService;
 import com.mannschaft.app.billing.EntitlementRepository;
@@ -52,10 +53,12 @@ class BillingEntitledFeaturesQueryCountTest {
     @Mock private EntitlementRepository entitlementRepository;
     @Mock private BillingContractRepository billingContractRepository;
     @Mock private BillingContractChangeRepository billingContractChangeRepository;
+    @Mock private BillingContractOperationRepository billingContractOperationRepository;
     @Mock private FeatureCatalogRepository featureCatalogRepository;
     @Mock private PlanFeatureRepository planFeatureRepository;
     @Mock private PlanRepository planRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private BillingAccessGuard billingAccessGuard;
     @Mock private BillingCurrentBandResolver currentBandResolver;
     @Mock private ScopeMemberCountService scopeMemberCountService;
 
@@ -63,11 +66,13 @@ class BillingEntitledFeaturesQueryCountTest {
 
     @BeforeEach
     void setUp() {
-        service = new BillingEntitlementQueryService(
-                entitlementQueryService, entitlementRepository, billingContractRepository,
-                billingContractChangeRepository, featureCatalogRepository, planFeatureRepository,
-                planRepository, accessControlService, currentBandResolver, scopeMemberCountService,
-                Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")));
+        BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
+                entitlementRepository, billingContractRepository, billingContractChangeRepository,
+                billingContractOperationRepository, planFeatureRepository, planRepository,
+                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")));
+        service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
+                planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
+                scopeMemberCountService, reader);
         lenient().when(billingContractRepository.findByScopeKindAndScopeIdAndStatusInAndDeletedAtIsNull(
                 any(), any(), anyList())).thenReturn(List.of());
         lenient().when(entitlementRepository.findActiveByScope(any(), any(), any())).thenReturn(List.of());
@@ -101,7 +106,7 @@ class BillingEntitledFeaturesQueryCountTest {
         entitled.addAll(free);
         when(entitlementQueryService.entitledFeatureKeys(EntitlementScopeKind.USER, 1L)).thenReturn(entitled);
 
-        EntitlementSummaryResponse res = service.getSummary(EntitlementScopeKind.USER, 1L);
+        EntitlementSummaryResponse res = service.getSummary(1L, EntitlementScopeKind.USER, 1L);
 
         assertThat(res.getEntitledFeatures()).extracting(EntitledFeature::getFeatureKey)
                 .containsExactlyElementsOf(entitled);
@@ -117,7 +122,7 @@ class BillingEntitledFeaturesQueryCountTest {
     void emptyEntitledKeysQueriesNothing() {
         when(entitlementQueryService.entitledFeatureKeys(EntitlementScopeKind.USER, 1L)).thenReturn(Set.of());
 
-        assertThat(service.getSummary(EntitlementScopeKind.USER, 1L).getEntitledFeatures()).isEmpty();
+        assertThat(service.getSummary(1L, EntitlementScopeKind.USER, 1L).getEntitledFeatures()).isEmpty();
         verify(planFeatureRepository, never()).findByPlanKey(anyString());
         verify(planFeatureRepository, never()).existsByPlanKeyAndFeatureKey(anyString(), anyString());
     }
