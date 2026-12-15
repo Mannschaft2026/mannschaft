@@ -5,6 +5,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
+import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SavedCardMembershipListener {
     private final AccessControlService access;
     private final SavedCardRepository cards;
+    private final Clock clock;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "管理者資格を失ったカードの利用を停止するため常時実行する")
@@ -29,7 +31,7 @@ public class SavedCardMembershipListener {
         }
         if (event.changeType() == MembershipChangedEvent.ChangeType.REMOVED
                 || !access.isAdmin(event.userId(), event.scopeId(), "ORGANIZATION")) {
-            cards.revokeManagedCards(event.scopeId(), event.userId());
+            cards.revokeManagedCards(event.scopeId(), event.userId(), clock.instant());
         }
     }
 }

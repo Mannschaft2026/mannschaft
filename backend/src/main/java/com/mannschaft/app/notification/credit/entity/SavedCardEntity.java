@@ -7,7 +7,9 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 /** 通知クレジット専用カードの状態。認可は呼び出し側で行う。 */
 @Entity
@@ -26,6 +28,8 @@ public class SavedCardEntity extends UuidV7Entity {
     private Long confirmedByUserId;
     private LocalDateTime confirmedAt;
     @Column(length = 100) private String consentVersion;
+    @Column(columnDefinition = "DATETIME(6)") private Instant nextDetachAt;
+    @Column(columnDefinition = "DATETIME(6)") private Instant detachedAt;
     @Version private long version;
     @CreationTimestamp @Column(nullable = false, updatable = false) private LocalDateTime createdAt;
     @UpdateTimestamp @Column(nullable = false) private LocalDateTime updatedAt;
@@ -67,10 +71,30 @@ public class SavedCardEntity extends UuidV7Entity {
         this.state = lifecycle.state();
     }
 
-    public void revoke() {
+    /** 利用停止と Stripe 取り外しの予約を、同じトランザクションで確定する。 */
+    public void revoke(Instant now) {
+        if (state == SavedCardLifecycle.State.REVOKED) {
+            return;
+        }
+        nextDetachAt = Objects.requireNonNull(now);
         var lifecycle = lifecycle();
         lifecycle.revoke();
         state = lifecycle.state();
+    }
+
+    public boolean claimDetach(Instant now, Instant leaseUntil) {
+        if (state != SavedCardLifecycle.State.REVOKED || nextDetachAt == null || nextDetachAt.isAfter(now)) {
+            return false;
+        }
+        nextDetachAt = leaseUntil;
+        return true;
+    }
+
+    public void completeDetach(Instant leaseUntil, Instant now) {
+        if (leaseUntil.equals(nextDetachAt)) {
+            detachedAt = now;
+            nextDetachAt = null;
+        }
     }
 
     public boolean isUsable() { return lifecycle().isUsable(); }
