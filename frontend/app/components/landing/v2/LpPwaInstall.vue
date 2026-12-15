@@ -76,7 +76,7 @@ const points = computed(() => {
           </p>
 
           <!-- ネイティブプロンプト可能: 追加ボタン＋追加方法リンク -->
-          <!-- ボタンの見た目は「想いを読む」と同じ（副ボタン: secondary・outlined・rounded＋共通の太枠 field-bordered）にそろえる -->
+          <!-- 副ボタンは「想いを読む」と同じ「淡い緑の塗り・枠なし」にそろえる（主ボタン「ホーム画面に追加」は塗り） -->
           <div v-else-if="canInstall" class="mt-6 flex flex-wrap items-center gap-3">
             <Button
               :label="t('landing.v2.pwa.button')"
@@ -88,10 +88,9 @@ const points = computed(() => {
             <Button
               :label="t('landing.v2.pwa.guide.guide_button')"
               icon="pi pi-mobile"
-              severity="secondary"
-              outlined
+              text
               rounded
-              class="field-bordered"
+              class="!bg-primary/10 font-semibold hover:!bg-primary/20"
               @click="openGuide"
             />
           </div>
@@ -101,10 +100,9 @@ const points = computed(() => {
             <Button
               :label="t('landing.v2.pwa.guide.guide_button')"
               icon="pi pi-mobile"
-              severity="secondary"
-              outlined
+              text
               rounded
-              class="field-bordered"
+              class="!bg-primary/10 font-semibold hover:!bg-primary/20"
               @click="openGuide"
             />
           </div>

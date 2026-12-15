@@ -58,10 +58,9 @@ const dialogVisible = ref(false)
       <Button
         :label="t('landing.v2.vision.read_more')"
         icon="pi pi-book"
-        severity="secondary"
-        outlined
+        text
         rounded
-        class="mt-10 field-bordered"
+        class="mt-10 !bg-primary/10 font-semibold hover:!bg-primary/20"
         @click="dialogVisible = true"
       />
     </div>
