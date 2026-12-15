@@ -10,6 +10,7 @@ import com.mannschaft.app.receipt.repository.ReceiptIssuerSettingsRepository;
 import com.mannschaft.app.receipt.repository.ReceiptRepository;
 import com.mannschaft.app.receipt.service.ReceiptService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -290,6 +291,9 @@ class ReceiptApproveConcurrencyIT extends AbstractMySqlIntegrationTest {
                     .failFast("ロック待ちに入る前に処理が終わった（競合を再現できていない）",
                             () -> contenders.stream().anyMatch(Future::isDone))
                     .until(() -> {
+                        // ページが追い出されると LOCK_DATA が NULL になるため、照会の直前に毎回載せ直す（CMP-261212-0237）
+                        LockDataPageResidency.touch(root, "receipts", f.receiptId());
+                        LockDataPageResidency.touch(root, "receipt_issuer_settings", f.settingsId());
                         try (ResultSet rs = statement.executeQuery()) {
                             return rs.next() && rs.getInt(1) >= n;
                         }
