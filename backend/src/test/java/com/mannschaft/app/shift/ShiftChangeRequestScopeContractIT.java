@@ -122,7 +122,11 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
                 .periodType(ShiftPeriodType.WEEKLY)
                 .startDate(LocalDate.of(2026, 3, 1))
                 .endDate(LocalDate.of(2026, 3, 7))
-                .status(ShiftScheduleStatus.DRAFT)
+                // CMP-260905-1630: 変更依頼は公開前の COLLECTING・ADJUSTING だけが受付対象で、未公開（DRAFT）の
+                // シフト表は閲覧権限の無い一般メンバーに不在と同じ 404 で隠す。本 IT は越境・権限の契約を見るので、
+                // 一般メンバーにも見える COLLECTING を使う（是正前は DRAFT。未公開の契約は ListChangeRequests の
+                // 反転ケースと ShiftUnpublishedReadConcealmentContractIT が固定する）。
+                .status(ShiftScheduleStatus.COLLECTING)
                 .createdBy(adminTeamAId)
                 .build());
         scheduleAId = scheduleA.getId();
@@ -178,6 +182,29 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
                     .andExpect(jsonPath("$.data[0].id").value(myRequestId));
+        }
+
+        /**
+         * CMP-260905-1630 で 200（自分の依頼）から反転（意図した変更）。未公開（DRAFT）に戻ったシフト表は、
+         * 自分の依頼が残っていても閲覧権限の無い一般メンバーには不在と同じ 404 SHIFT_001 で隠す。
+         */
+        @Test
+        @DisplayName("一般メンバーは未公開（DRAFT）シフト表の一覧を不在scheduleIdと同じ404（CMP-260905-1630 で 200 から反転）")
+        void 一般メンバーは未公開シフト表の一覧が404() throws Exception {
+            em.createNativeQuery("UPDATE shift_schedules SET status = 'DRAFT' WHERE id = :id")
+                    .setParameter("id", scheduleAId).executeUpdate();
+            em.flush();
+            em.clear();
+            setAuth(memberTeamAId);
+            MvcResult hidden = mockMvc.perform(get("/api/v1/shifts/change-requests")
+                            .param("scheduleId", scheduleAId.toString()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"))
+                    .andReturn();
+            MvcResult absent = mockMvc.perform(get("/api/v1/shifts/change-requests")
+                            .param("scheduleId", String.valueOf(Long.MAX_VALUE)))
+                    .andReturn();
+            assertSameError(hidden, absent);
         }
 
         @Test

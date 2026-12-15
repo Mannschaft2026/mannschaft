@@ -151,6 +151,7 @@
       "earlyLeaveCount": "早退",
       "subjectBreakdown": "科目出勤率",
       "exportCsv": "导出CSV",
+      "exportError": "无法下载 CSV。请重试。",
       "noData": "暂无数据"
     },
     "guardianAttendance": {

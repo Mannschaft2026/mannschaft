@@ -22331,6 +22331,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 未確定の上位プラン変更を取り消す */
+        post: operations["cancelPendingBillingPlanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
         parameters: {
             query?: never;
@@ -25992,6 +26009,23 @@ export interface paths {
         put?: never;
         /** 発行前プレビュー */
         post: operations["previewReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/manual-issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登録受領者への手動発行 */
+        post: operations["manualIssue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -48760,6 +48794,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/receipts/recipient-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受領者の入力候補取得 */
+        get: operations["recipientDefaults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/receipts/export": {
         parameters: {
             query?: never;
@@ -67415,6 +67466,7 @@ export interface components {
         SwapRequestResponse: {
             /** Format: int64 */
             accepterId?: number;
+            accepterName?: string;
             adminNote?: string;
             /** Format: date-time */
             claimedAt?: string;
@@ -67422,18 +67474,26 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
             /** Format: int64 */
             id?: number;
             reason?: string;
             recipientMode?: string;
             /** Format: int64 */
             requesterId?: number;
+            requesterName?: string;
             /** Format: date-time */
             resolvedAt?: string;
             /** Format: int64 */
             resolvedBy?: number;
+            /** Format: date */
+            slotDate?: string;
             /** Format: int64 */
             slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
             status?: string;
             targetUserIds?: number[];
         };
@@ -71063,6 +71123,26 @@ export interface components {
             /** @enum {string} */
             status?: "PENDING_PAYMENT" | "REQUIRES_ACTION" | "CREATING_SCHEDULE" | "SCHEDULED" | "APPLIED" | "FAILED" | "CANCELLED";
         };
+        /** @description 解約・解約撤回リクエスト */
+        BillingCancelRequest: {
+            /**
+             * Format: int64
+             * @description 契約の version（楽観ロックの期待値）
+             * @example 0
+             */
+            version: number;
+        };
+        ApiResponseBillingPlanChangeCancellationResponse: {
+            data?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+        };
+        BillingPlanChangeCancellationResponse: {
+            /** Format: uuid */
+            changeId?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
+        };
         BillingChangePreviewRequest: {
             toProductKey?: string;
             /** @enum {string} */
@@ -71083,15 +71163,6 @@ export interface components {
             kind?: "UPGRADE" | "DOWNGRADE";
             /** Format: uuid */
             previewId?: string;
-        };
-        /** @description 解約・解約撤回リクエスト */
-        BillingCancelRequest: {
-            /**
-             * Format: int64
-             * @description 契約の version（楽観ロックの期待値）
-             * @example 0
-             */
-            version: number;
         };
         ApiResponseBillingContractCancelResponse: {
             data?: components["schemas"]["BillingContractCancelResponse"];
@@ -73369,6 +73440,17 @@ export interface components {
             taxAmount?: number;
             taxRate?: number;
             warnings?: components["schemas"]["WarningResponse"][];
+        };
+        ManualIssueReceiptRequest: {
+            amount: number;
+            description?: string;
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
+            /** Format: int64 */
+            recipientUserId: number;
+            /** Format: uuid */
+            requestId: string;
         };
         DownloadZipRequest: {
             /** Format: date */
@@ -79493,6 +79575,8 @@ export interface components {
             featureKey?: string;
             /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
             pendingChange?: components["schemas"]["BillingPendingChange"];
+            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
@@ -79555,6 +79639,8 @@ export interface components {
         };
         /** @description F20.1 進行中のプラン変更（upgrade）の内容 */
         BillingPendingChange: {
+            /** @description 呼び出し元がこの変更を取り消せるか */
+            canCancelPendingChange?: boolean;
             /**
              * @description 変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う
              * @example 0198aaaa-bbbb-cccc-dddd-eeeeeeeeeeee
@@ -79577,6 +79663,8 @@ export interface components {
              * @example REQUIRES_ACTION
              */
             status?: string;
+            /** @description 変更先のプランキー */
+            toPlanKey?: string;
         };
         /** @description F20.1 解約予約の内容 */
         BillingScheduledCancel: {
@@ -82884,10 +82972,34 @@ export interface components {
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
         };
-        FilterProvider: Record<string, never>;
-        MappingJacksonValue: {
-            filters?: components["schemas"]["FilterProvider"];
-            value?: Record<string, never>;
+        ConsumptionSummaryResponse: {
+            alerts?: components["schemas"]["AlertResponse"][];
+            allocated_amount?: number;
+            /** Format: int64 */
+            allocation_id?: number;
+            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            by_user?: components["schemas"]["UserConsumptionDto"][];
+            confirmed_amount?: number;
+            consumed_amount?: number;
+            consumption_rate?: number;
+            flags?: string[];
+            planned_amount?: number;
+            remaining_amount?: number;
+            status?: string;
+        };
+        HourlyRateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+        };
+        UserConsumptionDto: {
+            amount?: number;
+            currency?: string | null;
+            hours?: number;
+            rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
+            /** Format: int64 */
+            user_id?: number;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];
@@ -88579,6 +88691,14 @@ export interface components {
             receiptNumber?: string;
             recipientName?: string;
             sealStamped?: boolean;
+        };
+        ApiResponseReceiptRecipientDefaultsResponse: {
+            data?: components["schemas"]["ReceiptRecipientDefaultsResponse"];
+        };
+        ReceiptRecipientDefaultsResponse: {
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
         };
         ApiResponseDescriptionSuggestionResponse: {
             data?: components["schemas"]["DescriptionSuggestionResponse"];
@@ -138119,6 +138239,35 @@ export interface operations {
             };
         };
     };
+    cancelPendingBillingPlanChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                contractId: string;
+                changeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPlanChangeCancellationResponse"];
+                };
+            };
+        };
+    };
     preview_6: {
         parameters: {
             query?: never;
@@ -144587,6 +144736,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReceiptPreviewResponse"];
+                };
+            };
+        };
+    };
+    manualIssue: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualIssueReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptResponse"];
                 };
             };
         };
@@ -169159,13 +169335,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 消化サマリ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["MappingJacksonValue"];
+                    "application/json": {
+                        data?: components["schemas"]["ConsumptionSummaryResponse"];
+                    };
                 };
             };
         };
@@ -180887,6 +181065,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    recipientDefaults: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+                recipientUserId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptRecipientDefaultsResponse"];
                 };
             };
         };

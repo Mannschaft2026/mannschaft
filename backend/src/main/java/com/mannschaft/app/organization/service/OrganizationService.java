@@ -203,7 +203,7 @@ public class OrganizationService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    @Cacheable(value = "org-detail", key = "#slug")
+    @Cacheable(value = "org-detail", keyGenerator = "detailCacheKeyGenerator")
     public ApiResponse<OrganizationResponse> getOrganization(String slug) {
         OrganizationEntity org = findOrganizationBySlugOrThrow(slug);
         Long orgId = org.getId();
@@ -870,6 +870,7 @@ public class OrganizationService {
      * {@link #archiveOrganization(Long)} と同じ（組織 ADMIN 経路と SYSTEM_ADMIN 経路の 2 入口を持つ）。</p>
      */
     @Transactional
+    @CacheEvict(value = "org-detail", allEntries = true)
     public void unarchiveOrganization(Long orgId) {
         OrganizationEntity org = findOrganizationOrThrow(orgId);
         org.unarchive();

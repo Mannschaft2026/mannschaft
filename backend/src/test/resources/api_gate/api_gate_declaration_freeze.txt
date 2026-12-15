@@ -97,6 +97,7 @@ HTTP|com.mannschaft.app.billing.api.BillingCustomerPortalController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingEntitlementSummaryController|0|3
 HTTP|com.mannschaft.app.billing.api.BillingInvoiceHistoryController|0|3
 HTTP|com.mannschaft.app.billing.api.BillingPayerHandoverController|0|6
+HTTP|com.mannschaft.app.billing.api.BillingPlanChangeCancelController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangePaymentActionController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanController|0|2
@@ -494,7 +495,7 @@ HTTP|com.mannschaft.app.ranch.controller.RanchPrivateQueryController|0|4
 HTTP|com.mannschaft.app.ranch.controller.RanchSelfController|0|2
 HTTP|com.mannschaft.app.ranch.controller.RanchSlotController|0|2
 HTTP|com.mannschaft.app.receipt.controller.PlatformReceiptController|0|4
-HTTP|com.mannschaft.app.receipt.controller.ReceiptAdminController|0|15
+HTTP|com.mannschaft.app.receipt.controller.ReceiptAdminController|0|17
 HTTP|com.mannschaft.app.receipt.controller.ReceiptIssuerSettingsController|0|4
 HTTP|com.mannschaft.app.receipt.controller.ReceiptMyController|0|3
 HTTP|com.mannschaft.app.receipt.controller.ReceiptPresetController|0|4

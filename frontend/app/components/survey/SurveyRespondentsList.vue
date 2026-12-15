@@ -50,6 +50,7 @@ const respondents = ref<RespondentItem[]>([])
 const loading = ref(false)
 const loadError = ref(false)
 const reminding = ref(false)
+let respondentRequest = 0
 
 // タブ: 'responded' | 'unresponded'
 const activeTab = ref<'responded' | 'unresponded'>('responded')
@@ -68,17 +69,23 @@ const tabOptions = computed(() => [
   { label: t('surveys.respondents.tabUnresponded', { count: totalCount.value - respondedCount.value }), value: 'unresponded' },
 ])
 
-async function loadRespondents() {
+async function loadRespondents(): Promise<boolean> {
+  const request = ++respondentRequest
   loading.value = true
   loadError.value = false
   try {
     const res = await getRespondents(props.scopeType, props.scopeId, props.surveyId)
+    if (request !== respondentRequest) return false
     respondents.value = res.data
+    return true
   } catch {
-    loadError.value = true
-    showError(t('surveys.respondents.loadFailed'))
+    if (request === respondentRequest) {
+      loadError.value = true
+      showError(t('surveys.respondents.loadFailed'))
+    }
+    return false
   } finally {
-    loading.value = false
+    if (request === respondentRequest) loading.value = false
   }
 }
 
@@ -162,7 +169,10 @@ function scheduleCooldownRefresh() {
 watch(() => props.distribution?.nextRemindableAt, () => {
   if (import.meta.client) scheduleCooldownRefresh()
 })
-onBeforeUnmount(clearCooldownTimer)
+onBeforeUnmount(() => {
+  respondentRequest += 1
+  clearCooldownTimer()
+})
 
 /**
  * 秒以下が残る時刻を次の分へ切り上げる（23:43:40 → 23:44）。
@@ -198,11 +208,10 @@ onMounted(() => {
 
 /** 再読込ボタン: 回答者一覧に加え、残り回数・次回時刻（distribution）も親に取り直させる */
 async function reload() {
-  emit('refresh')
-  await loadRespondents()
+  if (await loadRespondents()) emit('refresh')
 }
 
-defineExpose({ refresh: loadRespondents })
+defineExpose({ refresh: reload })
 </script>
 
 <template>
@@ -299,7 +308,7 @@ defineExpose({ refresh: loadRespondents })
     >
       <i class="pi pi-exclamation-triangle text-3xl text-red-500" />
       <p class="text-sm text-surface-500">{{ t('surveys.respondents.loadErrorTitle') }}</p>
-      <Button :label="t('surveys.respondents.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" @click="loadRespondents" />
+      <Button :label="t('surveys.respondents.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" @click="reload" />
     </div>
 
     <!-- リスト本体 -->
