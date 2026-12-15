@@ -4,6 +4,7 @@ import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.payment.controller.StripeWebhookController;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.ReceiptScopes;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -39,6 +41,7 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
     @Autowired private JdbcTemplate jdbc;
     @Autowired private StripeWebhookController stripeWebhook;
     @Autowired private ReceiptIssuerSettingsRepository issuerSettings;
+    @Autowired private IncompleteEventPublications receiptReplay;
     @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
     private final String key = UUID.randomUUID().toString();
     private Long organizationId;
@@ -170,6 +173,59 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
 
         sendIntent("pi_expected", "cus_org", 1000);
         sendIntent("pi_expected", "cus_org", 1000);
+        assertGrantedOnlyOnce();
+    }
+
+    @Test
+    void 購入確定失敗は再送で回復し領収書だけの失敗は永続イベントから回復する() {
+        reserveWebhookPurchase("cus_org", null, "pi_expected");
+        initializeIssuerSettings();
+        String purchaseTrigger = "ncp_reject_update_" + purchaseId;
+        jdbc.execute("""
+                CREATE TRIGGER %s BEFORE UPDATE ON notification_credit_purchases FOR EACH ROW
+                BEGIN
+                  IF NEW.id = %d AND NEW.payment_status = 'PAID' THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'notification purchase test fault';
+                  END IF;
+                END
+                """.formatted(purchaseTrigger, purchaseId));
+        try {
+            assertThatThrownBy(() -> sendIntent("pi_expected", "cus_org", 1000))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER " + purchaseTrigger);
+        }
+
+        String receiptTrigger = "ncp_reject_receipt_" + purchaseId;
+        jdbc.execute("""
+                CREATE TRIGGER %s BEFORE INSERT ON receipts FOR EACH ROW
+                BEGIN
+                  IF NEW.source_type = 'NOTIFICATION_CREDIT_PURCHASE' AND NEW.source_ref = '%d' THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'notification receipt test fault';
+                  END IF;
+                END
+                """.formatted(receiptTrigger, purchaseId));
+        try {
+            sendIntent("pi_expected", "cus_org", 1000);
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                assertThat(jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM event_publication_attempts a JOIN event_publication p ON p.id = a.publication_id
+                        WHERE a.failure_code = 'LISTENER_FAILURE' AND p.completion_date IS NULL
+                          AND p.listener_id = 'receipt.notification-credit-purchase-paid'
+                          AND JSON_EXTRACT(p.serialized_event, '$.purchaseId') = ?
+                        """, Long.class, purchaseId)).isEqualTo(1L);
+            });
+            assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isEqualTo(100L);
+        } finally {
+            jdbc.execute("DROP TRIGGER " + receiptTrigger);
+        }
+        jdbc.update("""
+                UPDATE event_publication SET publication_date = DATE_SUB(NOW(), INTERVAL 10 MINUTE)
+                WHERE listener_id = 'receipt.notification-credit-purchase-paid'
+                  AND JSON_EXTRACT(serialized_event, '$.purchaseId') = ?
+                """, purchaseId);
+        receiptReplay.resubmitIncompletePublicationsOlderThan(Duration.ofMinutes(5));
         assertGrantedOnlyOnce();
     }
 
