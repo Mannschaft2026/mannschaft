@@ -38,6 +38,8 @@ const {
   team,
   displayName,
   effectiveViewerRole,
+  roleResolved,
+  roleLoadFailed,
   adminLens,
   isAdminOrDeputy,
   widgetVisibilitySettings,
@@ -84,6 +86,7 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScop
       :scope-name="displayName"
       :scope-template="team?.location?.template"
       :viewer-role="effectiveViewerRole"
+      :public-scope="team?.visibility?.visibility === 'PUBLIC' && roleResolved && !roleLoadFailed"
       :is-admin-or-deputy="adminLens && isAdminOrDeputy"
       :visibility-map="widgetVisibilitySettings"
     />

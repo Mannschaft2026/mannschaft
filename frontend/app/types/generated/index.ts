@@ -22410,7 +22410,7 @@ export interface paths {
         put?: never;
         /**
          * 保護者連絡送信
-         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。
+         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。
          */
         post: operations["submitNotice"];
         delete?: never;
@@ -25992,6 +25992,23 @@ export interface paths {
         put?: never;
         /** 発行前プレビュー */
         post: operations["previewReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/manual-issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登録受領者への手動発行 */
+        post: operations["manualIssue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -46195,6 +46212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ケア対象児童の学校出欠タイムライン
+         * @description 保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。
+         */
+        get: operations["getChildTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/attendance-stats": {
         parameters: {
             query?: never;
@@ -48732,6 +48769,23 @@ export interface paths {
         };
         /** 領収書PDFダウンロード */
         get: operations["downloadPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/recipient-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受領者の入力候補取得 */
+        get: operations["recipientDefaults"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67395,6 +67449,7 @@ export interface components {
         SwapRequestResponse: {
             /** Format: int64 */
             accepterId?: number;
+            accepterName?: string;
             adminNote?: string;
             /** Format: date-time */
             claimedAt?: string;
@@ -67402,18 +67457,26 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
             /** Format: int64 */
             id?: number;
             reason?: string;
             recipientMode?: string;
             /** Format: int64 */
             requesterId?: number;
+            requesterName?: string;
             /** Format: date-time */
             resolvedAt?: string;
             /** Format: int64 */
             resolvedBy?: number;
+            /** Format: date */
+            slotDate?: string;
             /** Format: int64 */
             slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
             status?: string;
             targetUserIds?: number[];
         };
@@ -73349,6 +73412,17 @@ export interface components {
             taxAmount?: number;
             taxRate?: number;
             warnings?: components["schemas"]["WarningResponse"][];
+        };
+        ManualIssueReceiptRequest: {
+            amount: number;
+            description?: string;
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
+            /** Format: int64 */
+            recipientUserId: number;
+            /** Format: uuid */
+            requestId: string;
         };
         DownloadZipRequest: {
             /** Format: date */
@@ -82864,10 +82938,34 @@ export interface components {
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
         };
-        FilterProvider: Record<string, never>;
-        MappingJacksonValue: {
-            filters?: components["schemas"]["FilterProvider"];
-            value?: Record<string, never>;
+        ConsumptionSummaryResponse: {
+            alerts?: components["schemas"]["AlertResponse"][];
+            allocated_amount?: number;
+            /** Format: int64 */
+            allocation_id?: number;
+            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            by_user?: components["schemas"]["UserConsumptionDto"][];
+            confirmed_amount?: number;
+            consumed_amount?: number;
+            consumption_rate?: number;
+            flags?: string[];
+            planned_amount?: number;
+            remaining_amount?: number;
+            status?: string;
+        };
+        HourlyRateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+        };
+        UserConsumptionDto: {
+            amount?: number;
+            currency?: string | null;
+            hours?: number;
+            rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
+            /** Format: int64 */
+            user_id?: number;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];
@@ -86839,6 +86937,33 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponseGuardianSchoolAttendanceTimelineResponse: {
+            data?: components["schemas"]["GuardianSchoolAttendanceTimelineResponse"];
+        };
+        GuardianSchoolAttendanceClass: {
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
+        GuardianSchoolAttendancePeriod: {
+            /** Format: int32 */
+            lateMinutes?: number;
+            /** Format: int32 */
+            periodNumber?: number;
+            /** @enum {string} */
+            status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            subjectName?: string;
+            /** Format: int64 */
+            teamId?: number;
+        };
+        GuardianSchoolAttendanceTimelineResponse: {
+            /** Format: date */
+            attendanceDate?: string;
+            classes?: components["schemas"]["GuardianSchoolAttendanceClass"][];
+            periods?: components["schemas"]["GuardianSchoolAttendancePeriod"][];
+            /** Format: int64 */
+            studentUserId?: number;
+        };
         PagedResponseJobApplicationResponse: {
             data?: components["schemas"]["JobApplicationResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -88532,6 +88657,14 @@ export interface components {
             receiptNumber?: string;
             recipientName?: string;
             sealStamped?: boolean;
+        };
+        ApiResponseReceiptRecipientDefaultsResponse: {
+            data?: components["schemas"]["ReceiptRecipientDefaultsResponse"];
+        };
+        ReceiptRecipientDefaultsResponse: {
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
         };
         ApiResponseDescriptionSuggestionResponse: {
             data?: components["schemas"]["DescriptionSuggestionResponse"];
@@ -144544,6 +144677,33 @@ export interface operations {
             };
         };
     };
+    manualIssue: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualIssueReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptResponse"];
+                };
+            };
+        };
+    };
     createZipDownload: {
         parameters: {
             query?: never;
@@ -169112,13 +169272,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 消化サマリ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["MappingJacksonValue"];
+                    "application/json": {
+                        data?: components["schemas"]["ConsumptionSummaryResponse"];
+                    };
                 };
             };
         };
@@ -177256,6 +177418,30 @@ export interface operations {
             };
         };
     };
+    getChildTimeline: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                studentUserId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGuardianSchoolAttendanceTimelineResponse"];
+                };
+            };
+        };
+    };
     getMyAttendanceStats: {
         parameters: {
             query: {
@@ -180816,6 +181002,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    recipientDefaults: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+                recipientUserId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptRecipientDefaultsResponse"];
                 };
             };
         };

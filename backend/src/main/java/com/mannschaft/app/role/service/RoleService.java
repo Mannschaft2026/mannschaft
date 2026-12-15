@@ -48,9 +48,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -82,6 +85,8 @@ public class RoleService {
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    /** CMP-261124-0159 PR-N: 非公開チームの宛先の絞り込み（{@link #restrictToTeamContentAudience}）用の公開範囲の照会。 */
+    private final com.mannschaft.app.common.MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     /**
      * 自己プロキシ参照（issue #2544）。{@code @Cacheable} は Spring AOP プロキシ経由でのみ作用するため、
@@ -96,9 +101,41 @@ public class RoleService {
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
-    /** 指定スコープのロール割当を持つ利用者の ID を取得する。 */
+    /**
+     * 指定スコープのロール割当を持つ利用者の ID を取得する。
+     *
+     * <p>非公開チームでは正式メンバー以上だけ（{@link UserRoleRepository#findUserIdsByScope} の CMP-261124-0159 PR-N の
+     * 絞り込み）。フォロワーなど別の母集団と合わせて宛先にするときは、和に {@link #restrictToTeamContentAudience} を掛ける。</p>
+     */
     public List<Long> listScopeRoleHolderIds(String scopeType, Long scopeId) {
         return userRoleRepository.findUserIdsByScope(scopeType, scopeId);
+    }
+
+    /**
+     * チームの中身を知らせる宛先の候補を、非公開チームでは正式メンバー以上だけに絞る
+     * （CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）。
+     *
+     * <p>{@code scopeType} が TEAM でない・公開側のチームなら候補をそのまま返す（重複除去・順序保持。挙動不変）。
+     * 非公開チームなら {@link UserRoleRepository#findUserIdsByScope}（共通の門の宛先判定と同じ規則。
+     * 区分 (b)）に含まれる候補だけを返す。メンバー・サポーター・フォロワーなど複数の母集団の和に一度に掛けられる。
+     * 問い合わせは公開範囲の照会 1 本と、非公開チームのときだけ宛先 1 本（候補の人数に比例しない）。</p>
+     *
+     * @param scopeType スコープ種別の名前
+     * @param scopeId   スコープ ID
+     * @param userIds   宛先の候補
+     * @return 絞り込み後の宛先
+     */
+    public List<Long> restrictToTeamContentAudience(String scopeType, Long scopeId, Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> candidates = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (!"TEAM".equals(scopeType) || scopeId == null
+                || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
+            return candidates;
+        }
+        Set<Long> audience = new HashSet<>(userRoleRepository.findUserIdsByScope("TEAM", scopeId));
+        return candidates.stream().filter(audience::contains).toList();
     }
 
     /**

@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261006-0902",
+  "scope": "app",
+  "implementation": {
+    "pr": 5795,
+    "sha": "a1d392b775173174ad0280bdddd2077defd5a73e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-a",
+      "description": "家庭連絡の戻る操作は現在のチームトップを開く。",
+      "tests": [
+        {
+          "name": "現在のチームのトップへ戻る",
+          "evidence": "frontend/tests/unit/pages/teams/attendanceNoticesBack.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-b",
+      "description": "リスク生徒一覧の取得成功・空・403・その他の失敗を区別し、旧応答を捨てる。",
+      "tests": [
+        {
+          "name": "リスク生徒一覧の最新応答とエラーの回帰",
+          "evidence": "frontend/tests/unit/composables/useAttendanceEvaluation.spec.ts"
+        },
+        {
+          "name": "取得失敗では再試行を表示し、再取得成功後に空一覧を表示する",
+          "evidence": "frontend/tests/e2e/school-attendance/requirements.spec.ts"
+        },
+        {
+          "name": "チームゲートの成功・拒否・通信失敗",
+          "evidence": "frontend/tests/unit/pages/teamAccessGateAll.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-c",
+      "description": "日次・時限の提出前とタブ復帰時に権限を再確認し、失効した権限での提出を防ぐ。",
+      "tests": [
+        {
+          "name": "提出前の権限照会、重複送信、可視復帰と409の競合の回帰",
+          "evidence": "frontend/tests/unit/pages/teams/school-attendance-permission-gate.spec.ts"
+        },
+        {
+          "name": "実機の担任・副担任の終了日変更と提出拒否",
+          "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-d",
+      "description": "認証付きCSVを別オリジンのAPIから取得して従来のファイル名で保存する。",
+      "tests": [
+        {
+          "name": "認証付きCSVの取得・二重操作・失敗時の回帰",
+          "evidence": "frontend/tests/unit/composables/useAttendanceStatisticsCsv.spec.ts"
+        },
+        {
+          "name": "実ブラウザーのダウンロードを実API応答と照合",
+          "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-e",
+      "description": "学校出欠の403判定を固有名にしてNuxtの自動インポートの同名衝突を解消する。",
+      "tests": [
+        {
+          "name": "学校出欠の403判定と大会側の名前の分離",
+          "evidence": "frontend/tests/unit/composables/useAttendancePermissions.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49219876553
+    },
+    {
+      "runId": 49219876634
+    },
+    {
+      "runId": 49219876559
+    },
+    {
+      "runId": 49219876503
+    },
+    {
+      "runId": 49219876644
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0902-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0902-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0902-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "出欠の提出前に再照会がなく、たとえ操作対象が変わっても提出していた。",
+      "test": "日次・時限の提出直前の権限確認と並行処理の回帰",
+      "redEvidence": "docs/evidence/CMP-261006-0902-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261006-0902-verification.md"
+    },
+    {
+      "description": "リスク一覧取得の失敗と成功空が混在し、別オリジンでCSVを正常に保存できなかった。",
+      "test": "リスク生徒一覧とCSV取得の回帰",
+      "redEvidence": "docs/evidence/CMP-261006-0902-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261006-0902-verification.md"
+    }
+  ]
+}
