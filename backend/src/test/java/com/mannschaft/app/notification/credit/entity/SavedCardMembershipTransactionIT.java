@@ -33,7 +33,7 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
         var ids = tx.execute(status -> {
             var managed = cards.save(SavedCardEntity.managedBy(3001L, 3002L, "pm_tx_managed", 3003L));
             var organization = cards.save(SavedCardEntity.organization(3001L, 3002L, "pm_tx_organization"));
-            organization.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 3002L, java.time.LocalDateTime.now(), "v1");
+            organization.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 3002L, Instant.parse("2026-12-15T01:00:00Z"), "v1");
             cards.flush();
             return java.util.List.of(managed.getId(), organization.getId());
         });
