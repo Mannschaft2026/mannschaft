@@ -54,5 +54,6 @@ describe('管理コンソール設定カード', () => {
     })
     await flushPromises()
     expect(wrapper.find(`a[href="/${scope}/sample/admin/settings"]`).exists()).toBe(true)
+    expect(wrapper.find(`a[href="/${scope}/sample/admin/person-reports"]`).exists()).toBe(true)
   })
 })
