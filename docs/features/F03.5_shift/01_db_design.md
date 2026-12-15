@@ -22,6 +22,17 @@
 
 ### テーブル定義
 
+#### 楽観ロック列の型整合（CMP-261008-1407）
+
+`shift_assignments`・`shift_assignment_runs`・`shift_change_requests`・`shift_swap_requests` の
+`version` は Java `Long` / `@Version` と同じ `BIGINT NOT NULL DEFAULT 0` とし、
+`CHECK (version >= 0)`（制約名 `chk_<表名>_version_nonnegative`）で非負を保つ。
+作成時の migration（V3.139 / V3.140 / V3.143 / V3.144）は `INT UNSIGNED` だったため、
+V296.20261215050643 で拡張した。既存値 0〜4294967295 と業務列はそのまま保たれ、4294967295 を越える更新もできる。
+Long 上限での増分は CHECK 違反でトランザクションごと戻る。適用済みの旧 migration は変更していない。
+回帰検証は `FlywayFromScratchMigrationTest`（`ShiftVersionBigintMigrationFixture`）が、既存行の移行・型 validate・
+境界値の更新・上限失敗時の全列保全・古い writer の拒否を実 MySQL で確かめる。
+
 #### `shift_schedules`
 
 シフトスケジュールの管理単位。週次/月次のシフト表1枚に対し1レコード。
