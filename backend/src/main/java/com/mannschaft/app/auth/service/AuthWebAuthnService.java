@@ -52,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -97,6 +99,7 @@ public class AuthWebAuthnService {
     private static final String REAUTH_VERIFIED_KEY_PREFIX = "mannschaft:auth:webauthn_reauth_verified:";
     private static final char REAUTH_CHALLENGE_SEPARATOR = ':';
     private static final int CHALLENGE_TTL_MINUTES = 5;
+    private static final String DISCOVERABLE_LOGIN_CHALLENGE_PREFIX = CHALLENGE_KEY_PREFIX + "login-discoverable:";
     /** 再認証済みフラグの有効期間（分）。{@link Auth2faService} が期限表示に使う。 */
     static final int REAUTH_VERIFIED_TTL_MINUTES = 5;
     private static final String RP_NAME = "Mannschaft";
@@ -256,6 +259,13 @@ public class AuthWebAuthnService {
      * @return ログイン開始レスポンス
      */
     public ApiResponse<WebAuthnLoginBeginResponse> beginLogin(String email) {
+        if (email == null || email.isBlank()) {
+            String challenge = generateChallenge();
+            redisTemplate.opsForValue().set(DISCOVERABLE_LOGIN_CHALLENGE_PREFIX + challenge,
+                    challenge, CHALLENGE_TTL_MINUTES, TimeUnit.MINUTES);
+            return ApiResponse.of(new WebAuthnLoginBeginResponse(
+                    challenge, rpId, List.of(), TimeUnit.MINUTES.toMillis(CHALLENGE_TTL_MINUTES)));
+        }
         UserEntity user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_015));
 
@@ -311,8 +321,16 @@ public class AuthWebAuthnService {
 
         Long userId = credential.getUserId();
 
-        // 1. チャレンジ検証
+        // メール未指定のチャレンジは既存のアカウント別フローと別の名前空間で照合する。
         String challengeKey = CHALLENGE_KEY_PREFIX + "login:" + userId;
+        if (req.getLoginChallenge() != null) {
+            String expectedHandle = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(userId).array());
+            if (!expectedHandle.equals(req.getUserHandle())) {
+                throw new BusinessException(AuthErrorCode.AUTH_024);
+            }
+            challengeKey = DISCOVERABLE_LOGIN_CHALLENGE_PREFIX + req.getLoginChallenge();
+        }
         String storedChallenge = redisTemplate.opsForValue().getAndDelete(challengeKey);
         if (storedChallenge == null) {
             throw new BusinessException(AuthErrorCode.AUTH_027);

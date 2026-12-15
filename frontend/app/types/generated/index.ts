@@ -73065,9 +73065,11 @@ export interface components {
             authenticatorData?: string;
             clientDataJson?: string;
             credentialId?: string;
+            loginChallenge?: string;
             /** Format: int64 */
             signCount?: number;
             signature?: string;
+            userHandle?: string;
         };
         ApiResponseTokenResponse: {
             data?: components["schemas"]["TokenResponse"];
@@ -143446,8 +143448,8 @@ export interface operations {
     };
     beginLogin: {
         parameters: {
-            query: {
-                email: string;
+            query?: {
+                email?: string;
             };
             header?: never;
             path?: never;

@@ -137,10 +137,10 @@ export function useAuthApi() {
     })
   }
 
-  async function beginWebAuthnLogin(email: string) {
+  async function beginWebAuthnLogin(email?: string) {
     return api<{ data: WebAuthnLoginBeginResponse }>('/api/v1/auth/webauthn/login/begin', {
       method: 'POST',
-      query: { email },
+      query: email ? { email } : undefined,
     })
   }
 
@@ -156,7 +156,7 @@ export function useAuthApi() {
    *
    * <p>認証済みユーザーが提示モード起動前に行う本人確認。サーバー側で 5 分 TTL の
    * チャレンジを記録し、完了 API で「再認証済みフラグ」を立てる。
-   * 既存の {@code beginWebAuthnLogin} と異なり email パラメータを取らない。
+   * email パラメータは取らず、認証済みセッションを対象にする。
    */
   async function beginWebAuthnReauthenticate(purpose: ReauthPurpose) {
     return api<{ data: WebAuthnReauthenticateBeginResponse }>(

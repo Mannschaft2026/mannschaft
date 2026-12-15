@@ -91504,7 +91504,7 @@
           {
             "name": "email",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -220573,6 +220573,10 @@
             "type": "string",
             "minLength": 1
           },
+          "loginChallenge": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{43}"
+          },
           "signCount": {
             "type": "integer",
             "format": "int64"
@@ -220580,6 +220584,10 @@
           "signature": {
             "type": "string",
             "minLength": 1
+          },
+          "userHandle": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{11}"
           }
         }
       },

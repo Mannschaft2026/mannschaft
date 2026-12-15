@@ -145,7 +145,7 @@ public class AuthWebAuthnController {
     @Operation(summary = "WebAuthnログイン開始")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "チャレンジ生成成功")
     public ResponseEntity<ApiResponse<WebAuthnLoginBeginResponse>> beginLogin(
-            @RequestParam String email, HttpServletRequest request) {
+            @RequestParam(required = false) String email, HttpServletRequest request) {
 
         String ipAddress = com.mannschaft.app.common.IpAddressUtils.getClientIp(request);
         authTokenService.checkRateLimit("mannschaft:auth:webauthn_login_begin:" + ipAddress,
