@@ -62,9 +62,9 @@ public class NotificationCreditApprovalService {
     public NotificationCreditCheckoutResponse checkout(
             Long orgId, Long packageId, Long userId, String session, UUID id) {
         var pkg = resolve(orgId, packageId, userId, session);
-        approvals.consume(id, binding(orgId, pkg, userId, session));
-        // 消費後は失敗しても承認を復活させない。再読込せず、確認した同じ価格・通数を課金へ渡す。
-        return checkout.createApprovedCheckout(orgId, pkg, userId);
+        approvals.consumeForRetry(id, binding(orgId, pkg, userId, session));
+        // 同じ承認IDを一つの購入予約に束縛し、確認した価格・通数を再読込せずに渡す。
+        return checkout.createApprovedCheckout(orgId, pkg, userId, id);
     }
 
     private NotificationCreditPackageEntity resolve(Long orgId, Long packageId, Long userId, String session) {

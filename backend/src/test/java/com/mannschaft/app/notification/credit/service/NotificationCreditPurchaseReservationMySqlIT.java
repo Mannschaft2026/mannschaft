@@ -173,6 +173,31 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
         assertGrantedOnlyOnce();
     }
 
+    @Test
+    void 同時再送は一つのHosted予約へ収束する() throws Exception {
+        var candidate = NotificationCreditPurchaseEntity.builder()
+                .organizationId(1L).packageId(2L).purchasedByUserId(3L)
+                .creditsGranted(100L).priceJpy(BigDecimal.valueOf(1000))
+                .stripeCustomerRef("cus_org_1").customerScope("ORGANIZATION")
+                .hostedCheckoutReturnUrl("https://example.test/organizations/fixture/settings/notification-credits")
+                .idempotencyKey(key).build();
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> resend = () -> {
+                start.await();
+                return reservations.reserveHosted(candidate).getId();
+            };
+            var first = executor.submit(resend);
+            var second = executor.submit(resend);
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(second.get(15, TimeUnit.SECONDS));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_credit_purchases WHERE idempotency_key = ?",
+                Long.class, key)).isEqualTo(1L);
+        assertThatThrownBy(() -> reservations.reserveHosted(candidate.toBuilder().purchasedByUserId(4L).build()))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+    }
+
     private void reserveWebhookPurchase(String customer, String session, String intent) {
         String slug = "ncp-" + key.substring(0, 12);
         jdbc.update("""

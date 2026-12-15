@@ -71,15 +71,15 @@ class NotificationCreditApprovalServiceTest {
         UUID id = UUID.randomUUID();
         service.checkout(10L, 20L, 1L, "session", id);
         var order = inOrder(approvals, checkout);
-        order.verify(approvals).consume(eq(id), any());
-        order.verify(checkout).createApprovedCheckout(10L, pkg, 1L);
+        order.verify(approvals).consumeForRetry(eq(id), any());
+        order.verify(checkout).createApprovedCheckout(10L, pkg, 1L, id);
     }
 
     @Test
-    void 承認不一致や再利用を拒否したときStripe入口に到達しない() {
+    void 不一致や期限切れの承認でStripe入口に到達しない() {
         allow();
         doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                .when(approvals).consume(any(), any());
+                .when(approvals).consumeForRetry(any(), any());
         assertThatThrownBy(() -> service.checkout(10L, 20L, 1L, "session", UUID.randomUUID()))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(checkout);

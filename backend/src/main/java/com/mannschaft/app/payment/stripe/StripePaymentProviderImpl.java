@@ -388,52 +388,36 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
-    public CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId,
-                                                                       String stripeCustomerId,
-                                                                       Long notificationCreditPurchaseId,
-                                                                       String successUrl,
-                                                                       String cancelUrl) {
-        return createNotificationCreditCheckoutSession(stripePriceId, stripeCustomerId,
-                notificationCreditPurchaseId, successUrl, cancelUrl, null);
-    }
-
-    @Override
-    public CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId,
+    public CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy,
                                                                        String stripeCustomerId,
                                                                        Long notificationCreditPurchaseId,
                                                                        String successUrl,
                                                                        String cancelUrl,
                                                                        String idempotencyKey) {
         try {
-            SessionCreateParams.Builder params = SessionCreateParams.builder()
+            var priceData = SessionCreateParams.LineItem.PriceData.builder()
+                    .setCurrency("jpy")
+                    .setUnitAmount(priceJpy)
+                    .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                            .setName("通知クレジット")
+                            .build())
+                    .build();
+            SessionCreateParams params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.PAYMENT)
                     .setCustomer(stripeCustomerId)
                     .setSuccessUrl(successUrl)
                     .setCancelUrl(cancelUrl)
-                    .addLineItem(SessionCreateParams.LineItem.builder()
-                            .setPrice(stripePriceId)
-                            .setQuantity(1L)
-                            .build())
-                    .putMetadata("notificationCreditPurchaseId", notificationCreditPurchaseId.toString());
-            Session session;
-            if (idempotencyKey == null) {
-                session = Session.create(params.build());
-            } else {
-                params.setClientReferenceId(StripePaymentProvider.notificationCreditCheckoutReference(idempotencyKey));
-                session = Session.create(params.build(), RequestOptions.builder()
-                        .setIdempotencyKey(idempotencyKey).build());
-            }
-
+                    .setClientReferenceId(StripePaymentProvider.notificationCreditCheckoutReference(idempotencyKey))
+                    .addLineItem(SessionCreateParams.LineItem.builder().setPriceData(priceData).setQuantity(1L).build())
+                    .putMetadata("notificationCreditPurchaseId", notificationCreditPurchaseId.toString())
+                    .build();
+            Session session = Session.create(params, RequestOptions.builder()
+                    .setIdempotencyKey(idempotencyKey).build());
             LocalDateTime expiresAt = LocalDateTime.ofInstant(
-                    Instant.ofEpochSecond(session.getExpiresAt()),
-                    UserZoneLocalDateTimeParser.SERVER_ZONE);
-
-            log.info("通知クレジット Checkout Session 作成: sessionId={}, notificationCreditPurchaseId={}",
-                    session.getId(), notificationCreditPurchaseId);
+                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE);
             return new CheckoutSessionInfo(session.getId(), session.getUrl(), expiresAt);
         } catch (StripeException e) {
-            log.error("通知クレジット Checkout Session 作成失敗: priceId={}, notificationCreditPurchaseId={}",
-                    stripePriceId, notificationCreditPurchaseId, e);
+            log.error("通知クレジット Checkout Session 準備失敗: purchaseId={}", notificationCreditPurchaseId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
     }

@@ -107,6 +107,22 @@ class PaymentApprovalStoreTest {
         assertThat(race(() -> store.consume("race", BINDING))).isEqualTo(1);
     }
 
+    @Test
+    void 消費済みの同じ操作だけを元の期限内に再試行できる() {
+        var store = new PaymentApprovalStore(redis, Duration.ofSeconds(2));
+        var other = new PaymentApprovalStore.Binding("user", "other-session", "purchase", "organization",
+                "purchase-key", 1000L, "JPY", "price-and-credits", "payment-method");
+        assertThat(store.create("retry", BINDING)).isTrue();
+        assertThat(store.consumeForRetry("retry", BINDING)).isFalse();
+        assertThat(store.verify("retry", BINDING)).isTrue();
+        assertThat(store.consumeForRetry("retry", BINDING)).isTrue();
+        assertThat(store.consumeForRetry("retry", BINDING)).isTrue();
+        assertThat(store.consumeForRetry("retry", other)).isFalse();
+        assertThat(store.verify("retry", BINDING)).isFalse();
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(4))
+                .until(() -> !store.consumeForRetry("retry", BINDING));
+    }
+
     private int race(java.util.concurrent.Callable<Boolean> action) throws Exception {
         var executor = Executors.newFixedThreadPool(2);
         try {

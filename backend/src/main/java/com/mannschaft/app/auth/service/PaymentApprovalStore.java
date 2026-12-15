@@ -18,6 +18,13 @@ public class PaymentApprovalStore {
             redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
             return 1
             """, Long.class);
+    private static final DefaultRedisScript<Long> CONSUME_OR_REUSE = new DefaultRedisScript<>("""
+            local current = redis.call('GET', KEYS[1])
+            if current == ARGV[2] then return 1 end
+            if current ~= ARGV[1] then return 0 end
+            redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+            return 1
+            """, Long.class);
     private final StringRedisTemplate redis;
     private final Duration lifetime;
     private final SecretTokenVault vault = new SecretTokenVault();
@@ -51,6 +58,12 @@ public class PaymentApprovalStore {
 
     public boolean verify(String id, Binding binding) { return transition(id, binding, "P", "V"); }
     public boolean consume(String id, Binding binding) { return transition(id, binding, "V", "C"); }
+
+    /** 同一操作だけ既存の消費結果を再利用する。承認を検証待ちへ戻さず期限も延ばさない。 */
+    boolean consumeForRetry(String id, Binding binding) {
+        return Long.valueOf(1).equals(redis.execute(CONSUME_OR_REUSE, List.of(key(id)),
+                value("V", binding), value("C", binding)));
+    }
 
     private boolean transition(String id, Binding binding, String from, String to) {
         return Long.valueOf(1).equals(redis.execute(TRANSITION, List.of(key(id)), value(from, binding), value(to, binding)));

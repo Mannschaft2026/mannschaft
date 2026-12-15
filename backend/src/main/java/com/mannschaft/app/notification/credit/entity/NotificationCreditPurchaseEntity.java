@@ -59,6 +59,10 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
     @Column(length = 20)
     private String customerScope;
 
+    /** 予約時の戻り先。組織 slug が変更されても、同じ Stripe リクエストを再送する。 */
+    @Column(length = 500)
+    private String hostedCheckoutReturnUrl;
+
     /** Stripe Checkout Session ID */
     @Column(length = 200)
     private String stripeCheckoutSessionId;

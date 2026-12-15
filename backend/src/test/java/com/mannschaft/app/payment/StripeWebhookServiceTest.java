@@ -4,6 +4,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.service.StripeWebhookService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -152,6 +154,21 @@ class StripeWebhookServiceTest {
             // billing が処理 → 既存の会員費/通知クレジット処理には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
             verify(notificationCreditCheckoutService, never()).handlePurchaseCompleted(any());
+        }
+
+        @Test
+        void 通知購入確定の一時失敗はWebhookの再送へ委ねる() {
+            StripePaymentProvider.WebhookEventInfo event = new StripePaymentProvider.WebhookEventInfo(
+                    "payment_intent.succeeded", null, "pi_notice", null, null,
+                    null, null, null, null, null, 42L);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            willThrow(new IllegalStateException("DB commit failed"))
+                    .given(notificationCreditCheckoutService).handlePurchaseCompleted(event);
+
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class)
+                    .hasCauseInstanceOf(IllegalStateException.class);
+            verify(escrowWebhookService, never()).handleWebhook(any(), any());
         }
 
         @Test

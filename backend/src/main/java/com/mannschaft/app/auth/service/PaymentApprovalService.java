@@ -72,6 +72,11 @@ public class PaymentApprovalService {
         if (id == null || !store.consume(id.toString(), binding)) throw required();
     }
 
+    /** 承認IDを購入予約と決済に一意に結び付ける呼び出し元専用。同じ操作だけを再試行できる。 */
+    public void consumeForRetry(UUID id, PaymentApprovalStore.Binding binding) {
+        if (id == null || !store.consumeForRetry(id.toString(), binding)) throw required();
+    }
+
     private void requirePending(UUID id, PaymentApprovalStore.Binding binding) {
         if (id == null || !store.isPending(id.toString(), binding)) throw required();
     }

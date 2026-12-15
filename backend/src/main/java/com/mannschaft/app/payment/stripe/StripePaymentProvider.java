@@ -95,24 +95,8 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
-    /**
-     * 通知クレジット購入用 Stripe Checkout Session を作成する（一回払い）。
-     *
-     * <p>F09.13: メタデータに {@code notificationCreditPurchaseId} を含める。</p>
-     *
-     * @param stripePriceId                  Stripe Price ID
-     * @param stripeCustomerId               Stripe Customer ID
-     * @param notificationCreditPurchaseId   通知クレジット購入ID（metadata 用）
-     * @param successUrl                     決済成功後の遷移先 URL
-     * @param cancelUrl                      決済キャンセル時の遷移先 URL
-     * @return Checkout Session 情報
-     */
-    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
-                                                                Long notificationCreditPurchaseId,
-                                                                String successUrl, String cancelUrl);
-
-    /** 購入単位の冪等キーを指定して通知クレジット用 Session を作成する。 */
-    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
+    /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
+    CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,
                                                                 String successUrl, String cancelUrl,
                                                                 String idempotencyKey);

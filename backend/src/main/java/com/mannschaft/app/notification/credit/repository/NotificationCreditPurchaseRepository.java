@@ -23,6 +23,21 @@ public interface NotificationCreditPurchaseRepository extends JpaRepository<Noti
     @Query("SELECT p FROM NotificationCreditPurchaseEntity p WHERE p.id = :purchaseId")
     Optional<NotificationCreditPurchaseEntity> findByIdForUpdate(@Param("purchaseId") Long purchaseId);
 
+    Optional<NotificationCreditPurchaseEntity> findByIdempotencyKey(String idempotencyKey);
+
+    /** 一意な操作キーで購入予約を収束させ、既に存在する場合は予約時の値を維持する。 */
+    @Modifying
+    @Query(value = """
+            INSERT INTO notification_credit_purchases (
+                organization_id, package_id, purchased_by_user_id, credits_granted, remaining_credits,
+                price_jpy, stripe_customer_ref, customer_scope, hosted_checkout_return_url, idempotency_key)
+            VALUES (:#{#purchase.organizationId}, :#{#purchase.packageId}, :#{#purchase.purchasedByUserId},
+                :#{#purchase.creditsGranted}, 0, :#{#purchase.priceJpy}, :#{#purchase.stripeCustomerRef},
+                :#{#purchase.customerScope}, :#{#purchase.hostedCheckoutReturnUrl}, :#{#purchase.idempotencyKey})
+            ON DUPLICATE KEY UPDATE idempotency_key = idempotency_key
+            """, nativeQuery = true)
+    void reserveHostedIfAbsent(@Param("purchase") NotificationCreditPurchaseEntity purchase);
+
     /** Session だけを更新し、同時に反映された決済状態を上書きしない。 */
     @Modifying
     @Query("""
