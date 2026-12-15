@@ -19743,6 +19743,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の本人確認を準備する */
+        post: operations["prepareNotificationCreditApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認完了 */
+        post: operations["completeNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認開始 */
+        post: operations["beginNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード照合 */
+        post: operations["verifyNotificationCreditApprovalEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード送信 */
+        post: operations["sendNotificationCreditApprovalEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/matches/{matchId}/events": {
         parameters: {
             query?: never;
@@ -69877,6 +69962,8 @@ export interface components {
         NotificationCreditCheckoutRequest: {
             /** Format: int64 */
             packageId: number;
+            /** Format: uuid */
+            transactionId?: string;
         };
         ApiResponseNotificationCreditCheckoutResponse: {
             data?: components["schemas"]["NotificationCreditCheckoutResponse"];
@@ -69884,6 +69971,73 @@ export interface components {
         NotificationCreditCheckoutResponse: {
             checkoutUrl?: string;
             sessionId?: string;
+        };
+        ApiResponsePrepared: {
+            data?: components["schemas"]["Prepared"];
+        };
+        Prepared: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: int64 */
+            credits?: number;
+            currency?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** Format: int64 */
+            packageId?: number;
+            stripePriceId?: string;
+            /** Format: uuid */
+            transactionId?: string;
+        };
+        NotificationCreditApprovalPasskeyRequest: {
+            assertion: components["schemas"]["WebAuthnReauthenticateCompleteRequest"];
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        WebAuthnReauthenticateCompleteRequest: {
+            authenticatorData?: string;
+            clientDataJson?: string;
+            credentialId?: string;
+            /** Format: int64 */
+            signCount?: number;
+            signature?: string;
+        };
+        NotificationCreditApprovalRequest: {
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseWebAuthnReauthenticateBeginResponse: {
+            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
+        };
+        WebAuthnReauthenticateBeginResponse: {
+            allowCredentials?: string[];
+            challenge?: string;
+            rpId?: string;
+            /** Format: int64 */
+            timeout?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        NotificationCreditApprovalEmailRequest: {
+            code?: string;
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseMfaEmailSendResponse: {
+            data?: components["schemas"]["MfaEmailSendResponse"];
+        };
+        MfaEmailSendResponse: {
+            /** Format: int64 */
+            expiresInSeconds?: number;
+            maskedEmail?: string;
+            /** Format: int64 */
+            resendAfterSeconds?: number;
         };
         MatchEventRequest: {
             cardReasonCode?: string;
@@ -72994,14 +73148,6 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        WebAuthnReauthenticateCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
-            /** Format: int64 */
-            signCount?: number;
-            signature?: string;
-        };
         ApiResponseWebAuthnReauthenticateCompleteResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateCompleteResponse"];
         };
@@ -73011,19 +73157,7 @@ export interface components {
         };
         WebAuthnReauthenticateBeginRequest: {
             /** @enum {string} */
-            purpose: "POINTCARD_PRESENT";
-        };
-        ApiResponseWebAuthnReauthenticateBeginResponse: {
-            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
-        };
-        WebAuthnReauthenticateBeginResponse: {
-            allowCredentials?: string[];
-            challenge?: string;
-            rpId?: string;
-            /** Format: int64 */
-            timeout?: number;
-            /** Format: int64 */
-            userId?: number;
+            purpose: "POINTCARD_PRESENT" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
             authenticatorData?: string;
@@ -73133,16 +73267,6 @@ export interface components {
         };
         ConfirmMfaRecoveryRequest: {
             token?: string;
-        };
-        ApiResponseMfaEmailSendResponse: {
-            data?: components["schemas"]["MfaEmailSendResponse"];
-        };
-        MfaEmailSendResponse: {
-            /** Format: int64 */
-            expiresInSeconds?: number;
-            maskedEmail?: string;
-            /** Format: int64 */
-            resendAfterSeconds?: number;
         };
         MfaEmailSendRequest: {
             mfaSessionToken?: string;
@@ -133573,6 +133697,136 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseNotificationCreditCheckoutResponse"];
+                };
+            };
+        };
+    };
+    prepareNotificationCreditApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    completeNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
