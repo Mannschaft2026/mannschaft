@@ -16,6 +16,14 @@ public final class SavedCardLifecycle {
         this.state = state;
     }
 
+    static SavedCardLifecycle restore(Ownership ownership, Long ownerId, State state) {
+        if (ownership == null || state == null || (ownership == Ownership.MANAGER && (ownerId == null || ownerId <= 0))
+                || (ownership == Ownership.ORGANIZATION && ownerId != null)) {
+            throw new IllegalArgumentException("保存カードの状態が不正です");
+        }
+        return new SavedCardLifecycle(ownership, ownerId, state);
+    }
+
     public static SavedCardLifecycle organization() {
         return new SavedCardLifecycle(Ownership.ORGANIZATION, null, State.PENDING);
     }

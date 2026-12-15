@@ -1,0 +1,75 @@
+package com.mannschaft.app.notification.credit.entity;
+
+import com.mannschaft.app.common.BaseEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import java.time.LocalDateTime;
+
+/** 通知クレジット専用カードの状態。認可は呼び出し側で行う。 */
+@Entity
+@Table(name = "notification_credit_saved_cards")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class SavedCardEntity extends BaseEntity {
+    @Column(nullable = false) private Long organizationId;
+    @Column(nullable = false) private Long registeredByUserId;
+    @Column(nullable = false, length = 200, unique = true) private String stripePaymentMethodId;
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private SavedCardLifecycle.Ownership ownership;
+    private Long ownerId;
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private SavedCardLifecycle.State state;
+    @Enumerated(EnumType.STRING) @Column(length = 20) private SavedCardLifecycle.Evidence evidence;
+    private Boolean delegated;
+    private Long confirmedByUserId;
+    private LocalDateTime confirmedAt;
+    @Column(length = 100) private String consentVersion;
+    @Version private long version;
+
+    public static SavedCardEntity organization(Long organizationId, Long registeredByUserId, String paymentMethodId) {
+        return create(organizationId, registeredByUserId, paymentMethodId, SavedCardLifecycle.organization());
+    }
+
+    public static SavedCardEntity managedBy(Long organizationId, Long registeredByUserId, String paymentMethodId, Long ownerId) {
+        return create(organizationId, registeredByUserId, paymentMethodId, SavedCardLifecycle.managedBy(ownerId));
+    }
+
+    private static SavedCardEntity create(Long organizationId, Long registeredByUserId, String paymentMethodId, SavedCardLifecycle lifecycle) {
+        if (organizationId == null || organizationId <= 0 || registeredByUserId == null || registeredByUserId <= 0
+                || paymentMethodId == null || paymentMethodId.isBlank() || paymentMethodId.length() > 200) {
+            throw new IllegalArgumentException("組織、登録者と支払手段が必要です");
+        }
+        var card = new SavedCardEntity();
+        card.organizationId = organizationId;
+        card.registeredByUserId = registeredByUserId;
+        card.stripePaymentMethodId = paymentMethodId;
+        card.ownership = lifecycle.ownership();
+        card.ownerId = lifecycle.ownerId();
+        card.state = lifecycle.state();
+        return card;
+    }
+
+    public void confirm(SavedCardLifecycle.Evidence evidence, boolean delegated, Long actorId, LocalDateTime at, String consentVersion) {
+        if (actorId == null || actorId <= 0 || at == null || consentVersion == null || consentVersion.isBlank() || consentVersion.length() > 100) {
+            throw new IllegalArgumentException("確認者、日時と同意文の版が必要です");
+        }
+        var lifecycle = lifecycle();
+        lifecycle.confirm(evidence, delegated);
+        this.evidence = evidence;
+        this.delegated = delegated;
+        this.confirmedByUserId = actorId;
+        this.confirmedAt = at;
+        this.consentVersion = consentVersion;
+        this.state = lifecycle.state();
+    }
+
+    public void revoke() {
+        var lifecycle = lifecycle();
+        lifecycle.revoke();
+        state = lifecycle.state();
+    }
+
+    public boolean isUsable() { return lifecycle().isUsable(); }
+
+    private SavedCardLifecycle lifecycle() { return SavedCardLifecycle.restore(ownership, ownerId, state); }
+}
