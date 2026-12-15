@@ -25,7 +25,7 @@ watch(() => [props.open, props.organization, props.item, props.amount], () => {
   code.value = ''
   error.value = false
   completed.value = false
-})
+}, { flush: 'sync' })
 async function run(action: () => Promise<boolean>, success: () => void) {
   if (busy.value || completed.value || !props.open) return
   busy.value = true
@@ -51,7 +51,7 @@ function sendEmail() {
   return run(async () => { await props.sendEmailCode(); return true }, () => { emailSent.value = true })
 }
 function cancel() {
-  if (busy.value) return
+  if (completed.value) return
   generation++
   code.value = ''
   emit('cancel')
@@ -59,8 +59,7 @@ function cancel() {
 </script>
 
 <template>
-  <div v-if="open" role="dialog" aria-modal="true" aria-labelledby="purchase-reauth-title" @keydown.esc.prevent="cancel">
-    <h2 id="purchase-reauth-title">{{ t('payment.purchaseReauth.title') }}</h2>
+  <Dialog :visible="open" :header="t('payment.purchaseReauth.title')" modal  :closable="!completed" :close-on-escape="!completed" @update:visible="value => { if (!value) cancel() }">
     <dl>
       <dt>{{ t('payment.purchaseReauth.organization') }}</dt><dd>{{ organization }}</dd>
       <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
@@ -75,6 +74,6 @@ function cancel() {
       <button type="submit" :disabled="busy || completed || !code.trim()">{{ t('payment.purchaseReauth.verify') }}</button>
     </form>
     <p v-if="!passkeyAvailable && !emailAvailable">{{ t('payment.purchaseReauth.unavailable') }}</p>
-    <button type="button" data-testid="cancel" :disabled="busy" @click="cancel">{{ t('payment.purchaseReauth.cancel') }}</button>
-  </div>
+    <button type="button" data-testid="cancel" :disabled="completed" @click="cancel">{{ t('payment.purchaseReauth.cancel') }}</button>
+  </Dialog>
 </template>

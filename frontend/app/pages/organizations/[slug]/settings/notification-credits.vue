@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { NotificationCreditBalance, NotificationCreditPurchase } from '~/types/notification-credit'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
@@ -17,7 +18,8 @@ const { t } = useI18n()
 const { formatDate: formatDateBase } = useDatetime()
 const route = useRoute()
 const toast = useToast()
-const orgSlug = String(route.params.slug)
+const orgSlug = computed(() => String(route.params.slug))
+const orgName = ref('')
 
 const creditApi = useNotificationCreditApi()
 const orgApi = useOrganizationApi()
@@ -35,9 +37,10 @@ const loading = ref(false)
 // ─── 初期ロード ─────────────────────────────────────────────
 async function resolveOrgId(): Promise<string> {
   if (orgId.value) return orgId.value
-  const response = await orgApi.getOrganization(orgSlug)
+  const response = await orgApi.getOrganization(orgSlug.value)
   const numericId = Number(response.data.numericId)
   if (!Number.isSafeInteger(numericId) || numericId <= 0) throw new Error('organization_numeric_id_missing')
+  orgName.value = response.data.basicInfo?.name ?? orgSlug.value
   orgId.value = String(numericId)
   return orgId.value
 }
@@ -104,20 +107,83 @@ const progressColor = computed(() => {
 })
 
 // ─── 購入処理 ────────────────────────────────────────────────
+type Prepared = Awaited<ReturnType<typeof creditApi.prepare>>['data']
+const prepared = ref<Prepared | null>(null)
+let generation = 0
+let checkoutStarted = false
+const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const selectedPackage = computed(() => packages.value.find(pkg => pkg.id === prepared.value?.packageId))
+function invalidatePurchase() {
+  generation++
+  prepared.value = null
+  purchasingId.value = null
+  checkoutStarted = false
+}
+watch(() => route.params.slug, () => { invalidatePurchase(); orgId.value = ''; orgName.value = '' }, { flush: 'sync' })
+onBeforeUnmount(invalidatePurchase)
+function transaction() {
+  const p = prepared.value
+  if (!p) throw new Error('purchase_not_prepared')
+  return { packageId: p.packageId, transactionId: p.transactionId }
+}
 async function handlePurchase(packageId: number) {
+  if (purchasingId.value !== null || !orgId.value) return
   purchasingId.value = packageId
+  const current = ++generation
+  const id = orgId.value
   try {
-    const res = await creditApi.createCheckout(orgId.value, packageId)
-    // Stripe Checkout へリダイレクト
-    window.location.href = res.data.checkoutUrl
+    const res = await creditApi.prepare(id, packageId)
+    if (current !== generation || id !== orgId.value) return
+    const p = res.data
+    if (String(p.organizationId) !== id || p.packageId !== packageId || p.currency !== 'JPY' || !Number.isSafeInteger(p.amount) || p.amount < 0 || !p.transactionId) throw new Error('invalid_purchase_snapshot')
+    prepared.value = p
   } catch (e) {
+    if (current !== generation) return
+    console.error('購入準備失敗', e)
+    toast.add({ severity: 'error', summary: t('notificationCredit.checkoutFailed'), life: 3000 })
+    invalidatePurchase()
+  }
+}
+async function authenticatePasskey(): Promise<boolean> {
+  const current = generation
+  const id = orgId.value
+  const tx = transaction()
+  const begin = (await creditApi.passkeyBegin(id, tx)).data
+  if (current !== generation) return false
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required',
+    allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || current !== generation) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await creditApi.passkeyComplete(id, tx, {
+    credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
+    clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
+    signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
+  })
+  return current === generation
+}
+async function sendEmailCode() { await creditApi.emailSend(orgId.value, transaction()) }
+async function authenticateEmail(code: string) {
+  const current = generation
+  await creditApi.emailVerify(orgId.value, transaction(), code)
+  return current === generation
+}
+async function finishPurchase() {
+  if (!prepared.value || checkoutStarted) return
+  checkoutStarted = true
+  const current = generation
+  const id = orgId.value
+  const tx = transaction()
+  try {
+    const res = await creditApi.createCheckout(id, tx.packageId, tx.transactionId)
+    if (current === generation && id === orgId.value) window.location.href = res.data.checkoutUrl
+  } catch (e) {
+    if (current !== generation) return
     console.error('Checkout 作成失敗', e)
-    toast.add({
-      severity: 'error',
-      summary: t('notificationCredit.checkoutFailed'),
-      life: 3000,
-    })
-    purchasingId.value = null
+    toast.add({ severity: 'error', summary: t('notificationCredit.checkoutFailed'), life: 3000 })
+    invalidatePurchase()
   }
 }
 
@@ -155,6 +221,12 @@ function formatNumber(n: number): string {
 <template>
   <div class="space-y-8 p-6">
     <PageHeader :title="$t('notificationCredit.title')" />
+    <PurchaseReauthDialog
+      :open="!!prepared" :organization="orgName" :item="selectedPackage?.name ?? ''"
+      :amount="`¥${formatNumber(prepared?.amount ?? 0)}`" :passkey-available="passkeyAvailable" :email-available="true"
+      :authenticate-passkey="authenticatePasskey" :send-email-code="sendEmailCode" :authenticate-email="authenticateEmail"
+      @cancel="invalidatePurchase" @authenticated="finishPurchase"
+    />
 
     <!-- ローディング中 -->
     <div v-if="loading" class="flex justify-center py-12">

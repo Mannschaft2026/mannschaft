@@ -4,6 +4,7 @@ import type {
   NotificationCreditPurchase,
   NotificationCreditCheckoutResponse,
 } from '~/types/notification-credit'
+import type { WebAuthnReauthenticateBeginResponse, WebAuthnReauthenticateCompleteRequest } from '~/types/auth'
 
 /**
  * F09.13 通知プリペイドクレジット API コンポーザブル。
@@ -40,14 +41,34 @@ export function useNotificationCreditApi() {
    * 通知クレジット購入用 Checkout Session を作成する（ADMINのみ）。
    * レスポンスの checkoutUrl へリダイレクトして Stripe の決済ページを表示する。
    */
-  async function createCheckout(orgId: string, packageId: number) {
+  async function createCheckout(orgId: string, packageId: number, transactionId: string) {
     return api<{ data: NotificationCreditCheckoutResponse }>(
       `/api/v1/organizations/${orgId}/notification-credits/checkout`,
       {
         method: 'POST',
-        body: { packageId },
+        body: { packageId, transactionId },
       },
     )
+  }
+
+  type Transaction = { packageId: number, transactionId: string }
+  function approval<T>(orgId: string, path: string, body: object) {
+    return api<{ data: T }>(`/api/v1/organizations/${orgId}/notification-credits/approvals/${path}`, { method: 'POST', body })
+  }
+  function prepare(orgId: string, packageId: number) {
+    return approval<{ transactionId: string, organizationId: number | string, packageId: number, amount: number, currency: 'JPY', credits: number, stripePriceId: string | null }>(orgId, 'prepare', { packageId })
+  }
+  function passkeyBegin(orgId: string, transaction: Transaction) {
+    return approval<WebAuthnReauthenticateBeginResponse>(orgId, 'passkey/begin', transaction)
+  }
+  function passkeyComplete(orgId: string, transaction: Transaction, assertion: WebAuthnReauthenticateCompleteRequest) {
+    return approval<unknown>(orgId, 'passkey/complete', { ...transaction, assertion })
+  }
+  function emailSend(orgId: string, transaction: Transaction) {
+    return approval<unknown>(orgId, 'email/send', transaction)
+  }
+  function emailVerify(orgId: string, transaction: Transaction, code: string) {
+    return approval<unknown>(orgId, 'email/verify', { ...transaction, code })
   }
 
   return {
@@ -55,5 +76,6 @@ export function useNotificationCreditApi() {
     listPurchases,
     listPackages,
     createCheckout,
+    prepare, passkeyBegin, passkeyComplete, emailSend, emailVerify,
   }
 }
