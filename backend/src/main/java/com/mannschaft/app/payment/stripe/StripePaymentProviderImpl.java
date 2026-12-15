@@ -1178,15 +1178,18 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     public void attachNotificationCardMethod(String paymentMethodId, String customerId, String registrationId) {
         try {
             var method = PaymentMethod.retrieve(paymentMethodId, notificationCardOptions(null));
+            if (!paymentMethodId.equals(method.getId()) || !"card".equals(method.getType())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
             if (customerId.equals(method.getCustomer())) {
                 return;
             }
-            if (method.getCustomer() != null || !"card".equals(method.getType())) {
+            if (method.getCustomer() != null) {
                 throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             }
             var attached = method.attach(PaymentMethodAttachParams.builder().setCustomer(customerId).build(),
                     notificationCardOptions("notification-card-attach-" + registrationId));
-            if (!customerId.equals(attached.getCustomer())) {
+            if (!paymentMethodId.equals(attached.getId()) || !customerId.equals(attached.getCustomer())) {
                 throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             }
         } catch (StripeException e) {
@@ -1195,7 +1198,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     private static RequestOptions notificationCardOptions(String idempotencyKey) {
-        var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000);
+        var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000).setMaxNetworkRetries(0);
         if (idempotencyKey != null) {
             options.setIdempotencyKey(idempotencyKey);
         }

@@ -23,8 +23,8 @@ public interface SavedCardRepository extends JpaRepository<SavedCardEntity, UUID
         var matches = lockManagedCards(organizationId, ownerId, SavedCardLifecycle.Ownership.MANAGER,
                 SavedCardLifecycle.State.REVOKED, SavedCardLifecycle.State.REGISTERING);
         var registrations = lockRegisteringCards(organizationId, ownerId, SavedCardLifecycle.State.REGISTERING);
-        matches.forEach(card -> card.revoke(now));
-        registrations.forEach(card -> card.revoke(now));
+        matches.forEach(card -> card.revoke(now, null, SavedCardLifecycle.RevocationReason.ADMIN_ROLE_LOST));
+        registrations.forEach(card -> card.revoke(now, null, SavedCardLifecycle.RevocationReason.ADMIN_ROLE_LOST));
         return matches.size() + registrations.size();
     }
 
@@ -43,6 +43,24 @@ public interface SavedCardRepository extends JpaRepository<SavedCardEntity, UUID
             """)
     List<SavedCardEntity> lockRegisteringCards(@Param("organizationId") Long organizationId, @Param("actorId") Long actorId,
                                               @Param("state") SavedCardLifecycle.State state);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select c from SavedCardEntity c
+            where (c.ownerId = :actor and c.ownership = :manager and c.state <> :revoked)
+                or (c.registeredByUserId = :actor and c.state = :registering)
+            order by c.id
+            """)
+    List<SavedCardEntity> lockCardsForWithdrawingActor(@Param("actor") Long actor,
+            @Param("manager") SavedCardLifecycle.Ownership manager, @Param("revoked") SavedCardLifecycle.State revoked,
+            @Param("registering") SavedCardLifecycle.State registering);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select c from SavedCardEntity c where c.organizationId = :org and c.state = :registering order by c.id
+            """)
+    List<SavedCardEntity> lockOrganizationRegisteringCards(@Param("org") Long organizationId,
+                                                           @Param("registering") SavedCardLifecycle.State registering);
 
     @Query("SELECT c.id FROM SavedCardEntity c WHERE c.nextDetachAt <= :now ORDER BY c.nextDetachAt, c.id")
     List<UUID> findDueDetachIds(@Param("now") Instant now, Pageable pageable);

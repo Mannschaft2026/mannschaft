@@ -1,10 +1,16 @@
 package com.mannschaft.app.notification.credit.event;
 
+import com.mannschaft.app.auth.event.UserAnonymizedEvent;
+import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.Ownership;
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.RevocationReason;
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.State;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
+import com.mannschaft.app.organization.event.OrganizationArchivedEvent;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
@@ -37,5 +43,39 @@ public class SavedCardMembershipListener {
             registrations.cancelUnfinished(event.scopeId(), event.userId(), now);
             cards.revokeManagedCards(event.scopeId(), event.userId(), now);
         }
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "退会申請時にカードを停止し、退会取消での復活を防ぐ")
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onWithdrawalRequested(WithdrawalRequestedEvent event) {
+        revokeCardsForWithdrawal(event.getUserId());
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "即時退会のトランザクションでカードの利用を停止する")
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onUserAnonymized(UserAnonymizedEvent event) {
+        revokeCardsForWithdrawal(event.getUserId());
+    }
+
+    private void revokeCardsForWithdrawal(Long userId) {
+        var now = clock.instant();
+        registrations.cancelUnfinishedForActor(userId, now);
+        cards.lockCardsForWithdrawingActor(userId, Ownership.MANAGER, State.REVOKED, State.REGISTERING)
+                .forEach(card -> card.revoke(now, userId, RevocationReason.WITHDRAWAL));
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "アーカイブ後に有効なカード登録を残さない")
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onOrganizationArchived(OrganizationArchivedEvent event) {
+        var now = clock.instant();
+        registrations.cancelUnfinishedForOrganization(event.getOrganizationId(), now);
+        cards.lockOrganizationRegisteringCards(event.getOrganizationId(), State.REGISTERING)
+                .forEach(card -> card.revoke(now, event.getUserId(), RevocationReason.ORGANIZATION_ARCHIVED));
     }
 }

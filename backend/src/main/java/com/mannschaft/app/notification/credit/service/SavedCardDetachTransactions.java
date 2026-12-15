@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.credit.service;
 
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.RevocationReason;
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.State;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,12 @@ public class SavedCardDetachTransactions {
     public void complete(Claim claim, Instant now) {
         cards.lockForDetach(claim.cardId())
                 .ifPresent(card -> card.completeDetach(claim.leaseUntil(), now));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void revokeExpiredRegistration(UUID cardId, Instant now) {
+        cards.lockForDetach(cardId).filter(card -> card.getState() == State.REGISTERING)
+                .ifPresent(card -> card.revoke(now, null, RevocationReason.REGISTRATION_EXPIRED));
     }
 
     public record Claim(UUID cardId, String stripePaymentMethodId, Instant leaseUntil) {}

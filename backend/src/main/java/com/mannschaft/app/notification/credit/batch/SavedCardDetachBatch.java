@@ -3,6 +3,8 @@ package com.mannschaft.app.notification.credit.batch;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.State;
+import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
@@ -28,6 +30,7 @@ public class SavedCardDetachBatch {
     private static final Duration RUN_BUDGET = Duration.ofSeconds(45);
 
     private final SavedCardRepository cards;
+    private final SavedCardRegistrationRepository registrations;
     private final SavedCardDetachTransactions transactions;
     private final SavedCardDetachGateway gateway;
     private final Clock clock;
@@ -40,6 +43,16 @@ public class SavedCardDetachBatch {
     public void runBatch() {
         var now = clock.instant();
         var until = now.plus(RUN_BUDGET);
+        for (UUID cardId : registrations.findExpiredRegistrationCardIds(now, State.REGISTERING, PageRequest.of(0, BATCH_SIZE))) {
+            if (!clock.instant().isBefore(until)) {
+                return;
+            }
+            try {
+                transactions.revokeExpiredRegistration(cardId, now);
+            } catch (RuntimeException e) {
+                log.warn("期限切れカード登録の失効を再試行します: cardId={}, errorType={}", cardId, e.getClass().getSimpleName());
+            }
+        }
         for (UUID cardId : cards.findDueDetachIds(now, PageRequest.of(0, BATCH_SIZE))) {
             if (!clock.instant().isBefore(until)) {
                 break;

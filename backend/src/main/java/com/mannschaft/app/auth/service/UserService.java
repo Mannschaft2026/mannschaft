@@ -691,6 +691,8 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
+        // 即時匿名化と同じ user 行を先にロックし、同時の決済設定の変更を待つ。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 2. パスワード検証（OAuth専用ユーザーはスキップ）

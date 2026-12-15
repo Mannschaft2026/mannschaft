@@ -13,13 +13,16 @@ import com.mannschaft.app.notification.credit.entity.SavedCardRegistrationEntity
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
+import com.mannschaft.app.organization.service.OrganizationQueryService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardMethod;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardSetup;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,19 +51,24 @@ class NotificationCreditSavedCardServiceTest {
     private final StripePaymentProvider stripe = mock(StripePaymentProvider.class);
     private final AccessControlService access = mock(AccessControlService.class);
     private final UserRowLockService users = mock(UserRowLockService.class);
+    private final OrganizationQueryService organizations = mock(OrganizationQueryService.class);
     private final ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
     private final PlatformTransactionManager transaction = mock(PlatformTransactionManager.class);
     private final NotificationCreditSavedCardService service = new NotificationCreditSavedCardService(
-            registrations, cards, customers, stripe, access, users, gate, transaction, CLOCK, true, true);
+            registrations, cards, customers, stripe, access, users, organizations, gate, transaction, CLOCK, true, true);
 
     @BeforeEach
     void enableFeature() {
         when(gate.isOpen()).thenReturn(true);
+        when(organizations.findActiveIds(List.of(ORG))).thenReturn(Set.of(ORG));
+        when(organizations.lockActiveOrganizationForUse(ORG)).thenReturn(true);
     }
 
     @Test
     void aDifferentOrganizationCannotUseRegistration() {
         long otherOrg = 12L;
+        when(organizations.findActiveIds(List.of(otherOrg))).thenReturn(Set.of(otherOrg));
+        when(organizations.lockActiveOrganizationForUse(otherOrg)).thenReturn(true);
         when(access.isAdmin(ACTOR, otherOrg, "ORGANIZATION")).thenReturn(true);
         when(users.lock(ACTOR)).thenReturn(UserRowLockService.UserState.ACTIVE);
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

@@ -27,6 +27,10 @@ public class SavedCardEntity extends UuidV7Entity {
     private Long confirmedByUserId;
     @Column(columnDefinition = "DATETIME(6)") private Instant confirmedAt;
     @Column(length = 100) private String consentVersion;
+    @Column(length = 100) private String registrationConsentVersion;
+    @Column(columnDefinition = "DATETIME(6)") private Instant revokedAt;
+    private Long revokedByUserId;
+    @Enumerated(EnumType.STRING) @Column(length = 40) private SavedCardLifecycle.RevocationReason revocationReason;
     @Column(columnDefinition = "DATETIME(6)") private Instant nextDetachAt;
     @Column(columnDefinition = "DATETIME(6)") private Instant detachedAt;
     @Version private long version;
@@ -46,7 +50,7 @@ public class SavedCardEntity extends UuidV7Entity {
         Long ownerId = ownership == SavedCardLifecycle.Ownership.MANAGER ? registeredByUserId : null;
         var card = create(organizationId, registeredByUserId, paymentMethodId,
                 SavedCardLifecycle.registering(ownership, ownerId));
-        card.consentVersion = consentVersion;
+        card.registrationConsentVersion = consentVersion;
         return card;
     }
 
@@ -87,10 +91,25 @@ public class SavedCardEntity extends UuidV7Entity {
 
     /** 利用停止と Stripe 取り外しの予約を、同じトランザクションで確定する。 */
     public void revoke(Instant now) {
+        revoke(now, null, SavedCardLifecycle.RevocationReason.REMOVED);
+    }
+
+    public void revokeByAdmin(Instant now, Long actorId) {
+        var reason = ownership == SavedCardLifecycle.Ownership.ORGANIZATION && state == SavedCardLifecycle.State.CONFIRMED
+                ? SavedCardLifecycle.RevocationReason.ORGANIZATION_CONFIRMATION_REVOKED
+                : SavedCardLifecycle.RevocationReason.REMOVED;
+        revoke(now, actorId, reason);
+    }
+
+    public void revoke(Instant now, Long actorId, SavedCardLifecycle.RevocationReason reason) {
         if (state == SavedCardLifecycle.State.REVOKED) {
             return;
         }
-        nextDetachAt = Objects.requireNonNull(now);
+        revokedAt = Objects.requireNonNull(now);
+        revokedByUserId = actorId;
+        revocationReason = Objects.requireNonNull(reason);
+        // タイムアウトした Stripe attach が遅れて確定する場合に備え、取り外しは猶予後に照合する。
+        nextDetachAt = state == SavedCardLifecycle.State.REGISTERING ? now.plusSeconds(60) : now;
         var lifecycle = lifecycle();
         lifecycle.revoke();
         state = lifecycle.state();

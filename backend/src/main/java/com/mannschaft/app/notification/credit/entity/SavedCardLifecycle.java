@@ -5,6 +5,9 @@ public final class SavedCardLifecycle {
     public enum Evidence { CONTRACT, PORTAL }
     public enum Ownership { MANAGER, ORGANIZATION }
     public enum State { REGISTERING, PENDING, CONFIRMED, REVOKED }
+    public enum RevocationReason {
+        REMOVED, ORGANIZATION_CONFIRMATION_REVOKED, ADMIN_ROLE_LOST, WITHDRAWAL, ORGANIZATION_ARCHIVED, REGISTRATION_EXPIRED
+    }
 
     private final Ownership ownership;
     private final Long ownerId;

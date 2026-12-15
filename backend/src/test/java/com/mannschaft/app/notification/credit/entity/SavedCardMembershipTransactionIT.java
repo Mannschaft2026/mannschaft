@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.credit.entity;
 
 import com.mannschaft.app.notification.credit.batch.SavedCardDetachBatch;
+import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
@@ -24,6 +25,7 @@ import static org.mockito.Mockito.*;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SavedCardRepository cards;
+    @Autowired private SavedCardRegistrationRepository registrations;
     @Autowired private ApplicationEventPublisher events;
     @Autowired private TransactionTemplate tx;
     @Autowired private SavedCardDetachTransactions detach;
@@ -101,7 +103,7 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
                     return null;
                 })
                 .when(gateway).detach(eq("pm_tx_batch_retry"), anyString());
-        var batch = new SavedCardDetachBatch(cards, detach, gateway, clock);
+        var batch = new SavedCardDetachBatch(cards, registrations, detach, gateway, clock);
         var id = tx.execute(status -> {
             var card = SavedCardEntity.managedBy(3001L, 3002L, "pm_tx_batch_retry", 3003L);
             card.revoke(now.get());

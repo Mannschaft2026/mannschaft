@@ -14,6 +14,7 @@ import com.mannschaft.app.notification.credit.entity.SavedCardRegistrationEntity
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
+import com.mannschaft.app.organization.service.OrganizationQueryService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardMethod;
 import java.time.Clock;
@@ -39,6 +40,7 @@ public class NotificationCreditSavedCardService {
     private final StripePaymentProvider stripe;
     private final AccessControlService access;
     private final UserRowLockService users;
+    private final OrganizationQueryService organizations;
     private final ExtendedScopeGate gate;
     private final TransactionTemplate transaction;
     private final Clock clock;
@@ -47,7 +49,8 @@ public class NotificationCreditSavedCardService {
 
     NotificationCreditSavedCardService(SavedCardRegistrationRepository registrations, SavedCardRepository cards,
                                        NotificationCreditCustomerService customers, StripePaymentProvider stripe,
-                                       AccessControlService access, UserRowLockService users, ExtendedScopeGate gate,
+                                       AccessControlService access, UserRowLockService users, OrganizationQueryService organizations,
+                                       ExtendedScopeGate gate,
                                        PlatformTransactionManager transactionManager, @Qualifier("wallClock") Clock clock,
                                        @Value("${mannschaft.notification-credit.payment-element-enabled:false}")
                                        boolean paymentElementEnabled,
@@ -59,6 +62,7 @@ public class NotificationCreditSavedCardService {
         this.stripe = stripe;
         this.access = access;
         this.users = users;
+        this.organizations = organizations;
         this.gate = gate;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -164,7 +168,7 @@ public class NotificationCreditSavedCardService {
         requireAdmin(orgId, actorId);
         transaction.executeWithoutResult(status -> {
             lockAndRequireAdmin(orgId, actorId);
-            lockCard(orgId, cardId).revoke(clock.instant());
+            lockCard(orgId, cardId).revokeByAdmin(clock.instant(), actorId);
         });
     }
 
@@ -211,10 +215,14 @@ public class NotificationCreditSavedCardService {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
         requireAdmin(orgId, actorId);
+        if (!organizations.findActiveIds(List.of(orgId)).contains(orgId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     private void lockAndRequireAdmin(Long orgId, Long actorId) {
-        if (users.lock(actorId) != UserRowLockService.UserState.ACTIVE) {
+        if (users.lock(actorId) != UserRowLockService.UserState.ACTIVE
+                || !organizations.lockActiveOrganizationForUse(orgId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         requireAdmin(orgId, actorId);

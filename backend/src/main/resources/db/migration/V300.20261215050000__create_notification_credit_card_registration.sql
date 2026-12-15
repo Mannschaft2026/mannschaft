@@ -10,5 +10,16 @@ CREATE TABLE notification_credit_card_registrations (
     expires_at DATETIME(6) NOT NULL,
     cancelled BOOLEAN NOT NULL DEFAULT FALSE,
     UNIQUE KEY uq_ncs_registration_setup (stripe_setup_id),
-    INDEX idx_ncs_registration_actor (organization_id, actor_id, expires_at)
+    INDEX idx_ncs_registration_org (organization_id, actor_id, expires_at),
+    INDEX idx_ncs_registration_actor (actor_id, expires_at),
+    INDEX idx_ncs_registration_expiry (expires_at, saved_card_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_ncs_card_holder ON notification_credit_saved_cards (owner_id, ownership, state);
+CREATE INDEX idx_ncs_card_registrant ON notification_credit_saved_cards (registered_by_user_id, state);
+
+ALTER TABLE notification_credit_saved_cards
+    ADD COLUMN registration_consent_version VARCHAR(100) NULL,
+    ADD COLUMN revoked_at DATETIME(6) NULL,
+    ADD COLUMN revoked_by_user_id BIGINT UNSIGNED NULL,
+    ADD COLUMN revocation_reason VARCHAR(40) NULL;
