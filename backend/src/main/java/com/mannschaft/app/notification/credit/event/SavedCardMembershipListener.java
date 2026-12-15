@@ -54,7 +54,8 @@ public class SavedCardMembershipListener {
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "即時退会のトランザクションでカードの利用を停止する")
     @EventListener
-    @Transactional(propagation = Propagation.MANDATORY)
+    // 退会処理の取引に参加し、単独で発行された即時匿名化イベントも取引内で受け付ける。
+    @Transactional
     public void onUserAnonymized(UserAnonymizedEvent event) {
         revokeCardsForWithdrawal(event.getUserId());
     }
