@@ -35,6 +35,7 @@ public class NotificationCreditCheckoutService {
 
     private final NotificationCreditPackageRepository packageRepository;
     private final NotificationCreditPurchaseRepository purchaseRepository;
+    private final NotificationCreditPurchaseReservationService reservationService;
     private final NotificationCreditCustomerService customerService;
     private final StripePaymentProvider stripePaymentProvider;
     private final NotificationCreditService creditService;
@@ -111,7 +112,7 @@ public class NotificationCreditCheckoutService {
                 .paymentStatus(NotificationCreditPurchaseStatus.PENDING)
                 .idempotencyKey(UUID.randomUUID().toString())
                 .build();
-        purchase = purchaseRepository.save(purchase);
+        purchase = reservationService.reserve(purchase);
 
         // Stripe Checkout Session 作成
         try {

@@ -8,6 +8,7 @@ import com.mannschaft.app.notification.credit.repository.NotificationCreditPacka
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
 import com.mannschaft.app.notification.credit.service.NotificationCreditCustomerService;
+import com.mannschaft.app.notification.credit.service.NotificationCreditPurchaseReservationService;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -56,6 +57,9 @@ class NotificationCreditCheckoutServiceTest {
     private NotificationCreditCustomerService customerService;
 
     @Mock
+    private NotificationCreditPurchaseReservationService reservationService;
+
+    @Mock
     private StripePaymentProvider stripePaymentProvider;
 
     @Mock
@@ -93,7 +97,10 @@ class NotificationCreditCheckoutServiceTest {
 
         given(customerService.resolve(orgId)).willReturn("cus_123");
 
-        // purchaseRepository.save は渡されたインスタンスをそのまま返す（id 採番済みの managed entity を模す）
+        // 独立トランザクションで予約された購入を返す。
+        given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
+                .willAnswer(inv -> inv.getArgument(0));
+        // 発行後の更新は同一購入を対象にする。
         given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
 
@@ -112,12 +119,11 @@ class NotificationCreditCheckoutServiceTest {
         assertThat(response.checkoutUrl()).isEqualTo("https://checkout.stripe.test/cs_test_123");
         assertThat(response.sessionId()).isEqualTo("cs_test_123");
 
-        // save は2回（1回目: PENDING 作成、2回目: session id 後付け）呼ばれるが、
-        // 2回とも「同一インスタンス」でなければならない。toBuilder().build() なら別インスタンス（id=null）
-        // が2回目に渡り、idempotency_key の UNIQUE 制約違反で二重 INSERT → 500 になる。
+        // 予約済みの購入を Session 発行後に更新する。
         ArgumentCaptor<NotificationCreditPurchaseEntity> captor =
                 ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);
-        verify(purchaseRepository, times(2)).save(captor.capture());
+        verify(reservationService).reserve(captor.capture());
+        verify(purchaseRepository).save(captor.capture());
 
         NotificationCreditPurchaseEntity firstSaved = captor.getAllValues().get(0);
         NotificationCreditPurchaseEntity secondSaved = captor.getAllValues().get(1);
@@ -147,6 +153,8 @@ class NotificationCreditCheckoutServiceTest {
         given(packageRepository.findById(10L)).willReturn(Optional.of(pkg));
         given(customerService.resolve(1L)).willReturn("cus_org_a");
         given(customerService.resolve(2L)).willReturn("cus_org_b");
+        given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
+                .willAnswer(inv -> inv.getArgument(0));
         given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
         given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString(), anyString()))
@@ -162,9 +170,9 @@ class NotificationCreditCheckoutServiceTest {
         assertThat(customers.getAllValues().get(0)).isEqualTo(customers.getAllValues().get(1));
         assertThat(customers.getAllValues().get(0)).isNotEqualTo(customers.getAllValues().get(2));
         var purchases = ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);
-        verify(purchaseRepository, times(6)).save(purchases.capture());
+        verify(reservationService, times(3)).reserve(purchases.capture());
         assertThat(purchases.getAllValues().get(0).getPurchasedByUserId()).isEqualTo(100L);
-        assertThat(purchases.getAllValues().get(2).getPurchasedByUserId()).isEqualTo(200L);
+        assertThat(purchases.getAllValues().get(1).getPurchasedByUserId()).isEqualTo(200L);
     }
 
 }
