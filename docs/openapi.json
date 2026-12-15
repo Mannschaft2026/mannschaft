@@ -76109,6 +76109,223 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}/confirm": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "法人カードの組織での継続利用を確認",
+        "operationId": "confirmNotificationCreditOrganizationCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用カードの保存登録開始",
+        "operationId": "startNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSetup"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups/{setupId}/complete": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用カードの保存登録完了",
+        "operationId": "completeNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "setupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "本人確認済みの通知クレジット購入を開始",
+        "operationId": "startNotificationCreditPayment",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditPaymentIntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseNotificationCreditPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/{purchaseId}/confirm": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "カードの追加認証後に通知クレジット購入を再確認",
+        "operationId": "confirmNotificationCreditPayment",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "purchaseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseNotificationCreditPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/notification-credits/checkout": {
       "post": {
         "tags": [
@@ -144748,6 +144965,38 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards": {
+      "get": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジットの保存カード一覧",
+        "operationId": "listNotificationCreditSavedCards",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/notification-credits/purchases": {
       "get": {
         "tags": [
@@ -144773,6 +145022,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListNotificationCreditPurchaseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/configuration": {
+      "get": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジットの決済画面を確認",
+        "operationId": "getNotificationCreditPaymentConfiguration",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfiguration"
                 }
               }
             }
@@ -160059,6 +160340,40 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}": {
+      "delete": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用保存カードの削除または法人継続確認の取消",
+        "operationId": "revokeNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -211732,12 +212047,181 @@
           }
         }
       },
+      "ConfirmationRequest": {
+        "type": "object",
+        "properties": {
+          "delegated": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "CONTRACT",
+              "PORTAL"
+            ]
+          },
+          "noIndividualRestriction": {
+            "type": "boolean"
+          },
+          "organizationContractHolder": {
+            "type": "boolean"
+          },
+          "successorUseApproved": {
+            "type": "boolean"
+          },
+          "uniquelyMatched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "ApiResponseCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "ownership": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "ORGANIZATION"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "REGISTERING",
+              "PENDING",
+              "CONFIRMED",
+              "REVOKED"
+            ]
+          }
+        }
+      },
+      "SetupRequest": {
+        "type": "object",
+        "properties": {
+          "acceptedConsent": {
+            "type": "boolean"
+          },
+          "ownership": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "ORGANIZATION"
+            ]
+          }
+        },
+        "required": [
+          "ownership"
+        ]
+      },
+      "ApiResponseSetup": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Setup"
+          }
+        }
+      },
+      "Setup": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "setupId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NotificationCreditPaymentIntentRequest": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "pattern": "pm_[A-Za-z0-9_]{1,197}"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "packageId",
+          "transactionId"
+        ]
+      },
+      "ApiResponseNotificationCreditPaymentIntentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/NotificationCreditPaymentIntentResponse"
+          }
+        }
+      },
+      "NotificationCreditPaymentIntentResponse": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "purchaseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requires_action",
+              "processing",
+              "succeeded",
+              "requires_payment_method",
+              "canceled"
+            ]
+          }
+        }
+      },
       "NotificationCreditCheckoutRequest": {
         "type": "object",
         "properties": {
           "packageId": {
             "type": "integer",
             "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
           },
           "transactionId": {
             "type": "string",
@@ -211797,6 +212281,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "stripePriceId": {
             "type": "string"
           },
@@ -211815,6 +212303,10 @@
           "packageId": {
             "type": "integer",
             "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
           },
           "transactionId": {
             "type": "string",
@@ -211858,6 +212350,10 @@
           "packageId": {
             "type": "integer",
             "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
           },
           "transactionId": {
             "type": "string",
@@ -211913,6 +212409,10 @@
           "packageId": {
             "type": "integer",
             "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
           },
           "transactionId": {
             "type": "string",
@@ -253445,6 +253945,17 @@
           }
         }
       },
+      "ApiResponseListCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            }
+          }
+        }
+      },
       "ApiResponseListNotificationCreditPurchaseResponse": {
         "type": "object",
         "properties": {
@@ -253489,6 +254000,25 @@
           },
           "priceJpy": {
             "type": "number"
+          }
+        }
+      },
+      "ApiResponseConfiguration": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Configuration"
+          }
+        }
+      },
+      "Configuration": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "savedCardRegistrationEnabled": {
+            "type": "boolean"
           }
         }
       },

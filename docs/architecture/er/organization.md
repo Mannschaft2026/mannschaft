@@ -99,6 +99,7 @@ erDiagram
 | [member](member.md) | `team_pages` | `organization_id` | ID参照 | `organizations` |
 | [moduleevent](moduleevent.md) | `event_publication_attempts` | `organization_id` | ID参照 | `organizations` |
 | [moduleevent](moduleevent.md) | `module_event_notice_outbox` | `organization_id` | ID参照 | `organizations` |
+| [notification](notification.md) | `notification_credit_card_registrations` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_credit_purchases` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_credit_saved_cards` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_fanout_audiences` | `organization_id` | ID参照 | `organizations` |
