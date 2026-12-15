@@ -1,6 +1,15 @@
 package com.mannschaft.app.moderation;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.UserService;
+import com.mannschaft.app.auth.service.UserOperationRunner;
+import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
+import com.mannschaft.app.moderation.person.PersonReportTransaction;
+import com.mannschaft.app.moderation.person.PersonReportDtos;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -37,6 +46,10 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     @Autowired AuthTokenService tokens;
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired UserService userService;
+    @Autowired UserOperationRunner userOperations;
+    @Autowired PersonReportTransaction reportTransaction;
+    @Autowired JdbcTemplate jdbc;
 
     @BeforeEach void seed() {
         new TransactionTemplate(txManager).executeWithoutResult(status -> seedInTransaction());
@@ -57,10 +70,10 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         new TransactionTemplate(txManager).executeWithoutResult(status -> {
             Number table = (Number) em.createNativeQuery("select count(*) from information_schema.tables where table_schema = database() and table_name = 'person_reports'").getSingleResult();
             if (table.longValue() != 0) {
-                em.createNativeQuery("delete from person_report_history where report_id in (select id from person_reports where reporter_user_id = :actor or target_user_id = :target)")
-                    .setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
-                em.createNativeQuery("delete from person_reports where reporter_user_id = :actor or target_user_id = :target")
-                    .setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
+                em.createNativeQuery("delete from person_report_history where report_id in (select id from person_reports where scope_type = 'TEAM' and scope_id = :team)")
+                    .setParameter("team", teamId).executeUpdate();
+                em.createNativeQuery("delete from person_reports where scope_type = 'TEAM' and scope_id = :team")
+                    .setParameter("team", teamId).executeUpdate();
             }
             em.createNativeQuery("delete from user_roles where user_id in (:actor, :target)").setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
             em.createNativeQuery("delete from memberships where user_id in (:actor, :target)").setParameter("actor", ACTOR).setParameter("target", TARGET).executeUpdate();
@@ -94,6 +107,80 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
             .andExpect(status().isCreated()).andExpect(jsonPath("$.data.reporterUserId").doesNotExist());
         mvc.perform(post("/api/v1/person-reports").header("Authorization", token()).contentType(MediaType.APPLICATION_JSON).content(body()))
             .andExpect(status().isConflict());
+    }
+
+    /** 指定接続の待機をDBで観測してからlock保持側を解放する。 */
+    private void awaitLockWait(long blockingConnection) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM performance_schema.data_lock_waits w
+                JOIN performance_schema.threads t ON t.THREAD_ID = w.BLOCKING_THREAD_ID
+                WHERE t.PROCESSLIST_ID = ?
+                """, Integer.class, blockingConnection);
+            if (count != null && count > 0) return;
+            Thread.onSpinWait();
+        }
+        throw new AssertionError("Expected an InnoDB lock wait on connection " + blockingConnection);
+    }
+
+    @Test @DisplayName("通報先行は退会がロックを待ち受付後に匿名化される")
+    void reportBeforeWithdrawal() throws Exception {
+        var holding = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var connection = new java.util.concurrent.atomic.AtomicLong();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var report = pool.submit(() -> userOperations.withActiveUsers(ACTOR, TARGET, () -> {
+                connection.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
+                var created = reportTransaction.create(ACTOR, TARGET, "TEAM", teamId,
+                        new PersonReportDtos.Create("USER", String.valueOf(TARGET), "TEAM", String.valueOf(teamId), ReportReason.HARASSMENT, "補足"));
+                holding.countDown();
+                try { if (!release.await(30, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException(e); }
+                return created;
+            }));
+            try {
+                assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+                var withdrawal = pool.submit(() -> userService.requestWithdrawal(TARGET, new RequestWithdrawalRequest(null)));
+                awaitLockWait(connection.get());
+                release.countDown();
+                assertThat(report.get(30, TimeUnit.SECONDS).status()).isEqualTo("OPEN");
+                withdrawal.get(30, TimeUnit.SECONDS);
+            } finally { release.countDown(); }
+        }
+        var row = jdbc.queryForMap("SELECT reporter_user_id, target_user_id, reason, description, status FROM person_reports WHERE scope_type='TEAM' AND scope_id=?", teamId);
+        assertThat(row.get("reporter_user_id")).isNull();
+        assertThat(row.get("target_user_id")).isNull();
+        assertThat(row.get("reason")).isNull();
+        assertThat(row.get("description")).isNull();
+        assertThat(row.get("status")).isEqualTo("WITHDRAWN");
+    }
+
+    @Test @DisplayName("退会先行は通報HTTPがロックを待ち個人情報を残さない")
+    void withdrawalBeforeReport() throws Exception {
+        var holding = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var connection = new java.util.concurrent.atomic.AtomicLong();
+        String authorization = token();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var withdrawal = pool.submit(() -> new TransactionTemplate(txManager).executeWithoutResult(status -> {
+                userService.requestWithdrawal(TARGET, new RequestWithdrawalRequest(null));
+                connection.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
+                holding.countDown();
+                try { if (!release.await(30, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException(e); }
+            }));
+            try {
+                assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+                var report = pool.submit(() -> mvc.perform(post("/api/v1/person-reports").header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(body())).andReturn().getResponse().getStatus());
+                awaitLockWait(connection.get());
+                release.countDown();
+                withdrawal.get(30, TimeUnit.SECONDS);
+                assertThat(report.get(30, TimeUnit.SECONDS)).isEqualTo(404);
+            } finally { release.countDown(); }
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM person_reports WHERE scope_type='TEAM' AND scope_id=?", Integer.class, teamId)).isZero();
     }
 
     private String token() { return token(ACTOR); }
