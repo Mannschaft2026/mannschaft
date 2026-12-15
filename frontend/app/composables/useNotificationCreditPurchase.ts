@@ -41,7 +41,7 @@ export function useNotificationCreditPurchase(options: {
   watch(selectedCardId, () => { cardReady.value = false }, { flush: 'sync' })
   let generation = 0
   const checkoutStarted = ref(false)
-  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
   const selectedPackage = computed(() => packages.value.find(pkg => pkg.id === prepared.value?.packageId))
   function invalidatePurchase() {
     generation++
