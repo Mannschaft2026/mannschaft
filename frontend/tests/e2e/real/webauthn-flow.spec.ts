@@ -28,7 +28,7 @@
 import { test, expect } from '@playwright/test'
 import type { Page, CDPSession } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
-import { deleteAllCredentials, reauthenticateForPasskeyRegistration } from '../helpers/passkey-reauth'
+import { deleteAllCredentials, fillPasskeyRegistrationCode, reauthenticateForPasskeyRegistration } from '../helpers/passkey-reauth'
 
 const USER_EMAIL = process.env.TEST_USER_EMAIL ?? 'e2e-user@test.mannschaft.local'
 const USER_PASSWORD = process.env.TEST_USER_PASSWORD ?? 'TestPass2026!'
@@ -349,6 +349,7 @@ test.describe('WEBAUTHN: パスキー登録・ログインフロー', () => {
       await expect(reauthDialog, '登録前に本人確認ダイアログが開くこと').toBeVisible({ timeout: 5_000 })
       await expect(page.getByRole('dialog', { name: 'パスキーを登録' })).toHaveCount(0)
       await reauthDialog.locator('#passkeyReauthPassword').fill(USER_PASSWORD)
+      await fillPasskeyRegistrationCode(page, reauthDialog, USER_EMAIL)
       await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
       await expect(reauthDialog).toBeHidden({ timeout: 5_000 })
 

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { APIResponse, Locator, Page, Response } from '@playwright/test'
 
 /**
  * パスキー登録・削除前の再認証（CMP-261021-1338）の E2E 共通手順。
@@ -115,19 +115,36 @@ export async function waitForPasskeyRegistrationCode(page: Page, email: string, 
   return code
 }
 
-export async function reauthenticateForPasskeyRegistration(page: Page, opts: ReauthOptions & { email: string }): Promise<void> {
-  const base = `${opts.apiBase}/api/v1/auth/webauthn`
+async function sendRegistrationMail(send: () => Promise<APIResponse | Response>): Promise<number> {
   let sentAt = Date.now()
-  let sent = await page.request.post(`${base}/reauthenticate-email-otp?forRegistration=true`)
+  let sent = await send()
   if (sent.status() === 429) {
-    const retryAfter = Number(sent.headers()['retry-after'])
+    const retryAfter = Number((await sent.headers())['retry-after'])
     if (retryAfter > 0 && retryAfter <= 60) {
       await new Promise(resolve => setTimeout(resolve, retryAfter * 1000 + 500))
       sentAt = Date.now()
-      sent = await page.request.post(`${base}/reauthenticate-email-otp?forRegistration=true`)
+      sent = await send()
     }
   }
   expect(sent.ok(), `パスキー追加のメール送信: ${sent.status()}`).toBeTruthy()
+  return sentAt
+}
+
+export async function fillPasskeyRegistrationCode(page: Page, dialog: Locator, email: string): Promise<void> {
+  const sentAt = await sendRegistrationMail(async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/reauthenticate-email-otp')),
+      dialog.getByTestId('passkey-reauth-send-email').click(),
+    ])
+    return response
+  })
+  const code = await waitForPasskeyRegistrationCode(page, email, sentAt)
+  await dialog.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially(code)
+}
+
+export async function reauthenticateForPasskeyRegistration(page: Page, opts: ReauthOptions & { email: string }): Promise<void> {
+  const base = `${opts.apiBase}/api/v1/auth/webauthn`
+  const sentAt = await sendRegistrationMail(() => page.request.post(`${base}/reauthenticate-email-otp?forRegistration=true`))
   const code = await waitForPasskeyRegistrationCode(page, opts.email, sentAt)
   const verified = await page.request.post(`${base}/reauthenticate-factor?forRegistration=true`, {
     data: { currentPassword: opts.password, method: 'EMAIL', code },
