@@ -1080,6 +1080,12 @@
         }
       },
       "pwa": {
+        "points": [
+          "Ábrela con un toque desde la pantalla de inicio",
+          "Sin descargas ni actualizaciones en la tienda de apps",
+          "Funciona en iPhone, Android y PC"
+        ],
+        "mock_caption": "Pantalla de inicio",
         "heading_segments": [
           "Sin tienda de aplicaciones. Úsalo como app, aquí mismo."
         ],
