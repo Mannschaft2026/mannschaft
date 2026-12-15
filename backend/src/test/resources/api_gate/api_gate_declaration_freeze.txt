@@ -342,6 +342,8 @@ HTTP|com.mannschaft.app.moderation.controller.SystemAdminModerationController|0|
 HTTP|com.mannschaft.app.moderation.controller.SystemAdminReportController|0|1
 HTTP|com.mannschaft.app.moderation.controller.UserViolationController|0|3
 HTTP|com.mannschaft.app.moderation.controller.YabaiController|0|2
+HTTP|com.mannschaft.app.moderation.person.PersonReportAdminController|0|6
+HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|2
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4

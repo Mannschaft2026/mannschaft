@@ -712,4 +712,31 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
             @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
             @Param("now") LocalDateTime now);
+    interface CommonScopeRow {
+        String getScopeType();
+        Long getScopeId();
+    }
+
+    /** 双方の現役所属を種別とIDで重複排除し、公開中のスコープのみページングする。 */
+    @Query(value = "select distinct a.scope_type as scopeType, a.scope_id as scopeId from memberships a "
+            + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
+            + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
+            + "and b.scope_type = a.scope_type and b.scope_id = a.scope_id) "
+            + "and ((a.scope_type = 'TEAM' and exists (select 1 from teams t where t.id = a.scope_id "
+            + "and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE')) "
+            + "or (a.scope_type = 'ORGANIZATION' and exists (select 1 from organizations o where o.id = a.scope_id "
+            + "and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE'))) "
+            + "order by a.scope_type, a.scope_id",
+            countQuery = "select count(distinct a.scope_type, a.scope_id) from memberships a "
+            + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
+            + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
+            + "and b.scope_type = a.scope_type and b.scope_id = a.scope_id) "
+            + "and ((a.scope_type = 'TEAM' and exists (select 1 from teams t where t.id = a.scope_id "
+            + "and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE')) "
+            + "or (a.scope_type = 'ORGANIZATION' and exists (select 1 from organizations o where o.id = a.scope_id "
+            + "and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE')))", nativeQuery = true)
+    Page<CommonScopeRow> findCommonActiveScopes(@Param("actor") Long actor, @Param("target") Long target, Pageable pageable);
+    @Query(value = "select case when :type = 'TEAM' then exists(select 1 from teams t where t.id = :scope and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE') "
+            + "else exists(select 1 from organizations o where o.id = :scope and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE') end", nativeQuery = true)
+    boolean isReportScopeActive(@Param("type") String type, @Param("scope") Long scope);
 }

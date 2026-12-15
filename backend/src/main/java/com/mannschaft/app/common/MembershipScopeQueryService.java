@@ -104,4 +104,16 @@ public class MembershipScopeQueryService {
     /** current membership の表示用最小情報。Entity をドメイン外へ漏らさない。 */
     public record CurrentMembershipScope(Long scopeId) {
     }
+    /** 人通報先として両者が共に現役で所属するスコープを取得する。 */
+    public org.springframework.data.domain.Page<CommonScope> findCommonActiveScopes(Long actor, Long target,
+            org.springframework.data.domain.Pageable pageable) {
+        return membershipRepository.findCommonActiveScopes(actor, target, pageable)
+                .map(row -> new CommonScope(row.getScopeType(), row.getScopeId()));
+    }
+
+    public record CommonScope(String scopeType, Long scopeId) { }
+    /** 通報先スコープが現在利用可能か。 */
+    public boolean isReportScopeActive(String type, Long scopeId) {
+        return membershipRepository.isReportScopeActive(type, scopeId);
+    }
 }
