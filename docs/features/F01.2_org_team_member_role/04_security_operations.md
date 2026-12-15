@@ -333,7 +333,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
 
 ### CMP-261212-1852 是正 migration（ロール変更が残した SUPPORTER 行・GUEST＋在籍の是正）
 
-> **ステータス**: 🟢 実装済み（`V296.20261212135813__fix_role_change_supporter_guest_memberships.sql`）。業務仕様は [03_business_logic.md](03_business_logic.md)「ロール変更フロー」7a〜7c。
+> **ステータス**: 🟢 実装済み（`V298.20261215154449__fix_role_change_supporter_guest_memberships.sql`）。業務仕様は [03_business_logic.md](03_business_logic.md)「ロール変更フロー」7a〜7c。
 
 - **原因**: CMP-261124-0159 PR-RC より前の `RoleService#changeRole` は `user_roles` だけを変更先へ書き換え、在籍（`memberships.role_kind`）を MEMBER のまま残した。V267 は招待由来（確保記録の裏付けあり）だけを是正したので、changeRole 由来の行が残りうる。
 - **対象と是正後の形**（PR-RC 後の changeRole が作る形にそろえる）:

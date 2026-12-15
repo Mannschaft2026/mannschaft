@@ -522,8 +522,8 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
    判定順は「操作者の認可（2・ADMIN の降格は ADMIN だけ・ADMIN 専用権限を含む割当の剥奪は ADMIN だけ）→ 閉鎖 → 非公開チームの関所
    （TEAM_073）」。権限のない人・他テナントには閉鎖の状態・公開範囲を示さない（従来どおり COMMON_002）。閉鎖は全体にかかるので、
    非公開チームでも TEAM_073 より FEATURE_GATE_001 を先に返す。SUPPORTER 以外のロール間の変更（→GUEST を含む）は閉鎖の影響を受けない
-7c. 【既存データの是正（CMP-261212-1852・V296）】PR-RC より前の changeRole が残した不整合（user_roles の SUPPORTER 行と在籍 MEMBER の
-   組、GUEST 行と在籍中の在籍の組）は、migration V296 で 7a の形にそろえる（旧在籍を TRANSFER で終えて SUPPORTER の在籍を新しい行で
+7c. 【既存データの是正（CMP-261212-1852・V298）】PR-RC より前の changeRole が残した不整合（user_roles の SUPPORTER 行と在籍 MEMBER の
+   組、GUEST 行と在籍中の在籍の組）は、migration V298 で 7a の形にそろえる（旧在籍を TRANSFER で終えて SUPPORTER の在籍を新しい行で
    作る。非公開チームでは SUPPORTER にせず REMOVED で終える。GUEST は在籍を終えて GUEST 行を残す。在籍の無い SUPPORTER 行は行だけ消す）。
    役職の離任・ロールに合わない権限グループ割当・スコープのチャット参加行・個人時間割のチームリンク・認可キャッシュの世代・
    teams.member_count も同じ migration で合わせる。冪等で、正常な行は変えない

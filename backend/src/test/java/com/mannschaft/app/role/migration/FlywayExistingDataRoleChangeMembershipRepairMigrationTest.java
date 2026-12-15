@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FlywayExistingDataRoleChangeMembershipRepairMigrationTest {
 
     static final String MIGRATION =
-            "db/migration/V296.20261212135813__fix_role_change_supporter_guest_memberships.sql";
+            "db/migration/V298.20261215154449__fix_role_change_supporter_guest_memberships.sql";
 
     /** 是正 migration の直前（main の最新）。PR #5730 の V295 が先に入っても、ここから最新まで流す。 */
     private static final String BEFORE = "294.20261211120425";
