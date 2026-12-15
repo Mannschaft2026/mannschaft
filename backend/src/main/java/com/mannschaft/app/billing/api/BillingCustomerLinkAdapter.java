@@ -16,9 +16,8 @@ import java.util.UUID;
  * <p>ポートの Javadoc にある実在欠陥（F20.1 決済フロー由来の契約は {@code billing_customer_id} を
  * 持たない）を、Saga の予約時に一度だけ引き上げることで解消する。</p>
  *
- * <p>引き上げ（INSERT）は {@link BillingCustomerProvisioner} の<b>独立トランザクション</b>へ委ねる。
- * 呼び出し元の tx1 に参加したまま UNIQUE 違反を起こすと tx1 が rollback-only になり、
- * 例外を捕まえて続行しても commit 時に必ず失敗するためである（詳細は委譲先の Javadoc）。</p>
+ * <p>呼び出し元はトランザクション外で実行する。INSERT と競合後の再読はそれぞれ
+ * 独立トランザクションで行い、予約の接続を保持しない。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -62,10 +61,8 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
     /**
      * 呼び出し元の tx1 のビューで探す（事前確認用）。
      *
-     * <p>ここで見つかるのは「tx1 の読み取りビュー確立より前に commit された行」だけである。
-     * 見つからなくても他トランザクションが既に作っている可能性は否定できないため、
-     * INSERT が UNIQUE で弾かれた場合の読み直しは
-     * {@link BillingCustomerProvisioner#findInNewTransaction} を使う。</p>
+     * <p>INSERT との間に別の要求が作成する可能性があるため、UNIQUE 競合後は
+     * {@link BillingCustomerProvisioner#findInNewTransaction} で読み直す。</p>
      */
     private UUID findByScope(EntitlementScopeKind scopeKind, Long scopeId) {
         return billingCustomerJpaRepository.findByScopeKindAndScopeId(scopeKind, scopeId)

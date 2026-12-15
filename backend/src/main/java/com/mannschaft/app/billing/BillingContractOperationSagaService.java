@@ -186,6 +186,10 @@ public class BillingContractOperationSagaService {
 
     /** 顧客解決中は予約トランザクションの接続を保持しない。 */
     public PreparedCustomerLink prepareCustomerLink(UUID contractId) {
+        return prepareCustomerLink(contractId, null);
+    }
+
+    private PreparedCustomerLink prepareCustomerLink(UUID contractId, ReserveCommand command) {
         Objects.requireNonNull(contractId, "contractId は必須である");
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("顧客解決はトランザクション開始前に行う必要がある");
@@ -194,6 +198,13 @@ public class BillingContractOperationSagaService {
             BillingContractEntity contract = entityManager.find(BillingContractEntity.class, contractId);
             if (contract == null || contract.getDeletedAt() != null) {
                 throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
+            }
+            if (contract.getBillingCustomerId() == null && command != null) {
+                if (pointerRepository.findById(contractId).isPresent()
+                        || (command.expectedContractVersion() != null
+                            && !command.expectedContractVersion().equals(contract.getVersion()))) {
+                    throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+                }
             }
             return new PreparedCustomerLink(contractId, contract.getScopeKind(), contract.getScopeId(),
                     contract.getOrganizationId(), contract.getPspCustomerRef(), contract.getBillingCustomerId());
@@ -209,7 +220,7 @@ public class BillingContractOperationSagaService {
         Objects.requireNonNull(command, "command は必須である");
         requireValidActor(command.actorKind(), command.actorUserId());
         PreparedCustomerLink prepared = TransactionSynchronizationManager.isActualTransactionActive()
-                ? null : prepareCustomerLink(command.contractId());
+                ? null : prepareCustomerLink(command.contractId(), command);
         return reserve(command, prepared);
     }
 
