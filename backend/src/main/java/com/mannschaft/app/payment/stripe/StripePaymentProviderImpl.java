@@ -1155,7 +1155,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     public NotificationCardSetup getNotificationCardSetup(String setupId) {
         try {
             var intent = SetupIntent.retrieve(setupId, notificationCardOptions(null));
-            return new NotificationCardSetup(intent.getMetadata().get(NOTIFICATION_CARD_REGISTRATION),
+            return new NotificationCardSetup(intent.getMetadata() == null ? null : intent.getMetadata().get(NOTIFICATION_CARD_REGISTRATION),
                     intent.getCustomer(), intent.getStatus(), intent.getPaymentMethod());
         } catch (StripeException e) {
             throw notificationCardApiError("setup lookup", e);

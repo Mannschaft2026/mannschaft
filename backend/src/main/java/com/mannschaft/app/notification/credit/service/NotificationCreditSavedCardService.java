@@ -153,6 +153,17 @@ public class NotificationCreditSavedCardService {
         });
     }
 
+    public void revoke(Long orgId, Long actorId, UUID cardId) {
+        if (!gate.isOpen()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
+        requireAdmin(orgId, actorId);
+        transaction.executeWithoutResult(status -> {
+            lockAndRequireAdmin(orgId, actorId);
+            lockCard(orgId, cardId).revoke(clock.instant());
+        });
+    }
+
     private void reservePaymentMethod(SavedCardRegistrationEntity registration) {
         if (registration.getSavedCardId() != null) {
             return;

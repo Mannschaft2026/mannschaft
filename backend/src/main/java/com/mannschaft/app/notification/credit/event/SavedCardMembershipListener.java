@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.credit.event;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import java.time.Clock;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SavedCardMembershipListener {
     private final AccessControlService access;
     private final SavedCardRepository cards;
+    private final SavedCardRegistrationRepository registrations;
     private final Clock clock;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -31,7 +33,9 @@ public class SavedCardMembershipListener {
         }
         if (event.changeType() == MembershipChangedEvent.ChangeType.REMOVED
                 || !access.isAdmin(event.userId(), event.scopeId(), "ORGANIZATION")) {
-            cards.revokeManagedCards(event.scopeId(), event.userId(), clock.instant());
+            var now = clock.instant();
+            registrations.cancelUnfinished(event.scopeId(), event.userId(), now);
+            cards.revokeManagedCards(event.scopeId(), event.userId(), now);
         }
     }
 }

@@ -18,6 +18,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -72,5 +73,13 @@ public class NotificationCreditSavedCardController {
                         cardId, request.evidence(), request.delegated(), request.uniquelyMatched(),
                         request.organizationContractHolder(), request.noIndividualRestriction(),
                         request.successorUseApproved())));
+    }
+
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @DeleteMapping("/{cardId}")
+    @Operation(summary = "通知クレジット用保存カードの削除または法人継続確認の取消", operationId = "revokeNotificationCreditSavedCard")
+    public ResponseEntity<Void> revoke(@PathVariable Long orgId, @PathVariable UUID cardId) {
+        cards.revoke(orgId, SecurityUtils.getCurrentUserId(), cardId);
+        return ResponseEntity.noContent().build();
     }
 }
